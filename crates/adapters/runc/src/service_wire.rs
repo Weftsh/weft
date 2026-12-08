@@ -1,0 +1,154 @@
+//! What the agent and the runtime service say to each other (decision 0132): one request a line, one answer a line,
+//! JSON. A request is one call of the `Runtime` port; an image app (decision 0077) has no place in it, since an image
+//! app stays with the agent's own runtime.
+
+use std::io::{BufRead, Write};
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+use weft_domain::AppLimits;
+use weft_ports::{ProcessSpec, ProcessStatus, Usage};
+
+/// The most a request or an answer may be: an app's variables, with room to spare.
+pub(crate) const MOST_BYTES: u64 = 4 * 1024 * 1024;
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Request {
+    Start(Spec),
+    Stop(String),
+    Limit { id: String, limits: Limits },
+    Processes,
+    OutputTail(String),
+    ReadOutput { id: String, from: u64 },
+    Usage(String),
+    Pids(String),
+    Snapshots,
+    Checkpoint(String),
+    Restore(Spec),
+    ForgetSnapshot(String),
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Answer {
+    Done,
+    /// The call failed, and why: the port's error says which call it was.
+    Failed(String),
+    Processes(Vec<(String, Status)>),
+    Text(String),
+    Output {
+        text: String,
+        next: u64,
+    },
+    Usage(Option<(u64, u64)>),
+    Pids(Option<Vec<u32>>),
+}
+
+/// A process to run, as `ProcessSpec` has it, with no image.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub(crate) struct Spec {
+    pub(crate) id: String,
+    pub(crate) command: String,
+    pub(crate) build: PathBuf,
+    pub(crate) dir: PathBuf,
+    pub(crate) env: Vec<(String, String)>,
+    pub(crate) limits: Limits,
+    pub(crate) toolchain: Vec<PathBuf>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub(crate) struct Limits {
+    pub(crate) memory_mb: u64,
+    pub(crate) cpu_millis: u32,
+    pub(crate) pids: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Status {
+    Running,
+    Exited { code: Option<i32>, output_tail: String },
+}
+
+impl Spec {
+    /// `spec` on the wire; an image app has no place there.
+    pub(crate) fn of(spec: &ProcessSpec) -> Option<Self> {
+        if spec.image.is_some() {
+            return None;
+        }
+        Some(Self {
+            id: spec.id.clone(),
+            command: spec.command.clone(),
+            build: spec.build.clone(),
+            dir: spec.dir.clone(),
+            env: spec.env.clone(),
+            limits: Limits::of(spec.limits),
+            toolchain: spec.toolchain.clone(),
+        })
+    }
+
+    pub(crate) fn process(self) -> ProcessSpec {
+        ProcessSpec {
+            id: self.id,
+            command: self.command,
+            build: self.build,
+            dir: self.dir,
+            env: self.env,
+            limits: self.limits.app(),
+            image: None,
+            toolchain: self.toolchain,
+        }
+    }
+}
+
+impl Limits {
+    pub(crate) fn of(limits: AppLimits) -> Self {
+        Self { memory_mb: limits.memory_mb, cpu_millis: limits.cpu_millis, pids: limits.pids }
+    }
+
+    pub(crate) fn app(self) -> AppLimits {
+        AppLimits { memory_mb: self.memory_mb, cpu_millis: self.cpu_millis, pids: self.pids }
+    }
+}
+
+impl Status {
+    pub(crate) fn of(status: ProcessStatus) -> Self {
+        match status {
+            ProcessStatus::Running => Self::Running,
+            ProcessStatus::Exited { code, output_tail } => Self::Exited { code, output_tail },
+        }
+    }
+
+    pub(crate) fn process(self) -> ProcessStatus {
+        match self {
+            Self::Running => ProcessStatus::Running,
+            Self::Exited { code, output_tail } => ProcessStatus::Exited { code, output_tail },
+        }
+    }
+}
+
+pub(crate) fn usage(usage: Option<Usage>) -> Answer {
+    Answer::Usage(usage.map(|u| (u.cpu_ms, u.memory_mb)))
+}
+
+/// Writes `message` as one line.
+pub(crate) fn send<T: Serialize>(to: &mut impl Write, message: &T) -> std::io::Result<()> {
+    let mut line = serde_json::to_vec(message).map_err(std::io::Error::other)?;
+    line.push(b'\n');
+    to.write_all(&line)?;
+    to.flush()
+}
+
+/// Reads one line as a `T`, refusing one longer than `MOST_BYTES`.
+pub(crate) fn receive<T: for<'de> Deserialize<'de>>(from: impl BufRead) -> std::io::Result<T> {
+    let mut line = Vec::new();
+    from.take(MOST_BYTES + 1).read_until(b'\n', &mut line)?;
+    if line.len() as u64 > MOST_BYTES {
+        return Err(std::io::Error::other(format!("a line over {MOST_BYTES} bytes")));
+    }
+    if line.last() != Some(&b'\n') {
+        return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "the line ended early"));
+    }
+    serde_json::from_slice(&line).map_err(std::io::Error::other)
+}

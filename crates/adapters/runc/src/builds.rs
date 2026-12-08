@@ -296,10 +296,10 @@ fn image_config(
 /// Hands a build no build command ran in (git made it the agent's) to the user its app runs as, where the agent is
 /// root: it is the one folder of the server the app may change (decision 0047). A build one ran in is that user's
 /// already, and an image app's root is handed over on its own (`image`).
-pub(crate) fn hand_to_its_app(spec: &ProcessSpec, root: bool) -> std::io::Result<()> {
+pub(crate) fn hand_to_its_app(spec: &ProcessSpec, build: &Path, root: bool) -> std::io::Result<()> {
     // A build that is not there is runc's to say so.
-    match std::fs::symlink_metadata(&spec.build) {
-        Ok(top) if root && spec.image.is_none() && top.uid() == 0 => own(&spec.build, NOBODY),
+    match std::fs::symlink_metadata(build) {
+        Ok(top) if root && spec.image.is_none() && top.uid() == 0 => own(build, NOBODY),
         _ => Ok(()),
     }
 }
