@@ -284,8 +284,7 @@ fn image_config(
     let mut mounts = config::own_mounts(common, Some(scratch));
     let resolver = Path::new("/etc/resolv.conf");
     if resolver.exists() {
-        let options = ["rbind", "ro", "nosuid", "nodev"];
-        mounts.push(json!({"destination": resolver, "type": "bind", "source": resolver, "options": options}));
+        mounts.push(config::read_only(resolver));
     }
     let mut document = config::document(common, process, root, mounts, None);
     if let Some(root) = document.get_mut("root").and_then(Value::as_object_mut) {

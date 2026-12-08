@@ -138,6 +138,24 @@ fn sees_the_systems_programs_and_the_certificates_it_is_pointed_at_read_only() {
     assert!(!shown.iter().any(|(d, _, _)| d == "/bin"), "a link is made in the root, not bound");
 }
 
+/// In a user namespace the kernel refuses a remount that would drop a flag the file's own mount has, and runc before
+/// 1.2 (Debian 13's) remounts a read-only bind with only the flags it is given: Debian 13's `/etc/resolv.conf` is on
+/// `/run`, mounted `noexec`, so a rootless container that did not ask for it was never made, and apps ran as plain
+/// processes. What a container only reads is shown `noexec`; its programs are not.
+#[test]
+fn shows_the_files_it_only_reads_noexec_and_its_programs_not() {
+    for root in [true, false] {
+        let shown = mounts(&made(root, None));
+        let options = |path: &str| shown.iter().find(|(d, _, _)| d == path).unwrap().2.clone();
+        for path in ["/etc/resolv.conf", "/etc/ssl/certs", "/opt/corp/ca.pem"] {
+            assert!(options(path).contains(&"noexec".to_owned()), "{path}: {:?}", options(path));
+        }
+        for path in ["/usr", "/opt/node22"] {
+            assert!(!options(path).contains(&"noexec".to_owned()), "{path}: {:?}", options(path));
+        }
+    }
+}
+
 #[test]
 fn runs_its_command_with_its_own_variables_and_none_of_the_agents() {
     let config = made(true, None);
