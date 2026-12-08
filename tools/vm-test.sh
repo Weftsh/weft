@@ -103,6 +103,8 @@ cleanup() {
   if [ "$status" != 0 ] && [ -f "$R/owner" ]; then
     on_vm 'journalctl -u weft-agent -u weft-router --no-pager; tail -n 200 /var/log/cloud-init-output.log' \
       > "$LOG/server.log" 2>&1
+    # What the agent said last, in the run's own log too: the machine's logs are an artifact, read after.
+    on_vm 'journalctl -u weft-agent --no-pager -o cat -n 40' 2>&1 | grep -iv token | sed 's/^/the agent said: /' >&2
   fi
   [ ! -f "$R/qemu.pid" ] || kill "$(cat "$R/qemu.pid")" 2> /dev/null
   for pid in "${PIDS[@]}"; do kill "$pid" 2> /dev/null; done
@@ -173,6 +175,9 @@ import json, sys
 sys.exit(0 if any(s["id"] == sys.argv[1] and s["status"] == "online" for s in json.load(sys.stdin)) else 1)' "$server"; }
 wait_for "$server's agent calling in" 300 online
 say "installed, its agent calling in, $(since "$start") s after the install began"
+# How the agent runs apps and builds here, in its own words: in containers, held to limits, or why not.
+on_vm 'journalctl -u weft-agent --no-pager -o cat | grep -E "^(apps|builds|Dockerfiles|snapshots) "' \
+  | while read -r line; do say "the agent: $line"; done || true
 holds "Then its agent calls in"
 
 # An app that answers with the system it runs on.
