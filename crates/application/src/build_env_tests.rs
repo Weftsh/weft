@@ -15,6 +15,10 @@ fn commands_env(branch: &str, env: &[(&str, &str)]) -> Vec<(String, String)> {
 fn built_env(branch: &str, off_vercel: bool, env: &[(&str, &str)]) -> Vec<(String, String)> {
     let repo = RepoRef::parse("acme/shop").unwrap();
     let project = BTreeMap::new();
+    let urls = weft_domain::DeployUrls {
+        branch: format!("{}--shop.preview.weft.app", branch.replace('/', "-")),
+        production: "shop.weft.app".to_owned(),
+    };
     let request = BuildRequest {
         repo: &repo,
         branch,
@@ -30,6 +34,12 @@ fn built_env(branch: &str, off_vercel: bool, env: &[(&str, &str)]) -> Vec<(Strin
         image: "localhost/weft-prj_shop",
         toolchain: None,
         settings: None,
+        deployment: crate::Deployment {
+            project: "prj_shop",
+            revision: "rev_1",
+            urls: Some(&urls),
+            previous: Some("0ld"),
+        },
     };
     let env: Vec<(String, String)> = env.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
     for_commands(&request, Some("0123abc"), off_vercel, &env)
@@ -54,6 +64,16 @@ fn gives_a_build_the_variables_vercel_gives_its_builds() {
     );
     assert_eq!(values(&env, "VERCEL_GIT_COMMIT_REF"), ["feature/login"]);
     assert_eq!(values(&env, "VERCEL_GIT_COMMIT_SHA"), ["0123abc"]);
+    assert_eq!(
+        (values(&env, "VERCEL_PROJECT_ID"), values(&env, "VERCEL_DEPLOYMENT_ID")),
+        (vec!["prj_shop"], vec!["rev_1"])
+    );
+    assert_eq!(
+        (values(&env, "VERCEL_URL"), values(&env, "VERCEL_BRANCH_URL")),
+        (vec!["feature-login--shop.preview.weft.app"], vec!["feature-login--shop.preview.weft.app"])
+    );
+    assert_eq!(values(&env, "VERCEL_PROJECT_PRODUCTION_URL"), ["shop.weft.app"]);
+    assert!(values(&env, "VERCEL_GIT_PREVIOUS_SHA").is_empty(), "the ignoreCommand's alone");
     assert_eq!(values(&commands_env("main", &[]), "VERCEL_ENV"), ["production"]);
     assert!(values(&env, "GIT_CONFIG_COUNT").is_empty(), "git's trust is the ignoreCommand's alone");
 }

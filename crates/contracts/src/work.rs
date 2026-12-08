@@ -54,6 +54,14 @@ pub enum Work {
         /// what its configuration leaves unset.
         #[serde(default, skip_serializing_if = "weft_domain::ProjectBuild::is_empty")]
         build: Box<weft_domain::ProjectBuild>,
+        /// Where the deploy is reached, which its build and its app are told as Vercel tells them (decision 0139).
+        /// Absent from a control plane from before it: the build and the app go without those variables.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        urls: Option<Box<weft_domain::DeployUrls>>,
+        /// The commit of the branch's last deploy that went live, which the project's `ignoreCommand` is told as
+        /// `VERCEL_GIT_PREVIOUS_SHA` (decision 0139).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        previous: Option<String>,
     },
     /// A command to run once against a deployment this server has the build of (decision 0083), in a copy of the
     /// build, with the variables the server kept for it when it was built. Handed only to an agent that says it
@@ -99,6 +107,8 @@ impl AssignedJob {
                 again: again.is_some(),
                 upload: None,
                 build: Box::default(),
+                urls: None,
+                previous: None,
             },
             JobKind::Run { project, revision, command, .. } => Work::Run {
                 project: project.to_string(),
@@ -132,6 +142,16 @@ impl AssignedJob {
     pub fn with_build(mut self, settings: weft_domain::ProjectBuild) -> Self {
         if let Work::Build { build, .. } = &mut self.work {
             **build = settings;
+        }
+        self
+    }
+
+    /// The job, with where its deploy is reached and the commit its branch last went live with, when it is a build.
+    #[must_use]
+    pub fn reached_at(mut self, reached: Option<weft_domain::DeployUrls>, last: Option<String>) -> Self {
+        if let Work::Build { urls, previous, .. } = &mut self.work {
+            *urls = reached.map(Box::new);
+            *previous = last;
         }
         self
     }
@@ -186,6 +206,30 @@ mod tests {
         assert!(!format!("{assigned:?}").contains("ghs_"), "{assigned:?}");
         let anonymous = serde_json::to_value(AssignedJob::of(&job(), 60, BTreeMap::new())).unwrap();
         assert!(anonymous["work"].get("token").is_none(), "{anonymous}");
+    }
+
+    #[test]
+    fn a_build_says_where_it_is_reached_and_an_older_claim_reads_as_none() {
+        let urls = weft_domain::DeployUrls {
+            branch: "main--secret.preview.weft.app".to_owned(),
+            production: "secret.example".to_owned(),
+        };
+        let assigned =
+            AssignedJob::of(&job(), 60, BTreeMap::new()).reached_at(Some(urls), Some("abc123".to_owned()));
+        let wire = serde_json::to_value(&assigned).unwrap();
+        assert_eq!(
+            wire["work"]["urls"],
+            serde_json::json!({ "branch": "main--secret.preview.weft.app", "production": "secret.example" })
+        );
+        assert_eq!(wire["work"]["previous"], "abc123");
+        assert_eq!(serde_json::from_value::<AssignedJob>(wire).unwrap(), assigned);
+        let older = serde_json::to_value(AssignedJob::of(&job(), 60, BTreeMap::new())).unwrap();
+        assert!(older["work"].get("urls").is_none() && older["work"].get("previous").is_none(), "{older}");
+        let Work::Build { urls, previous, .. } = serde_json::from_value::<AssignedJob>(older).unwrap().work
+        else {
+            unreachable!()
+        };
+        assert_eq!((urls, previous), (None, None));
     }
 
     #[test]

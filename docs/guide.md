@@ -337,7 +337,14 @@ Every build also sees the variables Vercel gives its builds, which frameworks ma
 `VERCEL_GIT_REPO_SLUG`, `VERCEL_GIT_COMMIT_REF` (the branch) and `VERCEL_GIT_COMMIT_SHA` (none for a deploy from a
 folder). A variable the project or its deploy file sets wins, so `weft env set shop CI 0` builds with `CI=0`
 (decision 0138). A Nitro or Nuxt build sees all but `VERCEL` and `VERCEL_ENV`, so it builds the server Weft runs. With `CI=1` a lockfile out of step with `package.json` fails pnpm's and Yarn's install, as it does on
-Vercel. `VERCEL_URL` and the rest of Vercel's list, and Vercel's variables in the running app, are not given yet.
+Vercel. Builds also see where the deploy is reached and which it is: `VERCEL_URL` and `VERCEL_BRANCH_URL` (the
+branch's own address, `<branch>--<project>.<previews domain>`), `VERCEL_PROJECT_PRODUCTION_URL` (the shortest of the
+project's custom domains, or else its name on the platform's domain), `VERCEL_PROJECT_ID` and `VERCEL_DEPLOYMENT_ID`;
+the `ignoreCommand` also gets `VERCEL_GIT_PREVIOUS_SHA`, the commit the branch last went live with. The running app,
+its crons' commands and `weft run` see all of these but `CI` and the previous commit, so Next.js names the deploy's
+own address in its Open Graph images and Auth.js trusts the host it is reached at; an app from a Dockerfile sees none
+of them (decision 0139). The commit's message and author, and a framework's prefixed copies such as
+`NEXT_PUBLIC_VERCEL_URL`, are not given yet.
 
 ## Domains and HTTPS
 

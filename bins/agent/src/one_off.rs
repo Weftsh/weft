@@ -82,8 +82,8 @@ impl OneOff {
         env
     }
 
-    /// Runs `command` in a throwaway copy of the build of `revision` at `copy`, what it prints going to `log`; the
-    /// caller removes the copy.
+    /// Runs `command` in a throwaway copy of the build of `revision` at `copy`, with `env` over Vercel's variables,
+    /// what it prints going to `log`; the caller removes the copy.
     pub(crate) fn run_in_copy(
         &self,
         project: &str,
@@ -93,6 +93,11 @@ impl OneOff {
         copy: &Path,
         log: &Path,
     ) -> Result<weft_ports::CommandOutcome, String> {
+        // Vercel's variables beneath the app's own, as its processes have them (decision 0139); the caller's log
+        // redaction reads the app's own alone, since none of Vercel's is a secret.
+        let mut env = env.clone();
+        crate::vercel_vars::under(&self.data_dir, project, revision, &mut env);
+        let env = &env;
         let builds = self.data_dir.join("builds").join(project);
         let build = builds.join(revision);
         if !build.is_dir() {

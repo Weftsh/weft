@@ -1,0 +1,80 @@
+use std::collections::BTreeMap;
+
+use weft_contracts::{AssignedJob, Work};
+use weft_domain::{
+    ConfigKind, DeploySpec, DeployUrls, EnvTarget, ImageConfig, Job, JobId, JobKind, Lease, ProjectId,
+    RepoRef, RevisionId, Timestamp,
+};
+use weft_testkit::TempDir;
+
+use super::*;
+
+fn build_job() -> AssignedJob {
+    let kind = JobKind::Build {
+        project: ProjectId::parse("prj_shop").unwrap(),
+        revision: RevisionId::parse("rev_1").unwrap(),
+        repo: RepoRef::parse("acme/shop").unwrap(),
+        branch: "feature/login".to_owned(),
+        environment: EnvTarget::Preview,
+        commit: None,
+        root: None,
+        pushed: false,
+        again: None,
+        ahead: false,
+    };
+    let job = Job {
+        id: JobId::parse("job_1").unwrap(),
+        kind,
+        lease: Lease::new(3, 10),
+        created_at: Timestamp::from_millis(0),
+    };
+    let urls = DeployUrls {
+        branch: "feature-login--shop.preview.weft.app".to_owned(),
+        production: "shop.example".to_owned(),
+    };
+    AssignedJob::of(&job, 60, BTreeMap::new()).reached_at(Some(urls), Some("0ld".to_owned()))
+}
+
+#[test]
+fn keeps_what_vercel_tells_a_running_app_and_lets_the_projects_own_win() {
+    let data = TempDir::new("vercel-vars");
+    std::fs::create_dir_all(data.path().join("builds/prj_shop")).unwrap();
+    let vars = of_build(&build_job().work, &DeploySpec::empty(ConfigKind::Detected), Some("abc"));
+    keep(data.path(), "prj_shop", "rev_1", &vars).unwrap();
+    let mut env =
+        BTreeMap::from([("VERCEL_ENV".to_owned(), "mine".to_owned()), ("API".to_owned(), "x".to_owned())]);
+    under(data.path(), "prj_shop", "rev_1", &mut env);
+    let get = |key: &str| env.get(key).map(String::as_str);
+    assert_eq!((get("VERCEL"), get("CI")), (Some("1"), None));
+    assert_eq!((get("VERCEL_ENV"), get("API")), (Some("mine"), Some("x")), "the project's own win");
+    assert_eq!(get("VERCEL_TARGET_ENV"), Some("preview"));
+    assert_eq!(get("VERCEL_URL"), Some("feature-login--shop.preview.weft.app"));
+    assert_eq!(get("VERCEL_PROJECT_PRODUCTION_URL"), Some("shop.example"));
+    assert_eq!((get("VERCEL_PROJECT_ID"), get("VERCEL_DEPLOYMENT_ID")), (Some("prj_shop"), Some("rev_1")));
+    assert_eq!(
+        (get("VERCEL_GIT_COMMIT_REF"), get("VERCEL_GIT_COMMIT_SHA")),
+        (Some("feature/login"), Some("abc"))
+    );
+    assert_eq!(get("VERCEL_GIT_PREVIOUS_SHA"), None, "Vercel tells the Ignored Build Step alone");
+}
+
+#[test]
+fn a_revision_built_before_has_none_and_a_run_names_none() {
+    let data = TempDir::new("vercel-vars-none");
+    let mut env = BTreeMap::from([("API".to_owned(), "x".to_owned())]);
+    under(data.path(), "prj_shop", "rev_old", &mut env);
+    assert_eq!(env.len(), 1);
+    let run = Work::Run {
+        project: "prj_shop".to_owned(),
+        revision: "rev_1".to_owned(),
+        command: "true".to_owned(),
+    };
+    assert!(of_build(&run, &DeploySpec::empty(ConfigKind::Detected), None).is_empty());
+}
+
+#[test]
+fn an_image_app_is_told_nothing_of_vercel() {
+    let mut spec = DeploySpec::empty(ConfigKind::Dockerfile);
+    spec.image = Some(ImageConfig::default());
+    assert!(of_build(&build_job().work, &spec, Some("abc")).is_empty());
+}

@@ -34,8 +34,8 @@ command see?
 
 - Unlike Vercel, a branch whose deploys are off still shows its push, as skipped, rather than nothing: the clone that
   tells the agent so is the only place Weft can read the file.
-- `VERCEL_GIT_PREVIOUS_SHA` (the last commit Vercel deployed on the branch) is not given yet; scripts that read it,
-  such as `turbo-ignore`, fall back to `HEAD^`.
+- `VERCEL_GIT_PREVIOUS_SHA` (the last commit Vercel deployed on the branch) was not given at first, and scripts that
+  read it, such as `turbo-ignore`, fell back to `HEAD^`; decision 0139 gives it.
 - A control plane from before this release refuses to read a skipped deploy, so control planes are updated before
   agents. An agent from before it builds every push, as it did. A CLI from before it cannot read a project's
   deployments once one is skipped ("unknown variant `skipped`"), and is updated to list them.

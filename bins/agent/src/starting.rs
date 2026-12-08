@@ -84,10 +84,11 @@ impl Apps {
     }
 
     /// How a process runs: its command in its build, on the runtime its build ran on (decision 0090), with its
-    /// revision's variables, its `PORT`, and the server's public identity key, which checks who the router says opened
-    /// the app (decision 0059).
+    /// revision's variables over those Vercel gives a running app (decision 0139), its `PORT`, and the server's
+    /// public identity key, which checks who the router says opened the app (decision 0059).
     fn process_spec(&self, process: &WantedProcess, port: Option<u16>) -> Result<ProcessSpec, String> {
         let mut env = self.env(&process.project, &process.revision);
+        crate::vercel_vars::under(&self.data_dir, &process.project, &process.revision, &mut env);
         if let Some(port) = port {
             env.insert("PORT".to_owned(), port.to_string());
         }
