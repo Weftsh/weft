@@ -103,4 +103,7 @@ without being pointed at its own network?
   the bucket and never hold the object in memory: 50 MB each way through the adapter against moto peaked at 9.6 MB
   of memory. A download is written beside its file and renamed into place once whole. One PUT carries up to 5 GB,
   S3's limit for a single request; multipart upload, for anything larger, is not done yet, and a request may take
-  30 minutes.
+  30 minutes. A bucket that has not started answering a request 30 s after it was sent is given up on
+  (`ANSWERS_WITHIN`): it is out of reach, or the connection is one the far end has forgotten, and a build that asks
+  it for a kept build or cache waits that long, not the half hour. A bucket that stops answering in the middle of
+  moving a large object is still waited for until that request's half hour runs out.

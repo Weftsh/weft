@@ -1,6 +1,8 @@
 //! The adapter against an S3 stand-in on a local port (`stand_in.rs`), which answers as S3 does and checks every
 //! request's SigV4 signature, method and expiry.
 
+use std::time::Duration;
+
 use weft_domain::{BucketArea, ObjectKey};
 use weft_ports::{ObjectStore, StoreError, StoreOperation};
 use weft_testkit::blob_store::{Answer, Asked};
@@ -199,4 +201,32 @@ fn never_follows_a_redirect_off_its_endpoint() {
         assert!(store.put(&key("x"), b"kept".to_vec()).await.is_err());
         vendor.assert_nothing_followed();
     });
+}
+
+/// A bucket out of reach mid-connection, or a connection kept from before it went: each request is taken, and nothing
+/// ever comes back. Before, a call waited out `LONGEST`, half an hour, and a build waited with it.
+#[test]
+fn gives_up_on_a_bucket_that_takes_a_request_and_never_answers() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let held: Vec<_> = listener.incoming().collect();
+        drop(held);
+    });
+    let location = S3Location { endpoint, region: "us-east-1".to_owned(), bucket: "weft".to_owned() };
+    let store =
+        S3Store::new(&location, KEY, SECRET, "").unwrap().answering_within(Duration::from_millis(300));
+    let (done, said) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        run(async {
+            let answers = (
+                store.get(&key("x")).await.is_err(),
+                store.list("").await.is_err(),
+                store.put(&key("x"), b"kept".to_vec()).await.is_err(),
+            );
+            done.send(answers).unwrap();
+        });
+    });
+    let answers = said.recv_timeout(Duration::from_secs(10)).expect("still waiting on the bucket after 10 s");
+    assert_eq!(answers, (true, true, true));
 }

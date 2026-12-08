@@ -44,6 +44,11 @@ const SIGNED_FOR: Duration = Duration::from_secs(15 * 60);
 /// The most a single request may take, a large snapshot's upload included.
 const LONGEST: Duration = Duration::from_secs(30 * 60);
 
+/// How long a bucket may take to start answering a request it was sent. S3 and those like it answer in well under a
+/// second, so a bucket silent this long has stopped answering (out of reach mid-connection, or a kept connection the
+/// far end has forgotten), and the request is given up on rather than waiting out `LONGEST`.
+const ANSWERS_WITHIN: Duration = Duration::from_secs(30);
+
 #[derive(Clone)]
 pub struct S3Store {
     bucket: Bucket,
@@ -51,6 +56,8 @@ pub struct S3Store {
     /// Empty, or ends with `/`.
     prefix: String,
     http: ureq::Agent,
+    /// `ANSWERS_WITHIN`, or less in a test.
+    answers_within: Duration,
 }
 
 impl fmt::Debug for S3Store {
@@ -78,8 +85,14 @@ impl S3Store {
             .map_err(|e| S3Error::BadBucket(e.to_string()))?;
         let prefix = prefix.trim_matches('/');
         let prefix = if prefix.is_empty() { String::new() } else { format!("{prefix}/") };
-        let http = ureq::Agent::new_with_config(config().build());
-        Ok(Self { bucket, credentials: Credentials::new(key, secret), prefix, http })
+        let http = ureq::Agent::new_with_config(config(ANSWERS_WITHIN).build());
+        Ok(Self {
+            bucket,
+            credentials: Credentials::new(key, secret),
+            prefix,
+            http,
+            answers_within: ANSWERS_WITHIN,
+        })
     }
 
     /// The same store, connecting only to addresses `allowed` accepts, as the endpoint's name resolves at each
@@ -87,8 +100,16 @@ impl S3Store {
     /// the endpoint's place.
     #[must_use]
     pub fn only_to(mut self, allowed: fn(IpAddr) -> bool) -> Self {
-        let config = config().proxy(None).build();
+        let config = config(self.answers_within).proxy(None).build();
         self.http = ureq::Agent::with_parts(config, DefaultConnector::new(), Only { allowed });
+        self
+    }
+
+    /// The same store, giving up on a request the bucket has not started answering within `within`.
+    #[cfg(test)]
+    fn answering_within(mut self, within: Duration) -> Self {
+        self.answers_within = within;
+        self.http = ureq::Agent::new_with_config(config(within).build());
         self
     }
 
@@ -226,10 +247,11 @@ fn part_beside(to: &Path) -> PathBuf {
     to.with_file_name(format!(".{name}.part"))
 }
 
-fn config() -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
+fn config(answers_within: Duration) -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
     ureq::Agent::config_builder()
         .http_status_as_error(false)
         .timeout_connect(Some(Duration::from_secs(10)))
+        .timeout_recv_response(Some(answers_within))
         .timeout_global(Some(LONGEST))
         // The endpoint alone: a redirect is never followed (decision 0111).
         .max_redirects(0)
