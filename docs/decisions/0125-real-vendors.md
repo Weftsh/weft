@@ -20,7 +20,7 @@ stay out of a real account's way?
   secrets, and some spend money in them. A vendor whose settings are not in the repository's secrets fails, naming
   each secret it lacks; nothing is skipped.
 - **The same contract, behind a cargo feature.** Each adapter's crate has a feature (`openssh`, `bucket`, `clouds`,
-  `cloudflare`, `route53`) that adds a
+  `cloudflare`, `route53`, `posthog`) that adds a
   test module running the port's contract macro, unchanged, against the real vendor named by the run's settings. Off,
   nothing of it is built, so no gate and no developer's run reaches a vendor by accident.
 - **A run never meets another, or a customer.** Each case works in a place of its own: under a prefix made for the run
@@ -73,10 +73,17 @@ operator gives the control plane (a Cloudflare token with Zone → DNS → Edit;
 self-hosting names), one case at a time. No run has met a real zone yet: each needs its credentials as secrets and its
 domain as a variable.
 
+## Analytics
+
+`Analytics`'s contract sends its events by `weft-contract`, dated 1970, so a real project's can be found and left out;
+it was `team_1`, which reads like one of Weft's own teams. The job `posthog` runs it with a project's API key, at
+`WEFT_POSTHOG_HOST` when that is set, as the control plane reads them. PostHog answers a batch before it ingests it, so
+the run proves what Weft sends is taken (its host, path, body and key), not what PostHog makes of the events. Tried
+against a server on this machine that checks each of those and answers as PostHog does: both cases pass, one batch of
+two events sent. No run has met PostHog yet: it needs the key as a secret.
+
 ## Consequences
 
-- `Analytics` comes next (PostHog's capture answers alone), needing a change to its contract before it can meet a
-  real project.
 - Some contracts drive the vendor through doors only the stand-in has: Stripe's payments and a subscription's standing
   (`StripeHost::pay`, `set_status`, `expire`), GitHub's sign-in (a browser), an App's installation (made on GitHub's
   site), the mail a relay delivered (`Inbox`), Web Risk's listings and a Vercel project's fixtures. Each needs a way

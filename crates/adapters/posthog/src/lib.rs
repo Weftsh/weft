@@ -78,5 +78,9 @@ impl Analytics for PostHog {
 }
 
 #[cfg(test)]
+#[cfg(feature = "posthog")]
+#[path = "project_tests.rs"]
+mod project_tests;
+#[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
