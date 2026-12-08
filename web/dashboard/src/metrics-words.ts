@@ -23,7 +23,9 @@ export interface Bar {
 /** The period up to `now` in bars, oldest first, a bar with nothing in it where nothing was counted. */
 export function bars(minutes: readonly MinuteView[], period: Period, now: number): Bar[] {
   const width = period.perBar * MINUTE_MS;
-  const last = now - (now % width);
+  // The page reads the time every so often, not as each answer comes: a newer minute than that ends the chart.
+  const end = minutes.reduce((latest, minute) => Math.max(latest, minute.at), now);
+  const last = end - (end % width);
   const count = (period.hours * 60) / period.perBar;
   const first = last - (count - 1) * width;
   const out = Array.from({ length: count }, (_, i) => ({

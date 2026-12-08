@@ -114,7 +114,7 @@ export async function call(settings, id, inputs, options = {}) {
   const response = await settings.fetch(url, init);
   const text = await response.text();
   /** @type {any} */
-  let answer = null;
+  let answer;
   try {
     answer = text ? JSON.parse(text) : null;
   } catch {

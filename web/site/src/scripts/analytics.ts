@@ -48,7 +48,7 @@ function firstTouch(): Properties {
     const value = here.get(key);
     if (value) fresh[key] = value;
   }
-  let stored: Properties = {};
+  let stored: Properties;
   try {
     stored = JSON.parse(sessionStorage.getItem(FIRST_TOUCH) ?? "{}") as Properties;
   } catch {

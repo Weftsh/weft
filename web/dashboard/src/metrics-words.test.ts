@@ -113,6 +113,14 @@ test("says each number the way a person reads it", () => {
   assert.deepEqual([share(0, 10), share(1, 2_000), share(1, 250), share(3, 25)], ["none", "under 0.1%", "0.4%", "12%"]);
 });
 
+test("ends the chart at the newest minute counted when it is later than the time the page read", () => {
+  // The page reads the time as it opens and again every so often; a minute its next read brings may be newer.
+  const drawn = bars([minute(TWO, { requests: 3 }), minute(TWO + MINUTE_MS, { requests: 7 })], periodOf("1"), TWO + 30_000);
+  assert.equal(drawn.length, 60);
+  assert.equal(drawn.at(-1)?.at, TWO + MINUTE_MS);
+  assert.deepEqual(drawn.slice(-2).map((bar) => bar.requests), [3, 7]);
+});
+
 test("names a bar by its time of day, and what was counted in it", () => {
   const [bar] = bars([minute(TWO, { requests: 5, ok: 2, client_errors: 2, server_errors: 1, p95_us: 4_000 })], periodOf("1"), TWO).slice(-1);
   assert.ok(bar);

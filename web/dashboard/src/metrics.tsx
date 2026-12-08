@@ -18,6 +18,7 @@ import { MissingServers, RoutesAndSlowest } from "./metrics-routes.tsx";
 import { Table } from "./metrics-table.tsx";
 import { bars, count, cpu, latency, share, size, totals } from "./metrics-words.ts";
 import { useFullMetrics } from "./use-full-metrics.ts";
+import { useNow } from "./use-now.ts";
 import { useOperation } from "./use-operation.ts";
 
 /** How often the tab reads again, in milliseconds. */
@@ -106,6 +107,7 @@ function Counted({ project, hours, period }: { project: Project; hours: string |
     return () => clearInterval(every);
   }, [reload]);
   const minutes = read.data?.minutes;
+  const now = useNow(EVERY_MS);
   return (
     <>
       {read.error ? <Notice tone="error">{read.error.message}</Notice> : null}
@@ -118,7 +120,7 @@ function Counted({ project, hours, period }: { project: Project; hours: string |
       {minutes?.length ? (
         <>
           <Figures minutes={minutes} />
-          <Charts bars={bars(minutes, period, Date.now())} period={period} />
+          <Charts bars={bars(minutes, period, now)} period={period} />
           <MissingServers missing={servers.missing} what="the busiest routes and slowest requests" />
           <RoutesAndSlowest name={project.name} metrics={servers.metrics} />
           <Table name={project.name} minutes={minutes} />
@@ -134,6 +136,7 @@ function Kept({ project, period }: { project: Project; period: Period }) {
   const read = useFullMetrics(project.name, minutes);
   const { metrics } = read;
   const points = metrics ? asMinutes(metrics) : undefined;
+  const now = useNow(EVERY_MS);
   if (read.error) return <Notice tone="error">{read.error}</Notice>;
   if (read.servers === undefined) return <Loading />;
   if (read.servers === 0) {
@@ -150,7 +153,7 @@ function Kept({ project, period }: { project: Project; period: Period }) {
       {metrics && points?.length ? (
         <>
           <Figures minutes={points} hours />
-          <Charts bars={bars(points, period, Date.now())} period={period} />
+          <Charts bars={bars(points, period, now)} period={period} />
           <RoutesAndSlowest name={project.name} metrics={metrics} />
           <Table name={project.name} minutes={points} hours={metrics.step >= 3_600_000} />
         </>

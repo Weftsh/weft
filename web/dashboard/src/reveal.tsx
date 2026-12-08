@@ -9,7 +9,7 @@
 // stays open until closed.
 
 import { Button, Notice } from "@weft/ui";
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useId, useRef, useState, type ReactNode } from "react";
 
 /** What a form calls once it is done and its answer is on the page: closes it, saying `said` in its place. */
 export type Done = (said?: string) => void;
@@ -35,10 +35,9 @@ export function Reveal({
   const [chosen, choose] = useState<boolean>();
   const [said, say] = useState<string>();
   const panel = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (openAtFirst) choose((was) => was ?? true);
-  }, [openAtFirst]);
+  // Open from the start stays open once the list fills, until the person closes it: React's way to remember what an
+  // earlier drawing saw, set as this one draws.
+  if (openAtFirst && chosen === undefined) choose(true);
   const open = chosen ?? openAtFirst;
   function toggle() {
     choose(!open);
@@ -49,15 +48,16 @@ export function Reveal({
   const done = useCallback<Done>((words) => {
     choose(false);
     say(words);
-    // The form is gone: whoever typed in it carries on from the button that opened it.
-    button.current?.focus();
-  }, []);
+    // The form is gone: whoever typed in it carries on from the button that opened it. Found by its id, since the form
+    // is handed this while it draws, where a ref may not be read.
+    document.getElementById(`${id}-button`)?.focus();
+  }, [id]);
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         {heading}
         <Button
-          ref={button}
+          id={`${id}-button`}
           variant={open || quiet ? "secondary" : "primary"}
           aria-expanded={open}
           aria-controls={id}

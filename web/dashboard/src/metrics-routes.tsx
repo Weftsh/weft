@@ -10,6 +10,7 @@ import type { ReactNode } from "react";
 
 import { count, latency, stamp } from "./metrics-words.ts";
 import type { Missing } from "./use-full-metrics.ts";
+import { useNow } from "./use-now.ts";
 
 function Card({ title, label, heads, children }: { title: string; label: string; heads: readonly string[]; children: ReactNode }) {
   return (
@@ -67,7 +68,8 @@ function Routes({ name, metrics }: { name: string; metrics: FullMetrics }) {
 }
 
 function Slowest({ name, metrics }: { name: string; metrics: FullMetrics }) {
-  const now = Date.now();
+  // Only whether a request was today: a minute's ticks are plenty.
+  const now = useNow(60_000);
   return (
     <Card title="Slowest requests" label={`${name}'s slowest requests`} heads={["Request", "Took", "Status", "When"]}>
       {metrics.slowest.map((request) => (
