@@ -37,6 +37,7 @@ mod logs;
 mod members;
 mod metrics;
 mod openapi;
+mod page_policy;
 mod pages;
 mod preview_sign_in;
 mod projects;
@@ -166,19 +167,24 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route_layer(middleware::from_fn_with_state(state.clone(), crate::idempotency::once_per_key::<S>))
         .route_layer(middleware::from_fn_with_state(state.clone(), auth::require_token::<S>));
     let agents = agent_routes(&state);
-    // GitHub's and Stripe's deliveries carry no token: their signature is their credential, checked in the handler.
-    let webhooks = Router::new()
-        .route("/v1/webhooks/github", post(github::deliver::<S>))
-        .route("/v1/webhooks/stripe", post(billing::deliver::<S>));
     Router::new()
         .merge(open::<S>())
         .merge(api)
         .merge(agents)
-        .merge(webhooks)
+        .merge(webhooks::<S>())
         .merge(pages::<S>())
         // Everything else is the dashboard's (decision 0042), or the API's "no such operation".
         .fallback(dashboard::serve::<S>)
+        // Every answer is never sniffed, and every page runs only its own inline scripts (decision 0120).
+        .layer(middleware::map_response_with_state(state.clone(), page_policy::guard::<S>))
         .with_state(state)
+}
+
+/// GitHub's and Stripe's deliveries carry no token: their signature is their credential, checked in the handler.
+fn webhooks<S: Stores>() -> Router<AppState<S>> {
+    Router::new()
+        .route("/v1/webhooks/github", post(github::deliver::<S>))
+        .route("/v1/webhooks/stripe", post(billing::deliver::<S>))
 }
 
 /// What anyone may read, with no credential: whether the control plane is up, and its API's OpenAPI document.

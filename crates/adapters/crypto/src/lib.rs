@@ -17,7 +17,7 @@ mod identity;
 mod ssh;
 mod tokens;
 
-pub use crate::digest::sha256_hex;
+pub use crate::digest::{csp_hash, sha256_hex};
 pub use crate::ed25519::{Ed25519Check, Ed25519Signer};
 pub use crate::hmac::HmacSha256;
 pub use crate::identity::IdentityKey;

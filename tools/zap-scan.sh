@@ -166,31 +166,42 @@ unset ZAP_AUTH_HEADER_VALUE
 cp "$W/zap.json" "$W/zap.html" "$U/"
 
 python3 - "$U/zap.json" "$ROOT/tools/zap/accepted.tsv" << 'PY' || fail "ZAP found what tools/zap/accepted.tsv does not accept"
-import json, sys
+import fnmatch, json, sys
 report, accepted_file = sys.argv[1:]
-accepted = {}
+# Each line: the alert (its plugin id, or its alertRef for one of a plugin's alerts), the hosts it is accepted on (a
+# glob), and why.
+accepted = []
 for line in open(accepted_file):
     line = line.rstrip("\n")
     if line and not line.startswith("#"):
-        plugin, reason = line.split("\t", 1)
-        accepted[plugin] = reason
+        alert, hosts, reason = line.split("\t", 2)
+        accepted.append((alert, hosts, reason))
+def acceptance(alert, host):
+    for entry in accepted:
+        if alert["pluginid"] == entry[0] or alert.get("alertRef") == entry[0]:
+            if fnmatch.fnmatchcase(host, entry[1]):
+                return entry
+    return None
 risk = {"0": "informational", "1": "low", "2": "medium", "3": "high"}
-refused, seen = [], set()
+refused, used = [], set()
 for site in json.load(open(report)).get("site", []):
     print(site["@name"])
     for alert in sorted(site.get("alerts", []), key=lambda a: -int(a["riskcode"])):
-        seen.add(alert["pluginid"])
         uri = alert["instances"][0]["uri"] if alert.get("instances") else ""
         mark = ""
         if int(alert["riskcode"]) >= 2:
-            if alert["pluginid"] in accepted:
-                mark = f"  (accepted: {accepted[alert['pluginid']]})"
+            entry = acceptance(alert, site.get("@host", ""))
+            if entry:
+                used.add(entry)
+                mark = f"  (accepted: {entry[2]})"
             else:
                 refused.append(alert)
                 mark = "  <- not accepted"
-        print(f"  {risk[alert['riskcode']]:>13} {alert['pluginid']:>6} {alert['alert']}, {alert['count']} times, as {uri}{mark}")
-for plugin in sorted(set(accepted) - seen):
-    print(f"accepted but not found any more, so it can go from accepted.tsv: {plugin}")
+        ref = alert.get("alertRef", alert["pluginid"])
+        print(f"  {risk[alert['riskcode']]:>13} {ref:>8} {alert['alert']}, {alert['count']} times, as {uri}{mark}")
+for entry in accepted:
+    if entry not in used:
+        print(f"accepted but not found any more, so it can go from accepted.tsv: {entry[0]} on {entry[1]}")
 sys.exit(1 if refused else 0)
 PY
 say "✓ no alert of medium risk or more that tools/zap/accepted.tsv does not accept (target/zap-scan/zap.html)"

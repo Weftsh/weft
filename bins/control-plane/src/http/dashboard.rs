@@ -1,7 +1,8 @@
 //! The dashboard's files (decision 0042): a static export of `web/dashboard`, served from `WEFT_DASHBOARD_DIR`
 //! at every path the API does not answer. Hashed assets are cached for a year; pages are revalidated on every
 //! visit, so a new release is seen at once, and answered with 304 when unchanged. The Brotli or gzip copy its
-//! build writes beside each file is sent to a browser that takes it. No page may be framed by another site.
+//! build writes beside each file is sent to a browser that takes it. No page may be framed by another site, and each
+//! runs only the inline scripts it was built with (decision 0120).
 
 use std::path::Path;
 
@@ -9,10 +10,11 @@ use axum::body::Body;
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{Html, IntoResponse, Response};
-use weft_contracts::ErrorCode;
+use weft_contracts::{Domains, ErrorCode};
 use weft_domain::negotiation::{file_tag, has_already, takes_encoding};
 
 use super::Failure;
+use super::page_policy::{self, NOT_A_PAGE};
 use super::pages::page;
 use crate::state::{AppState, Stores};
 
@@ -38,8 +40,9 @@ pub(super) async fn serve<S: Stores>(
         return StatusCode::METHOD_NOT_ALLOWED.into_response();
     }
     let Some(root) = &state.dashboard else { return not_installed(path) };
-    let Some(relative) = relative(path) else { return not_found(root, &method).await };
-    let response = match file(root, &relative, &asked).await {
+    let domains = &state.domains;
+    let Some(relative) = relative(path) else { return not_found(root, &method, domains).await };
+    let response = match file(root, &relative, &asked, domains).await {
         Some(found) => found,
         // `/project` is the folder `project/`, as the export writes it: there, keeping the query.
         None if !path.ends_with('/')
@@ -49,7 +52,7 @@ pub(super) async fn serve<S: Stores>(
             return (StatusCode::PERMANENT_REDIRECT, [(header::LOCATION, format!("{path}/{query}"))])
                 .into_response();
         }
-        None => return not_found(root, &method).await,
+        None => return not_found(root, &method, domains).await,
     };
     if method == Method::HEAD {
         let (parts, _) = response.into_parts();
@@ -64,7 +67,7 @@ const COPIES: [(&str, &str); 2] = [("br", "br"), ("gz", "gzip")];
 
 /// The file at `relative` under `root` (a folder's `index.html`), as the browser asked: a compressed copy when
 /// it takes one, and `304` when its `If-None-Match` names the copy it would be sent.
-async fn file(root: &Path, relative: &str, asked: &HeaderMap) -> Option<Response> {
+async fn file(root: &Path, relative: &str, asked: &HeaderMap, domains: &Domains) -> Option<Response> {
     let mut on_disk = root.join(relative);
     if relative.is_empty() || relative.ends_with('/') {
         on_disk.push("index.html");
@@ -92,7 +95,13 @@ async fn file(root: &Path, relative: &str, asked: &HeaderMap) -> Option<Response
             (on_disk.clone(), found, None)
         }
     };
-    let mut headers = headers(&on_disk, relative.starts_with(IMMUTABLE));
+    // A page's policy is read from the page itself, whichever copy of it is sent, and on a 304 too.
+    let plain = if content_type(&on_disk).starts_with("text/html") {
+        tokio::fs::read(&on_disk).await.ok()
+    } else {
+        None
+    };
+    let mut headers = headers(&on_disk, relative.starts_with(IMMUTABLE), policy(plain.as_deref(), domains));
     headers.insert(header::VARY, HeaderValue::from_static("Accept-Encoding"));
     if let Some(encoding) = encoding {
         headers.insert(header::CONTENT_ENCODING, HeaderValue::from_static(encoding));
@@ -109,7 +118,10 @@ async fn file(root: &Path, relative: &str, asked: &HeaderMap) -> Option<Response
     if unchanged {
         return Some((StatusCode::NOT_MODIFIED, headers).into_response());
     }
-    let bytes = tokio::fs::read(&path).await.ok()?;
+    let bytes = match plain {
+        Some(bytes) if encoding.is_none() => bytes,
+        _ => tokio::fs::read(&path).await.ok()?,
+    };
     Some((StatusCode::OK, headers, bytes).into_response())
 }
 
@@ -117,23 +129,30 @@ async fn metadata(path: &Path) -> Option<std::fs::Metadata> {
     tokio::fs::metadata(path).await.ok().filter(std::fs::Metadata::is_file)
 }
 
-fn headers(file: &Path, immutable: bool) -> HeaderMap {
+/// The policy of a page with the bytes `page`, or of a file that is no page.
+fn policy(page: Option<&[u8]>, domains: &Domains) -> HeaderValue {
+    page.and_then(|bytes| std::str::from_utf8(bytes).ok())
+        .map_or(HeaderValue::from_static(NOT_A_PAGE), |html| page_policy::of(html, domains))
+}
+
+fn headers(file: &Path, immutable: bool, policy: HeaderValue) -> HeaderMap {
     let kept = if immutable { "public, max-age=31536000, immutable" } else { "no-cache" };
     HeaderMap::from_iter([
         (header::CONTENT_TYPE, HeaderValue::from_static(content_type(file))),
         (header::CACHE_CONTROL, HeaderValue::from_static(kept)),
         (header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")),
-        (header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("frame-ancestors 'none'")),
+        (header::CONTENT_SECURITY_POLICY, policy),
         (header::REFERRER_POLICY, HeaderValue::from_static("same-origin")),
     ])
 }
 
 /// The dashboard's own "not found" page, or a plain one.
-async fn not_found(root: &Path, method: &Method) -> Response {
+async fn not_found(root: &Path, method: &Method, domains: &Domains) -> Response {
     let page = root.join("404.html");
     match tokio::fs::read(&page).await {
         Ok(bytes) if *method == Method::GET => {
-            (StatusCode::NOT_FOUND, headers(&page, false), bytes).into_response()
+            (StatusCode::NOT_FOUND, headers(&page, false, policy(Some(&bytes), domains)), bytes)
+                .into_response()
         }
         _ => StatusCode::NOT_FOUND.into_response(),
     }

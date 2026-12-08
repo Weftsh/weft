@@ -206,7 +206,7 @@ async fn serves_the_dashboards_files_and_nothing_outside_them() {
     assert_eq!((home.status, home.body.as_slice()), (StatusCode::OK, b"<h1>Projects</h1>".as_slice()));
     assert_eq!(home.header(header::CONTENT_TYPE), "text/html; charset=utf-8");
     assert_eq!(home.header(header::CACHE_CONTROL), "no-cache");
-    assert_eq!(home.header(header::CONTENT_SECURITY_POLICY), "frame-ancestors 'none'");
+    assert!(home.header(header::CONTENT_SECURITY_POLICY).ends_with("frame-ancestors 'none'"));
     let page = send(&app, Method::GET, "/project/?name=shop&tab=env", &[], None).await;
     assert_eq!(page.body, b"<h1>A project</h1>");
     let bare = send(&app, Method::GET, "/project?name=shop", &[], None).await;
