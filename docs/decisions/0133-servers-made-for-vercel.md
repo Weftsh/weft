@@ -34,8 +34,10 @@ does, on a server that runs a long-lived process rather than functions?
   the repository's own `typescript` when it has one, else Node's type stripping. So no repository is edited and no
   framework is patched; a framework that moves on keeps working as long as it hands over its app in one of these ways.
 - **The files in `public` are served before the app**, as Vercel's backends serve them (`getOutputDirName: "public"`):
-  the preset sets the output directory to `public` when there is one, and the router answers from it first, passing
-  the rest to the app, as it already does for any app with an output directory.
+  the preset sets the output directory to `public`, and the router answers from it first, passing the rest to the app,
+  as it already does for any app with an output directory. (Until 8 December 2026 it did so only when the checkout
+  had a `public` before the build, so a `public` the build wrote was not served, where Vercel serves it; with none at
+  all, every request reaches the app.)
 - **A host is never written through a link the repository left.** The agent writes both hosts as it puts caches back
   (decision 0106), refusing a link anywhere on the way: a repository whose `.weft`, or a folder above its root
   directory, is a link to somewhere else on the server fails its build, where before the function host was written
