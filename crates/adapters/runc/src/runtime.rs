@@ -38,6 +38,8 @@ pub struct RuncRuntime {
     certificates: Vec<PathBuf>,
     /// The containers this runtime started or took over.
     known: Mutex<BTreeSet<String>>,
+    /// What the runtime service pinned each container's folders to (decision 0132, `sources`).
+    pub(crate) sources: Mutex<BTreeMap<String, crate::sources::Sources>>,
     /// Set by `hand_over`: dropping stops nothing.
     handed_over: AtomicBool,
     /// Whether CRIU can snapshot containers here, and why not (`snapshot::probe`).
@@ -70,6 +72,7 @@ impl RuncRuntime {
             passed,
             certificates,
             known: Mutex::default(),
+            sources: Mutex::default(),
             handed_over: AtomicBool::new(false),
             dir,
         };
@@ -165,7 +168,7 @@ impl RuncRuntime {
             .and_then(|()| std::fs::set_permissions(&rootfs, std::fs::Permissions::from_mode(0o755)))
             .and_then(|()| self.host.link(&rootfs))
             .and_then(|()| File::create(self.log(&spec.id)).map(drop))
-            .and_then(|()| crate::builds::hand_to_its_app(spec, self.host.root))
+            .and_then(|()| crate::builds::hand_to_its_app(spec, &self.build_of(spec), self.host.root))
             .and_then(|()| crate::image::ready(self, spec))
             .map_err(|e| format!("cannot prepare its container: {e}"))
     }
@@ -208,7 +211,7 @@ impl RuncRuntime {
     /// rootless one the namespace's root, which is the agent's own user; under gVisor rootless, that user itself.
     pub(crate) fn user_for(&self, spec: &ProcessSpec) -> (u32, u32) {
         match (self.host.root, self.oci.engine.gvisor()) {
-            (true, _) => owner(&spec.build),
+            (true, _) => owner(&self.build_of(spec)),
             (false, true) => (self.host.uid, self.host.gid),
             (false, false) => (0, 0),
         }
@@ -237,7 +240,7 @@ impl RuncRuntime {
                     "an app built from a Dockerfile runs in a network made for it",
                 ));
             }
-            (None, _) => config::config(&launch, &bundle.join("rootfs")),
+            (None, _) => self.pinned(spec, config::config(&launch, &bundle.join("rootfs"))),
         };
         let json = serde_json::to_vec_pretty(&config)?;
         std::fs::write(bundle.join("config.json"), json)

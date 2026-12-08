@@ -70,9 +70,14 @@ pub struct TempDir(PathBuf);
 
 impl TempDir {
     pub fn new(label: &str) -> Self {
+        Self::within(&std::env::temp_dir(), label)
+    }
+
+    /// A fresh directory in `base`, removed when dropped.
+    pub fn within(base: &Path, label: &str) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!("weft-{label}-{}-{n}", std::process::id()));
+        let path = base.join(format!("weft-{label}-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).expect("create a temp dir");
         Self(path)

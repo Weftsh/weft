@@ -1,0 +1,246 @@
+//! The runtime service (decision 0132): the agent's runc runtime run as root, for an agent that is not, so that its
+//! apps can be snapshotted with CRIU, which needs root, and held to their limits under `/weft` as a root agent's are.
+//! It answers on a unix socket only the agent's own user, and gives a container only what that user may already
+//! read: a build and its toolchain, checked and pinned (`service_pins`). What it runs as root is its own: runc,
+//! the bundles it writes, and the snapshots it keeps in its own folder, which the agent never names.
+//!
+//! The containers outlive the service, as they outlive the agent: a service started again takes them over.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::BufReader;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use weft_ports::{Runtime, RuntimeError};
+
+use crate::RuncRuntime;
+use crate::service_pins::{Allowed, Pins, process_id};
+use crate::service_wire::{self, Answer, Request, Spec, Status};
+
+/// How long the service waits for a request once a connection is open.
+const READ_WAIT: Duration = Duration::from_secs(30);
+
+#[derive(Debug)]
+pub struct RuntimeService {
+    runtime: RuncRuntime,
+    allowed: Allowed,
+    pins: Pins,
+    /// Where it keeps its snapshots: root's alone.
+    snapshots: PathBuf,
+    /// One call at a time for each process: what a start pins, a stop must not take away halfway.
+    busy: Mutex<BTreeMap<String, Arc<Mutex<()>>>>,
+}
+
+impl RuntimeService {
+    /// The service for the agent whose data folder is `data` (its user is the folder's owner), keeping what it
+    /// makes in `home` and its containers' cgroups under `cgroups` (`/weft`). Fails when runc cannot run a
+    /// container here, or the agent is root, which needs no service.
+    pub fn new(home: &Path, cgroups: &str, data: &Path) -> Result<Self, String> {
+        let owner =
+            std::fs::metadata(data).map_err(|e| format!("cannot read {}: {e}", data.display()))?.uid();
+        if owner == 0 {
+            return Err(format!(
+                "{} is root's: an agent that runs as root needs no runtime service",
+                data.display()
+            ));
+        }
+        Self::serving(home, cgroups, Allowed { data: data.to_path_buf(), uid: owner })
+    }
+
+    pub(crate) fn serving(home: &Path, cgroups: &str, allowed: Allowed) -> Result<Self, String> {
+        let own = |dir: &Path| {
+            std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+        };
+        for dir in [home.to_path_buf(), home.join("pins"), home.join("snapshots")] {
+            own(&dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
+        }
+        let runtime = RuncRuntime::new(home.join("containers"), cgroups).map_err(|e| e.to_string())?;
+        runtime.check()?;
+        let service = Self {
+            runtime,
+            allowed,
+            pins: Pins { dir: home.join("pins") },
+            snapshots: home.join("snapshots"),
+            busy: Mutex::default(),
+        };
+        // A service stopped halfway through a start leaves pins no container uses.
+        let known: BTreeSet<String> = service.runtime.processes().into_iter().map(|(id, _)| id).collect();
+        for id in service.pins.held().into_iter().filter(|id| !known.contains(id)) {
+            service.pins.unmount(&id);
+        }
+        Ok(service)
+    }
+
+    /// Whether its containers are held to their limits, and whether it can snapshot them: said once as it starts.
+    pub fn abilities(&self) -> (Result<(), String>, Result<(), String>) {
+        (self.runtime.limits(), self.runtime.snapshots())
+    }
+
+    /// Answers on `socket`, made afresh and the agent's user's alone, one thread per connection, for as long as the
+    /// process runs.
+    pub fn serve(self: Arc<Self>, socket: &Path) -> Result<(), String> {
+        let shown = socket.display();
+        drop(std::fs::remove_file(socket));
+        let listener = UnixListener::bind(socket).map_err(|e| format!("cannot listen on {shown}: {e}"))?;
+        std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o600))
+            .and_then(|()| std::os::unix::fs::chown(socket, Some(self.allowed.uid), None))
+            .map_err(|e| format!("cannot hand {shown} to the agent's user: {e}"))?;
+        for stream in listener.incoming().flatten() {
+            let service = Arc::clone(&self);
+            std::thread::spawn(move || service.answer(&stream));
+        }
+        Ok(())
+    }
+
+    /// Reads one request from `stream` and answers it, if it comes from the agent's user.
+    pub(crate) fn answer(&self, stream: &UnixStream) {
+        let asker = rustix::net::sockopt::socket_peercred(stream).map(|said| said.uid.as_raw());
+        let answer = if asker.ok() == Some(self.allowed.uid) {
+            let request = stream
+                .set_read_timeout(Some(READ_WAIT))
+                .and_then(|()| service_wire::receive(BufReader::new(stream)));
+            match request {
+                Ok(request) => self.handle(request),
+                Err(e) => Answer::Failed(format!("cannot read the request: {e}")),
+            }
+        } else {
+            Answer::Failed("the runtime service answers only the agent's user".to_owned())
+        };
+        drop(service_wire::send(&mut &*stream, &answer));
+    }
+
+    /// One call of the `Runtime` port, every process id checked before anything is done with it.
+    pub(crate) fn handle(&self, request: Request) -> Answer {
+        match request {
+            Request::Processes => {
+                let processes =
+                    self.runtime.processes().into_iter().map(|(id, status)| (id, Status::of(status)));
+                Answer::Processes(processes.collect())
+            }
+            Request::Snapshots => done(self.runtime.snapshots()),
+            Request::Start(spec) => self.in_turn(&spec.id.clone(), || self.start(spec)),
+            Request::Restore(spec) => self.in_turn(&spec.id.clone(), || self.restore(spec)),
+            Request::Stop(id) => self.in_turn(&id, || self.stop(&id)),
+            Request::Checkpoint(id) => self.in_turn(&id, || self.checkpoint(&id)),
+            Request::ForgetSnapshot(id) => self.in_turn(&id, || self.forget(&id)),
+            Request::Limit { id, limits } => {
+                self.in_turn(&id, || reason(self.runtime.limit(&id, limits.app())))
+            }
+            Request::OutputTail(id) => known(&id, || Answer::Text(self.runtime.output_tail(&id))),
+            Request::ReadOutput { id, from } => known(&id, || {
+                let (text, next) = self.runtime.read_output(&id, from);
+                Answer::Output { text, next }
+            }),
+            Request::Usage(id) => known(&id, || service_wire::usage(self.runtime.usage(&id))),
+            Request::Pids(id) => known(&id, || Answer::Pids(self.runtime.pids(&id))),
+        }
+    }
+
+    fn start(&self, spec: Spec) -> Result<(), String> {
+        let sources = self.pins.mount(&spec.id, self.allowed.open(&spec)?)?;
+        self.forget(&spec.id)?;
+        self.runtime.pin(&spec.id, sources);
+        let id = spec.id.clone();
+        let started = reason(self.runtime.start(&spec.process()));
+        if started.is_err() {
+            self.unpin(&id);
+        }
+        started
+    }
+
+    fn stop(&self, id: &str) -> Result<(), String> {
+        let stopped = reason(self.runtime.stop(id));
+        self.unpin(id);
+        stopped
+    }
+
+    /// Saves the process in a snapshot of the service's own, whatever the agent names, for `restore` to take up.
+    fn checkpoint(&self, id: &str) -> Result<(), String> {
+        let saved = reason(self.runtime.checkpoint(id, &self.snapshots.join(id)));
+        match saved {
+            Ok(()) => self.unpin(id),
+            Err(_) => drop(self.forget(id)),
+        }
+        saved
+    }
+
+    /// Runs the process again from its snapshot, which goes once it has. One that cannot be restored is kept, for
+    /// the agent to forget or to try as another process.
+    fn restore(&self, spec: Spec) -> Result<(), String> {
+        let sources = self.pins.mount(&spec.id, self.allowed.open(&spec)?)?;
+        self.runtime.pin(&spec.id, sources);
+        let id = spec.id.clone();
+        let restored = reason(self.runtime.restore(&spec.process(), &self.snapshots.join(&id)));
+        match restored {
+            Ok(()) => self.forget(&id)?,
+            Err(_) => self.unpin(&id),
+        }
+        restored
+    }
+
+    fn forget(&self, id: &str) -> Result<(), String> {
+        match std::fs::remove_dir_all(self.snapshots.join(id)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                Err(format!("cannot remove its snapshot: {e}"))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn unpin(&self, id: &str) {
+        self.runtime.unpin(id);
+        self.pins.unmount(id);
+    }
+
+    /// Runs `call` once `id` is checked, and once no other call for it runs.
+    fn in_turn(&self, id: &str, call: impl FnOnce() -> Result<(), String>) -> Answer {
+        if let Err(why) = process_id(id) {
+            return Answer::Failed(why);
+        }
+        let turn = Arc::clone(self.busy().entry(id.to_owned()).or_default());
+        let held = turn.lock().unwrap_or_else(PoisonError::into_inner);
+        let answer = done(call());
+        drop(held);
+        let mut busy = self.busy();
+        // No one else holds it but the map and this call: no one waits for it.
+        if Arc::strong_count(&turn) == 2 {
+            busy.remove(id);
+        }
+        answer
+    }
+
+    fn busy(&self) -> MutexGuard<'_, BTreeMap<String, Arc<Mutex<()>>>> {
+        self.busy.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// Answers `read` for a process id, and refuses anything else.
+fn known(id: &str, read: impl FnOnce() -> Answer) -> Answer {
+    match process_id(id) {
+        Ok(()) => read(),
+        Err(why) => Answer::Failed(why),
+    }
+}
+
+fn done(result: Result<(), String>) -> Answer {
+    result.map_or_else(Answer::Failed, |()| Answer::Done)
+}
+
+/// Why a call failed: the agent's side says which call it was.
+fn reason(result: Result<(), RuntimeError>) -> Result<(), String> {
+    result.map_err(|e| match e {
+        RuntimeError::Start { reason, .. }
+        | RuntimeError::Stop { reason, .. }
+        | RuntimeError::Limit { reason, .. }
+        | RuntimeError::Snapshot { reason, .. }
+        | RuntimeError::Restore { reason, .. } => reason,
+    })
+}
+
+#[cfg(test)]
+#[path = "service_tests.rs"]
+mod tests;

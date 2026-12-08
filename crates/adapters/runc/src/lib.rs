@@ -19,7 +19,12 @@ mod limits;
 mod log;
 mod network;
 mod runtime;
+mod service;
+mod service_client;
+mod service_pins;
+mod service_wire;
 mod snapshot;
+mod sources;
 mod usage;
 
 #[cfg(test)]
@@ -35,3 +40,5 @@ mod with_runsc;
 pub use builds::BuildContainers;
 pub use cli::Engine;
 pub use runtime::RuncRuntime;
+pub use service::RuntimeService;
+pub use service_client::ServiceRuntime;

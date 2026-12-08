@@ -146,6 +146,14 @@ pub trait Runtime {
         let _ = image;
         Err(RuntimeError::Restore { id: spec.id.clone(), reason: self.snapshots().err().unwrap_or_default() })
     }
+
+    /// Forgets the snapshot `checkpoint` saved of `id`, where this runtime keeps it itself rather than in the image
+    /// it was given (decision 0132): what the caller does to its own image when it no longer wants it. A runtime
+    /// that keeps nothing of its own has nothing to do.
+    fn forget_snapshot(&self, id: &str) -> Result<(), RuntimeError> {
+        let _ = id;
+        Ok(())
+    }
 }
 
 /// A shared runtime is a runtime, so a test can keep a handle on what it hands over.
@@ -200,5 +208,9 @@ impl<R: Runtime + ?Sized> Runtime for Arc<R> {
 
     fn restore(&self, spec: &ProcessSpec, image: &Path) -> Result<(), RuntimeError> {
         (**self).restore(spec, image)
+    }
+
+    fn forget_snapshot(&self, id: &str) -> Result<(), RuntimeError> {
+        (**self).forget_snapshot(id)
     }
 }
