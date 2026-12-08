@@ -1,23 +1,34 @@
-//! ESLint and Prettier on every web package (decision 0128): `pnpm --dir web run lint`, seconds, before the web
-//! gates that take minutes, so a misplaced space or a rule broken fails a run before the browsers start.
+//! ESLint and Prettier on every web package (decision 0128): `pnpm --dir web run lint`, seconds, so a misplaced space
+//! or a rule broken fails a run before the browsers start. It runs beside clippy and the tests, as Semgrep does: the
+//! install and the lint take one processor for seconds and read and write nothing the Rust gates do, and on its own,
+//! in a run that has every gate, it was the 15 seconds that took the run past its ten minutes.
 
 use std::path::Path;
 
 use crate::Result;
+use crate::background::Background;
 use crate::gates::{Mode, has_tool, missing};
-use crate::site::pnpm;
 
-pub(crate) fn gate(root: &Path, mode: Mode) -> Result {
+/// Starts the install and the lint, or says why it cannot.
+pub(crate) fn start(root: &Path, mode: Mode) -> Result<Option<Background>> {
     if !has_tool("pnpm", &["--version"]) {
-        return missing("pnpm (Node 22 and `corepack enable`)", mode);
+        missing("pnpm (Node 22 and `corepack enable`)", mode)?;
+        return Ok(None);
     }
-    let web = root.join("web");
-    pnpm(&web, &["install", "--frozen-lockfile", "--prefer-offline"], &[])?;
-    pnpm(&web, &["run", "lint"], &[]).map_err(|failed| {
+    let script = "pnpm install --frozen-lockfile --prefer-offline && pnpm run lint";
+    let env = [("COREPACK_ENABLE_DOWNLOAD_PROMPT", "0")];
+    Background::start(&root.join("web"), "the web lint", "sh", &["-c", script], &env).map(Some)
+}
+
+/// Waits for it, and says what to run when it failed.
+pub(crate) fn finish(lint: Option<Background>) -> Result {
+    let Some(lint) = lint else { return Ok(()) };
+    let took = lint.finish(false).map_err(|failed| {
         format!(
-            "{failed}: `pnpm --dir web run format` writes Prettier's layout and ESLint's fixes; what is left \
-             is ESLint's to read"
+            "{failed}: `pnpm --dir web run format` writes Prettier's layout and ESLint's fixes; what is left is \
+             ESLint's to read"
         )
-        .into()
-    })
+    })?;
+    println!("  {:.1}s since it started", took.as_secs_f64());
+    Ok(())
 }

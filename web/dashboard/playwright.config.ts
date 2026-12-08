@@ -6,7 +6,7 @@
 // plane bills through the Stripe stand-in (decision 0087), at another loopback address so its sign-in cookie is its
 // own, with open sign-up: each scenario there signs in as someone new, whose team, and plan, start from nothing.
 // `cargo build -p weft-control-plane` and `pnpm build` first (`cargo xtask gates` does both); `pnpm test` runs the
-// features in two shards side by side (tests/shards.mjs), `npx playwright test` in one. `CHROME_PATH`
+// features in three shards side by side (tests/shards.mjs), `npx playwright test` in one. `CHROME_PATH`
 // picks the browser. The operator's token is made here, for this run, and handed to the control plane through
 // its environment: never on a command line.
 
@@ -97,7 +97,9 @@ export default defineConfig({
   testDir,
   outputDir: `test-results/shard-${SHARD}`,
   workers: 1,
-  fullyParallel: false,
+  // The shards split the scenarios between them one by one, not file by file: of whole files they held 58, 58 and 39
+  // and the run waited on the larger. Each shard still runs its own one at a time.
+  fullyParallel: true,
   forbidOnly: true,
   reporter: [["list"]],
   use: {

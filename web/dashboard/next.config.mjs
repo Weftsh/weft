@@ -8,4 +8,8 @@ export default {
   transpilePackages: ["@weft/ui", "@weft/sdk"],
   poweredByHeader: false,
   devIndicators: false,
+  // Its types are checked once, by `tsc` over the whole tsconfig after the build (`pnpm run typecheck`, which the
+  // dashboard's gate runs): Next's own pass checked the same files less the tests, 8.5 s more of every CI run. The
+  // build still writes the route types in .next/types that the check reads.
+  typescript: { ignoreBuildErrors: true },
 };

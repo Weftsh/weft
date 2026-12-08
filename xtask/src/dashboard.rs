@@ -1,6 +1,6 @@
 //! The dashboard's gate (decision 0042): install from the lockfile; `web/sdk`'s and `web/ui`'s tests and types; the
 //! dashboard's static build and types; then its features (specs/features/dashboard) in a real browser against the
-//! real control plane, in two shards side by side (`web/dashboard/tests/shards.mjs`), each with its own control
+//! real control plane, in three shards side by side (`web/dashboard/tests/shards.mjs`), each with its own control
 //! planes and stand-ins. The control plane builds beside the Node steps, and the type checks (each `tsc` on one
 //! processor) beside the build, the dashboard's once its build has ended. Needs pnpm (corepack gives the pinned one)
 //! and a Chrome (`CHROME_PATH`, as the site's gate finds it).
