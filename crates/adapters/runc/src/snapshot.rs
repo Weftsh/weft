@@ -122,9 +122,18 @@ impl RuncRuntime {
             .and_then(|()| File::options().append(true).open(self.log(id)))
             .map_err(|e| format!("cannot prepare its restore: {e}"))?;
         let errors = log.try_clone().map_err(|e| e.to_string())?;
-        // As `make` runs runc: what it makes for mount points must be ones the app's user can pass through.
+        // As `make` runs runc: what it makes for mount points must be ones the app's user can pass through. And in a
+        // mount namespace of its own, private: before CRIU restores the container, runc mounts each of its bind mounts
+        // under its root in the namespace runc runs in, recursively, and takes them away again; where the server's
+        // mounts are shared, as systemd makes them, taking away its copy of the server's `/sys` takes the server's
+        // own `/sys/fs/cgroup` with it.
         let ran = Command::new("sh")
-            .args(["-c", "umask 022 && exec runc \"$@\"", "runc", "--root"])
+            .args([
+                "-c",
+                "umask 022 && exec unshare --mount --propagation private -- runc \"$@\"",
+                "runc",
+                "--root",
+            ])
             .arg(self.dir.join("state"))
             .args(["restore", "--detach", "--image-path"])
             .arg(image)

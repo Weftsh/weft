@@ -17,6 +17,9 @@ Checkpointing an app's runc container (`runc checkpoint --image-path <dir> <id>`
 6. Then, there: `FS mnt ./sys/kernel/config dev 0x15 root / unsupported`.
 7. A Node app, frozen through the whole stack: CRIU could not parse a file it had open,
    `anon_inode:[io_uring]`, then `Can't open <pid>'s mapfile link`.
+8. On fresh Debian 13 and Ubuntu 26.04 machines (the VM test, `tools/vm-test.sh`), the first wake of a snapshotted
+   app failed, and so did everything runc started after it: `runc run failed: no cgroup mount found in mountinfo`.
+   The server itself had lost its `/sys/fs/cgroup`. CI's runner, with the same runc and CRIU, never showed it.
 
 ## Why
 
@@ -38,6 +41,12 @@ Checkpointing an app's runc container (`runc checkpoint --image-path <dir> <id>`
    is outside the container, but not the mounts an `rbind` brings along.
 7. Node's libuv opens an io_uring to batch `epoll_ctl`, whatever `UV_USE_IO_URING` says (libuv 1.51), and CRIU
    cannot save one.
+8. Before CRIU restores a container, runc mounts each of its bind mounts under the container's root, recursively, in
+   the mount namespace runc itself runs in, and takes them away again lazily (`prepareCriuRestoreMounts`). A bind of a
+   shared mount joins its peer group, so its copy of the server's `/sys` is a peer of the server's own; taking away the
+   copy's `/sys/fs/cgroup` is propagated to its peers, and the server's own goes too. Under systemd every mount is
+   shared. On CI's runner the snapshot tests passed, so its jobs' mounts are not peers of the machine's (mounts that
+   are its slaves would explain it); the test below makes them shared, as a server's are.
 
 ## What fixed it
 
@@ -58,10 +67,16 @@ Checkpointing an app's runc container (`runc checkpoint --image-path <dir> <id>`
    `/sys` show the `rbind` carrying them in (`shows_the_servers_sys_without_what_is_mounted_under_it`).
 7. The container's seccomp profile answers the io_uring calls with `ENOSYS`, as a kernel without io_uring would,
    and libuv goes on with plain epoll. Docker's default profile denies io_uring as well.
+8. `runc restore` runs in a mount namespace of its own, private (`unshare --mount --propagation private`), so what it
+   mounts and takes away there reaches nothing of the server's. To see the propagation without CRIU, in a throwaway
+   namespace: `unshare -m --propagation unchanged sh -c 'mount --make-rshared /; mkdir -p /tmp/x/sys; mount --rbind
+   /sys /tmp/x/sys; umount -l /tmp/x/sys; findmnt /sys/fs/cgroup'` finds nothing.
 
 ## How to check
 
 `cargo nextest run -p weft-adapter-runc snapshot` on a machine whose root has `CAP_SYS_RESOURCE` (CI's runners):
 `snapshot::with_criu::takes_an_app_up_again_where_it_was` keeps a counter's memory across a snapshot, and
 `takes_a_node_app_up_again_where_it_was` a Node one's. `runs_node_without_an_io_uring_which_the_kernel_refuses_it`
-runs anywhere the container tests do.
+runs anywhere the container tests do. `restores_an_app_without_taking_away_what_the_server_has_mounted` runs itself
+again in a mount namespace cut off from the machine's and then shared throughout, as a server's under systemd are,
+and fails if a restore takes away its `/sys/fs/cgroup`; with the patch in 4, it runs in the sandbox too.
