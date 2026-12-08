@@ -3,7 +3,9 @@ Feature: Deploy on push
   ready, any other branch gets its preview. GitHub signs every delivery with the webhook secret; a delivery that is unsigned, or
   signed with anything else, is refused and deploys nothing. The project's own vercel.json may skip a push, as on
   Vercel: a branch whose deploys `git.deploymentEnabled` turns off, or one its `ignoreCommand` exits 0 for, told
-  the commit the branch last went live with and what the pushed commit says of itself. A deploy someone asks for builds whatever they say.
+  the commit the branch last went live with, what the pushed commit says of itself and what GitHub says of the push: the
+  repository's id, the login of the commit's author and the pull request open from the branch (decision 0142). A deploy
+  someone asks for builds whatever they say.
 
   Background:
     Given the control plane is running
@@ -84,6 +86,41 @@ Feature: Deploy on push
     When GitHub delivers a push of "main" at commit "2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e" by "Ada Lovelace" saying "Fix the cart" to acme/shop
     And the server takes its next job
     Then production serves the latest deployment
+
+  Scenario: A push's build is told GitHub's ids for the repository and the commit's author
+    Given the repository acme/shop has this vercel.json:
+      """
+      { "buildCommand": "mkdir -p public && echo \"$VERCEL_GIT_REPO_ID $VERCEL_GIT_COMMIT_AUTHOR_LOGIN pr=$VERCEL_GIT_PULL_REQUEST_ID.\" > public/env.txt", "outputDirectory": "public" }
+      """
+    And a server is connected
+    When GitHub delivers a push of "main" at commit "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d" by GitHub user "ada" to acme/shop, repository 117716146
+    And the server takes its next job
+    Then the router on that server answers "shop.weft.test/env.txt" with "117716146 ada pr=."
+
+  Scenario: The ignoreCommand is told the pull request open from the pushed branch
+    Given the repository acme/shop has this vercel.json:
+      """
+      { "buildCommand": "true", "ignoreCommand": "[ \"$VERCEL_GIT_PULL_REQUEST_ID\" = 7 ]" }
+      """
+    And pull request #7 from "feature/login" is open on acme/shop
+    And a server is connected
+    When GitHub delivers a push of "feature/login" at commit "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d" by GitHub user "ada" to acme/shop, repository 117716146
+    And the server takes its next job
+    Then `weft deployments list shop` shows the latest deployment as "skipped"
+    When GitHub delivers a push of "feature/other" at commit "2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e" by GitHub user "ada" to acme/shop, repository 117716146
+    And the server takes its next job
+    Then the server built it and reported back
+
+  Scenario: A deploy that is not a push keeps what GitHub said of its commit
+    Given the repository acme/shop is an app that answers with its VERCEL_GIT_COMMIT_AUTHOR_LOGIN variable
+    And a server is connected
+    When GitHub delivers a push of "main" at commit "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d" by GitHub user "ada" to acme/shop, repository 117716146
+    And the server takes its next job
+    Then the router on that server answers "shop.weft.test/" with "ada at /"
+    When I run `weft env set shop GREETING hello`
+    And the server takes its next job
+    Then shop has 2 deployments
+    And the router on that server answers "shop.weft.test/" with "ada at /"
 
   Scenario: A deploy someone asks for builds whatever vercel.json says of pushes
     Given the repository acme/shop has this vercel.json:

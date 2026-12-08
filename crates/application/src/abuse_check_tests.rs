@@ -79,6 +79,7 @@ impl World {
                 warnings: Vec::new(),
                 running: None,
                 smoke: None,
+                github: None,
                 created_at: self.clock.now(),
             }))
             .unwrap();

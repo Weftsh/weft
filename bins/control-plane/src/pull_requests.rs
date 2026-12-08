@@ -15,6 +15,9 @@ use weft_ports::{PullRequestError, PullRequests};
 
 use crate::state::{AppState, Stores};
 
+/// How long a push waits to hear which pull request is open from its branch.
+const PULL_REQUEST_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
 type Boxed<'a, T> = Pin<Box<dyn Future<Output = Result<T, PullRequestError>> + Send + 'a>>;
 
 pub(crate) trait CommentOnPullRequests: Send + Sync {
@@ -123,6 +126,30 @@ impl<S: Stores> AppState<S> {
             }
         }
         self.pull_requests.clone().map(Held)
+    }
+
+    /// The pull request open from `branch` of the repository `projects` are on, as GitHub lists them to the first of
+    /// their commenters that answers (decision 0142): the newest, when several are open from it to different bases.
+    /// `None` when no code host was given, none is open, or none answers within five seconds, which is logged: a push
+    /// deploys all the same, its pull request unsaid, and GitHub waits ten seconds for a webhook's answer.
+    pub(crate) async fn open_pull_request(&self, projects: &[Project], branch: &str) -> Option<u64> {
+        if self.pull_requests.is_none() && self.app_pull_requests.is_none() {
+            return None;
+        }
+        let ask = async {
+            for project in projects {
+                let Some(held) = self.commenter(project).await else { continue };
+                match held.open_for(&project.repo, branch).await {
+                    Ok(open) => return open.into_iter().max(),
+                    Err(error) => eprintln!("pull requests open from {} {branch}: {error}", project.repo),
+                }
+            }
+            None
+        };
+        tokio::time::timeout(PULL_REQUEST_WAIT, ask).await.unwrap_or_else(|_| {
+            eprintln!("pull requests open from {branch}: GitHub did not answer in {PULL_REQUEST_WAIT:?}");
+            None
+        })
     }
 
     async fn update_comment(&self, held: Held, project: &Project, branch: &str) -> Result<usize, String> {

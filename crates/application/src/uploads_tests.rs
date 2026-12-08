@@ -164,7 +164,7 @@ fn deploys_an_upload_once_as_a_deploy_with_no_commit() {
     let (upload, _) = world.upload(false);
     world.receive(&upload, b"abcd", DIGEST).unwrap();
     let (revision, job) = world.deploy(&shop(), &upload).unwrap();
-    assert_eq!(revision.commit, None);
+    assert_eq!((revision.commit, revision.github), (None, None), "no commit, so nothing GitHub said of one");
     assert!(
         matches!(&job.kind, JobKind::Build { commit: None, revision: built, .. } if built == &revision.id)
     );

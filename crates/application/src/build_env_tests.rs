@@ -30,6 +30,7 @@ fn framework_env(
         branch: format!("{}--shop.preview.weft.app", branch.replace('/', "-")),
         production: "shop.weft.app".to_owned(),
     };
+    let said = weft_domain::GitHubIds::new(Some(117_716_146), Some("ada"), None);
     let request = BuildRequest {
         repo: &repo,
         branch,
@@ -50,6 +51,7 @@ fn framework_env(
             revision: "rev_1",
             urls: Some(&urls),
             previous: Some("0ld"),
+            github: Some(&said),
         },
     };
     let env: Vec<(String, String)> = env.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
@@ -91,6 +93,12 @@ fn gives_a_build_the_variables_vercel_gives_its_builds() {
     );
     assert_eq!(values(&env, "VERCEL_PROJECT_PRODUCTION_URL"), ["shop.weft.app"]);
     assert!(values(&env, "VERCEL_GIT_PREVIOUS_SHA").is_empty(), "the ignoreCommand's alone");
+    assert_eq!(
+        (values(&env, "VERCEL_GIT_REPO_ID"), values(&env, "VERCEL_GIT_COMMIT_AUTHOR_LOGIN")),
+        (vec!["117716146"], vec!["ada"]),
+        "what GitHub said of the push (decision 0142)"
+    );
+    assert_eq!(values(&env, "VERCEL_GIT_PULL_REQUEST_ID"), [""], "no pull request open from the branch");
     assert_eq!(values(&commands_env("main", &[]), "VERCEL_ENV"), ["production"]);
     assert!(values(&env, "GIT_CONFIG_COUNT").is_empty(), "git's trust is the ignoreCommand's alone");
 }

@@ -12,6 +12,7 @@ fn deploy(source: &FixtureSource, runner: &ScriptedRunner, branch: &str, pushed:
         branch: "feature-login--shop.preview.weft.app".to_owned(),
         production: "shop.example".to_owned(),
     };
+    let said = weft_domain::GitHubIds::new(Some(117_716_146), Some("ada"), None);
     let request = BuildRequest {
         repo: &repo,
         branch,
@@ -32,6 +33,7 @@ fn deploy(source: &FixtureSource, runner: &ScriptedRunner, branch: &str, pushed:
             revision: "rev_1",
             urls: Some(&urls),
             previous: Some("0ld"),
+            github: Some(&said),
         },
     };
     run_build(
@@ -101,6 +103,15 @@ fn gives_the_ignore_command_what_vercel_gives_it_and_the_projects_variables() {
     assert_eq!((value("GIT_CONFIG_KEY_0"), value("GIT_CONFIG_VALUE_0")), (vec!["safe.directory"], vec!["*"]));
     assert_eq!(value("API"), ["x"], "the project's own variables too");
     assert_eq!(value("VERCEL_GIT_PREVIOUS_SHA"), ["0ld"], "the commit its branch last went live with");
+    assert_eq!(
+        (
+            value("VERCEL_GIT_REPO_ID"),
+            value("VERCEL_GIT_COMMIT_AUTHOR_LOGIN"),
+            value("VERCEL_GIT_PULL_REQUEST_ID")
+        ),
+        (vec!["117716146"], vec!["ada"], vec![""]),
+        "what GitHub said of the push (decision 0142)"
+    );
     assert_eq!(value("VERCEL_URL"), ["feature-login--shop.preview.weft.app"]);
     assert_eq!(
         (value("VERCEL_PROJECT_ID"), value("VERCEL_DEPLOYMENT_ID")),

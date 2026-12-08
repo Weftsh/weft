@@ -97,6 +97,7 @@ impl World {
                 warnings: Vec::new(),
                 running: None,
                 smoke: None,
+                github: None,
                 created_at: Timestamp::from_millis(0),
             }))
             .unwrap();

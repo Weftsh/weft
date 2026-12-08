@@ -219,37 +219,6 @@ fn fails_a_build_whose_server_stopped_responding_on_every_attempt() {
 }
 
 #[test]
-fn deploys_a_pushed_commit_once_however_often_it_is_delivered() {
-    let world = World::new();
-    let first = block_on(world.builds().deploy_push(&project(), "feature/x", PUSHED)).unwrap();
-    let (revision, job) = first.expect("the first delivery deploys");
-    assert_eq!(revision.commit.as_deref(), Some(PUSHED));
-    let JobKind::Build { commit, .. } = &job.kind else { panic!("a build") };
-    assert_eq!(commit.as_deref(), Some(PUSHED));
-    assert!(block_on(world.builds().deploy_push(&project(), "feature/x", PUSHED)).unwrap().is_none());
-    // The same commit on another branch, or the next commit, is a deploy of its own.
-    assert!(block_on(world.builds().deploy_push(&project(), "main", PUSHED)).unwrap().is_some());
-    assert!(block_on(world.builds().deploy_push(&project(), "feature/x", NEXT)).unwrap().is_some());
-}
-
-#[test]
-fn deploys_a_pushed_commit_again_after_it_failed() {
-    let world = World::new();
-    let (_, job) = block_on(world.builds().deploy_push(&project(), "main", PUSHED)).unwrap().unwrap();
-    let claimed = block_on(world.builds().claim(&server("s1"), &TeamId::first(), |_| true)).unwrap().unwrap();
-    assert_eq!(claimed.id, job.id);
-    block_on(world.builds().report(
-        &job.id,
-        &server("s1"),
-        BuildEnd::Failed("flaky".into()),
-        Vec::new(),
-        None,
-    ))
-    .unwrap();
-    assert!(block_on(world.builds().deploy_push(&project(), "main", PUSHED)).unwrap().is_some());
-}
-
-#[test]
 fn refuses_a_branch_or_commit_git_could_take_for_an_option_and_queues_nothing() {
     let world = World::new();
     let attack = "--upload-pack=touch /tmp/x";
@@ -257,7 +226,7 @@ fn refuses_a_branch_or_commit_git_could_take_for_an_option_and_queues_nothing() 
     assert!(matches!(by_commit, Err(BuildError::Deploy(DeployError::Ref(_)))), "{by_commit:?}");
     let by_branch = block_on(world.builds().deploy(&project(), attack, None));
     assert!(matches!(by_branch, Err(BuildError::Deploy(DeployError::Ref(_)))), "{by_branch:?}");
-    let by_push = block_on(world.builds().deploy_push(&project(), "main", attack));
+    let by_push = block_on(world.builds().deploy_push(&project(), "main", attack, GitHubIds::default()));
     assert!(by_push.is_err(), "{by_push:?}");
     assert!(block_on(world.deployments.revisions(&project().id)).unwrap().is_empty());
     assert!(block_on(world.builds().claim(&server("s1"), &TeamId::first(), |_| true)).unwrap().is_none());
@@ -398,3 +367,6 @@ mod skip;
 
 #[path = "builds_move_tests.rs"]
 mod moves;
+
+#[path = "builds_push_tests.rs"]
+mod push;

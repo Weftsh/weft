@@ -42,6 +42,7 @@ fn a_running_app_sees_every_variable_a_build_sees_but_ci() {
         branch: "main",
         commit: Some("abc"),
         note: None,
+        github: None,
         urls: Some(&urls),
     };
     let run = env.run();
@@ -76,6 +77,7 @@ fn a_deploy_with_no_commit_or_urls_names_neither() {
         branch: "feature/login",
         commit: None,
         note: None,
+        github: None,
         urls: None,
     };
     let build = env.build();
@@ -84,6 +86,8 @@ fn a_deploy_with_no_commit_or_urls_names_neither() {
         "VERCEL_GIT_COMMIT_SHA",
         "VERCEL_GIT_COMMIT_MESSAGE",
         "VERCEL_GIT_COMMIT_AUTHOR_NAME",
+        "VERCEL_GIT_REPO_ID",
+        "VERCEL_GIT_PULL_REQUEST_ID",
         "VERCEL_URL",
         "VERCEL_BRANCH_URL",
         "VERCEL_PROJECT_PRODUCTION_URL",
@@ -105,6 +109,7 @@ fn a_commit_that_says_who_made_it_and_why_tells_the_build_and_the_app_and_their_
         branch: "main",
         commit: Some("abc"),
         note: Some(&note),
+        github: None,
         urls: Some(&urls),
     };
     for vars in [env.run(), env.build()] {
@@ -119,6 +124,41 @@ fn a_commit_that_says_who_made_it_and_why_tells_the_build_and_the_app_and_their_
     );
 }
 
+#[test]
+fn what_github_said_of_a_push_tells_the_build_and_the_app_and_a_branch_with_no_pull_request_says_so_empty() {
+    let repo = RepoRef::parse("acme/shop").unwrap();
+    let urls = DeployUrls::of(&slug("shop"), "feature/login", &[], OURS);
+    let said = GitHubIds::new(Some(117_716_146), Some("ada"), Some(7));
+    let env = VercelEnv {
+        production: false,
+        project: "prj_1",
+        deployment: "rev_1",
+        repo: &repo,
+        branch: "feature/login",
+        commit: Some("abc"),
+        note: None,
+        github: Some(&said),
+        urls: Some(&urls),
+    };
+    for vars in [env.run(), env.build()] {
+        assert_eq!(get(&vars, "VERCEL_GIT_REPO_ID"), Some("117716146"));
+        assert_eq!(get(&vars, "VERCEL_GIT_COMMIT_AUTHOR_LOGIN"), Some("ada"));
+        assert_eq!(get(&vars, "VERCEL_GIT_PULL_REQUEST_ID"), Some("7"));
+    }
+    assert_eq!(
+        get(&prefixed("NEXT_PUBLIC_", &env.build()), "NEXT_PUBLIC_VERCEL_GIT_PULL_REQUEST_ID"),
+        Some("7")
+    );
+    let repo_only = GitHubIds::new(Some(117_716_146), None, None);
+    let vars = VercelEnv { github: Some(&repo_only), ..env }.build();
+    assert_eq!(get(&vars, "VERCEL_GIT_PULL_REQUEST_ID"), Some(""));
+    assert_eq!(get(&vars, "VERCEL_GIT_COMMIT_AUTHOR_LOGIN"), None);
+    let vars = VercelEnv { github: None, ..env }.build();
+    for name in ["VERCEL_GIT_REPO_ID", "VERCEL_GIT_COMMIT_AUTHOR_LOGIN", "VERCEL_GIT_PULL_REQUEST_ID"] {
+        assert_eq!(get(&vars, name), None, "{name}");
+    }
+}
+
 fn revision(id: &str, branch: &str, commit: Option<&str>, status: RevisionStatus, at: u64) -> Revision {
     Revision {
         id: RevisionId::parse(id).unwrap(),
@@ -131,6 +171,7 @@ fn revision(id: &str, branch: &str, commit: Option<&str>, status: RevisionStatus
         warnings: Vec::new(),
         running: None,
         smoke: None,
+        github: None,
         created_at: crate::time::Timestamp::from_millis(at),
     }
 }

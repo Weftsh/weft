@@ -16,7 +16,7 @@ use crate::archive::Made;
 /// that will not read, or an image's app, which is not one made for Vercel and sees the project's variables alone, as
 /// its build does (decision 0138).
 pub(crate) fn of_build(work: &Work, spec: &DeploySpec, made: &Made) -> Vec<(String, String)> {
-    let Work::Build { project, revision, repo, branch, production, urls, .. } = work else {
+    let Work::Build { project, revision, repo, branch, production, urls, github, .. } = work else {
         return Vec::new();
     };
     if spec.image.is_some() {
@@ -31,6 +31,7 @@ pub(crate) fn of_build(work: &Work, spec: &DeploySpec, made: &Made) -> Vec<(Stri
         branch,
         commit: made.commit.as_deref(),
         note: made.note.as_ref(),
+        github: github.as_deref(),
         urls: urls.as_deref(),
     }
     .run()
@@ -39,9 +40,13 @@ pub(crate) fn of_build(work: &Work, spec: &DeploySpec, made: &Made) -> Vec<(Stri
 /// Which deploy `work` builds and where it is reached, for what its build and its `ignoreCommand` are told.
 pub(crate) fn deployment(work: &Work) -> Deployment<'_> {
     match work {
-        Work::Build { project, revision, urls, previous, .. } => {
-            Deployment { project, revision, urls: urls.as_deref(), previous: previous.as_deref() }
-        }
+        Work::Build { project, revision, urls, previous, github, .. } => Deployment {
+            project,
+            revision,
+            urls: urls.as_deref(),
+            previous: previous.as_deref(),
+            github: github.as_deref(),
+        },
         Work::Run { .. } => Deployment::default(),
     }
 }

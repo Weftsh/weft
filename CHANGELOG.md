@@ -57,6 +57,9 @@ The first release, 0.1.0, will hold everything below.
 - Builds, the `ignoreCommand` and the running app are told what the commit says and who made it
   (`VERCEL_GIT_COMMIT_MESSAGE`, `VERCEL_GIT_COMMIT_AUTHOR_NAME`), so an `ignoreCommand` can skip the push whose commit
   message asks, as on Vercel.
+- A deploy GitHub pushed is told the repository's id, the login of the commit's author and the pull request open from
+  its branch (`VERCEL_GIT_REPO_ID`, `VERCEL_GIT_COMMIT_AUTHOR_LOGIN`, `VERCEL_GIT_PULL_REQUEST_ID`), at build and run
+  time and in the `ignoreCommand`, so one can build only the pushes that have a pull request.
 - A preview for every branch, behind GitHub sign-in, linked from its pull request with a smoke test and a
   screenshot; share links for reviewers without GitHub, and bypass tokens for CI and coding agents.
 - Production on your own domain, with HTTPS certificates each server gets for itself, a check of the DNS record it

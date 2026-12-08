@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use weft_domain::{
-    CommitNote, ConfigKind, DeploySpec, DeployUrls, ProjectBuild, RepoRef, RepoToken, RootDirectory,
-    Toolchain,
+    CommitNote, ConfigKind, DeploySpec, DeployUrls, GitHubIds, ProjectBuild, RepoRef, RepoToken,
+    RootDirectory, Toolchain,
 };
 use weft_ports::{
     BuildCache, CommandRunner, CommandSpec, ConfigSource, Fetched, FrameworkDetector, ImageBuilder, Provided,
@@ -73,6 +73,8 @@ pub struct Deployment<'a> {
     pub urls: Option<&'a DeployUrls>,
     /// The commit its branch last went live with, which the `ignoreCommand` alone is told (`VERCEL_GIT_PREVIOUS_SHA`).
     pub previous: Option<&'a str>,
+    /// What GitHub said of it (decision 0142).
+    pub github: Option<&'a GitHubIds>,
 }
 
 /// How a build went: the outcome to report, the configuration it followed (with its warnings), and the commit
