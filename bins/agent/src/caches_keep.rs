@@ -30,7 +30,7 @@ const FETCHERS: usize = 8;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Place {
     pub(crate) area: BucketArea,
-    /// Its name in the revision's keys and manifest: `router`, `next`, `fetch-cache`, `app` or `pages`.
+    /// Its name in its area's keys and manifest: `router` (in either area), `next`, `fetch-cache`, `app` or `pages`.
     pub(crate) name: &'static str,
     /// A folder Weft made, with no link in its path.
     pub(crate) base: PathBuf,

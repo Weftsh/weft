@@ -37,6 +37,11 @@ builders that make one (`@vercel/next`, `@vercel/gatsby-plugin-vercel-builder`):
   It keeps one answer per function and per *query key*: the allowed parameters, or the whole query when `allowQuery`
   is absent, sorted. The status must be one a page keeps: 200, a redirect (301, 302, 303, 307, 308), 404 or 410. Any
   other status is answered and not kept, and an older answer stays. `Set-Cookie` is never kept.
+- **The query a route adds.** A route's destination may carry a query: SvelteKit's adapter (7.0.5) routes every page
+  of an ISR route to one function as `dest: "/blog/[slug]?__pathname=$1"`, with `__pathname` in `allowQuery`. The
+  router merges a destination's query under the visitor's, as Vercel merges them (`vercel dev` keeps the visitor's
+  value of a parameter both name, and an earlier destination's over a later one's), and the function and its query key
+  both see the merged query. Without it, every page of such a route would be one kept answer.
 - **How the function is called.** For a render that is kept, the function is given the allowed query only when
   `passQuery` says so, and only the `allowHeader` headers when that is set (and always `Host`). It is never given
   `Accept-Encoding`, so a kept answer is never compressed for one visitor and served to another who cannot read it.
@@ -71,6 +76,9 @@ builders that make one (`@vercel/next`, `@vercel/gatsby-plugin-vercel-builder`):
   how far a group reaches, and this way no page is rendered again for another's sake.
 - The cache is one server's: an app's replicas run on one server (decision 0035), and a move carries the cache through
   the bucket.
+- SvelteKit's adapter also deletes a `__pathname` the visitor sends, with a route's `transforms`, which Weft does not
+  apply yet and names on the deploy. Until it does, a visitor's `__pathname` wins, and the page it names is rendered
+  and kept under the key that names it: a link made that way shows that page under another page's address.
 
 ## Why
 

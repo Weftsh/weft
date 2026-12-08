@@ -63,8 +63,9 @@ fn sends_what_the_app_cached_since_its_build_and_nothing_of_the_build() {
     file(&build, ".next/cache/fetch-cache/f00d", b"fetched", now);
     file(&build, ".next/cache/webpack/x.pack", b"not a cache that moves", now);
     file(&data.path().join("image-cache/prj_1/rev_1"), "k.webp", b"router's", now);
+    file(&data.path().join("page-cache/prj_1/rev_1"), "0a1b", b"a kept page", now);
     let sent = keep(&bucket, AT, &here(&data), &mut known).unwrap();
-    assert_eq!(sent, Sent { files: 4, removed: 0, over: false });
+    assert_eq!(sent, Sent { files: 5, removed: 0, over: false });
     assert_eq!(
         keys(&bucket),
         [
@@ -72,6 +73,7 @@ fn sends_what_the_app_cached_since_its_build_and_nothing_of_the_build() {
             "image-cache/prj_1/rev_1/router/k.webp",
             "isr/prj_1/rev_1/app/blog.html",
             "isr/prj_1/rev_1/fetch-cache/f00d",
+            "isr/prj_1/rev_1/router/0a1b",
         ]
     );
     let kept = manifest(&bucket, BucketArea::Isr).files["app/blog.html"];
@@ -160,11 +162,13 @@ fn a_server_that_takes_the_build_puts_each_file_back_as_it_was() {
         .set_modified(rendered)
         .unwrap();
     file(&first.path().join("image-cache/prj_1/rev_1"), "k.webp", b"router's", SystemTime::now());
+    file(&first.path().join("page-cache/prj_1/rev_1"), "0a1b", b"a kept page", SystemTime::now());
     keep(&bucket, AT, &here(&first), &mut Known::default()).unwrap();
     let next = TempDir::new("caches-next");
     std::fs::create_dir_all(next.path().join("builds/prj_1/rev_1")).unwrap();
     let back = put_back(&bucket, AT, &places(next.path(), AT, Some(&next_app()), None)).unwrap();
-    assert_eq!((back.files, back.failed), (2, 0));
+    assert_eq!((back.files, back.failed), (3, 0));
+    assert_eq!(std::fs::read(next.path().join("page-cache/prj_1/rev_1/0a1b")).unwrap(), b"a kept page");
     let page = next.path().join("builds/prj_1/rev_1/.next/server/app/blog.html");
     assert_eq!(std::fs::read(&page).unwrap(), b"rendered there");
     assert_eq!(std::fs::metadata(&page).unwrap().modified().unwrap(), rendered);
@@ -294,6 +298,7 @@ fn next_js_caches_are_at_its_root_directory_and_an_image_app_has_only_the_router
         unders,
         [
             "image-cache/prj_1/rev_1",
+            "page-cache/prj_1/rev_1",
             "apps/web/.next/cache/images",
             "apps/web/.next/cache/fetch-cache",
             "apps/web/.next/server/app",
@@ -301,5 +306,5 @@ fn next_js_caches_are_at_its_root_directory_and_an_image_app_has_only_the_router
         ]
     );
     spec.image = Some(ImageConfig::default());
-    assert_eq!(places(data.path(), AT, Some(&spec), None).len(), 1);
+    assert_eq!(places(data.path(), AT, Some(&spec), None).len(), 2);
 }

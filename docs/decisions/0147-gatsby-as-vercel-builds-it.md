@@ -76,7 +76,8 @@ Read from `@vercel/static-build` 34.0.0 and `@vercel/gatsby-plugin-vercel-builde
 
 ## Not yet
 
-- **DSG caching.** A DSG page's function writes the same `prerender-config.json`, but Weft's router does not keep
-  prerendered function output yet. Such a page renders on every request, and the deploy's warnings say so.
+- **DSG caching.** A DSG page's function writes the same `prerender-config.json`, but Weft's router did not keep
+  prerendered function output then: such a page rendered on every request, and the deploy's warnings said so. Decision
+  0148 keeps it, for 600 seconds, with its page data in the same group.
 - **Build cache.** Vercel keeps Gatsby's `.cache` and `public` between builds. Weft's build cache does not keep them
   yet.

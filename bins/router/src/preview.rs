@@ -24,7 +24,7 @@ use crate::state::RouterState;
 const PENDING_SECONDS: u64 = 600;
 
 /// The cookies a request carries, by name.
-fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+pub(crate) fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers
         .get_all(header::COOKIE)
         .iter()

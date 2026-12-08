@@ -1,0 +1,207 @@
+//! Where the router keeps a prerendered function's answers (decision 0148): one file per answer under
+//! `<data>/page-cache/<project>/<revision>/`, named by the digest of its key, holding a line of JSON (the key, the
+//! status, the headers and when its render started) and then the body, each written whole (`whole`). A revision keeps
+//! at most [`MOST_ANSWERS`] answers and [`MOST_BYTES`] of them, none over [`LARGEST`]: past that, answers are served
+//! and not kept, so query strings that each make a new key cannot fill the server's disk. And the turns that let one
+//! render of a key run at a time, and the marks a group's render leaves on the rest of its group.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use serde::{Deserialize, Serialize};
+use tokio::sync::{Mutex as KeyLock, OwnedMutexGuard};
+use weft_adapter_crypto::RandomTokens;
+use weft_domain::{kept_header, kept_status};
+use weft_ports::Tokens;
+
+/// The most answers one revision keeps.
+pub(crate) const MOST_ANSWERS: u64 = 10_000;
+
+/// The most bytes of answers one revision keeps.
+pub(crate) const MOST_BYTES: u64 = 512 * 1024 * 1024;
+
+/// The largest body an answer is kept with.
+pub(crate) const LARGEST: usize = 8 * 1024 * 1024;
+
+/// One kept answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Answer {
+    /// What it is kept by: the function, then `?` and its query key.
+    pub(crate) key: String,
+    pub(crate) status: u16,
+    pub(crate) headers: Vec<(String, String)>,
+    /// When the render that made it started, in milliseconds on the router's clock.
+    pub(crate) rendered_ms: u64,
+    #[serde(skip)]
+    pub(crate) body: Vec<u8>,
+}
+
+/// How full one revision's cache is, and whether the router's log has said it is full.
+#[derive(Debug, Default, Clone, Copy)]
+struct Tally {
+    answers: u64,
+    bytes: u64,
+    said: bool,
+}
+
+/// The answers' turns, marks and tallies, shared by every request.
+#[derive(Debug, Default)]
+pub(crate) struct PageCache {
+    /// A lock per answer's file, while anyone holds or waits for its turn.
+    turns: Mutex<HashMap<PathBuf, Arc<KeyLock<()>>>>,
+    /// The answers a group's render marked stale, until they are kept again.
+    marked: Mutex<HashSet<PathBuf>>,
+    /// Each revision's folder, once counted.
+    tallies: Mutex<HashMap<PathBuf, Tally>>,
+}
+
+/// The one render of a key that may run now; the next waits until it is dropped.
+#[derive(Debug)]
+pub(crate) struct Turn<'a> {
+    cache: &'a PageCache,
+    file: PathBuf,
+    lock: Arc<KeyLock<()>>,
+    held: Option<OwnedMutexGuard<()>>,
+}
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        drop(self.held.take());
+        let mut turns = self.cache.turns.lock().unwrap_or_else(PoisonError::into_inner);
+        // Every clone of the lock is made under `turns`: the map's and this one alone mean nobody waits.
+        if Arc::strong_count(&self.lock) == 2 {
+            turns.remove(&self.file);
+        }
+    }
+}
+
+/// The file `key`'s answer is kept in, in `dir`.
+pub(crate) fn file(dir: &Path, key: &str) -> PathBuf {
+    let digest = RandomTokens.digest(key);
+    dir.join(digest.strip_prefix("sha256:").unwrap_or(&digest))
+}
+
+impl PageCache {
+    fn lock(&self, file: &Path) -> Arc<KeyLock<()>> {
+        let mut turns = self.turns.lock().unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(turns.entry(file.to_owned()).or_default())
+    }
+
+    /// The turn to render `file`'s answer, once no other render of it runs.
+    pub(crate) async fn wait_turn(&self, file: &Path) -> Turn<'_> {
+        let lock = self.lock(file);
+        let mut turn = Turn { cache: self, file: file.to_owned(), lock: Arc::clone(&lock), held: None };
+        turn.held = Some(lock.lock_owned().await);
+        turn
+    }
+
+    /// The turn to render `file`'s answer, if no other render of it runs.
+    pub(crate) fn try_turn(&self, file: &Path) -> Option<Turn<'_>> {
+        let lock = self.lock(file);
+        let mut turn = Turn { cache: self, file: file.to_owned(), lock: Arc::clone(&lock), held: None };
+        turn.held = Some(lock.try_lock_owned().ok()?);
+        Some(turn)
+    }
+
+    pub(crate) fn marked(&self, file: &Path) -> bool {
+        self.marked.lock().unwrap_or_else(PoisonError::into_inner).contains(file)
+    }
+
+    /// Marks `file`'s answer stale, if one is kept.
+    pub(crate) async fn mark(&self, file: &Path) {
+        if tokio::fs::metadata(file).await.is_ok_and(|meta| meta.is_file()) {
+            self.marked.lock().unwrap_or_else(PoisonError::into_inner).insert(file.to_owned());
+        }
+    }
+
+    /// The answer kept in `file` for `key`, if it is one.
+    pub(crate) async fn read(file: &Path, key: &str) -> Option<Answer> {
+        let bytes = tokio::fs::read(file).await.ok()?;
+        let (line, body) = bytes.split_at(bytes.iter().position(|byte| *byte == b'\n')?);
+        let mut answer: Answer = serde_json::from_slice(line).ok()?;
+        if answer.key != key || !kept_status(answer.status) {
+            return None;
+        }
+        answer.headers.retain(|(name, _)| kept_header(name));
+        answer.body = body.get(1..).unwrap_or_default().to_vec();
+        Some(answer)
+    }
+
+    /// Keeps `answer` in `file`, its turn held, unless its revision has kept all it may; whether it was kept.
+    pub(crate) async fn keep(&self, turn: &Turn<'_>, answer: &Answer) -> bool {
+        let (file, Some(dir)) = (&turn.file, turn.file.parent()) else { return false };
+        if answer.body.len() > LARGEST {
+            return false;
+        }
+        let Ok(mut bytes) = serde_json::to_vec(answer) else { return false };
+        bytes.push(b'\n');
+        bytes.extend_from_slice(&answer.body);
+        self.count(dir).await;
+        let old = tokio::fs::metadata(file).await.ok().map(|meta| meta.len());
+        let new = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+        if !self.take(dir, old, new) {
+            return false;
+        }
+        if !crate::whole::keep(file.clone(), &bytes).await {
+            eprintln!("cannot keep a prerendered answer in {}", file.display());
+            self.give_back(dir, old, new);
+            return false;
+        }
+        self.marked.lock().unwrap_or_else(PoisonError::into_inner).remove(file);
+        true
+    }
+
+    /// Counts what `dir` holds, the first time it is asked: answers the agent brought back from the bucket included.
+    async fn count(&self, dir: &Path) {
+        if self.tallies.lock().unwrap_or_else(PoisonError::into_inner).contains_key(dir) {
+            return;
+        }
+        let at = dir.to_owned();
+        let counted = tokio::task::spawn_blocking(move || {
+            let entries = std::fs::read_dir(at).into_iter().flatten().flatten();
+            let kept = entries.filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'));
+            let sizes: Vec<u64> = kept.filter_map(|entry| Some(entry.metadata().ok()?.len())).collect();
+            Tally {
+                answers: u64::try_from(sizes.len()).unwrap_or(u64::MAX),
+                bytes: sizes.iter().sum(),
+                said: false,
+            }
+        });
+        let counted = counted.await.unwrap_or_default();
+        self.tallies.lock().unwrap_or_else(PoisonError::into_inner).entry(dir.to_owned()).or_insert(counted);
+    }
+
+    /// Takes room for a file of `new` bytes in place of one of `old` (none: a new answer); whether there was room.
+    fn take(&self, dir: &Path, old: Option<u64>, new: u64) -> bool {
+        let mut tallies = self.tallies.lock().unwrap_or_else(PoisonError::into_inner);
+        let tally = tallies.entry(dir.to_owned()).or_default();
+        let answers = tally.answers + u64::from(old.is_none());
+        let bytes = tally.bytes.saturating_sub(old.unwrap_or(0)).saturating_add(new);
+        if answers > MOST_ANSWERS || bytes > MOST_BYTES {
+            if !tally.said {
+                tally.said = true;
+                eprintln!(
+                    "{} keeps {MOST_ANSWERS} prerendered answers and {} MB of them at most: answers past that are served, not kept",
+                    dir.display(),
+                    MOST_BYTES / 1024 / 1024
+                );
+            }
+            return false;
+        }
+        (tally.answers, tally.bytes) = (answers, bytes);
+        true
+    }
+
+    /// Gives back the room [`Self::take`] took for a file that could not be written.
+    fn give_back(&self, dir: &Path, old: Option<u64>, new: u64) {
+        let mut tallies = self.tallies.lock().unwrap_or_else(PoisonError::into_inner);
+        let tally = tallies.entry(dir.to_owned()).or_default();
+        tally.answers = tally.answers.saturating_sub(u64::from(old.is_none()));
+        tally.bytes = tally.bytes.saturating_sub(new).saturating_add(old.unwrap_or(0));
+    }
+}
+
+#[cfg(test)]
+#[path = "page_cache_tests.rs"]
+mod tests;

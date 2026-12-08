@@ -94,16 +94,19 @@ pub enum OutputOutcome {
 pub struct OutputResolution {
     pub outcome: OutputOutcome,
     pub headers: Vec<(String, String)>,
+    /// What the destinations on the way added to the query, which a function is given under the visitor's own.
+    pub query: Option<String>,
 }
 
 /// Where a walk through the routes stands: the route it goes on from, and what the routes before it did.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Walk {
     next: usize,
     headers: Vec<(String, String)>,
     current: String,
     stopped_in: Option<usize>,
     checked: bool,
+    query: Option<String>,
 }
 
 /// How far a walk got.
@@ -280,9 +283,7 @@ impl OutputRoutes {
     /// Walks the routes for `path`, asked for with `method`, until it ends up somewhere or a route asks for
     /// the build's middleware.
     pub fn begin(&self, method: &str, path: &str, exists: impl Fn(&str) -> bool) -> OutputStep {
-        let walk =
-            Walk { next: 0, headers: Vec::new(), current: path.to_owned(), stopped_in: None, checked: false };
-        self.walk(walk, method, &exists)
+        self.walk(Walk { current: path.to_owned(), ..Walk::default() }, method, &exists)
     }
 
     /// Goes on from where the middleware was called, at the path it rewrote to (its query left off) if it did.
@@ -306,7 +307,7 @@ impl OutputRoutes {
             if route.phase != Phase::Main && !walk.checked {
                 walk.checked = true;
                 if let Some(found) = self.found(&walk.current, exists) {
-                    return done(self.hit(found, method, &walk.current, walk.headers));
+                    return done(self.hit(found, method, walk));
                 }
             }
             let stopped = walk.stopped_in == Some(route.index);
@@ -328,25 +329,25 @@ impl OutputRoutes {
             // Only a middleware route matches with nothing captured, and it has gone to its middleware.
             let Some(captures) = captures else { continue };
             if let Some(outcome) = ends(route, &captures) {
-                return done(OutputResolution { outcome, headers: walk.headers });
+                return done(walk.resolved(outcome));
             }
             if let Some(dest) = &route.entry.dest {
                 let dest = fill(dest, &captures, route);
+                walk.add_query(&dest);
                 if let Some(function) = self.function(&dest) {
-                    let outcome = OutputOutcome::Function(function);
-                    return done(OutputResolution { outcome, headers: walk.headers });
+                    return done(walk.resolved(OutputOutcome::Function(function)));
                 }
                 walk.current = dest.split('?').next().unwrap_or(&dest).to_owned();
                 if let Some(found) = self.found(&walk.current, exists).filter(|_| walk.checked) {
-                    return done(self.hit(found, method, &walk.current, walk.headers));
+                    return done(self.hit(found, method, walk));
                 }
             }
         }
         match self.found(&walk.current, exists).filter(|_| !walk.checked) {
-            Some(found) => done(self.hit(found, method, &walk.current, walk.headers)),
+            Some(found) => done(self.hit(found, method, walk)),
             None => {
                 let outcome = self.error_page(&walk.current, exists).unwrap_or(OutputOutcome::NotFound);
-                done(OutputResolution { outcome, headers: walk.headers })
+                done(walk.resolved(outcome))
             }
         }
     }
@@ -387,6 +388,8 @@ fn ends(route: &Compiled, captures: &fancy_regex::Captures<'_, str>) -> Option<O
 
 #[path = "build_output_found.rs"]
 mod found;
+#[path = "build_output_query.rs"]
+mod query;
 
 #[cfg(test)]
 #[path = "build_output_tests.rs"]

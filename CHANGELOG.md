@@ -21,6 +21,9 @@ The first release, 0.1.0, will hold everything below.
 - A Gatsby site on Gatsby 4 or later is built as Vercel builds it: its redirects, trailing slash and path prefix
   route as on Vercel, a page it renders on request renders with its data and headers, and its Gatsby Functions answer
   under `/api/`. Its own `onPostBuild` still runs, first.
+- A page a build's ISR renders (SvelteKit's, Astro's and Nuxt's `isr`, Gatsby's deferred pages) is kept by the router
+  as on Vercel: rendered once, answered again until it expires, then rendered again behind the stale page, each page
+  of a route kept apart, with Vercel's `x-vercel-cache`, its bypass cookie and its revalidate header.
 - Each repository builds on the Node and package manager it asks for, which the server fetches and checks against
   what nodejs.org and the npm registry publish: npm, pnpm (from pnpm 12, its own program for the server, which pnpm's
   install script would put in place), Yarn and Bun. A command that runs pnpm, Yarn or Bun in a repository that

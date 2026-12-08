@@ -60,4 +60,6 @@ rendered once more. What goes to the bucket, when, and how does it come back?
   is not (decision 0046).
 - One app's replicas run on one server (decision 0035), so a page rendered on one server reaches another when the app
   moves, not as it is rendered: replicas across servers would need Next.js's `cacheHandler` pointed at the bucket.
-- The prerender functions of the Build Output API (ISR for frameworks other than Next.js) are not run (decision 0023).
+- The prerender functions of the Build Output API (ISR for frameworks other than Next.js) were not run (decision 0023).
+  Decision 0148 keeps their answers at the router, in `<data>/page-cache/<project>/<revision>`, and in the bucket under
+  `isr/<project>/<revision>/router/`.

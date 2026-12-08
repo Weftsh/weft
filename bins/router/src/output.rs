@@ -52,15 +52,24 @@ pub(crate) async fn answer(
             }
         }
     };
-    let OutputResolution { outcome, mut headers } = resolution;
+    let OutputResolution { outcome, mut headers, query: added_query } = resolution;
     added.append(&mut headers);
+    // The query the routes' destinations added, under the visitor's own, as Vercel merges them.
+    let query = weft_domain::merge_query(added_query.as_deref(), query.as_deref());
     let response = match outcome {
         OutputOutcome::Redirect { location, status } => {
             let status = StatusCode::from_u16(status).unwrap_or(StatusCode::PERMANENT_REDIRECT);
             (status, [(header::LOCATION, location)]).into_response()
         }
         OutputOutcome::Static(file) => file_at(target, routes, &file, request.headers()).await,
-        OutputOutcome::Function(name) => target.function(&name, &path, query.as_deref(), request).await,
+        // A prerendered function's answers are kept (decision 0148).
+        OutputOutcome::Function(name) => match routes.prerender(&name) {
+            Some(prerender) => {
+                let (named, asked) = ((name.as_str(), prerender), (path.as_str(), query.as_deref()));
+                crate::prerender::answer(target, routes, named, asked, request).await
+            }
+            None => target.function(&name, &path, query.as_deref(), request).await,
+        },
         OutputOutcome::ErrorPage { file, status } => {
             let mut response = file_at(target, routes, &file, request.headers()).await;
             if response.status() == StatusCode::OK {

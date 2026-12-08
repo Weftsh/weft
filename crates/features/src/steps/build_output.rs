@@ -20,6 +20,9 @@ enum Extra<'a> {
     Stuck(&'a str),
     /// The root rendered on request, not prerendered: `/` routed to `dest: "/"`, which is `functions/index.func`.
     RenderedRoot,
+    /// Blog posts rendered on request and kept for 60 seconds (ISR), as the adapter writes a route with `isr`: a
+    /// link to the function named for the route, its prerender config, and a route naming the page in the query.
+    Isr,
 }
 
 /// `config.json`, with a route to the edge function or the middleware when there is one.
@@ -27,6 +30,9 @@ fn config(extra: Extra<'_>) -> String {
     let (to_edge, middleware) = match extra {
         Extra::Nothing => (String::new(), ""),
         Extra::RenderedRoot => (r#"{"src": "^/?(?:/__data.json)?$", "dest": "/"},"#.to_owned(), ""),
+        Extra::Isr => {
+            (r#"{"src": "^(/blog/[^/]+?)$", "dest": "/blog/[slug]?__pathname=$1"},"#.to_owned(), "")
+        }
         Extra::Edge(path) | Extra::Stuck(path) => {
             (format!(r#"{{"src": "^/{path}$", "dest": "/{path}"}},"#), "")
         }
@@ -71,6 +77,14 @@ const MIDDLEWARE: &str = "export default (request) => {
   } });
 };";
 
+/// The function an ISR route links to: it counts its renders, and renders the page the route names.
+const RENDER: &str = "let renders = 0;
+export default (req, res) => {
+  renders += 1;
+  const page = new URL(req.url, 'http://function').searchParams.get('__pathname');
+  res.end(`Render ${renders} of ${page}`);
+};";
+
 /// A Node function that takes the request and never answers it.
 const STUCK: &str = "export default (req, res) => {};";
 
@@ -97,6 +111,19 @@ fn build_script(extra: Extra<'_>) -> String {
         Extra::RenderedRoot => {
             script.push_str(&format!(
                 "rm {out}/static/index.html\ncp -r {out}/functions/fn.func {out}/functions/index.func\n"
+            ));
+            return script;
+        }
+        Extra::Isr => {
+            let (render, isr) =
+                (format!("{out}/functions/render.func"), format!("{out}/functions/blog/[slug]"));
+            let config = r#"{"expiration": 60, "allowQuery": ["__pathname"], "passQuery": true, "group": 1}"#;
+            script.push_str(&format!(
+                "mkdir -p {render} {out}/functions/blog\n\
+                 cp {out}/functions/fn.func/.vc-config.json {out}/functions/fn.func/package.json {render}/\n\
+                 cat > {render}/index.js <<'JS'\n{RENDER}\nJS\n\
+                 ln -s ../render.func '{isr}.func'\n\
+                 echo '{config}' > '{isr}.prerender-config.json'\n"
             ));
             return script;
         }
@@ -179,6 +206,22 @@ fn a_sveltekit_app_with_a_stuck_function(world: &mut Weft, repo: String, path: S
 #[given(regex = r"^the repository (\S+) is a SvelteKit app built with its Vercel adapter, with middleware$")]
 fn a_sveltekit_app_with_middleware(world: &mut Weft, repo: String) {
     adapter_vercel(world, repo, Extra::Middleware);
+}
+
+#[given(
+    regex = r"^the repository (\S+) is a SvelteKit app built with its Vercel adapter, with its blog posts kept for 60 seconds$"
+)]
+fn a_sveltekit_app_with_isr(world: &mut Weft, repo: String) {
+    adapter_vercel(world, repo, Extra::Isr);
+}
+
+#[then(
+    expr = "the router on that server answers {string} with {string}, which x-vercel-cache calls {string}"
+)]
+async fn the_router_answers_from_its_cache(world: &mut Weft, url: String, body: String, cache: String) {
+    let (status, headers, said) = answer(world, &url, &[]).await;
+    let called = headers.get("x-vercel-cache").and_then(|v| v.to_str().ok());
+    assert_eq!((status, said.trim(), called), (200, body.as_str(), Some(cache.as_str())));
 }
 
 #[then(expr = "the router on that server answers {string} with status {int}")]
