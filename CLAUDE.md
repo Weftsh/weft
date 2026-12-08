@@ -98,6 +98,11 @@ down gets paid for again.
   fix). Nothing else lands on a red `main`: `.githooks/pre-push` refuses a push to it until the one that fixes or
   reverts it, which says so with `WEFT_FIXES_MAIN=1`. A failure of GitHub's own (a runner lost, a download
   refused) is re-run, with the command the script prints, not pushed past. (Said 4 December 2026.)
+- Every red run on the Actions page counts as CI failing, whatever workflow it is: a heavy suite started by hand
+  (`heavy.yml`, `pebble.yml`) that goes red is fixed and run again until it is green before anything else starts,
+  as a red `main` is. A suite is tried to green first as the runner will run it (a fresh machine, root through
+  its sudo, its artifact upload), so that GitHub's runner is not where it first fails; and the maintainer is told
+  of every red run, what it found and the run that is green again. (Said twice, 4 and 8 December 2026.)
 - Build in small, complete commits: each one passes the gates and leaves the docs true.
 - Push early and often: every green commit goes to the work branch and `main` straight away. Cut a step into
   commits small enough that no work sits uncommitted for long; a step that touches every layer lands layer
