@@ -127,3 +127,21 @@ fn builds_a_deploy_someone_asked_for_whatever_the_rules_say() {
     let warnings = built.spec.unwrap().warnings;
     assert!(warnings.is_empty(), "nothing says the rules were not applied: {warnings:?}");
 }
+
+#[test]
+fn the_ignore_command_and_the_build_are_told_what_the_commit_says_and_the_outcome_keeps_it() {
+    let config = r#"{"buildCommand": "make", "ignoreCommand": "./skip-if-asked"}"#;
+    let source = FixtureSource::new("acme/shop", &[("vercel.json", config)]);
+    source.note_newest("Fix the cart [skip deploy]\n", "Ada Lovelace");
+    let runner = ScriptedRunner::default();
+    runner.fail_when("skip-if-asked", "");
+    let built = deploy(&source, &runner, "main", true);
+    assert_eq!((built.result, built.skipped), (Ok(()), None));
+    assert_eq!(runner.ran(), ["./skip-if-asked", "make"]);
+    for env in runner.env() {
+        let get = |key: &str| env.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone());
+        assert_eq!(get("VERCEL_GIT_COMMIT_MESSAGE").as_deref(), Some("Fix the cart [skip deploy]"));
+        assert_eq!(get("VERCEL_GIT_COMMIT_AUTHOR_NAME").as_deref(), Some("Ada Lovelace"));
+    }
+    assert_eq!(built.note, Some(CommitNote::new("Fix the cart [skip deploy]", "Ada Lovelace")));
+}

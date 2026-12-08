@@ -168,9 +168,9 @@ fn reads_a_private_repository_with_its_token_and_not_without() {
     );
     assert!(wrong.is_err(), "{wrong:?}");
     let tip = source.fetch(&shop(), "main", None, Some(&token(TOKEN)), &dir.path().join("c"));
-    assert_eq!(tip.unwrap(), sha);
+    assert_eq!(tip.unwrap().commit, sha);
     let exact = source.fetch(&shop(), "main", Some(&sha), Some(&token(TOKEN)), &dir.path().join("d"));
-    assert_eq!(exact.unwrap(), sha);
+    assert_eq!(exact.unwrap().commit, sha);
     assert!(seen.lock().unwrap().iter().any(Option::is_none), "the anonymous try reached the server");
 }
 

@@ -33,8 +33,8 @@ pub(crate) fn say(log: &Path, text: &str) {
 #[derive(Debug, Default)]
 pub(crate) struct Worked {
     pub(crate) warnings: Vec<String>,
-    /// The commit built, which the report carries.
-    pub(crate) built: Option<String>,
+    /// The commit built, which the report carries, and what it says of itself.
+    pub(crate) built: crate::archive::Made,
     /// Built here rather than taken from the team's bucket: what is kept there once it is live.
     pub(crate) fresh: bool,
     /// What skipped it, when the project's own rules did (decision 0068): nothing was built or started.
@@ -77,7 +77,7 @@ impl Agent {
         }
         let spec = match self.restore(project, revision, &workdir) {
             Some(restored) => {
-                worked.built = restored.commit;
+                worked.built = restored.made();
                 // What its build found, wherever it was built: a build server's warnings are the deploy's.
                 let warnings =
                     restored.spec.warnings.iter().map(|w| format!("{}: {}: {}", w.file, w.key, w.message));
@@ -102,7 +102,7 @@ impl Agent {
         saved.map_err(|e| format!("built, but could not save its deploy spec: {e}"))?;
         worked.running = Some(weft_domain::Running::of(&spec));
         self.apps.save_env(project, revision, env)?;
-        let vercel = crate::vercel_vars::of_build(&job.work, &spec, worked.built.as_deref());
+        let vercel = crate::vercel_vars::of_build(&job.work, &spec, &worked.built);
         crate::vercel_vars::keep(&self.config.data_dir, project, revision, &vercel)?;
         let table = self.last_routes();
         // An app moving here is built, not run, until it has arrived (decision 0071).
@@ -196,7 +196,7 @@ impl Agent {
             deployment: crate::vercel_vars::deployment(&job.work),
         };
         let outcome = run_build(&request, &tools);
-        worked.built.clone_from(&outcome.commit);
+        worked.built = crate::archive::Made { commit: outcome.commit, note: outcome.note };
         if let Some(spec) = &outcome.spec {
             let warnings = spec.warnings.iter().map(|w| format!("{}: {}: {}", w.file, w.key, w.message));
             worked.warnings.extend(warnings);

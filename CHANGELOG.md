@@ -54,6 +54,9 @@ The first release, 0.1.0, will hold everything below.
   `NEXT_PUBLIC_VERCEL_URL`, `NEXT_PUBLIC_VERCEL_ENV` and the rest for Next.js, and `VITE_`, `PUBLIC_`, `GATSBY_`,
   `REACT_APP_` or `NUXT_ENV_` for Vite, Astro, Gatsby, Create React App and Nuxt, so a page's browser code can name the
   deploy's address. A variable the project sets is never copied over.
+- Builds, the `ignoreCommand` and the running app are told what the commit says and who made it
+  (`VERCEL_GIT_COMMIT_MESSAGE`, `VERCEL_GIT_COMMIT_AUTHOR_NAME`), so an `ignoreCommand` can skip the push whose commit
+  message asks, as on Vercel.
 - A preview for every branch, behind GitHub sign-in, linked from its pull request with a smoke test and a
   screenshot; share links for reviewers without GitHub, and bypass tokens for CI and coding agents.
 - Production on your own domain, with HTTPS certificates each server gets for itself, a check of the DNS record it

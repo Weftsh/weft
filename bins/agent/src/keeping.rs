@@ -7,9 +7,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, TryLockError};
 
-use serde::{Deserialize, Serialize};
-
 use crate::Agent;
+use crate::archive::Made;
 use crate::shelf::{self, Shelf, line};
 
 const MINUTE_MS: u64 = 60_000;
@@ -35,21 +34,16 @@ impl Keeping {
     }
 }
 
-/// What a waiting build's note holds: what its pack says it was built from.
-#[derive(Debug, Default, Serialize, Deserialize)]
-struct Waiting {
-    commit: Option<String>,
-}
-
 /// Where a build waiting to be kept is noted.
 fn note(data_dir: &Path, project: &str, revision: &str) -> PathBuf {
     data_dir.join("keeping").join(project).join(format!("{revision}.json"))
 }
 
 /// Notes the build of `project`'s `revision` as waiting to be kept.
-fn wait(data_dir: &Path, project: &str, revision: &str, commit: Option<String>) -> std::io::Result<()> {
+/// The note holds what its pack says it was built from.
+fn wait(data_dir: &Path, project: &str, revision: &str, made: &Made) -> std::io::Result<()> {
     let note = note(data_dir, project, revision);
-    let waiting = serde_json::to_vec(&Waiting { commit }).map_err(std::io::Error::other)?;
+    let waiting = serde_json::to_vec(made).map_err(std::io::Error::other)?;
     note.parent().map_or(Ok(()), std::fs::create_dir_all)?;
     std::fs::write(&note, waiting)
 }
@@ -61,16 +55,16 @@ pub(crate) fn keep(
     data_dir: &Path,
     project: &str,
     revision: &str,
-    commit: Option<String>,
+    made: &Made,
 ) -> Result<(), String> {
     let builds = data_dir.join("builds").join(project);
     let key = shelf::key(project, revision).ok_or("the revision makes no key in the bucket")?;
-    let sent = bucket.and_then(|bucket| shelf::pack_and_put(bucket, &key, &builds, revision, commit.clone()));
+    let sent = bucket.and_then(|bucket| shelf::pack_and_put(bucket, &key, &builds, revision, made.clone()));
     let Err(reason) = sent else {
         let _ = std::fs::remove_file(note(data_dir, project, revision));
         return Ok(());
     };
-    match wait(data_dir, project, revision, commit) {
+    match wait(data_dir, project, revision, made) {
         Ok(()) => Err(format!("{reason}; it is sent again each minute until the bucket takes it")),
         Err(error) => Err(format!("{reason}, and it could not be noted to send again: {error}")),
     }
@@ -96,8 +90,8 @@ pub(crate) fn again(bucket: &dyn Shelf, data_dir: &Path) -> Vec<(String, String)
             }
             Ok(_) => {}
         }
-        let read = std::fs::read(&note).ok().and_then(|bytes| serde_json::from_slice::<Waiting>(&bytes).ok());
-        if keep(Ok(bucket), data_dir, &project, &revision, read.unwrap_or_default().commit).is_ok() {
+        let read = std::fs::read(&note).ok().and_then(|bytes| serde_json::from_slice::<Made>(&bytes).ok());
+        if keep(Ok(bucket), data_dir, &project, &revision, &read.unwrap_or_default()).is_ok() {
             kept.push((project, revision));
         }
     }

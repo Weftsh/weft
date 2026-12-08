@@ -41,6 +41,7 @@ fn a_running_app_sees_every_variable_a_build_sees_but_ci() {
         repo: &repo,
         branch: "main",
         commit: Some("abc"),
+        note: None,
         urls: Some(&urls),
     };
     let run = env.run();
@@ -74,15 +75,48 @@ fn a_deploy_with_no_commit_or_urls_names_neither() {
         repo: &repo,
         branch: "feature/login",
         commit: None,
+        note: None,
         urls: None,
     };
     let build = env.build();
     assert_eq!(get(&build, "VERCEL_ENV"), Some("preview"));
-    for missing in
-        ["VERCEL_GIT_COMMIT_SHA", "VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL"]
-    {
+    for missing in [
+        "VERCEL_GIT_COMMIT_SHA",
+        "VERCEL_GIT_COMMIT_MESSAGE",
+        "VERCEL_GIT_COMMIT_AUTHOR_NAME",
+        "VERCEL_URL",
+        "VERCEL_BRANCH_URL",
+        "VERCEL_PROJECT_PRODUCTION_URL",
+    ] {
         assert_eq!(get(&build, missing), None, "{missing}");
     }
+}
+
+#[test]
+fn a_commit_that_says_who_made_it_and_why_tells_the_build_and_the_app_and_their_prefixed_copies() {
+    let repo = RepoRef::parse("acme/shop").unwrap();
+    let urls = DeployUrls::of(&slug("shop"), "main", &[], OURS);
+    let note = CommitNote::new("Fix the cart [skip deploy]\n\nIt dropped the last item.\n", "Ada Lovelace");
+    let env = VercelEnv {
+        production: true,
+        project: "prj_1",
+        deployment: "rev_1",
+        repo: &repo,
+        branch: "main",
+        commit: Some("abc"),
+        note: Some(&note),
+        urls: Some(&urls),
+    };
+    for vars in [env.run(), env.build()] {
+        let message = get(&vars, "VERCEL_GIT_COMMIT_MESSAGE");
+        assert_eq!(message, Some("Fix the cart [skip deploy]\n\nIt dropped the last item."));
+        assert_eq!(get(&vars, "VERCEL_GIT_COMMIT_AUTHOR_NAME"), Some("Ada Lovelace"));
+    }
+    let copies = prefixed("NEXT_PUBLIC_", &env.build());
+    assert_eq!(get(&copies, "NEXT_PUBLIC_VERCEL_GIT_COMMIT_AUTHOR_NAME"), Some("Ada Lovelace"));
+    assert!(
+        get(&copies, "NEXT_PUBLIC_VERCEL_GIT_COMMIT_MESSAGE").is_some_and(|m| m.starts_with("Fix the cart"))
+    );
 }
 
 fn revision(id: &str, branch: &str, commit: Option<&str>, status: RevisionStatus, at: u64) -> Revision {

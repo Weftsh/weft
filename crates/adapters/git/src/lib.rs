@@ -8,8 +8,8 @@ use std::process::Command;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use weft_domain::{RepoRef, RepoToken};
-use weft_ports::{Source, SourceError};
+use weft_domain::{CommitNote, RepoRef, RepoToken};
+use weft_ports::{Fetched, Source, SourceError};
 
 /// Clones `<base>/<owner>/<name>.git`. `base` is `https://github.com` in production.
 #[derive(Debug, Clone)]
@@ -39,7 +39,7 @@ impl Source for GitSource {
         commit: Option<&str>,
         token: Option<&RepoToken>,
         into: &Path,
-    ) -> Result<String, SourceError> {
+    ) -> Result<Fetched, SourceError> {
         let url = format!("{}/{}/{}.git", self.base, repo.owner(), repo.name());
         let env = token.map(|t| self.with_token(t)).unwrap_or_default();
         let git = |args: &[&str]| git_output(args, &env).map(|_| ());
@@ -72,8 +72,16 @@ impl Source for GitSource {
             other => other,
         })?;
         let head = git_output(&["-C", &into_text, "rev-parse", "HEAD"], &[])?;
-        Ok(head.trim().to_owned())
+        Ok(Fetched { commit: head.trim().to_owned(), note: note(&into_text) })
     }
+}
+
+/// What the commit checked out in `into` says of itself (decision 0141), read before anything runs there: its whole
+/// message and its author's name as the commit holds them, never as the repository's `.mailmap` would rename them,
+/// as GitHub gives them. None where git will not say.
+fn note(into: &str) -> Option<CommitNote> {
+    let read = |format: &str| git_output(&["-C", into, "log", "-1", "--no-mailmap", format], &[]).ok();
+    Some(CommitNote::new(&read("--format=%B")?, &read("--format=%an")?))
 }
 
 impl GitSource {
@@ -166,7 +174,7 @@ mod tests {
         let dir = TempDir::new("git-branch");
         let sha = upstream(dir.path());
         let into = dir.path().join("checkout");
-        assert_eq!(source(&dir).fetch(&shop(), "main", None, None, &into).unwrap(), sha);
+        assert_eq!(source(&dir).fetch(&shop(), "main", None, None, &into).unwrap().commit, sha);
         assert!(into.join("vercel.json").is_file());
     }
 
@@ -175,7 +183,7 @@ mod tests {
         let dir = TempDir::new("git-commit");
         let sha = upstream(dir.path());
         let into = dir.path().join("checkout");
-        assert_eq!(source(&dir).fetch(&shop(), "main", Some(&sha), None, &into).unwrap(), sha);
+        assert_eq!(source(&dir).fetch(&shop(), "main", Some(&sha), None, &into).unwrap().commit, sha);
         assert!(into.join("vercel.json").is_file());
     }
 
@@ -196,11 +204,40 @@ mod tests {
         // Over file://, as from a host: a plain path would ignore the depth.
         for (name, commit) in [("by-branch", None), ("by-commit", Some(second.as_str()))] {
             let into = dir.path().join(name);
-            assert_eq!(source(&dir).fetch(&shop(), "main", commit, None, &into).unwrap(), second);
+            assert_eq!(source(&dir).fetch(&shop(), "main", commit, None, &into).unwrap().commit, second);
             let parent =
                 Command::new("git").args(["rev-parse", "HEAD^"]).current_dir(&into).output().unwrap();
             assert_eq!(String::from_utf8_lossy(&parent.stdout).trim(), first, "{name}");
         }
+    }
+
+    #[test]
+    fn says_what_the_commit_says_of_itself_as_its_author_wrote_it() {
+        let dir = TempDir::new("git-note");
+        upstream(dir.path());
+        let git = |args: &[&str]| {
+            let out = Command::new("git").args(args).current_dir(dir.path().join("work")).output().unwrap();
+            assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        };
+        // A .mailmap would rename the author for anyone who asked git to use it: the note never does.
+        std::fs::write(dir.path().join("work/.mailmap"), "Someone Else <ada@example.com>\n").unwrap();
+        git(&["add", "."]);
+        let message = "Fix the cart [skip deploy]\n\nIt dropped the last item.\n";
+        git(&[
+            "-c",
+            "user.name=Ada Lovelace",
+            "-c",
+            "user.email=ada@example.com",
+            "commit",
+            "--quiet",
+            "-m",
+            message,
+        ]);
+        git(&["push", "--quiet", "../acme/shop.git", "main"]);
+        let fetched = source(&dir).fetch(&shop(), "main", None, None, &dir.path().join("checkout")).unwrap();
+        let note = fetched.note.unwrap();
+        assert_eq!(note.message(), "Fix the cart [skip deploy]\n\nIt dropped the last item.");
+        assert_eq!(note.author(), "Ada Lovelace");
     }
 
     #[test]

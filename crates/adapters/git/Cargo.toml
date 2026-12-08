@@ -1,6 +1,6 @@
 [package]
 name = "weft-adapter-git"
-description = "Source over the git command line: a shallow clone of a branch, or exactly one commit, a private repository read with a token handed to git in its environment"
+description = "Source over the git command line: a shallow clone of a branch, or exactly one commit, a private repository read with a token handed to git in its environment, and what the commit says and who wrote it, as its author wrote them"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

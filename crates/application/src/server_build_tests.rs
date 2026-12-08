@@ -92,10 +92,10 @@ impl Source for Folder {
         _: Option<&str>,
         _: Option<&RepoToken>,
         into: &Path,
-    ) -> Result<String, SourceError> {
+    ) -> Result<Fetched, SourceError> {
         let config = r#"{"buildCommand": "npm run build"}"#;
         std::fs::write(into.join("vercel.json"), config).map_err(|e| SourceError::Failed(e.to_string()))?;
-        Ok(String::new())
+        Ok(Fetched::commit(""))
     }
 }
 
@@ -234,6 +234,7 @@ fn builds_nothing_for_a_repository_with_nothing_to_detect() {
             result: Ok(()),
             spec: Some(DeploySpec::empty(ConfigKind::Detected)),
             commit: Some(format!("{:040x}", 1)),
+            note: None,
             skipped: None,
         }
     );

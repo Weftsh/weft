@@ -3,7 +3,7 @@ Feature: Deploy on push
   ready, any other branch gets its preview. GitHub signs every delivery with the webhook secret; a delivery that is unsigned, or
   signed with anything else, is refused and deploys nothing. The project's own vercel.json may skip a push, as on
   Vercel: a branch whose deploys `git.deploymentEnabled` turns off, or one its `ignoreCommand` exits 0 for, told
-  the commit the branch last went live with. A deploy someone asks for builds whatever they say.
+  the commit the branch last went live with and what the pushed commit says of itself. A deploy someone asks for builds whatever they say.
 
   Background:
     Given the control plane is running
@@ -71,6 +71,19 @@ Feature: Deploy on push
     When GitHub delivers a push of "main" at commit "2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e" to acme/shop
     And the server takes its next job
     Then `weft deployments list shop` shows the latest deployment as "skipped"
+
+  Scenario: The ignoreCommand reads what the pushed commit says, as a deploy is skipped on Vercel
+    Given the repository acme/shop has this vercel.json:
+      """
+      { "buildCommand": "true", "ignoreCommand": "echo \"$VERCEL_GIT_COMMIT_MESSAGE\" | grep -qF '[skip deploy]'" }
+      """
+    And a server is connected
+    When GitHub delivers a push of "main" at commit "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d" by "Ada Lovelace" saying "Fix a typo [skip deploy]" to acme/shop
+    And the server takes its next job
+    Then `weft deployments list shop` shows the latest deployment as "skipped"
+    When GitHub delivers a push of "main" at commit "2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e" by "Ada Lovelace" saying "Fix the cart" to acme/shop
+    And the server takes its next job
+    Then production serves the latest deployment
 
   Scenario: A deploy someone asks for builds whatever vercel.json says of pushes
     Given the repository acme/shop has this vercel.json:

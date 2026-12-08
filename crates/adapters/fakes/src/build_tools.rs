@@ -2,8 +2,8 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use weft_domain::{RepoRef, RepoToken};
-use weft_ports::{CommandError, CommandOutcome, CommandRunner, CommandSpec, Source, SourceError};
+use weft_domain::{CommitNote, RepoRef, RepoToken};
+use weft_ports::{CommandError, CommandOutcome, CommandRunner, CommandSpec, Fetched, Source, SourceError};
 
 use crate::lock;
 
@@ -18,6 +18,8 @@ pub struct FixtureSource {
     unreachable: Arc<AtomicBool>,
     /// The token a private repository is read with: any other, or none, finds nothing, as GitHub answers.
     private: Arc<Mutex<Option<String>>>,
+    /// What each commit that says anything of itself says, by its id.
+    notes: Arc<Mutex<Vec<(String, CommitNote)>>>,
 }
 
 /// A commit's id, and the repository's files in it (path and text).
@@ -30,6 +32,7 @@ impl FixtureSource {
             commits: Arc::default(),
             unreachable: Arc::default(),
             private: Arc::default(),
+            notes: Arc::default(),
         };
         source.commit(files);
         source
@@ -54,6 +57,12 @@ impl FixtureSource {
         self.unreachable.store(!reachable, Ordering::SeqCst);
     }
 
+    /// The newest commit's message and author, from now on.
+    pub fn note_newest(&self, message: &str, author: &str) {
+        let Some(id) = lock(&self.commits).last().map(|(id, _)| id.clone()) else { return };
+        lock(&self.notes).push((id, CommitNote::new(message, author)));
+    }
+
     /// The newest files again, as a commit with `id`: the commit a scenario's push names.
     pub fn commit_as(&self, id: &str) {
         let mut commits = lock(&self.commits);
@@ -70,7 +79,7 @@ impl Source for FixtureSource {
         commit: Option<&str>,
         token: Option<&RepoToken>,
         into: &Path,
-    ) -> Result<String, SourceError> {
+    ) -> Result<Fetched, SourceError> {
         let missing = || SourceError::NotFound(format!("{repo} at {}", commit.unwrap_or(branch)));
         if self.unreachable.load(Ordering::SeqCst) {
             return Err(SourceError::Failed(format!("could not reach the host of {repo}")));
@@ -96,7 +105,9 @@ impl Source for FixtureSource {
                 .and_then(|()| std::fs::write(&target, text));
             written.map_err(|e| SourceError::Failed(e.to_string()))?;
         }
-        Ok(id.clone())
+        let note =
+            lock(&self.notes).iter().rev().find(|(noted, _)| noted == id).map(|(_, note)| note.clone());
+        Ok(Fetched { commit: id.clone(), note })
     }
 }
 

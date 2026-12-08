@@ -114,7 +114,7 @@ pub use runtime::{ImageProcess, ProcessSpec, ProcessStatus, Runtime, RuntimeErro
 pub use secrets::{MessageAuth, OpenError, Sealer, SshKeyPair, SshKeys, Tokens};
 pub use servers::{ServerStore, ServerStoreError};
 pub use signatures::{SignatureCheck, Signer};
-pub use source::{Source, SourceError};
+pub use source::{Fetched, Source, SourceError};
 pub use storage::{Buckets, StorageStore, StorageStoreError};
 pub use toolchains::{Provided, ToolchainError, ToolchainPart, Toolchains};
 pub use uploads::{UploadStore, UploadStoreError};

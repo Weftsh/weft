@@ -13,7 +13,7 @@ use std::time::Duration;
 use flate2::read::GzDecoder;
 use weft_contracts::FolderArchive;
 use weft_domain::{RepoRef, RepoToken, RootDirectory};
-use weft_ports::{Source, SourceError};
+use weft_ports::{Fetched, Source, SourceError};
 
 use crate::client::Client;
 
@@ -48,7 +48,7 @@ impl Source for FolderSource<'_> {
         _commit: Option<&str>,
         _token: Option<&RepoToken>,
         into: &Path,
-    ) -> Result<String, SourceError> {
+    ) -> Result<Fetched, SourceError> {
         let kept = crate::archive::beside(into, "upload.tar.gz");
         let fetched = if self.archive.url.starts_with('/') {
             self.client.folder(&self.archive.url, self.archive.bytes)
@@ -70,7 +70,7 @@ impl Source for FolderSource<'_> {
             ));
         }
         // What a folder has in place of a commit (`Source`).
-        Ok(String::new())
+        Ok(Fetched::commit(""))
     }
 }
 

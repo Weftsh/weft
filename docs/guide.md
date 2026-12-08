@@ -346,7 +346,10 @@ own address in its Open Graph images and Auth.js trusts the host it is reached a
 of them (decision 0139). A framework's build sees them under the prefix its client code reads, as Vercel copies them:
 `NEXT_PUBLIC_VERCEL_URL`, `NEXT_PUBLIC_VERCEL_ENV` and the rest for Next.js, `VITE_` for Vite, `PUBLIC_` for Astro,
 `GATSBY_`, `REACT_APP_` and `NUXT_ENV_` for theirs (none for SvelteKit, Remix or React Router), never over a variable
-the project sets (decision 0140). The commit's message and author are not given yet.
+the project sets (decision 0140). Builds, the `ignoreCommand` and the running app are also told what the commit says
+and who made it: `VERCEL_GIT_COMMIT_MESSAGE` (its whole message, cut at 2048 bytes as Vercel cuts it) and
+`VERCEL_GIT_COMMIT_AUTHOR_NAME`, so `echo "$VERCEL_GIT_COMMIT_MESSAGE" | grep -qF '[skip deploy]'` as the
+`ignoreCommand` skips the push whose commit asks (decision 0141).
 
 ## Domains and HTTPS
 

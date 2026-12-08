@@ -65,7 +65,7 @@ fn fetch(
     let say = |line: &str| said.lock().unwrap().push(line.to_owned());
     let source = FolderSource { client, archive, root, say: &say };
     let repo = RepoRef::parse("acme/shop").unwrap();
-    let fetched = source.fetch(&repo, "main", None, None, into);
+    let fetched = source.fetch(&repo, "main", None, None, into).map(|fetched| fetched.commit);
     (fetched, said.into_inner().unwrap())
 }
 
