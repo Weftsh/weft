@@ -149,7 +149,9 @@ PIDS+=($AGENT)
 (umask 022 && cd "$D" && exec env -u INVOCATION_ID -u NOTIFY_SOCKET WEFT_DATA_DIR="$D" \
   WEFT_ROUTER_LISTEN=127.0.0.1:$ROUTER "$B/weft-router") >> "$LOG/router.log" 2>&1 &
 PIDS+=($!)
-[ "$(ps -o comm= -p "$AGENT")" = weft-agent ] || fail "the agent's pid is not the agent's"
+# $AGENT is its subshell until that execs the agent, which it may not have done yet.
+is_agent() { [ "$(ps -o comm= -p "$1")" = weft-agent ]; }
+wait_for "the agent's pid to be the agent's" 10 is_agent "$AGENT"
 wait_for "the router answering on :$ROUTER" 30 curl -s --noproxy '*' -o /dev/null "http://127.0.0.1:$ROUTER/"
 wait_for "the agent calling in" 60 agent_online
 holds "Given Weft built as a release and running"

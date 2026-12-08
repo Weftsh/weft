@@ -150,7 +150,9 @@ PIDS+=($AGENT)
   WEFT_ROUTER_LISTEN=127.0.0.1:$ROUTER "$B/weft-router") >> "$LOG/router.log" 2>&1 &
 ROUTER_PID=$!
 PIDS+=($ROUTER_PID)
-[ "$(ps -o comm= -p "$AGENT")" = weft-agent ] || fail "the agent's pid is not the agent's"
+# $AGENT is its subshell until that execs the agent, which it may not have done yet.
+is_agent() { [ "$(ps -o comm= -p "$1")" = weft-agent ]; }
+wait_for "the agent's pid to be the agent's" 10 is_agent "$AGENT"
 wait_for "the router answering on :$ROUTER" 30 curl -s --noproxy '*' -o /dev/null "http://127.0.0.1:$ROUTER/"
 wait_for "the agent calling in" 60 agent_online
 for app in site "${NAMES[@]}"; do weft projects create "$app" --repo "acme/$app" > /dev/null && weft deploy "$app" > /dev/null; done
