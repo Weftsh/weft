@@ -6,6 +6,7 @@ use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 use weft_domain::{AppLimits, EnvTarget};
@@ -140,4 +141,47 @@ fn restores_nothing_where_its_port_was_taken_meanwhile() {
     runtime.start(&spec).unwrap();
     eventually(|| listening(port));
     assert_eq!(ask(port), "1");
+}
+
+/// Set in the second run of the test below, inside the mount namespace its first run made.
+const IN_SHARED_MOUNTS: &str = "WEFT_TEST_IN_SHARED_MOUNTS";
+
+/// Whether something is mounted at `/sys/fs/cgroup` in this process's mount namespace.
+fn cgroups_mounted() -> bool {
+    let mounts = std::fs::read_to_string("/proc/self/mountinfo").unwrap();
+    mounts.lines().any(|line| line.split(' ').nth(4) == Some("/sys/fs/cgroup"))
+}
+
+#[test]
+fn restores_an_app_without_taking_away_what_the_server_has_mounted() {
+    // Under systemd every mount on a server is shared, where CI's runner's and this sandbox's are not: the test runs
+    // again in a mount namespace of its own, cut off from the machine's first and then shared throughout, as a
+    // server's are, so that whatever a restore takes away is taken away only there.
+    if std::env::var_os(IN_SHARED_MOUNTS).is_none() {
+        let name = "snapshot::with_criu::restores_an_app_without_taking_away_what_the_server_has_mounted";
+        let ran = Command::new("unshare")
+            .args(["--mount", "--propagation", "private", "--", "sh", "-c"])
+            .arg("mount --make-rshared / && exec \"$0\" \"$@\"")
+            .arg(std::env::current_exe().unwrap())
+            .args([name, "--exact", "--nocapture"])
+            .env(IN_SHARED_MOUNTS, "1")
+            .output()
+            .unwrap();
+        let said =
+            format!("{}{}", String::from_utf8_lossy(&ran.stdout), String::from_utf8_lossy(&ran.stderr));
+        assert!(ran.status.success() && said.contains(" 1 passed"), "{said}");
+        return;
+    }
+    let fixture = fixture();
+    let runtime = fixture.runtime();
+    assert!(cgroups_mounted(), "nothing is mounted at /sys/fs/cgroup to begin with");
+    let (spec, port) = counter(&fixture);
+    runtime.start(&spec).unwrap();
+    eventually(|| listening(port));
+    assert_eq!(ask(port), "1");
+    runtime.checkpoint(&spec.id, &image(&fixture)).unwrap();
+    let restored = runtime.restore(&spec, &image(&fixture));
+    assert!(cgroups_mounted(), "restoring the app took away the server's own /sys/fs/cgroup");
+    restored.unwrap();
+    assert_eq!(ask(port), "2", "it lost what it had in memory");
 }

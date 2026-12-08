@@ -271,7 +271,9 @@ down gets paid for again.
   `tools/ci-wait.sh` waits for its run before the next thing starts, and `.githooks/pre-push` refuses new work on
   a red `main` (see "Standing instructions").
 - CRIU would not checkpoint or restore a runc container: "Can't lookup mount" for the app's output, then
-  "mount-v2" remount errors on restore, then "mntns-compat-mode only valid on restore": see
+  "mount-v2" remount errors on restore, then "mntns-compat-mode only valid on restore"; and on a real server, after
+  a restore, every runc command said "no cgroup mount found in mountinfo" (the restore had taken away the server's
+  `/sys/fs/cgroup`, through mounts systemd shares; CI never shows it): see
   [`docs/solutions/criu-and-runc.md`](docs/solutions/criu-and-runc.md). In this cloud sandbox it also says
   "Can't get rlimit: Operation not permitted" for any app not running as root: its root lacks `CAP_SYS_RESOURCE`,
   which nothing here can give it.
