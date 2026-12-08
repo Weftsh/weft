@@ -56,12 +56,30 @@ proxy by vendor data, as the sandbox reaches the internet only through it):
 On both, the app's process was in a mount namespace of its own, in
 `/system.slice/weft-agent.service/<project>.<revision>.web` with `memory.max` 536870912, and gone once it froze.
 
+On GitHub's runners, with KVM (heavy run 47980398993, at `bb92ead`), every system passed every step:
+
+| | Ubuntu 24.04.5 LTS | Ubuntu 26.04.1 LTS | Debian 13 (trixie) |
+| --- | --- | --- | --- |
+| SSH, after the machine booted | 16.0 s | 25.5 s | 21.8 s |
+| Installed, its agent calling in, after the install began | 30.8 s | 28.8 s | 51.0 s |
+| The app answering through the router, after the deploy began | 0.6 s | 0.6 s | 0.6 s |
+| Woken and answering its visitor, after they asked | 0.1 s | 0.1 s | 0.1 s |
+
+The first Debian 13 runs failed, which is what the matrix is for: the installed agent, which is not root, ran every
+app and build as a plain process of its own user, because runc could not make a container in its user namespace.
+Debian 13's `/etc/resolv.conf` is on `/run`, mounted `noexec`; the kernel will not let a remount in a user namespace
+drop a flag the source's mount has; and runc before 1.2, Debian 13's, remounted the read-only file with only the
+flags it was asked for. What a container only reads is now mounted `noexec` too (`bb92ead`). The script prints how
+the agent says it runs apps and builds, and the agent's last words when a step fails, so the next such finding names
+its cause in the run's own log.
+
 ## Consequences
 
 - arm64 is not in the matrix yet: GitHub's arm64 runners do not offer KVM, and an emulated arm64 machine on an x86-64
   runner would take an hour a system. The install script and the release are built for arm64 as for x86-64.
 - Debian's images could not be fetched from this sandbox (cloud.debian.org is out of its reach), so Debian 13 is
-  tried on GitHub's runners alone.
+  tried on GitHub's runners alone; a fix for it is tried here against the part of Debian's system it is about (as
+  runc 1.1 was, unpacked from Ubuntu's archive) before the matrix runs again.
 - The control plane and the machine are on one runner, so SSH and the agent's calls cross QEMU's network, not the
   internet; a server across the world from its control plane is not tried. The timed suite holds the install to two
   minutes (decision 0123); this one records how long each step took on each system and holds none of them to a limit.
