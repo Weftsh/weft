@@ -26,6 +26,10 @@ Feature: Framework detection
       | express                | package-lock.json | node       | npm install  | npm run build  | the app starts with "npm run start"       |
       | nitropack              | package-lock.json | nitro      | npm install  | npm run build  | the app starts with "node .output/server/index.mjs" |
       | @shopify/remix-oxygen  | pnpm-lock.yaml    | hydrogen   | pnpm install | pnpm run build | the files in "dist/client" are served before the app, which starts with "node .weft/server-host.mjs dist/worker/index.js --oxygen" |
+      | @11ty/eleventy         | package-lock.json | eleventy   | npm install  | npm run build  | the files are served from "_site"         |
+      | @docusaurus/core       | yarn.lock         | docusaurus-2 | yarn install | yarn run build | the files are served from "build"       |
+      | @vue/cli-service       | pnpm-lock.yaml    | vue        | pnpm install | pnpm run build | the files are served from "dist"          |
+      | vitepress              | package-lock.json | vitepress  | npm install  | npm run build  | the files are served from "docs/.vitepress/dist" |
 
   Scenario Outline: A server made for Vercel, with no start script, runs from the entry that imports its framework
     Given a repository whose package.json is
@@ -158,7 +162,7 @@ Feature: Framework detection
       """
     When Weft reads its deploy configuration
     Then the framework is "create-react-app"
-    And the build command is "npx react-scripts build"
+    And the build command is "react-scripts build"
     And the files are served from "build"
 
   Scenario: A Procfile keeps its processes, and package.json gives the install and build
@@ -276,3 +280,23 @@ Feature: Framework detection
     And the server takes its next job
     Then the server built it and reported back
     And the router on that server answers "shop.weft.test/" with "<h1>Built by the Astro preset</h1>"
+
+  Scenario: An Angular app is served from the browser folder its build leaves, as on Vercel
+    Given the control plane is running
+    And I ran `weft projects create shop --repo acme/shop`
+    And the repository acme/shop is an Angular app whose build leaves its site in "dist/shop/browser"
+    And a server is connected
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the server built it and reported back
+    And the router on that server answers "shop.weft.test/" with "<h1>Angular's browser build</h1>"
+
+  Scenario: A Storybook is built with `storybook build` whatever its build script says, as on Vercel
+    Given the control plane is running
+    And I ran `weft projects create shop --repo acme/shop`
+    And the repository acme/shop is a Storybook whose build script builds something else
+    And a server is connected
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the server built it and reported back
+    And the router on that server answers "shop.weft.test/" with "<h1>Storybook</h1>"

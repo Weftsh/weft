@@ -205,3 +205,45 @@ fn an_astro_site(world: &mut Weft, repo: String) {
     ];
     world.repository = Some((repo, files));
 }
+
+#[given(regex = r#"^the repository (\S+) is an Angular app whose build leaves its site in "([^"]+)"$"#)]
+fn an_angular_app(world: &mut Weft, repo: String, site: String) {
+    // As for Astro: the build script stands in for `ng build`, which leaves the server beside the site it builds.
+    let server =
+        site.rsplit_once('/').map_or("server".to_owned(), |(project, _)| format!("{project}/server"));
+    let build = format!(
+        "mkdir -p {site} {server} && echo \"<h1>Angular's browser build</h1>\" > {site}/index.html && \
+         echo 'export {{}}' > {server}/server.mjs"
+    );
+    let package = serde_json::json!({
+        "name": "shop", "private": true,
+        "scripts": { "build": build },
+        "devDependencies": { "@angular/cli": "19.0.0" }
+    });
+    let files = vec![
+        ("vercel.json".to_owned(), r#"{ "installCommand": "true" }"#.to_owned()),
+        ("package.json".to_owned(), package.to_string()),
+    ];
+    world.repository = Some((repo, files));
+}
+
+#[given(regex = r"^the repository (\S+) is a Storybook whose build script builds something else$")]
+fn a_storybook(world: &mut Weft, repo: String) {
+    // A package in the repository stands in for Storybook, as for Nitro: `storybook build` writes its site.
+    let program = "#!/usr/bin/env node\nconst fs = require('node:fs');\n\
+                   fs.mkdirSync('storybook-static', { recursive: true });\n\
+                   fs.writeFileSync('storybook-static/index.html', '<h1>Storybook</h1>');\n";
+    let package = r#"{ "name": "shop", "private": true,
+  "scripts": { "build": "echo 'the app, not its stories' && exit 1" },
+  "devDependencies": { "storybook": "file:./storybook" } }"#;
+    let files = vec![
+        ("package.json".to_owned(), package.to_owned()),
+        (
+            "storybook/package.json".to_owned(),
+            r#"{ "name": "storybook", "version": "8.6.0", "bin": { "storybook": "storybook.js" } }"#
+                .to_owned(),
+        ),
+        ("storybook/storybook.js".to_owned(), program.to_owned()),
+    ];
+    world.repository = Some((repo, files));
+}

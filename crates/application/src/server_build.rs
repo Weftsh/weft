@@ -208,6 +208,7 @@ fn build_fetched(
     match built_output(tools, &*(tools.open)(&dir), &spec) {
         Ok(Some(output)) => BuildOutcome::built(output),
         Ok(None) => {
+            settle_output(&*(tools.open)(&dir), &mut spec);
             if spec.output.is_none() && spec.api_functions().is_none() && !spec.functions.is_empty() {
                 let note = "applies to the functions a build leaves in .vercel/output; this app runs as a \
                             process, with no time limit per request";
@@ -285,6 +286,14 @@ fn run_commands(
         }
     }
     Ok(())
+}
+
+/// Where in its output directory a site is, now that its build has left it there (decision 0145).
+fn settle_output(files: &dyn weft_ports::RepoFiles, spec: &mut DeploySpec) {
+    let build = &mut spec.build;
+    if let (Some(within), Some(base)) = (build.output_within.take(), build.output_directory.as_deref()) {
+        build.output_directory = Some(within.resolve(base, |dir| files.list(dir)));
+    }
 }
 
 /// What a `.vercel/output` the build left says to serve (decision 0023), in place of what the config said:
