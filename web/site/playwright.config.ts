@@ -1,12 +1,19 @@
-// The site's promises, checked in a real browser against the built pages. `CHROME_PATH` picks the browser
-// (GitHub's runners and this repo's sandbox have Google Chrome); otherwise Playwright's own.
+// The site's promises (specs/features/site), checked in a real browser against the built pages. `CHROME_PATH`
+// picks the browser (GitHub's runners and this repo's sandbox have Google Chrome); otherwise Playwright's own.
 import { defineConfig } from "@playwright/test";
+import { defineBddConfig } from "playwright-bdd";
 
 const executablePath = process.env.CHROME_PATH || undefined;
 
+const testDir = defineBddConfig({
+  featuresRoot: "../../specs/features/site",
+  features: "../../specs/features/site/*.feature",
+  steps: "tests/steps/*.ts",
+  outputDir: ".features-gen",
+});
+
 export default defineConfig({
-  testDir: "tests",
-  testMatch: "*.spec.ts",
+  testDir,
   fullyParallel: true,
   reporter: [["list"]],
   use: {

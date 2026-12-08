@@ -42,20 +42,23 @@ GitHub's runners and in this repo's sandbox).
 
 ## What it promises, and where that is checked
 
-| Promise (PRD)                                                                                                                             | Checked by                                       |
-| ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| One call to action, the same words everywhere; "No card until your first app is live" beside each                                         | `tests/site.spec.ts`                             |
-| Every call to action sends `cta_click` (id, label, page, position)                                                                        | `tests/site.spec.ts`                             |
-| UTM parameters and the referrer go with the visitor to sign-in                                                                            | `tests/site.spec.ts`                             |
-| Price on the home page; an FAQ that answers the five objections                                                                           | `tests/site.spec.ts`                             |
-| Social proof slots stay empty until there is real proof                                                                                   | `tests/site.spec.ts`, `src/content.ts` (`PROOF`) |
-| Hero headline and CTA wording A/B tested with PostHog flags (a flag's `{"text": ...}` payload)                                            | `tests/site.spec.ts`                             |
-| axe clean, at desktop and phone widths; no sideways scrolling on a phone                                                                  | `tests/site.spec.ts`                             |
-| Lighthouse performance and accessibility ≥ 95, LCP under 1.5 s on mobile                                                                  | `tests/lighthouse.mjs`                           |
-| Nothing fetched from another host without an analytics key                                                                                | `tests/site.spec.ts`                             |
-| Every page its own title (65 characters at most) and description (70 to 160), as search results show them                                 | `tests/site.spec.ts`                             |
-| A shared link shows the share picture (`public/og.png`, drawn from the copy, never edited by hand)                                        | `tests/site.spec.ts`                             |
-| The docs at /docs: each guide rendered from `docs/`, every link in it leading somewhere real, its sections listed, and served as Markdown | `tests/docs.spec.ts`                             |
+Each promise is a scenario in plain words, run in Chrome by Playwright against the built pages (`pnpm test`;
+the steps are in `tests/steps`).
+
+| Promise (PRD)                                                                                                                             | Checked by                                                      |
+| ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| One call to action, the same words everywhere; "No card until your first app is live" beside each                                         | `specs/features/site/pages.feature`                             |
+| Every call to action sends `cta_click` (id, label, page, position)                                                                        | `specs/features/site/pages.feature`                             |
+| UTM parameters and the referrer go with the visitor to sign-in                                                                            | `specs/features/site/pages.feature`                             |
+| Price on the home page; an FAQ that answers the five objections                                                                           | `specs/features/site/pages.feature`                             |
+| Social proof slots stay empty until there is real proof                                                                                   | `specs/features/site/pages.feature`, `src/content.ts` (`PROOF`) |
+| Hero headline and CTA wording A/B tested with PostHog flags (a flag's `{"text": ...}` payload)                                            | `specs/features/site/pages.feature`                             |
+| axe clean, at desktop and phone widths; no sideways scrolling on a phone                                                                  | `specs/features/site/pages.feature`                             |
+| Lighthouse performance and accessibility ≥ 95, LCP under 1.5 s on mobile                                                                  | `tests/lighthouse.mjs`                                          |
+| Nothing fetched from another host without an analytics key                                                                                | `specs/features/site/pages.feature`                             |
+| Every page its own title (65 characters at most) and description (70 to 160), as search results show them                                 | `specs/features/site/pages.feature`                             |
+| A shared link shows the share picture (`public/og.png`, drawn from the copy, never edited by hand)                                        | `specs/features/site/pages.feature`                             |
+| The docs at /docs: each guide rendered from `docs/`, every link in it leading somewhere real, its sections listed, and served as Markdown | `specs/features/site/docs.feature`                              |
 
 ## Before launch
 

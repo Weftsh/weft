@@ -8,6 +8,7 @@ site/.astro/
 dashboard/out/
 dashboard/.next/
 dashboard/.features-gen/
+site/.features-gen/
 dashboard/next-env.d.ts
 app-sdk/types/
 app-sdk/LICENSE.md

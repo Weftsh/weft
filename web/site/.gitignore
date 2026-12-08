@@ -2,3 +2,4 @@ dist/
 .astro/
 test-results/
 playwright-report/
+.features-gen/

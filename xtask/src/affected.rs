@@ -44,9 +44,10 @@ const WEB_SHARED: [&str; 11] = [
 /// Inputs of ESLint and Prettier (decision 0128) beyond what every web package shares: everything they read is in
 /// `web/`, their configuration with it, and the xtask code that runs them alone.
 const WEB_LINT_INPUTS: [&str; 2] = ["web/", "xtask/src/web_lint.rs"];
-/// Inputs of the marketing site's gate beyond what every web package shares: the site, the agent skill it serves,
-/// and the guides it renders at /docs (decision 0104).
-const SITE_INPUTS: [&str; 4] = ["web/site/", "skills/", "docs/guide.md", "docs/self-hosting.md"];
+/// Inputs of the marketing site's gate beyond what every web package shares: the site, its scenarios, the agent skill
+/// it serves, and the guides it renders at /docs (decision 0104).
+const SITE_INPUTS: [&str; 5] =
+    ["web/site/", "specs/features/site/", "skills/", "docs/guide.md", "docs/self-hosting.md"];
 /// Inputs of the app SDK's gate (decision 0105) beyond what every web package shares: the package, and the list of
 /// operations its routes are held to.
 const APP_SDK_INPUTS: [&str; 2] = ["web/app-sdk/", "web/sdk/src/operations.ts"];

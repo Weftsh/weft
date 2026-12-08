@@ -1,0 +1,72 @@
+@browser
+Feature: weft.sh: what every page of the marketing site promises
+  The marketing site (PRD, "Marketing site") says what Weft is to people, to search engines, to the places a link
+  is shared and to coding agents, and pushes one action: Deploy with GitHub. These run in Chrome through Playwright
+  against the built pages; the Rust runner leaves them alone.
+
+  Scenario: Every page has its own title and description, short enough to show whole in a search
+    Then no two pages share a title or a description
+    And every title is at most 65 characters, and every description 70 to 160
+
+  Scenario: Every page says what it is to search engines and to the places it is shared
+    When a visitor opens each page
+    Then each page carries its own title and description
+    And each page is shared as a large card with the share picture
+
+  Scenario: The share picture is there, at the size its tags say
+    Then the share picture is a PNG of the width and height its tags say
+
+  Scenario: Every call to action sends its event
+    When a visitor clicks each call to action on each page
+    Then each click sent the call to action's event, saying which page and where on it
+
+  Scenario: Every page's footer says where to report an app, and leads to the changelog and the roadmap
+    When a visitor opens each page
+    Then each page's footer links "Report abuse" to "/report"
+    And each page's footer links the changelog and the roadmap, files the repository has
+
+  Scenario: Every link to sign-in is a tracked call to action
+    When a visitor opens each page
+    Then every link on it to sign-in is a call to action that counts a sign-up
+
+  Scenario: The call to action says the same words everywhere, with no card needed beside it
+    When a visitor opens each page
+    Then every call to action to deploy says the same words, with the no-card line beside it but in the header
+
+  Scenario: Axe finds nothing wrong, on a desktop and on a phone
+    When a visitor opens each page on a desktop and on a phone
+    Then axe finds nothing wrong on any of them
+
+  Scenario: Every page fits a phone without scrolling sideways
+    When a visitor opens each page on a phone
+    Then no page scrolls sideways
+
+  Scenario: Without an analytics key, no page fetches anything from anywhere else
+    When a visitor opens each page and waits for it to settle
+    Then nothing was fetched from anywhere but the site
+
+  Scenario: An agent reads what Weft is from llms.txt, and every doc it links is served
+    When an agent reads "/llms.txt"
+    Then it starts by saying what Weft Deploy is
+    And every doc it links is served, the reference with each command's MCP tool
+    And platform.json's schema is served at its $id
+
+  Scenario: The home page shows the price and answers the five objections
+    When a visitor opens "/"
+    Then the page says "$5/month hosted"
+    And its questions answer SSH, Weft going away, DigitalOcean, Next.js and what you pay in total
+
+  Scenario: Social proof stays out until there is real proof
+    When a visitor opens "/"
+    Then there is no section on who deploys with Weft
+
+  Scenario: Where a visitor came from goes with them to sign-in
+    Given a visitor arrived from "https://x.com/weft/status/1" with "?utm_source=x&utm_campaign=launch"
+    When they go on to "/pricing"
+    Then every sign-up link carries their source "x", campaign "launch" and where they came from
+
+  Scenario: A flag's payload re-words the hero and every call to action
+    Given the flags re-word the hero as "Your servers. Vercel's ease." and the call to action as "Start with GitHub"
+    When a visitor opens "/"
+    Then the hero says "Your servers. Vercel's ease."
+    And every call to action to deploy says "Start with GitHub"
