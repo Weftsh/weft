@@ -103,8 +103,11 @@ cleanup() {
   if [ "$status" != 0 ] && [ -f "$R/owner" ]; then
     on_vm 'journalctl -u weft-agent -u weft-runtime -u weft-router --no-pager; tail -n 200 /var/log/cloud-init-output.log' \
       > "$LOG/server.log" 2>&1
-    # What the agent said last, in the run's own log too: the machine's logs are an artifact, read after.
-    on_vm 'journalctl -u weft-agent --no-pager -o cat -n 40' 2>&1 | grep -iv token | sed 's/^/the agent said: /' >&2
+    # What the agent, the runtime service and the router said last, in the run's own log too: the machine's logs are
+    # an artifact, read after, and why a wake failed is in the router's and the service's.
+    for unit in agent runtime router; do
+      on_vm "journalctl -u weft-$unit --no-pager -o cat -n 40" 2>&1 | grep -iv token | sed "s/^/the $unit said: /" >&2
+    done
   fi
   [ ! -f "$R/qemu.pid" ] || kill "$(cat "$R/qemu.pid")" 2> /dev/null
   for pid in "${PIDS[@]}"; do kill "$pid" 2> /dev/null; done
