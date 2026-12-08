@@ -24,6 +24,7 @@ fn sveltekit() -> OutputRoutes {
         functions: vec!["fn".to_owned()],
         overrides: Vec::new(),
         time_limits: std::collections::BTreeMap::new(),
+        prerenders: std::collections::BTreeMap::new(),
     };
     let (compiled, skipped) = output.compile();
     assert!(skipped.is_empty(), "{skipped:?}");
@@ -64,6 +65,7 @@ fn redirects_and_fills_in_what_the_source_captured() {
         functions: Vec::new(),
         overrides: Vec::new(),
         time_limits: std::collections::BTreeMap::new(),
+        prerenders: std::collections::BTreeMap::new(),
     };
     let (routes, _) = output.compile();
     let moved = routes.resolve("GET", "/old/hello", |_| false).outcome;
@@ -92,6 +94,7 @@ fn serves_a_prerendered_page_at_the_path_its_override_names() {
             content_type: Some("text/html; charset=utf-8".to_owned()),
         }],
         time_limits: std::collections::BTreeMap::new(),
+        prerenders: std::collections::BTreeMap::new(),
     };
     let (routes, _) = output.compile();
     let files = |p: &str| p == "/about.html";
@@ -130,6 +133,7 @@ fn fills_in_what_the_source_captured_in_every_header_as_vercel_does() {
         functions: Vec::new(),
         overrides: Vec::new(),
         time_limits: std::collections::BTreeMap::new(),
+        prerenders: std::collections::BTreeMap::new(),
     };
     let (routes, _) = output.compile();
     // The router sends the headers a walk gathered, so a redirect's own Location among them is filled in too.
@@ -164,6 +168,7 @@ fn adds_the_hit_phase_headers_only_to_files() {
         functions: vec!["fn".to_owned()],
         overrides: Vec::new(),
         time_limits: std::collections::BTreeMap::new(),
+        prerenders: std::collections::BTreeMap::new(),
     };
     let (routes, _) = output.compile();
     let file = routes.resolve("GET", "/logo.svg", |p| p == "/logo.svg");
@@ -229,6 +234,7 @@ fn real_sveltekit() -> OutputRoutes {
             })
             .to_vec(),
         time_limits: std::collections::BTreeMap::new(),
+        prerenders: std::collections::BTreeMap::new(),
     };
     let (routes, skipped) = output.compile();
     assert!(skipped.is_empty(), "{skipped:?}");
@@ -261,6 +267,7 @@ fn renders_the_root_with_its_index_function_where_it_is_not_prerendered() {
         functions: ["![-]/catchall", "index", "index/__data.json"].map(str::to_owned).to_vec(),
         overrides: Vec::new(),
         time_limits: std::collections::BTreeMap::new(),
+        prerenders: std::collections::BTreeMap::new(),
     };
     let (routes, skipped) = output.compile();
     assert!(skipped.is_empty(), "{skipped:?}");
@@ -289,6 +296,7 @@ fn with_middleware() -> OutputRoutes {
         functions: vec!["fn".to_owned(), "_middleware".to_owned()],
         overrides: Vec::new(),
         time_limits: std::collections::BTreeMap::new(),
+        prerenders: std::collections::BTreeMap::new(),
     };
     output.compile().0
 }
@@ -383,6 +391,7 @@ fn reads_look_behind_and_fills_named_captures() {
         functions: vec!["fn".to_owned()],
         overrides: Vec::new(),
         time_limits: std::collections::BTreeMap::new(),
+        prerenders: std::collections::BTreeMap::new(),
     };
     let (routes, skipped) = output.compile();
     assert!(skipped.is_empty(), "{skipped:?}");

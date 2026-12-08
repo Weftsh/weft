@@ -3,7 +3,8 @@
 //! from `static/`, its routes from `config.json`, and its Node functions by a host the agent writes beside
 //! them; edge functions run there too, as web-standard handlers, until workerd runs them (decision 0027).
 //! A route's `middlewarePath` has the router call that function before it goes on (the build's middleware).
-//! What Weft does not run yet (prerender caching, route conditions) is named in a warning.
+//! A function's `.prerender-config.json` is read (`prerender`, decision 0148). What Weft does not run yet (keeping
+//! a prerendered function's answers, route conditions) is named in a warning.
 
 use std::collections::BTreeMap;
 
@@ -16,7 +17,7 @@ use weft_ports::{ConfigError, ConfigSource, RepoFiles};
 use crate::settings;
 
 const DIR: &str = ".vercel/output";
-const FILE: &str = ".vercel/output/config.json";
+pub(crate) const FILE: &str = ".vercel/output/config.json";
 
 /// Where the agent writes the function host, and how it is started.
 pub use weft_domain::FUNCTION_HOST;
@@ -102,6 +103,7 @@ fn overrides(value: &Value) -> Result<Vec<FileOverride>, ConfigError> {
 struct Found {
     names: Vec<String>,
     limits: BTreeMap<String, u64>,
+    prerenders: BTreeMap<String, weft_domain::Prerender>,
 }
 
 /// The functions under `dir`; edge functions are warned about.
@@ -133,9 +135,10 @@ fn functions(spec: &mut DeploySpec, files: &dyn RepoFiles, dir: &str, prefix: &s
             let at = format!("functions/{function}.func");
             spec.warn(FILE, &at, "a Bun function: run by Node through Weft's function host (decision 0134)");
         }
-        if files.exists(&format!("{dir}/{}.prerender-config.json", name.trim_end_matches(".func"))) {
+        if let Some(prerender) = crate::prerender::read(spec, files, (dir, prefix), &function) {
             let at = format!("functions/{function}.prerender-config.json");
             spec.warn(FILE, &at, "not cached yet: the function runs on every request");
+            found.prerenders.insert(function.clone(), prerender);
         }
         found.names.push(function);
     }
@@ -178,8 +181,8 @@ impl ConfigSource for BuildOutputApi {
             spec.services.push(Service { name: "web".to_owned(), command, kind: ServiceKind::Web });
         }
         spec.build.output_directory = Some(format!("{DIR}/static"));
-        let output =
-            BuildOutput { routes, functions: found.names, overrides: moved, time_limits: found.limits };
+        let (functions, time_limits, prerenders) = (found.names, found.limits, found.prerenders);
+        let output = BuildOutput { routes, functions, overrides: moved, time_limits, prerenders };
         for route in output.compile().1 {
             spec.warn(FILE, "routes", &format!("left out, as the router cannot read the pattern {route}"));
         }

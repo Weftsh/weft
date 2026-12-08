@@ -55,6 +55,9 @@ pub struct BuildOutput {
     /// project's `functions` rule's (`function_limits.rs`).
     #[serde(default)]
     pub time_limits: std::collections::BTreeMap<String, u64>,
+    /// The functions with a `.prerender-config.json`, by path, whose answers the router keeps (decision 0148).
+    #[serde(default)]
+    pub prerenders: std::collections::BTreeMap<String, crate::Prerender>,
 }
 
 /// One of `overrides`: `about.html` served at `about`, say.
@@ -176,6 +179,7 @@ pub struct OutputRoutes {
     routes: Vec<Compiled>,
     functions: Vec<String>,
     overrides: Vec<FileOverride>,
+    prerenders: std::collections::BTreeMap<String, crate::Prerender>,
 }
 
 impl std::fmt::Debug for OutputRoutes {
@@ -233,11 +237,26 @@ impl BuildOutput {
             }
         }
         let overrides = self.overrides.clone();
-        (OutputRoutes { routes, functions: self.functions.clone(), overrides }, skipped)
+        let prerenders = self.prerenders.clone();
+        (OutputRoutes { routes, functions: self.functions.clone(), overrides, prerenders }, skipped)
     }
 }
 
 impl OutputRoutes {
+    /// The prerender config of the function `name`, if its answers are kept (decision 0148).
+    #[must_use]
+    pub fn prerender(&self, name: &str) -> Option<&crate::Prerender> {
+        self.prerenders.get(name)
+    }
+
+    /// The functions whose prerender configs share `group`, but `name`.
+    pub fn grouped_with<'a>(&'a self, name: &'a str, group: u64) -> impl Iterator<Item = &'a str> + 'a {
+        self.prerenders
+            .iter()
+            .filter(move |(other, p)| *other != name && p.group == Some(group))
+            .map(|(n, _)| n.as_str())
+    }
+
     /// The function `dest` names. The root's is `index`, as `static/index.html` is the root's file: SvelteKit's Vercel
     /// adapter writes a root it renders on request as `functions/index.func` and routes `/` to `dest: "/"`.
     fn function(&self, dest: &str) -> Option<String> {
