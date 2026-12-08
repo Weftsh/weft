@@ -260,7 +260,8 @@ look() { # <project> <deployment> <source> <folder>: for an entry that failed or
   weft --json deployments list "$1" > "$R/listed.json" 2> /dev/null || : > "$R/listed.json"
   git -C "$3" ls-tree --name-only FETCH_HEAD "$4/" > "$R/files.txt" 2> /dev/null || : > "$R/files.txt"
   git -C "$3" show "FETCH_HEAD:$4/package.json" > "$R/package.json" 2> /dev/null || : > "$R/package.json"
-  python3 - "$2" "$R/listed.json" "$R/files.txt" "$R/package.json" "$R/answer" "$4" << 'PY'
+  git -C "$3" show "FETCH_HEAD:$4/vercel.json" > "$R/config.json" 2> /dev/null || : > "$R/config.json"
+  python3 - "$2" "$R/listed.json" "$R/files.txt" "$R/package.json" "$R/answer" "$4" "$R/config.json" << 'PY'
 import json, re, sys
 def load(path):
     try:
@@ -268,10 +269,18 @@ def load(path):
             return json.load(file)
     except (OSError, ValueError):
         return None
-deployment, listed, files, package, answer, folder = sys.argv[1:]
+deployment, listed, files, package, answer, folder, config = sys.argv[1:]
 found = next((d for d in load(listed) or [] if d.get("id") == deployment), {})
 for warning in found.get("warnings", []):
     print("    warned: " + warning[:200])
+# What Weft found to run, beside what the entry asked for: an answer of 4xx from a deployment that runs nothing at its
+# root reads apart from an app's own 404 by these two.
+if found.get("running"):
+    print("    runs: " + json.dumps(found["running"], separators=(",", ":"))[:600])
+config = load(config)
+# A failed build's vercel.json is printed with its log already (explain).
+if config is not None and found.get("status") == "ready":
+    print("    vercel.json: " + json.dumps(config, separators=(",", ":"))[:600])
 names = [line.strip()[len(folder) + 1:] for line in open(files) if line.strip()]
 print("    files: " + " ".join(names)[:400])
 package = load(package) or {}
