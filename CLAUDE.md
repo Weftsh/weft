@@ -27,6 +27,7 @@ cargo xtask semgrep        # Weft's Semgrep rules against their fixtures, then e
 tools/upgrade-test.sh <ref>...   # older releases, oldest first, upgraded to this tree with every app serving (decision 0116)
 tools/load-test.sh         # the PRD's targets on release binaries: router overhead, a wake storm, agent memory (decision 0118)
 tools/zap-scan.sh          # ZAP on the API, the dashboard and what the router serves; medium risk or more fails it (decision 0120)
+tools/chaos-test.sh        # the control plane down, the bucket out of reach, a partition and a reboot, every app serving (decision 0121)
 cargo nextest run -p weft-domain    # one crate's tests
 cargo nextest run -p weft-features --no-capture   # the Cucumber features in specs/features, step by step
 WEFT_FEATURE=replicas cargo nextest run -p weft-features --no-capture   # only the features whose file name holds it
@@ -48,7 +49,7 @@ Tools: Rust (rustup installs the version pinned in `rust-toolchain.toml`), `carg
 the toolchain's `llvm-tools` (`rustup component add llvm-tools`) for coverage (decision 0113), `cargo-mutants` for the
 domain's mutation score (decision 0114), `cargo-fuzz` and the nightly toolchain `xtask/src/fuzz.rs` pins for fuzzing
 (decision 0117), Semgrep at the release `.semgrep/requirements.txt` pins (`python3 -m venv ~/.cache/weft-semgrep &&
-~/.cache/weft-semgrep/bin/pip install -r .semgrep/requirements.txt`, then that folder's `bin` on `PATH`; decision 0119), docker for ZAP's image in `tools/zap-scan.sh` (decision 0120), Java 11+ for TLC,
+~/.cache/weft-semgrep/bin/pip install -r .semgrep/requirements.txt`, then that folder's `bin` on `PATH`; decision 0119), docker for ZAP's image in `tools/zap-scan.sh` (decision 0120), moto's server for `tools/chaos-test.sh` (`pip install 'moto[server]'`, decision 0121), Java 11+ for TLC,
 and Postgres (`initdb`, `pg_ctl`) for `weft-adapter-postgres`'s tests: `cargo xtask` starts a throwaway server
 for them on its own (decision 0004), and runc for `weft-adapter-runc`'s, which make real containers and so run as
 root: under `sudo -n` when the gates are not root (decision 0047), with nftables (`nft`) for the test that closes an
@@ -587,7 +588,9 @@ the features runner leaves to it), and the load suite, which holds the PRD's tar
 overhead, a wake storm, the agent's memory; `tools/load-test.sh`, decision 0118, its scenario `@load` in
 `specs/features/targets.feature`), ZAP's scan of the API with the operator's token, the dashboard and what the router
 serves, failing on any alert of medium risk or more that `tools/zap/accepted.tsv` does not accept with a reason
-(`tools/zap-scan.sh`, decision 0120), and the lockfile against RustSec's advisories as they are today. Each runs alone
+(`tools/zap-scan.sh`, decision 0120), the chaos suite, which stops the control plane, takes the bucket out of reach,
+cuts the server off and restarts it with every app serving (`tools/chaos-test.sh`, decision 0121, its scenario `@chaos`
+in `specs/features/chaos.feature`), and the lockfile against RustSec's advisories as they are today. Each runs alone
 with `-f suites=<name>`. Planned there as the code arrives (PRD, "Quality gates"): the VM matrix and
 real-vendor contracts.
 

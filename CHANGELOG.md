@@ -33,6 +33,10 @@ The first release, 0.1.0, will hold everything below.
   and the agent peaked at 11 MB serving nine apps.
 - Apps keep serving, and previews stay behind sign-in, while the control plane is down; a deploy waits until it is
   back.
+- Tested through outages by `tools/chaos-test.sh` before each release: the control plane down, the bucket out of
+  reach, the server cut off from the control plane, and the server restarting with everything on it killed. Every
+  visitor is answered until the restart, the apps come back from what the server kept after it, and each part
+  carries on by itself once what it lost is back.
 - Scaling: replicas on a server first, then servers added and removed in a connected cloud, up to a limit you set,
   with what it costs a month; apps move between servers without dropping a request.
 - Edge mode: one stable address held by two cloud servers, failing over between them.
