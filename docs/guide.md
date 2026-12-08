@@ -181,8 +181,9 @@ to the port Weft gives it, and the files in `public` are served before it. A `se
 framework runs the same way (decision 0133). With `"bunVersion": "1.x"` in `vercel.json`, or `engines.bun` in
 `package.json`, such a server runs on Bun, and so does the server a Nitro or Nuxt app builds, with Bun fetched beside
 the package manager that installs it; `engines.node` keeps it on Node, as on Vercel (decision 0134). A Nitro or
-Nuxt app builds that Node server even though its build sees `VERCEL=1`: Weft names `NITRO_PRESET=node-server` for it,
-unless its config names a preset of its own or the project sets the variable (decision 0138). A `vercel.json` or Procfile that leaves build settings out gets them from
+Nuxt app builds that Node server: its build is not told it is on Vercel (no `VERCEL` or `VERCEL_ENV`, which Nitro and
+`@nuxt/image` read as a reason to build for Vercel's platform), unless the project sets them, and a preset its config
+names still wins (decision 0138). A `vercel.json` or Procfile that leaves build settings out gets them from
 the same preset; what it sets always wins (decision 0011). Next.js runs as its own server (`next start`), so ISR,
 `/_next/image` and route handlers work as Next.js defines them, their caches beside the revision and in the team's bucket when one is connected (decisions 0075 and 0106). A project in a monorepo names its directory, as
 Vercel's Root Directory does: `weft projects create site --repo acme/monorepo --root-directory web/site`
@@ -337,10 +338,10 @@ production on a branch it no longer has, is left as it is, and the answer says s
 `--no-redeploy` to change the variable only and let it wait for the next deploy.
 
 Every build also sees the variables Vercel gives its builds, which frameworks made for Vercel read: `VERCEL=1`,
-`CI=1`, `VERCEL_ENV` (`production` or `preview`), `VERCEL_GIT_PROVIDER`, `VERCEL_GIT_REPO_OWNER`,
+`CI=1`, `VERCEL_ENV` and `VERCEL_TARGET_ENV` (`production` or `preview`), `VERCEL_GIT_PROVIDER`, `VERCEL_GIT_REPO_OWNER`,
 `VERCEL_GIT_REPO_SLUG`, `VERCEL_GIT_COMMIT_REF` (the branch) and `VERCEL_GIT_COMMIT_SHA` (none for a deploy from a
 folder). A variable the project or its deploy file sets wins, so `weft env set shop CI 0` builds with `CI=0`
-(decision 0138). With `CI=1` a lockfile out of step with `package.json` fails pnpm's and Yarn's install, as it does on
+(decision 0138). A Nitro or Nuxt build sees all but `VERCEL` and `VERCEL_ENV`, so it builds the server Weft runs. With `CI=1` a lockfile out of step with `package.json` fails pnpm's and Yarn's install, as it does on
 Vercel. `VERCEL_URL` and the rest of Vercel's list, and Vercel's variables in the running app, are not given yet.
 
 ## Domains and HTTPS

@@ -30,13 +30,13 @@ Feature: Environment variables
   Scenario: A build sees the variables Vercel gives its builds, as the frameworks made for it expect
     Given the repository acme/shop has this vercel.json:
       """
-      { "buildCommand": "mkdir -p public && echo \"$VERCEL $CI $VERCEL_ENV $VERCEL_GIT_PROVIDER $VERCEL_GIT_REPO_OWNER/$VERCEL_GIT_REPO_SLUG $VERCEL_GIT_COMMIT_REF\" > public/env.txt", "outputDirectory": "public" }
+      { "buildCommand": "mkdir -p public && echo \"$VERCEL $CI $VERCEL_ENV $VERCEL_TARGET_ENV $VERCEL_GIT_PROVIDER $VERCEL_GIT_REPO_OWNER/$VERCEL_GIT_REPO_SLUG $VERCEL_GIT_COMMIT_REF\" > public/env.txt", "outputDirectory": "public" }
       """
     And a server is connected
     When I run `weft deploy shop`
     And the server takes its next job
     Then the server built it and reported back
-    And the router on that server answers "shop.weft.test/env.txt" with "1 1 production github acme/shop main"
+    And the router on that server answers "shop.weft.test/env.txt" with "1 1 production production github acme/shop main"
 
   Scenario: The control plane keeps only sealed values
     When I run `weft env set shop STRIPE_KEY sk_live_123`

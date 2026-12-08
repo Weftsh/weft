@@ -170,7 +170,7 @@ fn build_fetched(request: &BuildRequest<'_>, tools: &BuildTools<'_>, commit: Opt
     .filter_map(|(command, programs)| Some((command.clone()?, programs)))
     .collect();
     let caches = crate::build_cache::restore(request, tools, &spec);
-    let env = crate::build_env::for_commands(request, commit, &env);
+    let env = crate::build_env::for_commands(request, commit, spec.build.off_vercel, &env);
     if let Err(reason) = run_commands(request, tools, &commands, &dir, &env, &folders) {
         return failed(reason, Some(spec));
     }

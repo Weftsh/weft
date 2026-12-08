@@ -161,6 +161,7 @@ it, as its ACME client would have.
 | 113 | Functions in `api/` beside a server made for Vercel (decision 0136): acme/vexpapi, Express in TypeScript on Node, and acme/vbunapi, Elysia on Bun 1.4.5 (which reloads its `Bun.serve` with its own `fetch`), each function answering its path from the server's own process (one pid), the server every other path, its own `/api` route 404 as on Vercel, `public/` served and no source; a visitor's `x-weft-function` header dropped; the preview 401 | 2026-12-08 | Pass, after a fix (Elysia's reload took the functions' requests) |
 | 114 | Functions in `api/` beside a framework's own server (decision 0137): acme/vnextapi, Next.js 15.5.4 started by `npm run start`, whose own `/api/own` still answers; acme/vnitro and acme/vnitrobun, Nitro on Node and on Bun 1.4.5; acme/vkitapi, SvelteKit's adapter-node; each function answering its path from the framework's own process (one pid), with and without its extension, the rest of `/api` 404 beside Nitro and SvelteKit as on Vercel, a visitor's `x-weft-function` header dropped, the preview 401 | 2026-12-08 | Pass |
 | 115 | Builds see Vercel's variables (decision 0138): acme/venv's build command writing what it saw, `VERCEL=1 CI=1 VERCEL_ENV=production github acme/venv@main <sha>`, the project's `CI=0` winning until it is unset, and `VERCEL_ENV=preview` on `feature/login`; acme/vkitauto, SvelteKit on `adapter-auto` 6 alone, built as Vercel's output on Node 26.14.0 and served from it, its root and a post rendered on request; acme/vnitro, vnitrobun and vnextapi still their own servers with their `api/` functions, Nitro's preset `node-server`; acme/vnitrovc, Nitro whose config names `vercel`, served from its `__fallback` function | 2026-12-08 | Pass, after a fix (a root rendered on request answered 404) |
+| 116 | Nitro and Nuxt builds are not told they are on Vercel (decision 0138): acme/vnuxtimg, Nuxt 3.17.7 with `@nuxt/image` 1.11.0's default provider, its `<NuxtImg>` asking for `/_ipx/w_40/dot.png`, answered 40×40 by its own server; acme/vnitro's build writing what it saw, `VERCEL` and `VERCEL_ENV` unset and `VERCEL_TARGET_ENV=production CI=1` with the `VERCEL_GIT_*` ones, Nitro's preset `node-server` and its `api/` function answering; the project's own `VERCEL=1` building Vercel's output, served as one, until it is unset; acme/venv's `VERCEL_TARGET_ENV`, `production` and `preview`; acme/vnitrovc still Vercel's output | 2026-12-08 | Pass, after a fix (`@nuxt/image` asked for `/_vercel/image`, a 404, once builds saw `VERCEL=1`) |
 
 ### 1. A static site
 
@@ -3810,3 +3811,32 @@ from vnitro, vnitrobun and vnextapi (`/`, `/api/hello`, `/api/users/42`) unchang
 the fix answered vkitauto's `/` with 404: the root SvelteKit renders on request is `functions/index.func`, routed to
 `dest: "/"`, which Weft read as naming no function. "rendered in none" is right for now: the app is not given
 `VERCEL_ENV` at run time (decision 0138's consequences).
+
+### 116. Nitro and Nuxt builds are not told they are on Vercel
+
+Decision 0138, its second form. acme/vnuxtimg is Nuxt 3.17.7 with `@nuxt/image` 1.11.0 in its `modules` and no
+provider named, a `pages/index.vue` with `<NuxtImg src="/dot.png" width="40">` and a 64×64 `public/dot.png`. acme/vnitro
+is flow 114's, its `build` script first writing what the build sees into `public/seen.txt`.
+
+```sh
+$W deploy vnuxtimg && ready vnuxtimg              # runs: Nuxt's server, `node .output/server/index.mjs`
+r vnuxtimg.weft.localhost / | grep -o '<img[^>]*>'
+    # ... srcset="/_ipx/w_40/dot.png 1x, /_ipx/w_80/dot.png 2x" src="/_ipx/w_40/dot.png"
+r vnuxtimg.weft.localhost /_ipx/w_40/dot.png      # 200 image/png, 40 x 40
+r vnuxtimg.weft.localhost /_ipx/w_80/dot.png      # 200 image/png, 64 x 64 (ipx does not enlarge)
+$W deploy vnitro && ready vnitro && r vnitro.weft.localhost /seen.txt
+    # VERCEL=unset VERCEL_ENV=unset VERCEL_TARGET_ENV=production CI=1 acme/vnitro@main
+jq -r .preset <vnitro's build>/.output/nitro.json # node-server
+r vnitro.weft.localhost /api/hello                # Hello from a Vercel function beside Nitro on Node, stranger (pid 8)
+echo -n 1 | $W env set vnitro VERCEL && ready vnitro   # runs: a build output's routes, files and functions
+r vnitro.weft.localhost /seen.txt                 # VERCEL=1 VERCEL_ENV=unset ...: the project's own wins
+$W env unset vnitro VERCEL && ready vnitro        # runs: Nitro's server again, its function answering
+$W deploy venv && ready venv && r venv.weft.localhost /env.txt
+    # VERCEL=1 CI=1 VERCEL_ENV=production VERCEL_TARGET_ENV=production github acme/venv@main <sha>
+$W deploy venv --branch feature/login && cat <its build>/public/env.txt   # ... VERCEL_ENV=preview VERCEL_TARGET_ENV=preview ...
+$W deploy vnitrovc && r vnitrovc.weft.localhost / # Hello from Nitro, built for Vercel, on Node v26.14.0
+```
+
+Last run 8 December 2026, on the stack restarted on this build: every answer above as written. On the build before the
+fix, with flow 115's `NITRO_PRESET=node-server`, vnuxtimg's image asked for `/_vercel/image?url=%2Fdot.png&w=320&q=100`,
+which its Node server answered 404: `@nuxt/image` takes Vercel's provider when `std-env` sees `VERCEL` or `VERCEL_ENV`.

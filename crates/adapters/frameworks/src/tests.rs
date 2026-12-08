@@ -123,20 +123,15 @@ fn serves_a_react_router_spa_as_files_and_its_server_build_as_an_app() {
 }
 
 #[test]
-fn asks_nitro_for_the_node_server_weft_runs_unless_the_apps_config_names_a_preset() {
-    let env = |preset: &Preset| preset.build.env.get("NITRO_PRESET").cloned();
-    let nuxt = r#"{"dependencies":{"nuxt":"3"}}"#;
-    let nitro = r#"{"dependencies":{"nitropack":"2"}}"#;
-    for (package, config) in [(nuxt, "nuxt.config.ts"), (nitro, "nitro.config.ts")] {
-        assert_eq!(env(&detect(&[("package.json", package)])).as_deref(), Some("node-server"), "{config}");
-        let plain = detect(&[("package.json", package), (config, "export default { srcDir: 'server' }")]);
-        assert_eq!(env(&plain).as_deref(), Some("node-server"), "{config} names no preset");
-        let named = "export default defineNuxtConfig({ nitro: { preset: 'vercel' } })";
-        let vercel = detect(&[("package.json", package), (config, named)]);
-        assert_eq!((env(&vercel), web(&vercel)), (None, Some("node .output/server/index.mjs")), "{config}");
+fn does_not_tell_nitro_or_nuxt_builds_they_are_on_vercel() {
+    for package in [r#"{"dependencies":{"nuxt":"3"}}"#, r#"{"dependencies":{"nitropack":"2"}}"#] {
+        let built = detect(&[("package.json", package)]);
+        assert!(built.build.off_vercel, "{package}");
+        assert!(built.build.env.is_empty(), "{:?}", built.build.env);
     }
-    let next = detect(&[("package.json", r#"{"dependencies":{"next":"15"}}"#)]);
-    assert!(next.build.env.is_empty(), "{:?}", next.build.env);
+    for package in [r#"{"dependencies":{"next":"15"}}"#, r#"{"devDependencies":{"@sveltejs/kit":"2"}}"#] {
+        assert!(!detect(&[("package.json", package)]).build.off_vercel, "{package}");
+    }
 }
 
 #[test]
