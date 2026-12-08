@@ -1,6 +1,7 @@
 //! Image and ISR caches in the team's bucket (decision 0106). Once a minute, on a thread of its own, the agent sends
 //! what changed in the caches of each app built on this server to the team's bucket: the router's optimised images
-//! (`<data>/image-cache/<project>/<revision>`) under `image-cache/`, and those Next.js keeps under its build's `.next`
+//! (`<data>/image-cache/<project>/<revision>`) under `image-cache/`, the answers it keeps of a build output's
+//! prerendered functions (`<data>/page-cache/<project>/<revision>`, decision 0148) under `isr/`, and those Next.js keeps under its build's `.next`
 //! (its optimised images under `image-cache/`; its fetch cache and the pages it rendered again under `isr/`), of
 //! which only files changed since its build was kept here. A server that takes a revision's build from the bucket
 //! puts its caches back before the app starts, each file as it was, so a page rendered again on one server is the
@@ -180,8 +181,8 @@ fn built_here(data_dir: &Path, project: &str, revision: &str) -> Vec<Place> {
     places(data_dir, (project, revision), spec.as_ref(), Some(millis(Some(since))))
 }
 
-/// Where a revision's caches are on this server: the router's optimised images, and Next.js's caches in its build
-/// (at its root directory), which an app from a Dockerfile has none of.
+/// Where a revision's caches are on this server: the router's optimised images and kept pages, and Next.js's caches
+/// in its build (at its root directory), which an app from a Dockerfile has none of.
 pub(crate) fn places(
     data_dir: &Path,
     (project, revision): (&str, &str),
@@ -190,15 +191,19 @@ pub(crate) fn places(
 ) -> Vec<Place> {
     // What Weft made, with any link the operator's own path to it holds resolved: every file is read at a path below.
     let Ok(data) = data_dir.canonicalize() else { return Vec::new() };
-    let router = Place {
+    let images = Place {
         area: BucketArea::ImageCache,
         name: "router",
         base: data.clone(),
         under: format!("image-cache/{project}/{revision}"),
         since: None,
     };
-    let Some(spec) = spec.filter(|spec| spec.image.is_none()) else { return vec![router] };
-    let Ok(root) = spec.root() else { return vec![router] };
+    // The answers it keeps of a build output's prerendered functions (decision 0148).
+    let pages =
+        Place { area: BucketArea::Isr, under: format!("page-cache/{project}/{revision}"), ..images.clone() };
+    let router = vec![images, pages];
+    let Some(spec) = spec.filter(|spec| spec.image.is_none()) else { return router };
+    let Ok(root) = spec.root() else { return router };
     let app = root.map(|root| format!("{}/", root.as_str())).unwrap_or_default();
     let build = data.join("builds").join(project).join(revision);
     let next = NEXT.iter().map(|(area, name, folder)| Place {
@@ -208,7 +213,7 @@ pub(crate) fn places(
         under: format!("{app}{folder}"),
         since,
     });
-    std::iter::once(router).chain(next).collect()
+    router.into_iter().chain(next).collect()
 }
 
 #[cfg(test)]

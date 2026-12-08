@@ -81,6 +81,8 @@ pub struct RouterState {
     pub(crate) access: crate::access::AccessLog,
     /// How it reaches the router an app moved to (decision 0071).
     pub(crate) forwarder: crate::forward::Forwarder,
+    /// Prerendered functions' answers: their turns, marks and room (decision 0148).
+    pub(crate) pages: crate::page_cache::PageCache,
 }
 
 impl std::fmt::Debug for RouterState {
@@ -117,6 +119,7 @@ impl RouterState {
             identities: crate::identity::Identities::default(),
             access: crate::access::AccessLog::default(),
             forwarder: crate::forward::Forwarder::plain(80),
+            pages: crate::page_cache::PageCache::default(),
         }
     }
 

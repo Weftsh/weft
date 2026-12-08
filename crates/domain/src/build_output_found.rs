@@ -4,26 +4,23 @@
 //! `/api/hello` with no route to it, and `functions/about/index.html.func`, as Gatsby's builder writes a page it
 //! renders on request, answers `/about/`.
 
-use super::{Matched, OutputOutcome, OutputResolution, OutputRoutes, Phase};
+use super::{Matched, OutputOutcome, OutputResolution, OutputRoutes, Phase, Walk};
 
 impl OutputRoutes {
     /// A file found: with the headers of the `hit` routes that match its path.
-    pub(super) fn hit(
-        &self,
-        found: OutputOutcome,
-        method: &str,
-        path: &str,
-        mut headers: Vec<(String, String)>,
-    ) -> OutputResolution {
+    pub(super) fn hit(&self, found: OutputOutcome, method: &str, mut walk: Walk) -> OutputResolution {
         let hits = self.routes.iter().filter(|r| r.phase == Phase::Hit && r.allows(method));
         for route in hits {
-            match route.matched(path) {
-                Matched::No => {}
-                Matched::Captured(captures) => headers.extend(super::filled_headers(route, Some(&captures))),
-                Matched::Everything => headers.extend(super::filled_headers(route, None)),
-            }
+            let filled = match route.matched(&walk.current) {
+                Matched::No => continue,
+                Matched::Captured(captures) => {
+                    super::filled_headers(route, Some(&captures)).collect::<Vec<_>>()
+                }
+                Matched::Everything => super::filled_headers(route, None).collect(),
+            };
+            walk.headers.extend(filled);
         }
-        OutputResolution { outcome: found, headers }
+        walk.resolved(found)
     }
 
     /// What answers `path` from the build: a file under `static/`, or else a function. A file an override moves

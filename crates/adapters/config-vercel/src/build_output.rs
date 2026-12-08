@@ -3,8 +3,8 @@
 //! from `static/`, its routes from `config.json`, and its Node functions by a host the agent writes beside
 //! them; edge functions run there too, as web-standard handlers, until workerd runs them (decision 0027).
 //! A route's `middlewarePath` has the router call that function before it goes on (the build's middleware).
-//! A function's `.prerender-config.json` is read (`prerender`, decision 0148). What Weft does not run yet (keeping
-//! a prerendered function's answers, route conditions) is named in a warning.
+//! A function with a `.prerender-config.json` has its answers kept by the router (`prerender`, decision 0148).
+//! What Weft does not run yet (route conditions) is named in a warning.
 
 use std::collections::BTreeMap;
 
@@ -136,8 +136,6 @@ fn functions(spec: &mut DeploySpec, files: &dyn RepoFiles, dir: &str, prefix: &s
             spec.warn(FILE, &at, "a Bun function: run by Node through Weft's function host (decision 0134)");
         }
         if let Some(prerender) = crate::prerender::read(spec, files, (dir, prefix), &function) {
-            let at = format!("functions/{function}.prerender-config.json");
-            spec.warn(FILE, &at, "not cached yet: the function runs on every request");
             found.prerenders.insert(function.clone(), prerender);
         }
         found.names.push(function);

@@ -155,8 +155,8 @@ fn finish(response: &mut Response, headers: Vec<(String, String)>, set_cookies: 
 
 /// What answers a request once the routes have had their say.
 pub(crate) struct Target<'a> {
-    pub(crate) state: &'a RouterState,
-    route: &'a HostRoute,
+    pub(crate) state: &'a Arc<RouterState>,
+    pub(crate) route: &'a HostRoute,
     /// The request, counted as matched to the route's app until it is sent to a replica.
     matched: &'a Matched,
     /// The build's files; none for an app without an output directory, whose checkout is its source.
@@ -166,10 +166,21 @@ pub(crate) struct Target<'a> {
     pub(crate) api: bool,
     pub(crate) host: &'a str,
     /// Whether the visitor came over HTTPS.
-    secure: bool,
+    pub(crate) secure: bool,
 }
 
-impl Target<'_> {
+impl<'a> Target<'a> {
+    /// What renders a prerendered function's answer behind a stale one (decision 0148): its functions alone.
+    pub(crate) const fn behind(
+        state: &'a Arc<RouterState>,
+        route: &'a HostRoute,
+        matched: &'a Matched,
+        (host, secure): (&'a str, bool),
+        app: bool,
+    ) -> Self {
+        Self { state, route, matched, site: None, app, api: false, host, secure }
+    }
+
     /// A file if one is there (Vercel's filesystem phase), else the app, else the build's 404.
     pub(crate) async fn respond(&self, path: &str, query: Option<&str>, request: Request) -> Response {
         let readable = matches!(*request.method(), Method::GET | Method::HEAD);
@@ -227,7 +238,9 @@ impl Target<'_> {
                 }
             }
             Some(lifecycle) => {
-                let browser = wants_a_page(&request);
+                // A render behind a stale answer waits for the app as long as it takes: nobody's browser waits on it.
+                let browser = wants_a_page(&request)
+                    && request.extensions().get::<crate::prerender::Behind>().is_none();
                 let (page_after, hard_limit) = self.state.wake_waits;
                 let wait = if browser { page_after } else { hard_limit };
                 let key = Upstreams::key(&self.route.project, &self.route.revision);

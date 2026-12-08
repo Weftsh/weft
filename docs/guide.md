@@ -260,7 +260,13 @@ functions run in that host too, under Node, until workerd does (decision 0027), 
 Middleware, as Next.js writes it, runs before the routes go on: it can redirect, refuse, rewrite, or let the
 request on with headers and cookies of its own (decision 0048). Each function is held to its `maxDuration`, from
 vercel.json's `functions` (`api/*.js`, `app/api/**/*`) or its own `.vc-config.json`: a request it runs past is
-answered 504 (decision 0067). Prerender caching and route conditions are named on the deploy as not run yet.
+answered 504 (decision 0067). A function with a `.prerender-config.json` (SvelteKit's, Astro's and Nuxt's ISR,
+Gatsby's deferred pages) has its answers kept by the router, as Vercel keeps them (decision 0148): a page is rendered
+once (each page of a route by the query its route adds, as SvelteKit's `?__pathname=`), answered again until its
+`expiration`, and rendered again behind the stale page after that, one render at a time; its `bypassToken` skips the cache as a `__prerender_bypass` cookie and renders the page again now as an
+`x-prerender-revalidate` header; every answer says how it was found in `x-vercel-cache` (`HIT`, `STALE`, `MISS`,
+`PRERENDER`, `BYPASS`, `REVALIDATED`). The kept pages go to the team's bucket with its other caches. Route
+conditions are named on the deploy as not run yet.
 
 ### Functions in api/
 

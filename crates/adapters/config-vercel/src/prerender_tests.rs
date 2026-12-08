@@ -23,11 +23,8 @@ fn load(config: &str, more: &[(&str, &str)]) -> (DeploySpec, Option<Prerender>) 
     (spec, prerender)
 }
 
-/// What the deploy says of the config, past the warning every prerendered function has until the router keeps its
-/// answers.
 fn warnings(spec: &DeploySpec) -> Vec<String> {
-    let said = spec.warnings.iter().filter(|w| !w.message.starts_with("not cached yet"));
-    said.map(|w| format!("{}: {}", w.key, w.message)).collect()
+    spec.warnings.iter().map(|w| format!("{}: {}", w.key, w.message)).collect()
 }
 
 #[test]

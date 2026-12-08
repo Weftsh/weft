@@ -158,7 +158,7 @@ fn carries_local_key(state: &RouterState, key: &HeaderValue) -> bool {
 }
 
 /// Compares in time that depends only on the length, so the key cannot be guessed byte by byte.
-fn same(a: &[u8], b: &[u8]) -> bool {
+pub(crate) fn same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |diff, (x, y)| diff | (x ^ y)) == 0
 }
 
