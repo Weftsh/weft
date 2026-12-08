@@ -4636,7 +4636,6 @@ name = "weft-adapter-fs"
 version = "0.0.0"
 dependencies = [
  "libc",
- "weft-domain",
  "weft-ports",
  "weft-testkit",
 ]
