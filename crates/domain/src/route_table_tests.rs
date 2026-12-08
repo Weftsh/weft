@@ -47,14 +47,23 @@ fn spec() -> DeploySpec {
 
 fn when_query(key: &str) -> Conditions {
     Conditions {
-        has: vec![RouteCondition { field: "query".into(), key: Some(key.into()), value: None }],
+        has: vec![RouteCondition {
+            field: "query".into(),
+            key: Some(key.into()),
+            value: None,
+            tests: vec![],
+        }],
         missing: vec![],
     }
 }
 
 fn when_header(key: &str, value: Option<&str>) -> Conditions {
-    let condition =
-        RouteCondition { field: "header".into(), key: Some(key.into()), value: value.map(Into::into) };
+    let condition = RouteCondition {
+        field: "header".into(),
+        key: Some(key.into()),
+        value: value.map(Into::into),
+        tests: vec![],
+    };
     Conditions { has: vec![condition], missing: vec![] }
 }
 
@@ -139,7 +148,12 @@ fn honours_missing_conditions() {
     let mut spec = DeploySpec::empty(ConfigKind::Vercel);
     let when = Conditions {
         has: vec![],
-        missing: vec![RouteCondition { field: "cookie".into(), key: Some("session".into()), value: None }],
+        missing: vec![RouteCondition {
+            field: "cookie".into(),
+            key: Some("session".into()),
+            value: None,
+            tests: vec![],
+        }],
     };
     spec.redirects =
         vec![Redirect { source: "/app".into(), destination: "/login".into(), status: 307, when }];
@@ -273,4 +287,79 @@ fn leaves_the_rest_of_api_to_nextjs_whose_own_api_routes_answer_there() {
     assert_eq!(at(&table, "/api/users/42", &[]), function("api/users/[id]", Some("id=42")));
     assert_eq!(at(&table, "/api/auth/session", &[]), RouteOutcome::Serve, "Next.js's own route");
     assert_eq!(at(&table, "/api", &[]), RouteOutcome::Serve);
+}
+
+fn admin_area(when: Conditions) -> RouteTable {
+    let mut spec = DeploySpec::empty(ConfigKind::Vercel);
+    spec.rewrites = vec![Rewrite { source: "/(.*)".into(), destination: "/admin/$1".into(), when }];
+    RouteTable::compile(&spec).unwrap()
+}
+
+/// What `table` does with `path` sent with `headers`, `cookies` and `query`.
+fn sent(
+    table: &RouteTable,
+    headers: &[(&str, &str)],
+    cookies: &[(&str, &str)],
+    query: &[(&str, &str)],
+) -> RouteOutcome {
+    let owned = |pairs: &[(&str, &str)]| -> Vec<(String, String)> {
+        pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()
+    };
+    let (headers, cookies, query) = (owned(headers), owned(cookies), owned(query));
+    let request = RouteRequest {
+        path: "/users",
+        host: "shop.weft.test",
+        headers: &headers,
+        cookies: &cookies,
+        query: &query,
+    };
+    table.resolve(&request, |_| false).outcome
+}
+
+fn condition(field: &str, key: &str, value: Option<&str>, tests: Vec<crate::KeyTest>) -> RouteCondition {
+    RouteCondition { field: field.into(), key: Some(key.into()), value: value.map(Into::into), tests }
+}
+
+fn admin() -> RouteOutcome {
+    RouteOutcome::Rewrite { destination: "/admin/users".into() }
+}
+
+#[test]
+fn a_value_written_as_tests_applies_the_route_only_to_a_value_that_passes_them() {
+    // `{"type": "cookie", "key": "role", "value": {"eq": "admin"}}`: a role cookie of any other value is not enough.
+    let only_admins = condition("cookie", "role", None, vec![crate::KeyTest::Eq("admin".into())]);
+    let table = admin_area(Conditions { has: vec![only_admins.clone()], missing: vec![] });
+    assert_eq!(sent(&table, &[], &[("role", "guest")], &[]), RouteOutcome::Serve);
+    assert_eq!(sent(&table, &[], &[], &[]), RouteOutcome::Serve);
+    assert_eq!(sent(&table, &[], &[("role", "admin")], &[]), admin());
+    // And under `missing`, only a value that passes them keeps the route away.
+    let table = admin_area(Conditions { has: vec![], missing: vec![only_admins] });
+    assert_eq!(sent(&table, &[], &[("role", "admin")], &[]), RouteOutcome::Serve);
+    assert_eq!(sent(&table, &[], &[("role", "guest")], &[]), admin());
+}
+
+#[test]
+fn a_value_its_pattern_cannot_judge_in_time_never_lets_the_route_apply() {
+    use crate::condition_check::tests::{BACKTRACKS, backtracks_on};
+    let slow = backtracks_on();
+    let table = admin_area(Conditions {
+        has: vec![],
+        missing: vec![condition("header", "x-a", Some(BACKTRACKS), vec![])],
+    });
+    assert_eq!(sent(&table, &[("x-a", &slow)], &[], &[]), RouteOutcome::Serve);
+    assert_eq!(sent(&table, &[("x-a", "zzz")], &[], &[]), admin());
+    let table = admin_area(Conditions {
+        has: vec![condition("header", "x-a", Some(BACKTRACKS), vec![])],
+        missing: vec![],
+    });
+    assert_eq!(sent(&table, &[("x-a", &slow)], &[], &[]), RouteOutcome::Serve);
+    assert_eq!(sent(&table, &[("x-a", "aab")], &[], &[]), admin());
+}
+
+#[test]
+fn reads_a_query_parameter_by_its_decoded_name_and_value() {
+    let table =
+        admin_area(Conditions { has: vec![condition("query", "a b", Some("c d"), vec![])], missing: vec![] });
+    assert_eq!(sent(&table, &[], &[], &[("a%20b", "c%20d")]), admin());
+    assert_eq!(sent(&table, &[], &[], &[("a+b", "c d!")]), RouteOutcome::Serve);
 }

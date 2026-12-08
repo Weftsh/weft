@@ -4,12 +4,13 @@
 //! rewrites (first match wins), then the routes of the functions in `api/` (decision 0135), then what the preset
 //! of a static site routes a path nothing else took to (decision 0146).
 //!
-//! `has` and `missing` conditions match a header, cookie or query parameter by key (and, when given, a
-//! value that is a regular expression over the whole value), or the host.
+//! `has` and `missing` conditions match a header (by its name in any case), a cookie or a query parameter (by its
+//! decoded name), or the host, and, when given, its value: a regular expression over the whole value, or tests it
+//! passes, as a build output's do (decision 0151). A value a pattern cannot judge in time never makes a route apply.
 
-use fancy_regex::Regex;
-
+use crate::ConditionField;
 use crate::api_routes::{ApiRoutes, merge_query};
+use crate::condition_check::{Check, Judged};
 use crate::default_routes::Compiled as Defaults;
 use crate::deploy_spec::{Conditions, DeploySpec, RouteCondition, UrlStyle};
 use crate::route_pattern::{PathPattern, PatternError, fill};
@@ -56,15 +57,8 @@ pub struct Resolution {
 #[derive(Debug, Clone)]
 struct Matcher {
     pattern: PathPattern,
-    has: Vec<Condition>,
-    missing: Vec<Condition>,
-}
-
-#[derive(Debug, Clone)]
-struct Condition {
-    field: String,
-    key: Option<String>,
-    value: Option<Regex>,
+    has: Vec<Check>,
+    missing: Vec<Check>,
 }
 
 #[derive(Debug, Clone)]
@@ -175,39 +169,47 @@ fn matcher(source: &str, when: &Conditions) -> Result<Matcher, PatternError> {
     })
 }
 
-fn condition(source: &str, c: &RouteCondition) -> Result<Condition, PatternError> {
-    let value = c.value.as_ref().map(|v| Regex::new(&format!("^(?:{v})$"))).transpose().map_err(|e| {
-        PatternError::Invalid { pattern: source.to_owned(), problem: format!("condition value: {e}") }
-    })?;
-    Ok(Condition { field: c.field.clone(), key: c.key.clone(), value })
+fn condition(source: &str, c: &RouteCondition) -> Result<Check, PatternError> {
+    let field = match c.field.as_str() {
+        "host" => ConditionField::Host,
+        "header" => ConditionField::Header,
+        "cookie" => ConditionField::Cookie,
+        _ => ConditionField::Query,
+    };
+    Check::compile(field, c.key.clone(), c.tests.clone(), c.value.as_deref()).map_err(|(_, why)| {
+        PatternError::Invalid { pattern: source.to_owned(), problem: format!("condition value: {why}") }
+    })
 }
 
 impl Matcher {
+    /// What the source captured, when the path matches and every condition says the route applies: each `has`
+    /// holds and no `missing` does, and none could not judge the request.
     fn applies(&self, request: &RouteRequest<'_>) -> Option<crate::route_pattern::Captures> {
         let captures = self.pattern.captures(request.path)?;
-        let all_present = self.has.iter().all(|c| c.holds(request));
-        let none_present = !self.missing.iter().any(|c| c.holds(request));
+        let holds = |check: &Check| check.judge(values(check, request));
+        let all_present = self.has.iter().all(|c| matches!(holds(c), Judged::Holds(_)));
+        let none_present = self.missing.iter().all(|c| holds(c) == Judged::Not);
         (all_present && none_present).then_some(captures)
     }
 }
 
-impl Condition {
-    fn holds(&self, request: &RouteRequest<'_>) -> bool {
-        let value_ok = |value: &str| self.value.as_ref().is_none_or(|re| re.is_match(value).unwrap_or(false));
-        let pairs = match self.field.as_str() {
-            "host" => return value_ok(request.host),
-            "header" => request.headers,
-            "cookie" => request.cookies,
-            _ => request.query,
-        };
-        let header = self.field == "header";
-        pairs.iter().any(|(k, v)| {
-            let key_ok = self
-                .key
-                .as_deref()
-                .is_some_and(|want| if header { k.eq_ignore_ascii_case(want) } else { k == want });
-            key_ok && value_ok(v)
-        })
+/// The values `request` holds for what `check` reads: the host, every header of its name in any case, every cookie
+/// of its name, or every query parameter whose name decodes to it, decoded.
+fn values(check: &Check, request: &RouteRequest<'_>) -> Vec<String> {
+    let key = check.key().unwrap_or_default();
+    let named = |pairs: &[(String, String)], same: &dyn Fn(&str) -> bool| {
+        pairs.iter().filter(|(name, _)| same(name)).map(|(_, value)| value.clone()).collect()
+    };
+    match check.field() {
+        ConditionField::Host => vec![request.host.to_owned()],
+        ConditionField::Header => named(request.headers, &|name| name.eq_ignore_ascii_case(key)),
+        ConditionField::Cookie => named(request.cookies, &|name| name == key),
+        ConditionField::Query => request
+            .query
+            .iter()
+            .filter(|(name, _)| crate::transforms::decoded(name) == key)
+            .map(|(_, value)| crate::transforms::decoded(value))
+            .collect(),
     }
 }
 

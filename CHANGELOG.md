@@ -31,6 +31,9 @@ The first release, 0.1.0, will hold everything below.
   the requests that hold it, as on Vercel, so a route for Next.js's flight data or for signed-in members answers only
   them, and a condition's named groups fill the destination; a route whose condition cannot be read is left out and
   named on the deploy, and middleware runs without it.
+- vercel.json's rewrites, redirects and headers whose conditions test a value (`{"eq": "admin"}`, `pre`, `gte` and the
+  rest) apply only to the requests that pass the test, as on Vercel, where they applied to any request that had the
+  key; and a condition a visitor's value keeps a pattern from judging never lets a route apply.
 - Each repository builds on the Node and package manager it asks for, which the server fetches and checks against
   what nodejs.org and the npm registry publish: npm, pnpm (from pnpm 12, its own program for the server, which pnpm's
   install script would put in place), Yarn and Bun. A command that runs pnpm, Yarn or Bun in a repository that

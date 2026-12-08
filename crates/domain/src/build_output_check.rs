@@ -5,7 +5,8 @@
 //! never makes a route match, and makes a middleware route run.
 
 use super::{Phase, RouteEntry, query::Changes};
-use crate::{ConditionField, ConditionValue, KeyTest, OutputCondition};
+use crate::condition_check::{Check, Judged, why};
+use crate::{ConditionValue, OutputCondition};
 
 pub(super) struct Compiled {
     /// Counts `handle`s: a route that does not `continue` ends its own phase only.
@@ -32,38 +33,11 @@ pub(super) enum Matched<'t> {
     Everything,
 }
 
-/// A condition, its pattern compiled.
-pub(super) struct Check {
-    field: ConditionField,
-    key: Option<String>,
-    tests: Vec<KeyTest>,
-    pattern: Option<fancy_regex::Regex>,
-}
-
-/// What a condition says of a request.
-enum Judged {
-    Holds(Vec<(String, String)>),
-    Not,
-    /// A pattern backtracked past its limit on a value of the request.
-    Unsure,
-}
-
 /// `src` as a whole-path pattern: Vercel matches it against the whole path.
 pub(super) fn anchored(src: &str) -> String {
     let start = if src.starts_with('^') { "" } else { "^" };
     let end = if src.ends_with('$') { "" } else { "$" };
     format!("{start}{src}{end}")
-}
-
-/// Why a pattern could not be read, in the compiler's last line, without the position it names: that counts the
-/// anchoring the router adds, not the pattern as the deploy wrote it.
-fn why(error: &fancy_regex::Error) -> String {
-    let error = error.to_string();
-    let last = error.lines().last().unwrap_or("not a pattern it reads").trim();
-    last.split_once(": ")
-        .filter(|(head, _)| head.starts_with("Parsing error at position"))
-        .map_or(last, |(_, why)| why)
-        .to_owned()
 }
 
 /// `entry` compiled, or `None` when a pattern it needs cannot be read. What could not be read goes in `skipped`.
@@ -106,40 +80,15 @@ pub(super) fn compiled(
 fn check(condition: &OutputCondition) -> Result<Check, (String, String)> {
     let (tests, pattern) = match &condition.value {
         None => (Vec::new(), None),
-        Some(ConditionValue::Pattern(pattern)) => (Vec::new(), Some(pattern)),
-        Some(ConditionValue::Where { tests, pattern }) => (tests.clone(), pattern.as_ref()),
+        Some(ConditionValue::Pattern(pattern)) => (Vec::new(), Some(pattern.as_str())),
+        Some(ConditionValue::Where { tests, pattern }) => (tests.clone(), pattern.as_deref()),
     };
-    let compile = |pattern: &String| {
-        fancy_regex::Regex::new(&format!("^(?:{pattern})$")).map_err(|error| (pattern.clone(), why(&error)))
-    };
-    let pattern = pattern.map(compile).transpose()?;
-    Ok(Check { field: condition.field, key: condition.key.clone(), tests, pattern })
+    Check::compile(condition.field, condition.key.clone(), tests, pattern)
 }
 
-impl Check {
-    fn judge(&self, changes: &Changes) -> Judged {
-        let values = changes.seen.values(self.field, self.key.as_deref(), changes.query.as_deref());
-        let any_case = self.field == ConditionField::Host;
-        let mut unsure = false;
-        for value in values {
-            if !self.tests.iter().all(|test| test.passes(&value, any_case)) {
-                continue;
-            }
-            let Some(pattern) = &self.pattern else { return Judged::Holds(Vec::new()) };
-            match pattern.captures(&value) {
-                Ok(Some(captures)) => {
-                    let named = pattern
-                        .capture_names()
-                        .flatten()
-                        .filter_map(|name| Some((name.to_owned(), captures.name(name)?.as_str().to_owned())));
-                    return Judged::Holds(named.collect());
-                }
-                Ok(None) => {}
-                Err(_) => unsure = true,
-            }
-        }
-        if unsure { Judged::Unsure } else { Judged::Not }
-    }
+/// What the request, as the walk has it, holds for `check`.
+fn judge(check: &Check, changes: &Changes) -> Judged {
+    check.judge(changes.seen.values(check.field(), check.key(), changes.query.as_deref()))
 }
 
 impl Compiled {
@@ -157,14 +106,14 @@ impl Compiled {
         };
         let (mut named, mut unsure) = (Vec::new(), false);
         for check in &self.has {
-            match check.judge(changes) {
+            match judge(check, changes) {
                 Judged::Holds(found) => named.extend(found),
                 Judged::Not => return Matched::No,
                 Judged::Unsure => unsure = true,
             }
         }
         for check in &self.missing {
-            match check.judge(changes) {
+            match judge(check, changes) {
                 Judged::Holds(_) => return Matched::No,
                 Judged::Not => {}
                 Judged::Unsure => unsure = true,

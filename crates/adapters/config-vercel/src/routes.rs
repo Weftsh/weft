@@ -1,7 +1,9 @@
 //! `rewrites`, `redirects` and `headers`.
 
 use serde_json::Value;
-use weft_domain::{Conditions, HeaderRule, Redirect, Rewrite, RouteCondition};
+use weft_domain::{
+    ConditionField, ConditionValue, Conditions, HeaderRule, Redirect, Rewrite, RouteCondition,
+};
 use weft_ports::ConfigError;
 
 use crate::json::{array, boolean, invalid, number, object, required_string};
@@ -91,23 +93,29 @@ fn conditions(key: &str, has: Option<&Value>, missing: Option<&Value>) -> Result
     })
 }
 
+/// A route's `has` or `missing`, read as a build output's are (decision 0151): a value as a pattern, or as tests (`eq`,
+/// `pre`, `gte` and the rest, with `re` a pattern). One that cannot be read fails the deploy, as Vercel's schema does.
 fn condition_list(key: &str, value: &Value) -> Result<Vec<RouteCondition>, ConfigError> {
     array(key, value)?
         .iter()
         .enumerate()
         .map(|(i, item)| {
             let at = format!("{key}[{i}]");
-            let condition = object(&at, item)?;
-            let field = required_string(&format!("{at}.type"), condition.get("type"))?;
-            if !matches!(field.as_str(), "header" | "cookie" | "host" | "query") {
-                return Err(invalid(&format!("{at}.type"), "must be header, cookie, host or query"));
-            }
-            let optional = |name: &str| condition.get(name).and_then(Value::as_str).map(str::to_owned);
-            let key_name = optional("key");
-            if field != "host" && key_name.is_none() {
-                return Err(invalid(&format!("{at}.key"), "is required for this type"));
-            }
-            Ok(RouteCondition { field, key: key_name, value: optional("value") })
+            object(&at, item)?;
+            let read = crate::conditions::condition(item)
+                .map_err(|why| invalid(&at, &format!("cannot be read: {why}")))?;
+            let (value, tests) = match read.value {
+                None => (None, Vec::new()),
+                Some(ConditionValue::Pattern(pattern)) => (Some(pattern), Vec::new()),
+                Some(ConditionValue::Where { tests, pattern }) => (pattern, tests),
+            };
+            let field = match read.field {
+                ConditionField::Host => "host",
+                ConditionField::Header => "header",
+                ConditionField::Cookie => "cookie",
+                ConditionField::Query => "query",
+            };
+            Ok(RouteCondition { field: field.to_owned(), key: read.key, value, tests })
         })
         .collect()
 }

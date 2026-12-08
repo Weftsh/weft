@@ -112,13 +112,17 @@ pub struct Service {
     pub kind: ServiceKind,
 }
 
-/// A condition on a route, matched against the request (`has` and `missing` in `vercel.json`).
+/// A condition on a route, matched against the request (`has` and `missing` in `vercel.json`, decision 0151).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RouteCondition {
     /// `header`, `cookie`, `host` or `query`.
     pub field: String,
     pub key: Option<String>,
+    /// A regular expression the whole value matches: the value as a string, or its `re`.
     pub value: Option<String>,
+    /// The tests a value written as an object asks for (`eq`, `pre`, `gte` and the rest), every one of which it passes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tests: Vec<crate::KeyTest>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
