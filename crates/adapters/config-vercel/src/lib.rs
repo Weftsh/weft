@@ -8,6 +8,7 @@
 mod build_output;
 mod json;
 mod platform;
+mod prerender;
 mod routes;
 mod schema;
 mod settings;

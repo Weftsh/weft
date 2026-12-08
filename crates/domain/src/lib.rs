@@ -72,6 +72,7 @@ pub mod never_served;
 pub mod output_within;
 pub mod placement;
 pub mod prebuild;
+pub mod prerender;
 pub mod preset;
 pub mod price;
 pub mod processes;
@@ -221,6 +222,7 @@ pub use placement::{
     ServerLabel, capacities, place,
 };
 pub use prebuild::{build_server_online, builds_for_others, built_on, hands_builds_over, prebuild_failed};
+pub use prerender::{BYPASS_COOKIE, Freshness, Prerender, REVALIDATE_HEADER, kept_header, kept_status};
 pub use preset::{FUNCTIONS_PRELOAD, NITRO_SERVER, Preset, SERVER_HOST};
 pub use price::MonthlyPrice;
 pub use processes::{ProcessError, is_process_name};

@@ -47,6 +47,7 @@ Two kinds of specification live here, and both are executable.
 | `PlanStanding.tla` | A team's plan as Stripe's webhooks report it (decision 0087): Stripe changing the subscription and sending an event for each change, again until it is answered, so events arrive twice, late or out of order; two control planes taking deliveries at once, each stopping part way | **Yes**, every CI run that touches a spec: every state of `PlanStandingMC` (8,264 of them: two control planes, three changes, one stop), with liveness. Three naive versions must break: storing the event's own copy, reading Stripe without the lock, and answering before storing |
 | `Checkout.tla` | A team asking for a Stripe Checkout link (decision 0087): two requests at once through two control planes, each reading the session it kept from Stripe and giving it again or making a new one; people paying at links they were given, links expiring, plans lapsing unpaid, paid again or ending, and the webhook storing the standing late | **Yes**, every CI run that touches a spec: every state of `CheckoutMC` (413,596 of them: two requests, three sessions, one stop). Two naive versions must break: asking without the lock, and deciding by the store's standing instead of Stripe's |
 | `DnsChallenges.tla` | The values of an ACME DNS-01 challenge for the previews wildcard (decision 0101; `crates/application/src/challenges.rs`, `crates/application/src/names.rs`): the routers of several servers each storing a value of their own at the one name, waiting until it is published, having the authority check it and taking it out again, or dying with it stored until its lease runs out; every control plane bringing the published values to the stored ones with no lock between them, a pass reading what is published, then what is stored, then adding and removing one value at a time | **Yes**, every CI run that touches a spec: every state of `DnsChallengesMC` (19,287 of them: two routers, two control planes), with liveness. Two naive designs must break: a pass that sets the name to exactly what it read as stored, and a router that has the authority check its value as soon as it is stored |
+| `PrerenderCache.tla` | A build output's prerendered functions cached by the router (decision 0148; `bins/router/src/prerender.rs`): visitors asking for a page and its page data, which share a group, each rendered while they wait when it has no entry, or answered stale and rendered again behind them; the app asking for a revalidation after changing its data, answered once the render is stored; the app's data changing and time passing | **Yes**, every CI run that touches a spec: every state of `PrerenderCacheMC` (132,126 of them: two keys of one group, the data changing twice, two revalidations, the clock to three), with liveness. Three naive designs must break: every request starting a render, a revalidation answered by a render already on its way, and a render a group mark started marking the group again |
 
 ## What `Idempotency` claims
 
@@ -619,3 +620,23 @@ checks it. `DnsChallengesMC.must-fail-nowait.cfg` has the router ask the authori
 before any control plane published it. Not modelled: that a dead router's lease outlasts a live one's check, which is
 time (ten minutes against the 90 seconds an order waits for the authority).
 
+## What `PrerenderCache` claims
+
+- `OneRenderAtATime`: a key is rendered once at a time, however many visitors ask for it: a crowd that finds a page
+  missing or stale renders it once.
+- `NeverOlder` (a property of every step): a stored entry is never replaced by one that saw older data.
+- `RevalidationShowsTheChange`: once the app is answered that a revalidation is done, visitors are answered with data at
+  least as new as the app had when it asked.
+- `EventuallyQuiet`: once time and the app stand still, rendering stops: a page and its page data do not keep marking
+  each other stale.
+
+The router holds a lock per key while a render it will store runs: a visitor who finds the key missing waits for it,
+one who finds it stale is answered with what is stored and starts no second render, and a revalidation waits for the
+lock and then renders, so what it stores was read after it asked. A render started because its key expired, or because
+the app asked, marks the rest of its group stale; one a group mark started marks nothing.
+`PrerenderCacheMC.must-fail-unlocked.cfg` starts a render for every request: a crowd renders a missing page many times.
+`PrerenderCacheMC.must-fail-skipping.cfg` answers a revalidation with the render already on its way, which read the data
+before the app changed it. `PrerenderCacheMC.must-fail-pingpong.cfg` has a render a group mark started mark the group
+again: a page and its data keep rendering each other. Not modelled: what a render answers (a status the router does not
+keep leaves the stored entry as it was, which only keeps `NeverOlder`), and a router restarting, which forgets its locks
+and its marks: each entry then keeps its own expiration.

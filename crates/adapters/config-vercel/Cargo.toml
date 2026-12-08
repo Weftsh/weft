@@ -12,6 +12,7 @@ doctest = false
 
 [dependencies]
 serde_json.workspace = true
+sha2.workspace = true
 weft-domain.workspace = true
 weft-ports.workspace = true
 
