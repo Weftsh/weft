@@ -102,6 +102,55 @@ impl VercelEnv<'_> {
     }
 }
 
+/// The prefix under which a framework's builds see Vercel's variables, from `framework` (`vercel.json`'s id, or
+/// detection's), as Vercel's own list of frameworks names it (decision 0140): what its client code may read, since
+/// each inlines only variables named so. Weft builds every SvelteKit as Kit 1 and later, Vercel's `sveltekit-1`,
+/// which has none; Vercel's `sveltekit`, Kit before 1, has `VITE_`.
+pub fn env_prefix(framework: &str) -> Option<&'static str> {
+    Some(match framework {
+        "nextjs" | "blitzjs" => "NEXT_PUBLIC_",
+        "nuxtjs" => "NUXT_ENV_",
+        "astro" | "hydrogen" => "PUBLIC_",
+        "gatsby" => "GATSBY_",
+        "create-react-app" => "REACT_APP_",
+        "vite" | "solidstart" | "solidstart-1" => "VITE_",
+        "vue" => "VUE_APP_",
+        "redwoodjs" => "REDWOOD_ENV_",
+        "sanity" | "sanity-v2" => "SANITY_STUDIO_",
+        _ => return None,
+    })
+}
+
+/// The variables of a deploy that Vercel copies under a framework's prefix: these, and every `VERCEL_GIT_` one.
+const COPIED: [&str; 8] = [
+    "VERCEL_URL",
+    "VERCEL_ENV",
+    "VERCEL_TARGET_ENV",
+    "VERCEL_REGION",
+    "VERCEL_BRANCH_URL",
+    "VERCEL_PROJECT_PRODUCTION_URL",
+    "VERCEL_DEPLOYMENT_ID",
+    "VERCEL_PROJECT_ID",
+];
+
+/// What Vercel's builders add to a build's variables `env` for a framework with `prefix` (`getPrefixedEnvVars` in
+/// `@vercel/build-utils`, decision 0140): a copy of each of [`COPIED`] and the `VERCEL_GIT_` ones under the prefix,
+/// none over a variable `env` already has, and `TURBO_CI_VENDOR_ENV_KEY`, which tells Turborepo to leave those
+/// copies out of its cache's hash. Nothing where `env` has no `VERCEL_URL`, as there.
+pub fn prefixed(prefix: &str, env: &[(String, String)]) -> Vec<(String, String)> {
+    if !env.iter().any(|(key, _)| key == "VERCEL_URL") {
+        return Vec::new();
+    }
+    let mut copies: Vec<(String, String)> = env
+        .iter()
+        .filter(|(key, _)| COPIED.contains(&key.as_str()) || key.starts_with("VERCEL_GIT_"))
+        .map(|(key, value)| (format!("{prefix}{key}"), value.clone()))
+        .filter(|(copy, _)| !env.iter().any(|(key, _)| key == copy))
+        .collect();
+    copies.push(("TURBO_CI_VENDOR_ENV_KEY".to_owned(), format!("{prefix}VERCEL_")));
+    copies
+}
+
 #[cfg(test)]
 #[path = "vercel_env_tests.rs"]
 mod tests;

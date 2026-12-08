@@ -162,6 +162,7 @@ it, as its ACME client would have.
 | 115 | Builds see Vercel's variables (decision 0138): acme/venv's build command writing what it saw, `VERCEL=1 CI=1 VERCEL_ENV=production github acme/venv@main <sha>`, the project's `CI=0` winning until it is unset, and `VERCEL_ENV=preview` on `feature/login`; acme/vkitauto, SvelteKit on `adapter-auto` 6 alone, built as Vercel's output on Node 26.14.0 and served from it, its root and a post rendered on request; acme/vnitro, vnitrobun and vnextapi still their own servers with their `api/` functions, Nitro's preset `node-server`; acme/vnitrovc, Nitro whose config names `vercel`, served from its `__fallback` function | 2026-12-08 | Pass, after a fix (a root rendered on request answered 404) |
 | 116 | Nitro and Nuxt builds are not told they are on Vercel (decision 0138): acme/vnuxtimg, Nuxt 3.17.7 with `@nuxt/image` 1.11.0's default provider, its `<NuxtImg>` asking for `/_ipx/w_40/dot.png`, answered 40×40 by its own server; acme/vnitro's build writing what it saw, `VERCEL` and `VERCEL_ENV` unset and `VERCEL_TARGET_ENV=production CI=1` with the `VERCEL_GIT_*` ones, Nitro's preset `node-server` and its `api/` function answering; the project's own `VERCEL=1` building Vercel's output, served as one, until it is unset; acme/venv's `VERCEL_TARGET_ENV`, `production` and `preview`; acme/vnitrovc still Vercel's output | 2026-12-08 | Pass, after a fix (`@nuxt/image` asked for `/_vercel/image`, a 404, once builds saw `VERCEL=1`) |
 | 117 | A deploy's URLs and ids at build and run time (decision 0139): acme/venv's build writing `VERCEL_URL` and `VERCEL_BRANCH_URL` as `main--venv.preview.weft.localhost`, `VERCEL_PROJECT_PRODUCTION_URL` as its platform name and then `venv.example`, the shorter of two custom domains, and its project and revision ids, with no previous commit; a signed push's `ignoreCommand` told `VERCEL_GIT_PREVIOUS_SHA`, the commit main last went live with; acme/vnextapi (Next.js 15.5.4) naming `https://vnextapi.weft.localhost/og.png` in a prerendered page and a page rendered on request, which shows `VERCEL=1`, no `CI`, `VERCEL_ENV=production` and its URLs, ids and commit, and the project's own `VERCEL_PROJECT_PRODUCTION_URL` winning at both; `weft run` seeing them, its log hiding only the value the project set; Nuxt with `@nuxt/image` given `VERCEL` at run time, its image still served; acme/vbox, from a Dockerfile, told none of them | 2026-12-08 | Pass (decision 0139) |
+| 118 | A framework's build sees Vercel's variables under its prefix (decision 0140): acme/vnextapi (Next.js 15.5.4) given a client component that shows `NEXT_PUBLIC_VERCEL_URL`, `_ENV`, `_PROJECT_PRODUCTION_URL` and `_GIT_COMMIT_REF`, the page naming the branch's address, the project's own `NEXT_PUBLIC_VERCEL_ENV` kept over the copy and the production URL copied from the project's own value, the address inlined in the page's browser chunk, and the running server holding no copies; Nuxt with `@nuxt/image` built again beside its `NUXT_ENV_` copies, its image still served by ipx | 2026-12-08 | Pass (decision 0140) |
 
 ### 1. A static site
 
@@ -3857,3 +3858,28 @@ itself. vbox's first deploy failed with "/tmp/weft-e2e/data-a is closed to the a
 runs as root, and `tools/e2e/up.sh` made its data folder 0700 under its own `umask 077`, which an image's app cannot
 pass through; `chmod 0711` on that folder (search, no listing) let the next deploy start, and `up.sh` now makes it so.
 
+### 118. A framework's build sees Vercel's variables under its prefix
+
+Decision 0140, on flow 117's stack with only its agent stopped and started again on this build, as `tools/e2e/up.sh`
+starts it. acme/vnextapi is flow 117's Next.js app, still with the project's
+own `VERCEL_PROJECT_PRODUCTION_URL=mine.example`, given `app/prefixed/shown.js`, a client component (`"use client"`)
+that shows `ran=` (`server`, then `browser` once it runs there) and `NEXT_PUBLIC_VERCEL_URL`, `NEXT_PUBLIC_VERCEL_ENV`,
+`NEXT_PUBLIC_VERCEL_PROJECT_PRODUCTION_URL` and `NEXT_PUBLIC_VERCEL_GIT_COMMIT_REF`, and `app/prefixed/page.js`, which
+renders it.
+
+```sh
+$W env set vnextapi NEXT_PUBLIC_VERCEL_ENV mine --no-redeploy
+$W deploy vnextapi --branch main && ready vnextapi
+r vnextapi.weft.localhost /prefixed | grep -o '<p>.*</p>'    # with React's <!-- --> markers taken out:
+    # <p>ran=server url=main--vnextapi.preview.weft.localhost env=mine production=mine.example ref=main</p>
+r vnextapi.weft.localhost /_next/static/chunks/app/prefixed/page-<hash>.js | grep -o '"main--vnextapi[^"]*"'
+    # "main--vnextapi.preview.weft.localhost": inlined in the code the browser runs
+tr '\0' '\n' < /proc/<next-server>/environ | grep -E '^(NEXT_PUBLIC_[A-Z_]*|VERCEL_URL|TURBO_CI_VENDOR_ENV_KEY)=' | cut -d= -f1
+    # NEXT_PUBLIC_VERCEL_ENV VERCEL_URL: the project's own and decision 0139's, no copy
+$W deploy vnuxtimg --branch main && ready vnuxtimg && r vnuxtimg.weft.localhost /_ipx/w_40/dot.png   # 200 image/png
+```
+
+Last run 8 December 2026: every answer above as written. `env=mine` is the project's own `NEXT_PUBLIC_VERCEL_ENV`,
+which the copy did not replace, and `production=mine.example` is the copy of the project's own
+`VERCEL_PROJECT_PRODUCTION_URL`, as Vercel copies from what the build sees. The Nuxt build, given the `NUXT_ENV_`
+copies by the same code the unit tests hold, still built the Node server Weft runs, its images served by ipx.

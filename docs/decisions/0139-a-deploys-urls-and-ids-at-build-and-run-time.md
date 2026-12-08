@@ -66,4 +66,4 @@ Weft has no address for one deployment alone, as Vercel does, and no regions. Wh
   ids, and no previous commit. A revision built before this release has no `<revision>.vercel.json`: its app runs with
   the project's variables alone until it is deployed again.
 - What Vercel also gives (the commit's message and author, the pull request's id, a framework's prefixed copies such
-  as `NEXT_PUBLIC_VERCEL_URL`) is the next gap.
+  as `NEXT_PUBLIC_VERCEL_URL`) is the next gap; decision 0140 gives the prefixed copies.

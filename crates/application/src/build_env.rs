@@ -1,9 +1,10 @@
 //! What a build's commands see besides the project's own variables (decision 0138): the variables Vercel gives every
 //! build, which the frameworks made for it read (`@sveltejs/adapter-auto` picks its Vercel adapter by `VERCEL`, which
 //! also lets `@sveltejs/adapter-vercel` build on any Node), but for the two that tell a Nitro or Nuxt build it is on
-//! Vercel's platform, where Weft runs their Node server instead.
+//! Vercel's platform, where Weft runs their Node server instead; and their copies under the framework's prefix, which
+//! its client code may read (decision 0140).
 
-use weft_domain::VercelEnv;
+use weft_domain::{BuildSettings, VercelEnv, env_prefix, prefixed};
 
 use crate::server_build::BuildRequest;
 
@@ -27,19 +28,24 @@ pub(crate) fn vercel(request: &BuildRequest<'_>, commit: Option<&str>) -> Vec<(S
 const ON_VERCEL: [&str; 2] = ["VERCEL", "VERCEL_ENV"];
 
 /// What the install, build and release commands run with: Vercel's variables, but for [`ON_VERCEL`] when the build is
-/// `off_vercel`, then `env` (the deploy file's build variables and the project's own), which win over them.
+/// `off_vercel`, then `env` (the deploy file's build variables and the project's own), which win over them; then, for
+/// a framework with a prefix, the copies Vercel's builders make of the deploy's variables under it, made from what the
+/// build would see on Vercel and never over a variable it has.
 pub(crate) fn for_commands(
     request: &BuildRequest<'_>,
     commit: Option<&str>,
-    off_vercel: bool,
+    build: &BuildSettings,
     env: &[(String, String)],
 ) -> Vec<(String, String)> {
-    let mut all: Vec<(String, String)> = vercel(request, commit)
-        .into_iter()
-        .filter(|(key, _)| !(off_vercel && ON_VERCEL.contains(&key.as_str())))
-        .filter(|(key, _)| !env.iter().any(|(set, _)| set == key))
-        .collect();
+    let own = |key: &str| env.iter().any(|(set, _)| set == key);
+    let mut all: Vec<(String, String)> =
+        vercel(request, commit).into_iter().filter(|(key, _)| !own(key)).collect();
     all.extend(env.iter().cloned());
+    if let Some(prefix) = build.framework.as_deref().and_then(env_prefix) {
+        let copies = prefixed(prefix, &all);
+        all.extend(copies);
+    }
+    all.retain(|(key, _)| !(build.off_vercel && ON_VERCEL.contains(&key.as_str()) && !own(key)));
     all
 }
 

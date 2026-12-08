@@ -4,7 +4,8 @@ Feature: Environment variables
   given to the builds and apps of the environment they are for. A deploy keeps the values it was built with, so a
   change deploys again what each environment it touches runs, at the same commit, and takes effect once that is
   built; `--no-redeploy` leaves it for the next deploy (decision 0109). Builds and apps also see the variables Vercel
-  gives a deployment, where it is reached among them, and the project's own win (decisions 0138, 0139).
+  gives a deployment, where it is reached among them, and the project's own win (decisions 0138, 0139); a framework's
+  build sees them under the prefix its client code reads too (decision 0140).
 
   Background:
     Given the control plane is running
@@ -49,6 +50,17 @@ Feature: Environment variables
     And the server takes its next job
     Then the server built it and reported back
     And the router on that server answers "shop.weft.test/env.txt" with "main--shop.preview.test main--shop.preview.test shop.weft.test prj rev"
+
+  Scenario: A framework's build sees them under the prefix its client code reads, as Vercel copies them
+    Given the repository acme/shop has this vercel.json:
+      """
+      { "framework": "nextjs", "buildCommand": "mkdir -p public && echo \"$NEXT_PUBLIC_VERCEL_URL $NEXT_PUBLIC_VERCEL_ENV $TURBO_CI_VENDOR_ENV_KEY\" > public/env.txt", "outputDirectory": "public" }
+      """
+    And a server is connected
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the server built it and reported back
+    And the router on that server answers "shop.weft.test/env.txt" with "main--shop.preview.test production NEXT_PUBLIC_VERCEL_"
 
   Scenario: A running app sees the variables Vercel gives it, with production at the project's own domain
     Given the repository acme/shop is an app that answers with its VERCEL_PROJECT_PRODUCTION_URL variable
