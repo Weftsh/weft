@@ -50,7 +50,10 @@ Then("the project {string} says {string}", async ({ page }, name: string, text: 
 });
 
 Then("the project {string} leads to the servers", async ({ page }, name: string) => {
-  await expect(row(page, name).getByRole("link", { name: "See servers", exact: true })).toHaveAttribute("href", "/servers/");
+  await expect(row(page, name).getByRole("link", { name: "See servers", exact: true })).toHaveAttribute(
+    "href",
+    "/servers/",
+  );
 });
 
 Given("the operator took {string} down for {string}", async ({ request }, name: string, reason: string) => {

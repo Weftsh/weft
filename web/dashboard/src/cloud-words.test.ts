@@ -19,7 +19,10 @@ test("says each change to a cloud account as the CLI does", () => {
     connected(hetzner),
     /^Connected hetzner in fsn1: Weft may run up to 2 servers there, about €9\.02 a month at most: €4\.51 each\./,
   );
-  assert.equal(limited({ ...hetzner, max_servers: 1 }), "hetzner may now run 1 server, about €4.51 a month at most: €4.51 each.");
+  assert.equal(
+    limited({ ...hetzner, max_servers: 1 }),
+    "hetzner may now run 1 server, about €4.51 a month at most: €4.51 each.",
+  );
   assert.match(scaled(hetzner), /^Autoscaling is on in hetzner:/);
   assert.match(scaled({ ...hetzner, scaling: "dry-run" }), /^Autoscaling in hetzner is a dry run:/);
   assert.match(scaled({ ...hetzner, scaling: "off" }), /^Autoscaling is off in hetzner:/);

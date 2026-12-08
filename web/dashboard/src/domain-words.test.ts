@@ -48,9 +48,12 @@ test("a domain through Cloudflare says so, and what production's certificate nee
     tone: "good",
     said: "Through Cloudflare: it resolves to Cloudflare, which Weft cannot see past, and production serves a valid certificate for it, as Cloudflare's Full (strict) mode needs.",
   });
-  assert.deepEqual(standing({ ...cname, status: "cloudflare", status_detail: "nothing answered HTTPS at 95.217.0.10" }), {
-    badge: "Through Cloudflare",
-    tone: "busy",
-    said: "Through Cloudflare: it resolves to Cloudflare, which Weft cannot see past, and production serves no certificate for it yet (nothing answered HTTPS at 95.217.0.10): Cloudflare's Full (strict) mode needs one, so turn the proxy off until it is live.",
-  });
+  assert.deepEqual(
+    standing({ ...cname, status: "cloudflare", status_detail: "nothing answered HTTPS at 95.217.0.10" }),
+    {
+      badge: "Through Cloudflare",
+      tone: "busy",
+      said: "Through Cloudflare: it resolves to Cloudflare, which Weft cannot see past, and production serves no certificate for it yet (nothing answered HTTPS at 95.217.0.10): Cloudflare's Full (strict) mode needs one, so turn the proxy off until it is live.",
+    },
+  );
 });

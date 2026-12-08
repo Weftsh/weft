@@ -62,7 +62,13 @@ export function EdgeAddress({ clouds }: { clouds: readonly Cloud[] }) {
         ) : edge === undefined ? (
           <div className="flex flex-wrap gap-2">
             {clouds.map((cloud) => (
-              <Button key={cloud.provider} variant="secondary" size="sm" disabled={turning} onClick={() => turnOn(cloud.provider)}>
+              <Button
+                key={cloud.provider}
+                variant="secondary"
+                size="sm"
+                disabled={turning}
+                onClick={() => turnOn(cloud.provider)}
+              >
                 Turn on in {providerName(cloud.provider)}
               </Button>
             ))}

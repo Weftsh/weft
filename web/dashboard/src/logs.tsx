@@ -20,7 +20,11 @@ const MORE = "1000";
 function Line({ line }: { line: LogLine }) {
   return (
     <li className="grid grid-cols-[auto_auto_minmax(0,1fr)] gap-x-3 px-3 py-0.5 hover:bg-muted/60">
-      <time className="text-muted-foreground tabular-nums" dateTime={new Date(line.at).toISOString()} title={at(line.at)}>
+      <time
+        className="text-muted-foreground tabular-nums"
+        dateTime={new Date(line.at).toISOString()}
+        title={at(line.at)}
+      >
         {clock(line.at)}
       </time>
       <span className="text-accent" title={`revision ${line.revision}`}>

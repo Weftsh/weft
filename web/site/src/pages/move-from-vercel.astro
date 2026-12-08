@@ -21,15 +21,15 @@ import "../styles/home.css";
     <div class="wrap section reveal">
       <h2 id="steps-title">{MOVE.stepsTitle}</h2>
       <ol class="steps steps-four">
-        {
-          MOVE.steps.map((step, i) => (
-            <li>
-              <span class="num" aria-hidden="true">{i + 1}</span>
-              <h3>{step.title}</h3>
-              <p>{step.body}</p>
-            </li>
-          ))
-        }
+        {MOVE.steps.map((step, i) => (
+          <li>
+            <span class="num" aria-hidden="true">
+              {i + 1}
+            </span>
+            <h3>{step.title}</h3>
+            <p>{step.body}</p>
+          </li>
+        ))}
       </ol>
     </div>
   </section>
@@ -38,17 +38,18 @@ import "../styles/home.css";
     <h2 id="carries-title">{MOVE.carriesTitle}</h2>
     <table class="carries">
       <thead>
-        <tr><th scope="col">From Vercel</th><th scope="col">On Weft</th></tr>
+        <tr>
+          <th scope="col">From Vercel</th>
+          <th scope="col">On Weft</th>
+        </tr>
       </thead>
       <tbody>
-        {
-          MOVE.carries.map((row) => (
-            <tr>
-              <td>{row.from}</td>
-              <td class={row.muted ? "muted" : undefined}>{row.on}</td>
-            </tr>
-          ))
-        }
+        {MOVE.carries.map((row) => (
+          <tr>
+            <td>{row.from}</td>
+            <td class={row.muted ? "muted" : undefined}>{row.on}</td>
+          </tr>
+        ))}
       </tbody>
     </table>
   </section>

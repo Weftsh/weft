@@ -81,11 +81,14 @@ Then("the page says servers keep their builds in {string}", async ({ page }, pla
   await expect(page.getByRole("group", { name: "The team's bucket" })).toContainText(place);
 });
 
-Then("the API says the team's bucket is {string} under {string}", async ({ request }, bucket: string, prefix: string) => {
-  const kept = (await status(request)).bucket;
-  expect(kept?.bucket).toBe(bucket);
-  expect(kept?.prefix).toBe(prefix);
-});
+Then(
+  "the API says the team's bucket is {string} under {string}",
+  async ({ request }, bucket: string, prefix: string) => {
+    const kept = (await status(request)).bucket;
+    expect(kept?.bucket).toBe(bucket);
+    expect(kept?.prefix).toBe(prefix);
+  },
+);
 
 Then("the API says the team has no bucket", async ({ request }) => {
   expect((await status(request)).bucket).toBeNull();

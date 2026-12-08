@@ -52,7 +52,9 @@ function AddRule({ name, onAdded }: { name: string; onAdded: () => void }) {
           autoComplete="off"
           spellCheck={false}
           placeholder="203.0.113.0/24"
-          description={<Words text="Once any range is let in, every address no rule lets in is refused. A block always wins." />}
+          description={
+            <Words text="Once any range is let in, every address no rule lets in is refused. A block always wins." />
+          }
           hint="Say which address or range."
         />
         {/* Level with the input: its label is 20px tall, then a 6px gap. */}
@@ -82,7 +84,15 @@ function AddRule({ name, onAdded }: { name: string; onAdded: () => void }) {
   );
 }
 
-export function FirewallRules({ name, rules, onChanged }: { name: string; rules: readonly IpRule[]; onChanged: () => void }) {
+export function FirewallRules({
+  name,
+  rules,
+  onChanged,
+}: {
+  name: string;
+  rules: readonly IpRule[];
+  onChanged: () => void;
+}) {
   const { error, run } = useChange(onChanged);
   return (
     <div className="grid gap-4">

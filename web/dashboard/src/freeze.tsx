@@ -8,7 +8,14 @@ import { call, type Freeze, type Project } from "@weft/sdk";
 import { Button, Notice, RadioField, TextField } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
-import { chosen, PRODUCTION_CHOICES, previewChoices, productionChange, productionChoice, savedFreeze } from "./freeze-words.ts";
+import {
+  chosen,
+  PRODUCTION_CHOICES,
+  previewChoices,
+  productionChange,
+  productionChoice,
+  savedFreeze,
+} from "./freeze-words.ts";
 import { asApiError } from "./use-operation.ts";
 
 /** The minutes for one environment, shown once "Freeze after…" is chosen for it. */
@@ -28,7 +35,15 @@ function Minutes({ name, label, value }: { name: string; label: string; value: n
   );
 }
 
-export function FreezeSettings({ project, freeze, onSaved }: { project: Project; freeze: Freeze; onSaved: () => void }) {
+export function FreezeSettings({
+  project,
+  freeze,
+  onSaved,
+}: {
+  project: Project;
+  freeze: Freeze;
+  onSaved: () => void;
+}) {
   const [previews, setPreviews] = useState<string>(chosen(freeze.previews));
   const [production, setProduction] = useState<string>(productionChoice(freeze.production));
   const [error, setError] = useState<string>();
@@ -62,7 +77,13 @@ export function FreezeSettings({ project, freeze, onSaved }: { project: Project;
     <form onSubmit={submit} aria-label="When apps freeze" className="grid gap-4">
       <p className="text-sm text-muted-foreground">A frozen app holds no memory, and the next request wakes it.</p>
       <div className="grid gap-3">
-        <RadioField name="previews" label="Previews" options={previewChoices(freeze)} defaultValue={previews} onChange={setPreviews} />
+        <RadioField
+          name="previews"
+          label="Previews"
+          options={previewChoices(freeze)}
+          defaultValue={previews}
+          onChange={setPreviews}
+        />
         {previews === "minutes" ? (
           <Minutes
             name="previews_minutes"
@@ -72,9 +93,19 @@ export function FreezeSettings({ project, freeze, onSaved }: { project: Project;
         ) : null}
       </div>
       <div className="grid gap-3">
-        <RadioField name="production" label="Production" options={PRODUCTION_CHOICES} defaultValue={production} onChange={setProduction} />
+        <RadioField
+          name="production"
+          label="Production"
+          options={PRODUCTION_CHOICES}
+          defaultValue={production}
+          onChange={setProduction}
+        />
         {production === "minutes" ? (
-          <Minutes name="production_minutes" label="Idle minutes for production" value={freeze.production_after_minutes ?? 60} />
+          <Minutes
+            name="production_minutes"
+            label="Idle minutes for production"
+            value={freeze.production_after_minutes ?? 60}
+          />
         ) : null}
       </div>
       <div>

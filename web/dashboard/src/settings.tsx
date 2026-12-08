@@ -22,7 +22,10 @@ function RootDirectory({ project, onSaved }: { project: Project; onSaved: () => 
     const updated = await call("projects.update", { name: project.name, root_directory: value });
     // As the API keeps it: `apps/web/` is saved as `apps/web`, and `/` as the repository's root.
     const where = updated.root_directory ? `\`${updated.root_directory}\`` : "the repository's root";
-    return { value: updated.root_directory ?? "", words: `Saved: ${project.name} builds from ${where} from its next deploy.` };
+    return {
+      value: updated.root_directory ?? "",
+      words: `Saved: ${project.name} builds from ${where} from its next deploy.`,
+    };
   }
   return (
     <SettingField
@@ -85,7 +88,11 @@ export function Settings({ project, onChanged }: { project: Project; onChanged: 
         <BuildSettings project={project} onSaved={onChanged} />
       </Setting>
       {project.freeze ? (
-        <Setting label="Freezes" state={freezes(project.freeze)} change={{ words: "Change", name: "Change when apps freeze" }}>
+        <Setting
+          label="Freezes"
+          state={freezes(project.freeze)}
+          change={{ words: "Change", name: "Change when apps freeze" }}
+        >
           <FreezeSettings project={project} freeze={project.freeze} onSaved={onChanged} />
         </Setting>
       ) : null}

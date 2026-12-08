@@ -105,7 +105,9 @@ test("holds the lists to what one answer names: 50 routes and 20 requests", () =
   assert.equal(both.slowest.length, 20);
   assert.equal(both.slowest[0]?.micros, 114);
   assert.equal(both.slowest.at(-1)?.micros, 10);
-  const many = together([answer({ routes: Array.from({ length: 60 }, (_, i) => ({ route: `/m${i}`, totals: totals(1) })) })]);
+  const many = together([
+    answer({ routes: Array.from({ length: 60 }, (_, i) => ({ route: `/m${i}`, totals: totals(1) })) }),
+  ]);
   assert.equal(many?.routes.length, 50);
 });
 
@@ -117,7 +119,10 @@ test("draws points as the minutes they start, and asks a link for a period", () 
   const [first] = asMinutes(answer({ points: [{ at: HOUR, totals: totals(3) }] }));
   assert.equal(first?.at, HOUR);
   assert.equal(first?.requests, 3);
-  assert.equal(forMinutes("https://shop.weft.app/.weft/metrics?grant=g", 20_160), "https://shop.weft.app/.weft/metrics?grant=g&minutes=20160");
+  assert.equal(
+    forMinutes("https://shop.weft.app/.weft/metrics?grant=g", 20_160),
+    "https://shop.weft.app/.weft/metrics?grant=g&minutes=20160",
+  );
 });
 
 test("says why a server's part is missing", () => {

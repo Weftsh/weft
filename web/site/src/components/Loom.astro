@@ -11,27 +11,39 @@ const drawn = loom(HOME.loom.servers, HOME.loom.apps);
   <svg viewBox={`0 0 ${drawn.width} ${drawn.height}`} role="img" aria-labelledby="loom-title">
     <title id="loom-title">{HOME.loom.alt}</title>
     <g class="warp">
-      {drawn.warps.map((w) => <line x1={w.x} y1={w.top} x2={w.x} y2={w.bottom} />)}
+      {drawn.warps.map((w) => (
+        <line x1={w.x} y1={w.top} x2={w.x} y2={w.bottom} />
+      ))}
     </g>
     <g class="weft">
-      {drawn.wefts.map((t, i) => <path class={t.tone} d={t.d} pathLength="1" style={`--i:${i}`} />)}
+      {drawn.wefts.map((t, i) => (
+        <path class={t.tone} d={t.d} pathLength="1" style={`--i:${i}`} />
+      ))}
     </g>
     <g class="over">
-      {
-        drawn.over.map((o) => (
-          <>
-            <line class="halo" x1={o.x} y1={o.y - 11} x2={o.x} y2={o.y + 11} />
-            <line x1={o.x} y1={o.y - 11} x2={o.x} y2={o.y + 11} />
-          </>
-        ))
-      }
+      {drawn.over.map((o) => (
+        <>
+          <line class="halo" x1={o.x} y1={o.y - 11} x2={o.x} y2={o.y + 11} />
+          <line x1={o.x} y1={o.y - 11} x2={o.x} y2={o.y + 11} />
+        </>
+      ))}
     </g>
     <g class="knots">
-      {drawn.wefts.map((t, i) => <circle class={t.tone} cx={t.knot.x} cy={t.knot.y} r="5.5" style={`--i:${i}`} />)}
+      {drawn.wefts.map((t, i) => (
+        <circle class={t.tone} cx={t.knot.x} cy={t.knot.y} r="5.5" style={`--i:${i}`} />
+      ))}
     </g>
     <g class="labels">
-      {drawn.wefts.map((t) => <text x="20" y={t.y - 16}>{t.label}</text>)}
-      {drawn.warps.map((w) => <text class="server" x={w.x} y={w.bottom + 28}>{w.label}</text>)}
+      {drawn.wefts.map((t) => (
+        <text x="20" y={t.y - 16}>
+          {t.label}
+        </text>
+      ))}
+      {drawn.warps.map((w) => (
+        <text class="server" x={w.x} y={w.bottom + 28}>
+          {w.label}
+        </text>
+      ))}
     </g>
   </svg>
   <figcaption>{HOME.loom.caption}</figcaption>

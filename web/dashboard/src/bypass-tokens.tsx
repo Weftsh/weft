@@ -29,7 +29,15 @@ function Made({ name, made }: { name: string; made: BypassMade }) {
   );
 }
 
-function MakeToken({ name, made, onMade }: { name: string; made: BypassMade | undefined; onMade: (made?: BypassMade) => void }) {
+function MakeToken({
+  name,
+  made,
+  onMade,
+}: {
+  name: string;
+  made: BypassMade | undefined;
+  onMade: (made?: BypassMade) => void;
+}) {
   const [error, setError] = useState<string>();
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -82,7 +90,15 @@ function Row({ name, token, onRevoked }: { name: string; token: BypassToken; onR
 
 /** The tokens and a form to make one; the Access tab reads the list, so its row can say how many there are. A token
  * just made is shown until it is revoked: a token that opens nothing any more is not left on screen as if it did. */
-export function BypassTokens({ name, tokens, onChanged }: { name: string; tokens: readonly BypassToken[]; onChanged: () => void }) {
+export function BypassTokens({
+  name,
+  tokens,
+  onChanged,
+}: {
+  name: string;
+  tokens: readonly BypassToken[];
+  onChanged: () => void;
+}) {
   const [made, setMade] = useState<BypassMade>();
   const changed = (shown?: BypassMade) => {
     setMade(shown);

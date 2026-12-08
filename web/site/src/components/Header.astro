@@ -14,16 +14,19 @@ const here = (href: string) => href === current || (href.startsWith("/") && curr
 ---
 
 <header class="wrap site-header">
-  <a class="logo" href="/"><Mark />{SITE.name}</a>
+  <a class="logo" href="/">
+    <Mark />
+    {SITE.name}
+  </a>
   <nav class="nav" aria-label="Main">
-    {
-      NAV.map((item) => (
-        <a href={item.href} aria-current={here(item.href) ? "page" : undefined}>
-          {item.label}
-        </a>
-      ))
-    }
-    <a href={SIGN_IN_URL} data-cta="sign-in" data-position="header" data-signup>Sign in</a>
+    {NAV.map((item) => (
+      <a href={item.href} aria-current={here(item.href) ? "page" : undefined}>
+        {item.label}
+      </a>
+    ))}
+    <a href={SIGN_IN_URL} data-cta="sign-in" data-position="header" data-signup>
+      Sign in
+    </a>
   </nav>
   <Cta position="header" />
 </header>

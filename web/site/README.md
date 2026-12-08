@@ -33,29 +33,29 @@ GitHub's runners and in this repo's sandbox).
 
 ## Settings (build time)
 
-| Variable | What it sets | Default |
-| --- | --- | --- |
-| `PUBLIC_SIGN_IN_URL` | Where every "Deploy with GitHub" and "Sign in" goes | `/sign-in` |
-| `PUBLIC_REPORT_URL` | Where "Report abuse", in every page's footer, goes: the hosted control plane's `/report` | `/report` |
-| `PUBLIC_POSTHOG_KEY` | PostHog project key; without it nothing is sent anywhere | none |
-| `PUBLIC_POSTHOG_HOST` | PostHog API host | `https://us.i.posthog.com` |
+| Variable              | What it sets                                                                             | Default                    |
+| --------------------- | ---------------------------------------------------------------------------------------- | -------------------------- |
+| `PUBLIC_SIGN_IN_URL`  | Where every "Deploy with GitHub" and "Sign in" goes                                      | `/sign-in`                 |
+| `PUBLIC_REPORT_URL`   | Where "Report abuse", in every page's footer, goes: the hosted control plane's `/report` | `/report`                  |
+| `PUBLIC_POSTHOG_KEY`  | PostHog project key; without it nothing is sent anywhere                                 | none                       |
+| `PUBLIC_POSTHOG_HOST` | PostHog API host                                                                         | `https://us.i.posthog.com` |
 
 ## What it promises, and where that is checked
 
-| Promise (PRD) | Checked by |
-| --- | --- |
-| One call to action, the same words everywhere; "No card until your first app is live" beside each | `tests/site.spec.ts` |
-| Every call to action sends `cta_click` (id, label, page, position) | `tests/site.spec.ts` |
-| UTM parameters and the referrer go with the visitor to sign-in | `tests/site.spec.ts` |
-| Price on the home page; an FAQ that answers the five objections | `tests/site.spec.ts` |
-| Social proof slots stay empty until there is real proof | `tests/site.spec.ts`, `src/content.ts` (`PROOF`) |
-| Hero headline and CTA wording A/B tested with PostHog flags (a flag's `{"text": ...}` payload) | `tests/site.spec.ts` |
-| axe clean, at desktop and phone widths; no sideways scrolling on a phone | `tests/site.spec.ts` |
-| Lighthouse performance and accessibility ≥ 95, LCP under 1.5 s on mobile | `tests/lighthouse.mjs` |
-| Nothing fetched from another host without an analytics key | `tests/site.spec.ts` |
-| Every page its own title (65 characters at most) and description (70 to 160), as search results show them | `tests/site.spec.ts` |
-| A shared link shows the share picture (`public/og.png`, drawn from the copy, never edited by hand) | `tests/site.spec.ts` |
-| The docs at /docs: each guide rendered from `docs/`, every link in it leading somewhere real, its sections listed, and served as Markdown | `tests/docs.spec.ts` |
+| Promise (PRD)                                                                                                                             | Checked by                                       |
+| ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| One call to action, the same words everywhere; "No card until your first app is live" beside each                                         | `tests/site.spec.ts`                             |
+| Every call to action sends `cta_click` (id, label, page, position)                                                                        | `tests/site.spec.ts`                             |
+| UTM parameters and the referrer go with the visitor to sign-in                                                                            | `tests/site.spec.ts`                             |
+| Price on the home page; an FAQ that answers the five objections                                                                           | `tests/site.spec.ts`                             |
+| Social proof slots stay empty until there is real proof                                                                                   | `tests/site.spec.ts`, `src/content.ts` (`PROOF`) |
+| Hero headline and CTA wording A/B tested with PostHog flags (a flag's `{"text": ...}` payload)                                            | `tests/site.spec.ts`                             |
+| axe clean, at desktop and phone widths; no sideways scrolling on a phone                                                                  | `tests/site.spec.ts`                             |
+| Lighthouse performance and accessibility ≥ 95, LCP under 1.5 s on mobile                                                                  | `tests/lighthouse.mjs`                           |
+| Nothing fetched from another host without an analytics key                                                                                | `tests/site.spec.ts`                             |
+| Every page its own title (65 characters at most) and description (70 to 160), as search results show them                                 | `tests/site.spec.ts`                             |
+| A shared link shows the share picture (`public/og.png`, drawn from the copy, never edited by hand)                                        | `tests/site.spec.ts`                             |
+| The docs at /docs: each guide rendered from `docs/`, every link in it leading somewhere real, its sections listed, and served as Markdown | `tests/docs.spec.ts`                             |
 
 ## Before launch
 

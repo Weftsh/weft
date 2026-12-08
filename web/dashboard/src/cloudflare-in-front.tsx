@@ -31,7 +31,14 @@ export function CloudflareInFront({ name, on, onChanged }: { name: string; on: b
   }
   return (
     <>
-      <Button size="sm" onClick={change} disabled={pending} focusableWhenDisabled data-agent-confirm={consequence} title={consequence}>
+      <Button
+        size="sm"
+        onClick={change}
+        disabled={pending}
+        focusableWhenDisabled
+        data-agent-confirm={consequence}
+        title={consequence}
+      >
         {on ? "Take Cloudflare away" : "Put Cloudflare in front"}
       </Button>
       {error ? <Notice tone="error">{error}</Notice> : null}

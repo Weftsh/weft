@@ -39,7 +39,9 @@ Given("the team drained {string}", async ({ request }, id: string) => {
 });
 
 When("I stop draining {string}", async ({ page }, id: string) => {
-  await row(page, id).getByRole("button", { name: `Stop draining ${id}` }).click();
+  await row(page, id)
+    .getByRole("button", { name: `Stop draining ${id}` })
+    .click();
 });
 
 Then("the server {string} is {string}", async ({ page }, id: string, status: string) => {
@@ -90,12 +92,9 @@ When(
 );
 
 // A draining server takes no new apps: it never says it runs nothing "yet", nor offers to change what it takes.
-Then(
-  "the server {string} runs nothing, and says nothing of what it takes",
-  async ({ page }, id: string) => {
-    const server = row(page, id);
-    await expect(server.getByText("Runs nothing", { exact: true })).toBeVisible({ timeout: 10_000 });
-    await expect(server.getByText(/^Takes /)).toHaveCount(0);
-    await expect(server.getByRole("button", { name: `Change what ${id} takes` })).toHaveCount(0);
-  },
-);
+Then("the server {string} runs nothing, and says nothing of what it takes", async ({ page }, id: string) => {
+  const server = row(page, id);
+  await expect(server.getByText("Runs nothing", { exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect(server.getByText(/^Takes /)).toHaveCount(0);
+  await expect(server.getByRole("button", { name: `Change what ${id} takes` })).toHaveCount(0);
+});

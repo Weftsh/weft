@@ -102,7 +102,13 @@ export function ProjectPage() {
   const tab: Tab = isTab(asked) ? asked : "deployments";
   return (
     <Shell>
-      {() => (name ? <Opened key={name} name={name} tab={tab} hours={query.get("hours")} /> : <Notice tone="error">Say which project: /project/?name=…</Notice>)}
+      {() =>
+        name ? (
+          <Opened key={name} name={name} tab={tab} hours={query.get("hours")} />
+        ) : (
+          <Notice tone="error">Say which project: /project/?name=…</Notice>
+        )
+      }
     </Shell>
   );
 }

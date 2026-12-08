@@ -20,7 +20,9 @@ const spots = ["bill", "branch", "unlock"] as const;
     <div class="hero-head">
       <p class="eyebrow">{HOME.badge}</p>
       <h1 id="hero-title" data-experiment={EXPERIMENTS.heroHeadline}>
-        {HOME.headline[0]}<br />{HOME.headline[1]}
+        {HOME.headline[0]}
+        <br />
+        {HOME.headline[1]}
       </h1>
     </div>
     <div class="hero-body">
@@ -28,7 +30,9 @@ const spots = ["bill", "branch", "unlock"] as const;
         <p class="lead">{HOME.lead}</p>
         <div class="cta-row">
           <Cta position="hero" variant="large" icon />
-          <a class="secondary" href={PAGES.move.path} data-cta="move-from-vercel" data-position="hero">{MOVING_LABEL} →</a>
+          <a class="secondary" href={PAGES.move.path} data-cta="move-from-vercel" data-position="hero">
+            {MOVING_LABEL} →
+          </a>
         </div>
         <p class="price-line">{HOME.priceLine}</p>
       </div>
@@ -40,11 +44,19 @@ const spots = ["bill", "branch", "unlock"] as const;
     <div class="wrap works-rows">
       <div class="works-row">
         <p class="works-label">Deploys</p>
-        <ul>{HOME.deploys.map((name) => <li>{name}</li>)}</ul>
+        <ul>
+          {HOME.deploys.map((name) => (
+            <li>{name}</li>
+          ))}
+        </ul>
       </div>
       <div class="works-row">
         <p class="works-label">Runs on</p>
-        <ul>{HOME.runsOn.map((name) => <li>{name}</li>)}</ul>
+        <ul>
+          {HOME.runsOn.map((name) => (
+            <li>{name}</li>
+          ))}
+        </ul>
       </div>
     </div>
   </section>
@@ -52,15 +64,13 @@ const spots = ["bill", "branch", "unlock"] as const;
   <section class="wrap section reveal" aria-labelledby="why-title">
     <h2 id="why-title">{HOME.why.title}</h2>
     <div class="reasons">
-      {
-        HOME.why.items.map((item, i) => (
-          <div class="reason">
-            <Spot kind={spots[i % spots.length]} />
-            <h3>{item.title}</h3>
-            <p>{item.body}</p>
-          </div>
-        ))
-      }
+      {HOME.why.items.map((item, i) => (
+        <div class="reason">
+          <Spot kind={spots[i % spots.length]} />
+          <h3>{item.title}</h3>
+          <p>{item.body}</p>
+        </div>
+      ))}
     </div>
   </section>
 
@@ -71,15 +81,15 @@ const spots = ["bill", "branch", "unlock"] as const;
       <div class="split-copy">
         <h2 id="steps-title">{HOME.steps.title}</h2>
         <ol class="steps steps-down">
-          {
-            HOME.steps.items.map((item, i) => (
-              <li>
-                <span class="num" aria-hidden="true">{i + 1}</span>
-                <h3>{item.title}</h3>
-                <p>{item.body}</p>
-              </li>
-            ))
-          }
+          {HOME.steps.items.map((item, i) => (
+            <li>
+              <span class="num" aria-hidden="true">
+                {i + 1}
+              </span>
+              <h3>{item.title}</h3>
+              <p>{item.body}</p>
+            </li>
+          ))}
         </ol>
       </div>
       <Transcript />
@@ -90,7 +100,9 @@ const spots = ["bill", "branch", "unlock"] as const;
     <div class="split-copy">
       <h2 id="vercel-title">{HOME.vercelJson.title}</h2>
       <p>{HOME.vercelJson.body}</p>
-      <a class="link" href={PAGES.move.path}>{HOME.vercelJson.link}</a>
+      <a class="link" href={PAGES.move.path}>
+        {HOME.vercelJson.link}
+      </a>
     </div>
     <Annotated />
   </section>
@@ -100,7 +112,9 @@ const spots = ["bill", "branch", "unlock"] as const;
       <div class="split-copy">
         <h2 id="bill-title">{HOME.bill.title}</h2>
         <p>{HOME.bill.body}</p>
-        <a class="link" href={PAGES.pricing.path}>{HOME.bill.link}</a>
+        <a class="link" href={PAGES.pricing.path}>
+          {HOME.bill.link}
+        </a>
       </div>
       <Receipt />
     </div>

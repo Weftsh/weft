@@ -52,7 +52,9 @@ export function TabLinks({ label, tabs, current }: { label: string; tabs: readon
                   className={cx(
                     "-mb-px inline-flex h-10 items-center border-b-2 px-3 text-sm font-medium",
                     "focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring",
-                    isOpen ? "border-accent text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
+                    isOpen
+                      ? "border-accent text-foreground"
+                      : "border-transparent text-muted-foreground hover:text-foreground",
                   )}
                 >
                   {tab.label}

@@ -96,10 +96,13 @@ const firewall = async (request: Parameters<typeof asOperator>[0], name: string)
 const ADDRESSES = "Change which addresses reach it";
 const RATE_LIMIT = "Change the rate limit";
 
-Given("{string} blocks {string} and lets in {string}", async ({ request }, name: string, blocked: string, allowed: string) => {
-  await asOperator(request, "POST", `/v1/projects/${name}/firewall/block`, { range: blocked });
-  await asOperator(request, "POST", `/v1/projects/${name}/firewall/allow`, { range: allowed });
-});
+Given(
+  "{string} blocks {string} and lets in {string}",
+  async ({ request }, name: string, blocked: string, allowed: string) => {
+    await asOperator(request, "POST", `/v1/projects/${name}/firewall/block`, { range: blocked });
+    await asOperator(request, "POST", `/v1/projects/${name}/firewall/allow`, { range: allowed });
+  },
+);
 
 const addRule = async (page: Page, range: string, button: string) => {
   await reveal(page, ADDRESSES);
@@ -117,13 +120,16 @@ When("I take away the rule for {string}", async ({ page }, range: string) => {
   await page.getByRole("button", { name: `Take away the rule for ${range}` }).click();
 });
 
-When("I hold each address to {string} requests in {string} seconds", async ({ page }, requests: string, per: string) => {
-  await reveal(page, RATE_LIMIT);
-  const form = page.getByRole("form", { name: "Set the rate limit" });
-  await form.getByRole("textbox", { name: "Requests" }).fill(requests);
-  await form.getByRole("textbox", { name: "In seconds" }).fill(per);
-  await form.getByRole("button", { name: "Set the limit" }).click();
-});
+When(
+  "I hold each address to {string} requests in {string} seconds",
+  async ({ page }, requests: string, per: string) => {
+    await reveal(page, RATE_LIMIT);
+    const form = page.getByRole("form", { name: "Set the rate limit" });
+    await form.getByRole("textbox", { name: "Requests" }).fill(requests);
+    await form.getByRole("textbox", { name: "In seconds" }).fill(per);
+    await form.getByRole("button", { name: "Set the limit" }).click();
+  },
+);
 
 When("I turn the rate limit off", async ({ page }) => {
   await reveal(page, RATE_LIMIT);

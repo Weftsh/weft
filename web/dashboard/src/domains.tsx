@@ -79,9 +79,15 @@ function Records({ project, domain }: { project: string; domain: Domain }) {
       </colgroup>
       <thead className="text-xs text-muted-foreground">
         <tr>
-          <th scope="col" className="font-medium">Type</th>
-          <th scope="col" className="font-medium">Name</th>
-          <th scope="col" className="font-medium">Value</th>
+          <th scope="col" className="font-medium">
+            Type
+          </th>
+          <th scope="col" className="font-medium">
+            Name
+          </th>
+          <th scope="col" className="font-medium">
+            Value
+          </th>
         </tr>
       </thead>
       <tbody className="font-mono">
@@ -108,7 +114,10 @@ function Row({ project, domain, onRemoved }: { project: string; domain: Domain; 
       {/* Remove stays at the top right; on a phone the badge goes under the domain rather than Remove. */}
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 pt-1.5">
-          <a href={domain.url} className="min-w-0 break-all font-mono text-sm text-accent underline-offset-4 hover:underline">
+          <a
+            href={domain.url}
+            className="min-w-0 break-all font-mono text-sm text-accent underline-offset-4 hover:underline"
+          >
             {domain.domain}
           </a>
           {stands ? <Badge tone={stands.tone}>{stands.badge}</Badge> : null}

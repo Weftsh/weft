@@ -47,8 +47,8 @@ export function Activity() {
     return (
       <Card>
         <p className="text-sm">
-          Nothing yet: every change made here, and every server the autoscaler adds or removes (or would), is
-          written here.
+          Nothing yet: every change made here, and every server the autoscaler adds or removes (or would), is written
+          here.
         </p>
       </Card>
     );

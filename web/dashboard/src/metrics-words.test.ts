@@ -4,7 +4,20 @@ import { test } from "node:test";
 import type { MinuteView } from "@weft/sdk";
 
 import { periodOf } from "./metrics-periods.ts";
-import { bars, count, cpu, latency, MINUTE_MS, per, readout, share, size, span, stamp, totals } from "./metrics-words.ts";
+import {
+  bars,
+  count,
+  cpu,
+  latency,
+  MINUTE_MS,
+  per,
+  readout,
+  share,
+  size,
+  span,
+  stamp,
+  totals,
+} from "./metrics-words.ts";
 
 /** 14:00 UTC on some day. */
 const TWO = 29_414_280 * MINUTE_MS;
@@ -39,15 +52,23 @@ test("gives a time from today alone, and one from before with its day", () => {
 });
 
 test("says how long a bar is, in minutes or hours", () => {
-  assert.deepEqual(["1", "6", "168", "336"].map((hours) => per(periodOf(hours))), ["minute", "5 minutes", "2 hours", "4 hours"]);
+  assert.deepEqual(
+    ["1", "6", "168", "336"].map((hours) => per(periodOf(hours))),
+    ["minute", "5 minutes", "2 hours", "4 hours"],
+  );
 });
 
 test("gathers two weeks of hours into 84 bars of four hours each, a bar of hours named with its day", () => {
   const fortnight = periodOf("336");
-  const hour = (back: number, requests: number) => minute(TWO - back * 60 * MINUTE_MS, { requests, ok: requests, p95_us: 1_000 * back });
+  const hour = (back: number, requests: number) =>
+    minute(TWO - back * 60 * MINUTE_MS, { requests, ok: requests, p95_us: 1_000 * back });
   const drawn = bars([hour(1, 4), hour(3, 6), hour(10 * 24, 900), hour(15 * 24, 1)], fortnight, TWO + 30_000);
   assert.equal(drawn.length, 84);
-  assert.equal(drawn.reduce((sum, bar) => sum + bar.requests, 0), 910, "all but what is older than two weeks");
+  assert.equal(
+    drawn.reduce((sum, bar) => sum + bar.requests, 0),
+    910,
+    "all but what is older than two weeks",
+  );
   const newest = [...drawn].reverse().find((bar) => bar.requests > 0);
   assert.ok(newest);
   assert.equal(newest.requests, 4, "13:00 falls in the bar from 12:00, 11:00 in the one before");
@@ -64,10 +85,21 @@ test("gathers a period's minutes into bars up to now, oldest first, empty where 
   ];
   const hour = bars(counted, periodOf("1"), now);
   assert.equal(hour.length, 60);
-  assert.deepEqual(hour[0], { at: TWO - 59 * MINUTE_MS, requests: 2, answered: 2, clientErrors: 0, serverErrors: 0, p95: 900 });
+  assert.deepEqual(hour[0], {
+    at: TWO - 59 * MINUTE_MS,
+    requests: 2,
+    answered: 2,
+    clientErrors: 0,
+    serverErrors: 0,
+    p95: 900,
+  });
   assert.deepEqual(hour[59], { at: TWO, requests: 5, answered: 2, clientErrors: 2, serverErrors: 1, p95: 4_000 });
   assert.equal(hour[30]?.p95, undefined, "no requests, no latency");
-  assert.equal(hour.reduce((sum, bar) => sum + bar.requests, 0), 7, "the minute before the period is left out");
+  assert.equal(
+    hour.reduce((sum, bar) => sum + bar.requests, 0),
+    7,
+    "the minute before the period is left out",
+  );
 });
 
 test("a bar of several minutes adds their counts and keeps the slowest p95", () => {
@@ -86,7 +118,15 @@ test("a bar of several minutes adds their counts and keeps the slowest p95", () 
 
 test("sums the period, with the newest memory and the slowest minute", () => {
   const all = totals([
-    minute(TWO, { requests: 3, client_errors: 1, server_errors: 1, p95_us: 7_000, bytes_out: 2_048, cpu_ms: 40, memory_mb: 90 }),
+    minute(TWO, {
+      requests: 3,
+      client_errors: 1,
+      server_errors: 1,
+      p95_us: 7_000,
+      bytes_out: 2_048,
+      cpu_ms: 40,
+      memory_mb: 90,
+    }),
     minute(TWO + MINUTE_MS, { requests: 2, p95_us: 3_000, bytes_out: 1_024, cpu_ms: 10, memory_mb: 64 }),
     minute(TWO + 2 * MINUTE_MS, { cpu_ms: 0 }),
   ]);
@@ -107,22 +147,39 @@ test("sums the period, with the newest memory and the slowest minute", () => {
 
 test("says each number the way a person reads it", () => {
   assert.deepEqual([count(0), count(9_999), count(12_900), count(4_200_000)], ["0", "9,999", "12.9K", "4.2M"]);
-  assert.deepEqual([latency(640), latency(1_520), latency(120_400), latency(2_100_000)], ["640 µs", "1.5 ms", "120 ms", "2.1 s"]);
-  assert.deepEqual([size(34), size(3_500), size(12_582_912), size(1_288_490_189)], ["34 B", "3.4 KB", "12 MB", "1.2 GB"]);
+  assert.deepEqual(
+    [latency(640), latency(1_520), latency(120_400), latency(2_100_000)],
+    ["640 µs", "1.5 ms", "120 ms", "2.1 s"],
+  );
+  assert.deepEqual(
+    [size(34), size(3_500), size(12_582_912), size(1_288_490_189)],
+    ["34 B", "3.4 KB", "12 MB", "1.2 GB"],
+  );
   assert.deepEqual([cpu(9), cpu(1_240), cpu(210_000)], ["9 ms", "1.2 s", "3.5 min"]);
   assert.deepEqual([share(0, 10), share(1, 2_000), share(1, 250), share(3, 25)], ["none", "under 0.1%", "0.4%", "12%"]);
 });
 
 test("ends the chart at the newest minute counted when it is later than the time the page read", () => {
   // The page reads the time as it opens and again every so often; a minute its next read brings may be newer.
-  const drawn = bars([minute(TWO, { requests: 3 }), minute(TWO + MINUTE_MS, { requests: 7 })], periodOf("1"), TWO + 30_000);
+  const drawn = bars(
+    [minute(TWO, { requests: 3 }), minute(TWO + MINUTE_MS, { requests: 7 })],
+    periodOf("1"),
+    TWO + 30_000,
+  );
   assert.equal(drawn.length, 60);
   assert.equal(drawn.at(-1)?.at, TWO + MINUTE_MS);
-  assert.deepEqual(drawn.slice(-2).map((bar) => bar.requests), [3, 7]);
+  assert.deepEqual(
+    drawn.slice(-2).map((bar) => bar.requests),
+    [3, 7],
+  );
 });
 
 test("names a bar by its time of day, and what was counted in it", () => {
-  const [bar] = bars([minute(TWO, { requests: 5, ok: 2, client_errors: 2, server_errors: 1, p95_us: 4_000 })], periodOf("1"), TWO).slice(-1);
+  const [bar] = bars(
+    [minute(TWO, { requests: 5, ok: 2, client_errors: 2, server_errors: 1, p95_us: 4_000 })],
+    periodOf("1"),
+    TWO,
+  ).slice(-1);
   assert.ok(bar);
   assert.equal(span(bar, periodOf("1"), "UTC"), "14:00");
   assert.equal(span(bar, periodOf("6"), "UTC"), "14:00–14:05");

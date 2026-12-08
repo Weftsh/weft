@@ -25,7 +25,9 @@ const saved = new WeakMap<object, Download>();
 
 When("I diagnose {string}", async ({ page }, id: string) => {
   const download = page.waitForEvent("download");
-  await row(page, id).getByRole("button", { name: `Diagnose ${id}` }).click();
+  await row(page, id)
+    .getByRole("button", { name: `Diagnose ${id}` })
+    .click();
   saved.set(page, await download);
 });
 

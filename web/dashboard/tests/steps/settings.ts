@@ -12,9 +12,12 @@ const { Given, When, Then } = createBdd(test);
 const rootOf = async (request: Parameters<typeof asOperator>[0], name: string) =>
   ((await asOperator(request, "GET", `/v1/projects/${name}`)) as { root_directory?: string }).root_directory;
 
-Given("the team has a project {string} from {string} in {string}", async ({ request }, name: string, repo: string, root: string) => {
-  await asOperator(request, "POST", "/v1/projects", { name, repo, root_directory: root }, [409]);
-});
+Given(
+  "the team has a project {string} from {string} in {string}",
+  async ({ request }, name: string, repo: string, root: string) => {
+    await asOperator(request, "POST", "/v1/projects", { name, repo, root_directory: root }, [409]);
+  },
+);
 
 When("I set the root directory to {string}", async ({ page }, root: string) => {
   await reveal(page, "Change the root directory");
@@ -82,7 +85,10 @@ When("I choose {string} for {word} and save", async ({ page }, choice: string, e
 
 When("I freeze {word} after {string} idle minutes and save", async ({ page }, environment: string, minutes: string) => {
   const form = await freezeForm(page);
-  await form.getByRole("radiogroup", { name: ENVIRONMENTS[environment] }).getByRole("radio", { name: "Freeze after…" }).click();
+  await form
+    .getByRole("radiogroup", { name: ENVIRONMENTS[environment] })
+    .getByRole("radio", { name: "Freeze after…" })
+    .click();
   await form.getByRole("textbox", { name: `Idle minutes for ${environment}` }).fill(minutes);
   await form.getByRole("button", { name: "Save" }).click();
 });
@@ -97,7 +103,9 @@ When("I open when the project's apps freeze", async ({ page }) => {
 Then(
   "the API says {string} keeps previews {string} and production {string}",
   async ({ request }, name: string, previews: string, production: string) => {
-    const project = (await asOperator(request, "GET", `/v1/projects/${name}`)) as { freeze?: { previews: string; production: string } };
+    const project = (await asOperator(request, "GET", `/v1/projects/${name}`)) as {
+      freeze?: { previews: string; production: string };
+    };
     expect(project.freeze).toMatchObject({ previews, production });
   },
 );
@@ -131,9 +139,12 @@ When("I open the build settings", async ({ page }) => {
   await expect((await buildForm(page)).getByRole("textbox", { name: "Install command" })).toBeVisible();
 });
 
-Then("the API says {string} builds with {string} into {string}", async ({ request }, name: string, command: string, output: string) => {
-  expect(await buildOf(request, name)).toEqual({ build_command: command, output_directory: output });
-});
+Then(
+  "the API says {string} builds with {string} into {string}",
+  async ({ request }, name: string, command: string, output: string) => {
+    expect(await buildOf(request, name)).toEqual({ build_command: command, output_directory: output });
+  },
+);
 
 Then("the API says {string} sets no build settings of its own", async ({ request }, name: string) => {
   expect(await buildOf(request, name)).toBeUndefined();

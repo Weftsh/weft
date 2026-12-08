@@ -23,9 +23,7 @@ export function Installed({ installed }: { installed: ServerInstalled }) {
         <Notice key={warning} tone="error">{`Warning: ${warning}`}</Notice>
       ))}
       <details className="text-sm">
-        <summary className="cursor-pointer text-muted-foreground">
-          What it ran
-        </summary>
+        <summary className="cursor-pointer text-muted-foreground">What it ran</summary>
         <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-muted px-3 py-2 font-mono text-xs">
           {installed.log}
         </pre>
@@ -56,9 +54,7 @@ export function InstallServer({
   async function install(password?: string) {
     setRefused(undefined);
     try {
-      onInstalled(
-        await call("servers.install", password ? { id, password } : { id }),
-      );
+      onInstalled(await call("servers.install", password ? { id, password } : { id }));
     } catch (thrown) {
       setRefused(asApiError(thrown).message);
     }
@@ -80,9 +76,7 @@ export function InstallServer({
   async function showScript() {
     setScriptError(undefined);
     try {
-      setScript(
-        (await call("servers.install_script", { id })).script.trimEnd(),
-      );
+      setScript((await call("servers.install_script", { id })).script.trimEnd());
     } catch (thrown) {
       setScriptError(asApiError(thrown).message);
     }
@@ -90,10 +84,7 @@ export function InstallServer({
 
   return (
     <div className="grid gap-3 rounded-md border border-dashed border-border p-3">
-      <Command
-        caption="Weft is not installed here yet. First add Weft's key to the server:"
-        text={addKey}
-      />
+      <Command caption="Weft is not installed here yet. First add Weft's key to the server:" text={addKey} />
       <div className="flex flex-wrap gap-2">
         {/* An install takes several seconds: the button says it is under way rather than looking pressed. */}
         <Button
@@ -105,18 +96,11 @@ export function InstallServer({
           {(state) => (state.pending ? "Installing…" : "Install over SSH")}
         </Button>
         {script ? null : (
-          <Button
-            onClick={showScript}
-            aria-label={`Show the install script for ${id}`}
-          >
+          <Button onClick={showScript} aria-label={`Show the install script for ${id}`}>
             Show the install script
           </Button>
         )}
-        <Button
-          variant="link"
-          aria-expanded={withPassword}
-          onClick={() => setWithPassword(!withPassword)}
-        >
+        <Button variant="link" aria-expanded={withPassword} onClick={() => setWithPassword(!withPassword)}>
           {withPassword ? "Add the key instead" : "Use a password instead"}
         </Button>
       </div>
@@ -128,22 +112,13 @@ export function InstallServer({
         >
           <TextField
             name="password"
-            label={
-              user
-                ? `${user}'s password on the server`
-                : "The password on the server"
-            }
+            label={user ? `${user}'s password on the server` : "The password on the server"}
             description="Weft signs in with it once, to add its key, and keeps it nowhere."
             required
             secret
             hint="Say the password, or add the key instead."
           />
-          <Button
-            type="submit"
-            disabled={pending}
-            focusableWhenDisabled
-            className="sm:mt-6"
-          >
+          <Button type="submit" disabled={pending} focusableWhenDisabled className="sm:mt-6">
             {pending ? "Installing…" : "Install with the password"}
           </Button>
         </form>

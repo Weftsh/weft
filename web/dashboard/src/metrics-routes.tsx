@@ -12,7 +12,17 @@ import { count, latency, stamp } from "./metrics-words.ts";
 import type { Missing } from "./use-full-metrics.ts";
 import { useNow } from "./use-now.ts";
 
-function Card({ title, label, heads, children }: { title: string; label: string; heads: readonly string[]; children: ReactNode }) {
+function Card({
+  title,
+  label,
+  heads,
+  children,
+}: {
+  title: string;
+  label: string;
+  heads: readonly string[];
+  children: ReactNode;
+}) {
   return (
     <section className="grid min-w-0 content-start rounded-lg border border-border bg-card">
       <h3 className="px-4 py-2 text-sm font-semibold">{title}</h3>
@@ -73,7 +83,10 @@ function Slowest({ name, metrics }: { name: string; metrics: FullMetrics }) {
   return (
     <Card title="Slowest requests" label={`${name}'s slowest requests`} heads={["Request", "Took", "Status", "When"]}>
       {metrics.slowest.map((request) => (
-        <tr key={`${request.at}-${request.deployment}-${request.path}-${request.micros}`} className="border-t border-border">
+        <tr
+          key={`${request.at}-${request.deployment}-${request.path}-${request.micros}`}
+          className="border-t border-border"
+        >
           <th scope="row" className={path}>
             {request.method} <Path text={request.path} />
           </th>

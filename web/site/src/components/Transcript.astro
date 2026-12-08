@@ -6,15 +6,19 @@ import { HOME } from "../content";
 <figure class="transcript">
   <figcaption>{HOME.terminalTitle}</figcaption>
   <div class="log">
-    {
-      HOME.terminal.map((line, i) => (
-        <p class={line.prompt ? "prompt" : undefined} style={`--i:${i}`}>
-          {!line.prompt && <span class="tick" aria-hidden="true">✓</span>}
-          <span>{line.prompt ? line.text : line.text.replace(/^✓\s*/, "")}</span>
-          {line.note && <span class="note">{line.note}</span>}
-        </p>
-      ))
-    }
-    <p class="live" style={`--i:${HOME.terminal.length}`}>{HOME.terminalLive}</p>
+    {HOME.terminal.map((line, i) => (
+      <p class={line.prompt ? "prompt" : undefined} style={`--i:${i}`}>
+        {!line.prompt && (
+          <span class="tick" aria-hidden="true">
+            ✓
+          </span>
+        )}
+        <span>{line.prompt ? line.text : line.text.replace(/^✓\s*/, "")}</span>
+        {line.note && <span class="note">{line.note}</span>}
+      </p>
+    ))}
+    <p class="live" style={`--i:${HOME.terminal.length}`}>
+      {HOME.terminalLive}
+    </p>
   </div>
 </figure>

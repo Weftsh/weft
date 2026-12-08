@@ -42,7 +42,11 @@ export function Access({ project }: { project: Project }) {
   const tokens = bypass.data?.tokens;
   return (
     <ul aria-label="Access settings" className="divide-y divide-border rounded-lg border border-border bg-card">
-      <Setting label="Previews" state={<Who allowed={allowed} />} change={{ words: "Change", name: "Change who may open previews" }}>
+      <Setting
+        label="Previews"
+        state={<Who allowed={allowed} />}
+        change={{ words: "Change", name: "Change who may open previews" }}
+      >
         <AccessWho name={name} allowed={allowed.filter((who) => who !== SHARE_LINKS)} onChanged={access.reload} />
       </Setting>
       <Setting
@@ -55,7 +59,11 @@ export function Access({ project }: { project: Project }) {
           <ShareLink name={name} branch={project.production_branch} onChanged={access.reload} />
         </Setting>
       ) : (
-        <Setting label="Share links" state={shareLinks(false)} action={<TurnOnShareLinks name={name} onChanged={access.reload} />} />
+        <Setting
+          label="Share links"
+          state={shareLinks(false)}
+          action={<TurnOnShareLinks name={name} onChanged={access.reload} />}
+        />
       )}
       <Setting
         label="Bypass tokens"

@@ -35,7 +35,9 @@ Given("the server's router kept {int} requests ten days ago", async ({ page }, r
   await routersKeep(page, {
     points: [{ at: tenDaysAgo, totals: totals(requests) }],
     routes: [{ route: "/", totals: totals(requests) }],
-    slowest: [{ at: tenDaysAgo + 1_000, deployment: "dpl_stand_in", method: "GET", path: "/", status: 200, micros: 8_000 }],
+    slowest: [
+      { at: tenDaysAgo + 1_000, deployment: "dpl_stand_in", method: "GET", path: "/", status: 200, micros: 8_000 },
+    ],
   });
 });
 
@@ -55,7 +57,10 @@ Then(
 );
 
 Then("the slowest request is {string}, which took {string}", async ({ page }, request: string, took: string) => {
-  const slowest = page.getByRole("region", { name: /'s slowest requests$/ }).getByRole("row").nth(1);
+  const slowest = page
+    .getByRole("region", { name: /'s slowest requests$/ })
+    .getByRole("row")
+    .nth(1);
   await expect(slowest.getByRole("rowheader")).toHaveText(request);
   await expect(slowest.getByRole("cell").first()).toHaveText(took);
 });

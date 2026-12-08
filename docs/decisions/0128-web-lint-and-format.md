@@ -18,7 +18,7 @@ what, and how does a first run land on a tree that was never held to them?
   named with a leading `_`. Rules that need type information are not on: they would run the type checker a second
   time beside each package's own `tsc`, for rules the recommended set does not need.
 - **Prettier**: its defaults but for a line of 120 characters, the width the code was already written to (100 would
-  have rewritten 186 of 254 files, 120 rewrote 117, most of them a few lines each), with Astro's plugin for `.astro`.
+  have rewritten 190 files, 120 rewrote 114, most of them a few lines each), with Astro's plugin for `.astro`.
   The files the contract writes (`web/sdk/src/operations.ts`, `operator-routes.ts`) are left alone: a test holds
   them word for word to what the contract writes, and Prettier would rewrite them.
 - **What a build or a tool writes is left out** of both, as each package's `.gitignore` leaves it out of git.
@@ -34,5 +34,5 @@ what, and how does a first run land on a tree that was never held to them?
   when that is later (a test holds it). `Reveal` set its state in an effect and handed a form a callback that read a
   ref; it sets it as it draws, React's way, and finds its button by its id. Two values assigned and never read were
   dropped.
-- Prettier's first run rewrote 117 files in a commit of its own, with nothing else changed in them, so a later
+- Prettier's first run rewrote 114 files in a commit of its own, with nothing else changed in them, so a later
   `git blame` can pass over it (`git blame --ignore-rev`).

@@ -51,7 +51,10 @@ test("setting a variable says what it deployed again so it takes effect", () => 
 });
 
 test("setting a variable with nothing to deploy again says when it applies, or why it waits", () => {
-  assert.equal(afterSet({ name: "KEY", environments: ["preview"] }), "Set KEY for previews. It applies from the next deploy.");
+  assert.equal(
+    afterSet({ name: "KEY", environments: ["preview"] }),
+    "Set KEY for previews. It applies from the next deploy.",
+  );
   assert.equal(
     afterSet({ name: "KEY", environments: ["production"], kept: ["Nothing was deployed again: the plan is needed"] }),
     "Set KEY for production. Nothing was deployed again: the plan is needed.",

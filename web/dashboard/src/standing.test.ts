@@ -8,7 +8,14 @@ import { standingOf } from "./standing.ts";
 const NOW = Date.UTC(2026, 11, 3, 12, 0, 0);
 const HOUR = 3_600_000;
 
-const project: Project = { id: "prj_1", name: "shop", repo: "acme/shop", production_branch: "main", url: "https://shop.weft.sh", created_at: 0 };
+const project: Project = {
+  id: "prj_1",
+  name: "shop",
+  repo: "acme/shop",
+  production_branch: "main",
+  url: "https://shop.weft.sh",
+  created_at: 0,
+};
 
 function deployment(branch: string, status: Deployment["status"], commit?: string, hoursAgo = 0): Deployment {
   return { id: `rev_${branch}`, branch, commit, status, production: false, url: "", created_at: NOW - hoursAgo * HOUR };
@@ -35,13 +42,19 @@ test("a live project says what is building or broken since, and nothing of a pre
 
 test("a project production has never served says so: its first build under way, broken, or only a preview", () => {
   const building = standingOf({ ...project, newest: deployment("main", "building", "abcdef0") }, NOW);
-  assert.deepEqual([building.tone, building.state, building.detail], ["busy", "Building", "main@abcdef0, its first deploy"]);
+  assert.deepEqual(
+    [building.tone, building.state, building.detail],
+    ["busy", "Building", "main@abcdef0, its first deploy"],
+  );
   const failed = standingOf({ ...project, newest: deployment("main", "failed", undefined, 1) }, NOW);
   assert.deepEqual([failed.tone, failed.state, failed.detail], ["bad", "Failed", "main · 1 hour ago"]);
   const preview = standingOf({ ...project, newest: deployment("docs", "ready") }, NOW);
   assert.deepEqual([preview.tone, preview.state], ["neutral", "Not in production yet"]);
   const skipped = standingOf({ ...project, newest: deployment("docs", "skipped", "abcdef0") }, NOW);
-  assert.deepEqual([skipped.tone, skipped.state, skipped.detail], ["neutral", "Not in production yet", "docs@abcdef0 was skipped"]);
+  assert.deepEqual(
+    [skipped.tone, skipped.state, skipped.detail],
+    ["neutral", "Not in production yet", "docs@abcdef0 was skipped"],
+  );
 });
 
 test("a live project whose newest push was skipped has nothing to say since: production is as it was", () => {

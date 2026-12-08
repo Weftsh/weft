@@ -83,7 +83,10 @@ export function named(route: string, path: string): Named | undefined {
   return found;
 }
 
-const EVERY_ROUTE: { readonly [Id in OperationId]: readonly [string, string, ...string[]] } = { ...ROUTES, ...OPERATOR_ROUTES };
+const EVERY_ROUTE: { readonly [Id in OperationId]: readonly [string, string, ...string[]] } = {
+  ...ROUTES,
+  ...OPERATOR_ROUTES,
+};
 
 function isOperation(id: string): id is OperationId {
   return Object.hasOwn(EVERY_ROUTE, id);
@@ -105,12 +108,18 @@ export interface Run<T> {
 }
 
 /** Entries in a row that say the same, by the same hand, as one: "deployed site (4 times)". */
-export function runs<T extends { by: string; what: string; why: string; done: boolean }>(entries: readonly T[]): Run<T>[] {
+export function runs<T extends { by: string; what: string; why: string; done: boolean }>(
+  entries: readonly T[],
+): Run<T>[] {
   const out: Run<T>[] = [];
   for (const entry of entries) {
     const last = out.at(-1);
     const same =
-      last && last.entry.by === entry.by && last.entry.what === entry.what && last.entry.why === entry.why && last.entry.done === entry.done;
+      last &&
+      last.entry.by === entry.by &&
+      last.entry.what === entry.what &&
+      last.entry.why === entry.why &&
+      last.entry.done === entry.done;
     if (same) out[out.length - 1] = { entry: last.entry, times: last.times + 1 };
     else out.push({ entry, times: 1 });
   }

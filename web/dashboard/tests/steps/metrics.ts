@@ -28,7 +28,9 @@ async function count(request: APIRequestContext, name: string, at: number, count
   const project = (await asOperator(request, "GET", `/v1/projects/${name}`)) as { id: string };
   let [newest] = (await asOperator(request, "GET", `/v1/projects/${name}/deployments`)) as { id: string }[];
   if (!newest) {
-    newest = (await asOperator(request, "POST", `/v1/projects/${name}/deployments`, { branch: "main" })) as { id: string };
+    newest = (await asOperator(request, "POST", `/v1/projects/${name}/deployments`, { branch: "main" })) as {
+      id: string;
+    };
     await buildEverything(request);
   }
   const { serverErrors = 0, clientErrors = 0, p95Ms = 8 } = counts;
@@ -60,21 +62,30 @@ Given(
   },
 );
 
-Given("the server counted {int} requests to {string} a minute ago", async ({ request }, requests: number, name: string) => {
-  await count(request, name, minutesAgo(1), { requests });
-});
+Given(
+  "the server counted {int} requests to {string} a minute ago",
+  async ({ request }, requests: number, name: string) => {
+    await count(request, name, minutesAgo(1), { requests });
+  },
+);
 
-Given("the server counted {int} requests to {string} three hours ago", async ({ request }, requests: number, name: string) => {
-  await count(request, name, minutesAgo(180), { requests });
-});
+Given(
+  "the server counted {int} requests to {string} three hours ago",
+  async ({ request }, requests: number, name: string) => {
+    await count(request, name, minutesAgo(180), { requests });
+  },
+);
 
 Given("the page's timers run as the scenario says", async ({ page }) => {
   await page.clock.install();
 });
 
-When("the server counts {int} requests to {string} this minute", async ({ request }, requests: number, name: string) => {
-  await count(request, name, minutesAgo(0), { requests });
-});
+When(
+  "the server counts {int} requests to {string} this minute",
+  async ({ request }, requests: number, name: string) => {
+    await count(request, name, minutesAgo(0), { requests });
+  },
+);
 
 When("I look back over {string}", async ({ page }, label: string) => {
   await page.getByRole("navigation", { name: "How far back" }).getByRole("link", { name: label }).click();
@@ -112,9 +123,20 @@ Then(
   "every minute's table shows a minute of {int} requests, {int} of them 4xx and {int} 5xx",
   async ({ page }, requests: number, clientErrors: number, serverErrors: number) => {
     await page.getByText("Every minute", { exact: true }).click();
-    const newest = page.getByRole("region", { name: /'s minutes$/ }).getByRole("row").nth(1);
+    const newest = page
+      .getByRole("region", { name: /'s minutes$/ })
+      .getByRole("row")
+      .nth(1);
     // What `count` sent beside the counts: 2 KB a request, 120 ms of CPU and 84 MB.
     const sent = `${(requests * 2).toString()} KB`;
-    await expect(newest.getByRole("cell")).toHaveText([`${requests}`, `${clientErrors}`, `${serverErrors}`, "42 ms", sent, "120 ms", "84 MB"]);
+    await expect(newest.getByRole("cell")).toHaveText([
+      `${requests}`,
+      `${clientErrors}`,
+      `${serverErrors}`,
+      "42 ms",
+      sent,
+      "120 ms",
+      "84 MB",
+    ]);
   },
 );

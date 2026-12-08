@@ -24,9 +24,7 @@ export interface Room {
 export function roomOn(server: Server): Room | undefined {
   const reserved = `${number.format(server.reserved_mb)} MB`;
   if (server.memory_mb === undefined || server.memory_mb <= 0) {
-    return server.reserved_mb > 0
-      ? { text: `${reserved} set aside`, full: false }
-      : undefined;
+    return server.reserved_mb > 0 ? { text: `${reserved} set aside`, full: false } : undefined;
   }
   const text = `${reserved} of ${number.format(server.memory_mb)} MB set aside`;
   const used = Math.min(1, server.reserved_mb / server.memory_mb);
@@ -149,14 +147,9 @@ const KINDS: Record<string, string> = {
 
 /** "Takes production apps, previews and builds", in that order, from a server's labels. */
 export function takes(labels: readonly string[]): string {
-  const words = ["prod", "preview", "build"]
-    .filter((kind) => labels.includes(kind))
-    .map((kind) => KINDS[kind]);
+  const words = ["prod", "preview", "build"].filter((kind) => labels.includes(kind)).map((kind) => KINDS[kind]);
   if (words.length === 0) return "Takes nothing";
-  const listed =
-    words.length > 1
-      ? `${words.slice(0, -1).join(", ")} and ${words.at(-1) ?? ""}`
-      : (words[0] ?? "");
+  const listed = words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1) ?? ""}` : (words[0] ?? "");
   return `Takes ${listed}`;
 }
 
@@ -179,8 +172,7 @@ export function rotatedKey(done: KeyRotated): KeySaid {
   if (done.add_key) {
     return {
       text: `Made a new SSH key for ${done.id}.`,
-      caption:
-        "Weft held none to put it on the server with, so add it there by hand:",
+      caption: "Weft held none to put it on the server with, so add it there by hand:",
       command: done.add_key,
     };
   }

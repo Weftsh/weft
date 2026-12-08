@@ -35,7 +35,9 @@ function Periods({ name, current }: { name: string; current: Period }) {
               aria-current={period === current ? "page" : undefined}
               className={cx(
                 "inline-flex h-8 items-center whitespace-nowrap rounded px-2 focus-visible:outline-2 focus-visible:outline-ring sm:px-3",
-                period === current ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
+                period === current
+                  ? "bg-muted font-medium text-foreground"
+                  : "text-muted-foreground hover:text-foreground",
               )}
             >
               {period.label}

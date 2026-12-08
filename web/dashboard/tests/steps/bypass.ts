@@ -64,7 +64,10 @@ Then("the page shows the token the API made, once", async ({ page, request }) =>
 });
 
 Then("the list has that token's id, for {string}", async ({ page }, scope: string) => {
-  const row = page.getByRole("list", { name: "Bypass tokens" }).getByRole("listitem").filter({ hasText: thatToken().id });
+  const row = page
+    .getByRole("list", { name: "Bypass tokens" })
+    .getByRole("listitem")
+    .filter({ hasText: thatToken().id });
   await expect(row).toContainText(scope);
 });
 

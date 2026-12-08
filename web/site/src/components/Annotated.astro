@@ -8,13 +8,11 @@ const { file, lines } = HOME.vercelJson;
 <figure class="annotated">
   <figcaption class="file">{file}</figcaption>
   <ol>
-    {
-      lines.map((line) => (
-        <li class={line.note ? "noted" : undefined}>
-          <pre><code>{line.code}</code></pre>
-          {line.note && <p class="margin-note">{line.note}</p>}
-        </li>
-      ))
-    }
+    {lines.map((line) => (
+      <li class={line.note ? "noted" : undefined}>
+        <pre><code>{line.code}</code></pre>
+        {line.note && <p class="margin-note">{line.note}</p>}
+      </li>
+    ))}
   </ol>
 </figure>

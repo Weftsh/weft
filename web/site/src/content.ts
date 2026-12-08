@@ -98,7 +98,8 @@ export const HOME = {
     servers: ["ash-1", "oak-2", "elm-3", "yew-4"],
     apps: ["acme-web", "api", "docs"],
     alt: "Four servers drawn as the vertical threads of a loom, and three apps woven across them as horizontal threads, each with a knot on the server it runs on.",
-    caption: "In weaving, the weft is the thread carried across the warp. Your servers are the warp; every app is a thread woven across them.",
+    caption:
+      "In weaving, the weft is the thread carried across the warp. Your servers are the warp; every app is a thread woven across them.",
   },
   deploys: ["Next.js", "Astro", "SvelteKit", "Node", "Static sites", "Dockerfiles"],
   runsOn: ["DigitalOcean", "Hetzner", "Vultr", "Any Linux server"],
@@ -244,7 +245,12 @@ export const PRICING = {
       unit: "",
       badge: "",
       body: "For companies that need access control and audit trails across many projects.",
-      features: ["Everything in Hosted", "SAML, SCIM and audit logs", "Bundle with the rest of Weft", "Priority support"],
+      features: [
+        "Everything in Hosted",
+        "SAML, SCIM and audit logs",
+        "Bundle with the rest of Weft",
+        "Priority support",
+      ],
       action: { label: "Talk to us", href: LINKS.repo, primary: false },
     },
   ],
@@ -255,7 +261,10 @@ export const PRICING = {
       // Decision 0087: every connected server counts, and Stripe prorates each change to the second.
       a: "Yes, like any server: $3 a month each after your first two, prorated to the second. One the autoscaler runs for six hours costs about 2.5 cents.",
     },
-    { q: "Who bills me for the servers?", a: "Your cloud provider, directly, at their price. Weft never marks up compute." },
+    {
+      q: "Who bills me for the servers?",
+      a: "Your cloud provider, directly, at their price. Weft never marks up compute.",
+    },
     {
       q: "Can I switch from hosted to self-host?",
       a: "Yes. It is the same open-source software, and your apps never leave your servers.",
@@ -325,8 +334,16 @@ export const DOCS = {
   forAgents: {
     title: "For coding agents, as Markdown",
     items: [
-      { name: "Working on Weft as an agent", href: "/docs/agents.md", body: "The deploy, read, fix, redeploy and test loop." },
-      { name: "Reference", href: "/docs/reference.md", body: "Every command and MCP tool, with its HTTP route, inputs and the token it needs." },
+      {
+        name: "Working on Weft as an agent",
+        href: "/docs/agents.md",
+        body: "The deploy, read, fix, redeploy and test loop.",
+      },
+      {
+        name: "Reference",
+        href: "/docs/reference.md",
+        body: "Every command and MCP tool, with its HTTP route, inputs and the token it needs.",
+      },
       { name: "platform.json schema", href: "/schema/platform.json", body: "Every key Weft's own deploy file takes." },
     ],
   },

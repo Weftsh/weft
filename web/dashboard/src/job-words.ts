@@ -44,7 +44,8 @@ function next(job: Job, now: number): string | undefined {
 /** How its last delivery went and when: "answered 200, just now", "no answer: connection refused, 1 minute ago". */
 function last(job: Job, now: number): string | undefined {
   if (!job.last) return undefined;
-  const outcome = job.last.status === undefined ? `no answer: ${job.last.why ?? "none came"}` : `answered ${job.last.status}`;
+  const outcome =
+    job.last.status === undefined ? `no answer: ${job.last.why ?? "none came"}` : `answered ${job.last.status}`;
   return `${outcome}, ${ago(job.last.at, now)}`;
 }
 

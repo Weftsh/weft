@@ -38,5 +38,9 @@ export function appliesIn(environments: readonly string[]): string {
 
 /** Whether production runs without this value: set for production since production's deploy was made. */
 export function awaitsDeploy(variable: EnvVar, production: Project["production"]): boolean {
-  return production !== undefined && variable.environments.includes("production") && variable.updated_at > production.created_at;
+  return (
+    production !== undefined &&
+    variable.environments.includes("production") &&
+    variable.updated_at > production.created_at
+  );
 }

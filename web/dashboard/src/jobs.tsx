@@ -27,9 +27,7 @@ function Row({ job }: { job: Job }) {
         </span>
         <Badge tone={said.tone}>{said.state}</Badge>
       </div>
-      <p className="text-sm text-muted-foreground">
-        {said.details.map(whole).join("\u00a0· ")}
-      </p>
+      <p className="text-sm text-muted-foreground">{said.details.map(whole).join("\u00a0· ")}</p>
     </li>
   );
 }

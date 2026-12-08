@@ -21,29 +21,15 @@ import { forwards, moving, roomOn, takes, type Room } from "./server-words.ts";
 import { ago, at } from "./when.ts";
 
 // The forms load after the list (see servers-page.tsx).
-const InstallServer = later(() =>
-  import("./install-server.tsx").then((m) => m.InstallServer),
-);
-const Installed = later(() =>
-  import("./install-server.tsx").then((m) => m.Installed),
-);
+const InstallServer = later(() => import("./install-server.tsx").then((m) => m.InstallServer));
+const Installed = later(() => import("./install-server.tsx").then((m) => m.Installed));
 const Takes = later(() => import("./server-takes.tsx").then((m) => m.Takes));
-const DestroyServer = later(() =>
-  import("./destroy-server.tsx").then((m) => m.DestroyServer),
-);
-const RemoveServer = later(() =>
-  import("./remove-server.tsx").then((m) => m.RemoveServer),
-);
+const DestroyServer = later(() => import("./destroy-server.tsx").then((m) => m.DestroyServer));
+const RemoveServer = later(() => import("./remove-server.tsx").then((m) => m.RemoveServer));
 const SshKey = later(() => import("./ssh-key.tsx").then((m) => m.SshKey));
-const DrainServer = later(() =>
-  import("./drain-server.tsx").then((m) => m.DrainServer),
-);
-const UndrainServer = later(() =>
-  import("./drain-server.tsx").then((m) => m.UndrainServer),
-);
-const DiagnoseServer = later(() =>
-  import("./diagnose-server.tsx").then((m) => m.DiagnoseServer),
-);
+const DrainServer = later(() => import("./drain-server.tsx").then((m) => m.DrainServer));
+const UndrainServer = later(() => import("./drain-server.tsx").then((m) => m.UndrainServer));
+const DiagnoseServer = later(() => import("./diagnose-server.tsx").then((m) => m.DiagnoseServer));
 
 const TONES: Record<string, Tone> = {
   online: "good",
@@ -54,15 +40,13 @@ const TONES: Record<string, Tone> = {
 
 /** When the server was last heard of: made or connected, until its agent first calls. */
 function seenAt(server: Server): number {
-  const called =
-    server.status !== "not installed" && server.status !== "provisioning";
+  const called = server.status !== "not installed" && server.status !== "provisioning";
   return called ? server.last_seen : server.first_seen;
 }
 
 /** When the server was last heard of, in the words its state calls for. */
 function seen(server: Server): string {
-  if (server.status === "not installed")
-    return `connected ${ago(seenAt(server))}`;
+  if (server.status === "not installed") return `connected ${ago(seenAt(server))}`;
   if (server.status === "provisioning") return `made ${ago(seenAt(server))}`;
   return `last called ${ago(seenAt(server))}`;
 }
@@ -80,10 +64,7 @@ function Memory({ room }: { room: Room }) {
           className="h-1.5 overflow-hidden rounded-full bg-muted"
         >
           <div
-            className={cx(
-              "h-full rounded-full",
-              room.full ? "bg-busy" : "bg-foreground/60",
-            )}
+            className={cx("h-full rounded-full", room.full ? "bg-busy" : "bg-foreground/60")}
             style={{
               width: `${Math.max(room.used * 100, room.used > 0 ? 2 : 0)}%`,
             }}
@@ -93,12 +74,7 @@ function Memory({ room }: { room: Room }) {
       <p className="text-xs text-muted-foreground">
         {room.text}
         {room.fits ? ` · ${room.fits}` : null}
-        {room.full ? (
-          <span className="font-medium text-busy">
-            {" "}
-            · full: new apps wait for another server
-          </span>
-        ) : null}
+        {room.full ? <span className="font-medium text-busy"> · full: new apps wait for another server</span> : null}
       </p>
     </div>
   );
@@ -129,9 +105,7 @@ function Apps({
           {app}
         </a>
       ))}
-      {apps.length && states ? (
-        <span className="text-muted-foreground">{states}</span>
-      ) : null}
+      {apps.length && states ? <span className="text-muted-foreground">{states}</span> : null}
     </p>
   );
 }
@@ -139,10 +113,7 @@ function Apps({
 /** Each move onto or off the server and what it waits for, then each custom domain it still forwards and the record
  * that ends that (decision 0071). */
 function Moves({ server }: { server: Server }) {
-  const lines = [
-    ...(server.moving ?? []).map(moving),
-    ...(server.forwards ?? []).flatMap(forwards),
-  ];
+  const lines = [...(server.moving ?? []).map(moving), ...(server.forwards ?? []).flatMap(forwards)];
   if (lines.length === 0) return null;
   return (
     <ul aria-label={`Moves on ${server.id}`} className="grid gap-1 text-sm">
@@ -155,13 +126,7 @@ function Moves({ server }: { server: Server }) {
   );
 }
 
-function What({
-  server,
-  onChanged,
-}: {
-  server: Server;
-  onChanged: () => void;
-}) {
+function What({ server, onChanged }: { server: Server; onChanged: () => void }) {
   const [changing, setChanging] = useState(false);
   const labels = server.labels ?? [];
   return (
@@ -193,10 +158,8 @@ export function ServerRow({ server, cloud, onChanged, onRemoved }: RowProps) {
   const [installed, setInstalled] = useState<ServerInstalled>();
   const room = roomOn(server);
   const where = cloud ? `Made in ${server.host ?? cloud}` : server.host;
-  const agent =
-    server.agent_version !== "-" ? `agent ${server.agent_version}` : undefined;
-  const running =
-    server.status !== "not installed" && server.status !== "provisioning";
+  const agent = server.agent_version !== "-" ? `agent ${server.agent_version}` : undefined;
+  const running = server.status !== "not installed" && server.status !== "provisioning";
   // A draining server takes no new apps whatever its labels say, so it says nothing of what it takes.
   const takesApps = server.status !== "draining" && server.status !== "removed";
   return (
@@ -204,40 +167,24 @@ export function ServerRow({ server, cloud, onChanged, onRemoved }: RowProps) {
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="grid min-w-0 gap-0.5">
           <p className="flex flex-wrap items-center gap-2">
-            <span className="break-all font-mono text-sm font-medium">
-              {server.id}
-            </span>
-            <Badge tone={TONES[server.status] ?? "neutral"}>
-              {server.status}
-            </Badge>
+            <span className="break-all font-mono text-sm font-medium">{server.id}</span>
+            <Badge tone={TONES[server.status] ?? "neutral"}>{server.status}</Badge>
           </p>
           {where || agent ? (
-            <p className="break-all text-xs text-muted-foreground">
-              {[where, agent].filter(Boolean).join(" · ")}
-            </p>
+            <p className="break-all text-xs text-muted-foreground">{[where, agent].filter(Boolean).join(" · ")}</p>
           ) : null}
         </div>
-        <span
-          className="text-xs text-muted-foreground"
-          title={at(seenAt(server))}
-        >
+        <span className="text-xs text-muted-foreground" title={at(seenAt(server))}>
           {seen(server)}
         </span>
       </div>
       {/* What the red badge makes a person ask first: whether its apps went down with it (decision 0074). */}
       {server.status === "offline" ? (
-        <p className="text-sm">
-          Its apps keep serving as they were; deploys to it wait until it is
-          back.
-        </p>
+        <p className="text-sm">Its apps keep serving as they were; deploys to it wait until it is back.</p>
       ) : null}
       {room ? <Memory room={room} /> : null}
       {running ? (
-        <Apps
-          apps={server.apps ?? []}
-          takesApps={takesApps}
-          states={server.states ? inStates(server.states) : ""}
-        />
+        <Apps apps={server.apps ?? []} takesApps={takesApps} states={server.states ? inStates(server.states) : ""} />
       ) : null}
       <Moves server={server} />
       {installed ? <Installed installed={installed} /> : null}
@@ -252,24 +199,18 @@ export function ServerRow({ server, cloud, onChanged, onRemoved }: RowProps) {
           }}
         />
       ) : null}
-      {takesApps && server.labels?.length ? (
-        <What server={server} onChanged={onChanged} />
-      ) : null}
+      {takesApps && server.labels?.length ? <What server={server} onChanged={onChanged} /> : null}
       {/* Not installed yet, the install above says how to add the key: only then is there something to say of it. */}
-      {server.ssh_key === "revoked" ||
-      (server.ssh_key === "held" && !server.add_key) ? (
+      {server.ssh_key === "revoked" || (server.ssh_key === "held" && !server.add_key) ? (
         <SshKey server={server} onChanged={onChanged} />
       ) : null}
       <div className="flex flex-wrap gap-2">
         <DiagnoseServer id={server.id} />
         {/* Only an active server with apps on it has something to move off. */}
-        {(server.status === "online" || server.status === "offline") &&
-        (server.apps?.length ?? 0) > 0 ? (
+        {(server.status === "online" || server.status === "offline") && (server.apps?.length ?? 0) > 0 ? (
           <DrainServer id={server.id} onDrained={onRemoved} />
         ) : null}
-        {server.status === "draining" ? (
-          <UndrainServer id={server.id} onUndrained={onRemoved} />
-        ) : null}
+        {server.status === "draining" ? <UndrainServer id={server.id} onUndrained={onRemoved} /> : null}
         {cloud ? (
           <DestroyServer id={server.id} cloud={cloud} onDestroyed={onRemoved} />
         ) : (

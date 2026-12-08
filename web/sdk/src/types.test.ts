@@ -46,7 +46,8 @@ function interfaces(): Map<string, Map<string, boolean>> {
     const declared = /(?:\/\*\* `(\w+)`(?:(?!\*\/)[\s\S])*\*\/\n)?export interface (\w+)[^{]*\{([\s\S]*?)\n\}/g;
     for (const [, struct, name = "", body = ""] of source.matchAll(declared)) {
       const fields = new Map<string, boolean>();
-      for (const [, field = "", optional] of body.matchAll(/^\s*readonly (\w+)(\??):/gm)) fields.set(field, optional === "?");
+      for (const [, field = "", optional] of body.matchAll(/^\s*readonly (\w+)(\??):/gm))
+        fields.set(field, optional === "?");
       found.set(struct ?? name, fields);
     }
   }
@@ -59,7 +60,9 @@ test("every field the API leaves out when empty is optional in the SDK's types",
   const both = [...typed.keys()].filter((name) => structs.has(name));
   assert.ok(both.length > 20, `only ${both.length} of the SDK's types share a name with the contract's structs`);
   const required = both.flatMap((name) =>
-    (structs.get(name) ?? []).filter((field) => typed.get(name)?.get(field) === false).map((field) => `${name}.${field}`),
+    (structs.get(name) ?? [])
+      .filter((field) => typed.get(name)?.get(field) === false)
+      .map((field) => `${name}.${field}`),
   );
   assert.deepEqual(required, []);
 });

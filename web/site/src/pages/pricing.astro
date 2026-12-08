@@ -12,38 +12,36 @@ import { NO_CARD, PAGES, PRICING } from "../content";
   </section>
 
   <section class="wrap plans" aria-label="Plans">
-    {
-      PRICING.plans.map((plan) => (
-        <article class={plan.action.primary ? "plan featured" : "plan"} aria-labelledby={`plan-${plan.id}`}>
-          <div class="plan-top">
-            <h2 id={`plan-${plan.id}`}>{plan.name}</h2>
-            {plan.badge && <span class="pill">{plan.badge}</span>}
-          </div>
-          <p class={plan.price.startsWith("[") ? "price pending" : "price"}>
-            {plan.price}
-            {plan.unit && <small>{plan.unit}</small>}
-          </p>
-          <p>{plan.body}</p>
-          <ul>
-            {plan.features.map((feature) => (
-              <li>{feature}</li>
-            ))}
-          </ul>
-          <div class="actions">
-            {plan.action.primary ? (
-              <>
-                <Cta position="plan" variant="featured" />
-                <p class="note">{NO_CARD}</p>
-              </>
-            ) : (
-              <a class="button-quiet" href={plan.action.href} data-cta={plan.id} data-position="plan">
-                {plan.action.label}
-              </a>
-            )}
-          </div>
-        </article>
-      ))
-    }
+    {PRICING.plans.map((plan) => (
+      <article class={plan.action.primary ? "plan featured" : "plan"} aria-labelledby={`plan-${plan.id}`}>
+        <div class="plan-top">
+          <h2 id={`plan-${plan.id}`}>{plan.name}</h2>
+          {plan.badge && <span class="pill">{plan.badge}</span>}
+        </div>
+        <p class={plan.price.startsWith("[") ? "price pending" : "price"}>
+          {plan.price}
+          {plan.unit && <small>{plan.unit}</small>}
+        </p>
+        <p>{plan.body}</p>
+        <ul>
+          {plan.features.map((feature) => (
+            <li>{feature}</li>
+          ))}
+        </ul>
+        <div class="actions">
+          {plan.action.primary ? (
+            <>
+              <Cta position="plan" variant="featured" />
+              <p class="note">{NO_CARD}</p>
+            </>
+          ) : (
+            <a class="button-quiet" href={plan.action.href} data-cta={plan.id} data-position="plan">
+              {plan.action.label}
+            </a>
+          )}
+        </div>
+      </article>
+    ))}
   </section>
 
   <Faq title={PRICING.faqTitle} items={PRICING.faq} />

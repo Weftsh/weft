@@ -43,9 +43,7 @@ function Allow({ name, onAllowed }: { name: string; onAllowed: () => void }) {
           autoComplete="off"
           spellCheck={false}
           placeholder="org:acme"
-          description={
-            <Words text="`team-members`, `org:<org>`, `team:<org>/<team>` or `user:<login>`." />
-          }
+          description={<Words text="`team-members`, `org:<org>`, `team:<org>/<team>` or `user:<login>`." />}
           hint="Say who to let in."
         />
         {/* Level with the input: its label is 20px tall, then a 6px gap. */}

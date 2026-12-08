@@ -36,9 +36,7 @@ export function BuildSettings({ project, onSaved }: { project: Project; onSaved:
 
   return (
     <form onSubmit={submit} aria-label="Build settings" className="grid gap-3">
-      <p className="text-sm text-muted-foreground">
-        Leave one empty to use what the repository or its framework says.
-      </p>
+      <p className="text-sm text-muted-foreground">Leave one empty to use what the repository or its framework says.</p>
       <div className="grid gap-3 sm:grid-cols-2">
         {BUILD_SETTINGS.map(({ key, label, placeholder }) => (
           <TextField

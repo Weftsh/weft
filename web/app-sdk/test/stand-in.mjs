@@ -22,7 +22,13 @@ export async function standIn(options = {}) {
       const url = new URL(req.url ?? "/", "http://stand-in");
       const body = Buffer.concat(chunks);
       const query = Object.fromEntries(url.searchParams);
-      requests.push({ method: req.method ?? "", path: url.pathname, query, headers: req.headers, body: body.toString() });
+      requests.push({
+        method: req.method ?? "",
+        path: url.pathname,
+        query,
+        headers: req.headers,
+        body: body.toString(),
+      });
       /** @param {number} status @param {unknown} value */
       const json = (status, value) => {
         res.writeHead(status, { "content-type": "application/json" });
@@ -60,7 +66,9 @@ export async function standIn(options = {}) {
       if (route === "GET /v1/projects/{name}/blobs/url") return json(200, signed("GET", query.path ?? ""));
       if (route === "GET /v1/projects/{name}/blobs") {
         const prefix = query.prefix ?? "";
-        const blobs = [...files].filter(([path]) => path.startsWith(prefix)).map(([path, file]) => ({ path, size: file.length }));
+        const blobs = [...files]
+          .filter(([path]) => path.startsWith(prefix))
+          .map(([path, file]) => ({ path, size: file.length }));
         return json(200, { project, prefix, blobs, more: false });
       }
       if (route === "DELETE /v1/projects/{name}/blobs") {
@@ -69,7 +77,15 @@ export async function standIn(options = {}) {
       }
       if (route === "POST /v1/projects/{name}/jobs") {
         const job = JSON.parse(body.toString());
-        return json(200, { id: "bgj_1", path: job.path, state: "waiting", size: 0, attempts: 0, max_attempts: 5, created_at: 1 });
+        return json(200, {
+          id: "bgj_1",
+          path: job.path,
+          state: "waiting",
+          size: 0,
+          attempts: 0,
+          max_attempts: 5,
+          created_at: 1,
+        });
       }
       json(404, { code: "not_found", message: `no route ${route}` });
     });

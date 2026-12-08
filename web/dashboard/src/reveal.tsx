@@ -45,13 +45,16 @@ export function Reveal({
     // Opened by the person: where they type comes into focus.
     if (!open) requestAnimationFrame(() => panel.current?.querySelector<HTMLElement>("input, textarea")?.focus());
   }
-  const done = useCallback<Done>((words) => {
-    choose(false);
-    say(words);
-    // The form is gone: whoever typed in it carries on from the button that opened it. Found by its id, since the form
-    // is handed this while it draws, where a ref may not be read.
-    document.getElementById(`${id}-button`)?.focus();
-  }, [id]);
+  const done = useCallback<Done>(
+    (words) => {
+      choose(false);
+      say(words);
+      // The form is gone: whoever typed in it carries on from the button that opened it. Found by its id, since the form
+      // is handed this while it draws, where a ref may not be read.
+      document.getElementById(`${id}-button`)?.focus();
+    },
+    [id],
+  );
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">

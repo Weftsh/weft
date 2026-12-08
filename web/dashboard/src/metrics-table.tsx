@@ -11,12 +11,22 @@ import { minuteOf } from "./when.ts";
 
 const optional = (value: number | undefined, say: (n: number) => string) => (value === undefined ? "–" : say(value));
 
-export function Table({ name, minutes, hours = false }: { name: string; minutes: readonly MinuteView[]; hours?: boolean }) {
+export function Table({
+  name,
+  minutes,
+  hours = false,
+}: {
+  name: string;
+  minutes: readonly MinuteView[];
+  hours?: boolean;
+}) {
   const measured = minutes.some((m) => m.cpu_ms !== undefined || m.memory_mb !== undefined);
   const heads = ["Time", "Requests", "4xx", "5xx", "p95", "Sent", ...(measured ? ["CPU", "Memory"] : [])];
   return (
     <details className="min-w-0 rounded-lg border border-border bg-card">
-      <summary className="cursor-pointer px-4 py-2 text-sm font-medium">{hours ? "Every hour" : "Every minute"}</summary>
+      <summary className="cursor-pointer px-4 py-2 text-sm font-medium">
+        {hours ? "Every hour" : "Every minute"}
+      </summary>
       <div
         tabIndex={0}
         role="region"
