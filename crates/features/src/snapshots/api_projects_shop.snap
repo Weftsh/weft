@@ -1,0 +1,28 @@
+---
+source: crates/features/src/snapshots.rs
+---
+GET /v1/projects/shop
+200
+{
+  "created_at": 1000,
+  "freeze": {
+    "default_previews_after_minutes": 15,
+    "previews": "default",
+    "previews_after_minutes": 15,
+    "production": "default"
+  },
+  "id": "prj_1",
+  "name": "shop",
+  "newest": {
+    "branch": "feature/login",
+    "created_at": 1000,
+    "id": "rev_6",
+    "production": false,
+    "status": "building",
+    "url": "https://feature-login--shop.preview.test",
+    "waits": "no server yet: connect one, and the build starts on it"
+  },
+  "production_branch": "main",
+  "repo": "acme/shop",
+  "url": "https://shop.weft.test"
+}

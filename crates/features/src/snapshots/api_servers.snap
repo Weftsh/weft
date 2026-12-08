@@ -1,0 +1,18 @@
+---
+source: crates/features/src/snapshots.rs
+---
+GET /v1/servers
+200
+[
+  {
+    "add_key": "ssh root@203.0.113.10 \"mkdir -p ~/.ssh && echo 'ssh-ed25519 <public key> weft@srv_10' >> ~/.ssh/authorized_keys\"",
+    "agent_version": "-",
+    "first_seen": 1000,
+    "host": "root@203.0.113.10",
+    "id": "srv_10",
+    "last_seen": 1000,
+    "reserved_mb": 0,
+    "ssh_key": "held",
+    "status": "not installed"
+  }
+]

@@ -1,0 +1,10 @@
+---
+source: crates/features/src/snapshots.rs
+---
+$ weft tokens list
+exit 0
+--- stdout
+ID     NAME    REACHES           WHOSE         STOPS
+tok_9  claude  previews of shop  the operator  for 30 more days
+--- stderr
+(nothing)

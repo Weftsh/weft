@@ -1,0 +1,15 @@
+---
+source: crates/features/src/snapshots.rs
+---
+GET /v1/tokens
+200
+[
+  {
+    "created_at": 1000,
+    "expires_at": 2592001000,
+    "id": "tok_9",
+    "name": "claude",
+    "project": "shop",
+    "reach": "previews"
+  }
+]

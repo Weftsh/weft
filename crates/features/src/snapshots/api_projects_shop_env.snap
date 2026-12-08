@@ -1,0 +1,17 @@
+---
+source: crates/features/src/snapshots.rs
+---
+GET /v1/projects/shop/env
+200
+{
+  "variables": [
+    {
+      "environments": [
+        "production",
+        "preview"
+      ],
+      "name": "API_URL",
+      "updated_at": 1000
+    }
+  ]
+}

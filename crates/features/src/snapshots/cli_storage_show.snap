@@ -1,0 +1,9 @@
+---
+source: crates/features/src/snapshots.rs
+---
+$ weft storage show
+exit 0
+--- stdout
+No bucket is connected: each server keeps its builds on its own disk, so an app moves to another server by building again. Connect one with `weft storage connect`.
+--- stderr
+(nothing)

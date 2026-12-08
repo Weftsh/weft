@@ -1,0 +1,8 @@
+---
+source: crates/features/src/snapshots.rs
+---
+GET /v1/projects/shop/logs/whole
+200
+{
+  "links": []
+}

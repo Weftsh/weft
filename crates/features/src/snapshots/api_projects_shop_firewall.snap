@@ -1,0 +1,14 @@
+---
+source: crates/features/src/snapshots.rs
+---
+GET /v1/projects/shop/firewall
+200
+{
+  "project": "shop",
+  "rules": [
+    {
+      "action": "block",
+      "range": "203.0.113.0/24"
+    }
+  ]
+}

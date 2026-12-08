@@ -1,0 +1,8 @@
+---
+source: crates/features/src/snapshots.rs
+---
+GET /v1/storage
+200
+{
+  "bucket": null
+}

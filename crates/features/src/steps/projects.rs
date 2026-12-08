@@ -26,7 +26,7 @@ async fn the_control_plane_is_open_to_sign_up(world: &mut Weft) {
     start_control_plane(world, true, true).await;
 }
 
-pub(super) async fn start_control_plane(world: &mut Weft, sign_in: bool, open_sign_up: bool) {
+pub(crate) async fn start_control_plane(world: &mut Weft, sign_in: bool, open_sign_up: bool) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let mut config = config(address, open_sign_up);
@@ -292,7 +292,7 @@ pub(crate) async fn weft_piped(
 }
 
 /// Splits a command line on spaces, keeping "double-quoted words" together; `""` is an empty word.
-fn split(command: &str) -> Vec<String> {
+pub(crate) fn split(command: &str) -> Vec<String> {
     let (mut words, mut word, mut quoted, mut started) = (Vec::new(), String::new(), false, false);
     for c in command.chars() {
         match c {

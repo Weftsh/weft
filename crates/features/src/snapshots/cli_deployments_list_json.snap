@@ -1,0 +1,28 @@
+---
+source: crates/features/src/snapshots.rs
+---
+$ weft deployments list shop --json
+exit 0
+--- stdout
+[
+  {
+    "id": "rev_6",
+    "branch": "feature/login",
+    "status": "building",
+    "production": false,
+    "url": "https://feature-login--shop.preview.test",
+    "created_at": 1000,
+    "waits": "no server yet: connect one, and the build starts on it"
+  },
+  {
+    "id": "rev_4",
+    "branch": "main",
+    "status": "building",
+    "production": false,
+    "url": "https://main--shop.preview.test",
+    "created_at": 1000,
+    "waits": "no server yet: connect one, and the build starts on it"
+  }
+]
+--- stderr
+(nothing)

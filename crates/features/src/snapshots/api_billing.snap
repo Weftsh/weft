@@ -1,0 +1,11 @@
+---
+source: crates/features/src/snapshots.rs
+---
+GET /v1/billing
+200
+{
+  "bills": false,
+  "may_deploy": true,
+  "says": "this control plane does not bill",
+  "servers": 0
+}

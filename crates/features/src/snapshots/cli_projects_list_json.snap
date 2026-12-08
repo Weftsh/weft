@@ -1,0 +1,38 @@
+---
+source: crates/features/src/snapshots.rs
+---
+$ weft projects list --json
+exit 0
+--- stdout
+[
+  {
+    "id": "prj_2",
+    "name": "blog",
+    "repo": "acme/blog",
+    "production_branch": "main",
+    "url": "https://blog.weft.test",
+    "freeze": {
+      "previews": "default",
+      "production": "default",
+      "previews_after_minutes": 15,
+      "default_previews_after_minutes": 15
+    },
+    "created_at": 1000
+  },
+  {
+    "id": "prj_1",
+    "name": "shop",
+    "repo": "acme/shop",
+    "production_branch": "main",
+    "url": "https://shop.weft.test",
+    "freeze": {
+      "previews": "default",
+      "production": "default",
+      "previews_after_minutes": 15,
+      "default_previews_after_minutes": 15
+    },
+    "created_at": 1000
+  }
+]
+--- stderr
+(nothing)

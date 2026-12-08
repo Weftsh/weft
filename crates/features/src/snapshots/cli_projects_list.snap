@@ -1,0 +1,11 @@
+---
+source: crates/features/src/snapshots.rs
+---
+$ weft projects list
+exit 0
+--- stdout
+NAME  REPO       URL
+blog  acme/blog  https://blog.weft.test
+shop  acme/shop  https://shop.weft.test
+--- stderr
+(nothing)

@@ -1,0 +1,14 @@
+---
+source: crates/features/src/snapshots.rs
+---
+GET /v1/projects/shop/domains
+200
+{
+  "domains": [
+    {
+      "domain": "www.shop.example",
+      "status": "waiting",
+      "url": "https://www.shop.example"
+    }
+  ]
+}

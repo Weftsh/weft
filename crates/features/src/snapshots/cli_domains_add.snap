@@ -1,0 +1,10 @@
+---
+source: crates/features/src/snapshots.rs
+---
+$ weft domains add shop www.shop.example
+exit 0
+--- stdout
+Added www.shop.example to shop. shop runs on no server yet, so there is no address to point www.shop.example at: `weft domains list shop` shows the record to make once it does.
+DNS has no record for it yet: make the record shown.
+--- stderr
+(nothing)

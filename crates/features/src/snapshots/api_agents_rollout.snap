@@ -1,0 +1,12 @@
+---
+source: crates/features/src/snapshots.rs
+---
+GET /v1/agents/rollout
+200
+{
+  "cannot_update": [],
+  "halted": false,
+  "moving": 0,
+  "release": "0.1.0",
+  "took": []
+}

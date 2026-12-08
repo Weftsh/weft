@@ -1,0 +1,9 @@
+---
+source: crates/features/src/snapshots.rs
+---
+GET /v1/abuse
+200
+{
+  "reports": [],
+  "taken_down": []
+}

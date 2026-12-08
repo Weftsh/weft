@@ -1,0 +1,13 @@
+---
+source: crates/features/src/snapshots.rs
+---
+$ weft deployments list shop
+exit 0
+--- stdout
+  ID     BRANCH         STATUS    URL
+  rev_6  feature/login  building  https://feature-login--shop.preview.test
+    waiting for a server: no server yet: connect one, and the build starts on it
+  rev_4  main           building  https://main--shop.preview.test
+    waiting for a server: no server yet: connect one, and the build starts on it
+--- stderr
+(nothing)

@@ -1,0 +1,15 @@
+---
+source: crates/features/src/snapshots.rs
+---
+$ weft deploys shop
+exit 2
+--- stdout
+(nothing)
+--- stderr
+error: unrecognized subcommand 'deploys'
+
+  tip: some similar subcommands exist: 'uploads', 'deployments', 'deploy'
+
+Usage: weft [OPTIONS] <COMMAND>
+
+For more information, try '--help'.

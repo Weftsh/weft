@@ -1,0 +1,14 @@
+---
+source: crates/features/src/snapshots.rs
+---
+GET /v1/projects/shop/bypass-tokens
+200
+{
+  "tokens": [
+    {
+      "created_at": 1000,
+      "id": "byp_8",
+      "scope": "previews"
+    }
+  ]
+}

@@ -137,6 +137,8 @@ rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"]
 russh = { version = "0.65", default-features = false, features = ["ring"] }
 sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring-webpki"] }
 proptest = { version = "1", default-features = false, features = ["std"] }
+# What the CLI prints and the API answers, held whole as snapshots (decision 0122).
+insta = { version = "1", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"

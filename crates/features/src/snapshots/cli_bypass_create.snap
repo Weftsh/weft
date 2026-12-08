@@ -1,0 +1,12 @@
+---
+source: crates/features/src/snapshots.rs
+---
+$ weft bypass create shop
+exit 0
+--- stdout
+wbt_<random>
+A bypass token for shop's previews, shown this once: keep it in your CI's secrets. It opens them within seconds, once each server's router has it.
+Send it in the x-weft-protection-bypass header; add x-weft-set-bypass-cookie: true to keep it in a browser.
+  id    byp_8
+--- stderr
+(nothing)
