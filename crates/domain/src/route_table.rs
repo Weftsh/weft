@@ -143,7 +143,7 @@ impl RouteTable {
         }
         match api.routed(request.path) {
             Some(hit) => RouteOutcome::Function { name: hit.name, query: hit.query },
-            None if ApiRoutes::reserved(request.path) => RouteOutcome::NotFound,
+            None if ApiRoutes::reserved(request.path) && !api.rest_to_app() => RouteOutcome::NotFound,
             None => RouteOutcome::Serve,
         }
     }

@@ -116,6 +116,37 @@ fn runs_the_functions_beside_a_server_made_for_vercel_in_its_own_process_on_node
 }
 
 #[test]
+fn loads_the_functions_into_a_frameworks_own_node_server_and_leaves_the_rest_of_api_to_nextjs() {
+    for (framework, command) in [
+        ("nextjs", "npm run start"),
+        ("nuxtjs", "node .output/server/index.mjs"),
+        ("nitro", "node .output/server/index.mjs"),
+        ("sveltekit", "node build"),
+        ("astro", "node ./dist/server/entry.mjs"),
+    ] {
+        let mut spec = DeploySpec::empty(ConfigKind::Detected);
+        let server = Service { name: "web".to_owned(), command: command.to_owned(), kind: ServiceKind::Web };
+        spec.services.push(server.clone());
+        spec.build.framework = Some(framework.to_owned());
+        let (result, spec) = found(&[("api/hello.js", ""), ("api/users/[id].ts", "")], spec);
+        assert_eq!(result, Ok(()));
+        assert_eq!((spec.api.as_ref(), spec.services.as_slice()), (None, [server].as_slice()), "{framework}");
+        assert!(spec.preloads_functions() && !spec.hosted_server(), "{framework}");
+        let beside = spec.api_in_server.as_ref().expect("the functions run beside the server");
+        assert_eq!(beside.functions.len(), 2);
+        assert_eq!(beside.rest_to_app, framework == "nextjs", "Vercel's 404 under /api is for {framework}");
+        assert!(spec.warnings.is_empty(), "{framework}: {:?}", spec.warnings);
+    }
+    // Built as files, their functions run in the function host, as any site's do.
+    let mut spec = DeploySpec::empty(ConfigKind::Detected);
+    spec.build.framework = Some("sveltekit".to_owned());
+    let (result, spec) = found(&[("api/hello.js", "")], spec);
+    assert_eq!(result, Ok(()));
+    assert_eq!(spec.web().map(|web| web.command.as_str()), Some(API_HOST_COMMAND));
+    assert!(spec.api.is_some() && spec.api_in_server.is_none() && !spec.preloads_functions());
+}
+
+#[test]
 fn leaves_api_alone_where_the_framework_serves_it_or_the_app_says_how_it_runs() {
     let mut remix = DeploySpec::empty(ConfigKind::Detected);
     remix.build.framework = Some("remix".to_owned());

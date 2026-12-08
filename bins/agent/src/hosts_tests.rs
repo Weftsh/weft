@@ -27,6 +27,7 @@ fn functions_in_api() -> ApiFunctions {
         ],
         extensions: vec!["js".to_owned(), "ts".to_owned()],
         time_limits: [("api/hello".to_owned(), 5)].into_iter().collect(),
+        rest_to_app: false,
     }
 }
 
@@ -66,7 +67,13 @@ fn writes_each_host_a_build_needs_in_its_root_directory() {
     write(&with_a_server(None), work.path()).unwrap();
     assert_eq!(std::fs::read_to_string(work.path().join(SERVER_HOST)).unwrap(), SERVER_HOST_SCRIPT);
     assert_eq!(std::fs::read_to_string(work.path().join(TYPESCRIPT_HOOKS)).unwrap(), TYPESCRIPT_HOOKS_SCRIPT);
+    assert_eq!(
+        std::fs::read_to_string(work.path().join(BESIDE)).unwrap(),
+        BESIDE_SCRIPT,
+        "the server host imports it"
+    );
     assert!(!work.path().join(FUNCTION_HOST).exists());
+    assert!(!work.path().join(FUNCTIONS_PRELOAD).exists());
 }
 
 #[test]
@@ -101,6 +108,36 @@ fn writes_the_functions_beside_a_server_where_its_host_loads_them_and_no_host_of
     assert!(SERVER_HOST_SCRIPT.contains(&format!("'./{}'", name(FUNCTIONS))));
     assert!(SERVER_HOST_SCRIPT.contains(&format!("'{}'", name(API_MANIFEST))));
     assert!(FUNCTION_HOST_SCRIPT.contains(&format!("'./{}'", name(FUNCTIONS))));
+}
+
+#[test]
+fn writes_the_preload_beside_a_frameworks_own_server_and_no_host_of_their_own() {
+    let work = TempDir::new("weft-hosts");
+    std::fs::create_dir_all(work.path().join("apps/web")).unwrap();
+    let mut spec = DeploySpec::empty(ConfigKind::Detected);
+    spec.build.root_directory = Some("apps/web".to_owned());
+    spec.services.push(Service {
+        name: "web".to_owned(),
+        command: "npm run start".to_owned(),
+        kind: ServiceKind::Web,
+    });
+    spec.api_in_server = Some(functions_in_api());
+    write(&spec, work.path()).unwrap();
+    let read = |path: &str| std::fs::read_to_string(work.path().join("apps/web").join(path)).unwrap();
+    assert_eq!(read(FUNCTIONS_PRELOAD), FUNCTIONS_PRELOAD_SCRIPT);
+    assert_eq!(read(BESIDE), BESIDE_SCRIPT);
+    assert_eq!(read(FUNCTIONS), FUNCTIONS_SCRIPT);
+    assert_eq!(read(API_MANIFEST), r#"{"api/hello":"api/hello.js","api/users/[id]":"api/users/[id].ts"}"#);
+    assert_eq!(read(TYPESCRIPT_HOOKS), TYPESCRIPT_HOOKS_SCRIPT);
+    assert!(!work.path().join("apps/web").join(FUNCTION_HOST).exists());
+    assert!(!work.path().join("apps/web").join(SERVER_HOST).exists());
+    // The preload finds them beside itself, by these names.
+    let name = |path: &str| path.rsplit('/').next().unwrap_or_default().to_owned();
+    for script in [FUNCTIONS_PRELOAD_SCRIPT, SERVER_HOST_SCRIPT] {
+        assert!(script.contains(&format!("'./{}'", name(BESIDE))));
+    }
+    assert!(FUNCTIONS_PRELOAD_SCRIPT.contains(&format!("'./{}'", name(FUNCTIONS))));
+    assert!(FUNCTIONS_PRELOAD_SCRIPT.contains(&format!("'{}'", name(API_MANIFEST))));
 }
 
 #[test]

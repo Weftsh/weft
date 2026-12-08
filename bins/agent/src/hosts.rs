@@ -1,7 +1,8 @@
 //! The hosts the agent puts beside a build: the one for a build output's Node functions, with their time limits
 //! (decision 0023), and for the functions in `api/`, with the file of each (decision 0135); and the one that starts a
 //! server in Vercel's zero-config shape (decision 0133), which runs the functions in `api/` beside it when the build has
-//! any (decision 0136). Beside them go what runs the functions, Vercel's helpers for a Node function and how a
+//! any (decision 0136), and the preload that loads them into a framework's own server (decision 0137). Beside them go
+//! what puts the functions beside a server, what runs them, Vercel's helpers for a Node function and how a
 //! project's TypeScript is loaded, which they import. Each is written
 //! within the build through no link: a repository, or the build it ran, can leave `.weft`, or a folder on the way to
 //! the project, as a link to anywhere on the server, and nothing is written there.
@@ -12,7 +13,10 @@ use std::time::SystemTime;
 use std::collections::BTreeMap;
 
 use weft_adapter_config_vercel::{FUNCTION_HOST, FUNCTION_LIMITS};
-use weft_adapter_frameworks::{SERVER_HOST, SERVER_HOST_SCRIPT, TYPESCRIPT_HOOKS, TYPESCRIPT_HOOKS_SCRIPT};
+use weft_adapter_frameworks::{
+    BESIDE, BESIDE_SCRIPT, FUNCTIONS_PRELOAD, FUNCTIONS_PRELOAD_SCRIPT, SERVER_HOST, SERVER_HOST_SCRIPT,
+    TYPESCRIPT_HOOKS, TYPESCRIPT_HOOKS_SCRIPT,
+};
 use weft_domain::{API_MANIFEST, DeploySpec};
 
 use crate::caches_files::{millis, write_within};
@@ -63,7 +67,14 @@ pub(crate) fn write(spec: &DeploySpec, workdir: &Path) -> Result<(), String> {
     }
     if server {
         put(SERVER_HOST, SERVER_HOST_SCRIPT.as_bytes())
+            .and_then(|()| put(BESIDE, BESIDE_SCRIPT.as_bytes()))
             .map_err(|e| format!("built, but could not write the server host: {e}"))?;
+    }
+    // Beside a framework's own server, the preload its web process is started with (decision 0137).
+    if api.is_some() && spec.preloads_functions() {
+        put(FUNCTIONS_PRELOAD, FUNCTIONS_PRELOAD_SCRIPT.as_bytes())
+            .and_then(|()| put(BESIDE, BESIDE_SCRIPT.as_bytes()))
+            .map_err(|e| format!("built, but could not write the functions' preload: {e}"))?;
     }
     Ok(())
 }

@@ -15,6 +15,16 @@ pub const SERVER_HOST_SCRIPT: &str = include_str!("server-host.mjs");
 pub const TYPESCRIPT_HOOKS: &str = ".weft/typescript-hooks.mjs";
 /// The hooks themselves, which the server host and the function host import.
 pub const TYPESCRIPT_HOOKS_SCRIPT: &str = include_str!("typescript-hooks.mjs");
+/// Where the agent writes, beside the server host and the preload, how the functions in `api/` are put beside a
+/// server in its own process (decisions 0136, 0137), which both import.
+pub const BESIDE: &str = ".weft/beside.mjs";
+/// That module itself.
+pub const BESIDE_SCRIPT: &str = include_str!("beside.mjs");
+/// Where the agent writes what loads the functions in `api/` into a framework's own server before it starts (decision
+/// 0137), which its web process is given through `NODE_OPTIONS` and `BUN_OPTIONS`.
+pub use weft_domain::FUNCTIONS_PRELOAD;
+/// The preload itself.
+pub const FUNCTIONS_PRELOAD_SCRIPT: &str = include_str!("preload.mjs");
 
 /// The frameworks Vercel runs from an entry, most specific first: NestJS runs on Express or Fastify, and supersedes
 /// both, as it does on Vercel; the rest in the order of Vercel's own list.

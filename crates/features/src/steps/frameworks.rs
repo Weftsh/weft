@@ -146,6 +146,36 @@ fn a_nextjs_app(world: &mut Weft, repo: String) {
     world.repository = Some((repo, files));
 }
 
+/// What Weft needs of Nitro, and no more: `nitro build` leaves the server it builds for Node, which serves on `$PORT`.
+const NITRO_STAND_IN: &str = r#"#!/usr/bin/env node
+const fs = require("fs");
+if (process.argv[2] !== "build") process.exit(1);
+fs.mkdirSync(".output/server", { recursive: true });
+fs.writeFileSync(
+  ".output/server/index.mjs",
+  "import http from 'node:http';\n" +
+    "http.createServer((req, res) => res.end('Nitro at ' + req.url))" +
+    ".listen(Number(process.env.PORT), '127.0.0.1');\n",
+);
+"#;
+
+#[given(regex = r"^the repository (\S+) is a Nitro app with no deploy config$")]
+fn a_nitro_app(world: &mut Weft, repo: String) {
+    // As with Next.js, a package in the repository stands in for Nitro, which would need the network to install.
+    let package = r#"{ "name": "shop", "private": true,
+  "scripts": { "build": "nitro build" },
+  "dependencies": { "nitropack": "file:./nitropack" } }"#;
+    let files = vec![
+        ("package.json".to_owned(), package.to_owned()),
+        (
+            "nitropack/package.json".to_owned(),
+            r#"{ "name": "nitropack", "version": "2.14.0", "bin": { "nitro": "nitro.js" } }"#.to_owned(),
+        ),
+        ("nitropack/nitro.js".to_owned(), NITRO_STAND_IN.to_owned()),
+    ];
+    world.repository = Some((repo, files));
+}
+
 #[given(regex = r"^the repository (\S+) is an Astro site whose vercel\.json sets only its install command$")]
 fn an_astro_site(world: &mut Weft, repo: String) {
     // Installing Astro would need the network, so the install is a no-op and the build script stands in for

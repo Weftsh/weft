@@ -15,7 +15,8 @@ router from before this release make of such a deploy?
 - **Which frameworks, as Vercel says** (`@vercel/frameworks`, read from the npm package, never run). A framework that
   leaves Node's functions to itself lists `@vercel/node` in `ignoreRuntimes`: Remix, React Router, RedwoodJS, Storybook,
   and the Bun and Node presets, for which Weft keeps 0135's warning. Express, Hono, Fastify, Koa, H3, Elysia and NestJS
-  list nothing, so their `api/` runs beside them, and so does a `server.js` Weft runs the same way.
+  list nothing, so their `api/` runs beside them. A plain `server.js` with no framework is Vercel's Node preset, which
+  leaves `api/` to it, and so does Weft.
 - **Routes as Vercel makes them** (`detect-builders.js` in `@vercel/fs-detectors`, and `mergeRoutes` in
   `@vercel/routing-utils`, read the same way). Vercel builds the functions first, then `public/` as files, then the
   server, whose own routes are a filesystem check and a catch-all, `/(.*)`. Its routes put the functions' dynamic
@@ -26,7 +27,7 @@ router from before this release make of such a deploy?
 - **In the server's own process.** The agent writes the functions' manifest, their helpers and their time limits
   beside Weft's server host (decision 0133), and no function host. The host loads them before the server's entry. The
   router names the function a request is for in `x-weft-function`, which it drops from any visitor's request first. For
-  a server on `node:http` (Express, Koa, Fastify, a plain `server.js`), the host wraps the first listening server's
+  a server on `node:http` (Express, Koa, Fastify), the host wraps the first listening server's
   `emit`, so a request that names a function goes to the functions and every other to the server's own handlers; Node
   and Bun both hand a request to its server through `emit`. For a server on `Bun.serve` (a `fetch` export on Bun, or an
   entry that calls `Bun.serve`, as Elysia's `listen` does), the host wraps its `fetch`, every route of its own a
@@ -50,6 +51,5 @@ router from before this release make of such a deploy?
   server every other (`specs/features/api-functions.feature`, e2e flow 113). Under Bun it is checked by hand, as Bun
   servers are (decision 0134): CI's runners have no Bun.
 - A deploy built before this release keeps its warning and runs the server alone until it is built again.
-- Next.js, Nuxt, SvelteKit and Astro servers, which Vercel also runs beside their `api/`, still keep 0135's warning:
-  Weft starts their servers with their own commands, not through its host, and running the functions beside them is
-  work of its own.
+- Next.js, Nuxt, Nitro, SvelteKit and Astro servers, which Vercel also runs beside their `api/`, are started with their
+  own commands, not through this host: decision 0137 loads the same functions into them before they start.

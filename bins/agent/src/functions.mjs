@@ -17,7 +17,8 @@ import { addHelpers, ApiError } from './node-helpers.mjs';
 import { typescriptHooks } from './typescript-hooks.mjs';
 
 const root = path.resolve(process.env.WEFT_FUNCTIONS ?? '.vercel/output/functions');
-const project = fs.realpathSync('.');
+/** The project's folder, where the host starts, or where the preload found it (decision 0137). */
+let project = fs.realpathSync('.');
 /** The file of each function in `api/`, by name, once `functions` is given their manifest. */
 let api = null;
 const helpers = process.env.NODEJS_HELPERS !== '0';
@@ -138,8 +139,9 @@ async function web(handler, req, res) {
 }
 
 /** What answers a request the router names a function for: a build output's functions, or, given `manifest`, the
- * functions in `api/` it names a file for. */
-export function functions({ manifest = null } = {}) {
+ * functions in `api/` it names a file for, in `from`, the project's folder, when the process has moved elsewhere. */
+export function functions({ manifest = null, from = null } = {}) {
+  if (from) project = fs.realpathSync(from);
   if (manifest) {
     api = JSON.parse(fs.readFileSync(manifest, 'utf8'));
     typescriptHooks(path.join(project, 'package.json'));
