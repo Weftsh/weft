@@ -52,6 +52,23 @@ async fn github_pushes(world: &mut Weft, branch: String, commit: String, repo: S
     deliver(world, push(&format!("refs/heads/{branch}"), &commit, &repo), WEBHOOK_SECRET).await;
 }
 
+#[when(
+    regex = r#"^GitHub delivers a push of "([^"]+)" at commit "([^"]+)" by "([^"]+)" saying "([^"]+)" to (\S+)$"#
+)]
+async fn github_pushes_a_commit_that_says(
+    world: &mut Weft,
+    branch: String,
+    commit: String,
+    author: String,
+    message: String,
+    repo: String,
+) {
+    let source = super::builds::repository(world);
+    source.commit_as(&commit);
+    source.note_newest(&message, &author);
+    deliver(world, push(&format!("refs/heads/{branch}"), &commit, &repo), WEBHOOK_SECRET).await;
+}
+
 #[when(regex = r#"^GitHub delivers a push of tag "([^"]+)" at commit "([^"]+)" to (\S+)$"#)]
 async fn github_pushes_a_tag(world: &mut Weft, tag: String, commit: String, repo: String) {
     if let Some(source) = &world.source {

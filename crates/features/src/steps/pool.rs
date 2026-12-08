@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use weft_domain::{RepoRef, RepoToken, TeamId};
-use weft_ports::{Clock, ServerStore, Source, SourceError};
+use weft_ports::{Clock, Fetched, ServerStore, Source, SourceError};
 
 use super::builds::{Kit, repository, start};
 use super::held::{Running, running};
@@ -80,9 +80,9 @@ impl Source for Recorded {
         commit: Option<&str>,
         token: Option<&RepoToken>,
         into: &Path,
-    ) -> Result<String, SourceError> {
+    ) -> Result<Fetched, SourceError> {
         let got = self.source.fetch(repo, branch, commit, token, into)?;
-        self.fetched.0.lock().unwrap().push((commit.map(str::to_owned), got.clone()));
+        self.fetched.0.lock().unwrap().push((commit.map(str::to_owned), got.commit.clone()));
         Ok(got)
     }
 }

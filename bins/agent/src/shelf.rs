@@ -14,7 +14,7 @@ use weft_contracts::{AgentBucket, AgentLogLine, AssignedJob, Work};
 use weft_domain::{BucketArea, DeploySpec, ObjectKey};
 use weft_ports::ObjectStore;
 
-use crate::archive::{self, Built};
+use crate::archive::{self, Built, Made};
 use crate::{Agent, keeping};
 
 /// A bucket as the agent's threads use it: whole files in and out, blocking.
@@ -117,7 +117,7 @@ impl Agent {
 
     /// Packs the job's build, made here, and sends it to the team's bucket on a thread of its own. A build the bucket
     /// does not take waits on this server, and is sent again each minute (`keeping`).
-    pub(crate) fn keep(&self, job: &AssignedJob, commit: Option<String>) {
+    pub(crate) fn keep(&self, job: &AssignedJob, made: Made) {
         let Work::Build { project, revision, .. } = &job.work else { return };
         let bucket = match self.bucket_now() {
             Ok(Some(bucket)) => Ok(bucket),
@@ -130,7 +130,7 @@ impl Agent {
         std::thread::spawn(move || {
             let _one_at_a_time = one.lock().unwrap_or_else(PoisonError::into_inner);
             let bucket = bucket.as_deref().map_err(String::clone);
-            let text = match keeping::keep(bucket, &data_dir, &project, &revision, commit) {
+            let text = match keeping::keep(bucket, &data_dir, &project, &revision, &made) {
                 Ok(()) => "kept this build in the team's bucket, for any server that lacks it".to_owned(),
                 Err(reason) => format!("could not keep this build in the team's bucket: {reason}"),
             };
@@ -140,13 +140,13 @@ impl Agent {
 
     /// Packs the job's build, made here ahead of the server that runs it, and sends it to the team's bucket before
     /// it returns: a prebuild is reported only once its build is there (decision 0094).
-    pub(crate) fn keep_now(&self, job: &AssignedJob, commit: Option<String>) -> Result<(), String> {
+    pub(crate) fn keep_now(&self, job: &AssignedJob, made: Made) -> Result<(), String> {
         let Work::Build { project, revision, .. } = &job.work else { return Err("not a build".to_owned()) };
         let bucket = self.bucket().ok_or("the team's bucket is not connected, or cannot be opened")?;
         let key = key(project, revision).ok_or("the revision makes no key in the bucket")?;
         let builds = self.config.data_dir.join("builds").join(project);
         let _one_at_a_time = self.keeping.one.lock().unwrap_or_else(PoisonError::into_inner);
-        pack_and_put(&*bucket, &key, &builds, revision, commit)
+        pack_and_put(&*bucket, &key, &builds, revision, made)
     }
 
     pub(crate) fn note(&self, project: &str, revision: &str, text: &str) {
@@ -160,14 +160,17 @@ pub(crate) fn pack_and_put(
     key: &ObjectKey,
     builds: &Path,
     revision: &str,
-    commit: Option<String>,
+    made: Made,
 ) -> Result<(), String> {
     let workdir = builds.join(revision);
     let packed = archive::beside(&workdir, "keeping.tar.gz");
     let kept = std::fs::read(builds.join(format!("{revision}.deploy.json")))
         .map_err(|e| e.to_string())
         .and_then(|json| serde_json::from_slice::<DeploySpec>(&json).map_err(|e| e.to_string()))
-        .and_then(|spec| archive::pack(&workdir, &Built { commit, spec }, &packed).map_err(|e| e.to_string()))
+        .and_then(|spec| {
+            let built = Built { commit: made.commit, note: made.note, spec };
+            archive::pack(&workdir, &built, &packed).map_err(|e| e.to_string())
+        })
         .and_then(|()| bucket.put_file(key, &packed));
     let _ = std::fs::remove_file(&packed);
     kept

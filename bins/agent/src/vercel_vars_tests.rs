@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 
 use weft_contracts::{AssignedJob, Work};
 use weft_domain::{
-    ConfigKind, DeploySpec, DeployUrls, EnvTarget, ImageConfig, Job, JobId, JobKind, Lease, ProjectId,
-    RepoRef, RevisionId, Timestamp,
+    CommitNote, ConfigKind, DeploySpec, DeployUrls, EnvTarget, ImageConfig, Job, JobId, JobKind, Lease,
+    ProjectId, RepoRef, RevisionId, Timestamp,
 };
 use weft_testkit::TempDir;
 
@@ -39,7 +39,11 @@ fn build_job() -> AssignedJob {
 fn keeps_what_vercel_tells_a_running_app_and_lets_the_projects_own_win() {
     let data = TempDir::new("vercel-vars");
     std::fs::create_dir_all(data.path().join("builds/prj_shop")).unwrap();
-    let vars = of_build(&build_job().work, &DeploySpec::empty(ConfigKind::Detected), Some("abc"));
+    let made = Made {
+        commit: Some("abc".to_owned()),
+        note: Some(CommitNote::new("Fix the cart\n\nIt dropped the last item.", "Ada Lovelace")),
+    };
+    let vars = of_build(&build_job().work, &DeploySpec::empty(ConfigKind::Detected), &made);
     keep(data.path(), "prj_shop", "rev_1", &vars).unwrap();
     let mut env =
         BTreeMap::from([("VERCEL_ENV".to_owned(), "mine".to_owned()), ("API".to_owned(), "x".to_owned())]);
@@ -55,6 +59,8 @@ fn keeps_what_vercel_tells_a_running_app_and_lets_the_projects_own_win() {
         (get("VERCEL_GIT_COMMIT_REF"), get("VERCEL_GIT_COMMIT_SHA")),
         (Some("feature/login"), Some("abc"))
     );
+    assert_eq!(get("VERCEL_GIT_COMMIT_MESSAGE"), Some("Fix the cart\n\nIt dropped the last item."));
+    assert_eq!(get("VERCEL_GIT_COMMIT_AUTHOR_NAME"), Some("Ada Lovelace"));
     assert_eq!(get("VERCEL_GIT_PREVIOUS_SHA"), None, "Vercel tells the Ignored Build Step alone");
 }
 
@@ -69,12 +75,13 @@ fn a_revision_built_before_has_none_and_a_run_names_none() {
         revision: "rev_1".to_owned(),
         command: "true".to_owned(),
     };
-    assert!(of_build(&run, &DeploySpec::empty(ConfigKind::Detected), None).is_empty());
+    assert!(of_build(&run, &DeploySpec::empty(ConfigKind::Detected), &Made::default()).is_empty());
 }
 
 #[test]
 fn an_image_app_is_told_nothing_of_vercel() {
     let mut spec = DeploySpec::empty(ConfigKind::Dockerfile);
     spec.image = Some(ImageConfig::default());
-    assert!(of_build(&build_job().work, &spec, Some("abc")).is_empty());
+    let made = Made { commit: Some("abc".to_owned()), note: None };
+    assert!(of_build(&build_job().work, &spec, &made).is_empty());
 }

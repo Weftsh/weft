@@ -12,10 +12,11 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use weft_domain::{
-    ConfigKind, DeploySpec, DeployUrls, ProjectBuild, RepoRef, RepoToken, RootDirectory, Toolchain,
+    CommitNote, ConfigKind, DeploySpec, DeployUrls, ProjectBuild, RepoRef, RepoToken, RootDirectory,
+    Toolchain,
 };
 use weft_ports::{
-    BuildCache, CommandRunner, CommandSpec, ConfigSource, FrameworkDetector, ImageBuilder, Provided,
+    BuildCache, CommandRunner, CommandSpec, ConfigSource, Fetched, FrameworkDetector, ImageBuilder, Provided,
     RepoFiles, Source, Toolchains,
 };
 
@@ -81,17 +82,19 @@ pub struct BuildOutcome {
     pub result: Result<(), String>,
     pub spec: Option<DeploySpec>,
     pub commit: Option<String>,
+    /// What that commit says of itself, which its running app is told too (decision 0141).
+    pub note: Option<CommitNote>,
     /// What skipped it, when the project's own rules did: nothing was built, and `result` is `Ok`.
     pub skipped: Option<String>,
 }
 
 impl BuildOutcome {
     pub(crate) fn failed(reason: String, spec: Option<DeploySpec>) -> Self {
-        Self { result: Err(reason), spec, commit: None, skipped: None }
+        Self { result: Err(reason), spec, commit: None, note: None, skipped: None }
     }
 
     pub(crate) fn built(spec: DeploySpec) -> Self {
-        Self { result: Ok(()), spec: Some(spec), commit: None, skipped: None }
+        Self { result: Ok(()), spec: Some(spec), commit: None, note: None, skipped: None }
     }
 }
 
@@ -120,17 +123,23 @@ impl std::fmt::Debug for BuildTools<'_> {
 
 pub fn run_build(request: &BuildRequest<'_>, tools: &BuildTools<'_>) -> BuildOutcome {
     match tools.source.fetch(request.repo, request.branch, request.commit, request.token, request.workdir) {
-        Ok(commit) => {
+        Ok(fetched) => {
             // A folder has no commit (`Source`), and the build reports none.
-            let commit = Some(commit).filter(|commit| !commit.is_empty());
-            BuildOutcome { commit: commit.clone(), ..build_fetched(request, tools, commit.as_deref()) }
+            let fetched = Some(fetched).filter(|fetched| !fetched.commit.is_empty());
+            let outcome = build_fetched(request, tools, fetched.as_ref());
+            let (commit, note) = fetched.map_or((None, None), |fetched| (Some(fetched.commit), fetched.note));
+            BuildOutcome { commit, note, ..outcome }
         }
         Err(error) => BuildOutcome::failed(error.to_string(), None),
     }
 }
 
-/// The build, once `commit` (or a folder, which has none) is in the work directory.
-fn build_fetched(request: &BuildRequest<'_>, tools: &BuildTools<'_>, commit: Option<&str>) -> BuildOutcome {
+/// The build, once the commit `fetched` (or a folder, which has none) is in the work directory.
+fn build_fetched(
+    request: &BuildRequest<'_>,
+    tools: &BuildTools<'_>,
+    fetched: Option<&Fetched>,
+) -> BuildOutcome {
     let failed = BuildOutcome::failed;
     let dir = request
         .root
@@ -170,7 +179,7 @@ fn build_fetched(request: &BuildRequest<'_>, tools: &BuildTools<'_>, commit: Opt
         }
         Err(reason) => return failed(reason, Some(spec)),
     };
-    if let Some(reason) = skipped_by(request, tools.runner, &spec, &dir, &env, commit, &folders) {
+    if let Some(reason) = skipped_by(request, tools.runner, &spec, &dir, &env, fetched, &folders) {
         return BuildOutcome { skipped: Some(reason), ..BuildOutcome::built(spec) };
     }
     if spec.build.dockerfile.is_some() {
@@ -188,7 +197,7 @@ fn build_fetched(request: &BuildRequest<'_>, tools: &BuildTools<'_>, commit: Opt
     .filter_map(|(command, programs)| Some((command.clone()?, programs)))
     .collect();
     let caches = crate::build_cache::restore(request, tools, &spec);
-    let env = crate::build_env::for_commands(request, commit, &spec.build, &env);
+    let env = crate::build_env::for_commands(request, fetched, &spec.build, &env);
     if let Err(reason) = run_commands(request, tools, &commands, &dir, &env, &folders) {
         return failed(reason, Some(spec));
     }

@@ -6,7 +6,11 @@ use weft_testkit::TempDir;
 use super::*;
 
 fn built() -> Built {
-    Built { commit: Some("0123abcd".to_owned()), spec: DeploySpec::empty(ConfigKind::Detected) }
+    Built {
+        commit: Some("0123abcd".to_owned()),
+        note: Some(weft_domain::CommitNote::new("Fix the cart", "Ada Lovelace")),
+        spec: DeploySpec::empty(ConfigKind::Detected),
+    }
 }
 
 /// A checkout as a build leaves it: a page, an executable, a link between packages, a folder, and `.git`.

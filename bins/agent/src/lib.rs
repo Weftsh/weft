@@ -243,7 +243,7 @@ impl Agent {
         let running = worked.running.filter(|_| outcome.is_ok());
         let ending = client::Ending {
             warnings: worked.warnings,
-            commit: worked.built.clone(),
+            commit: worked.built.commit.clone(),
             skipped: worked.skipped,
             running,
             exit_code: worked.exit_code,

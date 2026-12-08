@@ -32,6 +32,7 @@ pub mod build_output;
 pub mod bun;
 pub mod cloud;
 pub mod cloudflare;
+pub mod commit_note;
 pub mod connect;
 pub mod cron;
 pub mod custom_domain;
@@ -157,6 +158,7 @@ pub use bun::{BUN_MAJOR, bun_major};
 pub use cloud::{
     CloudAccount, CloudKind, CloudKindError, CloudServer, Headroom, LARGEST_LIMIT, ScalingMode, raised,
 };
+pub use commit_note::{COMMIT_NOTE_BYTES, CommitNote};
 pub use connect::{
     Arch, ConnectionKey, RootAccess, ServerCheck, ServerConnection, ServerFacts, SshTarget, TargetError,
     check_server,

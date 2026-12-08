@@ -3,6 +3,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use weft_domain::RepoRef;
+use weft_ports::Fetched;
 
 use super::*;
 
@@ -57,7 +58,8 @@ fn framework_env(
         off_vercel,
         ..weft_domain::BuildSettings::default()
     };
-    for_commands(&request, Some("0123abc"), &build, &env)
+    let fetched = Fetched::commit("0123abc");
+    for_commands(&request, Some(&fetched), &build, &env)
 }
 
 fn values<'a>(env: &'a [(String, String)], key: &str) -> Vec<&'a str> {

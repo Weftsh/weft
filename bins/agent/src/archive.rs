@@ -1,5 +1,5 @@
-//! A build as one file (decision 0046): `weft.json`, which says what was built (the commit and the deploy spec it
-//! followed), then the build's checkout under `build/`, without `.git`, gzipped tar. Modes and symbolic links are
+//! A build as one file (decision 0046): `weft.json`, which says what was built (the commit, what it says of itself,
+//! and the deploy spec it followed), then the build's checkout under `build/`, without `.git`, gzipped tar. Modes and symbolic links are
 //! kept as they are (a package manager's links and executables work after unpacking), and nothing in an archive
 //! is written outside the folder it is unpacked into. A project's build cache (decision 0079) is packed the same way,
 //! with no `weft.json`.
@@ -12,16 +12,35 @@ use flate2::Compression;
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use serde::{Deserialize, Serialize};
-use weft_domain::DeploySpec;
+use weft_domain::{CommitNote, DeploySpec};
 
 const MANIFEST: &str = "weft.json";
 const BUILD: &str = "build";
+
+/// What a build was made from: its commit, none for a folder, and what that commit says of itself (decision 0141),
+/// which its running app is told wherever it runs.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Made {
+    pub(crate) commit: Option<String>,
+    /// None from an agent from before decision 0141.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) note: Option<CommitNote>,
+}
 
 /// What an archive says was built.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Built {
     pub(crate) commit: Option<String>,
+    /// None from an agent from before decision 0141.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) note: Option<CommitNote>,
     pub(crate) spec: DeploySpec,
+}
+
+impl Built {
+    pub(crate) fn made(&self) -> Made {
+        Made { commit: self.commit.clone(), note: self.note.clone() }
+    }
 }
 
 /// Packs `workdir`, all but `.git`, and `built` into a new file at `archive`.

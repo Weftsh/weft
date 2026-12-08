@@ -5,19 +5,22 @@
 //! its client code may read (decision 0140).
 
 use weft_domain::{BuildSettings, VercelEnv, env_prefix, prefixed};
+use weft_ports::Fetched;
 
 use crate::server_build::BuildRequest;
 
-/// The variables Vercel gives a build and its Ignored Build Step (decisions 0068, 0139): production's or a preview's,
-/// which deploy of which project it is, where it is reached, and the repository, branch and commit it built.
-pub(crate) fn vercel(request: &BuildRequest<'_>, commit: Option<&str>) -> Vec<(String, String)> {
+/// The variables Vercel gives a build and its Ignored Build Step (decisions 0068, 0139, 0141): production's or a
+/// preview's, which deploy of which project it is, where it is reached, and the repository, branch and commit it
+/// built, with what the commit says of itself.
+pub(crate) fn vercel(request: &BuildRequest<'_>, fetched: Option<&Fetched>) -> Vec<(String, String)> {
     VercelEnv {
         production: request.production,
         project: request.deployment.project,
         deployment: request.deployment.revision,
         repo: request.repo,
         branch: request.branch,
-        commit,
+        commit: fetched.map(|fetched| fetched.commit.as_str()),
+        note: fetched.and_then(|fetched| fetched.note.as_ref()),
         urls: request.deployment.urls,
     }
     .build()
@@ -33,13 +36,13 @@ const ON_VERCEL: [&str; 2] = ["VERCEL", "VERCEL_ENV"];
 /// build would see on Vercel and never over a variable it has.
 pub(crate) fn for_commands(
     request: &BuildRequest<'_>,
-    commit: Option<&str>,
+    fetched: Option<&Fetched>,
     build: &BuildSettings,
     env: &[(String, String)],
 ) -> Vec<(String, String)> {
     let own = |key: &str| env.iter().any(|(set, _)| set == key);
     let mut all: Vec<(String, String)> =
-        vercel(request, commit).into_iter().filter(|(key, _)| !own(key)).collect();
+        vercel(request, fetched).into_iter().filter(|(key, _)| !own(key)).collect();
     all.extend(env.iter().cloned());
     if let Some(prefix) = build.framework.as_deref().and_then(env_prefix) {
         let copies = prefixed(prefix, &all);

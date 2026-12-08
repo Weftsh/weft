@@ -51,4 +51,5 @@ bundler inlined from them is in the build already.
   Weft's rule for every variable it gives a build (decision 0138), kept here rather than broken for one name.
 - Builds from a control plane from before decision 0139 have no `VERCEL_URL`, so they see no copies, as Vercel's rule
   says.
-- What Vercel also gives (the commit's message and author, the pull request's id) is the next gap.
+- What Vercel also gives (the commit's message and author, the pull request's id) is the next gap; decision 0141 gives
+  the commit's message and author.

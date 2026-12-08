@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use weft_domain::DeploySpec;
-use weft_ports::{CommandRunner, CommandSpec};
+use weft_ports::{CommandRunner, CommandSpec, Fetched};
 
 use crate::server_build::BuildRequest;
 
@@ -18,7 +18,7 @@ pub(crate) fn skipped_by(
     spec: &DeploySpec,
     dir: &Path,
     env: &[(String, String)],
-    commit: Option<&str>,
+    fetched: Option<&Fetched>,
     toolchain: &[PathBuf],
 ) -> Option<String> {
     if !request.pushed {
@@ -29,7 +29,7 @@ pub(crate) fn skipped_by(
         return Some(format!("{file}'s git.deploymentEnabled turns off deploys of `{}`", request.branch));
     }
     let command = spec.branches.ignore_command.as_deref()?;
-    let ours = vercel_env(request, commit);
+    let ours = vercel_env(request, fetched);
     let mut env: Vec<(String, String)> =
         env.iter().filter(|(key, _)| !ours.iter().any(|(set, _)| set == key)).cloned().collect();
     env.extend(ours);
@@ -55,8 +55,8 @@ pub(crate) fn skipped_by(
 /// The variables Vercel gives its Ignored Build Step, which the scripts people write read, the commit the branch last
 /// went live with among them (`turbo-ignore` compares with it); and git, told to trust the checkout whoever owns it,
 /// so `git diff HEAD^ HEAD` works in a container.
-fn vercel_env(request: &BuildRequest<'_>, commit: Option<&str>) -> Vec<(String, String)> {
-    let mut vars = crate::build_env::vercel(request, commit);
+fn vercel_env(request: &BuildRequest<'_>, fetched: Option<&Fetched>) -> Vec<(String, String)> {
+    let mut vars = crate::build_env::vercel(request, fetched);
     if let Some(previous) = request.deployment.previous {
         vars.push(("VERCEL_GIT_PREVIOUS_SHA".to_owned(), previous.to_owned()));
     }

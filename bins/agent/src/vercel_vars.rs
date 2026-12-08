@@ -10,10 +10,12 @@ use weft_application::Deployment;
 use weft_contracts::Work;
 use weft_domain::{DeploySpec, RepoRef, VercelEnv};
 
-/// What `work`'s app, built as `spec`, is told, its build having fetched `commit`: nothing for a run, a repository
+use crate::archive::Made;
+
+/// What `work`'s app, built as `spec`, is told, its build having been `made` from a commit: nothing for a run, a repository
 /// that will not read, or an image's app, which is not one made for Vercel and sees the project's variables alone, as
 /// its build does (decision 0138).
-pub(crate) fn of_build(work: &Work, spec: &DeploySpec, commit: Option<&str>) -> Vec<(String, String)> {
+pub(crate) fn of_build(work: &Work, spec: &DeploySpec, made: &Made) -> Vec<(String, String)> {
     let Work::Build { project, revision, repo, branch, production, urls, .. } = work else {
         return Vec::new();
     };
@@ -27,7 +29,8 @@ pub(crate) fn of_build(work: &Work, spec: &DeploySpec, commit: Option<&str>) -> 
         deployment: revision,
         repo: &repo,
         branch,
-        commit,
+        commit: made.commit.as_deref(),
+        note: made.note.as_ref(),
         urls: urls.as_deref(),
     }
     .run()

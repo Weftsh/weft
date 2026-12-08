@@ -45,3 +45,8 @@ fn an_app_answering_with_a_variable(world: &mut Weft, repo: String, variable: St
     let greeting = format!("\" + os.environ.get(\"{variable}\", \"(unset)\") + \"");
     world.repository = Some((repo, super::apps::app_files(&greeting)));
 }
+
+#[given(regex = r#"^its newest commit is by "([^"]+)", saying "([^"]+)"$"#)]
+fn the_newest_commit_says(world: &mut Weft, author: String, message: String) {
+    super::builds::repository(world).note_newest(&message, &author);
+}

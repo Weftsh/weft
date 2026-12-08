@@ -1,4 +1,4 @@
-//! The variables Vercel gives a deployment (decisions 0068, 0138, 0139): its build sees them with `CI`, its running
+//! The variables Vercel gives a deployment (decisions 0068, 0138, 0139, 0141): its build sees them with `CI`, its running
 //! app without, and Weft gives both what it has of each. Frameworks made for Vercel read them: SvelteKit's
 //! `adapter-auto` picks Vercel's adapter by `VERCEL`, Next.js takes a page's `metadataBase` from the URLs, and an
 //! app's own code asks `VERCEL_ENV` whether it is production.
@@ -6,6 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::alias::RevisionStatus;
+use crate::commit_note::CommitNote;
 use crate::custom_domain::CustomDomain;
 use crate::hostname::{OurDomains, preview_host, production_host};
 use crate::ids::RevisionId;
@@ -62,6 +63,8 @@ pub struct VercelEnv<'a> {
     pub branch: &'a str,
     /// The commit built: none for a deploy from a folder.
     pub commit: Option<&'a str>,
+    /// What that commit says of itself: none for a folder, or where its source could not say (decision 0141).
+    pub note: Option<&'a CommitNote>,
     /// Where it is reached: none from a control plane from before decision 0139.
     pub urls: Option<&'a DeployUrls>,
 }
@@ -85,6 +88,10 @@ impl VercelEnv<'_> {
         ];
         if let Some(commit) = self.commit {
             vars.push(("VERCEL_GIT_COMMIT_SHA", commit.to_owned()));
+        }
+        if let Some(note) = self.note {
+            vars.push(("VERCEL_GIT_COMMIT_MESSAGE", note.message().to_owned()));
+            vars.push(("VERCEL_GIT_COMMIT_AUTHOR_NAME", note.author().to_owned()));
         }
         if let Some(urls) = self.urls {
             vars.push(("VERCEL_URL", urls.branch.clone()));
