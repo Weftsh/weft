@@ -25,6 +25,7 @@ Feature: Framework detection
       | vite                   | bun.lock          | vite       | bun install  | bun run build  | the files are served from "dist"          |
       | express                | package-lock.json | node       | npm install  | npm run build  | the app starts with "npm run start"       |
       | nitropack              | package-lock.json | nitro      | npm install  | npm run build  | the app starts with "node .output/server/index.mjs" |
+      | @shopify/remix-oxygen  | pnpm-lock.yaml    | hydrogen   | pnpm install | pnpm run build | the files in "dist/client" are served before the app, which starts with "node .weft/server-host.mjs dist/worker/index.js --oxygen" |
 
   Scenario Outline: A server made for Vercel, with no start script, runs from the entry that imports its framework
     Given a repository whose package.json is
@@ -222,6 +223,28 @@ Feature: Framework detection
       | Express   | index.js      | exports its app                 |
       | Hono      | src/index.mjs | exports an app with a fetch     |
       | Express   | server.js     | listens on port 3000 of its own |
+
+  Scenario: A Hydrogen storefront serves its client files, then its Oxygen worker with no cache and Shopify's demo store, as on Vercel
+    Given the control plane is running
+    And I ran `weft projects create shop --repo acme/shop`
+    And the repository acme/shop is a Hydrogen storefront whose worker opens a cache
+    And a server is connected
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the server built it and reported back
+    And the router on that server answers "shop.weft.test/products" with "Storefront of mock.shop at /products in production, with no cache"
+    And the router on that server answers "shop.weft.test/build/entry.js" with "client code"
+
+  Scenario: A Hydrogen storefront reads from the store its project names
+    Given the control plane is running
+    And I ran `weft projects create shop --repo acme/shop`
+    And I ran `weft env set shop PUBLIC_STORE_DOMAIN shop.example.com`
+    And the repository acme/shop is a Hydrogen storefront whose worker opens a cache
+    And a server is connected
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the server built it and reported back
+    And the router on that server answers "shop.weft.test/" with "Storefront of shop.example.com at / in production, with no cache"
 
   Scenario: A Next.js app with no deploy config is built with `next build` and served by `next start`
     Given the control plane is running

@@ -48,6 +48,7 @@ fn framework_name(id: &str) -> Option<&'static str> {
         "nuxtjs" => "Nuxt",
         "nitro" => "Nitro",
         "remix" => "Remix",
+        "hydrogen" => "Hydrogen",
         "react-router" => "React Router",
         "sveltekit" | "sveltekit-1" => "SvelteKit",
         "astro" => "Astro",
@@ -82,6 +83,9 @@ mod tests {
     fn names_the_framework_whose_server_answers() {
         let next = Site::Server { command: "npm start".to_owned(), framework: Some("nextjs".to_owned()) };
         assert_eq!(lines(&running(next)), ["runs: Next.js's server, `npm start`"]);
+        let worker = "node .weft/server-host.mjs dist/worker/index.js --oxygen";
+        let hydrogen = Site::Server { command: worker.to_owned(), framework: Some("hydrogen".to_owned()) };
+        assert_eq!(lines(&running(hydrogen)), [format!("runs: Hydrogen's server, `{worker}`")]);
         let node = Site::Server { command: "node server.js".to_owned(), framework: Some("node".to_owned()) };
         assert_eq!(lines(&running(node)), ["runs: a web process, `node server.js`"]);
     }

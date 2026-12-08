@@ -8,8 +8,9 @@ use weft_domain::api_functions::find;
 use weft_domain::{API_HOST_COMMAND, ConfigKind, DeploySpec, Service, ServiceKind, ToolchainAsk};
 use weft_ports::RepoFiles;
 
-/// The frameworks whose own server answers `api/`, which Vercel's presets keep its functions from (`ignoreRuntimes`).
-const OWN_API: [&str; 6] = ["node", "bun", "remix", "react-router", "redwoodjs", "storybook"];
+/// The frameworks whose own server answers `api/`, which Vercel's presets keep its functions from (`ignoreRuntimes`);
+/// with Hydrogen 2, which Vercel finds as Remix (decision 0143).
+const OWN_API: [&str; 7] = ["node", "bun", "remix", "hydrogen", "react-router", "redwoodjs", "storybook"];
 /// The frameworks whose own Node server, started with its own command, has the functions loaded into it before it
 /// starts (decision 0137), as Vercel runs them beside it.
 const PRELOADED: [&str; 5] = ["nextjs", "nuxtjs", "nitro", "sveltekit", "astro"];

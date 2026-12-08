@@ -42,6 +42,13 @@ if (bunServe) {
   }
 }
 
+// An Oxygen worker (Hydrogen 2, which the agent starts with `--oxygen`) opens its cache with `caches.open`, and Node has
+// no `caches`: Vercel's builder rewrites each such call to `undefined`, a storefront with no cache, and here
+// `caches.open` answers the same.
+const oxygen = process.argv.includes('--oxygen');
+if (oxygen) globalThis.caches ??= { open: async () => undefined };
+const env = oxygen ? oxygenEnv() : process.env;
+
 typescriptHooks(entry);
 const manifest = path.join(path.dirname(fileURLToPath(import.meta.url)), 'api-functions.json');
 const functions = fs.existsSync(manifest) ? (await import('./functions.mjs')).functions({ manifest }) : null;
@@ -52,6 +59,20 @@ const loaded = await import(pathToFileURL(entry).href);
 // served twice, as its port is already taken by the time it listens.
 await new Promise((resolve) => setTimeout(resolve, 50));
 if (!listened && !(await answering(port))) serve(unwrap(loaded));
+
+/**
+ * What an Oxygen worker's `fetch` is given as `env`: the app's variables, with the defaults Vercel's builder gives the two
+ * that Hydrogen's storefront template will not start without, each said in the log as Vercel says it.
+ */
+function oxygenEnv() {
+  const variables = { ...process.env };
+  for (const [name, value] of Object.entries({ SESSION_SECRET: 'foobar', PUBLIC_STORE_DOMAIN: 'mock.shop' })) {
+    if (variables[name]) continue;
+    variables[name] = value;
+    console.warn(`Warning: "${name}" env var not set - using default value "${value}"`);
+  }
+  return variables;
+}
 
 /** The entry's default export, through the `.default`s that TypeScript and CommonJS interop leave. */
 function unwrap(value) {
@@ -109,7 +130,7 @@ async function web(app, req, res) {
     const origin = `${proto}://${req.headers['x-forwarded-host'] ?? req.headers.host ?? 'localhost'}`;
     const request = new Request(new URL(req.url, origin), { method: req.method, headers: req.headers, body, duplex: 'half' });
     const context = { waitUntil: (promise) => Promise.resolve(promise).catch((e) => console.error(e)) };
-    const response = await app.fetch(request, process.env, context);
+    const response = await app.fetch(request, env, context);
     const headers = {};
     for (const [name, value] of response.headers) if (name !== 'set-cookie') headers[name] = value;
     const cookies = typeof response.headers.getSetCookie === 'function' ? response.headers.getSetCookie() : [];
