@@ -12,7 +12,7 @@ use crate::metadata::{self, cargo};
 use crate::specs::Specs;
 use crate::{
     Result, app_sdk, changelog, coverage, dashboard, map, migrations, rust_tests, scan, semgrep, site, tlc,
-    web_graph, web_rules,
+    web_graph, web_lint, web_rules,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,6 +79,10 @@ fn run_plan(root: &Path, mode: Mode, plan: &Plan) -> Result {
     if plan.specs.runs() {
         step("TLA+ specs", || tlc::check(root, mode, &plan.specs))?;
     }
+    // Before the web gates that take minutes: a rule broken or a file out of Prettier's layout fails in seconds.
+    if plan.web_lint {
+        step("web lint", || web_lint::gate(root, mode))?;
+    }
     if plan.app_sdk {
         step("app SDK", || app_sdk::gate(root, mode))?;
     }
@@ -107,10 +111,12 @@ fn describe(changed: Option<&[String]>, plan: &Plan) {
             };
             println!("plan: {} changed file(s); clippy and tests on {rust}", files.len());
             println!(
-                "      Semgrep: {}; cargo-deny: {}; TLA+: {}; app SDK: {}; marketing site: {}; dashboard: {}",
+                "      Semgrep: {}; cargo-deny: {}; TLA+: {}; web lint: {}; app SDK: {}; marketing site: {}; \
+                 dashboard: {}",
                 ran(plan.semgrep.runs()),
                 ran(plan.deny),
                 ran(plan.specs.runs()),
+                ran(plan.web_lint),
                 ran(plan.app_sdk),
                 ran(plan.site),
                 ran(plan.dashboard)

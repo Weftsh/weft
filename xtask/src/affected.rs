@@ -41,6 +41,9 @@ const WEB_SHARED: [&str; 11] = [
     "xtask/src/dashboard.rs",
     "xtask/src/app_sdk.rs",
 ];
+/// Inputs of ESLint and Prettier (decision 0128) beyond what every web package shares: everything they read is in
+/// `web/`, their configuration with it, and the xtask code that runs them alone.
+const WEB_LINT_INPUTS: [&str; 2] = ["web/", "xtask/src/web_lint.rs"];
 /// Inputs of the marketing site's gate beyond what every web package shares: the site, the agent skill it serves,
 /// and the guides it renders at /docs (decision 0104).
 const SITE_INPUTS: [&str; 4] = ["web/site/", "skills/", "docs/guide.md", "docs/self-hosting.md"];
@@ -135,6 +138,8 @@ pub(crate) struct Plan {
     pub(crate) dashboard: bool,
     /// Whether the app SDK's gate runs (its types, tests and what npm would be given; decision 0105).
     pub(crate) app_sdk: bool,
+    /// Whether ESLint and Prettier read the web packages (decision 0128).
+    pub(crate) web_lint: bool,
     /// Which gated crates the coverage gate measures (decision 0113).
     pub(crate) measure: Measure,
     /// What Semgrep reads (decision 0119).
@@ -149,6 +154,7 @@ impl Plan {
         site: true,
         dashboard: true,
         app_sdk: true,
+        web_lint: true,
         measure: Measure::Every,
         semgrep: Lint::Everything,
     };
@@ -232,8 +238,12 @@ pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
     let reaches = |inputs: &[&str]| {
         changed.iter().any(|file| inputs.iter().chain(&WEB_SHARED).any(|dir| file.starts_with(dir)))
     };
-    let (site, dashboard, app_sdk) =
-        (reaches(&SITE_INPUTS), reaches(&DASHBOARD_INPUTS), reaches(&APP_SDK_INPUTS));
+    let (site, dashboard, app_sdk, web_lint) = (
+        reaches(&SITE_INPUTS),
+        reaches(&DASHBOARD_INPUTS),
+        reaches(&APP_SDK_INPUTS),
+        reaches(&WEB_LINT_INPUTS),
+    );
     // TLC reads the specs and nothing of Rust's: only a change to how it checks them checks every model, and a
     // change to how the gates run checks one more, to show TLC still starts and judges.
     let specs = if changed.iter().any(|file| file == HOW_TLC_CHECKS) {
@@ -249,7 +259,7 @@ pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
     let measure = Measure::Touched(own.clone());
     let semgrep = Lint::of(changed);
     if global {
-        return Plan { site, dashboard, app_sdk, specs, measure, semgrep, ..Plan::EVERYTHING };
+        return Plan { site, dashboard, app_sdk, web_lint, specs, measure, semgrep, ..Plan::EVERYTHING };
     }
     let mut touched = own;
     for file in changed {
@@ -266,6 +276,7 @@ pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
         site,
         dashboard,
         app_sdk,
+        web_lint,
         measure,
         semgrep,
     }

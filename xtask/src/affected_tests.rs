@@ -73,6 +73,7 @@ fn runs_nothing_rust_for_a_docs_or_architecture_change() {
             site: false,
             dashboard: false,
             app_sdk: false,
+            web_lint: false,
             measure: nothing(),
             semgrep: Lint::Files(Vec::new()),
         }
@@ -121,6 +122,7 @@ fn runs_everything_when_a_global_input_changes() {
             site: false,
             dashboard: false,
             app_sdk: false,
+            web_lint: false,
             specs: Specs::Skip,
             measure: nothing(),
             semgrep: Lint::Files(Vec::new()),
@@ -183,6 +185,7 @@ fn runs_only_the_site_gate_when_only_the_site_changes() {
             site: true,
             dashboard: false,
             app_sdk: false,
+            web_lint: true,
             measure: nothing(),
             semgrep: Lint::Files(files(&["web/site/src/pages/index.astro"])),
         }
@@ -200,6 +203,7 @@ fn runs_only_the_dashboards_gate_when_only_the_dashboard_changes() {
             site: false,
             dashboard: true,
             app_sdk: false,
+            web_lint: true,
             measure: nothing(),
             semgrep: Lint::Files(files(&[changed])),
         };
@@ -247,7 +251,7 @@ fn runs_the_web_gates_for_the_xtask_code_that_runs_them_and_no_other() {
         ["xtask/src/gates.rs", "xtask/src/dashboard.rs", "xtask/src/site.rs", "xtask/src/app_sdk.rs"]
     {
         let plan = plan_for(&files(&[runs_them]), &workspace());
-        assert!(plan.site && plan.dashboard && plan.app_sdk, "{runs_them}");
+        assert!(plan.site && plan.dashboard && plan.app_sdk && plan.web_lint, "{runs_them}");
     }
     // The fuzz, mutants and coverage commands are xtask's too, and every Rust gate runs for them, as for any of
     // xtask's code; none of the web gates does.
@@ -256,7 +260,25 @@ fn runs_the_web_gates_for_the_xtask_code_that_runs_them_and_no_other() {
     {
         let plan = plan_for(&files(&[elsewhere]), &workspace());
         assert_eq!(plan.rust, Scope::Everything, "{elsewhere}");
-        assert!(!plan.site && !plan.dashboard && !plan.app_sdk, "{elsewhere}");
+        assert!(!plan.site && !plan.dashboard && !plan.app_sdk && !plan.web_lint, "{elsewhere}");
+    }
+}
+
+#[test]
+fn lints_the_web_packages_when_anything_in_web_changes_and_for_nothing_else() {
+    for in_web in
+        ["web/dashboard/src/reveal.tsx", "web/eslint.config.mjs", "web/.prettierrc.json", "web/ui/README.md"]
+    {
+        assert!(plan_for(&files(&[in_web]), &workspace()).web_lint, "{in_web}");
+    }
+    // The code that runs them runs them, and no other web gate.
+    let plan = plan_for(&files(&["xtask/src/web_lint.rs"]), &workspace());
+    assert!(plan.web_lint && !plan.site && !plan.dashboard && !plan.app_sdk);
+    // What the dashboard's browser features run against is outside `web/`, and neither tool reads it.
+    for elsewhere in
+        ["bins/control-plane/src/http/auth.rs", "specs/features/dashboard/projects.feature", "Cargo.lock"]
+    {
+        assert!(!plan_for(&files(&[elsewhere]), &workspace()).web_lint, "{elsewhere}");
     }
 }
 
@@ -276,6 +298,7 @@ fn runs_the_app_sdks_gate_when_the_package_or_the_operations_it_is_held_to_chang
         site: false,
         dashboard: false,
         app_sdk: true,
+        web_lint: true,
         measure: nothing(),
         semgrep: Lint::Files(Vec::new()),
     };
