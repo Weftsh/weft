@@ -1,0 +1,7 @@
+# Weft's Rust rule pack for ast-grep (decision 0130), beside clippy's settings (clippy.toml): what a lint over one
+# expression cannot see and a pattern over the syntax tree can. `cargo xtask check` runs it on every Rust file, and
+# tests each rule against its cases first.
+ruleDirs:
+  - ast-grep/rules
+testConfigs:
+  - testDir: ast-grep/tests

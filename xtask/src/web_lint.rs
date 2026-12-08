@@ -1,7 +1,8 @@
-//! ESLint and Prettier on every web package (decision 0128): `pnpm --dir web run lint`, seconds, so a misplaced space
-//! or a rule broken fails a run before the browsers start. It runs beside clippy and the tests, as Semgrep does: the
-//! install and the lint take one processor for seconds and read and write nothing the Rust gates do, and on its own,
-//! in a run that has every gate, it was the 15 seconds that took the run past its ten minutes.
+//! ESLint, Prettier and Unslop's TypeScript packs on every web package (decisions 0128, 0129): `pnpm --dir web run
+//! lint`, seconds, so a misplaced space or a rule broken fails a run before the browsers start. It runs beside clippy
+//! and the tests, as Semgrep does: the install and the lint take one processor for seconds and read and write nothing
+//! the Rust gates do, and on its own, in a run that has every gate, it was the 15 seconds that took the run past its
+//! ten minutes.
 
 use std::path::Path;
 
@@ -26,7 +27,7 @@ pub(crate) fn finish(lint: Option<Background>) -> Result {
     let took = lint.finish(false).map_err(|failed| {
         format!(
             "{failed}: `pnpm --dir web run format` writes Prettier's layout and ESLint's fixes; what is left is \
-             ESLint's to read"
+             ESLint's or Unslop's to read"
         )
     })?;
     println!("  {:.1}s since it started", took.as_secs_f64());

@@ -1,0 +1,3 @@
+# ast-grep, at the release Weft's Rust rule pack (sgconfig.yml) is written for: CI installs it in a virtualenv it
+# caches by this file, as it does Semgrep (decision 0130).
+ast-grep-cli==0.51.3

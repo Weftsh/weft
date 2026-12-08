@@ -17,6 +17,7 @@ mod metadata;
 mod migrations;
 mod mutants;
 mod postgres;
+mod rule_pack;
 mod rust_tests;
 mod scan;
 mod semgrep;
@@ -36,8 +37,8 @@ cargo xtask <command>
   gates        every gate on every crate (skips tools this machine lacks, and says so)
   affected     the gates on what changed since --base (default origin/main): the quick loop
   ci           what CI runs: `affected` against --base, or everything without one; missing tools fail
-  check        the static checks only, no compiling: architecture, file sizes, crate map, secrets
-  pre-commit   formatting, the static checks and clippy: what the git hook runs
+  check        the static checks only, no compiling: architecture, file sizes, crate map, secrets, the Rust rule pack
+  pre-commit   formatting, the static checks, clippy, and the web lint when a web file is staged: what the git hook runs
   map          print the crate map; `map --write` rewrites it in CLAUDE.md
   specs        model-check every TLA+ spec in specs/tla (needs Java)
   coverage     each gated crate's own tests measured and held to its layer's floor; name crates to measure only them
@@ -64,7 +65,9 @@ fn main() -> ExitCode {
         Some("ci") => {
             gates::affected(&root, gates::Mode::Ci, flag(&args, "--base").filter(|b| !b.is_empty()))
         }
-        Some("check") => gates::static_checks(&root),
+        Some("check") => {
+            gates::static_checks(&root).and_then(|()| rule_pack::check(&root, gates::Mode::Local))
+        }
         Some("pre-commit") => gates::pre_commit(&root),
         Some("map") => map::run(&root, args.get(1).is_some_and(|flag| flag == "--write")),
         Some("specs") => gates::specs(&root, gates::Mode::Ci),

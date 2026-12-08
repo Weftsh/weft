@@ -174,6 +174,13 @@ jobs:
         with:
           path: ~/.cache/weft-semgrep
           key: semgrep-py${{ env.PYTHON }}-${{ hashFiles('.semgrep/requirements.txt') }}
+      # ast-grep for Weft's Rust rule pack (decision 0130), with the static checks on every run: the gates install it, at
+      # the release .unslop/requirements.txt pins, in ~/.cache/weft-ast-grep (2 s), which is cached by that file.
+      - id: ast-grep-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/weft-ast-grep
+          key: ast-grep-py${{ env.PYTHON }}-${{ hashFiles('.unslop/requirements.txt') }}
       - name: The gates, on what changed
         run: cargo xtask ci --base "$BASE"
       # Like the Rust cache: only main writes it.
@@ -187,3 +194,8 @@ jobs:
         with:
           path: ~/.cache/weft-semgrep
           key: semgrep-py${{ env.PYTHON }}-${{ hashFiles('.semgrep/requirements.txt') }}
+      - if: github.ref == 'refs/heads/main' && steps.ast-grep-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/weft-ast-grep
+          key: ast-grep-py${{ env.PYTHON }}-${{ hashFiles('.unslop/requirements.txt') }}

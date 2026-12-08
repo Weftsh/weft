@@ -1,0 +1,28 @@
+id: lock-taken-twice
+language: Rust
+severity: error
+message: The lock this condition takes is still held in its block, which takes it again
+note: |
+  A guard made in the condition of an `if let`, a `while let` or a `match` lives to the end of its block (Rust 2024
+  drops it before an `else`, not before the block), so taking the same lock inside waits on itself for ever. Take the
+  value out first (`let found = self.apps.lock().remove(key);`), then match on it. CLAUDE.md, "Known fixes".
+utils:
+  locks-it:
+    any:
+      - pattern: $LOCK.lock()
+      - pattern: $LOCK.read()
+      - pattern: $LOCK.write()
+rule:
+  any:
+    - kind: if_expression
+      all:
+        - has: { field: condition, kind: let_condition, stopBy: end, has: { field: value, stopBy: end, matches: locks-it } }
+        - has: { field: consequence, stopBy: end, matches: locks-it }
+    - kind: while_expression
+      all:
+        - has: { field: condition, kind: let_condition, has: { field: value, stopBy: end, matches: locks-it } }
+        - has: { field: body, stopBy: end, matches: locks-it }
+    - kind: match_expression
+      all:
+        - has: { field: value, stopBy: end, matches: locks-it }
+        - has: { field: body, stopBy: end, matches: locks-it }

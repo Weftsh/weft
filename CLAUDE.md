@@ -13,8 +13,8 @@ every gate is green.
 ```sh
 cargo xtask gates          # every gate on every crate: green here means green in CI
 cargo xtask affected       # the gates on what changed since origin/main, as CI runs them: the quick loop
-cargo xtask check          # static checks only, no compiling (seconds): architecture, file sizes, crate map, secrets
-cargo xtask pre-commit     # formatting, static checks, clippy: what the git hook runs
+cargo xtask check          # static checks only, no compiling (seconds): architecture, file sizes, crate map, secrets, the Rust rule pack
+cargo xtask pre-commit     # formatting, static checks, clippy, and the web lint when a web file is staged: what the git hook runs
 cargo xtask map --write    # rewrite the crate map below from Cargo.toml descriptions and architecture.json
 cargo run -p weft-cli -- reference > skills/weft/reference.md   # after changing an operation: a test holds it
 WEFT_WRITE=1 cargo nextest run -p weft-contracts typescript   # after changing an operation: web/sdk's list of them, held by a test
@@ -53,7 +53,8 @@ pnpm --dir web run lint    # ESLint, Prettier and Unslop's TS packs on every web
 Tools: Rust (rustup installs the version pinned in `rust-toolchain.toml`), `cargo-nextest`, `cargo-deny`, `cargo-machete` (decision 0126), `cargo-llvm-cov` and
 the toolchain's `llvm-tools` (`rustup component add llvm-tools`) for coverage (decision 0113), `cargo-mutants` for the
 domain's mutation score (decision 0114), `cargo-fuzz` and the nightly toolchain `xtask/src/fuzz.rs` pins for fuzzing
-(decision 0117), Semgrep at the release `.semgrep/requirements.txt` pins (`python3 -m venv ~/.cache/weft-semgrep &&
+(decision 0117), ast-grep at the release `.unslop/requirements.txt` pins for the Rust rule pack (`pip install -r
+.unslop/requirements.txt` in a virtualenv, its `bin` on `PATH`; decision 0130), Semgrep at the release `.semgrep/requirements.txt` pins (`python3 -m venv ~/.cache/weft-semgrep &&
 ~/.cache/weft-semgrep/bin/pip install -r .semgrep/requirements.txt`, then that folder's `bin` on `PATH`; decision 0119), docker for ZAP's image in `tools/zap-scan.sh` (decision 0120), moto's server for `tools/chaos-test.sh` (`pip install 'moto[server]'`, decision 0121), QEMU (`qemu-system-x86`, `qemu-utils`) and the musl target for `tools/vm-test.sh` (decision 0124), Java 11+ for TLC,
 and Postgres (`initdb`, `pg_ctl`) for `weft-adapter-postgres`'s tests: `cargo xtask` starts a throwaway server
 for them on its own (decision 0004), and runc for `weft-adapter-runc`'s, which make real containers and so run as
@@ -213,7 +214,8 @@ down gets paid for again.
   `gh api -X POST repos/Weftsh/weft/actions/workflows/ci.yml/dispatches -f ref=main`. A run started by hand
   while the push's own run is still on its way is cancelled by it (`concurrency`), which is fine.
 - `if let Some(x) = mutex.lock().remove(..) { mutex.lock()… }` hangs: the scrutinee's guard lives to the end
-  of the `if let` block. Take the value out first (`let x = mutex.lock().remove(..);`), then match on it.
+  of the `if let` block. Take the value out first (`let x = mutex.lock().remove(..);`), then match on it. The Rust
+  rule pack's `lock-taken-twice` finds it (decision 0130).
 - The e2e stack would not start ("could not open file global/pg_filenode.map", then "Address already in use"
   on :55432): `/tmp/weft-e2e-pg` had been removed while its Postgres ran, which kept the port with no files.
   Start from nothing with `tools/e2e/down.sh --wipe`, which stops Postgres before removing both folders. Removing
@@ -605,6 +607,7 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 | --- | --- | --- |
 | rustfmt | Yes | Yes |
 | Architecture (dependencies, the pnpm workspace's packages and imports, and no I/O calls in pure layers), file sizes, crate map, secret scan, migration lint (`cargo xtask check`) | Yes | Yes |
+| Rust rule pack (`.unslop/`, decision 0130, in `cargo xtask check`): ast-grep's rules, each against its cases, then every Rust file: a value named as a secret in what prints or logs (the log-redaction lint), a lock taken again inside the block of the condition that holds it; an exception is a `// ast-grep-ignore: <rule>` that says why | Yes | Yes |
 | No migration the base has edited or removed (decision 0112) | | Yes |
 | clippy with `-D warnings` and the deny lints | Yes | Affected crates |
 | Unit, property, contract (fakes, and Postgres on a throwaway server), conformance tests (nextest) | | Affected crates |
@@ -616,7 +619,7 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 | cargo-machete: no crate declares a dependency it never uses (decision 0126) | | Yes |
 | TLA+ model check, including every `must-fail` config breaking | | The models a changed spec reaches (`xtask/src/specs.rs`), and `CloudLimit` when `.github/workflows/ci.yml` or `xtask/` changed; every model when `tools/check-specs.sh` changed |
 | Dashboard (`web/sdk`, `web/ui`, `web/dashboard`, decision 0042): the SDK's and `web/ui`'s tests, every package's types, the static build, the browser features in `specs/features/dashboard/` (Playwright against the real control plane, in three shards, axe at desktop and phone widths, no sideways scroll), the JavaScript budget | | When those, the contract, the control plane's HTTP layer, the GitHub, Hetzner, Vercel and S3 stand-ins, what the web packages share, or how the web gates run changed |
-| Web lint (decision 0128): ESLint (JavaScript's, typescript-eslint's, Astro's and React's hooks rules), Prettier's layout and Unslop's TypeScript rule packs (`unslop check`, `web/unslop.config.json`, decision 0129) on every web package, `pnpm --dir web run lint`, beside clippy and the tests as Semgrep is | | When anything in `web/` or how the web gates run changed |
+| Web lint (decision 0128): ESLint (JavaScript's, typescript-eslint's, Astro's and React's hooks rules), Prettier's layout and Unslop's TypeScript rule packs (`unslop check`, `web/unslop.config.json`, decision 0129) on every web package, `pnpm --dir web run lint`, beside clippy and the tests as Semgrep is | When the commit holds a file in `web/` | When anything in `web/` or how the web gates run changed |
 | App SDK (`web/app-sdk`, decision 0105): its tests (its routes held to the contract's), its types and the declarations it ships checked as an app would import them, and what `npm pack` would publish | | When `web/app-sdk/`, `web/sdk/src/operations.ts`, what the web packages share, or how the web gates run changed |
 | Marketing site (`web/site`) and the docs it renders at /docs: build, the scenarios in `specs/features/site/` (Playwright: every call to action sends its event, copy rules, attribution, every link in the guides leads somewhere, axe at desktop and phone widths, no sideways scroll), Lighthouse on every page as a phone (performance and accessibility ≥ 95, LCP < 1.5 s) | | When `web/`, `specs/features/site/`, `skills/`, `docs/guide.md`, `docs/self-hosting.md`, or how the web gates run changed |
 
