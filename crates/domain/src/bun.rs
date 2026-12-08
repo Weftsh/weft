@@ -1,10 +1,11 @@
 //! Which apps run on Bun (decision 0134), as Vercel chooses it: `vercel.json`'s `bunVersion`, or `engines.bun` in
 //! `package.json`, unless `engines.node` names Node and only `bunVersion` names Bun. Weft runs a server made for
-//! Vercel (decision 0133) on Bun: its host is started with `bun` in place of `node`, with Bun fetched beside the
-//! package manager. Anything else the app runs keeps its own command, and a warning says so.
+//! Vercel (decision 0133) and the server Nitro builds (Nitro's and Nuxt's, which Nitro's Vercel preset runs on Bun)
+//! on Bun: each is started with `bun` in place of `node`, with Bun fetched beside the package manager. Anything else
+//! the app runs keeps its own command, and a warning says so.
 
 use crate::deploy_spec::{DeploySpec, ServiceKind};
-use crate::preset::SERVER_HOST;
+use crate::preset::{NITRO_SERVER, SERVER_HOST};
 use crate::toolchain::{ManagerAsk, ManagerTool};
 use crate::version_range::Range;
 
@@ -58,8 +59,10 @@ impl DeploySpec {
         let file = if key == "engines.bun" { "package.json" } else { file };
         let mut hosted = false;
         for service in self.services.iter_mut().filter(|service| service.kind == ServiceKind::Web) {
-            if let Some(rest) =
-                service.command.strip_prefix("node ").filter(|rest| rest.starts_with(SERVER_HOST))
+            if let Some(rest) = service
+                .command
+                .strip_prefix("node ")
+                .filter(|rest| rest.starts_with(SERVER_HOST) || *rest == NITRO_SERVER)
             {
                 service.command = format!("bun {rest}");
                 hosted = true;
@@ -68,10 +71,11 @@ impl DeploySpec {
         if !hosted {
             let runs = self.web().map(|web| format!("`{}`", web.command));
             let message = runs.map_or_else(
-                || "Weft runs a server made for Vercel on Bun; this app serves its files".to_owned(),
+                || "Weft runs a server made for Vercel, or Nitro's, on Bun; this app serves its files".to_owned(),
                 |runs| {
                     format!(
-                        "Weft runs a server made for Vercel on Bun; this app's {runs} runs as it is written"
+                        "Weft runs a server made for Vercel, or Nitro's, on Bun; this app's {runs} runs as it is \
+                         written"
                     )
                 },
             );

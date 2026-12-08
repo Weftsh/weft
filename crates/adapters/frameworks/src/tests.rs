@@ -123,6 +123,22 @@ fn runs_nuxt_and_remix_as_servers() {
 }
 
 #[test]
+fn builds_a_nitro_server_with_nitro_and_runs_what_it_builds_before_vite_as_vercel_does() {
+    for package in
+        [r#"{"devDependencies":{"nitropack":"2"}}"#, r#"{"dependencies":{"nitro":"3.0.0","vite":"7"}}"#]
+    {
+        let nitro = detect(&[("package.json", package)]);
+        assert_eq!(nitro.build.framework.as_deref(), Some("nitro"), "{package}");
+        assert_eq!(nitro.build.build_command.as_deref(), Some("npx nitro build"), "{package}");
+        assert_eq!(web(&nitro), Some("node .output/server/index.mjs"), "{package}");
+    }
+    let nuxt = detect(&[("package.json", r#"{"dependencies":{"nuxt":"4","nitropack":"2"}}"#)]);
+    assert_eq!(nuxt.build.framework.as_deref(), Some("nuxtjs"), "Nuxt is built on Nitro, and named first");
+    let named_so = named(&[("package.json", r#"{"devDependencies":{"vite":"7"}}"#)], "nitro");
+    assert_eq!(web(&named_so), Some("node .output/server/index.mjs"));
+}
+
+#[test]
 fn runs_a_plain_node_server_with_its_start_script() {
     let preset = detect(&[("package.json", r#"{"scripts":{"start":"node server.js"}}"#), ("bun.lock", "")]);
     assert_eq!(preset.build.framework.as_deref(), Some("node"));

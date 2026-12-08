@@ -1,5 +1,6 @@
 //! The frameworks Weft has presets for: how each is recognised, built and served, as Vercel's presets do.
 
+use weft_domain::NITRO_SERVER;
 use weft_ports::RepoFiles;
 
 use crate::backend::{self, Backend};
@@ -17,6 +18,9 @@ pub(crate) enum Framework {
     Gatsby,
     CreateReactApp,
     Vite,
+    /// A server on Nitro (`nitropack`, or `nitro` from its third release), built for Node as Nitro builds it when no
+    /// host is named.
+    Nitro,
     /// A Node or Bun HTTP server: its `start` script, or else its `server.js`, as Vercel's `node` preset runs it.
     Node,
     /// A server on a framework Vercel runs from the entry that imports it, with no start script (decision 0133).
@@ -69,6 +73,7 @@ impl Framework {
             Self::Gatsby => "gatsby",
             Self::CreateReactApp => "create-react-app",
             Self::Vite => "vite",
+            Self::Nitro => "nitro",
             Self::Node => "node",
             Self::Backend(backend) => backend.id(),
             Self::Other => "other",
@@ -77,7 +82,7 @@ impl Framework {
 
     /// The framework `vercel.json` names, by Vercel's ids (`sveltekit-1` is SvelteKit's).
     pub(crate) fn from_id(id: &str) -> Option<Self> {
-        const ALL: [Framework; 11] = [
+        const ALL: [Framework; 12] = [
             Framework::NextJs,
             Framework::Nuxt,
             Framework::Remix,
@@ -87,6 +92,7 @@ impl Framework {
             Framework::Gatsby,
             Framework::CreateReactApp,
             Framework::Vite,
+            Framework::Nitro,
             Framework::Node,
             Framework::Other,
         ];
@@ -111,6 +117,9 @@ impl Framework {
             ("astro", Self::Astro),
             ("gatsby", Self::Gatsby),
             ("react-scripts", Self::CreateReactApp),
+            // Nitro comes after every framework built on it (Nuxt) and before Vite, which it supersedes on Vercel.
+            ("nitropack", Self::Nitro),
+            ("nitro", Self::Nitro),
         ];
         if let Some((_, framework)) = by_dependency.iter().find(|(name, _)| package.depends_on(name)) {
             return *framework;
@@ -146,7 +155,8 @@ impl Framework {
                 let exported = config_says(files, "next.config", &["output: 'export'", "output: \"export\""]);
                 ("next build", if exported { files_in("out") } else { start("next start") })
             }
-            Self::Nuxt => ("nuxt build", Serve::App("node .output/server/index.mjs".to_owned())),
+            Self::Nuxt => ("nuxt build", Serve::App(format!("node {NITRO_SERVER}"))),
+            Self::Nitro => ("nitro build", Serve::App(format!("node {NITRO_SERVER}"))),
             Self::Remix => ("remix vite:build", start("remix-serve ./build/server/index.js")),
             Self::ReactRouter => {
                 let spa = config_says(files, "react-router.config", &["ssr: false"]);

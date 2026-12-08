@@ -70,6 +70,25 @@ fn runs_a_server_made_for_vercel_on_bun_fetched_beside_npm() {
 }
 
 #[test]
+fn runs_the_server_nitro_builds_on_bun_as_nitros_vercel_preset_does() {
+    let mut nitro = server(None, None, None);
+    nitro.build.framework = Some("nitro".to_owned());
+    nitro.services = vec![web("node .output/server/index.mjs")];
+    let spec = deployed(Some(1), nitro);
+    assert_eq!(command(&spec), "bun .output/server/index.mjs");
+    assert_eq!(fetched_bun(&spec), Some(ManagerAsk::latest(ManagerTool::Bun)));
+    assert!(spec.warnings.is_empty(), "{:?}", spec.warnings);
+    let mut elsewhere = server(None, None, None);
+    elsewhere.services = vec![web("node .output/server/index.mjs --inspect")];
+    let spec = deployed(Some(1), elsewhere);
+    assert_eq!(
+        command(&spec),
+        "node .output/server/index.mjs --inspect",
+        "only Nitro's server as it builds it"
+    );
+}
+
+#[test]
 fn uses_bun_the_package_manager_where_the_repository_names_it() {
     let bun = ManagerAsk::from_package_manager("bun@1.3.4");
     let spec = deployed(Some(1), server(None, bun, None));

@@ -24,6 +24,7 @@ Feature: Framework detection
       | @sveltejs/adapter-node | yarn.lock         | sveltekit  | yarn install | yarn run build | the app starts with "node build"          |
       | vite                   | bun.lock          | vite       | bun install  | bun run build  | the files are served from "dist"          |
       | express                | package-lock.json | node       | npm install  | npm run build  | the app starts with "npm run start"       |
+      | nitropack              | package-lock.json | nitro      | npm install  | npm run build  | the app starts with "node .output/server/index.mjs" |
 
   Scenario Outline: A server made for Vercel, with no start script, runs from the entry that imports its framework
     Given a repository whose package.json is
@@ -96,6 +97,22 @@ Feature: Framework detection
     When Weft reads its deploy configuration
     Then the app starts with "node .weft/server-host.mjs index.js"
     And there is a warning about "bunVersion" saying "names Node, so the app runs on Node"
+
+  Scenario: A Nitro server that asks for Bun runs the server it builds on Bun, as on Vercel
+    Given a repository whose package.json is
+      """
+      { "scripts": { "build": "nitro build" }, "devDependencies": { "nitropack": "2.14.0" } }
+      """
+    And its vercel.json is
+      """
+      { "bunVersion": "1.x" }
+      """
+    When Weft reads its deploy configuration
+    Then the framework is "nitro"
+    And the build command is "npm run build"
+    And the app starts with "bun .output/server/index.mjs"
+    And it runs on Bun, fetched beside its package manager
+    And there are no warnings
 
   Scenario: An app in a folder of a workspace builds with the workspace's package manager
     Given a repository whose package.json is
