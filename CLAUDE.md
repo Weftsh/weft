@@ -28,6 +28,7 @@ tools/upgrade-test.sh <ref>...   # older releases, oldest first, upgraded to thi
 tools/load-test.sh         # the PRD's targets on release binaries: router overhead, a wake storm, agent memory (decision 0118)
 tools/zap-scan.sh          # ZAP on the API, the dashboard and what the router serves; medium risk or more fails it (decision 0120)
 tools/chaos-test.sh        # the control plane down, the bucket out of reach, a partition and a reboot, every app serving (decision 0121)
+tools/timed-test.sh build && sudo tools/timed-test.sh ssh-install   # on a fresh server: installed over SSH in under 2 minutes, `self-host` a first deploy in under 10 (decision 0123)
 cargo nextest run -p weft-domain    # one crate's tests
 INSTA_UPDATE=always cargo nextest run -p weft-features snapshots   # after changing what the CLI prints or the API answers: rewrite their snapshots, then read the diff (decision 0122)
 cargo nextest run -p weft-features --no-capture   # the Cucumber features in specs/features, step by step
@@ -612,7 +613,9 @@ overhead, a wake storm, the agent's memory; `tools/load-test.sh`, decision 0118,
 serves, failing on any alert of medium risk or more that `tools/zap/accepted.tsv` does not accept with a reason
 (`tools/zap-scan.sh`, decision 0120), the chaos suite, which stops the control plane, takes the bucket out of reach,
 cuts the server off and restarts it with every app serving (`tools/chaos-test.sh`, decision 0121, its scenario `@chaos`
-in `specs/features/chaos.feature`), and the lockfile against RustSec's advisories as they are today. Each runs alone
+in `specs/features/chaos.feature`), the timed setup scenarios, each on a fresh runner of its own: a server connected over
+SSH running its agent in under 2 minutes, and self-hosting reaching a first deploy in under 10 (`tools/timed-test.sh`,
+decision 0123, its scenarios `@timed` in `specs/features/timed.feature`), and the lockfile against RustSec's advisories as they are today. Each runs alone
 with `-f suites=<name>`. Planned there as the code arrives (PRD, "Quality gates"): the VM matrix and
 real-vendor contracts.
 
