@@ -18,9 +18,11 @@
 # deployed". Each project freezes a minute after it is last asked, so the corpus never holds the server's memory at once.
 #
 # Each entry's outcome goes to target/conformance/results.tsv: the entry, deployed or not, the status the router gave,
-# and why not (the reason its deployment failed, or else the build's last line). Judged, the run fails if an entry
-# tools/conformance/deployed.txt lists did not deploy: a drop in the pass rate, which blocks a release. Entries that
-# deploy and are not listed are printed, to add.
+# why not (the reason its deployment failed, or else the build's last line), and why its first deploy failed when it
+# was deployed twice. An entry tools/conformance/deployed.txt lists that does not deploy is deployed once more, as a
+# person would, before it counts: an app whose own build fails now and then must not stop a release at random.
+# Judged, the run fails if a listed entry did not deploy: a drop in the pass rate, which blocks a release. Entries
+# that deploy and are not listed are printed, to add, and so is every entry that deployed only on its second try.
 #
 # Its ports (control plane :4780, router :8180) and folders are its own, so the e2e stack can stay up beside it.
 # Builds go to target/release (or CARGO_TARGET_DIR); logs to target/conformance/log. Needs git, python3, openssl, curl
@@ -46,11 +48,14 @@ judge() { # <results.tsv>...
 import sys
 listed_file, target, *results = sys.argv[1:]
 listed = {l.strip() for l in open(listed_file) if l.strip() and not l.startswith("#")}
-outcome = {}
+outcome, retried = {}, {}
 for path in results:
     for line in open(path):
-        entry, result, *_ = line.rstrip("\n").split("\t")
+        entry, result, *rest = line.rstrip("\n").split("\t")
         outcome[entry] = result
+        first = rest[2] if len(rest) > 2 else ""
+        if first and result == "deployed":
+            retried[entry] = first
 deployed = {e for e, r in outcome.items() if r == "deployed"}
 dropped = sorted(e for e in listed if e in outcome and e not in deployed)
 missing = sorted(e for e in listed if e not in outcome)
@@ -60,6 +65,7 @@ print(f"  {len(deployed)} of {len(outcome)} entries deployed with no edits: {rat
 for e in dropped: print(f"  DROPPED: {e} deployed last time and did not now")
 for e in missing: print(f"  GONE: {e} is listed in deployed.txt and is no longer in the corpus: take it out")
 for e in new: print(f"  NEW: {e} deployed and is not listed: add it to deployed.txt")
+for e, why in sorted(retried.items()): print(f"  SECOND TRY: {e} deployed only when deployed again; the first time: {why}")
 sys.exit(1 if dropped or missing else 0)
 PY
 }
@@ -246,6 +252,28 @@ if config is not None:
     print("    vercel.json: " + json.dumps(config, separators=(",", ":"))[:600])
 PY
 }
+deploy_entry() { # <project>: deployed, and its outcome in outcome, code, why, status and id
+  weft deploy "$1" > /dev/null
+  outcome="not deployed" code=- why="" status=none id=-
+  for _ in $(seq 1 $((MINUTES * 12))); do
+    read -r id status <<< "$(status_of "$1")"
+    case "$status" in ready | failed | skipped) break ;; esac
+    sleep 5
+  done
+  case "$status" in
+    ready)
+      code=$(curl -s --noproxy '*' --max-time 30 -o "$R/answer" -w '%{http_code}' -H "Host: $1.weft.localhost" \
+        "http://127.0.0.1:$ROUTER/" || echo 000)
+      if [ "$code" -ge 200 ] && [ "$code" -lt 500 ] && ! grep -q "^No app is deployed at" "$R/answer"; then
+        outcome=deployed
+      else
+        why="ready, and the router answered $code"
+      fi ;;
+    failed) why=$(last_line "$1" "$id") ;;
+    skipped) why="its own vercel.json turned the deploy away" ;;
+    *) why="not built within $MINUTES minutes" ;;
+  esac
+}
 i=0
 while IFS=$'\t' read -r entry src top folder; do
   i=$((i + 1))
@@ -254,27 +282,18 @@ while IFS=$'\t' read -r entry src top folder; do
   [ "$folder" = "$top" ] || root=(--root-directory "${folder#"$top"/}")
   weft projects create "$name" --repo "corpus/$name" "${root[@]}" --production-branch main > /dev/null
   weft projects update "$name" --freeze-production 1 > /dev/null
-  weft deploy "$name" > /dev/null
-  outcome="not deployed" code=- why=""
-  for _ in $(seq 1 $((MINUTES * 12))); do
-    read -r id status <<< "$(status_of "$name")"
-    case "$status" in ready | failed | skipped) break ;; esac
-    sleep 5
-  done
-  case "$status" in
-    ready)
-      code=$(curl -s --noproxy '*' --max-time 30 -o "$R/answer" -w '%{http_code}' -H "Host: $name.weft.localhost" \
-        "http://127.0.0.1:$ROUTER/" || echo 000)
-      if [ "$code" -ge 200 ] && [ "$code" -lt 500 ] && ! grep -q "^No app is deployed at" "$R/answer"; then
-        outcome=deployed
-      else
-        why="ready, and the router answered $code"
-      fi ;;
-    failed) why=$(last_line "$name" "$id") ;;
-    skipped) why="its own vercel.json turned the deploy away" ;;
-    *) why="not built within $MINUTES minutes" ;;
-  esac
-  printf '%s\t%s\t%s\t%s\n' "$entry" "$outcome" "$code" "$why" | tee -a "$U/results.tsv" | cut -c1-240
+  deploy_entry "$name"
+  first=""
+  # An entry that deployed last time and not now is deployed once more, as a person would deploy again, before it
+  # counts as dropped: an app whose own build fails now and then (one whose prerender once read its own cache file
+  # empty) would otherwise stop a release at random. Each second try is named when the run is judged.
+  if [ "$outcome" != deployed ] && grep -qxF "$entry" "$DEPLOYED"; then
+    first=$why
+    [ "$status" != failed ] || explain "$src" "$folder"
+    say "  $entry did not deploy ($first): deploying it once more"
+    deploy_entry "$name"
+  fi
+  printf '%s\t%s\t%s\t%s\t%s\n' "$entry" "$outcome" "$code" "$why" "$first" | tee -a "$U/results.tsv" | cut -c1-240
   [ "$status" != failed ] || explain "$src" "$folder"
 done < "$R/mine.tsv"
 holds "When each entry of the corpus is deployed with no edits, as production"

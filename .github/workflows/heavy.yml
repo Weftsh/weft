@@ -37,7 +37,7 @@
 # - Conformance: the vercel.json corpus, every folder holding a vercel.json in the public repositories
 #   tools/conformance/sources.tsv names at the commits it pins, each deployed with no edits as production on this commit
 #   built as a release, in ten parts side by side, then judged together: an entry tools/conformance/deployed.txt lists
-#   that does not deploy fails it, and the pass rate is reported against the target of 90 in 100
+#   that does not deploy, deployed a second time, fails it, and the pass rate is reported against the target of 90 in 100
 #   (tools/conformance-test.sh, decision 0131). A release refuses a commit this has not passed on. Each part's outcomes
 #   and logs are kept as an artifact.
 name: Heavy suites
