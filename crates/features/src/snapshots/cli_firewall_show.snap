@@ -1,0 +1,11 @@
+---
+source: crates/features/src/snapshots.rs
+---
+$ weft firewall show shop
+exit 0
+--- stdout
+shop's firewall:
+  block  203.0.113.0/24
+  No rate limit.
+--- stderr
+(nothing)

@@ -1,0 +1,9 @@
+---
+source: crates/features/src/snapshots.rs
+---
+GET /v1/projects/shop/blobs
+409
+{
+  "code": "conflict",
+  "message": "blobs live in the team's own bucket, and none is connected: connect one with `weft storage connect`"
+}

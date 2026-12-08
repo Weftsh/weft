@@ -1,0 +1,11 @@
+---
+source: crates/features/src/snapshots.rs
+---
+$ weft access show shop
+exit 0
+--- stdout
+shop's previews are open to:
+  team-members
+Production is public.
+--- stderr
+(nothing)

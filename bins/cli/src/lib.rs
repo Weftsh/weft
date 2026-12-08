@@ -16,6 +16,7 @@ mod billing;
 mod blobs;
 mod changes;
 mod client;
+mod clock;
 mod clouds;
 mod credentials;
 mod deploy;
@@ -58,6 +59,7 @@ pub use args::{
     ProjectsCommand, TokensCommand, command_for,
 };
 use client::{Client, segment};
+pub(crate) use clock::now_millis;
 pub(crate) use done::{Done, LoggedIn};
 
 pub const DEFAULT_API: &str = "http://127.0.0.1:4700";
@@ -361,9 +363,18 @@ pub(crate) fn read_value(input: &mut dyn BufRead) -> Result<String, ApiError> {
     Ok(trimmed.to_owned())
 }
 
-pub(crate) fn now_millis() -> u64 {
-    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-    u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+/// [`run_with`], as if the time were `now_ms` (milliseconds since the epoch) wherever a command says how long ago
+/// something was, so what it prints is the same from one day to the next: for tests that hold its output whole.
+pub fn run_at(
+    now_ms: u64,
+    argv: impl IntoIterator<Item = String>,
+    env: impl Fn(&str) -> Option<String>,
+    input: &mut dyn BufRead,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+    open: Open<'_>,
+) -> i32 {
+    clock::at(now_ms, || run_with(argv, env, input, out, err, open))
 }
 
 #[cfg(test)]

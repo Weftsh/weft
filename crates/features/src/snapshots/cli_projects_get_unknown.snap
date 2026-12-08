@@ -1,0 +1,9 @@
+---
+source: crates/features/src/snapshots.rs
+---
+$ weft projects get nope
+exit 5
+--- stdout
+(nothing)
+--- stderr
+error: no project called nope

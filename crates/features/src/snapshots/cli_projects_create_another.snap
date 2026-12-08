@@ -1,0 +1,15 @@
+---
+source: crates/features/src/snapshots.rs
+---
+$ weft projects create blog --repo acme/blog
+exit 0
+--- stdout
+Created blog
+  repo    acme/blog
+  root    (the repository's root)
+  branch  main
+  url     https://blog.weft.test
+  freeze  previews after 15 idle minutes (default); production stays on (default)
+  build   (the repository's or its framework's)
+--- stderr
+(nothing)

@@ -1,6 +1,6 @@
 [package]
 name = "weft-features"
-description = "Runs the user promises in specs/features (Cucumber, as one test) against the real control plane, CLI and use cases, with fakes for the outside world"
+description = "Runs the user promises in specs/features (Cucumber, as one test) against the real control plane, CLI and use cases, with fakes for the outside world; and holds what the CLI prints and the API answers as snapshots, word for word"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -18,6 +18,7 @@ flate2.workspace = true
 serde_json.workspace = true
 tar.workspace = true
 image.workspace = true
+insta.workspace = true
 rustls.workspace = true
 tokio.workspace = true
 tokio-rustls.workspace = true

@@ -1,0 +1,9 @@
+---
+source: crates/features/src/snapshots.rs
+---
+GET /v1/github/repositories
+404
+{
+  "code": "not_found",
+  "message": "Weft's GitHub App is not set up on this control plane: its operator sets WEFT_GITHUB_APP_ID, WEFT_GITHUB_APP_SLUG and WEFT_GITHUB_APP_KEY"
+}

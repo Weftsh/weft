@@ -1,0 +1,19 @@
+---
+source: crates/features/src/snapshots.rs
+---
+$ weft activity
+exit 0
+--- stdout
+5m ago   the operator's token: firewall.block /v1/projects/shop/firewall/block
+5m ago   the operator's token: servers.connect /v1/servers
+5m ago   the operator's token: tokens.create /v1/tokens
+5m ago   the operator's token: bypass.create /v1/projects/shop/bypass-tokens
+5m ago   the operator's token: deployments.create /v1/projects/shop/deployments
+5m ago   the operator's token: deployments.create /v1/projects/shop/deployments
+5m ago   the operator's token: deployments.create /v1/projects/shop/deployments (dry run, not done)
+5m ago   the operator's token: domains.add /v1/projects/shop/domains
+5m ago   the operator's token: env.set /v1/projects/shop/env/API_URL
+5m ago   the operator's token: projects.create /v1/projects
+5m ago   the operator's token: projects.create /v1/projects
+--- stderr
+(nothing)

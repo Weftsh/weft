@@ -1,0 +1,9 @@
+---
+source: crates/features/src/snapshots.rs
+---
+GET /v1/projects/shop/jobs
+200
+{
+  "jobs": [],
+  "project": "shop"
+}

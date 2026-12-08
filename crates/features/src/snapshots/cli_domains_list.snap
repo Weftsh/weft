@@ -1,0 +1,12 @@
+---
+source: crates/features/src/snapshots.rs
+---
+$ weft domains list shop
+exit 0
+--- stdout
+DOMAIN            STATUS   TYPE  NAME  VALUE
+www.shop.example  waiting  -     -     once shop runs on a server
+
+www.shop.example: DNS has no record for it yet: make the record shown.
+--- stderr
+(nothing)

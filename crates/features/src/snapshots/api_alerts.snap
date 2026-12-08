@@ -1,0 +1,6 @@
+---
+source: crates/features/src/snapshots.rs
+---
+GET /v1/alerts
+200
+[]

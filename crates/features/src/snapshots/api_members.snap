@@ -1,0 +1,8 @@
+---
+source: crates/features/src/snapshots.rs
+---
+GET /v1/members
+200
+{
+  "members": []
+}

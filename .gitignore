@@ -9,3 +9,6 @@ node_modules/
 # TLC working files, should a spec be checked in place.
 states/
 *.out
+# insta's proposed snapshots, written beside a snapshot that differs; accepted by INSTA_UPDATE=always or removed.
+*.snap.new
+*.pending-snap

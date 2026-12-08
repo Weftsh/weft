@@ -25,6 +25,8 @@ mod browser;
 #[cfg(test)]
 mod scripted;
 #[cfg(test)]
+mod snapshots;
+#[cfg(test)]
 mod steps;
 #[cfg(test)]
 mod world;

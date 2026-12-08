@@ -1,0 +1,10 @@
+---
+source: crates/features/src/snapshots.rs
+---
+$ weft env list shop
+exit 0
+--- stdout
+NAME     ENVIRONMENTS
+API_URL  production, preview
+--- stderr
+(nothing)

@@ -1,0 +1,11 @@
+---
+source: crates/features/src/snapshots.rs
+---
+$ weft deploy shop
+exit 0
+--- stdout
+Deploying shop (main) as rev_4: building.
+It serves at its URL once a server has built it.
+  url   https://main--shop.preview.test
+--- stderr
+(nothing)

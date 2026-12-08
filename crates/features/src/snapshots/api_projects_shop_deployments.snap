@@ -1,0 +1,25 @@
+---
+source: crates/features/src/snapshots.rs
+---
+GET /v1/projects/shop/deployments
+200
+[
+  {
+    "branch": "feature/login",
+    "created_at": 1000,
+    "id": "rev_6",
+    "production": false,
+    "status": "building",
+    "url": "https://feature-login--shop.preview.test",
+    "waits": "no server yet: connect one, and the build starts on it"
+  },
+  {
+    "branch": "main",
+    "created_at": 1000,
+    "id": "rev_4",
+    "production": false,
+    "status": "building",
+    "url": "https://main--shop.preview.test",
+    "waits": "no server yet: connect one, and the build starts on it"
+  }
+]

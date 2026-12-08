@@ -1,0 +1,84 @@
+---
+source: crates/features/src/snapshots.rs
+---
+GET /v1/activity
+200
+[
+  {
+    "at": 1000,
+    "by": "the operator's token",
+    "done": true,
+    "what": "firewall.block /v1/projects/shop/firewall/block",
+    "why": ""
+  },
+  {
+    "at": 1000,
+    "by": "the operator's token",
+    "done": true,
+    "what": "servers.connect /v1/servers",
+    "why": ""
+  },
+  {
+    "at": 1000,
+    "by": "the operator's token",
+    "done": true,
+    "what": "tokens.create /v1/tokens",
+    "why": ""
+  },
+  {
+    "at": 1000,
+    "by": "the operator's token",
+    "done": true,
+    "what": "bypass.create /v1/projects/shop/bypass-tokens",
+    "why": ""
+  },
+  {
+    "at": 1000,
+    "by": "the operator's token",
+    "done": true,
+    "what": "deployments.create /v1/projects/shop/deployments",
+    "why": ""
+  },
+  {
+    "at": 1000,
+    "by": "the operator's token",
+    "done": true,
+    "what": "deployments.create /v1/projects/shop/deployments",
+    "why": ""
+  },
+  {
+    "at": 1000,
+    "by": "the operator's token",
+    "done": false,
+    "what": "deployments.create /v1/projects/shop/deployments (dry run, not done)",
+    "why": ""
+  },
+  {
+    "at": 1000,
+    "by": "the operator's token",
+    "done": true,
+    "what": "domains.add /v1/projects/shop/domains",
+    "why": ""
+  },
+  {
+    "at": 1000,
+    "by": "the operator's token",
+    "done": true,
+    "what": "env.set /v1/projects/shop/env/API_URL",
+    "why": ""
+  },
+  {
+    "at": 1000,
+    "by": "the operator's token",
+    "done": true,
+    "what": "projects.create /v1/projects",
+    "why": ""
+  },
+  {
+    "at": 1000,
+    "by": "the operator's token",
+    "done": true,
+    "what": "projects.create /v1/projects",
+    "why": ""
+  }
+]

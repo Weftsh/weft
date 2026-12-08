@@ -1,0 +1,9 @@
+---
+source: crates/features/src/snapshots.rs
+---
+$ weft whoami
+exit 0
+--- stdout
+the operator's token (WEFT_TOKEN)
+--- stderr
+(nothing)

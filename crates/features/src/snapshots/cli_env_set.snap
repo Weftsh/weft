@@ -1,0 +1,10 @@
+---
+source: crates/features/src/snapshots.rs
+---
+$ weft env set shop API_URL https://api.shop.example
+exit 0
+--- stdout
+Set API_URL for production and preview on shop.
+It applies from the next deploy.
+--- stderr
+(nothing)

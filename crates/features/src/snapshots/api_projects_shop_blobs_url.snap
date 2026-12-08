@@ -1,0 +1,9 @@
+---
+source: crates/features/src/snapshots.rs
+---
+GET /v1/projects/shop/blobs/url
+400
+{
+  "code": "invalid_input",
+  "message": "Failed to deserialize query string: missing field `path`"
+}

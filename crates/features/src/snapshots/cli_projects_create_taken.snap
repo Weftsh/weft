@@ -1,0 +1,9 @@
+---
+source: crates/features/src/snapshots.rs
+---
+$ weft projects create shop --repo acme/shop
+exit 6
+--- stdout
+(nothing)
+--- stderr
+error: shop is taken: a project's name is its address on the platform, so pick another

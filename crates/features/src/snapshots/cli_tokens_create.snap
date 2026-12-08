@@ -1,0 +1,12 @@
+---
+source: crates/features/src/snapshots.rs
+---
+$ weft tokens create --name claude --project shop
+exit 0
+--- stdout
+Made claude (tok_9): it reaches previews of shop, for 30 more days.
+Give it to the agent as WEFT_TOKEN. It is shown this once:
+
+  wbt_<random>
+--- stderr
+(nothing)

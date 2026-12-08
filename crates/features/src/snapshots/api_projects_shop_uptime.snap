@@ -1,0 +1,11 @@
+---
+source: crates/features/src/snapshots.rs
+---
+GET /v1/projects/shop/uptime
+200
+{
+  "answered": 0,
+  "checked": 0,
+  "checks": [],
+  "outages": []
+}
