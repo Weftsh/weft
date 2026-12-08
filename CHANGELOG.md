@@ -24,6 +24,8 @@ The first release, 0.1.0, will hold everything below.
 
 - Connect an Ubuntu or Debian server over SSH, or have Weft create one in a connected DigitalOcean, Hetzner or Vultr
   account, locked down from its first boot.
+- A fresh Ubuntu server connected over SSH has its agent calling in under 2 minutes, and self-hosting reaches a
+  first deploy in under 10, timed on fresh machines by `tools/timed-test.sh` before each release.
 - Every app and build in a container of its own, held to its memory, CPU and process limits; a build serves, and is
   configured by, its own files and nothing else on the server, whatever links it leaves.
 - Idle apps freeze and wake on the next request, so one server holds many. Fifty visitors arriving at once at a

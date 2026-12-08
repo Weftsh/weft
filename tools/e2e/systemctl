@@ -7,7 +7,8 @@
 # KillMode=process (as the agent's is), else its whole process group. A Type=oneshot unit (the firewall's) runs to
 # its end before start returns, and stays active once it succeeded with RemainAfterExit=yes; a unit's Requires are
 # started first, and it does not start when one fails. daemon-reload does nothing; enable records nothing;
-# is-active says whether the unit's main process lives, or its oneshot succeeded.
+# is-active says whether the unit's main process lives, or its oneshot succeeded. A .path unit is taken and watches
+# nothing: start the service it names by hand when its path changes.
 set -euo pipefail
 RUN=/run/weft-systemctl
 mkdir -p "$RUN"
@@ -111,6 +112,8 @@ for arg in "$@"; do
   case "$arg" in
     --now) now=true ;;
     -*) ;;
+    # A path unit (the edge's, decision 0086) is taken and does nothing: the stand-in watches no paths.
+    *.path) ;;
     *) units+=("${arg%.service}") ;;
   esac
 done

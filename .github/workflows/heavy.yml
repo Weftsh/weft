@@ -25,6 +25,9 @@
 #   bucket out of reach, the server cut off from the control plane and the server restarting with everything on it
 #   killed; every visitor answered until the restart, and the apps back after it (tools/chaos-test.sh, decision 0121).
 #   Its logs are kept as an artifact.
+# - Timed: this commit published as a release and installed on a fresh runner of its own for each part, as a person's
+#   server has it: connected over SSH with its agent calling in under 2 minutes, and self-hosted with a first deploy
+#   answering under 10 (tools/timed-test.sh, decision 0123). Each part's logs and times are kept as an artifact.
 # - Advisories: the lockfile against RustSec's database as it is today (cargo-deny, decision 0119), which CI asks only
 #   of a change to a manifest.
 name: Heavy suites
@@ -33,7 +36,7 @@ on:
   workflow_dispatch:
     inputs:
       suites:
-        description: "The suites to run, space-separated (mutants fuzz upgrade load chaos zap advisories), or all"
+        description: "The suites to run, space-separated (mutants fuzz upgrade load chaos timed zap advisories), or all"
         required: false
         default: all
       from:
@@ -247,6 +250,50 @@ jobs:
         with:
           name: chaos-logs
           path: target/chaos-test/log
+          retention-days: 14
+
+  timed:
+    if: inputs.suites == 'all' || contains(inputs.suites, 'timed')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [ssh-install, self-host]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+      - name: Read the pinned toolchain
+        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      # The dashboard's files, which the control plane's release carries.
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: web/.node-version
+      - name: The dashboard, built
+        run: corepack enable && cd web && pnpm install --frozen-lockfile && pnpm --dir dashboard run build
+      - name: An sshd, as a fresh server has
+        if: matrix.part == 'ssh-install'
+        run: command -v sshd || [ -x /usr/sbin/sshd ] || (sudo apt-get update -q && sudo apt-get install -y -q openssh-server)
+      - name: This commit, published as a release
+        run: tools/timed-test.sh build
+      # As root, as a person installs Weft on their server; sudo passes nothing of this job's environment on.
+      - name: The timed scenario
+        run: sudo tools/timed-test.sh ${{ matrix.part }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: timed-${{ matrix.part }}
+          path: target/timed-test/log
           retention-days: 14
 
   zap:

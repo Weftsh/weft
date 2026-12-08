@@ -1,0 +1,181 @@
+#!/bin/bash
+# The timed setup scenarios (PRD, "Cucumber features": a fresh Ubuntu server connected over SSH runs the agent in under
+# 2 minutes, and self-hosting reaches a first deploy in under 10; decision 0123), run by the heavy suites' workflow and
+# by hand. It carries out specs/features/timed.feature, saying each step as it holds.
+#
+#   tools/timed-test.sh build          this tree built and published as release 0.0.1, as a user who has cargo
+#   sudo tools/timed-test.sh ssh-install   on a fresh server: a control plane installs Weft on it over SSH
+#   sudo tools/timed-test.sh self-host     on a fresh server: install/self-host.sh, then a first deploy
+#
+# Each timed part installs Weft on the machine it runs on, as root, as systemd services, so it needs a fresh Ubuntu or
+# Debian server: GitHub's runners are one, and each part runs on a runner of its own. It refuses a machine with Weft on
+# it already. Everything a person's server would download is downloaded (apt's packages, Postgres), but the release
+# itself is this tree, built (`build`, not timed) with a release key made for the test and served from 127.0.0.1:4784
+# as the Release workflow publishes one. ssh-install starts its own sshd on 127.0.0.1:2283, which takes root with the
+# key Weft makes, and a control plane on 127.0.0.1:4783 with its data in memory that may reach servers at private
+# addresses (WEFT_SSH_PRIVATE_ADDRESSES); the clock runs from connecting the server to its agent calling in.
+# self-host runs install/self-host.sh as its first line says, then deploys a folder with the weft command it
+# installed; the clock runs from the script's start to the site answering through the router. Logs and each step's
+# time go to target/timed-test/log. Needs git, python3, openssl, curl and ss, and sshd for ssh-install.
+set -eEuo pipefail
+PART=${1:-}
+case "$PART" in build | ssh-install | self-host) ;; *)
+  echo "usage: $0 build | ssh-install | self-host" >&2
+  exit 2
+  ;;
+esac
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+U=${WEFT_TIMED_DIR:-$ROOT/target/timed-test}
+export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$ROOT/target}
+VERSION=0.0.1 CP=4783 WWW=4784 SSH=2283
+TARGET=$([ "$(uname -m)" = aarch64 ] && echo aarch64 || echo x86_64)-unknown-linux-musl
+OUT=$U/www/v$VERSION
+LOG=$U/log
+mkdir -p "$LOG"
+
+say() { echo "$(date +%s.%N | cut -c1-14) $*" | tee -a "$LOG/steps.log"; }
+trap 'say "FAILED at line $LINENO: $BASH_COMMAND"' ERR
+holds() { say "✓ $*"; }
+fail() { say "FAILED: $*"; exit 1; }
+now() { date +%s.%N; }
+since() { python3 -c "import sys; print(f'{float(sys.argv[2]) - float(sys.argv[1]):.1f}')" "$1" "$(now)"; }
+within() { python3 -c "import sys; sys.exit(0 if float(sys.argv[1]) < float(sys.argv[2]) else 1)" "$1" "$2"; }
+
+if [ "$PART" = build ]; then
+  [ -f "$ROOT/web/dashboard/out/index.html" ] ||
+    fail "the dashboard is not built: pnpm --dir web install && pnpm --dir web/dashboard build"
+  mkdir -p "$U" && chmod 0755 "$U"
+  [ -f "$U/release.pem" ] || (umask 077 && openssl genpkey -algorithm ed25519 -out "$U/release.pem" 2> /dev/null)
+  # The key's public half, raw and in hexadecimal, as the Release workflow builds it into the agent.
+  PUB=$(openssl pkey -in "$U/release.pem" -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n')
+  say "building this tree as release $VERSION"
+  (cd "$ROOT" && WEFT_VERSION=$VERSION WEFT_RELEASE_PUBLIC_KEY=$PUB \
+    cargo build --locked -q -p weft-control-plane -p weft-agent -p weft-router -p weft-cli)
+  B=$CARGO_TARGET_DIR/debug pack=$U/pack
+  rm -rf "$U/www" "$pack" && mkdir -p "$OUT" "$pack/server" "$pack/control-plane"
+  cp "$B/weft-agent" "$B/weft-router" "$pack/server/"
+  cp "$B/weft-control-plane" "$B/weft" "$pack/control-plane/"
+  cp -R "$ROOT/web/dashboard/out" "$pack/control-plane/dashboard"
+  chmod -R a+rX "$pack" && chmod 0755 "$pack"/server/* "$pack"/control-plane/weft*
+  tar --sort=name --owner=0 --group=0 --numeric-owner -C "$pack/server" \
+    -czf "$OUT/weft-$VERSION-$TARGET.tar.gz" weft-agent weft-router
+  tar --sort=name --owner=0 --group=0 --numeric-owner -C "$pack/control-plane" \
+    -czf "$OUT/weft-control-plane-$VERSION-$TARGET.tar.gz" weft-control-plane weft dashboard
+  (cd "$OUT" && sha256sum -- weft-*.tar.gz > SHA256SUMS)
+  openssl pkeyutl -sign -inkey "$U/release.pem" -rawin -in "$OUT/SHA256SUMS" -out "$OUT/SHA256SUMS.sig"
+  cp "$B/weft" "$B/weft-control-plane" "$U/" && rm -rf "$pack" && chmod -R a+rX "$U/www" "$U/weft" "$U/weft-control-plane"
+  say "release $VERSION published in $OUT"
+  exit 0
+fi
+
+[ "$(id -u)" = 0 ] || fail "run this as root (sudo), on a fresh server Weft may be installed on"
+[ -f "$OUT/SHA256SUMS" ] || fail "no release to install: run $0 build first"
+for path in /etc/weft /var/lib/weft /etc/systemd/system/weft-agent.service; do
+  [ -z "$(ls -A "$path" 2> /dev/null)" ] || fail "Weft is on this machine already ($path): this is for a fresh server"
+done
+for port in $CP $WWW $SSH; do
+  if ss -ltnH "sport = :$port" | grep -q .; then fail "port $port is taken: is another timed test running?"; fi
+done
+rm -f "$LOG"/*.log
+# The run's own folder: its secrets, readable by root alone, where no one else may write (sshd's StrictModes refuses a
+# key under /tmp).
+R=$(mktemp -d /run/weft-timed.XXXXXX)
+PIDS=()
+cleanup() {
+  local status=$?
+  set +e
+  [ "$status" = 0 ] || journalctl -u weft-agent -u weft-router -u weft-control-plane --no-pager > "$LOG/journal.log" 2>&1
+  [ "$status" = 0 ] || cp /var/log/weft-*.log "$LOG/" 2> /dev/null
+  # What the install left, taken off as a person would (decision 0063), and the control plane self-host started.
+  [ ! -x /usr/local/bin/weft-uninstall ] || /usr/local/bin/weft-uninstall > "$LOG/uninstall.log" 2>&1
+  [ ! -f /etc/systemd/system/weft-control-plane.service ] || systemctl stop weft-control-plane 2> /dev/null
+  for pid in "${PIDS[@]}"; do kill "$pid" 2> /dev/null; done
+  [ ! -f "$R/ssh/sshd.pid" ] || kill "$(cat "$R/ssh/sshd.pid")" 2> /dev/null
+  rm -rf "$R"
+}
+trap cleanup EXIT
+
+# The release, served as GitHub serves a release's files.
+python3 -m http.server --bind 127.0.0.1 --directory "$U/www" "$WWW" > "$LOG/releases.log" 2>&1 &
+PIDS+=($!)
+wait_for() { # <what> <seconds> <command...>: until the command succeeds
+  local what=$1 seconds=$2; shift 2
+  for _ in $(seq 1 $((seconds * 5))); do "$@" > /dev/null 2>&1 && return 0; sleep 0.2; done
+  fail "$what, not within $seconds s"
+}
+wait_for "the release served" 10 curl -fsS "http://127.0.0.1:$WWW/v$VERSION/SHA256SUMS"
+# Lines of a log, each with the time it was written, for reading where the minutes went.
+stamped() { while IFS= read -r line; do echo "$(date +%s.%N | cut -c1-14) $line"; done; }
+
+if [ "$PART" = ssh-install ]; then
+  SSHD=$(command -v sshd || echo /usr/sbin/sshd)
+  [ -x "$SSHD" ] || fail "sshd is not here: apt-get install openssh-server"
+  # An sshd of the test's own, as a fresh server's: root by key alone, nothing of the machine's own sshd changed. PAM
+  # as Ubuntu's own sshd_config has it: without it, sshd refuses a key for an account whose password is locked (`!`).
+  mkdir -p "$R/ssh" /run/sshd && touch "$R/ssh/authorized_keys"
+  ssh-keygen -q -t ed25519 -N '' -f "$R/ssh/host_key"
+  cat > "$R/ssh/sshd_config" << SSHD
+Port $SSH
+ListenAddress 127.0.0.1
+HostKey $R/ssh/host_key
+AuthorizedKeysFile $R/ssh/authorized_keys
+PermitRootLogin prohibit-password
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM yes
+PidFile $R/ssh/sshd.pid
+SSHD
+  "$SSHD" -f "$R/ssh/sshd_config" -E "$LOG/sshd.log"
+  openssl rand -hex 32 > "$R/token"
+  WEFT_TOKEN=$(cat "$R/token") WEFT_LISTEN=127.0.0.1:$CP WEFT_PUBLIC_URL=http://127.0.0.1:$CP \
+    WEFT_RELEASES_URL=http://127.0.0.1:$WWW WEFT_RELEASE_VERSION=$VERSION WEFT_SSH_PRIVATE_ADDRESSES=1 \
+    "$U/weft-control-plane" > "$LOG/control-plane.log" 2>&1 &
+  PIDS+=($!)
+  weft() { WEFT_API_URL=http://127.0.0.1:$CP WEFT_TOKEN=$(cat "$R/token") "$U/weft" "$@"; }
+  wait_for "the control plane answering" 60 weft servers list
+  wait_for "sshd answering" 10 bash -c "exec 3<>/dev/tcp/127.0.0.1/$SSH"
+  holds "Given a control plane, and a fresh Ubuntu server that takes SSH"
+
+  start=$(now)
+  weft servers connect 127.0.0.1 --port "$SSH" --json > "$R/connected.json"
+  server=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$R/connected.json")
+  # The public half of Weft's key for it, added as its answer says, as the server's owner would.
+  sed -n "s/.*echo '\(ssh-ed25519 [^']*\)'.*/\1/p" "$R/connected.json" > "$R/ssh/authorized_keys"
+  [ -s "$R/ssh/authorized_keys" ] || fail "connecting $server said no key to add"
+  say "connected $server, its key added ($(since "$start") s)"
+  weft servers install "$server" 2>&1 | stamped > "$LOG/install.log"
+  holds "When the server is connected, its key added, and Weft installed on it over SSH"
+  online() { weft servers list --json | python3 -c '
+import json, sys
+sys.exit(0 if any(s["id"] == sys.argv[1] and s["status"] == "online" for s in json.load(sys.stdin)) else 1)' "$server"; }
+  wait_for "$server's agent calling in" 300 online
+  took=$(since "$start")
+  say "its agent called in $took s after it was connected"
+  within "$took" 120 || fail "over 2 minutes"
+  holds "Then its agent calls in, under 2 minutes after it was connected"
+  exit 0
+fi
+
+holds "Given a fresh Ubuntu server with this release published"
+start=$(now)
+WEFT_VERSION=$VERSION WEFT_RELEASES_URL=http://127.0.0.1:$WWW bash "$ROOT/install/self-host.sh" 2>&1 |
+  stamped > "$LOG/self-host.log"
+say "self-hosted ($(since "$start") s)"
+holds "When Weft is self-hosted on it in one command"
+setting() { sed -n "s/^$1=//p" "$2" | tail -n 1; }
+listen=$(setting WEFT_LISTEN /etc/weft/control-plane.env)
+domain=$(setting WEFT_PLATFORM_DOMAIN /etc/weft/control-plane.env)
+http_port=$(setting WEFT_ROUTER_LISTEN /etc/weft/router.env)
+api="http://127.0.0.1:${listen##*:}" http_port=${http_port##*:}
+weft() { WEFT_API_URL=$api WEFT_TOKEN=$(cat /etc/weft/token) /usr/local/bin/weft "$@"; }
+mkdir -p "$R/site"
+echo "<h1>Hello from a self-hosted Weft</h1>" > "$R/site/index.html"
+weft projects create hello --repo acme/hello > "$LOG/deploy.log"
+weft deploy hello --folder "$R/site" 2>&1 | stamped >> "$LOG/deploy.log"
+holds "And a site is deployed to it from a folder"
+answers() { curl -fsS -H "Host: hello.$domain" "http://127.0.0.1:$http_port/" | grep -q "Hello from a self-hosted Weft"; }
+wait_for "the site answering at hello.$domain" 600 answers
+took=$(since "$start")
+say "the site answered $took s after self-hosting began"
+within "$took" 600 || fail "over 10 minutes"
+holds "Then the site answers on its address, under 10 minutes after self-hosting began"
