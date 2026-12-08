@@ -37,17 +37,30 @@ stay out of a real account's way?
   fails to sign in on purpose, and OpenSSH from 9.8 refuses an address for a while after a few failures
   (`PerSourcePenalties`; its log said `activating ipv4 penalty of 16 seconds for penalty: failed authentication`).
   The run's own address is exempt (`PerSourcePenaltyExemptList 127.0.0.1`), no other. A real vendor has policies a
-  stand-in has not: read what the vendor logged before changing the contract.
+  stand-in has not: read what the vendor logged before changing the contract. Run 47982370577 then passed 9 of 9.
 - moto's server as the bucket: the ObjectStore contract, 11 of 11 cases, and 3 of the BlobStore contract's 6. moto
   checks no signature, so the other 3 (a URL refused once it has run out, for another method, or for another key) can
   pass only against a real bucket, which is what they are for.
 
+## The clouds
+
+`ComputeProvider`'s contract took an account rather than a token it knew (`weft_testkit::compute_provider::Account`):
+the token, region and size come from the run, and every server a case makes is named and tagged
+`weft-contract-<16 random hex>` (its addresses labelled so), never `weft`, so it meets no server of Weft's or of
+another case. Each case removes what it made before it ends, and the account keeps what it made as it makes it, so a
+case that fails half-way leaves a list behind. The jobs `digitalocean`, `hetzner` and `vultr` run it in a real
+account, one case at a time (a new account may hold only a few servers at once), with a guard per case
+(`crates/adapters/cloud/src/leftovers.rs`) that, however the case ended, removes its addresses, then its servers and any
+server the provider lists under its tag, asking again for up to five minutes while the provider refuses (a server it
+is still making may refuse to go), and names in the log whatever is still there. A test holds the guard against the
+DigitalOcean stand-in on every push, and fails with its sweep of the tag taken out. No run has met a real cloud yet:
+each needs the account's token as a secret, and its region and size as variables.
+
 ## Consequences
 
-- The rest of the ports come next, each needing a change to its contract before it can meet a real account:
-  `ComputeProvider` (its token, region, size and tag come from the run, every server it makes carries a tag of the
-  run's own, never `weft`, and is removed when it ends; a run spends a few cents), `Dns` (a zone of the run's choosing,
-  names of the run's own under it, removed when it ends) and `Analytics` (PostHog's capture answers alone).
+- The rest of the ports come next, each needing a change to its contract before it can meet a real account: `Dns` (a
+  zone of the run's choosing, names of the run's own under it, removed when it ends) and `Analytics` (PostHog's
+  capture answers alone).
 - Some contracts drive the vendor through doors only the stand-in has: Stripe's payments and a subscription's standing
   (`StripeHost::pay`, `set_status`, `expire`), GitHub's sign-in (a browser), an App's installation (made on GitHub's
   site), the mail a relay delivered (`Inbox`), Web Risk's listings and a Vercel project's fixtures. Each needs a way

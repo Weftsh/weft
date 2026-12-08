@@ -10,6 +10,10 @@ publish = false
 [lib]
 doctest = false
 
+[features]
+# Runs the contract against real accounts named by the run's settings: see `src/clouds_tests.rs`.
+clouds = []
+
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true

@@ -163,3 +163,11 @@ async fn blocking<T: Send + 'static>(
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod leftovers;
+
+#[cfg(test)]
+#[cfg(feature = "clouds")]
+#[path = "clouds_tests.rs"]
+mod clouds_tests;
