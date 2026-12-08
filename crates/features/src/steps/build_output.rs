@@ -107,7 +107,7 @@ fn build_script(extra: Extra<'_>) -> String {
 
 /// The function host runs under Node, which every CI runner has. Without it these scenarios cannot pass, so
 /// they say why rather than fail somewhere less clear.
-fn node_is_there() {
+pub(super) fn node_is_there() {
     let node = std::process::Command::new("node").arg("--version").output();
     assert!(
         node.is_ok_and(|out| out.status.success()),

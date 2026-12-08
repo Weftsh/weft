@@ -1,6 +1,8 @@
 use std::os::unix::fs::symlink;
 
-use weft_domain::{BuildOutput, ConfigKind, Service, ServiceKind};
+use weft_domain::{
+    API_HOST_COMMAND, ApiFunction, ApiFunctions, BuildOutput, ConfigKind, Service, ServiceKind,
+};
 use weft_testkit::TempDir;
 
 use super::*;
@@ -12,6 +14,26 @@ fn with_functions(root: Option<&str>) -> DeploySpec {
     let time_limits = [("api/hello".to_owned(), 30)].into_iter().collect();
     spec.output =
         Some(BuildOutput { functions: vec!["api/hello".to_owned()], time_limits, ..BuildOutput::default() });
+    spec
+}
+
+/// A deploy whose functions are in `api/`, one of them with a time limit.
+fn with_api() -> DeploySpec {
+    let mut spec = DeploySpec::empty(ConfigKind::Detected);
+    let function = |name: &str, file: &str| ApiFunction { name: name.to_owned(), file: file.to_owned() };
+    spec.api = Some(ApiFunctions {
+        functions: vec![
+            function("api/users/[id]", "api/users/[id].ts"),
+            function("api/hello", "api/hello.js"),
+        ],
+        extensions: vec!["js".to_owned(), "ts".to_owned()],
+        time_limits: [("api/hello".to_owned(), 5)].into_iter().collect(),
+    });
+    spec.services.push(Service {
+        name: "web".to_owned(),
+        command: API_HOST_COMMAND.to_owned(),
+        kind: ServiceKind::Web,
+    });
     spec
 }
 
@@ -32,9 +54,27 @@ fn writes_each_host_a_build_needs_in_its_root_directory() {
     let dir = work.path().join("apps/web/.weft");
     assert_eq!(std::fs::read_to_string(dir.join("function-host.mjs")).unwrap(), FUNCTION_HOST_SCRIPT);
     assert_eq!(std::fs::read_to_string(dir.join("function-limits.json")).unwrap(), r#"{"api/hello":30}"#);
+    assert_eq!(std::fs::read_to_string(dir.join("node-helpers.mjs")).unwrap(), NODE_HELPERS_SCRIPT);
+    assert_eq!(std::fs::read_to_string(dir.join("typescript-hooks.mjs")).unwrap(), TYPESCRIPT_HOOKS_SCRIPT);
     assert!(!dir.join("server-host.mjs").exists());
     write(&with_a_server(None), work.path()).unwrap();
     assert_eq!(std::fs::read_to_string(work.path().join(SERVER_HOST)).unwrap(), SERVER_HOST_SCRIPT);
+    assert_eq!(std::fs::read_to_string(work.path().join(TYPESCRIPT_HOOKS)).unwrap(), TYPESCRIPT_HOOKS_SCRIPT);
+    assert!(!work.path().join(FUNCTION_HOST).exists());
+}
+
+#[test]
+fn writes_the_function_host_with_the_file_and_time_limit_of_each_function_in_api() {
+    let work = TempDir::new("weft-hosts");
+    write(&with_api(), work.path()).unwrap();
+    let read = |path: &str| std::fs::read_to_string(work.path().join(path)).unwrap();
+    assert_eq!(read(FUNCTION_HOST), FUNCTION_HOST_SCRIPT);
+    assert_eq!(read(API_MANIFEST), r#"{"api/hello":"api/hello.js","api/users/[id]":"api/users/[id].ts"}"#);
+    assert_eq!(read(FUNCTION_LIMITS), r#"{"api/hello":5}"#);
+    assert_eq!(read(NODE_HELPERS), NODE_HELPERS_SCRIPT);
+    assert_eq!(read(TYPESCRIPT_HOOKS), TYPESCRIPT_HOOKS_SCRIPT);
+    // The command the deploy runs names the manifest and the host where they are.
+    assert!(API_HOST_COMMAND.contains(API_MANIFEST) && API_HOST_COMMAND.contains(FUNCTION_HOST));
 }
 
 #[test]
@@ -50,6 +90,7 @@ fn writes_nothing_for_a_build_that_needs_no_host() {
 fn never_writes_a_host_through_a_link_the_repository_left() {
     for (spec, link) in [
         (with_functions(None), ".weft"),
+        (with_api(), ".weft"),
         (with_a_server(None), ".weft"),
         (with_a_server(Some("apps/web")), "apps"),
         (with_functions(Some("apps/web")), "apps/web/.weft"),

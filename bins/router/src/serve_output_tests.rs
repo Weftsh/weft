@@ -14,7 +14,7 @@ use weft_testkit::TempDir;
 use crate::{RouterState, router};
 
 /// Stands in for the function host: says which function it was asked for, and with which path.
-async fn function_host() -> String {
+pub(super) async fn function_host() -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap().to_string();
     let app = axum::Router::new().fallback(any(|request: Request| async move {

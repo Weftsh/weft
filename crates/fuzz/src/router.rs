@@ -6,9 +6,9 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::OnceLock;
 
 use axum::http::Uri;
-use weft_domain::never_served;
+use weft_domain::{ApiRuntime, never_served, platform_file};
 use weft_router::parsers::{
-    decode_segment, file_for, image_parameter, preview_query, read_proxy_header, write_proxy_header,
+    Served, decode_segment, file_for, image_parameter, preview_query, read_proxy_header, write_proxy_header,
 };
 
 /// Whatever the bytes, the header is read or refused, never past the bytes it was given; and a header the router
@@ -44,7 +44,8 @@ fn addresses(data: &[u8]) -> Option<(SocketAddr, SocketAddr)> {
 }
 
 /// A URL path names a file under the build's root or nothing: never a file outside it, never one named by `..`, and,
-/// served from a checkout, never `.env`, `.git` or anything else Vercel would not upload. Each segment decodes as RFC
+/// served from a checkout, never `.env`, `.git` or anything else Vercel would not upload, nor a function's source in
+/// `api/`, nor, beside functions, anything in `api/` or a file only the platform reads. Each segment decodes as RFC
 /// 3986 says or not at all.
 pub fn url_path(data: &[u8]) {
     let Ok(url_path) = std::str::from_utf8(data) else { return };
@@ -53,13 +54,21 @@ pub fn url_path(data: &[u8]) {
         assert_eq!(decode_segment(segment), expected, "segment {segment:?}");
     }
     let root = site();
-    for (clean_urls, checkout) in [(false, false), (true, false), (false, true), (true, true)] {
-        let Some(file) = file_for(root, url_path, clean_urls, checkout) else { continue };
-        let inside = file.strip_prefix(root).unwrap_or_else(|_| panic!("{file:?} is outside {root:?}"));
-        assert!(file.is_file(), "{file:?} is not a file");
-        for part in inside.components() {
-            let Component::Normal(name) = part else { panic!("{inside:?} steps outside the root") };
-            assert!(!(checkout && never_served(&name.to_string_lossy())), "{inside:?} is never served");
+    for clean_urls in [false, true] {
+        for served in [Served::Output, Served::Checkout, Served::CheckoutWithFunctions] {
+            let Some(file) = file_for(root, url_path, clean_urls, served) else { continue };
+            let inside = file.strip_prefix(root).unwrap_or_else(|_| panic!("{file:?} is outside {root:?}"));
+            assert!(file.is_file(), "{file:?} is not a file");
+            for part in inside.components() {
+                let Component::Normal(name) = part else { panic!("{inside:?} steps outside the root") };
+                let refused = served != Served::Output && never_served(&name.to_string_lossy());
+                assert!(!refused, "{inside:?} is never served");
+            }
+            let inside = inside.to_string_lossy();
+            let function = served != Served::Output && ApiRuntime::of(&inside).is_some();
+            assert!(!function, "{inside:?} is a function's source, never served from a checkout");
+            let platform = served == Served::CheckoutWithFunctions && platform_file(&inside);
+            assert!(!platform, "{inside:?} is read only by the platform");
         }
     }
 }
@@ -79,6 +88,10 @@ fn site() -> &'static Path {
             ("root/.env", "SECRET=1"),
             ("root/.git/config", "[core]"),
             ("root/node_modules/.bin/x", "x"),
+            ("root/api/hello.js", "export default () => {}"),
+            ("root/api/index.html", "api"),
+            ("root/package.json", "{}"),
+            ("root/.weft/function-host.mjs", "host"),
             ("outside.txt", "outside"),
         ] {
             let file = base.join(path);

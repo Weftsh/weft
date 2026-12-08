@@ -3,7 +3,7 @@
 //! port), a redirect, or a status, after its middleware, if it has any, has had its say (`middleware`).
 
 use axum::extract::Request;
-use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use weft_domain::{OutputOutcome, OutputResolution, OutputRoutes, OutputStep};
 
@@ -59,16 +59,7 @@ pub(crate) async fn answer(
             (status, [(header::LOCATION, location)]).into_response()
         }
         OutputOutcome::Static(file) => file_at(target, routes, &file, request.headers()).await,
-        OutputOutcome::Function(_) if !target.app => {
-            text(StatusCode::BAD_GATEWAY, "This build's functions are not running.")
-        }
-        OutputOutcome::Function(name) => match HeaderValue::try_from(name) {
-            Ok(name) => {
-                request.headers_mut().insert(FUNCTION_HEADER, name);
-                target.to_app(&path, query.as_deref(), request).await
-            }
-            Err(_) => text(StatusCode::BAD_GATEWAY, "This build names a function the router cannot call."),
-        },
+        OutputOutcome::Function(name) => target.function(&name, &path, query.as_deref(), request).await,
         OutputOutcome::Status(404) | OutputOutcome::NotFound => not_found(site).await,
         OutputOutcome::Status(status) => {
             let status = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);

@@ -48,7 +48,8 @@ pub struct Running {
     /// repository with no `package.json`, or a build from before Weft provided runtimes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub toolchain: Option<Toolchain>,
-    /// A build output's functions by path, as `functions/<path>.func` names them: `fn`, `api/hello`.
+    /// A build output's functions by path, as `functions/<path>.func` names them (`fn`, `api/hello`), or those in
+    /// `api/` by path without their extension (`api/users/[id]`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub functions: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -65,6 +66,9 @@ impl Running {
             Site::Image { dockerfile: dockerfile.clone() }
         } else if spec.output.is_some() {
             Site::Output
+        } else if spec.api.is_some() {
+            // The router serves its files; its web process is the host of its functions in `api/` (decision 0135).
+            Site::Files { directory: spec.build.output_directory.clone() }
         } else if let Some(web) = spec.web() {
             Site::Server { command: web.command.clone(), framework: spec.build.framework.clone() }
         } else {
@@ -74,7 +78,11 @@ impl Running {
         Self {
             site,
             toolchain: spec.build.toolchain.filter(|_| spec.build.dockerfile.is_none()),
-            functions: spec.output.as_ref().map(|o| o.functions.clone()).unwrap_or_default(),
+            functions: match (&spec.output, &spec.api) {
+                (Some(output), _) => output.functions.clone(),
+                (None, Some(api)) => api.functions.iter().map(|function| function.name.clone()).collect(),
+                (None, None) => Vec::new(),
+            },
             workers: workers.map(|s| Worker { name: s.name.clone(), command: s.command.clone() }).collect(),
             crons: spec.crons.clone(),
         }

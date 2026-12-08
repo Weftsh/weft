@@ -8,6 +8,7 @@ mod agent_trial;
 pub mod agent_updates;
 pub mod alerts;
 pub mod allowances;
+mod api_functions;
 pub mod app_keys;
 pub mod autoscaling;
 pub mod background_jobs;

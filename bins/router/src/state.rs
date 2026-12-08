@@ -13,7 +13,7 @@ use weft_domain::Timestamp;
 use weft_domain::{AccessPolicy, DeploySpec, Grantee, OutputRoutes, RouteTable, TokenScope};
 use weft_ports::{Clock, ImageFetcher, ImageOptimizer, Tokens};
 
-use crate::files::Site;
+use crate::files::{Served, Site};
 use crate::firewall::{Guard, Loaded};
 use crate::lifecycle::{AgentLink, Lifecycle};
 use crate::load::{InFlight, Matched};
@@ -357,7 +357,8 @@ impl RouterState {
     }
 
     /// The files a build serves: its output directory, or the checkout itself. An app with no output
-    /// directory serves no files: its checkout is its source code, and the app answers everything.
+    /// directory serves no files: its checkout is its source code, and the app answers everything; but functions in
+    /// `api/` answer beside the checkout's files, as Vercel's do.
     /// Both are found in the project's root directory; a root that would leave the checkout serves nothing.
     pub(crate) fn site(&self, route: &HostRoute, spec: &DeploySpec) -> Option<Site> {
         let checkout = self.builds(route).join(&route.revision);
@@ -370,10 +371,14 @@ impl RouterState {
             Some(dir)
                 if Path::new(dir).components().all(|c| matches!(c, std::path::Component::Normal(_))) =>
             {
-                Some(Site { root: checkout.join(dir), clean_urls, checkout: false })
+                Some(Site { root: checkout.join(dir), clean_urls, served: Served::Output })
+            }
+            // Functions in `api/` answer only what the files do not (decision 0135).
+            _ if spec.api.is_some() => {
+                Some(Site { root: checkout, clean_urls, served: Served::CheckoutWithFunctions })
             }
             _ if spec.web().is_some() => None,
-            _ => Some(Site { root: checkout, clean_urls, checkout: true }),
+            _ => Some(Site { root: checkout, clean_urls, served: Served::Checkout }),
         }
     }
 

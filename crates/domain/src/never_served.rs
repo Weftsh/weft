@@ -1,10 +1,11 @@
 //! What a build served from its checkout (a static site with no output directory) never serves, at any
 //! depth: what Vercel never uploads, its default ignore list (version control, caches, dependencies, editor
-//! and OS litter, local env files), and, Weft's own addition, every `.env` file. On Vercel those files never
+//! and OS litter, local env files), and, Weft's own additions, every `.env` file and the `.weft` folder the agent
+//! writes the function host in. On Vercel those files never
 //! reach the server; on Weft the checkout is on the server, `.git` included, so the router must refuse them.
 
 /// Names refused wherever they appear in a path.
-const NAMES: [&str; 21] = [
+const NAMES: [&str; 22] = [
     ".hg",
     ".git",
     ".gitmodules",
@@ -26,6 +27,8 @@ const NAMES: [&str; 21] = [
     "venv",
     "CVS",
     ".env",
+    // Weft's own: the function host and what it reads, beside a build (decision 0135).
+    ".weft",
 ];
 
 /// Whether a path segment (already percent-decoded) names something a checkout never serves.

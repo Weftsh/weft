@@ -19,7 +19,7 @@ const DIR: &str = ".vercel/output";
 const FILE: &str = ".vercel/output/config.json";
 
 /// Where the agent writes the function host, and how it is started.
-pub const FUNCTION_HOST: &str = ".weft/function-host.mjs";
+pub use weft_domain::FUNCTION_HOST;
 /// Where the agent writes each function's time limit, beside the host, which reads it as it starts.
 pub const FUNCTION_LIMITS: &str = ".weft/function-limits.json";
 const HOST_COMMAND: &str = "WEFT_FUNCTIONS=.vercel/output/functions exec node .weft/function-host.mjs";

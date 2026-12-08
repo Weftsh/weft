@@ -14,24 +14,32 @@ use super::*;
 
 const ROOT: &str = "/var/lib/weft/toolchains";
 
+/// Reads every file of the checkout, as the agent does.
 fn open(dir: &Path) -> Box<dyn RepoFiles> {
-    let read = |name: &str| std::fs::read_to_string(dir.join(name)).ok();
-    let files: Vec<(String, String)> = ["vercel.json", "package.json"]
-        .iter()
-        .filter_map(|name| read(name).map(|t| ((*name).to_owned(), t)))
-        .collect();
+    let (mut files, mut folders) = (Vec::new(), vec![dir.to_path_buf()]);
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if let Ok(text) = std::fs::read_to_string(&path) {
+                let name = path.strip_prefix(dir).unwrap().to_string_lossy().into_owned();
+                files.push((name, text));
+            }
+        }
+    }
     let pairs: Vec<(&str, &str)> = files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
     Box::new(MemoryFiles::new(&pairs))
 }
 
-fn toolchains() -> MemoryToolchains {
+pub(super) fn toolchains() -> MemoryToolchains {
     let published = Published::usual();
     MemoryToolchains::new(ROOT.into(), published.node, published.managers)
 }
 
 /// Builds `files` with `toolchains`, as a rebuild of one that ran on `ran` when it is given: how it went, what each
 /// command was handed, and the lines it added to its log.
-fn build(
+pub(super) fn build(
     files: &[(&str, &str)],
     toolchains: &MemoryToolchains,
     ran: Option<&Toolchain>,
@@ -75,7 +83,7 @@ fn build(
     (outcome, runner.toolchains(), said.into_inner())
 }
 
-fn folder(tool: &str, version: &str) -> PathBuf {
+pub(super) fn folder(tool: &str, version: &str) -> PathBuf {
     Path::new(ROOT).join(tool).join(version)
 }
 

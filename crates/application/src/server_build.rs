@@ -4,7 +4,7 @@
 //! deploy a push started is skipped first if the project's own rules say so (decision 0068). Every command has
 //! the project's build cache's home, and the framework's cache is put back first and kept once all succeed
 //! (decision 0079). A repository with a `package.json` builds on the runtime it asks for, which the server provides
-//! (decision 0090).
+//! (decision 0090). Its functions in `api/` are found before it builds, as Vercel finds them (decision 0135).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -131,14 +131,16 @@ fn build_fetched(request: &BuildRequest<'_>, tools: &BuildTools<'_>, commit: Opt
         Ok(spec) => spec,
         Err(error) => return failed(error.to_string(), None),
     };
-    let root = request.root.map(ToString::to_string);
-    let Some(mut spec) = spec else {
-        // No config file and no package.json: the project's directory is served as it is.
-        let mut spec = DeploySpec::empty(ConfigKind::Detected);
-        spec.build.root_directory = root;
+    let nothing = spec.is_none();
+    let mut spec = spec.unwrap_or_else(|| DeploySpec::empty(ConfigKind::Detected));
+    spec.build.root_directory = request.root.map(ToString::to_string);
+    if let Err(reason) = crate::api_functions::find_api(&*files, &mut spec) {
+        return failed(reason, Some(spec));
+    }
+    if nothing && spec.web().is_none() {
+        // No config file, no package.json and no function to run: the project's directory is served as it is.
         return BuildOutcome::built(spec);
-    };
-    spec.build.root_directory = root;
+    }
     let mut merged = spec.build.env.clone();
     merged.extend(request.env.iter().map(|(k, v)| (k.clone(), v.clone())));
     let env: Vec<(String, String)> = merged.into_iter().collect();
@@ -175,7 +177,7 @@ fn build_fetched(request: &BuildRequest<'_>, tools: &BuildTools<'_>, commit: Opt
     match built_output(tools, &*(tools.open)(&dir), &spec) {
         Ok(Some(output)) => BuildOutcome::built(output),
         Ok(None) => {
-            if spec.output.is_none() && !spec.functions.is_empty() {
+            if spec.output.is_none() && spec.api.is_none() && !spec.functions.is_empty() {
                 let note = "applies to the functions a build leaves in .vercel/output; this app runs as a \
                             process, with no time limit per request";
                 spec.warn(spec.source.file(), "functions", note);

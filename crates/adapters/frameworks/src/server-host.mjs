@@ -3,20 +3,17 @@
 // build and starts as `node .weft/server-host.mjs <entry>`. The entry is loaded as a module; if it listens, it is
 // left to, on `PORT` whatever port it names, and otherwise its default export is served on `PORT`, as Vercel serves
 // it: a Node handler (Express), an app with a Node callback (Koa) or a `listen` of its own (Fastify), or a
-// web-standard `fetch` (Hono, Elysia, H3 2). On Node, a TypeScript entry and what it imports are compiled with the
-// project's own `typescript` when it has one, and otherwise run with Node's type stripping; a relative import with no
-// extension, or `.js` for a `.ts` file, finds the file that is there, as a bundler would.
+// web-standard `fetch` (Hono, Elysia, H3 2). A TypeScript entry runs as `typescript-hooks.mjs`, beside it, says.
 import http from 'node:http';
 import net from 'node:net';
-import fs from 'node:fs';
 import path from 'node:path';
 import * as modules from 'node:module';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
+import { typescriptHooks } from './typescript-hooks.mjs';
 
 const entry = path.resolve(process.argv[2] ?? '');
 const port = Number(process.env.PORT);
 const host = '127.0.0.1';
-const typescript = /\.[cm]?tsx?$/;
 
 // The first server the entry starts listens on PORT, whatever port it names: Weft chooses the port, as Vercel does
 // (where a server's own `listen(3000)` is never what serves). Any later one keeps what it asked for.
@@ -40,7 +37,7 @@ if (bunServe) {
   }
 }
 
-if (!globalThis.Bun && typeof modules.registerHooks === 'function') typescriptHooks();
+typescriptHooks(entry);
 
 const loaded = await import(pathToFileURL(entry).href);
 // What a module that listens does at once has been done by now; a server that waits on something first is not
@@ -114,53 +111,4 @@ async function web(app, req, res) {
     if (!res.headersSent) res.writeHead(500);
     res.end();
   }
-}
-
-/** Relative imports found as a bundler finds them, and TypeScript compiled by the project's own compiler. */
-function typescriptHooks() {
-  let compiler;
-  try {
-    compiler = modules.createRequire(entry)('typescript');
-  } catch {
-    compiler = null; // Node strips the types itself.
-  }
-  const tried = (specifier, base) => {
-    const bare = specifier.replace(/\.[cm]?js$/, '');
-    const names = [specifier, `${bare}.ts`, `${bare}.tsx`, `${bare}.mts`, `${bare}.cts`, `${specifier}.js`, `${specifier}.mjs`];
-    for (const index of ['index.ts', 'index.tsx', 'index.js', 'index.mjs']) names.push(`${specifier}/${index}`);
-    return names.map((name) => new URL(name, base)).find((url) => fs.statSync(url, { throwIfNoEntry: false })?.isFile());
-  };
-  modules.registerHooks({
-    resolve(specifier, context, next) {
-      try {
-        return next(specifier, context);
-      } catch (error) {
-        const relative = specifier.startsWith('./') || specifier.startsWith('../');
-        const found = relative && context.parentURL?.startsWith('file:') && tried(specifier, context.parentURL);
-        if (!found) throw error;
-        return next(found.href, context);
-      }
-    },
-    load(url, context, next) {
-      if (!compiler || !url.startsWith('file:') || !typescript.test(url) || url.includes('/node_modules/')) {
-        return next(url, context);
-      }
-      const file = fileURLToPath(url);
-      const source = fs.readFileSync(file, 'utf8');
-      const commonjs = file.endsWith('.cts') || (!file.endsWith('.mts') && !/^\s*(import|export)\s/m.test(source));
-      const { outputText } = compiler.transpileModule(source, {
-        fileName: file,
-        compilerOptions: {
-          module: commonjs ? compiler.ModuleKind.CommonJS : compiler.ModuleKind.ESNext,
-          target: compiler.ScriptTarget.ES2022,
-          jsx: compiler.JsxEmit.ReactJSX,
-          experimentalDecorators: true,
-          emitDecoratorMetadata: true,
-          esModuleInterop: true,
-          sourceMap: false,
-        },
-      });
-      return { format: commonjs ? 'commonjs' : 'module', source: outputText, shortCircuit: true };
-    },
-  });
 }

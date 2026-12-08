@@ -12,18 +12,29 @@ use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
-use weft_domain::never_served;
+use weft_domain::{ApiRuntime, never_served, platform_file};
 
 use crate::percent::{self, Malformed};
+
+/// Where a build's files are served from, which says what is never served.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Served {
+    /// Its output directory: every file in it.
+    Output,
+    /// Its checkout (no output directory): never `.git`, `.env` and the rest of what Vercel never uploads, nor the
+    /// source of a function in `api/`, which Vercel runs and never serves.
+    Checkout,
+    /// Its checkout, beside its functions in `api/` (decision 0135): nor anything in `api/`, nor the files only the
+    /// platform reads (`package.json`, the lockfiles, `middleware.js`, `README.md`).
+    CheckoutWithFunctions,
+}
 
 /// The files one build serves.
 #[derive(Debug, Clone)]
 pub(crate) struct Site {
     pub(crate) root: PathBuf,
     pub(crate) clean_urls: bool,
-    /// Served from the checkout itself (no output directory): `.git`, `.env` and the rest of what Vercel
-    /// never uploads are refused.
-    pub(crate) checkout: bool,
+    pub(crate) served: Served,
 }
 
 impl Site {
@@ -31,7 +42,7 @@ impl Site {
     /// `/about/`, the form `trailingSlash: true` redirects to) serves `about.html`. `None` for anything
     /// missing, refused, or outside the root.
     pub(crate) fn resolve(&self, url_path: &str) -> Option<PathBuf> {
-        resolve(&self.root, url_path, self.clean_urls, self.checkout)
+        resolve(&self.root, url_path, self.clean_urls, self.served)
     }
 
     /// The bytes of `found`, a file `resolve` named, read only if the file opened is this build's own.
@@ -68,17 +79,27 @@ fn inside(root: &Path, path: &Path) -> bool {
     path.starts_with(root)
 }
 
-pub fn resolve(root: &Path, url_path: &str, clean_urls: bool, checkout: bool) -> Option<PathBuf> {
-    let mut path = root.to_path_buf();
+pub fn resolve(root: &Path, url_path: &str, clean_urls: bool, served: Served) -> Option<PathBuf> {
+    let (mut path, mut segments) = (root.to_path_buf(), Vec::new());
     for segment in url_path.split('/').filter(|s| !s.is_empty()) {
         let segment = decode(segment)?;
         if segment == "." || segment == ".." || segment.contains(['/', '\\', '\0']) {
             return None;
         }
-        if checkout && never_served(&segment) {
+        if served != Served::Output && never_served(&segment) {
             return None;
         }
-        path.push(segment);
+        path.push(&segment);
+        segments.push(segment);
+    }
+    let named = segments.join("/");
+    let refused = match served {
+        Served::Output => false,
+        Served::Checkout => ApiRuntime::of(&named).is_some(),
+        Served::CheckoutWithFunctions => platform_file(&named),
+    };
+    if refused {
+        return None;
     }
     let found = if path.is_dir() {
         let index = path.join("index.html");
@@ -149,13 +170,13 @@ mod tests {
     fn serves_files_directories_and_clean_urls() {
         let dir = site();
         let root = dir.path();
-        assert_eq!(resolve(root, "/", false, false), Some(root.join("index.html")));
-        assert_eq!(resolve(root, "/docs/", false, false), Some(root.join("docs/index.html")));
-        assert_eq!(resolve(root, "/about", true, false), Some(root.join("about.html")));
-        assert_eq!(resolve(root, "/about/", true, false), Some(root.join("about.html")));
-        assert_eq!(resolve(root, "/about", false, false), None);
-        assert_eq!(resolve(root, "/v1.2", true, false), Some(root.join("v1.2.html")));
-        assert_eq!(resolve(root, "/a%20b.txt", false, false), Some(root.join("a b.txt")));
+        assert_eq!(resolve(root, "/", false, Served::Output), Some(root.join("index.html")));
+        assert_eq!(resolve(root, "/docs/", false, Served::Output), Some(root.join("docs/index.html")));
+        assert_eq!(resolve(root, "/about", true, Served::Output), Some(root.join("about.html")));
+        assert_eq!(resolve(root, "/about/", true, Served::Output), Some(root.join("about.html")));
+        assert_eq!(resolve(root, "/about", false, Served::Output), None);
+        assert_eq!(resolve(root, "/v1.2", true, Served::Output), Some(root.join("v1.2.html")));
+        assert_eq!(resolve(root, "/a%20b.txt", false, Served::Output), Some(root.join("a b.txt")));
     }
 
     #[test]
@@ -169,8 +190,40 @@ mod tests {
             "/%zz",
             "/a\\b",
         ] {
-            assert_eq!(resolve(dir.path(), path, true, false), None, "{path}");
+            assert_eq!(resolve(dir.path(), path, true, Served::Output), None, "{path}");
         }
+    }
+
+    #[test]
+    fn never_serves_a_function_s_source_nor_what_only_the_platform_reads_from_a_checkout() {
+        let dir = site();
+        for path in
+            ["api/hello.js", "api/users/[id].ts", "api/index.html", ".weft/function-host.mjs", "package.json"]
+        {
+            let file = dir.path().join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "source").unwrap();
+        }
+        let found = |path: &str, served| resolve(dir.path(), path, true, served).is_some();
+        for path in
+            ["/api/hello.js", "/api/hello%2ejs", "/api//users/%5Bid%5D.ts", "/.weft/function-host.mjs"]
+        {
+            assert!(
+                !found(path, Served::Checkout),
+                "{path}: a function's source, even from a deploy made before"
+            );
+            assert!(!found(path, Served::CheckoutWithFunctions), "{path}");
+        }
+        for path in ["/api", "/api/", "/api/index.html", "/package.json"] {
+            assert!(!found(path, Served::CheckoutWithFunctions), "{path}: only the platform reads it");
+        }
+        assert!(
+            found("/package.json", Served::Checkout),
+            "a site with no functions serves every file it holds"
+        );
+        assert!(found("/api/index.html", Served::Checkout));
+        assert!(found("/", Served::CheckoutWithFunctions) && found("/about", Served::CheckoutWithFunctions));
+        assert!(found("/api/hello.js", Served::Output), "an output directory serves every file it holds");
     }
 
     #[test]
@@ -178,7 +231,7 @@ mod tests {
         let dir = site();
         let secret = TempDir::new("router-files-secret");
         std::fs::write(secret.path().join("agent.env"), "WEFT_AGENT_TOKEN=x").unwrap();
-        let found = resolve(dir.path(), "/about", true, false).unwrap();
+        let found = resolve(dir.path(), "/about", true, Served::Output).unwrap();
         assert!(open_within(dir.path(), &found).is_some());
         std::fs::remove_file(&found).unwrap();
         std::os::unix::fs::symlink(secret.path().join("agent.env"), &found).unwrap();

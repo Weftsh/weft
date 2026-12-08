@@ -13,6 +13,8 @@ pub mod alerts;
 pub mod alias;
 pub mod allowance;
 pub mod analytics;
+pub mod api_functions;
+pub mod api_routes;
 pub mod app_key;
 pub mod app_ports;
 pub mod app_states;
@@ -122,6 +124,11 @@ pub use alerts::{
 };
 pub use alias::{AliasError, ProductionAlias, RevisionStatus};
 pub use analytics::{ATTRIBUTION, Captured, funnel};
+pub use api_functions::{
+    API_HOST_COMMAND, API_MANIFEST, ApiConflict, ApiFunction, ApiFunctions, ApiRuntime, FUNCTION_HOST,
+    platform_file,
+};
+pub use api_routes::{ApiHit, ApiRoutes, merge_query};
 pub use app_key::{
     API_VARIABLE, AppAsks, AppKey, AppRefused, KEY_VARIABLE, PLAIN_VARIABLES, PROJECT_VARIABLE,
 };

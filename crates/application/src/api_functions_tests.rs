@@ -1,0 +1,156 @@
+use std::time::Duration;
+
+use weft_adapter_fakes::MemoryFiles;
+use weft_domain::{FunctionRule, ToolchainAsk};
+
+use super::*;
+
+fn found(files: &[(&str, &str)], spec: DeploySpec) -> (Result<(), String>, DeploySpec) {
+    let mut spec = spec;
+    let result = find_api(&MemoryFiles::new(files), &mut spec);
+    (result, spec)
+}
+
+fn detected(files: &[(&str, &str)]) -> (Result<(), String>, DeploySpec) {
+    found(files, DeploySpec::empty(ConfigKind::Detected))
+}
+
+fn names(spec: &DeploySpec) -> Vec<&str> {
+    spec.api.iter().flat_map(|api| &api.functions).map(|function| function.name.as_str()).collect()
+}
+
+fn warned(spec: &DeploySpec) -> Vec<(&str, &str)> {
+    spec.warnings.iter().map(|warning| (warning.file.as_str(), warning.key.as_str())).collect()
+}
+
+#[test]
+fn runs_the_node_functions_in_api_in_the_function_host_on_the_newest_node() {
+    let (result, spec) = detected(&[
+        ("index.html", "<h1>hi</h1>"),
+        ("api/hello.js", "export default (req, res) => res.send('hi')"),
+        ("api/users/[id].ts", "export default () => {}"),
+        ("api/_lib/db.js", "export const db = {}"),
+    ]);
+    assert_eq!(result, Ok(()));
+    assert_eq!(names(&spec), ["api/users/[id]", "api/hello"], "the deepest first, as Vercel tries them");
+    let web = spec.web().map(|service| service.command.as_str());
+    assert_eq!(web, Some(API_HOST_COMMAND), "the function host answers what the files do not");
+    assert_eq!(
+        spec.build.toolchain_ask,
+        Some(ToolchainAsk::default()),
+        "a folder with no package.json runs on Node"
+    );
+    assert!(spec.warnings.is_empty(), "{:?}", spec.warnings);
+}
+
+#[test]
+fn names_a_function_in_another_language_and_runs_nothing_for_it() {
+    let (result, spec) = detected(&[("index.html", "hi"), ("api/hello.py", "def handler(): pass")]);
+    assert_eq!(result, Ok(()));
+    assert_eq!(names(&spec), Vec::<&str>::new());
+    assert_eq!(spec.api.as_ref().map(|api| api.extensions.clone()), Some(vec!["py".to_owned()]));
+    assert!(spec.web().is_none(), "nothing runs for a Python function");
+    assert_eq!(spec.build.toolchain_ask, None);
+    assert_eq!(warned(&spec), [("api/hello.py", "(whole file)")]);
+    assert!(spec.warnings.iter().all(|warning| warning.message.contains("a Python function")));
+}
+
+#[test]
+fn fails_the_deploy_for_two_functions_at_one_path_as_vercel_does() {
+    let (result, _) = detected(&[("api/user.js", ""), ("api/user.ts", "")]);
+    let error = result.unwrap_err();
+    assert!(error.starts_with("Two or more files have conflicting paths or names."), "{error}");
+    assert!(error.contains(r#"The path "api/user.js" has conflicts with "api/user.ts"."#), "{error}");
+}
+
+#[test]
+fn weighs_every_file_in_api_against_a_function_s_path_and_leaves_node_modules_out() {
+    let (result, _) = detected(&[("api/user.js", ""), ("api/user.json", "{}")]);
+    assert!(result.unwrap_err().contains(r#""api/user.json""#), "a data file at a function's path collides");
+    let (result, spec) = detected(&[("api/user.js", ""), ("api/node_modules/user/index.js", "")]);
+    assert_eq!(result, Ok(()));
+    assert_eq!(names(&spec), ["api/user"]);
+}
+
+#[test]
+fn leaves_api_to_an_app_that_runs_its_own_server_and_says_its_functions_are_not_run() {
+    let mut spec = DeploySpec::empty(ConfigKind::Detected);
+    let server =
+        Service { name: "web".to_owned(), command: "node server.js".to_owned(), kind: ServiceKind::Web };
+    spec.services.push(server.clone());
+    spec.build.framework = Some("express".to_owned());
+    let (result, spec) = found(&[("server.js", ""), ("api/hello.js", "")], spec);
+    assert_eq!(result, Ok(()));
+    assert_eq!((spec.api.as_ref(), spec.services.as_slice()), (None, [server].as_slice()));
+    assert_eq!(warned(&spec), [("api/", "(whole folder)")]);
+}
+
+#[test]
+fn leaves_api_alone_where_the_framework_serves_it_or_the_app_says_how_it_runs() {
+    let mut remix = DeploySpec::empty(ConfigKind::Detected);
+    remix.build.framework = Some("remix".to_owned());
+    for spec in [remix, DeploySpec::empty(ConfigKind::Procfile), DeploySpec::empty(ConfigKind::Dockerfile)] {
+        let (result, spec) = found(&[("api/hello.js", "")], spec);
+        assert_eq!((result, spec.api, spec.warnings.len()), (Ok(()), None, 0));
+    }
+}
+
+#[test]
+fn finds_nothing_in_a_project_with_no_functions() {
+    let (result, spec) = detected(&[("index.html", ""), ("api/README.md", ""), ("api/.env.js", "")]);
+    assert_eq!((result, spec.api, spec.services.len()), (Ok(()), None, 0));
+}
+
+#[test]
+fn gives_each_function_the_time_limit_vercel_json_names_its_file_with() {
+    let mut spec = DeploySpec::empty(ConfigKind::Vercel);
+    spec.functions = vec![
+        FunctionRule { pattern: "api/slow.ts".to_owned(), timeout: Some(Duration::from_secs(60)) },
+        FunctionRule { pattern: "api/*.go".to_owned(), timeout: None },
+        FunctionRule { pattern: "lib/*.js".to_owned(), timeout: Some(Duration::from_secs(5)) },
+    ];
+    let (result, spec) = found(&[("api/slow.ts", ""), ("api/fast.js", "")], spec);
+    assert_eq!(result, Ok(()));
+    let limits = spec.api.as_ref().map(|api| api.time_limits.clone()).unwrap_or_default();
+    assert_eq!(limits.into_iter().collect::<Vec<_>>(), [("api/slow".to_owned(), 60)]);
+    assert_eq!(warned(&spec), [("vercel.json", "functions.lib/*.js")]);
+}
+
+#[test]
+fn says_the_functions_run_on_node_where_the_project_asks_for_bun() {
+    let mut spec = DeploySpec::empty(ConfigKind::Vercel);
+    spec.build.bun = Some(1);
+    let (_, spec) = found(&[("api/hello.ts", "")], spec);
+    assert_eq!(warned(&spec), [("vercel.json", "bunVersion")]);
+}
+
+/// A folder of `count` data files beside one function, listed without holding them.
+struct Many(usize);
+
+impl RepoFiles for Many {
+    fn read(&self, _: &str) -> Option<Vec<u8>> {
+        None
+    }
+
+    fn exists(&self, _: &str) -> bool {
+        true
+    }
+
+    fn list(&self, dir: &str) -> Vec<String> {
+        match dir {
+            "api" => vec!["data".to_owned(), "hello.js".to_owned()],
+            "api/data" => (0..self.0).map(|n| format!("{n}.json")).collect(),
+            _ => Vec::new(),
+        }
+    }
+}
+
+#[test]
+fn refuses_more_files_in_api_than_a_build_reads() {
+    let find = |count| find_api(&Many(count), &mut DeploySpec::empty(ConfigKind::Detected));
+    assert_eq!(find(MOST_FILES - 1), Ok(()));
+    assert_eq!(
+        find(MOST_FILES),
+        Err(format!("api/ holds more than {MOST_FILES} files, more than a build reads there"))
+    );
+}

@@ -25,6 +25,11 @@ The first release, 0.1.0, will hold everything below.
   edits: Weft runs the file that imports the framework, as Vercel does, in JavaScript or TypeScript, whether it exports
   its app or listens on a port of its own, with the files in `public` served first. A `server.js` with no `start`
   script runs the same way.
+- Functions in `api/` run with no configuration, as on Vercel: each Node file there answers at its own path
+  (`api/users/[id].ts` at `/api/users/42`), with Vercel's helpers on the request and response, web-standard handlers
+  and edge functions, beside the site's own files. Their source, and `package.json` and the lockfiles, are never
+  served, and no deploy serves a function's source any more, whenever it was built. Two functions that would answer
+  the same path stop the deploy; a function in a language Weft does not run is named on it.
 - `bunVersion` in `vercel.json` or `platform.json`, and `engines.bun` in `package.json`, run such a server on Bun, as
   on Vercel: Weft fetches the newest Bun beside the package manager that installs the app, and `engines.node` keeps
   the app on Node, with a warning that says so. An Elysia server that only calls `listen` now runs.
