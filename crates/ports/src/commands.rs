@@ -31,6 +31,23 @@ pub struct CommandSpec<'a> {
     /// The folders of the runtime Weft provided for the build (decision 0090), each `bin` first on the command's
     /// `PATH`, in order: a runner that holds a build apart shows them read-only, at the paths they have on the server.
     pub toolchain: &'a [PathBuf],
+    /// Folders in `checkout` whose programs come first on the command's `PATH`, before the toolchain's: the
+    /// programs its dependencies installed (each `node_modules/.bin` from `dir` up to the checkout's top, nearest
+    /// first, as Vercel's builds have them). A runner that holds a build apart finds them in the checkout it shows.
+    pub programs: &'a [PathBuf],
+}
+
+/// Each `node_modules/.bin` from `dir` up to `checkout`, nearest first, as Vercel's builds put them on `PATH`
+/// (`getNodeBinPaths`): the programs a project's dependencies installed, in an app's own folder and at the top of the
+/// workspace it is in. None for a `dir` outside `checkout`.
+pub fn dependency_programs(dir: &Path, checkout: &Path) -> Vec<PathBuf> {
+    if !dir.starts_with(checkout) {
+        return Vec::new();
+    }
+    dir.ancestors()
+        .take_while(|folder| folder.starts_with(checkout))
+        .map(|folder| folder.join("node_modules").join(".bin"))
+        .collect()
 }
 
 /// How a command ended. `output_tail` is the end of its combined output, for a failure a person can read.
@@ -51,4 +68,34 @@ pub struct CommandError {
 
 pub trait CommandRunner {
     fn run(&self, spec: &CommandSpec<'_>) -> Result<CommandOutcome, CommandError>;
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use super::dependency_programs;
+
+    #[test]
+    fn finds_each_folder_of_programs_from_the_app_up_to_the_checkouts_top_nearest_first() {
+        let found = dependency_programs(Path::new("/b/rev/apps/web"), Path::new("/b/rev"));
+        let expected: Vec<PathBuf> = ["/b/rev/apps/web", "/b/rev/apps", "/b/rev"]
+            .iter()
+            .map(|folder| Path::new(folder).join("node_modules/.bin"))
+            .collect();
+        assert_eq!(found, expected);
+    }
+
+    #[test]
+    fn finds_the_checkouts_own_for_an_app_at_its_top_and_none_outside_it() {
+        assert_eq!(
+            dependency_programs(Path::new("/b/rev"), Path::new("/b/rev")),
+            [Path::new("/b/rev/node_modules/.bin")]
+        );
+        assert!(dependency_programs(Path::new("/b/other"), Path::new("/b/rev")).is_empty());
+        assert!(
+            dependency_programs(Path::new("/b/revision"), Path::new("/b/rev")).is_empty(),
+            "a sibling's name, not a folder in it"
+        );
+    }
 }

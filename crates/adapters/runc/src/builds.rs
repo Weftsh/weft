@@ -141,6 +141,7 @@ impl BuildContainers {
             home: None,
             image_root: None,
             toolchain: &[],
+            programs: &[],
         };
         let ran = self.run(&spec);
         drop(std::fs::remove_dir_all(&checkout));
@@ -257,6 +258,12 @@ fn build_config(common: &Common<'_>, spec: &CommandSpec<'_>, rootfs: &Path, scra
         return image_config(common, spec, args, image, scratch);
     }
     let mut env = config::env(common, spec.env);
+    // The programs its dependencies installed come first, in the checkout it is shown at its own path.
+    if let Some(path) = env.iter_mut().find(|entry| entry.starts_with("PATH=")) {
+        let programs =
+            spec.programs.iter().map(|folder| format!("{}:", folder.display())).collect::<String>();
+        path.insert_str("PATH=".len(), &programs);
+    }
     if let Some(home) = spec.home {
         // In place of the `/tmp` every container is given, before the project's own variables, which may name one.
         if let Some(own) = env.iter_mut().find(|entry| entry.as_str() == "HOME=/tmp") {
@@ -345,3 +352,7 @@ fn give(path: &Path, user: (u32, u32)) -> std::io::Result<()> {
 #[cfg(test)]
 #[path = "builds_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "builds_image_tests.rs"]
+mod image_tests;

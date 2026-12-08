@@ -155,12 +155,17 @@ fn build_fetched(request: &BuildRequest<'_>, tools: &BuildTools<'_>, commit: Opt
     if spec.build.dockerfile.is_some() {
         return crate::image_build::build_image(request, tools.images, spec, &dir, &env);
     }
-    let commands: Vec<String> =
-        [&spec.build.install_command, &spec.build.build_command, &spec.build.release_command]
-            .into_iter()
-            .flatten()
-            .cloned()
-            .collect();
+    // The install puts the dependencies' programs in place and runs with the toolchain's alone, as Vercel's does, so a
+    // `pnpm` a dependency installed never stands in for the one the build was given; the build and release commands
+    // find them first on their `PATH`.
+    let commands: Vec<(String, bool)> = [
+        (&spec.build.install_command, false),
+        (&spec.build.build_command, true),
+        (&spec.build.release_command, true),
+    ]
+    .into_iter()
+    .filter_map(|(command, programs)| Some((command.clone()?, programs)))
+    .collect();
     let caches = crate::build_cache::restore(request, tools, &spec);
     if let Err(reason) = run_commands(request, tools, &commands, &dir, &env, &folders) {
         return failed(reason, Some(spec));
@@ -206,18 +211,20 @@ fn provide(
     Ok(Some(provided))
 }
 
-/// Runs each command in `dir`, in turn, with the build cache's home and the toolchain's `folders`: why the first
-/// that failed failed.
+/// Runs each command in `dir`, in turn, with the build cache's home and the toolchain's `folders`, and the programs the
+/// dependencies installed where it says so: why the first that failed failed.
 fn run_commands(
     request: &BuildRequest<'_>,
     tools: &BuildTools<'_>,
-    commands: &[String],
+    commands: &[(String, bool)],
     dir: &Path,
     env: &[(String, String)],
     folders: &[PathBuf],
 ) -> Result<(), String> {
     let home = tools.cache.map(|cache| cache.home());
-    for command in commands {
+    let found = weft_ports::dependency_programs(dir, request.workdir);
+    for (command, programs) in commands {
+        let programs = if *programs { &found[..] } else { &[] };
         let run = CommandSpec {
             command,
             dir,
@@ -229,6 +236,7 @@ fn run_commands(
             home: home.as_deref(),
             image_root: None,
             toolchain: folders,
+            programs,
         };
         let outcome = tools.runner.run(&run).map_err(|error| error.to_string())?;
         if !outcome.succeeded {

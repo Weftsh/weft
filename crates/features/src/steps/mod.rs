@@ -61,6 +61,7 @@ mod rebuild;
 mod removal;
 mod replicas;
 mod reports;
+mod repositories;
 mod routing;
 mod running;
 mod runs;

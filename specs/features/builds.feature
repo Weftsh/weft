@@ -32,6 +32,15 @@ Feature: Builds on your servers
     Then the server built it and reported back
     And the router on that server answers "site.weft.test/" with "<h1>The site, from its own directory</h1>"
 
+  Scenario: A build command runs a program its dependencies installed, as on Vercel
+    Given I ran `weft projects create site --repo acme/monorepo --root-directory web/site`
+    And the repository acme/monorepo has a site in "web/site" whose build runs "greet", which its workspace's install puts in node_modules/.bin
+    And a server is connected
+    When I run `weft deploy site`
+    And the server takes its next job
+    Then the server built it and reported back
+    And the router on that server answers "site.weft.test/" with "hello from a dependency"
+
   Scenario: A failing build says why and production stays as it was
     Given the repository acme/shop builds with "echo 'Error: DATABASE_URL is not set' >&2; exit 1"
     And a server is connected

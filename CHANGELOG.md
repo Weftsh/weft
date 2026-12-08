@@ -18,6 +18,9 @@ The first release, 0.1.0, will hold everything below.
   folder of a workspace builds with the workspace's package manager, at the version its `packageManager` names, as
   `weft dev` runs it. A pnpm lockfile with no `packageManager` builds on the pnpm its version was written by, as on
   Vercel: pnpm 10 for today's lockfiles.
+- A build command, a release command and `weft run` find the programs the project's dependencies installed by their
+  names alone (`storybook build`, `prisma migrate deploy`), in the app's folder and at the top of the workspace it is
+  in, as Vercel's builds find them.
 - A preview for every branch, behind GitHub sign-in, linked from its pull request with a smoke test and a
   screenshot; share links for reviewers without GitHub, and bypass tokens for CI and coding agents.
 - Production on your own domain, with HTTPS certificates each server gets for itself, a check of the DNS record it
