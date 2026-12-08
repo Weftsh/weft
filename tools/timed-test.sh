@@ -92,6 +92,8 @@ cleanup() {
   for pid in "${PIDS[@]}"; do kill "$pid" 2> /dev/null; done
   [ ! -f "$R/ssh/sshd.pid" ] || kill "$(cat "$R/ssh/sshd.pid")" 2> /dev/null
   rm -rf "$R"
+  # Root wrote the logs (sshd its own, 0600): readable for whoever keeps them, as the workflow's artifact does.
+  chmod -R a+rX "$LOG"
 }
 trap cleanup EXIT
 

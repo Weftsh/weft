@@ -37,6 +37,11 @@ machine. Where do they run, and what does the clock measure?
 
 ## The first runs that passed
 
+On GitHub's runners (heavy run 47971105012, at `0af1345`), each part on a fresh runner of its own:
+
+- ssh-install: the agent called in 17.8 s after the server was connected.
+- self-host: self-hosted in 32.7 s, Postgres installed from apt, and the site answered 33.0 s after the script began.
+
 In this cloud sandbox, which has no systemd, each part ran in a mount namespace of its own, with `tools/e2e/systemctl`
 standing in for systemd and the machine's own Weft files left as they were:
 
@@ -46,8 +51,8 @@ standing in for systemd and the machine's own Weft files left as they were:
 
 ## Consequences
 
-- The numbers on GitHub's runner include apt downloading Postgres; a server further from Ubuntu's mirrors takes
-  longer, and the scenario holds the PRD's limit, not a typical time.
+- The numbers on GitHub's runner include apt installing Postgres, near Ubuntu's mirrors; a server further from them
+  takes longer, and the scenario holds the PRD's limit, not a typical time.
 - The parts need root, git, python3, openssl, curl and ss, and `ssh-install` needs sshd; the heavy job installs
   openssh-server where the runner lacks it.
 - What it does not time: installing over SSH on another machine across a network (the control plane and the server
