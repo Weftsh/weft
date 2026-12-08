@@ -62,6 +62,7 @@ impl FrameworkDetector for PackageJson {
             build_command,
             dev_command: package.has_script("dev").then(|| manager.run("dev")),
             framework: Some(framework.id().to_owned()),
+            env: plan.env.iter().map(|(key, value)| ((*key).to_owned(), (*value).to_owned())).collect(),
             ..BuildSettings::default()
         };
         let mut services = Vec::new();

@@ -231,8 +231,11 @@ impl BuildOutput {
 }
 
 impl OutputRoutes {
+    /// The function `dest` names. The root's is `index`, as `static/index.html` is the root's file: SvelteKit's Vercel
+    /// adapter writes a root it renders on request as `functions/index.func` and routes `/` to `dest: "/"`.
     fn function(&self, dest: &str) -> Option<String> {
-        let name = dest.split('?').next().unwrap_or(dest).trim_start_matches('/');
+        let path = dest.split('?').next().unwrap_or(dest).trim_start_matches('/');
+        let name = if path.is_empty() { "index" } else { path };
         self.functions.iter().find(|f| *f == name).cloned()
     }
 

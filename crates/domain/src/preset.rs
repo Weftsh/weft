@@ -40,7 +40,8 @@ impl DeploySpec {
         spec
     }
 
-    /// Fills each build setting this spec left unset from `preset`. The files it serves or the app it runs
+    /// Fills each build setting this spec left unset from `preset`, and each build variable its framework needs that
+    /// the spec does not set (Nitro's preset, decision 0138), whatever serves the app. The files it serves or the app it runs
     /// come from the preset only when the spec chose neither: a Procfile's processes and an
     /// `outputDirectory` stay as written. The preset's `bun` is `engines.bun`'s, which decides with the config's
     /// `bunVersion` whether the app runs on Bun.
@@ -61,6 +62,9 @@ impl DeploySpec {
         }
         if own.toolchain_ask.is_none() {
             own.toolchain_ask = build.toolchain_ask;
+        }
+        for (key, value) in build.env {
+            own.env.entry(key).or_insert(value);
         }
         if !chose_how_to_serve {
             own.output_directory = build.output_directory;
@@ -152,6 +156,24 @@ mod tests {
         assert_eq!(spec.build.build_command.as_deref(), Some("npm run build"));
         assert_eq!(spec.build.output_directory, None);
         assert_eq!(spec.services, [web("node server.js")]);
+    }
+
+    #[test]
+    fn gives_the_build_the_variables_its_framework_needs_below_the_configurations_own() {
+        let mut build = settings("npm install", "nuxt build", None);
+        build.env = [("NITRO_PRESET", "node-server"), ("SITE", "preset")]
+            .map(|(key, value)| (key.to_owned(), value.to_owned()))
+            .into();
+        let mut spec = DeploySpec::empty(ConfigKind::Procfile);
+        spec.services.push(web("node .output/server/index.mjs"));
+        spec.build.env.insert("SITE".to_owned(), "mine".to_owned());
+        spec.fill_from(Preset { build, services: Vec::new(), warnings: Vec::new() });
+        let env: Vec<(&str, &str)> = spec.build.env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        assert_eq!(
+            env,
+            [("NITRO_PRESET", "node-server"), ("SITE", "mine")],
+            "even where the Procfile runs the app"
+        );
     }
 
     #[test]

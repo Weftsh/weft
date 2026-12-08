@@ -20,6 +20,16 @@ Feature: Apps built for Vercel's Build Output API
     And the router on that server answers "shop.weft.test/about" with "About, prerendered"
     And the router on that server answers "shop.weft.test/blog/hello?page=2" with "Rendered by the function at /blog/hello?page=2"
 
+  Scenario: A SvelteKit app on adapter-auto builds its Vercel adapter's output, since its build sees VERCEL=1
+    Given the repository acme/shop is a SvelteKit app on adapter-auto
+    And a server is connected
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the server built it and reported back
+    And the router on that server answers "shop.weft.test/" with "Rendered by the function at /"
+    And the router on that server answers "shop.weft.test/__data.json" with "Rendered by the function at /__data.json"
+    And the router on that server answers "shop.weft.test/blog/hello?page=2" with "Rendered by the function at /blog/hello?page=2"
+
   Scenario: An edge function answers too, and the deploy says what runs it
     Given the repository acme/shop is a SvelteKit app built with its Vercel adapter, with an edge function at "api/geo"
     And a server is connected

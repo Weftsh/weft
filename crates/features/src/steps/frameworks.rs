@@ -147,14 +147,25 @@ fn a_nextjs_app(world: &mut Weft, repo: String) {
 }
 
 /// What Weft needs of Nitro, and no more: `nitro build` leaves the server it builds for Node, which serves on `$PORT`.
+/// Nitro's `build`, choosing its preset as Nitro does (`NITRO_PRESET`, then `SERVER_PRESET`, then the host it finds:
+/// Vercel's output wherever `VERCEL` or `VERCEL_ENV` is set), and its server saying which preset it was built with.
 const NITRO_STAND_IN: &str = r#"#!/usr/bin/env node
 const fs = require("fs");
 if (process.argv[2] !== "build") process.exit(1);
+const env = process.env;
+const preset = env.NITRO_PRESET || env.SERVER_PRESET || (env.VERCEL || env.VERCEL_ENV ? "vercel" : "node-server");
+if (preset === "vercel") {
+  fs.mkdirSync(".vercel/output/static", { recursive: true });
+  fs.writeFileSync(".vercel/output/config.json", JSON.stringify({ version: 3 }));
+  fs.writeFileSync(".vercel/output/static/index.html", "Nitro's output for Vercel");
+  process.exit(0);
+}
+const built = JSON.stringify(preset + ", built for " + env.VERCEL_ENV);
 fs.mkdirSync(".output/server", { recursive: true });
 fs.writeFileSync(
   ".output/server/index.mjs",
   "import http from 'node:http';\n" +
-    "http.createServer((req, res) => res.end('Nitro at ' + req.url))" +
+    "http.createServer((req, res) => res.end(req.url === '/built' ? " + built + " : 'Nitro at ' + req.url))" +
     ".listen(Number(process.env.PORT), '127.0.0.1');\n",
 );
 "#;

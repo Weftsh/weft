@@ -55,21 +55,9 @@ pub(crate) fn skipped_by(
 /// The variables Vercel gives its Ignored Build Step, which the scripts people write read; and git, told to trust
 /// the checkout whoever owns it, so `git diff HEAD^ HEAD` works in a container.
 fn vercel_env(request: &BuildRequest<'_>, commit: Option<&str>) -> Vec<(String, String)> {
-    let environment = if request.production { "production" } else { "preview" };
-    let mut vars = vec![
-        ("VERCEL", "1".to_owned()),
-        ("CI", "1".to_owned()),
-        ("VERCEL_ENV", environment.to_owned()),
-        ("VERCEL_GIT_PROVIDER", "github".to_owned()),
-        ("VERCEL_GIT_REPO_OWNER", request.repo.owner().to_owned()),
-        ("VERCEL_GIT_REPO_SLUG", request.repo.name().to_owned()),
-        ("VERCEL_GIT_COMMIT_REF", request.branch.to_owned()),
-        ("GIT_CONFIG_COUNT", "1".to_owned()),
-        ("GIT_CONFIG_KEY_0", "safe.directory".to_owned()),
-        ("GIT_CONFIG_VALUE_0", "*".to_owned()),
-    ];
-    if let Some(commit) = commit {
-        vars.push(("VERCEL_GIT_COMMIT_SHA", commit.to_owned()));
-    }
-    vars.into_iter().map(|(key, value)| (key.to_owned(), value)).collect()
+    let mut vars = crate::build_env::vercel(request, commit);
+    let git =
+        [("GIT_CONFIG_COUNT", "1"), ("GIT_CONFIG_KEY_0", "safe.directory"), ("GIT_CONFIG_VALUE_0", "*")];
+    vars.extend(git.into_iter().map(|(key, value)| (key.to_owned(), value.to_owned())));
+    vars
 }
