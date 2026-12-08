@@ -348,8 +348,10 @@ project's custom domains, or else its name on the platform's domain), `VERCEL_PR
 the `ignoreCommand` also gets `VERCEL_GIT_PREVIOUS_SHA`, the commit the branch last went live with. The running app,
 its crons' commands and `weft run` see all of these but `CI` and the previous commit, so Next.js names the deploy's
 own address in its Open Graph images and Auth.js trusts the host it is reached at; an app from a Dockerfile sees none
-of them (decision 0139). The commit's message and author, and a framework's prefixed copies such as
-`NEXT_PUBLIC_VERCEL_URL`, are not given yet.
+of them (decision 0139). A framework's build sees them under the prefix its client code reads, as Vercel copies them:
+`NEXT_PUBLIC_VERCEL_URL`, `NEXT_PUBLIC_VERCEL_ENV` and the rest for Next.js, `VITE_` for Vite, `PUBLIC_` for Astro,
+`GATSBY_`, `REACT_APP_` and `NUXT_ENV_` for theirs (none for SvelteKit, Remix or React Router), never over a variable
+the project sets (decision 0140). The commit's message and author are not given yet.
 
 ## Domains and HTTPS
 

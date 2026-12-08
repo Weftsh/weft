@@ -251,6 +251,6 @@ pub use uptime::{
     in_minutes,
 };
 pub use url_style::canonical_path;
-pub use vercel_env::{DeployUrls, VercelEnv, previous_commit};
+pub use vercel_env::{DeployUrls, VercelEnv, env_prefix, prefixed, previous_commit};
 pub use version_range::{Range, RangeError, Version};
 pub use wake::{AppMode, IllegalModeChange, ModeEvent, next_mode, should_freeze};

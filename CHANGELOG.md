@@ -50,6 +50,10 @@ The first release, 0.1.0, will hold everything below.
   with. The running app, its crons' commands and `weft run` now see Vercel's variables too (all but `CI`), so Next.js
   names the deploy's own address in its Open Graph images where it named `localhost`, and Auth.js and NextAuth trust
   the address they are reached at with no `AUTH_URL` or `NEXTAUTH_URL`. A variable the project sets still wins; an app from a Dockerfile sees none of them.
+- A framework's build sees those variables under the prefix its client code reads, as Vercel copies them:
+  `NEXT_PUBLIC_VERCEL_URL`, `NEXT_PUBLIC_VERCEL_ENV` and the rest for Next.js, and `VITE_`, `PUBLIC_`, `GATSBY_`,
+  `REACT_APP_` or `NUXT_ENV_` for Vite, Astro, Gatsby, Create React App and Nuxt, so a page's browser code can name the
+  deploy's address. A variable the project sets is never copied over.
 - A preview for every branch, behind GitHub sign-in, linked from its pull request with a smoke test and a
   screenshot; share links for reviewers without GitHub, and bypass tokens for CI and coding agents.
 - Production on your own domain, with HTTPS certificates each server gets for itself, a check of the DNS record it

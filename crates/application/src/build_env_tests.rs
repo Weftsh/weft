@@ -13,6 +13,16 @@ fn commands_env(branch: &str, env: &[(&str, &str)]) -> Vec<(String, String)> {
 
 /// The same, for a build told it is on Vercel or not.
 fn built_env(branch: &str, off_vercel: bool, env: &[(&str, &str)]) -> Vec<(String, String)> {
+    framework_env(None, branch, off_vercel, env)
+}
+
+/// The same, for a build of `framework`.
+fn framework_env(
+    framework: Option<&str>,
+    branch: &str,
+    off_vercel: bool,
+    env: &[(&str, &str)],
+) -> Vec<(String, String)> {
     let repo = RepoRef::parse("acme/shop").unwrap();
     let project = BTreeMap::new();
     let urls = weft_domain::DeployUrls {
@@ -42,7 +52,12 @@ fn built_env(branch: &str, off_vercel: bool, env: &[(&str, &str)]) -> Vec<(Strin
         },
     };
     let env: Vec<(String, String)> = env.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
-    for_commands(&request, Some("0123abc"), off_vercel, &env)
+    let build = weft_domain::BuildSettings {
+        framework: framework.map(ToOwned::to_owned),
+        off_vercel,
+        ..weft_domain::BuildSettings::default()
+    };
+    for_commands(&request, Some("0123abc"), &build, &env)
 }
 
 fn values<'a>(env: &'a [(String, String)], key: &str) -> Vec<&'a str> {
@@ -93,4 +108,26 @@ fn tells_a_build_kept_off_vercel_all_but_that_it_is_on_vercel() {
     assert_eq!(values(&env, "VERCEL_GIT_COMMIT_REF"), ["main"]);
     let set = built_env("main", true, &[("VERCEL_ENV", "mine")]);
     assert_eq!(values(&set, "VERCEL_ENV"), ["mine"], "the project's own still reaches it");
+}
+
+#[test]
+fn gives_a_frameworks_build_the_deploys_variables_under_its_prefix() {
+    let env = framework_env(Some("nextjs"), "feature/login", false, &[("NEXT_PUBLIC_VERCEL_ENV", "mine")]);
+    assert_eq!(values(&env, "NEXT_PUBLIC_VERCEL_URL"), ["feature-login--shop.preview.weft.app"]);
+    assert_eq!(values(&env, "NEXT_PUBLIC_VERCEL_PROJECT_PRODUCTION_URL"), ["shop.weft.app"]);
+    assert_eq!(values(&env, "NEXT_PUBLIC_VERCEL_GIT_COMMIT_REF"), ["feature/login"]);
+    assert_eq!(values(&env, "NEXT_PUBLIC_VERCEL_ENV"), ["mine"], "the project's own, once");
+    assert_eq!(values(&env, "TURBO_CI_VENDOR_ENV_KEY"), ["NEXT_PUBLIC_VERCEL_"]);
+    let vite = framework_env(Some("vite"), "main", false, &[]);
+    assert_eq!(values(&vite, "VITE_VERCEL_ENV"), ["production"]);
+    let kit = framework_env(Some("sveltekit"), "main", false, &[]);
+    assert!(kit.iter().all(|(key, _)| key.starts_with("VERCEL") || key == "CI"), "{kit:?}");
+}
+
+#[test]
+fn copies_for_a_nuxt_build_what_vercel_gives_it_while_keeping_it_off_vercel() {
+    let env = framework_env(Some("nuxtjs"), "main", true, &[]);
+    assert!(values(&env, "VERCEL").is_empty() && values(&env, "VERCEL_ENV").is_empty(), "{env:?}");
+    assert_eq!(values(&env, "NUXT_ENV_VERCEL_ENV"), ["production"], "std-env reads no NUXT_ENV_ variable");
+    assert_eq!(values(&env, "NUXT_ENV_VERCEL_URL"), ["main--shop.preview.weft.app"]);
 }

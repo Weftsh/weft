@@ -117,3 +117,83 @@ fn the_previous_commit_is_the_branchs_newest_deploy_that_went_live() {
     assert_eq!(previous_commit(&revisions, "feature", &this).as_deref(), Some("other"));
     assert_eq!(previous_commit(&revisions, "new", &this), None);
 }
+
+fn pairs(vars: &[(&str, &str)]) -> Vec<(String, String)> {
+    vars.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()
+}
+
+#[test]
+fn each_framework_vercel_prefixes_for_has_its_prefix_and_others_have_none() {
+    for (framework, prefix) in [
+        ("nextjs", Some("NEXT_PUBLIC_")),
+        ("blitzjs", Some("NEXT_PUBLIC_")),
+        ("nuxtjs", Some("NUXT_ENV_")),
+        ("astro", Some("PUBLIC_")),
+        ("hydrogen", Some("PUBLIC_")),
+        ("gatsby", Some("GATSBY_")),
+        ("create-react-app", Some("REACT_APP_")),
+        ("vite", Some("VITE_")),
+        ("solidstart", Some("VITE_")),
+        ("vue", Some("VUE_APP_")),
+        ("redwoodjs", Some("REDWOOD_ENV_")),
+        ("sanity", Some("SANITY_STUDIO_")),
+        // Weft builds every SvelteKit as Kit 1 and later, which Vercel calls `sveltekit-1` and gives no prefix.
+        ("sveltekit", None),
+        ("sveltekit-1", None),
+        ("remix", None),
+        ("react-router", None),
+        ("nitro", None),
+        ("node", None),
+        ("express", None),
+        ("other", None),
+    ] {
+        assert_eq!(env_prefix(framework), prefix, "{framework}");
+    }
+}
+
+#[test]
+fn copies_the_deploys_own_variables_under_the_frameworks_prefix_as_vercel_does() {
+    let env = pairs(&[
+        ("VERCEL", "1"),
+        ("CI", "1"),
+        ("VERCEL_ENV", "preview"),
+        ("VERCEL_URL", "main--shop.preview.weft.app"),
+        ("VERCEL_PROJECT_PRODUCTION_URL", "shop.example"),
+        ("VERCEL_GIT_COMMIT_SHA", "abc"),
+        ("VERCEL_ANALYTICS_ID", "kept-apart"),
+        ("DATABASE_URL", "postgres://db"),
+    ]);
+    let copies = prefixed("NEXT_PUBLIC_", &env);
+    assert_eq!(get(&copies, "NEXT_PUBLIC_VERCEL_URL"), Some("main--shop.preview.weft.app"));
+    assert_eq!(get(&copies, "NEXT_PUBLIC_VERCEL_ENV"), Some("preview"));
+    assert_eq!(get(&copies, "NEXT_PUBLIC_VERCEL_PROJECT_PRODUCTION_URL"), Some("shop.example"));
+    assert_eq!(get(&copies, "NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA"), Some("abc"));
+    assert_eq!(get(&copies, "TURBO_CI_VENDOR_ENV_KEY"), Some("NEXT_PUBLIC_VERCEL_"));
+    for never in [
+        "NEXT_PUBLIC_VERCEL",
+        "NEXT_PUBLIC_CI",
+        "NEXT_PUBLIC_VERCEL_ANALYTICS_ID",
+        "NEXT_PUBLIC_DATABASE_URL",
+    ] {
+        assert_eq!(get(&copies, never), None, "{never} is not one Vercel copies");
+    }
+}
+
+#[test]
+fn never_copies_over_a_variable_the_build_already_has() {
+    let env = pairs(&[
+        ("VERCEL_URL", "main--shop.preview.weft.app"),
+        ("VERCEL_ENV", "preview"),
+        ("NEXT_PUBLIC_VERCEL_URL", "mine.example"),
+    ]);
+    let copies = prefixed("NEXT_PUBLIC_", &env);
+    assert_eq!(get(&copies, "NEXT_PUBLIC_VERCEL_URL"), None, "the build's own stays as it is");
+    assert_eq!(get(&copies, "NEXT_PUBLIC_VERCEL_ENV"), Some("preview"));
+}
+
+#[test]
+fn copies_nothing_where_the_deploy_has_no_url() {
+    // A control plane from before decision 0139 sends none, and Vercel copies only once `VERCEL_URL` is set.
+    let env = pairs(&[("VERCEL", "1"), ("VERCEL_ENV", "preview"), ("VERCEL_GIT_COMMIT_SHA", "abc")]);
+    assert!(prefixed("NEXT_PUBLIC_", &env).is_empty());
+}
