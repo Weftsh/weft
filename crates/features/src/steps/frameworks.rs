@@ -148,7 +148,8 @@ fn a_nextjs_app(world: &mut Weft, repo: String) {
 
 /// What Weft needs of Nitro, and no more: `nitro build` leaves the server it builds for Node, which serves on `$PORT`.
 /// Nitro's `build`, choosing its preset as Nitro does (`NITRO_PRESET`, then `SERVER_PRESET`, then the host it finds:
-/// Vercel's output wherever `VERCEL` or `VERCEL_ENV` is set), and its server saying which preset it was built with.
+/// Vercel's output wherever `VERCEL` or `VERCEL_ENV` is set), and its server saying which preset it was built with,
+/// for which of Vercel's environments, and whether in CI.
 const NITRO_STAND_IN: &str = r#"#!/usr/bin/env node
 const fs = require("fs");
 if (process.argv[2] !== "build") process.exit(1);
@@ -160,7 +161,7 @@ if (preset === "vercel") {
   fs.writeFileSync(".vercel/output/static/index.html", "Nitro's output for Vercel");
   process.exit(0);
 }
-const built = JSON.stringify(preset + ", built for " + env.VERCEL_ENV);
+const built = JSON.stringify(preset + ", built for " + env.VERCEL_TARGET_ENV + (env.CI ? " in CI" : ""));
 fs.mkdirSync(".output/server", { recursive: true });
 fs.writeFileSync(
   ".output/server/index.mjs",

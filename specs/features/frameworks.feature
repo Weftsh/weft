@@ -185,7 +185,7 @@ Feature: Framework detection
     And the files are served from ".vercel/output/static"
     And there are no warnings
 
-  Scenario: A Nitro app runs its own server, though its build sees VERCEL=1 as builds on Vercel do
+  Scenario: A Nitro app runs its own server: its build sees Vercel's variables but VERCEL and VERCEL_ENV
     Given the control plane is running
     And I ran `weft projects create shop --repo acme/shop`
     And the repository acme/shop is a Nitro app with no deploy config
@@ -193,7 +193,7 @@ Feature: Framework detection
     When I run `weft deploy shop`
     And the server takes its next job
     Then the server built it and reported back
-    And the router on that server answers "shop.weft.test/built" with "node-server, built for production"
+    And the router on that server answers "shop.weft.test/built" with "node-server, built for production in CI"
     And the router on that server answers "shop.weft.test/pricing" with "Nitro at /pricing"
 
   Scenario: A Node server with no deploy config is built and runs with its start script

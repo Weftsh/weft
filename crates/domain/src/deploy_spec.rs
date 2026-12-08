@@ -67,6 +67,12 @@ pub struct BuildSettings {
     /// `package.json`'s `engines.bun`, as Vercel chooses between them and `engines.node`. None: Node.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bun: Option<u64>,
+    /// Its build is not told it is on Vercel: it sees none of `VERCEL` and `VERCEL_ENV`, the other variables Vercel
+    /// gives its builds still (decision 0138). Detection sets it for Nitro and Nuxt, whose tools read either, through
+    /// std-env, as a reason to build for Vercel's platform (Nitro's preset, `@nuxt/image`'s provider) rather than the
+    /// Node server Weft runs.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub off_vercel: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -1,6 +1,7 @@
 //! What a build's commands see besides the project's own variables (decision 0138): the variables Vercel gives every
 //! build, which the frameworks made for it read (`@sveltejs/adapter-auto` picks its Vercel adapter by `VERCEL`, which
-//! also lets `@sveltejs/adapter-vercel` build on any Node).
+//! also lets `@sveltejs/adapter-vercel` build on any Node), but for the two that tell a Nitro or Nuxt build it is on
+//! Vercel's platform, where Weft runs their Node server instead.
 
 use crate::server_build::BuildRequest;
 
@@ -12,6 +13,7 @@ pub(crate) fn vercel(request: &BuildRequest<'_>, commit: Option<&str>) -> Vec<(S
         ("VERCEL", "1".to_owned()),
         ("CI", "1".to_owned()),
         ("VERCEL_ENV", environment.to_owned()),
+        ("VERCEL_TARGET_ENV", environment.to_owned()),
         ("VERCEL_GIT_PROVIDER", "github".to_owned()),
         ("VERCEL_GIT_REPO_OWNER", request.repo.owner().to_owned()),
         ("VERCEL_GIT_REPO_SLUG", request.repo.name().to_owned()),
@@ -23,15 +25,21 @@ pub(crate) fn vercel(request: &BuildRequest<'_>, commit: Option<&str>) -> Vec<(S
     vars.into_iter().map(|(key, value)| (key.to_owned(), value)).collect()
 }
 
-/// What the install, build and release commands run with: Vercel's variables, then `env` (the deploy file's build
-/// variables, its framework's, and the project's own), which win over them.
+/// What tells a build it is on Vercel's platform: std-env, which Nitro and Nuxt's modules ask, reads either as Vercel
+/// (`NOW_BUILDER` too, which Vercel no longer gives).
+const ON_VERCEL: [&str; 2] = ["VERCEL", "VERCEL_ENV"];
+
+/// What the install, build and release commands run with: Vercel's variables, but for [`ON_VERCEL`] when the build is
+/// `off_vercel`, then `env` (the deploy file's build variables and the project's own), which win over them.
 pub(crate) fn for_commands(
     request: &BuildRequest<'_>,
     commit: Option<&str>,
+    off_vercel: bool,
     env: &[(String, String)],
 ) -> Vec<(String, String)> {
     let mut all: Vec<(String, String)> = vercel(request, commit)
         .into_iter()
+        .filter(|(key, _)| !(off_vercel && ON_VERCEL.contains(&key.as_str())))
         .filter(|(key, _)| !env.iter().any(|(set, _)| set == key))
         .collect();
     all.extend(env.iter().cloned());
