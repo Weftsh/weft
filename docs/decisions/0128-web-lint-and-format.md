@@ -22,8 +22,8 @@ what, and how does a first run land on a tree that was never held to them?
   The files the contract writes (`web/sdk/src/operations.ts`, `operator-routes.ts`) are left alone: a test holds
   them word for word to what the contract writes, and Prettier would rewrite them.
 - **What a build or a tool writes is left out** of both, as each package's `.gitignore` leaves it out of git.
-- **`pnpm --dir web run lint`** runs both (`eslint . && prettier --check .`); `pnpm --dir web run format` writes
-  Prettier's layout and ESLint's fixes.
+- **`pnpm --dir web run lint`** runs both (`eslint . && prettier --check .`, and Unslop's checks after them since
+  decision 0129); `pnpm --dir web run format` writes Prettier's layout and ESLint's fixes.
 - **In the gates, a step of its own** (`web lint`, `xtask/src/web_lint.rs`), started beside clippy and the tests as
   Semgrep is and waited for after them, so a broken rule or a file out of layout fails a run before minutes of
   browsers. Run alone after the tests, its 15 seconds took the first run with every gate past its ten minutes, 2

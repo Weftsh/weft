@@ -50,7 +50,9 @@ export function useFullMetrics(name: string, minutes: number): ServersRead {
         });
         setState({ metrics: together(kept), servers: links.length, missing });
       } catch (thrown) {
-        if (!stop.signal.aborted) setState({ missing: [], error: asApiError(thrown).message });
+        // A read cut short because the tab closed, or asked for other minutes, is no error.
+        if (stop.signal.aborted) return;
+        setState({ missing: [], error: asApiError(thrown).message });
       }
     }
     void again();
