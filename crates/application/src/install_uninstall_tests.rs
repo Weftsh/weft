@@ -24,6 +24,9 @@ fn uninstall_calls() -> (Vec<String>, String) {
         ("rmdir", ""),
         ("chgrp", ""),
         ("nft", ""),
+        ("runc", "[ \"$3\" = list ] && echo prj_a.rev_1.web; exit 0"),
+        ("awk", "echo /var/lib/weft-runtime/pins/prj_a.rev_1.web/build"),
+        ("umount", ""),
     ] {
         let stand_in = dir.path().join(name);
         let line = format!("#!/bin/sh\necho \"{name} $*\" >> {}\n{body}\n", log.display());
@@ -34,7 +37,11 @@ fn uninstall_calls() -> (Vec<String>, String) {
         Command::new("/bin/sh").args(["-c", UNINSTALL]).env_clear().env("PATH", dir.path()).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let calls = std::fs::read_to_string(&log).unwrap();
-    let calls = calls.lines().filter(|l| !l.starts_with("id ")).map(str::to_owned).collect();
+    let calls = calls
+        .lines()
+        .filter(|l| !l.starts_with("id ") && !l.starts_with("awk "))
+        .map(str::to_owned)
+        .collect();
     (calls, String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
@@ -49,13 +56,17 @@ fn leaves_weft_uninstall_behind_which_takes_it_all_off_again() {
     assert_eq!(
         calls,
         [
-            "systemctl disable --now weft-agent weft-router weft-firewall weft-edge.path weft-edge.service",
+            "systemctl disable --now weft-agent weft-runtime weft-router weft-firewall weft-edge.path weft-edge.service",
             "pkill -KILL -u weft",
             "pgrep -u weft",
+            "runc --root /var/lib/weft-runtime/containers/state list -q",
+            "runc --root /var/lib/weft-runtime/containers/state delete --force prj_a.rev_1.web",
+            "umount -l /var/lib/weft-runtime/pins/prj_a.rev_1.web/build",
             "nft delete table inet weft",
             &format!("nft delete table inet {}", weft_domain::LOCKDOWN_TABLE),
-            "rm -rf /var/lib/weft /etc/weft/agent.env /etc/weft/router.env /etc/weft/firewall.nft \
-             /etc/systemd/system/weft-agent.service /etc/systemd/system/weft-router.service \
+            "rm -rf /var/lib/weft /var/lib/weft-runtime /etc/weft/agent.env /etc/weft/router.env /etc/weft/firewall.nft \
+             /etc/systemd/system/weft-agent.service /etc/systemd/system/weft-runtime.service \
+             /etc/systemd/system/weft-router.service \
              /etc/systemd/system/weft-firewall.service /etc/systemd/system/weft-edge.service \
              /etc/systemd/system/weft-edge.path /usr/local/bin/weft-agent /usr/local/bin/weft-router \
              /usr/local/lib/weft",
@@ -74,6 +85,8 @@ fn leaves_weft_uninstall_behind_which_takes_it_all_off_again() {
         "/etc/weft",
         "/var/lib/weft",
         "/etc/systemd/system/weft-agent.service",
+        "/etc/systemd/system/weft-runtime.service",
+        "/var/lib/weft-runtime",
         "/etc/systemd/system/weft-firewall.service",
         "/etc/weft/firewall.nft",
         "/etc/systemd/system/weft-edge.service",

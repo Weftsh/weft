@@ -355,10 +355,13 @@ minutes: freezes in 5 unless someone opens it"), frozen ("frozen: the next visit
 serving each said in the last three minutes (decision 0097); so do `--json`, MCP (`app` on each deployment) and
 each deployment's row in the dashboard.
 
-A frozen app keeps what it had in memory where the agent can snapshot its container (decision 0052): the agent is
-root with the capabilities CRIU needs, and CRIU is installed (`apt install criu` from Ubuntu 26.04; CRIU's PPA on
-24.04). Freezing then checkpoints each process a wake would start into `<data>/snapshots/`, readable by root
-alone, and the request that wakes it is answered by the same process, restored where it was (0.14 s for a Node
+A frozen app keeps what it had in memory where its container can be snapshotted (decisions 0052 and 0132), which
+takes root with the capabilities CRIU needs, and CRIU (`apt install criu` from Ubuntu 26.04; CRIU's PPA on 24.04).
+On a server Weft installs, the agent is not root: its apps run in Weft's runtime service, a service of root's beside
+it that only the agent's user may ask, and the install puts CRIU in where the system's archive has it. An agent run
+as root snapshots its apps itself. Freezing then checkpoints each process a wake would start, into
+`/var/lib/weft-runtime/snapshots/` (or `<data>/snapshots/` for an agent that is root), readable by root alone, and
+the request that wakes it is answered by the same process, restored where it was (0.14 s for a Node
 app in `docs/e2e.md`, flow 31). Anywhere else, and whenever a snapshot cannot be taken or restored, frozen means stopped and a wake
 starts the app afresh, with a line in its project's logs saying why. The agent says which as it starts.
 

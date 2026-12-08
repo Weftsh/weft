@@ -1,9 +1,10 @@
 //! The script that takes Weft off a server (decision 0063), which every install leaves at
 //! `/usr/local/bin/weft-uninstall`: Weft runs it over SSH when the server is removed, and a person runs it as root
-//! when Weft could not. It stops the agent and router for good, then every process of the `weft` user, which is
+//! when Weft could not. It stops the agent, its runtime service and the router for good, then every process of the `weft` user, which is
 //! every app and build they ran (an app's container maps its root to `weft`, and apps outlive their agent by design,
 //! decision 0034), and removes what they kept, the settings with the server's key, the services, the rules that
-//! closed the apps' ports (decision 0076), the team's edge address it held (decision 0086), the binaries, the user and
+//! closed the apps' ports (decision 0076), the runtime service's containers and the builds it mounted for them
+//! (decision 0132), the team's edge address it held (decision 0086), the binaries, the user and
 //! itself. Nothing else: one-command self-host keeps the control plane's own settings in `/etc/weft` (decision 0060),
 //! so that folder goes only when nothing else is left in it.
 
@@ -13,7 +14,7 @@ pub(crate) const UNINSTALL: &str = r#"#!/bin/sh
 set -u
 if [ "$(id -u)" -ne 0 ]; then echo "run this as root, or with sudo" >&2; exit 1; fi
 if command -v systemctl >/dev/null 2>&1; then
-  systemctl disable --now weft-agent weft-router weft-firewall weft-edge.path weft-edge.service >/dev/null 2>&1 || true
+  systemctl disable --now weft-agent weft-runtime weft-router weft-firewall weft-edge.path weft-edge.service >/dev/null 2>&1 || true
 fi
 # The team's edge address, if the server held it (decision 0086): with no list, every address of Weft's comes off.
 if [ -x /usr/local/lib/weft/edge-addresses ]; then /usr/local/lib/weft/edge-addresses /nonexistent || true; fi
@@ -22,6 +23,16 @@ if id weft >/dev/null 2>&1; then
   pkill -KILL -u weft 2>/dev/null || true
   for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -u weft >/dev/null 2>&1 || break; sleep 0.5; done
 fi
+# The containers the runtime service made for those apps (decision 0132), with their cgroups, then the builds it
+# mounted for them, before its folder goes.
+if command -v runc >/dev/null 2>&1; then
+  for id in $(runc --root /var/lib/weft-runtime/containers/state list -q 2>/dev/null); do
+    runc --root /var/lib/weft-runtime/containers/state delete --force "$id" >/dev/null 2>&1 || true
+  done
+fi
+for pin in $(awk '$5 ~ "^/var/lib/weft-runtime/" { print $5 }' /proc/self/mountinfo 2>/dev/null); do
+  umount -l "$pin" 2>/dev/null || true
+done
 # The apps' ports were closed for the apps alone (decision 0076): with none left, the rules go too. So does the
 # lockdown of a server Weft made (decision 0108), whose unit goes below; its SSH and update settings stay.
 if command -v nft >/dev/null 2>&1; then
@@ -29,8 +40,8 @@ if command -v nft >/dev/null 2>&1; then
   nft delete table inet weft_lockdown 2>/dev/null || true
 fi
 # Only what the install made: a self-hosted control plane keeps its own settings in /etc/weft (decision 0060).
-rm -rf /var/lib/weft /etc/weft/agent.env /etc/weft/router.env /etc/weft/firewall.nft \
-  /etc/systemd/system/weft-agent.service /etc/systemd/system/weft-router.service \
+rm -rf /var/lib/weft /var/lib/weft-runtime /etc/weft/agent.env /etc/weft/router.env /etc/weft/firewall.nft \
+  /etc/systemd/system/weft-agent.service /etc/systemd/system/weft-runtime.service /etc/systemd/system/weft-router.service \
   /etc/systemd/system/weft-firewall.service /etc/systemd/system/weft-edge.service /etc/systemd/system/weft-edge.path \
   /usr/local/bin/weft-agent /usr/local/bin/weft-router /usr/local/lib/weft
 if command -v systemctl >/dev/null 2>&1; then systemctl daemon-reload >/dev/null 2>&1 || true; fi

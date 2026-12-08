@@ -66,7 +66,7 @@ fn installs_the_release_for_the_servers_processor_and_starts_both_services() {
         "HTTPS, with certificates issued here"
     );
     // A reinstall puts the new release to work: restarting the agent signals it alone, so its apps keep serving.
-    assert!(script.contains("systemctl restart weft-firewall weft-agent weft-router"));
+    assert!(script.contains("systemctl restart weft-firewall weft-runtime weft-agent weft-router"));
     let agent_unit = script.split("weft-agent.service").nth(1).unwrap_or_default();
     let agent_unit = agent_unit.split("WEFT_UNIT").nth(1).unwrap_or_default();
     assert!(agent_unit.contains("KillMode=process"), "{agent_unit}");
@@ -101,13 +101,11 @@ fn installs_the_unit_that_puts_the_edge_address_on_the_server_as_root() {
     assert!(!service.contains("User="), "as root: the agent cannot add an address");
     let path = unit("weft-edge.path");
     assert!(path.contains("PathChanged=/var/lib/weft/edge\nUnit=weft-edge.service\n"), "{path}");
+    assert!(script.contains(
+        "systemctl enable weft-firewall weft-runtime weft-agent weft-router weft-edge.path weft-edge.service"
+    ));
     assert!(
-        script.contains(
-            "systemctl enable weft-firewall weft-agent weft-router weft-edge.path weft-edge.service"
-        )
-    );
-    assert!(
-        at(&script, "systemctl restart weft-firewall weft-agent weft-router weft-edge.path")
+        at(&script, "systemctl restart weft-firewall weft-runtime weft-agent weft-router weft-edge.path")
             < at(&script, "systemctl start weft-edge.service")
     );
 }
@@ -258,11 +256,14 @@ fn closes_the_apps_ports_to_the_outside_before_the_agent_starts_any_app() {
         script.split("weft-agent.service <<'WEFT_UNIT'\n").nth(1).and_then(|u| u.split("WEFT_UNIT\n").next());
     let agent = agent.unwrap_or_default();
     assert!(agent.contains("Requires=weft-firewall.service\n"), "{agent}");
-    assert!(agent.contains("After=network-online.target weft-firewall.service\n"), "{agent}");
-    assert!(script.contains("systemctl enable weft-firewall weft-agent weft-router"));
+    assert!(
+        agent.contains("After=network-online.target weft-firewall.service weft-runtime.service\n"),
+        "{agent}"
+    );
+    assert!(script.contains("systemctl enable weft-firewall weft-runtime weft-agent weft-router"));
     assert!(
         at(&script, "cat > /etc/weft/firewall.nft")
-            < at(&script, "systemctl restart weft-firewall weft-agent")
+            < at(&script, "systemctl restart weft-firewall weft-runtime weft-agent")
     );
 }
 
