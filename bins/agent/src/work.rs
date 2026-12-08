@@ -7,7 +7,7 @@ use std::path::Path;
 
 use weft_adapter_config_dockerfile::Dockerfile;
 use weft_adapter_config_procfile::Procfile;
-use weft_adapter_config_vercel::{BuildOutputApi, FUNCTION_HOST, FUNCTION_LIMITS, PlatformJson, VercelJson};
+use weft_adapter_config_vercel::{BuildOutputApi, PlatformJson, VercelJson};
 use weft_adapter_frameworks::PackageJson;
 use weft_adapter_fs::FsRepo;
 use weft_application::{BuildRequest, BuildTools, redact, run_build, secrets};
@@ -20,9 +20,6 @@ use crate::folder::FolderSource;
 
 /// Every file a deploy is configured by, in the order they win (decision 0077 for the Dockerfile).
 const CONFIGS: [&dyn ConfigSource; 5] = [&BuildOutputApi, &PlatformJson, &VercelJson, &Procfile, &Dockerfile];
-
-/// What runs a build's Node functions (decision 0023), written beside a build that has some.
-const FUNCTION_HOST_SCRIPT: &str = include_str!("function-host.mjs");
 
 /// Adds a line of the agent's own to the build's log, where it is read with the build's output.
 pub(crate) fn say(log: &Path, text: &str) {
@@ -209,26 +206,9 @@ impl Agent {
         cache.settle();
         worked.cache = Some(cache);
         let spec = outcome.spec.unwrap_or_else(|| DeploySpec::empty(ConfigKind::Detected));
-        function_host(&spec, workdir)?;
+        crate::hosts::write(&spec, workdir)?;
         Ok(Some(spec))
     }
-}
-
-/// Writes the host for a build output's Node functions, and their time limits, beside the build, when it has any.
-fn function_host(spec: &DeploySpec, workdir: &Path) -> Result<(), String> {
-    let Some(output) = spec.output.as_ref().filter(|output| !output.functions.is_empty()) else {
-        return Ok(());
-    };
-    let dir =
-        spec.root().ok().flatten().map_or_else(|| workdir.to_path_buf(), |root| workdir.join(root.as_str()));
-    let host = dir.join(FUNCTION_HOST);
-    let limits = serde_json::to_vec(&output.time_limits).unwrap_or_default();
-    let written = host
-        .parent()
-        .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|()| std::fs::write(&host, FUNCTION_HOST_SCRIPT))
-        .and_then(|()| std::fs::write(dir.join(FUNCTION_LIMITS), limits));
-    written.map_err(|e| format!("built, but could not write the function host: {e}"))
 }
 
 /// An empty directory at `path`, whatever was there before.

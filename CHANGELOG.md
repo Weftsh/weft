@@ -21,6 +21,10 @@ The first release, 0.1.0, will hold everything below.
 - A build command, a release command and `weft run` find the programs the project's dependencies installed by their
   names alone (`storybook build`, `prisma migrate deploy`), in the app's folder and at the top of the workspace it is
   in, as Vercel's builds find them.
+- Express, Hono, Fastify, Koa, H3, Elysia and NestJS servers made for Vercel deploy with no `start` script and no
+  edits: Weft runs the file that imports the framework, as Vercel does, in JavaScript or TypeScript, whether it exports
+  its app or listens on a port of its own (Elysia's own `listen` needs Bun: export the app), with the files in `public`
+  served first. A `server.js` with no `start` script runs the same way.
 - A preview for every branch, behind GitHub sign-in, linked from its pull request with a smoke test and a
   screenshot; share links for reviewers without GitHub, and bypass tokens for CI and coding agents.
 - Production on your own domain, with HTTPS certificates each server gets for itself, a check of the DNS record it
@@ -81,6 +85,8 @@ The first release, 0.1.0, will hold everything below.
 - A self-hosted control plane logs, as it starts, every host it will reach, so a firewall can let out only those.
 - The dashboard runs only the code it was built with: each page's policy names its own inline scripts, so a script
   slipped into a page does not run, and no other site can frame it.
+- A build whose repository leaves a link where Weft writes the files it runs an app with (`.weft`, or a folder above
+  the project's directory) fails, rather than writing them wherever the link leads on the server.
 
 ### Ways in
 

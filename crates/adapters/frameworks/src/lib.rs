@@ -6,6 +6,7 @@
 //!
 //! Framework config files are read as text, never run.
 
+mod backend;
 mod framework;
 mod manager;
 mod package;
@@ -14,6 +15,7 @@ mod runtime;
 use weft_domain::{BuildSettings, ConfigKind, ConfigWarning, Preset, Service, ServiceKind};
 use weft_ports::{ConfigError, FrameworkDetector, RepoFiles};
 
+pub use crate::backend::{SERVER_HOST, SERVER_HOST_SCRIPT};
 use crate::framework::{Framework, Serve};
 use crate::manager::Manager;
 use crate::package::Package;
@@ -28,7 +30,7 @@ impl FrameworkDetector for PackageJson {
         let found = Manager::detect(package.manager.as_deref(), files);
         let manager = found.manager;
         let mut warnings = Vec::new();
-        let detected = Framework::detect(&package);
+        let detected = Framework::detect(&package, files);
         let framework = match named {
             None => detected,
             Some(id) => Framework::from_id(id).unwrap_or_else(|| {
@@ -61,6 +63,13 @@ impl FrameworkDetector for PackageJson {
             Serve::Files(dir) => build.output_directory = Some(dir),
             Serve::App(command) => {
                 services.push(Service { name: "web".to_owned(), command, kind: ServiceKind::Web });
+            }
+            Serve::Server(entry) => {
+                let command = backend::command(&entry);
+                services.push(Service { name: "web".to_owned(), command, kind: ServiceKind::Web });
+                if files.exists("public") {
+                    build.output_directory = Some("public".to_owned());
+                }
             }
             Serve::Checkout => {}
         }
