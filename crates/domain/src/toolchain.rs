@@ -197,6 +197,29 @@ impl ManagerAsk {
         let version = Version::parse(version)?;
         Some(Self { tool: ManagerTool::named(name, Some(&version))?, version: Some(version), hash })
     }
+
+    /// `tool` at the registry's `latest`.
+    pub const fn latest(tool: ManagerTool) -> Self {
+        Self { tool, version: None, hash: None }
+    }
+}
+
+/// The package manager a shell command runs first, by the program each of its steps starts with, past any
+/// `NAME=value` and an `env`, `exec`, `time` or `command` before it: `cd ../.. && pnpm install` runs pnpm. None for
+/// npm, which comes with Node, and for a command that runs no manager.
+pub fn called_manager(command: &str) -> Option<ManagerTool> {
+    command
+        .split(['&', '|', ';', '\n', '(', ')', '`'])
+        .filter_map(|step| {
+            let mut words = step.split_whitespace();
+            words.find(|word| !word.contains('=') && !matches!(*word, "env" | "exec" | "time" | "command"))
+        })
+        .find_map(|program| match program.rsplit('/').next().unwrap_or(program) {
+            "pnpm" | "pnpx" | "pn" | "pnx" => Some(ManagerTool::Pnpm),
+            "yarn" | "yarnpkg" => Some(ManagerTool::Yarn),
+            "bun" | "bunx" => Some(ManagerTool::Bun),
+            _ => None,
+        })
 }
 
 /// What a repository asks of its runtime, as its build finds it: none for one with no `package.json`.

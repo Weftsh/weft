@@ -4,7 +4,10 @@
 //! left unset, as Vercel's framework presets do. A preset either serves files (an output directory) or
 //! runs an app (a web process), never both.
 
-use crate::deploy_spec::{BuildSettings, ConfigKind, ConfigWarning, DeploySpec, Service, ServiceKind};
+use crate::deploy_spec::{
+    BuildSettings, ConfigKind, ConfigWarning, CronTask, DeploySpec, Service, ServiceKind,
+};
+use crate::toolchain::{ManagerAsk, called_manager};
 
 /// The settings a framework's preset gives a repository.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,8 +53,29 @@ impl DeploySpec {
             own.output_directory = build.output_directory;
             self.services.extend(services.into_iter().filter(|s| s.kind == ServiceKind::Web));
         }
+        // A command that runs pnpm, Yarn or Bun in a repository that names no manager (a monorepo's app folder,
+        // deployed on its own) gets it at its latest, as on Vercel's build image, which has every one (decision 0090).
+        let called = commands(self).find_map(called_manager);
+        if let (Some(ask), Some(tool)) = (self.build.toolchain_ask.as_mut(), called) {
+            ask.manager.get_or_insert(ManagerAsk::latest(tool));
+        }
         self.warnings.extend(warnings);
     }
+}
+
+/// Every command the deploy runs: its install, build, dev and release commands, its processes and its crons.
+fn commands(spec: &DeploySpec) -> impl Iterator<Item = &str> {
+    let build = &spec.build;
+    let own = [&build.install_command, &build.build_command, &build.dev_command, &build.release_command];
+    let crons = spec.crons.iter().filter_map(|cron| match &cron.task {
+        CronTask::Command(command) => Some(command.as_str()),
+        CronTask::Path(_) => None,
+    });
+    own.into_iter()
+        .flatten()
+        .map(String::as_str)
+        .chain(spec.services.iter().map(|s| s.command.as_str()))
+        .chain(crons)
 }
 
 #[cfg(test)]
@@ -129,6 +153,45 @@ mod tests {
         });
         assert_eq!(spec.web().map(|s| s.command.as_str()), Some("npm run start"));
         assert_eq!(spec.warnings.len(), 1);
+    }
+
+    #[test]
+    fn provides_the_package_manager_a_command_runs_where_the_repository_names_none() {
+        use crate::toolchain::{ManagerTool, ToolchainAsk};
+        let manager = |spec: DeploySpec| spec.build.toolchain_ask.and_then(|ask| ask.manager);
+        let fill = |spec: &mut DeploySpec, ask: ToolchainAsk| {
+            let mut build = settings("npm install", "npm run build", None);
+            build.toolchain_ask = Some(ask);
+            spec.fill_from(Preset { build, services: Vec::new(), warnings: Vec::new() });
+        };
+        let nothing = ToolchainAsk { node: None, manager: None };
+
+        let mut vercel = DeploySpec::empty(ConfigKind::Vercel);
+        vercel.build.install_command = Some("cd ../.. && pnpm install".to_owned());
+        fill(&mut vercel, nothing.clone());
+        assert_eq!(manager(vercel), Some(ManagerAsk::latest(ManagerTool::Pnpm)));
+
+        let mut procfile = DeploySpec::empty(ConfigKind::Procfile);
+        procfile.services.push(web("bun server.js"));
+        fill(&mut procfile, nothing.clone());
+        assert_eq!(manager(procfile), Some(ManagerAsk::latest(ManagerTool::Bun)));
+
+        let mut cron = DeploySpec::empty(ConfigKind::Platform);
+        cron.crons.push(crate::deploy_spec::Cron::command("yarn run report", "0 * * * *"));
+        fill(&mut cron, nothing.clone());
+        assert_eq!(manager(cron), Some(ManagerAsk::latest(ManagerTool::Yarn)));
+
+        // What the repository names wins, at its version.
+        let named = ToolchainAsk { node: None, manager: ManagerAsk::from_package_manager("yarn@1.22.22") };
+        let mut spec = DeploySpec::empty(ConfigKind::Vercel);
+        spec.build.build_command = Some("pnpm run build".to_owned());
+        fill(&mut spec, named.clone());
+        assert_eq!(manager(spec), named.manager);
+
+        // npm's own commands ask for nothing more.
+        let mut spec = DeploySpec::empty(ConfigKind::Vercel);
+        fill(&mut spec, nothing);
+        assert_eq!(manager(spec), None);
     }
 
     #[test]

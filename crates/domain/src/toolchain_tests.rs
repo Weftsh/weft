@@ -119,3 +119,22 @@ fn keeps_a_toolchain_as_plain_json() {
     assert_eq!(ask.node, Some(NodeAsk::exactly(Version::new(20, 18, 1))));
     assert_eq!(ask.manager.and_then(|m| m.version), Some(Version::new(4, 5, 3)));
 }
+
+#[test]
+fn reads_the_package_manager_a_command_runs_first_and_none_for_npm() {
+    for (command, tool) in [
+        ("pnpm install", Some(ManagerTool::Pnpm)),
+        ("cd ../.. && pnpm install --frozen-lockfile", Some(ManagerTool::Pnpm)),
+        ("CI=1 NODE_ENV=production pnpm run build", Some(ManagerTool::Pnpm)),
+        ("npx turbo build; pnpx next build", Some(ManagerTool::Pnpm)),
+        ("echo $(yarn --version)", Some(ManagerTool::Yarn)),
+        ("./node_modules/.bin/next build || /usr/local/bin/bun run build", Some(ManagerTool::Bun)),
+        ("env FOO=1 yarn build && pnpm test", Some(ManagerTool::Yarn)),
+        ("npm install", None),
+        ("echo 'build with pnpm'", None),
+        ("npm run build && node --max-old-space-size=4096 server.js", None),
+        ("", None),
+    ] {
+        assert_eq!(called_manager(command), tool, "{command}");
+    }
+}

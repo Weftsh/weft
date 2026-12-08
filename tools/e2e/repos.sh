@@ -182,4 +182,16 @@ require("http").createServer((req, res) => {
 }).listen(Number(process.env.PORT), "127.0.0.1");
 J
 commit $W v1; git clone -q --bare $W $E/git/acme/pnpm12.git
-echo "repos: acme/site, acme/shop, acme/edge, acme/counter, acme/probe, acme/runtime, acme/pnpm12"
+
+# A monorepo's app folder deployed on its own: its vercel.json runs pnpm, and nothing in it names pnpm (no lockfile,
+# no packageManager), so the server provides pnpm at its latest, as Vercel's build image has it (flow 105).
+W=$E/work/monoapp; mkdir -p $W; cd $W; git init -q -b main
+cat > package.json <<'J'
+{ "name": "monoapp", "private": true,
+  "scripts": { "build": "mkdir -p out && node -e \"console.log('built with ' + process.env.npm_config_user_agent)\" > out/index.html" } }
+J
+cat > vercel.json <<'J'
+{ "installCommand": "pnpm install", "buildCommand": "pnpm run build", "outputDirectory": "out" }
+J
+commit $W v1; git clone -q --bare $W $E/git/acme/monoapp.git
+echo "repos: acme/site, acme/shop, acme/edge, acme/counter, acme/probe, acme/runtime, acme/pnpm12, acme/monoapp"
