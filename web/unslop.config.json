@@ -1,0 +1,16 @@
+{
+  "exclude": ["dashboard/out/**"],
+  "overrides": [
+    {
+      "rule": "base/architecture-declared",
+      "action": "disable",
+      "reason": "The web packages are declared in the repo's own architecture.json, under packages (decision 0127): which workspace packages each may use and which files outside its folder it may read, checked with every import by `cargo xtask check`. A second declaration here, in Unslop's format, would be a second place to keep in step."
+    },
+    {
+      "rule": "base/e2e-suite-required",
+      "action": "disable",
+      "reason": "The end-to-end suites are plain-words scenarios in specs/features/dashboard and specs/features/site, outside web/ beside the Rust features, run by each package's Playwright (decision 0042). This rule only looks inside the folder it checks, and has no option to look elsewhere."
+    }
+  ],
+  "failOn": "low"
+}

@@ -50,7 +50,9 @@ export function useLog(key: string, read: ReadLog, following: boolean) {
         if (view.lines.length) setLines((was) => [...(was ?? []), ...view.lines].slice(-KEEP));
         setError(undefined);
       } catch (thrown) {
-        if (!stop.signal.aborted) setError(asApiError(thrown).message);
+        // A read cut short because the page stopped following is no error.
+        if (stop.signal.aborted) return;
+        setError(asApiError(thrown).message);
       } finally {
         reading = false;
       }
