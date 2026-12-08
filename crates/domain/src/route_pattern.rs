@@ -161,7 +161,12 @@ pub fn fill(destination: &str, captures: &Captures) -> String {
             match captures.named.get(&name) {
                 Some(value) => {
                     out.push_str(value);
-                    chars.next_if(|m| matches!(m, '?' | '*' | '+'));
+                    // `*` and `+` mark a repeated name; a `?` starts the query, as when Vercel reads the
+                    // destination as a URL, and marks the name optional only when nothing follows it.
+                    chars.next_if(|m| matches!(m, '*' | '+'));
+                    if chars.peek() == Some(&'?') && chars.clone().nth(1).is_none() {
+                        chars.next();
+                    }
                 }
                 None => {
                     out.push(':');

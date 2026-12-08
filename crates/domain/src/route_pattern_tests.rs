@@ -70,6 +70,14 @@ fn fills_destinations_from_names_and_positions() {
     assert_eq!(fill("/keep/:unknown", &captures), "/keep/:unknown");
 }
 
+#[test]
+fn starts_a_destinations_query_at_the_question_mark_after_a_name_as_vercel_reads_a_url() {
+    let captures = matches("/u/:id", "/u/7").unwrap();
+    assert_eq!(fill("/api/users/:id?from=u", &captures), "/api/users/7?from=u");
+    assert_eq!(fill("/api/users/:id?", &captures), "/api/users/7", "nothing after it: no query");
+    assert_eq!(fill("/api?id=:id", &captures), "/api?id=7");
+}
+
 proptest! {
     /// A named segment captures exactly the segment it was given, and fills back to the same path.
     #[test]
