@@ -177,7 +177,7 @@ framework's preset, as Vercel does. A server made for Vercel needs no `start` sc
 Fastify, Koa, H3, Elysia or NestJS among its dependencies, Weft runs the first of `app`, `index`, `server`,
 `src/index`, `src/app` and `src/server` (`.js`, `.ts` and their kin; NestJS looks in `src/main` first) that imports
 it, through a small host that serves whatever the file exports, an app or a `fetch`, or holds a `listen` of its own
-to the port Weft gives it, and the files in `public` are served before it. A `server.js` or `src/server.js` with no
+to the port Weft gives it, and the files in `public` are served before it, whether committed or written by its build. A `server.js` or `src/server.js` with no
 framework runs the same way (decision 0133). A Hydrogen 2 storefront (`@shopify/remix-oxygen`) runs its Oxygen
 worker through the same host, after the files in `dist/client`, with no cache and Shopify's demo store and a known
 session key until the project sets `PUBLIC_STORE_DOMAIN` and `SESSION_SECRET`, as on Vercel (decision 0143). With `"bunVersion": "1.x"` in `vercel.json`, or `engines.bun` in

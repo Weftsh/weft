@@ -167,6 +167,7 @@ it, as its ACME client would have.
 | 120 | A deploy is told GitHub's ids (decision 0142): acme/ghids, a Node server whose build writes and whose app answers `VERCEL_GIT_REPO_ID`, `VERCEL_GIT_COMMIT_AUTHOR_LOGIN` and `VERCEL_GIT_PULL_REQUEST_ID`, with an `ignoreCommand` that builds a branch only when a pull request is open from it; pushes carrying the repository's id and the author's login, pull request #12 open on the GitHub stand-in, found once the team's installation of Weft's GitHub App covered the repository; `weft run`, a variable change, a deploy by hand and a login not in GitHub's shape | 2026-12-08 | Pass (decision 0142) |
 | 121 | A Hydrogen 2 storefront runs its Oxygen worker as on Vercel (decision 0143): acme/hydro, `@shopify/remix-oxygen` among its dependencies, served by its worker with no cache and Shopify's demo store, warning of both defaults; `PUBLIC_STORE_DOMAIN` set, it answers with that store and warns of `SESSION_SECRET` alone | 2026-12-08 | Pass |
 | 122 | A deploy file's `env` is the running app's and its `build.env` the build's (decision 0144): acme/envsplit, a Node server whose `vercel.json` names `GREETING` and `STAGE` in `env` and `BUILD_ONLY` in `build.env`, its build writing what it saw; the app saw `env` and not `build.env`, the build `build.env` and not `env`; `weft env set` of `GREETING` deployed again and the project's value won, `STAGE` kept; `weft run` and `weft dev` in a linked checkout saw the same | 2026-12-08 | Pass |
+| 123 | A server made for Vercel has the `public` its build writes served before it (decision 0133): acme/vpubbuilt, Express 5 from the registry, `index.js` exporting its app and no `public` in the checkout, its build writing `public/logo.txt`; the router served the file and the app answered `/hi`; acme/vhono, with no `public` at all, deployed again and answered `/` and `/api/world` through its app; acme/vexpress's committed `public/logo.txt` still served | 2026-12-08 | Pass |
 
 ### 1. A static site
 
@@ -4020,3 +4021,21 @@ curl -H 'Host: envsplit.localhost' http://127.0.0.1/dev
 ```
 
 Last run 8 December 2026: every answer above as written, the app and the one-off command under the agent's runc.
+
+### 123. A server made for Vercel has the `public` its build writes served before it
+
+acme/vpubbuilt depends on Express 5 (fetched from the registry) and has an `index.js` exporting an app that answers
+`/hi`, and a `build` script, `node build.js`, which writes `public/logo.txt`; the checkout has no `public` folder.
+
+```sh
+$W projects create vpubbuilt --repo acme/vpubbuilt && $W deploy vpubbuilt && ready vpubbuilt
+                                   # runs: a web process, `node .weft/server-host.mjs index.js`
+r vpubbuilt.weft.localhost /logo.txt   # 200 text/plain: a file the build wrote
+r vpubbuilt.weft.localhost /hi         # Hello from Express at /hi
+$W deploy vhono && ready vhono         # src/index.ts exports a Hono app; no public folder at all
+r vhono.weft.localhost /               # 200: Hello from Hono
+r vhono.weft.localhost /api/world      # {"hello":"world"}
+r vexpress.weft.localhost /logo.txt    # a file from public: committed, as before
+```
+
+Last run 8 December 2026: every answer above as written, each app under the agent's runc.

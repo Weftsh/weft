@@ -84,6 +84,27 @@ fn a_server_made_for_vercel(world: &mut Weft, repo: String, framework: String, e
     world.repository = Some((repo, files));
 }
 
+/// The same Express app with no `public` in its checkout: its build writes the folder, which Vercel serves all the same.
+#[given(
+    regex = r"^the repository (\S+), made for Vercel, runs Express from (\S+), whose build writes its public folder$"
+)]
+fn a_server_whose_build_writes_public(world: &mut Weft, repo: String, entry: String) {
+    a_server_made_for_vercel(world, repo, "Express".to_owned(), entry, "exports its app".to_owned());
+    let Some((_, files)) = world.repository.as_mut() else { return };
+    files.retain(|(path, _)| !path.starts_with("public/"));
+    for (path, content) in files.iter_mut() {
+        if path == "package.json" {
+            let mut package: serde_json::Value =
+                serde_json::from_str(content).expect("the step's own package.json");
+            package["scripts"] = serde_json::json!({ "build": "node build.js" });
+            *content = package.to_string();
+        }
+    }
+    let build = "const fs = require(\"node:fs\");\nfs.mkdirSync(\"public\", { recursive: true });\n\
+                 fs.writeFileSync(\"public/logo.txt\", \"a file the build wrote\");\n";
+    files.push(("build.js".to_owned(), build.to_owned()));
+}
+
 /// What a Hydrogen 2 build leaves, as Shopify's classic compiler leaves it: an Oxygen worker, whose default export's
 /// `fetch` takes the request, the environment (naming the store it reads from) and a context, and opens its cache with
 /// `caches.open`; and the client's files. Its build writes both, as `shopify hydrogen build` would.

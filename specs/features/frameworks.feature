@@ -36,7 +36,7 @@ Feature: Framework detection
     When Weft reads its deploy configuration
     Then the configuration comes from framework detection
     And the framework is "<framework>"
-    And the app starts with "node .weft/server-host.mjs <entry>"
+    And the files in "public" are served before the app, which starts with "node .weft/server-host.mjs <entry>"
 
     Examples:
       | dependency   | entry         | framework |
@@ -67,7 +67,7 @@ Feature: Framework detection
     And it has the file "server.js"
     When Weft reads its deploy configuration
     Then the framework is "node"
-    And the app starts with "node .weft/server-host.mjs server.js"
+    And the files in "public" are served before the app, which starts with "node .weft/server-host.mjs server.js"
 
   Scenario: A server made for Vercel that asks for Bun runs on Bun, installed by its own package manager
     Given a repository whose package.json is
@@ -80,7 +80,7 @@ Feature: Framework detection
       { "bunVersion": "1.x" }
       """
     When Weft reads its deploy configuration
-    Then the app starts with "bun .weft/server-host.mjs src/index.ts"
+    Then the files in "public" are served before the app, which starts with "bun .weft/server-host.mjs src/index.ts"
     And the install command is "npm install"
     And it runs on Bun, fetched beside its package manager
     And there are no warnings
@@ -96,7 +96,7 @@ Feature: Framework detection
       { "bunVersion": "1.x" }
       """
     When Weft reads its deploy configuration
-    Then the app starts with "node .weft/server-host.mjs index.js"
+    Then the files in "public" are served before the app, which starts with "node .weft/server-host.mjs index.js"
     And there is a warning about "bunVersion" saying "names Node, so the app runs on Node"
 
   Scenario: A Nitro server that asks for Bun runs the server it builds on Bun, as on Vercel
@@ -206,6 +206,17 @@ Feature: Framework detection
     And the server takes its next job
     Then the server built it and reported back
     And the router on that server answers "shop.weft.test/hi" with "Hello from Node at /hi"
+
+  Scenario: A server made for Vercel has the public folder its build writes served before it, as on Vercel
+    Given the control plane is running
+    And I ran `weft projects create shop --repo acme/shop`
+    And the repository acme/shop, made for Vercel, runs Express from index.js, whose build writes its public folder
+    And a server is connected
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the server built it and reported back
+    And the router on that server answers "shop.weft.test/logo.txt" with "a file the build wrote"
+    And the router on that server answers "shop.weft.test/hi" with "Hello from Express at /hi"
 
   Scenario Outline: A server made for Vercel runs on Weft however it hands over its app
     Given the control plane is running

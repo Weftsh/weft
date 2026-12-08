@@ -349,7 +349,7 @@ fn asks_for_the_pnpm_its_lockfile_s_version_was_written_by_when_nothing_names_on
 }
 
 #[test]
-fn runs_a_server_made_for_vercel_from_its_entry_through_the_host_with_public_served_first() {
+fn runs_a_server_made_for_vercel_from_its_entry_through_the_host_with_public_served_first_even_if_built() {
     let package = r#"{"dependencies":{"hono":"4"},"scripts":{"build":"tsc"}}"#;
     let entry = "import { Hono } from 'hono'\nexport default new Hono()";
     let preset = detect(&[("package.json", package), ("src/index.ts", entry), ("public/logo.svg", "<svg/>")]);
@@ -357,8 +357,9 @@ fn runs_a_server_made_for_vercel_from_its_entry_through_the_host_with_public_ser
     assert_eq!(web(&preset), Some("node .weft/server-host.mjs src/index.ts"));
     assert_eq!(output(&preset), Some("public"));
     assert_eq!(preset.build.build_command.as_deref(), Some("npm run build"));
+    // Vercel's backends name `public` whatever the checkout holds, so a `public` the build writes is served too.
     let bare = detect(&[("package.json", package), ("src/index.ts", entry)]);
-    assert_eq!(output(&bare), None);
+    assert_eq!(output(&bare), Some("public"));
 }
 
 #[test]

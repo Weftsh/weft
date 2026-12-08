@@ -74,9 +74,9 @@ impl FrameworkDetector for PackageJson {
             Serve::Server(entry) => {
                 let command = backend::command(&entry);
                 services.push(Service { name: "web".to_owned(), command, kind: ServiceKind::Web });
-                if files.exists("public") {
-                    build.output_directory = Some("public".to_owned());
-                }
+                // Vercel's backends name `public` whatever the checkout holds (`getOutputDirName`), so a `public` the
+                // build writes is served too; with none, every request reaches the app.
+                build.output_directory = Some("public".to_owned());
             }
             Serve::Worker(entry) => {
                 let command = backend::worker_command(&entry);
