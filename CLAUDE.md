@@ -30,6 +30,7 @@ tools/zap-scan.sh          # ZAP on the API, the dashboard and what the router s
 tools/chaos-test.sh        # the control plane down, the bucket out of reach, a partition and a reboot, every app serving (decision 0121)
 tools/timed-test.sh build && sudo tools/timed-test.sh ssh-install   # on a fresh server: installed over SSH in under 2 minutes, `self-host` a first deploy in under 10 (decision 0123)
 tools/vm-test.sh build && tools/vm-test.sh ubuntu-24.04   # a fresh VM of a supported system (ubuntu-26.04, debian-13): SSH install to wake (decision 0124)
+WEFT_OPENSSH_USER=root WEFT_OPENSSH_PASSWORD="$(cat password-file)" cargo nextest run -p weft-adapter-ssh --features openssh --test-threads 1 openssh   # a port's contract against its real vendor (decision 0125; .github/workflows/vendors.yml)
 cargo nextest run -p weft-domain    # one crate's tests
 INSTA_UPDATE=always cargo nextest run -p weft-features snapshots   # after changing what the CLI prints or the API answers: rewrite their snapshots, then read the diff (decision 0122)
 cargo nextest run -p weft-features --no-capture   # the Cucumber features in specs/features, step by step
@@ -594,7 +595,7 @@ A change to a global input runs everything: `Cargo.toml`, `Cargo.lock`, `rust-to
 `rustfmt.toml`, `.cargo/`, `.unslop/`, `.github/workflows/ci.yml`, `xtask/`, except the web gates and TLC, which a Rust-wide
 input leaves alone: they build with Node, and TLC reads the specs and nothing else. How the web gates run is `ci.yml` and the
 part of xtask that runs them (`gates.rs`, `site.rs`, `dashboard.rs`, `app_sdk.rs`, `web_rules.rs`, `background.rs`), not its
-fuzz, mutants or coverage commands; GitHub's other workflows (`heavy.yml`, `release.yml`, `cla.yml`) are read by no gate
+fuzz, mutants or coverage commands; GitHub's other workflows (`heavy.yml`, `vendors.yml`, `release.yml`, `cla.yml`) are read by no gate
 and run none. `xtask/src/affected.rs` holds those lists; a
 crate that reads files outside its own directory at compile time is listed there too (`READ_BY`), so a change
 to `specs/tla` reruns the domain's conformance test.
@@ -615,8 +616,10 @@ SSH running its agent in under 2 minutes, and self-hosting reaching a first depl
 decision 0123, its scenarios `@timed` in `specs/features/timed.feature`), the VM matrix, a fresh machine of each
 supported system booted from its own cloud image and taken from an install over SSH to a frozen app woken
 (`tools/vm-test.sh`, decision 0124, its scenario `@vms` in `specs/features/vms.feature`), and the lockfile against
-RustSec's advisories as they are today. Each runs alone with `-f suites=<name>`. Planned there as the code arrives
-(PRD, "Quality gates"): real-vendor contracts.
+RustSec's advisories as they are today. Each runs alone with `-f suites=<name>`. Real-vendor contracts run on demand in
+`.github/workflows/vendors.yml` (decision 0125): each port's contract, unchanged, behind a cargo feature of its adapter,
+against the real vendor the maintainer's secrets name (`-f vendors="openssh bucket"`), each case in a place of its own
+that the run removes; OpenSSH needs no secret.
 
 ## CI budget
 

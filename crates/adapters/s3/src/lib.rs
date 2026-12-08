@@ -382,6 +382,10 @@ impl ObjectStore for S3Store {
 mod blobs;
 
 #[cfg(test)]
+#[cfg(feature = "bucket")]
+#[path = "bucket_tests.rs"]
+mod bucket_tests;
+#[cfg(test)]
 mod stand_in;
 #[cfg(test)]
 mod tests;
