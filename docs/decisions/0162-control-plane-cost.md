@@ -63,6 +63,10 @@ In the cloud sandbox (a few processors shared with other work), forty servers, t
 
 Every one of the 27,640 visits in each run was answered by its app.
 
+On GitHub's runner, the suite's first run from the heavy workflow (`-f suites=cost`, run 48272876544, the same day)
+passed at $0.1761 a server a month: the control plane at 3.89% of a core and 223 MB at its peak, Postgres at 4.49%,
+88 MB and 17 MB stored, 234.6 transactions a minute for each server, and all 27,640 visits answered by their own apps.
+
 What is left is mostly each server's own: a busy server sends its log lines every second (decision 0043), which is a
 project lookup, the lines and the trim to the newest 5,000 in one transaction, and its claims and heartbeats. Those grow
 with the servers, not faster, and the memory both processes hold whatever the number of servers is shared among more of
