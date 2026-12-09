@@ -1,11 +1,12 @@
 //! A build's commands, each in a container of its own (decision 0062), made as an app's is (`config`): the
 //! system's programs, a few files of `/etc` and the language runtimes read-only, its own checkout read-write at
-//! the path it has on the server, and a `/tmp` of its own on the server's disk; its home is the project's build cache
-//! (decision 0079), read-write at the path it has on the server, where package managers keep what they fetch, or that
-//! `/tmp` when it is given none. Not `/etc/weft` (the agent's token), not the agent's data, not another build or
-//! app, not the server's other processes; no capabilities and no new privileges. The server's network, which an
-//! install needs. With a cgroup (the agent is root), each command is held to `AppLimits::BUILD`, and runs as
-//! nobody, who is given the checkout first; an agent that is not root runs it in a user namespace of its own user.
+//! `/weft/build`, where every build is (decision 0156), and a `/tmp` of its own on the server's disk; its home is the
+//! project's build cache (decision 0079), read-write at the path it has on the server, where package managers keep
+//! what they fetch, or that `/tmp` when it is given none. Not `/etc/weft` (the agent's token), not the agent's data,
+//! not another build or app, not the server's other processes; no capabilities and no new privileges. The server's
+//! network, which an install needs. With a cgroup (the agent is root), each command is held to `AppLimits::BUILD`,
+//! and runs as nobody, who is given the checkout first; an agent that is not root runs it in a user namespace of its
+//! own user.
 //!
 //! The command itself is run by another `CommandRunner` (the agent's own, `weft-adapter-process`), handed the line
 //! that starts the container as a `wrapper`: that runner writes the log, keeps the tail and names the command as the
@@ -25,6 +26,7 @@ use crate::cli::{self, quote};
 use crate::config::{self, Common, NOBODY};
 use crate::delegation;
 use crate::host::{self, Host};
+use crate::seen;
 
 /// The container's first process: runs the command (`$1`) and, when it fails in a cgroup that stopped a process
 /// for its memory, says so after its output, naming the limit (`$2`, given only when the build is held to one).
@@ -243,11 +245,17 @@ fn build_config(common: &Common<'_>, spec: &CommandSpec<'_>, rootfs: &Path, scra
     if let Some(image) = spec.image_root {
         return image_config(common, spec, args, image, scratch);
     }
-    let mut env = config::env(common, spec.env);
-    // The programs its dependencies installed come first, in the checkout it is shown at its own path.
+    // The checkout is shown at the one path every build is (decision 0156), and named there.
+    let given: Vec<(String, String)> =
+        spec.env.iter().map(|(name, value)| (name.clone(), seen::named(spec.checkout, value))).collect();
+    let mut env = config::env(common, &given);
+    // The programs its dependencies installed come first, in the checkout as it is shown.
     if let Some(path) = env.iter_mut().find(|entry| entry.starts_with("PATH=")) {
-        let programs =
-            spec.programs.iter().map(|folder| format!("{}:", folder.display())).collect::<String>();
+        let programs = spec
+            .programs
+            .iter()
+            .map(|folder| format!("{}:", seen::inside(spec.checkout, folder).display()))
+            .collect::<String>();
         path.insert_str("PATH=".len(), &programs);
     }
     if let Some(home) = spec.home {
@@ -256,10 +264,10 @@ fn build_config(common: &Common<'_>, spec: &CommandSpec<'_>, rootfs: &Path, scra
             *own = format!("HOME={}", home.display());
         }
     }
-    let process = config::process(common, args, env, spec.dir);
+    let process = config::process(common, args, env, &seen::inside(spec.checkout, spec.dir));
     let mut mounts = config::mounts(common, Some(scratch));
     // Last, so they sit over a `/tmp` they may be in.
-    mounts.push(config::writable(spec.checkout));
+    mounts.push(config::at_build(spec.checkout));
     if let Some(home) = spec.home {
         mounts.push(config::writable(home));
     }

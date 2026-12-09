@@ -237,7 +237,7 @@ fn a_pin_keeps_the_folder_it_was_checked_with_when_the_agent_swaps_the_path() {
     fixture.service().pins.unmount("prj_1.rev_1.web");
 }
 
-/// And the container is made from the pin, at the path the app knows its build by.
+/// And the container is made from the pin, at the path the app knows its build by and at `/weft/build`.
 #[test]
 fn a_container_mounts_its_build_from_the_pin() {
     let fixture = Fixture::new(AGENT);
@@ -247,9 +247,11 @@ fn a_container_mounts_its_build_from_the_pin() {
     let config = fixture.dir.path().join("home/containers/bundles/prj_1.rev_1.web/config.json");
     let config: serde_json::Value = serde_json::from_slice(&std::fs::read(config).unwrap()).unwrap();
     let mounts = config["mounts"].as_array().unwrap();
-    let mounted = mounts.iter().find(|mount| mount["destination"] == build.to_str().unwrap()).unwrap();
     let pin = fixture.dir.path().join("home/pins/prj_1.rev_1.web/build");
-    assert_eq!(mounted["source"], pin.to_str().unwrap());
+    for at in [build.to_str().unwrap(), "/weft/build"] {
+        let mounted = mounts.iter().find(|mount| mount["destination"] == at).unwrap();
+        assert_eq!(mounted["source"], pin.to_str().unwrap(), "{at}");
+    }
 }
 
 #[test]

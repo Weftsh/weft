@@ -126,6 +126,43 @@ fn runs_a_command_in_its_checkout_with_its_variables_as_nobody_who_is_given_the_
     assert_eq!(fixture.left(), Vec::<String>::new());
 }
 
+/// Every revision is built at one path, as Vercel builds at one (decision 0156), so a cache that records paths finds
+/// on the next build what this one wrote: its folder, its programs and a variable naming a path in its checkout.
+#[test]
+fn builds_every_revision_at_one_path_where_its_programs_and_variables_find_it() {
+    let fixture = fixture();
+    for revision in ["rev_1", "rev_2"] {
+        let checkout = fixture.checkout(revision);
+        let bin = checkout.join("app/node_modules/.bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("tool"), "#!/bin/sh\necho tool\n").unwrap();
+        std::fs::set_permissions(bin.join("tool"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let (dir, programs) = (checkout.join("app"), [bin]);
+        let env = [("CACHE_DIR".to_owned(), format!("{}/.cache", checkout.display()))];
+        let spec = CommandSpec {
+            command: "pwd; tool; command -v tool; echo \"$CACHE_DIR\"; ls /weft/build/app",
+            dir: &dir,
+            checkout: &checkout,
+            env: &env,
+            timeout: Duration::from_secs(30),
+            output: None,
+            wrapper: None,
+            home: None,
+            image_root: None,
+            toolchain: &[],
+            programs: &programs,
+        };
+        let outcome = fixture.runner.run(&spec).unwrap();
+        let wanted =
+            "/weft/build/app\ntool\n/weft/build/app/node_modules/.bin/tool\n/weft/build/.cache\nnode_modules";
+        assert_eq!((outcome.succeeded, outcome.output_tail.as_str()), (true, wanted), "{revision}");
+        let at_its_own =
+            fixture.run_in(&checkout, &format!("ls {} 2>&1", checkout.display()), Duration::from_secs(30));
+        assert!(at_its_own.output_tail.contains("No such file or directory"), "{}", at_its_own.output_tail);
+    }
+    assert_eq!(fixture.left(), Vec::<String>::new());
+}
+
 #[test]
 fn a_build_cannot_read_the_agents_token_another_build_or_the_agents_data() {
     let fixture = fixture();

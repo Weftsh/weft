@@ -241,7 +241,9 @@ unless the commit holds one of them, production's and previews' kept apart (a pr
 from production's). Servers keep it under
 `<data>/cache/<project>`, and in the team's bucket too when one is connected, so a server new to the project starts
 warm. The build's log says which it started from; `VERCEL_FORCE_NO_BUILD_CACHE=1` among the project's variables starts
-from nothing, and a cache grown past 5 GB, Vercel's limit, is dropped.
+from nothing, and a cache grown past 5 GB, Vercel's limit, is dropped. Every build runs at one path, `/weft/build`, as
+every build on Vercel runs at `/vercel/path0`, so a cache that writes down where its files were (webpack's, in Next.js
+and Gatsby) finds them in the next build (decision 0156).
 
 ### platform.json, and Vercel's Build Output API
 

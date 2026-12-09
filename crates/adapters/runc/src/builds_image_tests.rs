@@ -5,7 +5,7 @@ use super::tests::fixture;
 use super::*;
 
 /// As Vercel's builds have them: a program a dependency installed, at the top of the workspace the app is in, runs by
-/// its name alone in the container, which is shown the checkout at its own path.
+/// its name alone in the container, which is shown the checkout at `/weft/build` (decision 0156).
 #[test]
 fn runs_a_program_the_dependencies_installed_by_its_name_alone() {
     let fixture = fixture();
@@ -32,7 +32,7 @@ fn runs_a_program_the_dependencies_installed_by_its_name_alone() {
     };
     let outcome = fixture.runner.run(&spec).unwrap();
     assert!(outcome.succeeded, "{}", outcome.output_tail);
-    assert_eq!(outcome.output_tail, format!("storybook 7.6.20 in {}", dir.display()));
+    assert_eq!(outcome.output_tail, "storybook 7.6.20 in /weft/build/app");
     assert_eq!(fixture.left(), Vec::<String>::new());
 }
 

@@ -22,8 +22,8 @@ memory. What runs an app, what may it see, and what may it use?
 - **No image.** Each container's root is an empty, read-only folder. It sees the system's programs and libraries
   (`/usr`, and `/bin`, `/lib` and the rest as the server has them), a list of files from `/etc` (name resolution,
   users, time zone, the linker's cache, certificate authorities), its own build at the path it has on the server,
-  read-write, and a fresh `/tmp`. It does not see `/etc/weft`, the agent's data, other builds or their variables,
-  `/etc/shadow` or SSH's keys. A language runtime installed outside the system's folders (Node in `/opt/node22`,
+  read-write (and at `/weft/build` since decision 0156), and a fresh `/tmp`. It does not see `/etc/weft`, the
+  agent's data, other builds or their variables, `/etc/shadow` or SSH's keys. A language runtime installed outside the system's folders (Node in `/opt/node22`,
   nvm's, Bun's), found as the agent's own `PATH` finds `node`, `bun` and `deno`, is shown read-only too, its install
   folder whole (the `bin` folder's parent) and its `bin` first on the app's `PATH`, so an app runs on the runtime
   its build used. Never a home folder itself, the root, `/etc`, or a folder holding the agent's data or

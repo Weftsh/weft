@@ -17,9 +17,9 @@ every other revision's build and variables under `/var/lib/weft`. Apps were shut
 - **A runc container per command** (`BuildContainers`, in `weft-adapter-runc`), made as an app's is: an empty,
   read-only root; the system's programs and libraries, a list of files from `/etc` (never `/etc/weft`, `/etc/shadow`
   or SSH's keys) and the language runtimes the agent finds on its `PATH`, read-only; the build's whole checkout,
-  read-write, at the path it has on the server, so a monorepo's install at its root works from a project's root
-  directory; and a `/tmp` of its own on the server's disk (not in memory, where a package manager's cache would count
-  against the build's memory), which is its `HOME`. Its own process, IPC, host name, mount and cgroup namespaces; no
+  read-write, at the path it has on the server (at `/weft/build` since decision 0156), so a monorepo's install at
+  its root works from a project's root directory; and a `/tmp` of its own on the server's disk (not in memory, where
+  a package manager's cache would count against the build's memory), which is its `HOME`. Its own process, IPC, host name, mount and cgroup namespaces; no
   capabilities, no new privileges, io_uring refused. The server's network, which an install needs.
 - **Not BuildKit.** BuildKit builds images from a Dockerfile. Weft's builds have no image: a revision is a folder on
   the server, served by the router or run by runc (decision 0047), and the commands are the repository's own. What
