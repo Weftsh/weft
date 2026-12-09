@@ -1,0 +1,61 @@
+# 0154: A route's `env`: the project's variables it lists, filled where it sends a request
+
+Date: 2026-12-09. Status: accepted.
+
+## Question
+
+A route can name environment variables to be filled in at run time: a vercel.json rewrite or redirect sends a request
+to `$API_ORIGIN/:path*` with `"env": ["API_ORIGIN"]`, a build output route fills `$NAME` in its `dest` and its headers,
+and a transform fills them in its `args`. Weft read none of them: a vercel.json rule's `env` was dropped, so `$NAME`
+was asked for as written, and a build output route's `env` and a transform's were named on the deploy as not run
+(decisions 0149 and 0150). The router holds no project variable; the agent keeps them beside each build, readable by
+its user alone. What is filled, from what, and what reaches the router?
+
+## What Vercel says
+
+- Its config schema (the vercel CLI 50.44.0, read as text, never run): a route's `env` is "environment variable names
+  that should be replaced at runtime in the destination or headers", up to 64 names of up to 256 characters each; a
+  transform's is the same "in the args value"; a vercel.json rewrite's and redirect's, "in the destination". A header
+  rule takes none. The CLI copies a vercel.json rule's `env` onto the route it becomes. `vercel dev` fills none of them.
+- Its documentation and the projects that use it (found by web search): a variable is written `$NAME` and listed in
+  `env`; a variable marked Sensitive is never filled; a name listed and not set is left as written.
+
+## Decision
+
+- **What is filled.** A vercel.json or platform.json rewrite's and redirect's destination, a build output route's `dest`
+  and header values (a redirect's `Location` among them), and a transform's `args`: each `$NAME` it lists in its own
+  `env`, and no other name. A transform fills only what it lists, and the route's list is not the transform's.
+- **From what.** The variables the running app is given: the project's own for the deployment's environment, with its
+  config's top-level `env` and Vercel's beneath them (decisions 0144 and 0139). A name listed and not set is left as
+  written, as on Vercel.
+- **One pass.** A variable is filled in the same pass as what the route captured, so neither a visitor's value nor a
+  variable's is ever read for more names. What the route captured wins over a variable of the same name. Of two listed
+  names where one begins the other, the longer is tried first.
+- **What the router is handed.** The agent writes `<revision>.route-env.json` beside the build: only the names the
+  revision's routes list, of what its app is given, readable by the agent's user alone (the router runs as that user),
+  written whole before `<revision>.deploy.json`, which the router waits for, so its routes are never compiled without
+  it. It is never packed into the build's archive, never sent to the team's bucket, never logged, and nothing filled
+  from it is logged.
+- **What is not filled.** A name `$` cannot say (a letter or `_`, then letters, digits and `_`) is left out of the list
+  with a warning on the deploy. A vercel.json rule's `env` that is not a list of names stops the deploy, as Vercel's
+  schema would; a build output route's or transform's is named on the deploy and the route or transform followed
+  without it.
+
+## Consequences
+
+- A vercel.json rewrite to `$API_ORIGIN/:path*` reaches the origin its project names per environment, and a build
+  output's routes and transforms that fill variables run as on Vercel. Decision 0149's "what is not read" no longer
+  holds for `env`, nor 0150's last consequence.
+- Weft has no Sensitive flag: every project variable is sealed at rest, and any one a route lists is filled. A project
+  chooses what reaches the router by what its routes list; a variable no route lists never leaves the agent's files.
+- A revision built before this decision has no `route-env.json`, and its routes fill nothing, as before.
+- Matched by Weft's tests at the route table and the build output's walk (what is filled, what is not, a visitor's
+  value never read), at the config readers, at the agent (only the listed names, 0600), at the router (filled once
+  the agent's file is there) and in both feature files.
+
+## Why
+
+- Handing the router every project variable would put each one in a second process's memory for no route's sake; the
+  names a deploy's own config lists are the ones it asked to have filled, and the agent already keeps the values.
+- One pass and listed names only are the same rules decisions 0150 to 0152 hold captures to: nothing a visitor sends
+  can make a route read a variable it did not list.

@@ -171,6 +171,11 @@
       "properties": {
         "source": { "type": "string" },
         "destination": { "type": "string" },
+        "env": {
+          "description": "The project's variables its destination fills where it says $NAME (decision 0154).",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
         "has": { "$ref": "#/$defs/conditions" },
         "missing": { "$ref": "#/$defs/conditions" }
       }
@@ -182,6 +187,11 @@
       "properties": {
         "source": { "type": "string" },
         "destination": { "type": "string" },
+        "env": {
+          "description": "The project's variables its destination fills where it says $NAME (decision 0154).",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
         "permanent": { "description": "308 when true (the default), 307 when false.", "type": "boolean" },
         "statusCode": { "enum": [301, 302, 303, 307, 308] },
         "has": { "$ref": "#/$defs/conditions" },

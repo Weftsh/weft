@@ -49,10 +49,14 @@ fn data(upstream: Option<&str>, output_directory: Option<&str>) -> TempDir {
     let spec = json!({
         "source": "Procfile", "build": {"output_directory": output_directory, "env": {}},
         "services": [{"name": "web", "command": "python3 server.py", "kind": "Web"}],
-        "redirects": [{"source": "/old", "destination": "/new", "status": 308, "when": {"has": [], "missing": []}}],
+        "redirects": [
+            {"source": "/old", "destination": "/new", "status": 308, "when": {"has": [], "missing": []}},
+            {"source": "/go", "destination": "$SITE/go", "status": 307, "when": {"has": [], "missing": []}, "env": ["SITE"]}
+        ],
         "rewrites": [
             {"source": "/v1/:path*", "destination": "/api/:path*?from=v1", "when": {"has": [], "missing": []}},
-            {"source": "/t/:id", "destination": "/item?tab=info#top", "when": {"has": [], "missing": []}}
+            {"source": "/t/:id", "destination": "/item?tab=info#top", "when": {"has": [], "missing": []}},
+            {"source": "/env/:p", "destination": "/$SECTION/:p", "when": {"has": [], "missing": []}, "env": ["SECTION"]}
         ],
         "headers": [{"source": "/(.*)", "headers": [["X-Frame-Options", "DENY"]], "when": {"has": [], "missing": []}}],
         "url_style": {"clean_urls": false, "trailing_slash": null},
@@ -112,6 +116,20 @@ async fn follows_the_deploys_routes_before_the_app() {
     // A request carries no fragment, so the destination's is left out before the visitor's query joins it.
     let (_, _, body) = send(&dir, request("GET", "/t/7?tab=x", "")).await;
     assert!(body.starts_with("GET | /item?id=7&tab=x |"), "{body}");
+}
+
+#[tokio::test]
+async fn fills_the_variables_a_route_lists_from_what_its_agent_kept() {
+    let dir = data(Some(&echo_app().await), None);
+    let (_, _, body) = send(&dir, request("GET", "/env/x", "")).await;
+    assert!(body.starts_with("GET | /$SECTION/x |"), "nothing kept, nothing filled: {body}");
+    let kept = r#"{"SECTION": "docs", "SITE": "https://example.org"}"#;
+    std::fs::write(dir.path().join("builds/prj_1/rev_1.route-env.json"), kept).unwrap();
+    let (_, _, body) = send(&dir, request("GET", "/env/x", "")).await;
+    assert!(body.starts_with("GET | /docs/x |"), "{body}");
+    let (status, headers, _) = send(&dir, request("GET", "/go", "")).await;
+    let location = headers["location"].to_str().unwrap();
+    assert_eq!((status, location), (StatusCode::TEMPORARY_REDIRECT, "https://example.org/go"));
 }
 
 #[tokio::test]

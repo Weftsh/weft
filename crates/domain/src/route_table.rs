@@ -10,15 +10,17 @@
 //! What the `has` conditions bind fills `:name` in the route's destination, over a segment of the same name, and in
 //! its headers' names and values once anything is captured by name (decision 0152). A rewrite whose destination's path,
 //! host and fragment say none of its parameters has them added to its query, and the visitor's query goes over its
-//! destination's (decision 0153).
+//! destination's (decision 0153). A rewrite's or redirect's destination fills each `$NAME` its `env` lists from the
+//! project's variables it was compiled with (decision 0154).
 
 use crate::ConditionField;
 use crate::api_routes::{ApiRoutes, merge_query};
 use crate::condition_check::{Check, Judged};
 use crate::default_routes::Compiled as Defaults;
 use crate::deploy_spec::{Conditions, DeploySpec, RouteCondition, UrlStyle};
-use crate::route_pattern::{PathPattern, PatternError, fill};
+use crate::route_pattern::{PathPattern, PatternError, fill, fill_with};
 use crate::url_style::canonical_path;
+use std::collections::BTreeMap;
 
 /// The parts of a request that routes can look at. Header names are lowercase.
 #[derive(Debug, Clone, Copy)]
@@ -63,6 +65,18 @@ struct Matcher {
     pattern: PathPattern,
     has: Vec<Check>,
     missing: Vec<Check>,
+    /// The variables its destination fills, longest name first. Debug shows only their names.
+    env: Listed,
+}
+
+/// Values of the variables a route lists, kept out of `Debug`.
+#[derive(Clone, Default)]
+struct Listed(Vec<(String, String)>);
+
+impl std::fmt::Debug for Listed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list().entries(self.0.iter().map(|(name, _)| name)).finish()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -77,23 +91,29 @@ pub struct RouteTable {
 
 impl RouteTable {
     pub fn compile(spec: &DeploySpec) -> Result<Self, PatternError> {
+        Self::compile_with(spec, &BTreeMap::new())
+    }
+
+    /// `compile`, with the values of the variables the routes list (`DeploySpec::route_env`) to fill.
+    pub fn compile_with(spec: &DeploySpec, env: &BTreeMap<String, String>) -> Result<Self, PatternError> {
+        let listed = |names: &[String]| Listed(crate::route_env::listed(names, env));
         Ok(Self {
             url_style: spec.url_style.clone(),
             headers: spec
                 .headers
                 .iter()
-                .map(|h| Ok((matcher(&h.source, &h.when)?, h.headers.clone())))
+                .map(|h| Ok((matcher(&h.source, &h.when, Listed::default())?, h.headers.clone())))
                 .collect::<Result<_, PatternError>>()?,
             redirects: spec
                 .redirects
                 .iter()
-                .map(|r| Ok((matcher(&r.source, &r.when)?, r.destination.clone(), r.status)))
+                .map(|r| Ok((matcher(&r.source, &r.when, listed(&r.env))?, r.destination.clone(), r.status)))
                 .collect::<Result<_, PatternError>>()?,
             rewrites: spec
                 .rewrites
                 .iter()
                 .map(|r| {
-                    let matcher = matcher(&r.source, &r.when)?;
+                    let matcher = matcher(&r.source, &r.when, listed(&r.env))?;
                     let destination = with_unused(&r.destination, &matcher.parameters());
                     Ok((matcher, destination))
                 })
@@ -135,7 +155,8 @@ impl RouteTable {
         }
         for (matcher, destination, status) in &self.redirects {
             if let Some(captures) = matcher.applies(request) {
-                return RouteOutcome::Redirect { location: fill(destination, &captures), status: *status };
+                let location = fill_with(destination, &captures, &matcher.env.0);
+                return RouteOutcome::Redirect { location, status: *status };
             }
         }
         if file_exists(request.path) {
@@ -172,15 +193,16 @@ impl RouteTable {
     fn rewritten(&self, request: &RouteRequest<'_>) -> Option<RouteOutcome> {
         self.rewrites.iter().find_map(|(matcher, destination)| {
             let captures = matcher.applies(request)?;
-            let filled = fill(destination, &captures);
+            let filled = fill_with(destination, &captures, &matcher.env.0);
             let destination = filled.split_once('#').map_or(filled.as_str(), |(asked, _)| asked).to_owned();
             Some(RouteOutcome::Rewrite { destination })
         })
     }
 }
 
-fn matcher(source: &str, when: &Conditions) -> Result<Matcher, PatternError> {
+fn matcher(source: &str, when: &Conditions, env: Listed) -> Result<Matcher, PatternError> {
     Ok(Matcher {
+        env,
         pattern: PathPattern::parse(source)?,
         has: when.has.iter().map(|c| condition(source, c)).collect::<Result<_, _>>()?,
         missing: when.missing.iter().map(|c| condition(source, c)).collect::<Result<_, _>>()?,

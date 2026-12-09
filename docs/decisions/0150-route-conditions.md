@@ -63,7 +63,7 @@ The router applies them, as follows.
 - vercel.json's conditions are read and judged by the same code since decision 0151, and what a condition binds
   besides its named groups (a key given no value, the host) is decision 0152.
 - A route's `env`, and `env` in a transform, are still named on the deploy as not run yet: the router does not hold a
-  project's variables, and giving it only the ones a route names is a step of its own.
+  project's variables, and giving it only the ones a route names is a step of its own. Decision 0154 is that step.
 
 ## Why
 

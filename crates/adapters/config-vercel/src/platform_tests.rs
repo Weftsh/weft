@@ -30,7 +30,7 @@ const EVERY_APPLIED_KEY: &str = r#"{
     "rewrites": [{ "source": "/((?!api/).*)", "destination": "/index.html",
                    "has": [{ "type": "header", "key": "x-beta" },
                            { "type": "cookie", "key": "role", "value": { "eq": "admin", "re": "[a-z]+" } }] }],
-    "redirects": [{ "source": "/old", "destination": "/new", "permanent": false },
+    "redirects": [{ "source": "/old", "destination": "$SITE_URL/new", "permanent": false, "env": ["SITE_URL"] },
                   { "source": "/gone", "destination": "/", "statusCode": 301, "missing": [{ "type": "host", "value": "a.example" }] }],
     "headers": [{ "source": "/(.*)", "headers": [{ "key": "X-Frame-Options", "value": "DENY" }] }],
     "cleanUrls": true, "trailingSlash": false,

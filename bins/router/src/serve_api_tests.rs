@@ -112,6 +112,7 @@ async fn never_lets_a_visitor_name_a_function_to_the_host() {
 async fn calls_a_function_a_rewrite_sends_to_with_the_values_the_rewrite_gives() {
     let mut spec = spec();
     let rewrite = Rewrite {
+        env: Vec::new(),
         source: "/u/:id".to_owned(),
         destination: "/api/users/:id?from=u".to_owned(),
         when: Conditions::default(),

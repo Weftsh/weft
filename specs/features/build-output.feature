@@ -76,8 +76,10 @@ Feature: Apps built for Vercel's Build Output API
     And the router on that server answers "shop.weft.test/_app/immutable/start.js" with "start()"
     And the router on that server answers "shop.weft.test/" with "Home, prerendered"
 
-  Scenario: A route matches only the requests that hold what it asks for: a header, a host, a cookie
-    Given the repository acme/shop is a SvelteKit app built with its Vercel adapter, with routes that ask for a header, a host and a cookie
+  Scenario: A route matches only the requests that hold what it asks for, and fills the project's variables it lists
+    Given the repository acme/shop is a SvelteKit app built with its Vercel adapter, with routes that ask for a header, a host and a cookie, and one that fills a variable
+    And I ran `weft env set shop SITE_NAME acme`
+    And I ran `weft env set shop OTHER never-filled`
     And a server is connected
     When I run `weft deploy shop`
     And the server takes its next job
@@ -90,3 +92,4 @@ Feature: Apps built for Vercel's Build Output API
     And the router on that server answers "shop.weft.test/members" sent with "cookie: session=Not-One" with status 403
     And the router on that server answers "shop.weft.test/members" sent with "cookie: theme=dark; session=abc123" with "Rendered by the function at /members"
     And the router on that server answers "shop.weft.test/odd" sent with "x-odd: (unclosed" with "Rendered by the function at /odd"
+    And the router on that server answers "shop.weft.test/named" with "Rendered by the function at /named?name=acme&other=$OTHER"

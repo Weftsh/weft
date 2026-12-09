@@ -175,6 +175,7 @@ it, as its ACME client would have.
 | 130 | vercel.json's conditions are judged as a build output's (decision 0151): acme/vcond's rewrite guarded by a `role` cookie `{"eq": "admin"}` answers only `role=admin` (a `guest` gets the fallback), a `missing` whose pattern a visitor's header makes give up never lets its route apply, a query condition finds `q s` by its decoded name, and a test Vercel does not name fails the deploy with where it is while production keeps serving | 2026-12-08 | Pass |
 | 131 | What a route's conditions capture fills it (decision 0152): acme/vcond's rewrite and header rule fill `:team` from a `team` cookie given no value, a redirect fills `:major` from a header's named group and `:host` from a host pattern, a `next` query value arrives escaped in `Location` (its CR and LF as `%0D%0A`), and a visitor's `:name$1` is never filled again; acme/visr's build output route fills `$team`, `$host` and `$next` the same way | 2026-12-08 | Pass |
 | 132 | A rewrite's query (decision 0153): acme/vapi's `/blog/:slug` to `/api/q` hands the function `slug`, `/find` to `/api/q?mode=fast&from=find` keeps a visitor's `mode` over the destination's, and `/u/:id` to `/api/users/:id?from=u` a visitor's `from`; acme/vplain's app hears `/v1/:path*` to `/api/:path*?from=v1` with the visitor's query over `from=v1`, `/p/:id` to `/item` as `/item?id=7`, and `/t/:id` to `/item?tab=info#top` without its fragment, the visitor's `tab` kept | 2026-12-09 | Pass |
+| 133 | A route's `env` (decision 0154): acme/vplain's rewrite of `/sec/:p` to `/$SECTION/:p?not=$OTHER` listing `SECTION` reaches the app as `/docs/x?not=$OTHER`, its redirect of `/go/:p` to `$SITE_URL/:p` answers 307 to `https://example.org/start`; acme/visr's build output route fills `$SITE_NAME` in its `dest`, its headers and its transform's `args`, never the unlisted `$OTHER`; the router's file of each revision is mode 600 and holds only the names its routes list | 2026-12-09 | Pass |
 
 ### 1. A static site
 
@@ -4321,3 +4322,31 @@ Last run 9 December 2026: every answer as written beside it. The first run found
 everything from the `#`. The destination is now asked for without its fragment; the tests of it
 (`a_rewrite_whose_fragment_says_a_parameter_adds_none_and_asks_for_no_fragment`, and the router's
 `follows_the_deploys_routes_before_the_app`) failed before that change, as did the tests of the rest.
+
+### 133. A route's `env`
+
+acme/vplain (flow 132) gains a rewrite of `/sec/:p` to `/$SECTION/:p?not=$OTHER` that lists `SECTION` in its `env`, and a
+redirect of `/go/:p` to `$SITE_URL/:p` that lists `SITE_URL`. acme/visr (flow 131's build output) gains a route for
+`^/named$` that lists `SITE_NAME`, sends the request to `/fn?name=$SITE_NAME&other=$OTHER`, sets `x-site: $SITE_NAME`
+and `x-other: $OTHER`, and has a `response.headers` transform setting `x-tagged` to `$SITE_NAME-$OTHER` that lists
+`SITE_NAME` too. Each project is given the variables, `OTHER` among them, before its deploy.
+
+```sh
+git -C /tmp/weft-e2e/work/vplain push -q /tmp/weft-e2e/git/acme/vplain.git HEAD:main   # 83d1da8
+git -C /tmp/weft-e2e/work/visr push -q /tmp/weft-e2e/git/acme/visr.git HEAD:main       # e27f199
+$W env set vplain SECTION docs && $W env set vplain SITE_URL https://example.org && $W env set vplain OTHER never-filled
+$W deploy vplain && ready vplain
+$W projects create visr --repo acme/visr
+$W env set visr SITE_NAME acme && $W env set visr OTHER never-filled
+$W deploy visr && ready visr
+r vplain.weft.localhost /sec/x             # Hello from a plain server at /docs/x?not=$OTHER
+r vplain.weft.localhost /go/start -I       # 307, location: https://example.org/start
+r vplain.weft.localhost /v1/a              # ... at /api/a?from=v1: flow 132's rules as they were
+r visr.weft.localhost /named -i            # x-site: acme, x-other: $OTHER, x-tagged: acme-$OTHER,
+                                           # Rendered by the function at /named?name=acme&other=$OTHER
+stat -c %a /tmp/weft-e2e/data-a/builds/prj_*/rev_*.route-env.json   # 600 for each revision
+```
+
+Last run 9 December 2026: every answer as written beside it. vplain's file held `SECTION` and `SITE_URL`, visr's
+`SITE_NAME`, and the revision deployed before vplain's rules an empty map; none of the agent's, router's or control
+plane's logs held a filled value.

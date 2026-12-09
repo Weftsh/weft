@@ -123,7 +123,14 @@ fn every_test_of_a_value_must_pass() {
 
 fn transform(scope: TransformScope, op: TransformOp, key: &str, args: &[&str]) -> Transform {
     let args = args.iter().map(|a| (*a).to_owned()).collect();
-    Transform { scope, op, key: Some(TransformKey::Named(key.to_owned())), args, fallback: false }
+    Transform {
+        env: Vec::new(),
+        scope,
+        op,
+        key: Some(TransformKey::Named(key.to_owned())),
+        args,
+        fallback: false,
+    }
 }
 
 #[test]

@@ -50,6 +50,8 @@ pub(crate) struct Weft {
     pub(crate) config: Option<Result<Option<DeploySpec>, ConfigError>>,
     /// Files the build produced, for routing scenarios.
     pub(crate) built: Vec<String>,
+    /// The project's variables, for routing scenarios whose routes fill them (decision 0154).
+    pub(crate) variables: std::collections::BTreeMap<String, String>,
     pub(crate) resolution: Option<Resolution>,
     /// The repository a server will fetch: its name and files.
     pub(crate) repository: Option<(String, Vec<(String, String)>)>,

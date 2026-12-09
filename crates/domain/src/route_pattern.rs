@@ -161,14 +161,23 @@ fn push_param(body: &mut String, pattern: &str, modifier: Option<char>) {
 
 /// `destination` with `:name` and `$n` replaced by what the source captured. Unknown names stay as written,
 /// so `https://api.example.com:8443/:path*` keeps its port. A modifier after a name (`:path*`) is dropped.
+#[must_use]
 pub fn fill(destination: &str, captures: &Captures) -> String {
+    fill_with(destination, captures, &[])
+}
+
+/// `fill`, with each `$NAME` of `env` (longest name first) replaced by its value as well (decision 0154), unless
+/// the route captured a name of its own that is the same: all in one pass, so what a value brings in is never read.
+#[must_use]
+pub fn fill_with(destination: &str, captures: &Captures, env: &[(String, String)]) -> String {
     let mut out = String::with_capacity(destination.len());
-    let mut chars = destination.chars().peekable();
-    while let Some(c) = chars.next() {
-        let is_name = |n: &char| n.is_ascii_alphanumeric() || *n == '_';
+    let mut chars = destination.char_indices().peekable();
+    let is_name = |n: &(usize, char)| n.1.is_ascii_alphanumeric() || n.1 == '_';
+    while let Some((at, c)) = chars.next() {
+        let after = destination.get(at + c.len_utf8()..).unwrap_or_default();
         if c == ':' && chars.peek().is_some_and(is_name) {
             let mut name = String::new();
-            while let Some(n) = chars.next_if(is_name) {
+            while let Some((_, n)) = chars.next_if(is_name) {
                 name.push(n);
             }
             match captures.named.get(&name) {
@@ -176,8 +185,8 @@ pub fn fill(destination: &str, captures: &Captures) -> String {
                     out.push_str(value);
                     // `*` and `+` mark a repeated name; a `?` starts the query, as when Vercel reads the
                     // destination as a URL, and marks the name optional only when nothing follows it.
-                    chars.next_if(|m| matches!(m, '*' | '+'));
-                    if chars.peek() == Some(&'?') && chars.clone().nth(1).is_none() {
+                    chars.next_if(|(_, m)| matches!(m, '*' | '+'));
+                    if chars.peek().is_some_and(|(_, m)| *m == '?') && chars.clone().nth(1).is_none() {
                         chars.next();
                     }
                 }
@@ -186,9 +195,9 @@ pub fn fill(destination: &str, captures: &Captures) -> String {
                     out.push_str(&name);
                 }
             }
-        } else if c == '$' && chars.peek().is_some_and(char::is_ascii_digit) {
+        } else if c == '$' && chars.peek().is_some_and(|(_, d)| d.is_ascii_digit()) {
             let mut digits = String::new();
-            while let Some(d) = chars.next_if(char::is_ascii_digit) {
+            while let Some((_, d)) = chars.next_if(|(_, d)| d.is_ascii_digit()) {
                 digits.push(d);
             }
             let value = digits
@@ -197,6 +206,14 @@ pub fn fill(destination: &str, captures: &Captures) -> String {
                 .and_then(|n| n.checked_sub(1))
                 .and_then(|i| captures.positional.get(i));
             out.push_str(value.map_or("", String::as_str));
+        } else if let Some((name, value)) =
+            (c == '$').then(|| crate::route_env::variable(after, env)).flatten()
+        {
+            out.push_str(captures.named.get(name).unwrap_or(value));
+            // A variable's name is ASCII, a byte a character.
+            for _ in 0..name.len() {
+                chars.next();
+            }
         } else {
             out.push(c);
         }

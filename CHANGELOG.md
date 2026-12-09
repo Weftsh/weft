@@ -41,6 +41,10 @@ The first release, 0.1.0, will hold everything below.
 - A vercel.json rewrite hands on the parameters its destination does not use in its query, and keeps the visitor's
   query over the destination's, as on Vercel: `/blog/:slug` to `/post.html` asks for `/post.html?slug=hello`, and a
   destination with a query of its own no longer drops the visitor's on its way to the app.
+- A route's `env` fills the project's variables it lists where it sends a request, as on Vercel: a vercel.json rewrite
+  or redirect to `$API_ORIGIN/:path*` with `"env": ["API_ORIGIN"]` reaches each environment's own origin, and a build
+  output's routes and transforms fill theirs in their destinations, headers and arguments. The router is given only the
+  variables some route lists.
 - Each repository builds on the Node and package manager it asks for, which the server fetches and checks against
   what nodejs.org and the npm registry publish: npm, pnpm (from pnpm 12, its own program for the server, which pnpm's
   install script would put in place), Yarn and Bun. A command that runs pnpm, Yarn or Bun in a repository that

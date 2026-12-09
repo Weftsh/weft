@@ -72,7 +72,8 @@ The router applies them, as follows.
 - A route's conditions (`has`, `missing`) are still followed as if they held, and named on the deploy. A route with a
   condition has its transforms applied as its headers are, until conditions are applied (the next step). Decision 0150
   applies them: a route's transforms now run only when its conditions hold.
-- `env` in a transform waits for the same step as a route's `env`.
+- `env` in a transform waits for the same step as a route's `env`. Decision 0154 takes it: a transform's `args` now fill
+  the variables its own `env` lists.
 
 ## Why
 

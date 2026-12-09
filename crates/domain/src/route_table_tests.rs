@@ -5,12 +5,14 @@ fn spec() -> DeploySpec {
     let mut spec = DeploySpec::empty(ConfigKind::Vercel);
     spec.redirects = vec![
         Redirect {
+            env: Vec::new(),
             source: "/old-blog/:slug".into(),
             destination: "/blog/:slug".into(),
             status: 308,
             when: Conditions::default(),
         },
         Redirect {
+            env: Vec::new(),
             source: "/(.*)".into(),
             destination: "/legacy/$1".into(),
             status: 307,
@@ -19,16 +21,23 @@ fn spec() -> DeploySpec {
     ];
     spec.rewrites = vec![
         Rewrite {
+            env: Vec::new(),
             source: "/api/:path*".into(),
             destination: "https://api.example.com/:path*".into(),
             when: Conditions::default(),
         },
         Rewrite {
+            env: Vec::new(),
             source: "/(.*)".into(),
             destination: "/mobile/$1".into(),
             when: when_header("x-mobile", Some("1|yes")),
         },
-        Rewrite { source: "/(.*)".into(), destination: "/index.html".into(), when: Conditions::default() },
+        Rewrite {
+            env: Vec::new(),
+            source: "/(.*)".into(),
+            destination: "/index.html".into(),
+            when: Conditions::default(),
+        },
     ];
     spec.headers = vec![
         HeaderRule {
@@ -155,8 +164,13 @@ fn honours_missing_conditions() {
             tests: vec![],
         }],
     };
-    spec.redirects =
-        vec![Redirect { source: "/app".into(), destination: "/login".into(), status: 307, when }];
+    spec.redirects = vec![Redirect {
+        env: Vec::new(),
+        source: "/app".into(),
+        destination: "/login".into(),
+        status: 307,
+        when,
+    }];
     let table = RouteTable::compile(&spec).unwrap();
     let signed_in = [("session".to_owned(), "abc".to_owned())];
     let request = |cookies| RouteRequest { path: "/app", host: "h", headers: &[], cookies, query: &[] };
@@ -167,8 +181,12 @@ fn honours_missing_conditions() {
 #[test]
 fn refuses_to_compile_a_pattern_it_cannot_match_faithfully() {
     let mut spec = DeploySpec::empty(ConfigKind::Vercel);
-    spec.rewrites =
-        vec![Rewrite { source: "/a{b}".into(), destination: "/".into(), when: Conditions::default() }];
+    spec.rewrites = vec![Rewrite {
+        env: Vec::new(),
+        source: "/a{b}".into(),
+        destination: "/".into(),
+        when: Conditions::default(),
+    }];
     assert!(RouteTable::compile(&spec).is_err());
 }
 
@@ -183,6 +201,7 @@ fn with_functions(rewrites: &[(&str, &str)], clean_urls: bool) -> RouteTable {
     spec.rewrites = rewrites
         .iter()
         .map(|(source, destination)| Rewrite {
+            env: Vec::new(),
             source: (*source).into(),
             destination: (*destination).into(),
             when: Conditions::default(),
@@ -291,7 +310,8 @@ fn leaves_the_rest_of_api_to_nextjs_whose_own_api_routes_answer_there() {
 
 fn admin_area(when: Conditions) -> RouteTable {
     let mut spec = DeploySpec::empty(ConfigKind::Vercel);
-    spec.rewrites = vec![Rewrite { source: "/(.*)".into(), destination: "/admin/$1".into(), when }];
+    spec.rewrites =
+        vec![Rewrite { env: Vec::new(), source: "/(.*)".into(), destination: "/admin/$1".into(), when }];
     RouteTable::compile(&spec).unwrap()
 }
 

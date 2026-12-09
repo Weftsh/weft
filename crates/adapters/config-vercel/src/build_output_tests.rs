@@ -129,3 +129,35 @@ fn says_on_the_deploy_which_routes_the_router_cannot_read() {
     assert!(said[0].contains("`^/(unclosed$`") && said[0].ends_with("so its middleware runs on every path"));
     assert!(said[1].contains("`^/(unclosed$`") && !said[1].contains("middleware"));
 }
+
+#[test]
+fn reads_the_variables_a_route_fills_and_says_what_it_cannot_read() {
+    let files = MemoryFiles::new(&[(
+        ".vercel/output/config.json",
+        r#"{"version": 3, "routes": [
+            {"src": "^/docs/(.*)$", "dest": "$DOCS_ORIGIN/$1", "headers": {"x-site": "$SITE"}, "env": ["DOCS_ORIGIN", "SITE"]},
+            {"src": "^/a$", "dest": "/$A", "env": "A"},
+            {"src": "^/b$", "dest": "/$B", "env": ["B", "B.C"]}
+        ]}"#,
+    )]);
+    let spec = BuildOutputApi.load(&files).unwrap().unwrap();
+    let envs: Vec<Vec<String>> = spec
+        .output
+        .iter()
+        .flat_map(|output| &output.routes)
+        .filter_map(|route| match route {
+            OutputRoute::Route(entry) => Some(entry.env.clone()),
+            OutputRoute::Phase(_) => None,
+        })
+        .collect();
+    assert_eq!(envs, [vec!["DOCS_ORIGIN".to_owned(), "SITE".to_owned()], vec![], vec!["B".to_owned()]]);
+    let said: Vec<(&str, &str)> =
+        spec.warnings.iter().map(|w| (w.key.as_str(), w.message.as_str())).collect();
+    assert_eq!(
+        said,
+        [
+            ("routes[1].env", "not a list of names: the route fills no variables"),
+            ("routes[2].env", "`B.C` is not a name `$` can say, so it is never filled"),
+        ]
+    );
+}

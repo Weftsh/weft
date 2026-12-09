@@ -4,7 +4,7 @@ use super::*;
 
 fn header(scope: TransformScope, op: TransformOp, key: TransformKey, args: &[&str]) -> Transform {
     let args = args.iter().map(|arg| (*arg).to_owned()).collect();
-    Transform { scope, op, key: Some(key), args, fallback: false }
+    Transform { env: Vec::new(), scope, op, key: Some(key), args, fallback: false }
 }
 
 fn named(name: &str) -> TransformKey {

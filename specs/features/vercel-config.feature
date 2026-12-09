@@ -105,6 +105,21 @@ Feature: Vercel config compatibility
     When a request for "/blog/hello" arrives
     Then it is rewritten to "/post.html?slug=hello"
 
+  Scenario: A rule fills the project's variables it lists where it sends the request, and no others
+    Given a repository whose vercel.json is
+      """
+      {
+        "rewrites": [{ "source": "/docs/:path*", "destination": "$DOCS_ORIGIN/:path*", "env": ["DOCS_ORIGIN"] }],
+        "redirects": [{ "source": "/old", "destination": "/$OTHER", "permanent": false }]
+      }
+      """
+    And the project's variable "DOCS_ORIGIN" is "https://docs.example.com"
+    And the project's variable "OTHER" is "never-filled"
+    When a request for "/docs/start" arrives
+    Then it is rewritten to "https://docs.example.com/start"
+    When a request for "/old" arrives
+    Then it is redirected to "/$OTHER" with status 307
+
   Scenario Outline: Clean URLs drop .html and index, and trailingSlash false drops the slash
     Given a repository whose vercel.json is
       """

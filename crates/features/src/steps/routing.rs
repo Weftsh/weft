@@ -12,6 +12,11 @@ fn the_build_produced(world: &mut Weft, path: String) {
     world.built.push(path);
 }
 
+#[given(expr = "the project's variable {string} is {string}")]
+fn the_projects_variable(world: &mut Weft, name: String, value: String) {
+    world.variables.insert(name, value);
+}
+
 #[when(expr = "a request for {string} arrives")]
 fn a_request_arrives(world: &mut Weft, path: String) {
     request(world, &path, &[]);
@@ -26,7 +31,8 @@ fn a_request_arrives_with_a_cookie(world: &mut Weft, path: String, cookie: Strin
 fn request(world: &mut Weft, path: &str, cookies: &[(String, String)]) {
     let files: Vec<(&str, &str)> = world.files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
     let spec = resolve_config(&super::config::SOURCES, &MemoryFiles::new(&files)).unwrap().unwrap();
-    let table = RouteTable::compile(&spec).unwrap();
+    // The router is handed only the variables the routes list, as the agent keeps them (decision 0154).
+    let table = RouteTable::compile_with(&spec, &spec.route_env(&world.variables)).unwrap();
     let request = RouteRequest { path, host: "shop.weft.test", headers: &[], cookies, query: &[] };
     world.resolution = Some(table.resolve(&request, |p| world.built.iter().any(|b| b == p)));
 }

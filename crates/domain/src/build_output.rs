@@ -52,6 +52,9 @@ pub struct RouteEntry {
     pub has: Vec<OutputCondition>,
     #[serde(default)]
     pub missing: Vec<OutputCondition>,
+    /// The variables `$NAME` in its destination and headers may name, filled from the project's (decision 0154).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env: Vec<String>,
 }
 
 /// What `.vercel/output` holds that the router acts on.
@@ -179,12 +182,20 @@ impl BuildOutput {
     /// Compiles every route. A pattern the router cannot read (a source's, a condition's) is named in the error list
     /// and its route left out, unless it names middleware, which then runs regardless: it is never stepped around.
     pub fn compile(&self) -> (OutputRoutes, Vec<String>) {
+        self.compile_with(&std::collections::BTreeMap::new())
+    }
+
+    /// `compile`, with the values of the variables the routes list (`DeploySpec::route_env`) to fill (decision 0154).
+    pub fn compile_with(
+        &self,
+        env: &std::collections::BTreeMap<String, String>,
+    ) -> (OutputRoutes, Vec<String>) {
         let (mut index, mut phase, mut routes, mut skipped) = (0, Phase::Main, Vec::new(), Vec::new());
         for route in &self.routes {
             match route {
                 OutputRoute::Phase(handle) => (index, phase) = (index + 1, Phase::named(handle)),
                 OutputRoute::Route(entry) => {
-                    routes.extend(check::compiled((index, phase), entry, &mut skipped));
+                    routes.extend(check::compiled((index, phase), entry, env, &mut skipped));
                 }
             }
         }
@@ -299,7 +310,7 @@ impl OutputRoutes {
                 return done(walk.resolved(outcome));
             }
             if let Some(dest) = &route.entry.dest {
-                let dest = fill(dest, &captures, route);
+                let dest = fill(dest, Some(&captures), route, &route.env);
                 walk.add_query(&dest);
                 if let Some(function) = self.function(&dest) {
                     return done(walk.resolved(OutputOutcome::Function(function)));
@@ -327,7 +338,7 @@ impl OutputRoutes {
             };
             Some((route, captures))
         })?;
-        let dest = fill(route.entry.dest.as_deref()?, &captures, route);
+        let dest = fill(route.entry.dest.as_deref()?, Some(&captures), route, &route.env);
         let file = format!("/{}", dest.split('?').next().unwrap_or(&dest).trim_start_matches('/'));
         let status = route.entry.status.unwrap_or(404);
         exists(&file).then_some(OutputOutcome::ErrorPage { file, status })

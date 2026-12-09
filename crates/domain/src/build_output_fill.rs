@@ -1,16 +1,30 @@
-//! What a matching route fills in from what its source and its conditions captured: its destination, its headers, its
-//! transforms' arguments, and what it ends on by itself.
+//! What a matching route fills in from what its source and its conditions captured, and from the variables it lists
+//! (decision 0154): its destination, its headers, its transforms' arguments, and what it ends on by itself.
 
 use super::{Compiled, OutputOutcome, check::Captured};
 use crate::Transform;
 
 /// `text` with `$1`… and `$name` filled from what `route` captured, its conditions' named groups before its source's
-/// of the same name, in one pass: what a request's value brings in is never read for more of them.
-pub(super) fn fill(text: &str, captured: &Captured<'_>, route: &Compiled) -> String {
-    let mut names: Vec<(&str, &str)> = captured.named.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
-    for name in route.pattern.iter().flat_map(|pattern| pattern.capture_names().flatten()) {
+/// of the same name, then `$NAME` from `env`, a variable it lists, unless it captured that name: in one pass, so what
+/// a request's value or a variable brings in is never read for more of them.
+pub(super) fn fill(
+    text: &str,
+    captured: Option<&Captured<'_>>,
+    route: &Compiled,
+    env: &[(String, String)],
+) -> String {
+    let mut names: Vec<(&str, &str)> =
+        captured.iter().flat_map(|c| &c.named).map(|(n, v)| (n.as_str(), v.as_str())).collect();
+    if let Some(captured) = captured {
+        for name in route.pattern.iter().flat_map(|pattern| pattern.capture_names().flatten()) {
+            if !names.iter().any(|(known, _)| *known == name) {
+                names.push((name, captured.source.name(name).map_or("", |m| m.as_str())));
+            }
+        }
+    }
+    for (name, value) in env {
         if !names.iter().any(|(known, _)| *known == name) {
-            names.push((name, captured.source.name(name).map_or("", |m| m.as_str())));
+            names.push((name, value));
         }
     }
     names.sort_by_key(|(name, _)| std::cmp::Reverse(name.len()));
@@ -24,6 +38,11 @@ pub(super) fn fill(text: &str, captured: &Captured<'_>, route: &Compiled) -> Str
             rest = &after[name.len()..];
             continue;
         }
+        let Some(captured) = captured else {
+            out.push('$');
+            rest = after;
+            continue;
+        };
         let digits = after.bytes().take_while(u8::is_ascii_digit).count();
         let group = (1..=digits).rev().find_map(|len| {
             let index =
@@ -48,7 +67,7 @@ pub(super) fn filled_headers<'a>(
     route: &'a Compiled,
     captures: Option<&'a Captured<'_>>,
 ) -> impl Iterator<Item = (String, String)> + 'a {
-    let fill = move |value: &str| captures.map_or_else(|| value.to_owned(), |c| fill(value, c, route));
+    let fill = move |value: &str| fill(value, captures, route, &route.env);
     route.entry.headers.iter().map(move |(name, value)| (name.clone(), fill(value)))
 }
 
@@ -57,19 +76,23 @@ pub(super) fn ends(route: &Compiled, captures: &Captured<'_>) -> Option<OutputOu
     let status = route.entry.status?;
     let location = route.entry.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("location"));
     if let Some((_, location)) = location {
-        let location = fill(location, captures, route);
+        let location = fill(location, Some(captures), route, &route.env);
         return Some(OutputOutcome::Redirect { location, status });
     }
     route.entry.dest.is_none().then_some(OutputOutcome::Status(status))
 }
 
-/// `route`'s transforms, each argument with what its source captured filled in.
+/// `route`'s transforms, each argument with what its source captured and the variables the transform lists filled in.
 pub(super) fn filled_transforms(route: &Compiled, captures: Option<&Captured<'_>>) -> Vec<Transform> {
-    let fill = |value: &String| captures.map_or_else(|| value.clone(), |c| fill(value, c, route));
+    let listed = route.transform_env.iter().map(Vec::as_slice).chain(std::iter::repeat(&[][..]));
     route
         .entry
         .transforms
         .iter()
-        .map(|t| Transform { args: t.args.iter().map(fill).collect(), ..t.clone() })
+        .zip(listed)
+        .map(|(t, env)| Transform {
+            args: t.args.iter().map(|arg| fill(arg, captures, route, env)).collect(),
+            ..t.clone()
+        })
         .collect()
 }

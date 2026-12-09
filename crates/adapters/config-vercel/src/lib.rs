@@ -10,6 +10,7 @@ mod conditions;
 mod json;
 mod platform;
 mod prerender;
+mod route_env;
 mod routes;
 mod schema;
 mod settings;
@@ -59,8 +60,14 @@ fn apply(spec: &mut DeploySpec, key: &str, value: &Value) -> Result<(), ConfigEr
         "devCommand" => build.dev_command = string(key, value)?,
         // `null` is Vercel's "Other": no framework preset.
         "framework" => build.framework = Some(string(key, value)?.unwrap_or_else(|| "other".to_owned())),
-        "rewrites" => spec.rewrites = routes::rewrites(value)?,
-        "redirects" => spec.redirects = routes::redirects(value)?,
+        "rewrites" => {
+            spec.rewrites = routes::rewrites(value)?;
+            route_env::rules_said(spec, FILE);
+        }
+        "redirects" => {
+            spec.redirects = routes::redirects(value)?;
+            route_env::rules_said(spec, FILE);
+        }
         "headers" => spec.headers = routes::headers(value)?,
         "cleanUrls" => spec.url_style.clean_urls = boolean(key, value)?,
         "trailingSlash" => spec.url_style.trailing_slash = Some(boolean(key, value)?),

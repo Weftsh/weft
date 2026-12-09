@@ -86,6 +86,7 @@ pub mod replicas;
 pub mod reputation;
 pub mod revision;
 pub mod rollout;
+pub mod route_env;
 pub mod route_pattern;
 pub mod route_table;
 pub mod routing;
