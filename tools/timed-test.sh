@@ -1,10 +1,12 @@
 #!/bin/bash
 # The timed setup scenarios (PRD, "Cucumber features": a fresh Ubuntu server connected over SSH runs the agent in under
-# 2 minutes, and self-hosting reaches a first deploy in under 10; decision 0123), run by the heavy suites' workflow and
-# by hand. It carries out specs/features/timed.feature, saying each step as it holds.
+# 2 minutes, and self-hosting reaches a first deploy in under 10; "Goals": a server connected to its first live URL in
+# under 5 minutes, later deploys under 3; decision 0123), run by the heavy suites' workflow and by hand. It carries out
+# specs/features/timed.feature, saying each step as it holds.
 #
 #   tools/timed-test.sh build          this tree built and published as release 0.0.1, as a user who has cargo
 #   sudo tools/timed-test.sh ssh-install   on a fresh server: a control plane installs Weft on it over SSH
+#   sudo tools/timed-test.sh first-live    the same, then a Next.js app (tools/timed/next-app) deployed and changed
 #   sudo tools/timed-test.sh self-host     on a fresh server: install/self-host.sh, then a first deploy
 #
 # Each timed part installs Weft on the machine it runs on, as root, as systemd services, so it needs a fresh Ubuntu or
@@ -13,14 +15,18 @@
 # itself is this tree, built (`build`, not timed) with a release key made for the test and served from 127.0.0.1:4784
 # as the Release workflow publishes one. ssh-install starts its own sshd on 127.0.0.1:2283, which takes root with the
 # key Weft makes, and a control plane on 127.0.0.1:4783 with its data in memory that may reach servers at private
-# addresses (WEFT_SSH_PRIVATE_ADDRESSES); the clock runs from connecting the server to its agent calling in.
+# addresses (WEFT_SSH_PRIVATE_ADDRESSES); the clock runs from connecting the server to its agent calling in. first-live
+# goes on from there: the Next.js app is deployed from a folder (`weft deploy --folder`, as a repository's files are
+# sent) and built on the server from nothing (Node, npm's downloads, `next build`), its clock running from connecting
+# the server to the app answering through the router; then a change to its page is deployed, the clock running from
+# that deploy to the change answering.
 # self-host runs install/self-host.sh as its first line says, then deploys a folder with the weft command it
 # installed; the clock runs from the script's start to the site answering through the router. Logs and each step's
 # time go to target/timed-test/log. Needs git, python3, openssl, curl and ss, and sshd for ssh-install.
 set -eEuo pipefail
 PART=${1:-}
-case "$PART" in build | ssh-install | self-host) ;; *)
-  echo "usage: $0 build | ssh-install | self-host" >&2
+case "$PART" in build | ssh-install | first-live | self-host) ;; *)
+  echo "usage: $0 build | ssh-install | first-live | self-host" >&2
   exit 2
   ;;
 esac
@@ -109,7 +115,8 @@ wait_for "the release served" 10 curl -fsS "http://127.0.0.1:$WWW/v$VERSION/SHA2
 # Lines of a log, each with the time it was written, for reading where the minutes went.
 stamped() { while IFS= read -r line; do echo "$(date +%s.%N | cut -c1-14) $line"; done; }
 
-if [ "$PART" = ssh-install ]; then
+# An sshd of the test's own and a control plane, as a person's fresh server and Weft's control plane.
+server_and_control_plane() {
   SSHD=$(command -v sshd || echo /usr/sbin/sshd)
   [ -x "$SSHD" ] || fail "sshd is not here: apt-get install openssh-server"
   # An sshd of the test's own, as a fresh server's: root by key alone, nothing of the machine's own sshd changed. PAM
@@ -133,28 +140,71 @@ SSHD
     WEFT_RELEASES_URL=http://127.0.0.1:$WWW WEFT_RELEASE_VERSION=$VERSION WEFT_SSH_PRIVATE_ADDRESSES=1 \
     "$U/weft-control-plane" > "$LOG/control-plane.log" 2>&1 &
   PIDS+=($!)
-  weft() { WEFT_API_URL=http://127.0.0.1:$CP WEFT_TOKEN=$(cat "$R/token") "$U/weft" "$@"; }
   wait_for "the control plane answering" 60 weft servers list
   wait_for "sshd answering" 10 bash -c "exec 3<>/dev/tcp/127.0.0.1/$SSH"
-  holds "Given a control plane, and a fresh Ubuntu server that takes SSH"
+}
 
-  start=$(now)
+# The server connected, the public half of Weft's key for it added as its answer says (as the server's owner would),
+# and Weft installed on it over SSH; then until its agent calls in.
+connect_and_install() {
   weft servers connect 127.0.0.1 --port "$SSH" --json > "$R/connected.json"
   server=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$R/connected.json")
-  # The public half of Weft's key for it, added as its answer says, as the server's owner would.
   sed -n "s/.*echo '\(ssh-ed25519 [^']*\)'.*/\1/p" "$R/connected.json" > "$R/ssh/authorized_keys"
   [ -s "$R/ssh/authorized_keys" ] || fail "connecting $server said no key to add"
   say "connected $server, its key added ($(since "$start") s)"
   weft servers install "$server" 2>&1 | stamped > "$LOG/install.log"
   holds "When the server is connected, its key added, and Weft installed on it over SSH"
-  online() { weft servers list --json | python3 -c '
+  wait_for "$server's agent calling in" 300 online
+}
+online() { weft servers list --json | python3 -c '
 import json, sys
 sys.exit(0 if any(s["id"] == sys.argv[1] and s["status"] == "online" for s in json.load(sys.stdin)) else 1)' "$server"; }
-  wait_for "$server's agent calling in" 300 online
+
+if [ "$PART" = ssh-install ] || [ "$PART" = first-live ]; then
+  weft() { WEFT_API_URL=http://127.0.0.1:$CP WEFT_TOKEN=$(cat "$R/token") "$U/weft" "$@"; }
+  server_and_control_plane
+  holds "Given a control plane, and a fresh Ubuntu server that takes SSH"
+  start=$(now)
+  connect_and_install
   took=$(since "$start")
   say "its agent called in $took s after it was connected"
+fi
+
+if [ "$PART" = ssh-install ]; then
   within "$took" 120 || fail "over 2 minutes"
   holds "Then its agent calls in, under 2 minutes after it was connected"
+  exit 0
+fi
+
+if [ "$PART" = first-live ]; then
+  http_port=$(sed -n 's/^WEFT_ROUTER_LISTEN=.*:\([0-9][0-9]*\)$/\1/p' /etc/weft/router.env)
+  [ -n "$http_port" ] || fail "the install wrote no router port to /etc/weft/router.env"
+  # What the app's page says, as a visitor sees it at production's address: through the router, by its name.
+  page() { curl -fsS --noproxy '*' --max-time 10 -H "Host: shop.weft.localhost" "http://127.0.0.1:$http_port/"; }
+  says() { page | grep -q "$1"; }
+  mkdir -p "$R/app" && cp -R "$ROOT/tools/timed/next-app/." "$R/app/"
+  weft projects create shop --repo acme/shop > "$LOG/deploy.log"
+  weft deploy shop --folder "$R/app" 2>&1 | stamped >> "$LOG/deploy.log"
+  holds "And a Next.js app is deployed to it"
+  # Waited for past the line, so a slow run says how slow; judged by the line.
+  wait_for "the Next.js app answering at shop.weft.localhost" 900 says "revision 1"
+  took=$(since "$start")
+  say "the app answered through the router $took s after the server was connected"
+  within "$took" 300 || fail "over 5 minutes"
+  holds "Then the app answers on its address, under 5 minutes after the server was connected"
+
+  holds "Given a Next.js app that Weft built and serves, on a server it installed"
+  sed -i 's/revision 1/revision 2/' "$R/app/app/page.js"
+  start=$(now)
+  weft deploy shop --folder "$R/app" 2>&1 | stamped > "$LOG/redeploy.log"
+  holds "When a change to it is deployed"
+  wait_for "the change answering at shop.weft.localhost" 900 says "revision 2"
+  took=$(since "$start")
+  say "the change answered through the router $took s after it was deployed"
+  within "$took" 180 || fail "over 3 minutes"
+  holds "Then the change answers on its address, under 3 minutes after it was deployed"
+  # How each build went, in the agent's own words: where the minutes went.
+  journalctl -u weft-agent --no-pager -o short-precise > "$LOG/agent.log" 2>&1 || true
   exit 0
 fi
 

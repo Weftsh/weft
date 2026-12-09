@@ -30,8 +30,9 @@
 #   killed; every visitor answered until the restart, and the apps back after it (tools/chaos-test.sh, decision 0121).
 #   Its logs are kept as an artifact.
 # - Timed: this commit published as a release and installed on a fresh runner of its own for each part, as a person's
-#   server has it: connected over SSH with its agent calling in under 2 minutes, and self-hosted with a first deploy
-#   answering under 10 (tools/timed-test.sh, decision 0123). Each part's logs and times are kept as an artifact.
+#   server has it: connected over SSH with its agent calling in under 2 minutes; connected the same way with a Next.js
+#   app live under 5 and a change to it live under 3 more; and self-hosted with a first deploy answering under 10
+#   (tools/timed-test.sh, decision 0123). Each part's logs and times are kept as an artifact.
 # - VMs: this commit built as a release and installed over SSH on a fresh virtual machine of each supported system
 #   (Ubuntu 24.04 and 26.04, Debian 13), made with QEMU and KVM from the system's own cloud image; an app deployed to
 #   it served through its router from a container held to its limits, frozen once nobody opens it, and woken by the
@@ -306,7 +307,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [ssh-install, self-host]
+        part: [ssh-install, first-live, self-host]
     steps:
       - uses: actions/checkout@v5
         with:
@@ -329,7 +330,7 @@ jobs:
       - name: The dashboard, built
         run: corepack enable && cd web && pnpm install --frozen-lockfile && pnpm --dir dashboard run build
       - name: An sshd, as a fresh server has
-        if: matrix.part == 'ssh-install'
+        if: matrix.part != 'self-host'
         run: command -v sshd || [ -x /usr/sbin/sshd ] || (sudo apt-get update -q && sudo apt-get install -y -q openssh-server)
       - name: This commit, published as a release
         run: tools/timed-test.sh build
