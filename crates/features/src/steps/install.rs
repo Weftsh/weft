@@ -42,6 +42,18 @@ fn systemd_of(os_release: &str) -> u32 {
 
 /// A server as `add_server` makes it, saying its systemd is `systemd`.
 fn add_server_with(world: &mut Weft, host: &str, os_release: &'static str, root: &'static str, systemd: u32) {
+    add_answering(world, host, os_release, root, systemd, "Weft is installed\n");
+}
+
+/// A server answering the facts as a fresh one would, and the script with `said`.
+fn add_answering(
+    world: &mut Weft,
+    host: &str,
+    os_release: &'static str,
+    root: &'static str,
+    systemd: u32,
+    said: &'static str,
+) {
     let servers = world.ssh.as_ref().expect("the control plane is not running");
     servers.add(host, move |command, _stdin| {
         if command == weft_application::FACTS_COMMAND {
@@ -51,7 +63,7 @@ fn add_server_with(world: &mut Weft, host: &str, os_release: &'static str, root:
             );
             (0, facts.into_bytes(), Vec::new())
         } else {
-            (0, b"Weft is installed\n".to_vec(), Vec::new())
+            (0, said.as_bytes().to_vec(), Vec::new())
         }
     });
 }
@@ -93,6 +105,17 @@ fn server_with_sudo(world: &mut Weft, host: String, user: String) {
     add_server(world, &host, UBUNTU, "sudo");
     let key = printed_key(world);
     world.ssh.as_ref().unwrap().authorize(&host, &user, &key);
+}
+
+#[given(
+    regex = r"^the server at (\S+) runs Ubuntu 24\.04 and has Weft's key, and its install outlasts Weft's wait$"
+)]
+fn server_outlasting(world: &mut Weft, host: String) {
+    let said = "the archive's indexes did not all download, so they are fetched again in 10 s\n";
+    add_answering(world, &host, UBUNTU, "root", 255, said);
+    world.ssh.as_ref().unwrap().outlasting(&host, "bash -s 2>&1");
+    let key = printed_key(world);
+    world.ssh.as_ref().unwrap().authorize(&host, "deploy", &key);
 }
 
 #[given(regex = r"^the server at (\S+) presents another host key$")]

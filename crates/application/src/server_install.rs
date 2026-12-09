@@ -64,6 +64,12 @@ pub enum InstallError {
     Unfit(Vec<String>),
     #[error("the install script stopped (exit status {}):\n{log}", status.map_or_else(|| "none".to_owned(), |s| s.to_string()))]
     ScriptFailed { status: Option<u32>, log: String },
+    /// Weft stopped waiting for the script, which a server can go on running: `log` is what it had said by then, so
+    /// how far it got.
+    #[error(
+        "the install script was still running after {seconds} seconds, so Weft stopped waiting for it (it may still be running on the server); it had said:\n{log}"
+    )]
+    TimedOut { seconds: u64, log: String },
     #[error(transparent)]
     Unsafe(#[from] UnsafeSetting),
     #[error("the server's key does not open: it was sealed under another WEFT_SECRET_KEY")]
@@ -199,7 +205,15 @@ impl<S: ServerStore, X: Sealer + ?Sized, R: RemoteShell + ?Sized> Install<'_, S,
             RootAccess::Sudo => "sudo -n bash -s 2>&1",
             RootAccess::Root | RootAccess::No => "bash -s 2>&1",
         };
-        let ran = self.shell.run(&pinned, command, script.as_bytes(), INSTALL_LIMIT).await?;
+        let ran = match self.shell.run(&pinned, command, script.as_bytes(), INSTALL_LIMIT).await {
+            Err(RemoteError::TimedOut { seconds, said }) => {
+                return Err(InstallError::TimedOut {
+                    seconds,
+                    log: String::from_utf8_lossy(&said).into_owned(),
+                });
+            }
+            ran => ran?,
+        };
         let mut log = String::from_utf8_lossy(&ran.stdout).into_owned();
         log.push_str(&String::from_utf8_lossy(&ran.stderr));
         if ran.status != Some(0) {
