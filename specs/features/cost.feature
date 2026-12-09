@@ -9,7 +9,8 @@ Feature: The control plane costs under $0.25 a month for each server connected t
   binaries optimised, as the hosted control plane runs them, and measures for ten minutes.
 
   Scenario: Forty busy servers cost the control plane and its database under $0.25 a month each
-    Given Weft built as a release and running on Postgres, with forty servers connected, each an agent and a router serving an app of its own
+    Given Weft built as a release and running on Postgres
+    And forty servers connected, each an agent and a router serving an app of its own
     When each app is asked once a second for ten minutes, once they have settled
     Then the control plane and its database cost under $0.25 a month for each server, priced on DigitalOcean
     And every visit was answered by its app
