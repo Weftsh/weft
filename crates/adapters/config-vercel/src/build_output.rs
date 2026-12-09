@@ -24,7 +24,7 @@ pub(crate) const FILE: &str = ".vercel/output/config.json";
 pub use weft_domain::FUNCTION_HOST;
 /// Where the agent writes each function's time limit, beside the host, which reads it as it starts.
 pub const FUNCTION_LIMITS: &str = ".weft/function-limits.json";
-const HOST_COMMAND: &str = "WEFT_FUNCTIONS=.vercel/output/functions exec node .weft/function-host.mjs";
+const HOST_COMMAND: &str = weft_domain::OUTPUT_HOST_COMMAND;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct BuildOutputApi;
@@ -134,6 +134,10 @@ struct Found {
     names: Vec<String>,
     limits: BTreeMap<String, u64>,
     prerenders: BTreeMap<String, weft_domain::Prerender>,
+    /// Those its `.vc-config.json` gives to Bun (decision 0159).
+    bun: Vec<String>,
+    /// Whether any is given to Node, which keeps the host on Node, with a Bun beside it for Bun's.
+    node: bool,
 }
 
 /// The functions under `dir`; edge functions are warned about.
@@ -162,8 +166,9 @@ fn functions(spec: &mut DeploySpec, files: &dyn RepoFiles, dir: &str, prefix: &s
             spec.warn(FILE, &at, note);
         }
         if runtime.starts_with("bun") {
-            let at = format!("functions/{function}.func");
-            spec.warn(FILE, &at, "a Bun function: run by Node through Weft's function host (decision 0134)");
+            found.bun.push(function.clone());
+        } else if !runtime.starts_with("edge") {
+            found.node = true;
         }
         if let Some(prerender) = crate::prerender::read(spec, files, (dir, prefix), &function) {
             found.prerenders.insert(function.clone(), prerender);
@@ -205,12 +210,16 @@ impl ConfigSource for BuildOutputApi {
         let mut found = Found::default();
         functions(&mut spec, files, &format!("{DIR}/functions"), "", &mut found);
         if !found.names.is_empty() {
-            let command = HOST_COMMAND.to_owned();
+            // On Bun where every function but its edge ones asks for Bun; otherwise on Node, which hands Bun's to a Bun
+            // beside it (decision 0159).
+            let on_bun = !found.bun.is_empty() && !found.node;
+            let command = if on_bun { weft_domain::OUTPUT_HOST_BUN_COMMAND } else { HOST_COMMAND }.to_owned();
             spec.services.push(Service { name: "web".to_owned(), command, kind: ServiceKind::Web });
         }
         spec.build.output_directory = Some(format!("{DIR}/static"));
-        let (functions, time_limits, prerenders) = (found.names, found.limits, found.prerenders);
-        let output = BuildOutput { routes, functions, overrides: moved, time_limits, prerenders };
+        let (functions, time_limits, prerenders, bun) =
+            (found.names, found.limits, found.prerenders, found.bun);
+        let output = BuildOutput { routes, functions, overrides: moved, time_limits, prerenders, bun };
         for route in output.compile().1 {
             spec.warn(FILE, "routes", &format!("left out, as the router cannot read the pattern {route}"));
         }
