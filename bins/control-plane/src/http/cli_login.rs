@@ -11,6 +11,7 @@ use weft_application::AccountError;
 use weft_domain::{SignedIn, TeamId};
 
 use super::cookies::{self, SESSION};
+use super::page_policy;
 use super::pages::{escape, form_field, page, query_value};
 use crate::state::{AppState, Stores};
 
@@ -69,7 +70,9 @@ pub(super) async fn confirm<S: Stores>(
          <form method=\"post\" action=\"/v1/auth/cli\"><input type=\"hidden\" name=\"port\" value=\"{port}\">\
          <input type=\"hidden\" name=\"state\" value=\"{cli_state}\"><button type=\"submit\">Sign the CLI in</button></form>"
     );
-    Html(page("Sign in the CLI", &body)).into_response()
+    let html = page("Sign in the CLI", &body);
+    let policy = page_policy::sending_forms_to(&html, &state.domains, &format!("http://127.0.0.1:{port}"));
+    ([(header::CONTENT_SECURITY_POLICY, policy)], Html(html)).into_response()
 }
 
 /// `POST /v1/auth/cli`: a token for a member, or word that they are not one, back to the CLI.

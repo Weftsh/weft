@@ -181,6 +181,7 @@ it, as its ACME client would have.
 | 137 | Jekyll and Middleman (decision 0158): acme/vjekyll, a Jekyll 4 site with a Gemfile and no `package.json`, builds on Ruby's official image pulled once with buildah by its digest (`bundle install` compiling eventmachine and the rest, `jekyll build`) and serves the `out` its config names; a second deploy keeps the image and installs no gem; acme/vmiddle, a Middleman 4 site, builds into `build` and serves it; a probe branch's build runs as nobody on Ruby 3.3.14, reads the server's certificates at `/weft/certificates`, sees no `/etc/weft`, none of the server's home and of the agent's data only the folders to its own home, and cannot write the system | 2026-12-09 | Pass (fixed: certificates under a folder the image keeps to root) |
 | 138 | Functions in `api/` on Bun (decision 0159): acme/vbunfn, a site whose TypeScript functions in `api/` use `Bun.version` and whose vercel.json says `bunVersion`, with no `package.json`, runs them in `bun .weft/function-host.mjs` as nobody, with Bun fetched beside npm, a function's source never served and a JSON body parsed; acme/vbunfnpkg asks with `engines.bun`; acme/vbunsite, files with `bunVersion`, says nothing of it runs on Bun | 2026-12-09 | Pass |
 | 139 | Build output functions on Bun (decision 0159): acme/vbunout, a build output whose `.vc-config.json` files give `api/runtime` and `api/again` to Bun (`bun1.x`) and `api/node` to Node, runs a function host on Node that hands the Bun functions to one Bun beside it, in a 0700 folder of the app's own `/tmp`, removed when that Bun stops and started again on the next request; acme/vbunoutall, every function on Bun, runs one host on Bun; Bun fetched once the build has run | 2026-12-09 | Pass |
+| 140 | `weft login` in Chrome (decisions 0013, 0120): the real CLI's page, followed in Chrome through the GitHub stand-in as octocat, confirmed with "Sign the CLI in"; Chrome follows the 303 to the CLI on `127.0.0.1` with nothing refused by the page's policy, the CLI keeps its token and `weft whoami` answers octocat; before the fix Chrome refused the redirect (`form-action 'self'`) and the CLI was never answered | 2026-12-09 | Pass (fixed: the page's policy names the CLI's own port) |
 
 ### 1. A static site
 
@@ -4519,3 +4520,22 @@ Bun was killed the folder was gone, and the next `/api/runtime` answered "Bun 1.
 new folder. vbunoutall's functions both answered "Bun 1.4.5" from one `nobody bun .weft/function-host.mjs` (pid 7),
 with no Node process. The features left no `weft-bun-*` folder in the agent's `/tmp`, the process runtime stopping
 each app with `TERM`.
+
+### 140. `weft login` in Chrome
+
+Browsers hold a form's redirects to the page's `form-action` as well as the form's own request, so the CLI's sign-in
+page, whose form is answered by a 303 to the CLI on `127.0.0.1`, names that one port in its policy (decision 0120).
+
+```sh
+WEFT_CONFIG_DIR=<a folder of its own> weft login --no-browser   # prints the page to open
+# Chrome (Playwright): the page, the GitHub stand-in as octocat, then "Sign the CLI in"
+WEFT_CONFIG_DIR=<the same folder> weft whoami
+```
+
+Run on 2026-12-09 against the stack's control plane, restarted on the fixed binary with its environment as it was.
+With octocat not a member, Chrome followed the redirect to the CLI, which said octocat is not a member and how to add
+them (exit 4). Added with `$W members add octocat`, the second run's Chrome landed on the CLI's "Signed in as octocat.
+You can close this tab", the console held nothing the policy refused, the CLI said its token is kept for 90 days, and
+`weft whoami` answered "octocat (a member of this team)". octocat was removed again, after which the kept token was
+refused. Before the fix, the same page in Chrome logged "Sending form data to '.../v1/auth/cli' violates the following
+Content Security Policy directive: "form-action 'self'"" and the CLI heard nothing.

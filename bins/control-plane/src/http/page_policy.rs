@@ -23,6 +23,17 @@ const LARGEST_PAGE: usize = 1 << 20;
 /// The policy of the page `html`: its own inline scripts and styles, and nothing else of its own kind, reading from
 /// here and from the routers that serve apps on `domains`.
 pub(super) fn of(html: &str, domains: &Domains) -> HeaderValue {
+    policy(html, domains, "")
+}
+
+/// The policy of a page whose form sends the browser on to a program on the person's own computer, `origin` (as
+/// `http://127.0.0.1:4810`): as `of`, and its forms may go there too. Browsers hold a form's redirects to
+/// `form-action` as well as its first request, so the CLI's sign-in page answered by a 303 to the CLI needs it.
+pub(super) fn sending_forms_to(html: &str, domains: &Domains, origin: &str) -> HeaderValue {
+    policy(html, domains, &format!(" {origin}"))
+}
+
+fn policy(html: &str, domains: &Domains, forms_to: &str) -> HeaderValue {
     let inline = Inline::read(html);
     let named = |texts: &BTreeSet<String>| {
         texts.iter().map(|text| format!(" '{}'", weft_adapter_crypto::csp_hash(text))).collect::<String>()
@@ -31,7 +42,7 @@ pub(super) fn of(html: &str, domains: &Domains) -> HeaderValue {
     let styles: BTreeSet<String> = inline.styles.union(&inline.style_attributes).cloned().collect();
     let policy = format!(
         "default-src 'self'; script-src 'self'{scripts}; style-src 'self'{attributes}{styles}; connect-src 'self' \
-         https://*.{platform} https://*.{previews}; object-src 'none'; base-uri 'none'; form-action 'self'; \
+         https://*.{platform} https://*.{previews}; object-src 'none'; base-uri 'none'; form-action 'self'{forms_to}; \
          frame-ancestors 'none'",
         scripts = named(&inline.scripts),
         styles = named(&styles),

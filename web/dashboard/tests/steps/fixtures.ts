@@ -5,6 +5,7 @@
 import { expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { test as base } from "playwright-bdd";
 
+import { listening, type Program } from "./program.ts";
 import { NOTHING_KEPT, routersKeep } from "./routers.ts";
 
 export const URL = process.env.WEFT_TEST_URL ?? "";
@@ -29,6 +30,8 @@ export interface Fixtures {
   readonly narrowServer: (labels: string) => Promise<void>;
   /** Every server's router, as the metrics tab fetches it: keeping nothing, unless a scenario says it does. */
   readonly routers: void;
+  /** A program on this computer waiting for its sign-in, closed once the scenario ends. */
+  readonly program: Program;
 }
 
 export const test = base.extend<Fixtures>({
@@ -64,6 +67,11 @@ export const test = base.extend<Fixtures>({
     },
     { auto: true },
   ],
+  program: async ({}, use) => {
+    const program = await listening();
+    await use(program);
+    await program.close();
+  },
 });
 
 /** The operator calls `method path` with `body`; what it answered, failing on anything but success or `ok`. */
