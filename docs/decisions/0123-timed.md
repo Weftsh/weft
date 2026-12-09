@@ -43,6 +43,11 @@ machine. Where do they run, and what does the clock measure?
   In `.github/workflows/heavy.yml` (`-f suites=timed`) each part has a fresh GitHub runner of its own, which is a
   fresh Ubuntu server with systemd; GitHub's runner is the nearest to a customer's new box that costs nothing to
   start, and the VM matrix (decision 0121's "still to come") will run the same parts on each supported OS.
+- **arm64 servers too.** The PRD promises any x86-64 or arm64 Linux box, and the Release workflow builds both, but
+  nothing else ever runs Weft on an arm64 machine. `first-live` and `self-host` run again on GitHub's arm64 runner
+  (`ubuntu-24.04-arm`, free for a public repository): the install script picks the aarch64 release by `uname -m`, the
+  agent fetches Node's `linux-arm64` build, and npm the Next.js compiler for arm64, as a person's arm64 server does.
+  `ssh-install` is left to x86-64: `first-live` connects and installs the same way before it deploys.
 - **Heavy, not per push.** It builds release binaries and installs packages: minutes, on a machine it changes.
 
 ## The first runs that passed

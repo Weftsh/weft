@@ -32,7 +32,8 @@
 # - Timed: this commit published as a release and installed on a fresh runner of its own for each part, as a person's
 #   server has it: connected over SSH with its agent calling in under 2 minutes; connected the same way with a Next.js
 #   app live under 5 and a change to it live under 3 more; and self-hosted with a first deploy answering under 10
-#   (tools/timed-test.sh, decision 0123). Each part's logs and times are kept as an artifact.
+#   (tools/timed-test.sh, decision 0123). The Next.js and self-host parts run again on GitHub's arm64 runner, for
+#   arm64 servers. Each part's logs and times are kept as an artifact.
 # - VMs: this commit built as a release and installed over SSH on a fresh virtual machine of each supported system
 #   (Ubuntu 24.04 and 26.04, Debian 13), made with QEMU and KVM from the system's own cloud image; an app deployed to
 #   it served through its router from a container held to its limits, frozen once nobody opens it, and woken by the
@@ -302,18 +303,25 @@ jobs:
 
   timed:
     if: inputs.suites == 'all' || contains(inputs.suites, 'timed')
-    runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         part: [ssh-install, first-live, self-host]
+        runner: [ubuntu-latest]
+        # arm64 servers, as the PRD promises them beside x86-64: a Next.js app built and served on one, and self-hosting.
+        include:
+          - part: first-live
+            runner: ubuntu-24.04-arm
+          - part: self-host
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 1
       - name: Read the pinned toolchain
-        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-$(uname -m)-unknown-linux-gnu" >> "$GITHUB_ENV"
       - uses: actions/cache/restore@v4
         with:
           path: |
@@ -340,7 +348,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: timed-${{ matrix.part }}
+          name: timed-${{ matrix.part }}-${{ runner.arch }}
           path: target/timed-test/log
           retention-days: 14
 

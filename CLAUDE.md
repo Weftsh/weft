@@ -680,8 +680,8 @@ serves, failing on any alert of medium risk or more that `tools/zap/accepted.tsv
 cuts the server off and restarts it with every app serving (`tools/chaos-test.sh`, decision 0121, its scenario `@chaos`
 in `specs/features/chaos.feature`), the timed setup scenarios, each on a fresh runner of its own: a server connected over
 SSH running its agent in under 2 minutes, one serving a Next.js app built on it from nothing in under 5 and a change to
-it in under 3 more, and self-hosting reaching a first deploy in under 10 (`tools/timed-test.sh`,
-decision 0123, its scenarios `@timed` in `specs/features/timed.feature`), the VM matrix, a fresh machine of each
+it in under 3 more, and self-hosting reaching a first deploy in under 10, the last two on an arm64 runner as well
+(`tools/timed-test.sh`, decision 0123, its scenarios `@timed` in `specs/features/timed.feature`), the VM matrix, a fresh machine of each
 supported system booted from its own cloud image and taken from an install over SSH to a frozen app woken
 (`tools/vm-test.sh`, decision 0124, its scenario `@vms` in `specs/features/vms.feature`), the vercel.json conformance
 corpus, every folder holding a vercel.json in the public repositories `tools/conformance/sources.tsv` pins, each deployed
