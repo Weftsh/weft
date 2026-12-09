@@ -4619,3 +4619,32 @@ team's seven projects, and the same `initialize` with `Origin: https://evil.exam
 address with no token, listed it as "! Needs authentication"; it refuses to read a server's JSON from stdin inside a
 Claude Code session, so the token was not handed to it, and never went on a command line. With octocat removed, a
 `ping` with the token answered 401. The control plane's log held nothing of the code or the token.
+
+### 142. Every app in a network of its own
+
+Each app process, build and one-off command runs in a network pasta makes for it (decision 0166): it reaches its own
+port, the internet (through the server's proxy, where it has one) and DNS, and nothing else on the server's loopback.
+
+```sh
+# two projects from acme/isoprobe, a Node server whose /fetch?url=... curls the URL from inside the app
+r isoa.weft.localhost /port; r isob.weft.localhost /port
+r isob.weft.localhost "/fetch?url=http://127.0.0.1:<isoa's port>/"     # and the router, the control plane, itself
+$W run isob 'curl ... 127.0.0.1:<each port>; curl https://registry.npmjs.org/-/ping; getent hosts ...'
+$W deploy isodeps                                                       # a pnpm build, on the agent's proxy
+tools/vm-test.sh build && tools/vm-test.sh ubuntu-24.04                 # an installed server: the runtime service's apps
+```
+
+Run on 2026-12-09 on the stack, its agent restarted on this build, the two apps left running from the agent before it
+(their containers and networks outlive it). Both answered through the router, on ports 26110 and 28702. From inside
+isob, isoa's port on `127.0.0.1` was refused at once, and on the server's own address timed out; the router
+(`127.0.0.1:8080`) and the control plane (`127.0.0.1:4700`) were refused; its own port answered 200, and
+`https://registry.npmjs.org/-/ping` 200 through the sandbox's proxy. `weft run isob` was refused on both apps' ports,
+its own production's too, the router and the control plane, reached the registry (200), resolved its name, and showed
+`nameserver 169.254.1.1` as its resolver. `isodeps` built and went ready, `pnpm install` in its container starting
+from what production's last build kept (nothing to download). The 24.04 VM, where the agent is not root and the
+runtime service runs the apps, first failed: every app's start read as "another program listens on port ...", three
+ports, then the job failed, since the service never said whether an app listened inside its network and the agent's
+own check met pasta's forward. With the service asked, the same run passed: the app answered through the router 4.0 s
+after its deploy, from a container held to its limits, froze after a quiet minute and woke 3.2 s after a visitor
+asked. Inside a network pasta made there, a DNS query to `169.254.1.1` got the 12 answers the server's own resolver
+(systemd-resolved's, on `127.0.0.53`) gives, though 24.04's pasta says "Couldn't get any nameserver address".

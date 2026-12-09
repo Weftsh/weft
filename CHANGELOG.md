@@ -141,6 +141,8 @@ The first release, 0.1.0, will hold everything below.
 - An install, over SSH or by the self-hosting script, caught by an Ubuntu or Debian mirror part way through a sync
   fetches the archive's indexes again, for up to two minutes, rather than stopping at apt's first "Mirror sync in
   progress?".
+- Installing Weft leaves the server's other services running: Ubuntu's needrestart no longer restarts them as apt
+  runs, and CRIU is installed in the same run as the rest, which makes the install quicker on a small machine.
 - An install over SSH that is still running after ten minutes says how far it got: the error carries what the install
   script had printed by then, where it said only that it ran out of time.
 - A fresh Ubuntu server connected over SSH has its agent calling in under 2 minutes and a Next.js app live on it in
@@ -197,6 +199,9 @@ The first release, 0.1.0, will hold everything below.
   fetch reads as a step up the path, so a call cannot reach another route than the one asked for.
 - A build whose repository leaves a link where Weft writes the files it runs an app with (`.weft`, or a folder above
   the project's directory) fails, rather than writing them wherever the link leads on the server.
+- Every app, build and `weft run` on a server has a network of its own: it reaches the internet and its own port, and
+  the router reaches it, but nothing else on the server's loopback is in its reach, not another app (a preview cannot
+  reach production around the router), not the router, not a self-hosted control plane or its database.
 
 ### Ways in
 

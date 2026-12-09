@@ -41,6 +41,10 @@ pub struct CommandSpec<'a> {
     /// programs its dependencies installed (each `node_modules/.bin` from `dir` up to the checkout's top, nearest
     /// first, as Vercel's builds have them). A runner that holds a build apart finds them in the checkout it shows.
     pub programs: &'a [PathBuf],
+    /// Ports on the server's loopback the command may reach: the router's, for a screenshot of a preview through it
+    /// (decision 0084). A runner that holds a build apart gives it a network of its own, in which the server's
+    /// loopback is out of reach but for these and the proxy the agent's settings name (decision 0166).
+    pub reach: &'a [u16],
 }
 
 /// Each `node_modules/.bin` from `dir` up to `checkout`, nearest first, as Vercel's builds put them on `PATH`

@@ -186,6 +186,15 @@ fn start(name: &str, base: &str, state: &Path, bundle: &Path, id: &str, log: &Pa
     unit
 }
 
+/// A container's network, ended however the test ends.
+struct Network(PathBuf);
+
+impl Drop for Network {
+    fn drop(&mut self) {
+        crate::network::disconnect(&self.0);
+    }
+}
+
 #[test]
 fn holds_the_containers_of_an_agent_that_is_not_root_to_their_limits_in_the_cgroup_systemd_hands_it() {
     let name = format!("weft-test-delegation-{}.service", std::process::id());
@@ -214,7 +223,10 @@ fn holds_the_containers_of_an_agent_that_is_not_root_to_their_limits_in_the_cgro
     runtime.host.open_files = Some(1024);
     runtime.cgroups = Ok(base.clone());
     runtime.prepare(&spec).unwrap();
-    runtime.write_config(&spec, None).unwrap();
+    // Its network, made as the agent makes one: pasta as the agent's `nobody`, whose user namespace it joins.
+    let joined = crate::isolation::connect(&runtime.bundle(&id), NOBODY, true, &Default::default()).unwrap();
+    let _network = Network(runtime.bundle(&id));
+    runtime.write_config(&spec, Some(&crate::isolation::Joined { user: true, ..joined })).unwrap();
     for folder in [dir.path(), build.as_path()] {
         std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o755)).unwrap();
     }

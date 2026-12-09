@@ -32,9 +32,12 @@ pub(crate) fn pick(taken: &BTreeSet<u16>) -> Result<u16, String> {
 
 /// The first of `candidates` not in `taken` that nothing listens on.
 fn pick_from(candidates: impl IntoIterator<Item = u16>, taken: &BTreeSet<u16>) -> Option<u16> {
-    candidates
-        .into_iter()
-        .find(|port| !taken.contains(port) && TcpListener::bind((Ipv4Addr::LOCALHOST, *port)).is_ok())
+    candidates.into_iter().find(|port| !taken.contains(port) && free(*port))
+}
+
+/// Whether nothing listens on `port` on the server's loopback now.
+pub(crate) fn free(port: u16) -> bool {
+    TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok()
 }
 
 /// The kernel's ephemeral range, from `/proc`; Linux's default where it cannot be read.

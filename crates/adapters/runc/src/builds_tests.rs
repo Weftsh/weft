@@ -74,7 +74,7 @@ impl Fixture {
         checkout
     }
 
-    fn run_in(&self, checkout: &Path, command: &str, timeout: Duration) -> CommandOutcome {
+    pub(super) fn run_in(&self, checkout: &Path, command: &str, timeout: Duration) -> CommandOutcome {
         let env = [("GREETING".to_owned(), "hello".to_owned())];
         let spec = CommandSpec {
             command,
@@ -89,6 +89,7 @@ impl Fixture {
             system_root: None,
             toolchain: &[],
             programs: &[],
+            reach: &[],
         };
         self.runner.run(&spec).unwrap()
     }
@@ -153,6 +154,7 @@ fn builds_every_revision_at_one_path_where_its_programs_and_variables_find_it() 
             system_root: None,
             toolchain: &[],
             programs: &programs,
+            reach: &[],
         };
         let outcome = fixture.runner.run(&spec).unwrap();
         let wanted =
@@ -263,6 +265,7 @@ fn keeps_what_a_build_writes_in_its_home_for_the_next_and_shows_it_no_other_cach
             system_root: None,
             toolchain: &[],
             programs: &[],
+            reach: &[],
         };
         fixture.runner.run(&spec).unwrap()
     };
@@ -304,6 +307,7 @@ fn runs_a_build_on_the_toolchain_it_is_handed_which_it_may_not_change() {
         system_root: None,
         toolchain: &folders,
         programs: &[],
+        reach: &[],
     };
     let outcome = fixture.runner.run(&spec).unwrap();
     assert_eq!((outcome.succeeded, outcome.output_tail.as_str()), (true, "v22.11.0\nread-only"));
@@ -329,6 +333,7 @@ fn refuses_a_folder_outside_its_checkout() {
         system_root: None,
         toolchain: &[],
         programs: &[],
+        reach: &[],
     };
     assert!(fixture.runner.run(&spec).unwrap_err().reason.contains("not in its checkout"));
 }
@@ -357,8 +362,11 @@ fn removes_a_build_an_agent_that_stopped_mid_build_left_running() {
         system_root: None,
         toolchain: &[],
         programs: &[],
+        reach: &[],
     };
     let (bundle, _) = fixture.runner.prepare("build-left", &spec, NOBODY).unwrap();
+    let pasta =
+        crate::procs::Proc::read(&std::fs::read_to_string(bundle.join("pasta.pid")).unwrap()).unwrap();
     let oci = &fixture.runner.oci;
     let started = oci.command().args(["run", "--detach", "--bundle"]).arg(&bundle).arg("build-left").status();
     assert!(started.unwrap().success());
@@ -366,6 +374,7 @@ fn removes_a_build_an_agent_that_stopped_mid_build_left_running() {
     let again = BuildContainers::new(&fixture.runner.dir, &fixture.cgroups, Box::new(Sh)).unwrap();
     assert_eq!(again.oci.list().unwrap().len(), 0);
     assert_eq!(fixture.left(), Vec::<String>::new());
+    assert!(!pasta.runs_as(&crate::network::PASTAS), "its network goes with it, never left running unowned");
 }
 
 #[test]

@@ -45,6 +45,7 @@ pub(crate) fn run(
             system_root: system.map(|system| system.root.as_path()),
             toolchain: folders,
             programs,
+            reach: &[],
         };
         let outcome = tools.runner.run(&run).map_err(|error| error.to_string())?;
         if !outcome.succeeded {

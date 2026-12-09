@@ -97,7 +97,7 @@ pub(crate) fn parent(host: &Host, as_root: &str, below: &str) -> Result<String, 
 /// Whether the container `id` of `runtime` is in its own cgroup, as every one is but one an agent made before it was
 /// handed its cgroup, in the agent's and held to nothing, which is then made again.
 pub(crate) fn held(runtime: &RuncRuntime, id: &str) -> bool {
-    match (&runtime.cgroups, crate::image::first_pid(runtime, id)) {
+    match (&runtime.cgroups, crate::network::first_pid(runtime, id)) {
         (Ok(parent), Some(pid)) if !runtime.host.root => within(&format!("{parent}/{id}"), pid),
         _ => true,
     }

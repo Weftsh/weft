@@ -9,7 +9,7 @@ use weft_testkit::TempDir;
 use super::*;
 
 /// An agent whose control plane cannot be reached, on a server that has one routed revision with a worker.
-fn stranded(data: &TempDir, runtime: Arc<MemoryRuntime>) -> Agent {
+pub(crate) fn stranded<R: Runtime + Send + Sync + 'static>(data: &TempDir, runtime: Arc<R>) -> Agent {
     let routes = json!({"routes": [
         {"host": "shop.weft.test", "project": "prj_1", "revision": "rev_1", "environment": "production"}
     ]});

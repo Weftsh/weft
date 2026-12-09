@@ -12,8 +12,8 @@ use crate::seen;
 
 /// A command run against an app built from a Dockerfile (decision 0083): its root is the image's filesystem, a copy
 /// it may change, run by the image's own `sh`, in the image's working directory, with the image's variables and the
-/// app's (`env`, which names its `PATH`) and none of the server's folders, settings or runtimes; the server's
-/// resolver, read-only, since it shares the server's network as a build does; and `scratch` as its `/tmp`.
+/// app's (`env`, which names its `PATH`) and none of the server's folders, settings or runtimes; the resolver of the
+/// network made for it, read-only, as a build has; and `scratch` as its `/tmp`.
 pub(crate) fn image(
     common: &Common<'_>,
     spec: &CommandSpec<'_>,
@@ -27,10 +27,7 @@ pub(crate) fn image(
     let env = own.into_iter().chain(spec.env.iter().map(|(k, v)| format!("{k}={v}"))).collect();
     let process = config::process(common, args, env, &cwd);
     let mut mounts = config::own_mounts(common, Some(scratch));
-    let resolver = Path::new("/etc/resolv.conf");
-    if resolver.exists() {
-        mounts.push(config::read_only(resolver));
-    }
+    mounts.extend(config::resolver(common));
     let mut document = config::document(common, process, root, mounts, None);
     if let Some(root) = document.get_mut("root").and_then(Value::as_object_mut) {
         root.insert("readonly".to_owned(), json!(false));
@@ -46,9 +43,9 @@ const CERTIFICATES: &str = "/weft/certificates";
 /// A command of a build that runs on an image's system in place of the server's (decision 0158): its root is that
 /// system's filesystem, read-only, which every such build shares; its checkout at `/weft/build`, its home and the
 /// toolchain, as for any build; the certificate files the agent's settings name, read-only, in `CERTIFICATES`; the
-/// server's resolver, read-only; and `scratch` as its `/tmp`. Its `PATH` is the standard one, after the programs' folders
-/// and the toolchain's; its other variables are the system's own and the build's (`env`), over the agent's passed
-/// settings.
+/// resolver of the network made for it, read-only; and `scratch` as its `/tmp`. Its `PATH` is the standard one,
+/// after the programs' folders and the toolchain's; its other variables are the system's own and the build's
+/// (`env`), over the agent's passed settings.
 pub(crate) fn system(
     common: &Common<'_>,
     spec: &CommandSpec<'_>,
@@ -81,10 +78,7 @@ pub(crate) fn system(
     let env = own.into_iter().chain(passed).chain(given.iter().map(|(k, v)| format!("{k}={v}"))).collect();
     let process = config::process(common, args, env, &seen::inside(spec.checkout, spec.dir));
     let mut mounts = config::own_mounts(common, Some(scratch));
-    let resolver = Path::new("/etc/resolv.conf");
-    if resolver.exists() {
-        mounts.push(config::read_only(resolver));
-    }
+    mounts.extend(config::resolver(common));
     mounts.extend(common.toolchain.iter().map(|path| config::programs(path)));
     let certificates = common.certificates.iter().enumerate();
     mounts.extend(certificates.map(|(index, path)| config::read_only_at(path, &shown(index))));

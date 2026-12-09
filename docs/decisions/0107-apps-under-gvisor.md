@@ -38,7 +38,11 @@ it keep of what runc gives it?
   (gVisor's own apt repository), rather than taken and found broken by each app and build.
 - **The network.** An app under gVisor is on the server's network (`--network=host`), so the router reaches it on
   loopback at its `PORT` as it reaches a runc app, and the install's nftables rule (decision 0076) still closes
-  20000-29999 to all but the server.
+  20000-29999 to all but the server. So is each of its builds, one-off commands and crons. That leaves open, under
+  gVisor alone, what decision 0166 closes under runc: an app or build on the server's network reaches every other
+  app's port on the loopback, where under runc each joins a network of its own that pasta makes and reaches nothing
+  of the server's but the router's way in and the proxy. gVisor is not offered while that stands: its own network in
+  pasta's namespace (**Next**, below) closes it.
 - **Switching.** Each engine keeps its containers in a folder of its own (`<data>/containers` and
   `<data>/build-containers` for runc, `<data>/gvisor` and `<data>/gvisor-builds` for runsc). An agent started on one
   takes the other's containers over and stops them, so its apps start again under the engine it was told: nothing

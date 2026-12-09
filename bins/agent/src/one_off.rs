@@ -143,6 +143,7 @@ impl OneOff {
             system_root: None,
             toolchain: &toolchain,
             programs: &programs,
+            reach: &[],
         };
         self.runner.run(&spec).map_err(|e| e.to_string())
     }

@@ -9,8 +9,14 @@ use super::tests::{at, script};
 use crate::uninstall::UNINSTALL;
 
 /// Runs `UNINSTALL` with every command it calls stood in for by one that writes down how it was called (`id` says
-/// root, `pgrep` finds nothing left): what it would do to a server, in order.
+/// root, `pgrep` finds nothing left, `grep` finds no profile of Weft's for pasta): what it would do to a server, in
+/// order.
 fn uninstall_calls() -> (Vec<String>, String) {
+    uninstall_calls_where("exit 1")
+}
+
+/// The same, with `grep` answering as `grep` says.
+fn uninstall_calls_where(grep: &str) -> (Vec<String>, String) {
     let dir = TempDir::new("uninstall");
     let log = dir.path().join("calls");
     for (name, body) in [
@@ -27,6 +33,8 @@ fn uninstall_calls() -> (Vec<String>, String) {
         ("runc", "[ \"$3\" = list ] && echo prj_a.rev_1.web; exit 0"),
         ("awk", "echo /var/lib/weft-runtime/pins/prj_a.rev_1.web/build"),
         ("umount", ""),
+        ("grep", grep),
+        ("apparmor_parser", ""),
     ] {
         let stand_in = dir.path().join(name);
         let line = format!("#!/bin/sh\necho \"{name} $*\" >> {}\n{body}\n", log.display());
@@ -64,6 +72,7 @@ fn leaves_weft_uninstall_behind_which_takes_it_all_off_again() {
             "umount -l /var/lib/weft-runtime/pins/prj_a.rev_1.web/build",
             "nft delete table inet weft",
             &format!("nft delete table inet {}", weft_domain::LOCKDOWN_TABLE),
+            "grep -qs ^# Weft's (decision 0166) /etc/apparmor.d/usr.bin.pasta",
             "rm -rf /var/lib/weft /var/lib/weft-runtime /etc/weft/agent.env /etc/weft/router.env /etc/weft/firewall.nft \
              /etc/systemd/system/weft-agent.service /etc/systemd/system/weft-runtime.service \
              /etc/systemd/system/weft-router.service \
@@ -115,4 +124,30 @@ fn keeps_what_a_self_hosted_control_plane_keeps_in_etc_weft() {
         "{calls:?}"
     );
     assert!(calls.iter().all(|call| !call.contains("control-plane")), "{calls:?}");
+}
+
+/// The install gave pasta a profile where AppArmor kept it from making the apps' networks (decision 0166): taking
+/// Weft off takes that profile off too, out of the kernel and off the disk, but only while it is the one Weft wrote,
+/// never one pasta's own package put there since.
+#[test]
+fn takes_off_the_profile_it_gave_pasta_and_no_other() {
+    let (calls, _) = uninstall_calls_where("exit 0");
+    let grep = calls.iter().position(|call| call.starts_with("grep ")).unwrap();
+    assert_eq!(
+        calls.get(grep + 1..grep + 3),
+        Some(
+            &[
+                "apparmor_parser -R /etc/apparmor.d/usr.bin.pasta".to_owned(),
+                "rm -f /etc/apparmor.d/usr.bin.pasta".to_owned(),
+            ][..]
+        )
+    );
+    let (calls, _) = uninstall_calls();
+    let touched: Vec<_> =
+        calls.iter().filter(|call| call.contains("usr.bin.pasta") && !call.starts_with("grep ")).collect();
+    assert!(touched.is_empty(), "{touched:?}");
+    assert!(
+        script().contains("\n# Weft's (decision 0166): "),
+        "the line the uninstall knows Weft's profile by"
+    );
 }

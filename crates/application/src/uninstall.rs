@@ -4,8 +4,8 @@
 //! every app and build they ran (an app's container maps its root to `weft`, and apps outlive their agent by design,
 //! decision 0034), and removes what they kept, the settings with the server's key, the services, the rules that
 //! closed the apps' ports (decision 0076), the runtime service's containers and the builds it mounted for them
-//! (decision 0132), the team's edge address it held (decision 0086), the binaries, the user and
-//! itself. Nothing else: one-command self-host keeps the control plane's own settings in `/etc/weft` (decision 0060),
+//! (decision 0132), the team's edge address it held (decision 0086), the AppArmor profile it gave pasta while it is
+//! still Weft's own (decision 0166), the binaries, the user and itself. Nothing else: one-command self-host keeps the control plane's own settings in `/etc/weft` (decision 0060),
 //! so that folder goes only when nothing else is left in it.
 
 pub(crate) const UNINSTALL: &str = r#"#!/bin/sh
@@ -38,6 +38,11 @@ done
 if command -v nft >/dev/null 2>&1; then
   nft delete table inet weft 2>/dev/null || true
   nft delete table inet weft_lockdown 2>/dev/null || true
+fi
+# The profile the install gave pasta where AppArmor wanted one (decision 0166), while it is still Weft's own.
+if grep -qs "^# Weft's (decision 0166)" /etc/apparmor.d/usr.bin.pasta; then
+  apparmor_parser -R /etc/apparmor.d/usr.bin.pasta >/dev/null 2>&1 || true
+  rm -f /etc/apparmor.d/usr.bin.pasta
 fi
 # Only what the install made: a self-hosted control plane keeps its own settings in /etc/weft (decision 0060).
 rm -rf /var/lib/weft /var/lib/weft-runtime /etc/weft/agent.env /etc/weft/router.env /etc/weft/firewall.nft \

@@ -17,12 +17,20 @@ pub(crate) const MOST_BYTES: u64 = 4 * 1024 * 1024;
 pub(crate) enum Request {
     Start(Spec),
     Stop(String),
-    Limit { id: String, limits: Limits },
+    Limit {
+        id: String,
+        limits: Limits,
+    },
     Processes,
     OutputTail(String),
-    ReadOutput { id: String, from: u64 },
+    ReadOutput {
+        id: String,
+        from: u64,
+    },
     Usage(String),
     Pids(String),
+    /// Whether the process listens on its port inside the network made for it (decision 0166).
+    Listening(String),
     Snapshots,
     Checkpoint(String),
     Restore(Spec),
@@ -43,6 +51,7 @@ pub(crate) enum Answer {
     },
     Usage(Option<(u64, u64)>),
     Pids(Option<Vec<u32>>),
+    Listening(Option<bool>),
 }
 
 /// A process to run, as `ProcessSpec` has it, with no image.

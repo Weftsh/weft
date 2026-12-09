@@ -5,10 +5,8 @@
 //! same way again, and replaces the rest. Dropping the runtime stops them, unless it handed them over.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::File;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -17,7 +15,7 @@ use weft_domain::AppLimits;
 use weft_ports::{ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
 
 use crate::cli::{self, Engine, Oci};
-use crate::config::{self, Launch, NOBODY, fingerprint};
+use crate::config::fingerprint;
 use crate::delegation;
 use crate::held_to;
 use crate::host::{self, Host};
@@ -34,8 +32,8 @@ pub struct RuncRuntime {
     /// The cgroup each container's own is made in, which holds it to its limits (`/weft` where the agent is root,
     /// the one systemd handed it otherwise), or why there is none.
     pub(crate) cgroups: Result<String, String>,
-    passed: Vec<(String, String)>,
-    certificates: Vec<PathBuf>,
+    pub(crate) passed: Vec<(String, String)>,
+    pub(crate) certificates: Vec<PathBuf>,
     /// The containers this runtime started or took over.
     known: Mutex<BTreeSet<String>>,
     /// What the runtime service pinned each container's folders to (decision 0132, `sources`).
@@ -141,111 +139,6 @@ impl RuncRuntime {
         }
     }
 
-    /// Makes the container and starts it, detached.
-    fn make(&self, spec: &ProcessSpec) -> Result<(), String> {
-        let bundle = self.bundle(&spec.id);
-        self.prepare(spec)?;
-        // An image app's network, joined to the server's before its container is made to join it, and ended if the
-        // container was not started.
-        let holder = crate::image::network(self, spec).inspect_err(|_| network::disconnect(&bundle))?;
-        let ran = self.run(spec, holder);
-        if ran.is_err() {
-            network::disconnect(&bundle);
-        }
-        ran?;
-        held_to::remember(self, &spec.id, spec.limits)
-            .and_then(|()| std::fs::write(self.record(&spec.id), fingerprint(spec)))
-            .map_err(|e| e.to_string())
-    }
-
-    /// Its bundle's empty root, its output file and, for an image app, its filesystem, ready to run.
-    pub(crate) fn prepare(&self, spec: &ProcessSpec) -> Result<(), String> {
-        let rootfs = self.bundle(&spec.id).join("rootfs");
-        std::fs::remove_dir_all(self.bundle(&spec.id))
-            .or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
-            .and_then(|()| std::fs::create_dir_all(&rootfs))
-            // The container's `/`: one anyone may pass through, whatever the agent's umask made it.
-            .and_then(|()| std::fs::set_permissions(&rootfs, std::fs::Permissions::from_mode(0o755)))
-            .and_then(|()| self.host.link(&rootfs))
-            .and_then(|()| File::create(self.log(&spec.id)).map(drop))
-            .and_then(|()| crate::builds::hand_to_its_app(spec, &self.build_of(spec), self.host.root))
-            .and_then(|()| crate::image::ready(self, spec))
-            .map_err(|e| format!("cannot prepare its container: {e}"))
-    }
-
-    /// Writes its `config.json` (joining the namespaces `holder` holds, for an image app) and has runc run it.
-    fn run(&self, spec: &ProcessSpec, holder: Option<u32>) -> Result<(), String> {
-        let log = self
-            .write_config(spec, holder)
-            // runc gives the container's user its output file (it hands a process its own stdio), which is what
-            // lets the wrapper open it again inside, at `OUTPUT`. runsc gives it to root, and the app keeps the output
-            // it is handed.
-            .and_then(|()| File::options().append(true).open(self.log(&spec.id)))
-            .map_err(|e| format!("cannot prepare its container: {e}"))?;
-        let errors = log.try_clone().map_err(|e| e.to_string())?;
-        // Under a umask of 022, whatever the agent's: the folders runc makes for mount points (`/etc`, the
-        // build's parents) must be ones the app's user can pass through. An image app inherits its open files'.
-        let raise = crate::image::open_files(&self.host, spec).map(|n| format!(" && ulimit -Sn {n}"));
-        let program = self.oci.engine.program();
-        // nosemgrep: shell-script-built-from-values -- formats only a number, the open files' limit
-        let ran = Command::new("sh")
-            .args(["-c", &format!("umask 022{} && exec \"$0\" \"$@\"", raise.unwrap_or_default())])
-            .args(self.oci.words())
-            .args(["run", "--detach", "--bundle"])
-            .arg(self.bundle(&spec.id))
-            .arg(&spec.id)
-            .stdin(Stdio::null())
-            .stdout(log)
-            .stderr(errors)
-            .status()
-            .map_err(|e| format!("cannot run {program}: {e}"))?;
-        if !ran.success() {
-            drop(self.call(["delete", "--force", &spec.id]));
-            let said = log::tail(&self.log(&spec.id));
-            return Err(if said.is_empty() { format!("{program} exited with {ran}") } else { said });
-        }
-        Ok(())
-    }
-
-    /// Who the container's process runs as inside: for a rootful container the build's owner (never root), for a
-    /// rootless one the namespace's root, which is the agent's own user; under gVisor rootless, that user itself.
-    pub(crate) fn user_for(&self, spec: &ProcessSpec) -> (u32, u32) {
-        match (self.host.root, self.oci.engine.gvisor()) {
-            (true, _) => owner(&self.build_of(spec)),
-            (false, true) => (self.host.uid, self.host.gid),
-            (false, false) => (0, 0),
-        }
-    }
-
-    /// Writes the container's `config.json` into its bundle, as `spec` says it runs now; an image app's joins the
-    /// namespaces `holder` holds.
-    pub(crate) fn write_config(&self, spec: &ProcessSpec, holder: Option<u32>) -> std::io::Result<()> {
-        let bundle = self.bundle(&spec.id);
-        let user = self.user_for(spec);
-        let launch = Launch {
-            spec,
-            host: &self.host,
-            cgroup: self.cgroups.as_ref().ok().map(|parent| format!("{parent}/{}", spec.id)),
-            user,
-            passed: &self.passed,
-            certificates: &self.certificates,
-            output: &self.log(&spec.id),
-            criu: &bundle.join(crate::snapshot::OPTIONS),
-            gvisor: self.oci.engine.gvisor(),
-        };
-        let config = match (&spec.image, holder) {
-            (Some(image), Some(holder)) => crate::image::config(&launch, image, holder),
-            (Some(_), None) => {
-                return Err(std::io::Error::other(
-                    "an app built from a Dockerfile runs in a network made for it",
-                ));
-            }
-            (None, _) => self.pinned(spec, config::config(&launch, &bundle.join("rootfs"))),
-        };
-        let json = serde_json::to_vec_pretty(&config)?;
-        std::fs::write(bundle.join("config.json"), json)
-    }
-
     /// `TERM`, `KILL` after the grace period, then the container is deleted with its cgroup.
     fn halt(&self, id: &str) -> Result<(), String> {
         drop(self.call(["kill", id, "TERM"]));
@@ -349,7 +242,7 @@ impl Runtime for RuncRuntime {
     }
 
     fn listening(&self, id: &str) -> Option<bool> {
-        crate::image::listening_in(self, id)
+        crate::network::listening_in(self, id)
     }
 
     fn snapshots(&self) -> Result<(), String> {
@@ -374,14 +267,6 @@ impl Drop for RuncRuntime {
         for id in ids {
             drop(Runtime::stop(self, &id));
         }
-    }
-}
-
-/// Who owns a build: its app runs as them, and never as root.
-fn owner(build: &Path) -> (u32, u32) {
-    match std::fs::metadata(build) {
-        Ok(meta) if meta.uid() != 0 => (meta.uid(), meta.gid()),
-        _ => NOBODY,
     }
 }
 

@@ -378,3 +378,6 @@ fn forgets_a_snapshot_when_told_and_when_its_process_starts_afresh() {
     assert_eq!(answer, Answer::Done);
     assert!(!started.exists(), "a process started afresh is not the one its snapshot holds");
 }
+
+#[path = "service_listening_tests.rs"]
+mod listening;

@@ -40,7 +40,8 @@ impl NotServing {
 
 impl Apps {
     /// Starts a process from its build, a web process on a port of its own, and waits for it to listen: on another
-    /// port when a program took the one picked before the app could listen on it.
+    /// port when a program took the one picked before the app could listen on it, or before the network made for it
+    /// (decision 0166), which listens there for it, could.
     pub(super) fn start(&self, process: &WantedProcess) -> Result<(), String> {
         if !process.is_web() {
             return self.spawn(process, None);
@@ -50,8 +51,19 @@ impl Apps {
         taken.extend(self.snapshots.ports());
         for _ in 0..PORTS_TO_TRY {
             let port = crate::app_ports::pick(&taken)?;
-            self.spawn(process, Some(port))?;
-            match self.serving(process, port) {
+            let started = self.spawn(process, Some(port));
+            let served = match started {
+                Ok(()) => self.serving(process, port),
+                Err(why) if crate::app_ports::free(port) => return Err(why),
+                Err(why) => {
+                    eprintln!(
+                        "{}: did not start on port {port}, which a program holds now: {why}",
+                        process.id
+                    );
+                    Err(NotServing::Taken(port))
+                }
+            };
+            match served {
                 Ok(()) => return Ok(()),
                 Err(NotServing::Taken(port)) => {
                     eprintln!(

@@ -152,6 +152,7 @@ impl RuntimeService {
             }),
             Request::Usage(id) => known(&id, || service_wire::usage(self.runtime.usage(&id))),
             Request::Pids(id) => known(&id, || Answer::Pids(self.runtime.pids(&id))),
+            Request::Listening(id) => known(&id, || Answer::Listening(self.runtime.listening(&id))),
         }
     }
 

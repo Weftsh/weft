@@ -12,6 +12,11 @@ const ROOTFS: &str = "/var/lib/weft/builds/prj_1/rev_1/.weft-image/rootfs";
 /// The pid of the process holding the namespaces made for the container (`network::connect`).
 const HOLDER: u32 = 4242;
 
+/// The network made for it: joined with pasta's user namespace, as an image app's always is.
+fn joined() -> crate::isolation::Joined {
+    crate::isolation::Joined { holder: HOLDER, user: true, resolver: PathBuf::from("/b/resolv.conf") }
+}
+
 fn image() -> ImageProcess {
     let config = ImageConfig {
         entrypoint: vec!["docker-entrypoint.sh".to_owned()],
@@ -57,7 +62,7 @@ fn host(root: bool) -> Host {
 }
 
 fn made(root: bool) -> Value {
-    let (spec, host) = (spec(), host(root));
+    let (spec, host, joined) = (spec(), host(root), joined());
     let passed = [
         ("LANG".to_owned(), "C.UTF-8".to_owned()),
         ("HTTPS_PROXY".to_owned(), "http://127.0.0.1:3128".to_owned()),
@@ -73,8 +78,9 @@ fn made(root: bool) -> Value {
         output: Path::new("/var/lib/weft/run/prj_1.rev_1.web.log"),
         criu: Path::new("/var/lib/weft/run/bundles/prj_1.rev_1.web/criu.conf"),
         gvisor: false,
+        network: Some(&joined),
     };
-    config(&launch, &image(), HOLDER)
+    config(&launch, &image())
 }
 
 fn strings(value: &Value) -> Vec<String> {
@@ -104,7 +110,7 @@ fn is_root_only_inside_a_namespace_whose_root_is_the_apps_user_on_the_server() {
         assert_eq!(
             (config["linux"].get("uidMappings"), config["linux"].get("gidMappings")),
             (None, None),
-            "the namespace it joins is mapped already (`network::maps`)"
+            "the namespace it joins is mapped already, by pasta"
         );
         let namespaces = config["linux"]["namespaces"].as_array().unwrap();
         let kinds: Vec<&str> = namespaces.iter().map(|ns| ns["type"].as_str().unwrap()).collect();
@@ -194,7 +200,7 @@ fn gives_the_image_the_files_every_container_has_without_following_its_links() {
     std::os::unix::fs::symlink(&outside, rootfs.join("etc/resolv.conf")).unwrap();
     prepare(&rootfs, (0, 0), false).unwrap();
     let read = |name: &str| std::fs::read_to_string(rootfs.join("etc").join(name)).unwrap();
-    assert_eq!(read("resolv.conf"), format!("nameserver {DNS}\n"));
+    assert_eq!(read("resolv.conf"), format!("nameserver {}\n", crate::isolation::DNS));
     assert!(read("hosts").contains("localhost") && read("hostname") == "weft\n");
     assert_eq!(
         std::fs::read_to_string(&outside).unwrap(),
@@ -233,23 +239,6 @@ fn says_which_folder_above_the_image_is_closed_to_the_apps_user() {
     assert!(why.contains(&format!("{} is closed to the app's user", closed.display())), "{why}");
     std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o711)).unwrap();
     prepare(&rootfs, crate::config::NOBODY, true).unwrap();
-}
-
-#[test]
-fn finds_a_socket_listening_on_a_port_in_procs_table() {
-    let header =
-        "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode";
-    let open =
-        "   0: 00000000:0BB8 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 1 1";
-    let connected =
-        "   1: 0100007F:0BB8 0100007F:A1B2 01 00000000:00000000 00:00000000 00000000     0        0 2 1";
-    let six = "   0: 00000000000000000000000000000000:0050 00000000000000000000000000000000:0000 0A 0 0 0 0 0 0 3 1";
-    assert!(listens_on(open, 3000));
-    assert!(!listens_on(open, 3001));
-    assert!(!listens_on(connected, 3000), "a connection on the port is not a listener");
-    assert!(listens_on(six, 80));
-    assert!(!listens_on(header, 3000));
-    assert_eq!(listening(u32::MAX, 3000), None, "no such process: cannot say");
 }
 
 /// An image's filesystem in `rootfs` holding `program` at `/bin/<name>` and every library it loads, as `ldd` says:
@@ -302,7 +291,7 @@ fn runs_an_image_in_a_network_of_its_own_reached_on_the_servers_loopback() {
     };
     runtime.start(&spec).unwrap();
     crate::runtime::tests::eventually(|| runtime.listening(id) == Some(true));
-    assert_eq!(runtime.listening("prj_1.rev_1.other"), None, "only an image app's network is its own");
+    assert_eq!(runtime.listening("prj_1.rev_1.other"), None, "nothing is known of a container never started");
     let mut visitor = std::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)).unwrap();
     visitor.write_all(b"hello from the router\n").unwrap();
     crate::runtime::tests::eventually(|| runtime.read_output(id, 0).0.contains("hello from the router"));
@@ -314,8 +303,11 @@ fn runs_an_image_in_a_network_of_its_own_reached_on_the_servers_loopback() {
     );
     let refused = runtime.checkpoint(id, &fixture.dir.path().join("snapshot")).unwrap_err().to_string();
     assert!(refused.contains("not snapshotted"), "{refused}");
-    let pasta = std::fs::read_to_string(runtime.bundle(id).join("pasta.pid")).unwrap();
-    let pasta = pasta.trim().to_owned();
+    let kept = |file: &str| {
+        let text = std::fs::read_to_string(runtime.bundle(id).join(file)).unwrap();
+        crate::procs::Proc::read(&text).unwrap()
+    };
+    let (pasta, holder) = (kept("pasta.pid"), kept("holder.pid"));
     let user = |pid: &str| {
         let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap();
         status
@@ -327,11 +319,17 @@ fn runs_an_image_in_a_network_of_its_own_reached_on_the_servers_loopback() {
             .unwrap()
             .to_owned()
     };
-    assert_eq!(user(&pasta), crate::config::NOBODY.0.to_string(), "pasta runs as the app's user, not root");
-    let holder = std::fs::read_to_string(runtime.bundle(id).join("holder.pid")).unwrap();
-    let holder = holder.trim().to_owned();
-    assert_eq!(user(&holder), crate::config::NOBODY.0.to_string(), "its namespaces are the app's user's");
-    let uid_map = std::fs::read_to_string(format!("/proc/{holder}/uid_map")).unwrap();
+    assert_eq!(
+        user(&pasta.pid.to_string()),
+        crate::config::NOBODY.0.to_string(),
+        "pasta runs as the app's user, not root"
+    );
+    assert_eq!(
+        user(&holder.pid.to_string()),
+        crate::config::NOBODY.0.to_string(),
+        "its namespaces are the app's user's"
+    );
+    let uid_map = std::fs::read_to_string(format!("/proc/{}/uid_map", holder.pid)).unwrap();
     assert_eq!(
         uid_map.split_whitespace().collect::<Vec<_>>(),
         ["0", &crate::config::NOBODY.0.to_string(), "1"],
@@ -339,12 +337,8 @@ fn runs_an_image_in_a_network_of_its_own_reached_on_the_servers_loopback() {
     );
     runtime.stop(id).unwrap();
     crate::runtime::tests::eventually(|| runtime.listening(id).is_none());
-    let runs = |pid: &str| {
-        std::fs::read_to_string(format!("/proc/{pid}/stat"))
-            .is_ok_and(|stat| crate::network::parsed(&stat).is_some_and(|(_, state, _)| state != 'Z'))
-    };
-    assert!(!runs(&pasta), "pasta ends with the app");
-    assert!(!runs(&holder), "and so does what held its namespaces");
+    assert!(!pasta.runs_as(&crate::network::PASTAS), "pasta ends with the app");
+    assert!(!holder.runs_as(&["sleep"]), "and so does what held its namespaces");
     assert!(
         std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).is_ok(),
         "its port is free again"
