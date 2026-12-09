@@ -24,6 +24,8 @@ let api = null;
 const helpers = process.env.NODEJS_HELPERS !== '0';
 const METHODS = ['GET', 'HEAD', 'OPTIONS', 'POST', 'PUT', 'DELETE', 'PATCH'];
 const loaded = new Map();
+/** Whether a function a build output gives to Bun runs here: on Bun, or as the Bun beside a host on Node. */
+let onBun = typeof globalThis.Bun !== 'undefined';
 /** Loads one function at a time, so a `listen` caught while one loads is that one's. */
 let loading = Promise.resolve();
 const limitsFile = path.join(path.dirname(fileURLToPath(import.meta.url)), 'function-limits.json');
@@ -72,6 +74,8 @@ async function fromOutput(name) {
   const dir = path.join(root, `${name}.func`);
   if (!dir.startsWith(root + path.sep) || !fs.existsSync(dir)) return null;
   const config = JSON.parse(fs.readFileSync(path.join(dir, '.vc-config.json'), 'utf8'));
+  // Given to Bun, on a host on Node: the Bun beside it runs it (decision 0159), and nothing of it is loaded here.
+  if (String(config.runtime ?? '').startsWith('bun') && !onBun) return { bun: true };
   const module = await import(pathToFileURL(path.join(dir, config.handler ?? config.entrypoint ?? 'index.js')).href);
   const handler = module.default ?? module.handler ?? module;
   if (String(config.runtime ?? '').startsWith('edge')) return { web: handler };
@@ -139,9 +143,11 @@ async function web(handler, req, res) {
 }
 
 /** What answers a request the router names a function for: a build output's functions, or, given `manifest`, the
- * functions in `api/` it names a file for, in `from`, the project's folder, when the process has moved elsewhere. */
-export function functions({ manifest = null, from = null } = {}) {
+ * functions in `api/` it names a file for, in `from`, the project's folder, when the process has moved elsewhere;
+ * `beside`, as the Bun beside a host on Node, which runs those given to Bun. */
+export function functions({ manifest = null, from = null, beside = false } = {}) {
   if (from) project = fs.realpathSync(from);
+  if (beside) onBun = true;
   if (manifest) {
     api = JSON.parse(fs.readFileSync(manifest, 'utf8'));
     typescriptHooks(path.join(project, 'package.json'));
@@ -162,6 +168,8 @@ async function answer(req, res) {
     if (!found) {
       res.statusCode = 404;
       res.end(`No function ${name} in this build.\n`);
+    } else if (found.bun) {
+      await (await import('./on-bun.mjs')).onBun(name, req, res);
     } else if (found.node) {
       if (found.helpers && helpers) await addHelpers(req, res);
       await found.node(req, res);

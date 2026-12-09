@@ -181,6 +181,7 @@ it, as its ACME client would have.
 | 136 | Hugo and Zola (decision 0157): acme/vhugo, a `hugo.toml` and content with no `package.json`, deployed with `HUGO_VERSION=0.139.0` builds with the Hugo fetched from a stand-in GitHub, checked against its release's sums, keeps it on the server and serves `public`; acme/vzola with `ZOLA_VERSION=0.15.0` (no digest, no pin) is refused saying why and keeps nothing, with `0.21.0` builds checked by GitHub's digest, with `latest` is refused as no version; Hugo 0.140.0 whose archive no longer matches its sums fails and production keeps 0.139.0 | 2026-12-09 | Pass |
 | 137 | Jekyll and Middleman (decision 0158): acme/vjekyll, a Jekyll 4 site with a Gemfile and no `package.json`, builds on Ruby's official image pulled once with buildah by its digest (`bundle install` compiling eventmachine and the rest, `jekyll build`) and serves the `out` its config names; a second deploy keeps the image and installs no gem; acme/vmiddle, a Middleman 4 site, builds into `build` and serves it; a probe branch's build runs as nobody on Ruby 3.3.14, reads the server's certificates at `/weft/certificates`, sees no `/etc/weft`, none of the server's home and of the agent's data only the folders to its own home, and cannot write the system | 2026-12-09 | Pass (fixed: certificates under a folder the image keeps to root) |
 | 138 | Functions in `api/` on Bun (decision 0159): acme/vbunfn, a site whose TypeScript functions in `api/` use `Bun.version` and whose vercel.json says `bunVersion`, with no `package.json`, runs them in `bun .weft/function-host.mjs` as nobody, with Bun fetched beside npm, a function's source never served and a JSON body parsed; acme/vbunfnpkg asks with `engines.bun`; acme/vbunsite, files with `bunVersion`, says nothing of it runs on Bun | 2026-12-09 | Pass |
+| 139 | Build output functions on Bun (decision 0159): acme/vbunout, a build output whose `.vc-config.json` files give `api/runtime` and `api/again` to Bun (`bun1.x`) and `api/node` to Node, runs a function host on Node that hands the Bun functions to one Bun beside it, in a 0700 folder of the app's own `/tmp`, removed when that Bun stops and started again on the next request; acme/vbunoutall, every function on Bun, runs one host on Bun; Bun fetched once the build has run | 2026-12-09 | Pass |
 
 ### 1. A static site
 
@@ -4513,3 +4514,32 @@ source, and `/api/_lib/greet.ts` "Not found.". `/api/echo` answered `{"got":{"it
 a body cut short. vbunfnpkg's `/api/who` answered `{"bun":"1.4.5","node":"26.3.0"}`, with Bun 1.4.5 in its running line.
 vbunsite served `<h1>Only files</h1>` with the warning "Weft runs a server made for Vercel, Nitro's, or the functions in
 api/ on Bun; this app serves its files". `ps` showed `nobody bun .weft/function-host.mjs` for both function deploys.
+
+### 139. Build output functions on Bun
+
+A Build Output API function whose `.vc-config.json` names `runtime: "bun1.x"` runs on Bun, and the output's Node
+functions beside it on Node (decision 0159). Bun is fetched once the build has run, beside the package manager.
+
+```sh
+# acme/vbunout: package.json whose build runs build.sh, which writes .vercel/output: index.html, and api/runtime and
+#   api/again (bun1.x) and api/node (nodejs22.x), each answering {path, on: "Bun <version>" or "Node <version>", pid}
+# acme/vbunoutall: the same, with api/runtime and api/other both bun1.x
+$W projects create vbunout --repo acme/vbunout && $W deploy vbunout && $W deployments list vbunout
+for path in / /api/runtime /api/node /api/again; do r vbunout.weft.localhost $path; done
+ps -eo user,pid,args | grep function-host
+ls -la /proc/<the Bun child>/root/tmp/weft-bun-*/          # the socket's folder, in the app's own /tmp
+kill <the Bun child>; ls /proc/<the Node host>/root/tmp/   # the folder goes with it
+r vbunout.weft.localhost /api/runtime                     # a new Bun answers
+$W projects create vbunoutall --repo acme/vbunoutall && $W deploy vbunoutall && $W deployments list vbunoutall
+for path in / /api/runtime /api/other; do r vbunoutall.weft.localhost $path; done
+```
+
+Last run 9 December 2026. Both said "runs on Node 26.14.0 with npm and Bun 1.4.5" and listed their functions, with no
+warning. vbunout's `/` served `<h1>Output on Bun and Node</h1>`; `/api/runtime` and `/api/again` answered "Bun 1.4.5"
+from the same process (pid 15 in the app's container), `/api/node` "Node v26.14.0" from the host (pid 7). `ps` showed
+`nobody node .weft/function-host.mjs` and, from the first Bun request, `nobody bun /weft/build/.weft/function-host.mjs`.
+The socket was `functions.sock` in `/tmp/weft-bun-Pa3hLU`, `drwx------ nobody`, in the app's own `/tmp`; once that
+Bun was killed the folder was gone, and the next `/api/runtime` answered "Bun 1.4.5" from a new process (pid 23) with a
+new folder. vbunoutall's functions both answered "Bun 1.4.5" from one `nobody bun .weft/function-host.mjs` (pid 7),
+with no Node process. The features left no `weft-bun-*` folder in the agent's `/tmp`, the process runtime stopping
+each app with `TERM`.
