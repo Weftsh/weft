@@ -31,5 +31,9 @@ no scheduled workflow without the maintainer's agreement. Where do they run, and
 - On this machine, a sample of one fortieth of the domain's mutants (72) took five minutes on four processors and
   caught 54 of the 64 that built: 84%. Most of the missed ones were functions the domain's own tests never call
   (`TokenScope::parse`, `ReportReason::offered_as`), held only by the application's and the control plane's tests.
+- The first whole run on GitHub's runners (heavy run 48303652840, on `fce085c`, 9 December 2026) caught 90.2% of the
+  domain's mutants that built: 2,981 caught and 7 timed out, 326 missed, 269 that did not build. It took 45 minutes
+  of wall time and 5.8 hours of runner time. The missed ones are listed by name in the judging job's log; the most
+  are in `autoscale_load.rs` (15), `cloud.rs` and `account.rs` (12 each).
 - A suite the PRD runs nightly is a step behind until it has a schedule: a regression is found when someone starts
   the workflow, typically before a release.
