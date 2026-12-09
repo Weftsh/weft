@@ -62,7 +62,11 @@ standing in for systemd and the machine's own Weft files left as they were:
 `first-live`, first tried in this cloud sandbox on 9 December 2026 as `ssh-install` was (with `/etc` under an overlay
 that vanished with the run, and the installed agent given this sandbox's proxy to reach nodejs.org and npm): the agent
 called in 5.1 s after the server was connected, the Next.js app answered 29.1 s after it was connected, and the change
-answered 19.0 s after it was deployed.
+answered 19.0 s after it was deployed. On GitHub's runners (heavy run 48287070359, at `5b02023`), each part on a fresh
+runner of its own: `first-live`'s agent called in 22.2 s after the server was connected, the Next.js app (Node and its
+packages downloaded, `next build` from nothing) answered 44.4 s after it was connected, and the change 16.7 s after it
+was deployed; in the same run `ssh-install`'s agent called in 30.2 s, and `self-host`'s site answered 41.5 s after the
+script began.
 
 ## Consequences
 
