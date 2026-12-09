@@ -81,7 +81,8 @@ The first release, 0.1.0, will hold everything below.
   that server before it starts; Next.js keeps its own API routes under `/api`.
 - `bunVersion` in `vercel.json` or `platform.json`, and `engines.bun` in `package.json`, run such a server on Bun, as
   on Vercel: Weft fetches the newest Bun beside the package manager that installs the app, and `engines.node` keeps
-  the app on Node, with a warning that says so. An Elysia server that only calls `listen` now runs.
+  the app on Node, with a warning that says so. An Elysia server that only calls `listen` now runs. A site's
+  functions in `api/` that ask for Bun the same way now run on Bun too, as on Vercel.
 - A Nitro server deploys with no deploy config: Weft builds it with `nitro build` (or its `build` script) and runs the
   server Nitro builds, on Bun where it asks to, as a Nuxt app's does too.
 - Builds see the variables Vercel gives its builds (`VERCEL=1`, `CI=1`, `VERCEL_ENV`, `VERCEL_TARGET_ENV` and the

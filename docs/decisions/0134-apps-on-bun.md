@@ -39,6 +39,7 @@ is `Bun.serve`. When does an app run on Bun on Weft, which Bun, and where does i
   output directory run as they did, on Node, with a warning on the key that asked for Bun naming what still runs as it
   is written. On Vercel those run their functions on Bun; on Weft a framework's own server (`next start`) is the
   framework's program, and rewriting it to run under Bun would run something its authors did not ship.
+  A project's functions in `api/` run on Bun too, once they are found (decision 0159).
 
 ## Consequences
 

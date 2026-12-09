@@ -100,6 +100,24 @@ fn pnpm_is_published(world: &mut Weft) {
     mirror.package("pnpm", Version::new(9, 15, 0), &[("pnpm", "bin/pnpm.cjs")], &files, true).unwrap();
 }
 
+/// Bun `version` as the npm registry publishes it, one package per kind of server: a `bin/bun` that says its version
+/// and hands everything else to the machine's own Node, marking the process it starts as Bun's, so what runs in it can
+/// say which runtime started it.
+#[given(regex = r"^Bun (\S+) is published, and is Bun's latest$")]
+fn bun_is_published(world: &mut Weft, version: String) {
+    let published = published(world);
+    let mirror = published.mirror.lock().unwrap();
+    let bun = format!(
+        "#!/bin/sh\nif [ \"$1\" = --version ]; then echo {version}; exit 0; fi\nWEFT_STAND_IN=bun exec {} \"$@\"\n",
+        machines_node().display()
+    );
+    let files = [File { path: "bin/bun", contents: bun.as_bytes(), mode: 0o755 }];
+    let parsed = Version::parse(&version).unwrap();
+    for package in ["@oven/bun-linux-x64", "@oven/bun-linux-x64-baseline", "@oven/bun-linux-aarch64"] {
+        mirror.package(package, parsed, &[], &files, true).unwrap();
+    }
+}
+
 #[given("pnpm 12.26.0 is published as a program for each kind of server, and is pnpm's latest")]
 fn pnpm_12_is_published(world: &mut Weft) {
     let published = published(world);

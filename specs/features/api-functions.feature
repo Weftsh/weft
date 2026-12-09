@@ -4,8 +4,10 @@ Feature: Functions in api/
   Vercel calls it, with Vercel's helpers on the request and response, and the site's own files beside them. The
   functions' source is never served (decision 0135). Beside a server made for Vercel (an Express or Hono app), or the
   Node server of Next.js, Nuxt, Nitro, SvelteKit or Astro, they answer their paths in the server's own process and the
-  server every other, Next.js the rest of `/api` too (decisions 0136, 0137). Two functions that would answer the same path fail the
-  deploy, in Vercel's words; a function in a language Weft does not run is named on the deploy.
+  server every other, Next.js the rest of `/api` too (decisions 0136, 0137). Functions that ask for Bun (`bunVersion`,
+  or `engines.bun`) run on Bun, fetched beside the package manager, as Vercel runs them (decision 0159). Two functions
+  that would answer the same path fail the deploy, in Vercel's words; a function in a language Weft does not run is
+  named on the deploy.
 
   Background:
     Given the control plane is running
@@ -99,3 +101,19 @@ Feature: Functions in api/
     And the router on that server answers "shop.weft.test/api/users/42" with '{"id":"42"}'
     And the router on that server answers "shop.weft.test/api/nothing" with status 404
     And the router on that server answers "shop.weft.test/pricing" with "Nitro at /pricing"
+
+  Scenario: Functions that ask for Bun run on Bun, fetched beside the package manager, as on Vercel
+    Given Node 20.18.1, 22.11.0 (LTS) and 23.3.0 are published
+    And Bun 1.3.4 is published, and is Bun's latest
+    And the repository acme/shop is a site whose functions in api/ say what runs them, and its vercel.json says
+      """
+      { "bunVersion": "1.x" }
+      """
+    And a server that fetches each repository's runtime is connected
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the server built it and reported back
+    And `weft deployments list shop` says "runs on Node 22.11.0 with npm and Bun 1.3.4"
+    And the router on that server answers "shop.weft.test/api/runtime" with "Bun"
+    And the router on that server answers "shop.weft.test/api/users/42" with '{"id":"42","on":"Bun"}'
+    And the router on that server answers "shop.weft.test/" with "The shop"
