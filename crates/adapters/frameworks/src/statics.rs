@@ -3,7 +3,7 @@
 //! them in Vercel's order, in three runs around the presets Weft decides by more than a dependency: before
 //! Create React App, before Vite, and after Vite.
 
-use weft_domain::OutputWithin;
+use weft_domain::{OutputWithin, SiteProgram};
 use weft_ports::RepoFiles;
 
 use crate::package::Package;
@@ -18,6 +18,8 @@ pub(crate) enum Detector {
     Major(&'static str, &'static str),
     /// A file or folder at this path in the project.
     Path(&'static str),
+    /// A file at this path that holds this text (Vercel's `matchContent`, which these never need as a pattern).
+    Content(&'static str, &'static str),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -40,9 +42,11 @@ pub(crate) struct StaticSite {
     pub(crate) within: Option<OutputWithin>,
     /// What Vercel routes for it (decision 0146).
     pub(crate) routes: Option<&'static Routes>,
+    /// The program its build runs, which the server fetches as it fetches Node (decision 0157): Hugo's or Zola's.
+    pub(crate) program: Option<SiteProgram>,
 }
 
-use Detector::{Major, Package as Pkg, Path};
+use Detector::{Content, Major, Package as Pkg, Path};
 
 const fn site(
     id: &'static str,
@@ -60,6 +64,7 @@ const fn site(
         output,
         within: None,
         routes: None,
+        program: None,
     }
 }
 
@@ -79,6 +84,7 @@ const fn any(
         output,
         within: None,
         routes: None,
+        program: None,
     }
 }
 
@@ -86,7 +92,22 @@ impl StaticSite {
     const fn routed(self, routes: &'static Routes) -> Self {
         Self { routes: Some(routes), ..self }
     }
+
+    const fn running(self, program: SiteProgram) -> Self {
+        Self { program: Some(program), ..self }
+    }
 }
+
+/// Hugo's config, by every name it takes: Vercel's detector reads the first three, and Hugo has named it `hugo.*` since
+/// 0.110 (decision 0157).
+const HUGO_CONFIG: &[Detector] = &[
+    Content("config.yaml", "baseURL"),
+    Content("config.toml", "baseURL"),
+    Content("config.json", "baseURL"),
+    Content("hugo.yaml", "baseURL"),
+    Content("hugo.toml", "baseURL"),
+    Content("hugo.json", "baseURL"),
+];
 
 /// Tried before Create React App, which Ionic React builds with too.
 pub(crate) const BEFORE_CRA: &[StaticSite] = &[
@@ -135,7 +156,10 @@ pub(crate) const BEFORE_VITE: &[StaticSite] = &[
     site("sapper", &[Pkg("sapper")], "sapper export", "__sapper__/export"),
     site("saber", &[Pkg("saber")], "saber build", "public").routed(&routes::SABER),
     site("stencil", &[Pkg("@stencil/core")], "stencil build", "www").routed(&routes::STENCIL),
+    // Its folder is the `publishDir` its config names, read when it is planned.
+    any("hugo", HUGO_CONFIG, "hugo --gc", "public").running(SiteProgram::Hugo),
     any("brunch", &[Pkg("brunch"), Path("brunch-config.js")], "brunch build --production", "public"),
+    site("zola", &[Content("config.toml", "base_url")], "zola build", "public").running(SiteProgram::Zola),
 ];
 
 /// Tried after Vite and before Nitro.
@@ -178,6 +202,15 @@ pub(crate) fn detect(
     sites.iter().find(|site| site.used_by(package, files))
 }
 
+/// The first preset whose program the server fetches (Hugo's or Zola's) this repository uses, with no `package.json`.
+pub(crate) fn detect_program(files: &dyn RepoFiles) -> Option<&'static StaticSite> {
+    let none = Package::default();
+    [BEFORE_CRA, BEFORE_VITE, AFTER_VITE]
+        .into_iter()
+        .flatten()
+        .find(|site| site.program.is_some() && site.used_by(&none, files))
+}
+
 /// The preset `vercel.json`'s `framework` names.
 pub(crate) fn named(id: &str) -> Option<&'static StaticSite> {
     [BEFORE_CRA, BEFORE_VITE, AFTER_VITE].into_iter().flatten().find(|site| site.id == id)
@@ -195,6 +228,9 @@ impl StaticSite {
                     .is_some_and(|rest| rest.starts_with('.'))
             }),
             Detector::Path(path) => files.exists(path),
+            Detector::Content(path, text) => {
+                files.read(path).is_some_and(|bytes| bytes.windows(text.len()).any(|w| w == text.as_bytes()))
+            }
         };
         self.every.iter().all(holds)
             && (self.some.is_empty() || self.some.iter().any(holds))
