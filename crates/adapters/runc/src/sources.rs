@@ -1,15 +1,17 @@
 //! Where a container's build and toolchain folders are mounted from when not from the paths its spec names (decision
 //! 0132): the runtime service's own pins of the folders it checked, so a container is given the folder the service
-//! found, whatever is done to the agent's paths after. The container still sees each at the path its spec names.
+//! found, whatever is done to the agent's paths after. The container still sees each where it would: the build at the
+//! path its spec names and at `/weft/build` (decision 0156), the toolchain at its paths.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{MutexGuard, PoisonError};
 
 use serde_json::{Value, json};
 use weft_ports::ProcessSpec;
 
 use crate::RuncRuntime;
+use crate::seen;
 
 /// What a container's folders are mounted from: its build's, and each of its toolchain's in order.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,7 +55,8 @@ pub(crate) fn apply(config: &mut Value, spec: &ProcessSpec, sources: &Sources) {
         let Some(destination) = mount.get("destination").and_then(Value::as_str).map(PathBuf::from) else {
             continue;
         };
-        let pin = if destination == spec.build {
+        // The build is shown at the server's path and at the one every container sees it at (decision 0156).
+        let pin = if destination == spec.build || destination == Path::new(seen::BUILD) {
             Some(&sources.build)
         } else {
             spec.toolchain

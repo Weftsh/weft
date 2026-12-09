@@ -18,7 +18,8 @@ pub struct ProcessSpec {
     /// A shell command, as the repository wrote it.
     pub command: String,
     /// The revision's build, which the process may read and write: in a container, the one folder of the
-    /// server's it is given, at the same path.
+    /// server's it is given, at the one path every build is made at there (decision 0156), with `dir` and any
+    /// path in it a variable names at that path, and at the path it has on the server too.
     pub build: PathBuf,
     /// Where it runs: the build, or the folder in it the project's root directory names.
     pub dir: PathBuf,

@@ -19,6 +19,7 @@ mod limits;
 mod log;
 mod network;
 mod runtime;
+mod seen;
 mod service;
 mod service_client;
 mod service_pins;

@@ -110,7 +110,42 @@ fn shows_the_app_its_own_build_and_nothing_else_of_the_agents() {
     assert!(!sources.iter().any(|s| s.starts_with("/etc/weft")), "the agent's token is shown");
     assert!(sources.contains(&"/var/lib/weft/builds/prj_1/rev_1".to_owned()));
     assert_eq!(config["root"]["readonly"], true);
-    assert_eq!(config["process"]["cwd"], "/var/lib/weft/builds/prj_1/rev_1/apps/web");
+    assert_eq!(config["process"]["cwd"], "/weft/build/apps/web");
+}
+
+#[test]
+fn sees_its_build_at_one_path_and_at_the_servers_for_a_revision_built_before() {
+    let mut spec = spec();
+    let preload = "--import=\"/var/lib/weft/builds/prj_1/rev_1/apps/web/.weft/functions-preload.mjs\"";
+    spec.env.push(("NODE_OPTIONS".to_owned(), preload.to_owned()));
+    spec.env.push(("ELSEWHERE".to_owned(), "/var/lib/weft/builds/prj_1/rev_10".to_owned()));
+    let host = host(true);
+    let launch = Launch {
+        spec: &spec,
+        host: &host,
+        cgroup: None,
+        user: (998, 998),
+        passed: &[],
+        certificates: &[],
+        output: Path::new("/var/lib/weft/run/prj_1.rev_1.web.log"),
+        criu: Path::new("/var/lib/weft/run/bundles/prj_1.rev_1.web/criu.conf"),
+        gvisor: false,
+    };
+    let config = config(&launch, Path::new("/var/lib/weft/run/bundles/prj_1.rev_1.web/rootfs"));
+    let shown = mounts(&config);
+    for at in ["/weft/build", "/var/lib/weft/builds/prj_1/rev_1"] {
+        let (_, source, options) = shown.iter().find(|(destination, ..)| destination == at).unwrap();
+        assert_eq!(source, "/var/lib/weft/builds/prj_1/rev_1", "{at}");
+        assert!(options.contains(&"rw".to_owned()), "{at}: {options:?}");
+    }
+    let env: Vec<&str> =
+        config["process"]["env"].as_array().unwrap().iter().filter_map(|v| v.as_str()).collect();
+    assert!(
+        env.contains(&"NODE_OPTIONS=--import=\"/weft/build/apps/web/.weft/functions-preload.mjs\""),
+        "{env:?}"
+    );
+    assert!(env.contains(&"ELSEWHERE=/var/lib/weft/builds/prj_1/rev_10"), "{env:?}");
+    assert!(env.contains(&"DATABASE_URL=postgres://db"), "{env:?}");
 }
 
 #[test]
@@ -122,7 +157,10 @@ fn may_write_only_to_its_build_its_own_scratch_space_and_its_own_output() {
         .map(|(destination, _, _)| destination.as_str())
         .collect();
     let build = "/var/lib/weft/builds/prj_1/rev_1";
-    assert_eq!(writable, ["/proc", "/dev", "/dev/pts", "/dev/shm", "/dev/mqueue", "/tmp", OUTPUT, build]);
+    assert_eq!(
+        writable,
+        ["/proc", "/dev", "/dev/pts", "/dev/shm", "/dev/mqueue", "/tmp", OUTPUT, build, "/weft/build"]
+    );
     let output = mounts.iter().find(|(destination, _, _)| destination == OUTPUT).unwrap();
     assert_eq!(
         output.1, "/var/lib/weft/run/prj_1.rev_1.web.log",

@@ -9,7 +9,8 @@ pub struct CommandSpec<'a> {
     pub command: &'a str,
     pub dir: &'a Path,
     /// The whole checkout the command builds, which it may change: `dir` is in it. A runner that holds a build
-    /// apart (a container) shows it this, and nothing else of the server's data.
+    /// apart (a container) shows it this, and nothing else of the server's data, at the one path every build is
+    /// made at there (decision 0156), naming `dir`, `programs` and any path in it a variable names at that path.
     pub checkout: &'a Path,
     pub env: &'a [(String, String)],
     pub timeout: Duration,

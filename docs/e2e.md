@@ -177,6 +177,7 @@ it, as its ACME client would have.
 | 132 | A rewrite's query (decision 0153): acme/vapi's `/blog/:slug` to `/api/q` hands the function `slug`, `/find` to `/api/q?mode=fast&from=find` keeps a visitor's `mode` over the destination's, and `/u/:id` to `/api/users/:id?from=u` a visitor's `from`; acme/vplain's app hears `/v1/:path*` to `/api/:path*?from=v1` with the visitor's query over `from=v1`, `/p/:id` to `/item` as `/item?id=7`, and `/t/:id` to `/item?tab=info#top` without its fragment, the visitor's `tab` kept | 2026-12-09 | Pass |
 | 133 | A route's `env` (decision 0154): acme/vplain's rewrite of `/sec/:p` to `/$SECTION/:p?not=$OTHER` listing `SECTION` reaches the app as `/docs/x?not=$OTHER`, its redirect of `/go/:p` to `$SITE_URL/:p` answers 307 to `https://example.org/start`; acme/visr's build output route fills `$SITE_NAME` in its `dest`, its headers and its transform's `args`, never the unlisted `$OTHER`; the router's file of each revision is mode 600 and holds only the names its routes list | 2026-12-09 | Pass |
 | 134 | A framework's cache folders and Vercel's 5 GB (decision 0155): acme/vgatsby's first build starts from nothing and keeps npm's downloads (991 MB) and Gatsby's `.cache` and `public` (201 MB), past the old 1 GB and within 5 GB; its second puts both folders back, its npm install takes 1 minute where the first took 4 and its queries are not run again; a commit that holds `public/robots.txt` is built as it is, its log saying "the commit holds public, so its framework's caches are neither put back nor kept", and serves that file | 2026-12-09 | Pass |
+| 135 | One build path (decision 0156): acme/vgatsby's revision built before it, its container stopped, comes back up seeing its build at `/weft/build` and at its server path and serves its pages, SSR, DSG and function (200); its first build at `/weft/build` keeps webpack packs naming `/weft/build`, and its second takes Gatsby's JavaScript bundles in 1.2 s (7.7 s), its HTML renderer in 0.9 s (10.6 s), its rendering engines in 4.0 s (22.8 s) and Gatsby's whole build in 12.7 s (50 s); acme/nxcache's second build compiles in 1.1 s (3.8 s); `weft run nxcache` runs in `/weft/build` and sees none of the agent's data | 2026-12-09 | Pass |
 
 ### 1. A static site
 
@@ -4375,7 +4376,38 @@ yet" and kept 991 MB of home (npm's downloads and its metadata, the site having 
 last build kept on this server", "put .cache back as the last build kept it" and "put public back as the last build kept
 it"; npm added its 1,343 packages in 1 minute (4 the first time), Gatsby ran no query again (`run queries in workers`
 0/0 against 4/4) and the whole build took 2 min 12 s against 4 min 45 s. Gatsby's webpack steps took as long as before:
-the packs in `.cache/webpack` hold the build's absolute folder, which is the revision's own on Weft, so each build
-writes them afresh. The third build said "the commit holds public, so its framework's caches are neither put back nor
+the packs in `.cache/webpack` hold the build's absolute folder, which was the revision's own on Weft, so each build
+wrote them afresh (until flow 135). The third build said "the commit holds public, so its framework's caches are neither put back nor
 kept", ran its 4 queries, left the kept folders as the second build had kept them, and served the committed
 `robots.txt`.
+
+### 135. One build path
+
+Every build runs at `/weft/build` in its container (decision 0156), as on Vercel at `/vercel/path0`. The agent is
+restarted on the release that does it while acme/vgatsby's production (flow 134) runs a revision built before it, and
+acme/nxcache (flow 102) is a project again.
+
+```sh
+runc --root /tmp/weft-e2e/data-a/containers/state kill prj_<vgatsby>.<rev>.web KILL   # the agent starts it again
+grep -o '"destination": *"[^"]*"' .../bundles/prj_<vgatsby>.<rev>.web/config.json      # its server path and /weft/build
+r vgatsby.weft.localhost '/ssr/?name=weft' -D -  # and /dsg/, /new/, '/api/hello/?name=weft': 200 each
+git rm --cached public/robots.txt && git commit ... && git push ...   # caches are kept again (flow 134's third build)
+$W deploy vgatsby                                 # twice, from the same commit
+grep -E "Building (production JavaScript|HTML renderer|Rendering Engines)|Done building" <each build log>
+grep -a -o /weft/build <kept>/.cache/webpack/query-engine/0.pack | wc -l
+$W projects create nxcache --repo acme/nxcache && $W deploy nxcache   # twice
+grep Compiled <each build log>
+$W run nxcache 'pwd; find /tmp/weft-e2e -maxdepth 4'
+```
+
+Last run 9 December 2026: the old revision came back up with both mounts and `/weft/build` as its working directory,
+and served each page (200, `x-rendered-by: getServerData`, "Deferred page", "The new page", `{"hello":"weft"}`). The
+first vgatsby build at the one path put back packs that named the old revision's folder; its JavaScript bundles took
+7.7 s, its HTML renderer 10.6 s, its rendering engines 22.8 s and Gatsby's build 50 s (every build before: 7.8 to 8.5,
+13.4 to 14.8, 26.3 to 29.8 and 57 to 64 s), and the packs it kept named `/weft/build`. The second took 1.2 s, 0.9 s,
+4.0 s and 12.7 s, and served the same pages; its 13 packs named `/weft/build` 136,708 times and a revision's own
+folder 90 times, all in two packs and all older entries for three revisions built before the change, which webpack had
+not dropped. nxcache's first build compiled in 3.8 s, from nothing, and kept packs naming `/weft/build` alone; its
+second put `.next/cache` back and compiled in 1.1 s, and served `/` (200). `weft run` printed `/weft/build`, found
+`.next`, `node_modules` and Next.js 15.5.7, and its container held nothing under `/tmp/weft-e2e` but the toolchain it
+was given.

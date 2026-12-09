@@ -3,7 +3,8 @@
 //!
 //! - The system's programs and libraries (`host::SYSTEM`), a few files of `/etc` (`host::ETC`), and the folder
 //!   of a language runtime installed elsewhere (`/opt/node22`), read-only.
-//! - Its own build, read-write, at the path it has on the server, so a revision runs where it was built.
+//! - Its own build, read-write, at `/weft/build` (decision 0156), where it was built, and at the path it has on the
+//!   server, where a revision built before it was may have written down that it is.
 //! - A fresh `/tmp` (its `HOME` too), `/proc` of its own processes, and `/sys` read-only.
 //!
 //! Not the agent's data (other revisions, their variables, the agent's socket), not `/etc/weft` (the agent's
@@ -18,6 +19,7 @@ use weft_domain::AppLimits;
 use weft_ports::ProcessSpec;
 
 use crate::host::{Host, Layout};
+use crate::seen;
 
 /// Set in every container's environment, as the process runtime does.
 pub(crate) const MARK: &str = "WEFT_PROCESS";
@@ -102,7 +104,9 @@ pub(crate) struct Common<'a> {
 pub(crate) fn config(launch: &Launch<'_>, rootfs: &Path) -> Value {
     let Launch { spec, .. } = launch;
     let common = launch.common();
-    let mut env = env(&common, &spec.env);
+    let given: Vec<(String, String)> =
+        spec.env.iter().map(|(name, value)| (name.clone(), seen::named(&spec.build, value))).collect();
+    let mut env = env(&common, &given);
     env.push(format!("{MARK}={}", spec.id));
     let wrapper = if launch.gvisor { WRAPPER.to_owned() } else { format!("{REOPEN}{WRAPPER}") };
     let args = json!(["sh", "-c", wrapper, "weft-app", spec.command]);
@@ -110,10 +114,12 @@ pub(crate) fn config(launch: &Launch<'_>, rootfs: &Path) -> Value {
     if !launch.gvisor {
         mounts.push(json!({"destination": OUTPUT, "type": "bind", "source": launch.output, "options": ["bind", "rw", "nosuid", "nodev", "noexec"]}));
     }
-    // Last, so it sits over a `/tmp` it may be in.
+    // Last, so they sit over a `/tmp` it may be in.
     mounts.push(writable(&spec.build));
+    mounts.push(at_build(&spec.build));
     let annotations = json!({"org.criu.config": launch.criu});
-    document(&common, process(&common, args, env, &spec.dir), rootfs, mounts, Some(annotations))
+    let dir = seen::inside(&spec.build, &spec.dir);
+    document(&common, process(&common, args, env, &dir), rootfs, mounts, Some(annotations))
 }
 
 /// A container's whole `config.json`, from what it runs (`process`) and what it sees (`mounts`).
@@ -284,6 +290,11 @@ pub(crate) fn env(common: &Common<'_>, given: &[(String, String)]) -> Vec<String
 /// A folder of the server's the container may change, at the path it has on the server.
 pub(crate) fn writable(path: &Path) -> Value {
     json!({"destination": path, "type": "bind", "source": path, "options": ["rbind", "rw", "nosuid", "nodev"]})
+}
+
+/// A build (or a copy of one) the container may change, at the one path every container sees its build at.
+pub(crate) fn at_build(source: &Path) -> Value {
+    json!({"destination": seen::BUILD, "type": "bind", "source": source, "options": ["rbind", "rw", "nosuid", "nodev"]})
 }
 
 /// A folder of programs the container runs, at the path it has on the server, read-only.
