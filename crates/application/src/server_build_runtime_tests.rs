@@ -89,6 +89,7 @@ pub(super) fn build_with(
         toolchains: Some(toolchains),
         say: &say,
         hooks: None,
+        systems: None,
     };
     let outcome = run_build(&request, &tools);
     (outcome, runner.toolchains(), said.into_inner())

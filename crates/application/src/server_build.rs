@@ -5,10 +5,12 @@
 //! the project's build cache's home, and the framework's cache is put back first and kept once all succeed
 //! (decision 0079). A repository with a `package.json` builds on the runtime it asks for, which the server provides
 //! (decision 0090). Its functions in `api/` are found before it builds, as Vercel finds them (decision 0135). Its
-//! commands see the variables Vercel gives its builds, the project's own winning over them (decision 0138).
+//! commands see the variables Vercel gives its builds, the project's own winning over them (decision 0138). A site whose
+//! preset names a system (Ruby's, for Jekyll and Middleman) runs its commands on it, which the server prepares (decision
+//! 0158).
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use weft_domain::{
@@ -16,15 +18,12 @@ use weft_domain::{
     RepoToken, RootDirectory, Toolchain, ToolchainAsk,
 };
 use weft_ports::{
-    BuildCache, CommandRunner, CommandSpec, ConfigSource, Fetched, FrameworkDetector, ImageBuilder, Provided,
-    RepoFiles, Source, Toolchains,
+    BuildCache, CommandRunner, ConfigSource, Fetched, FrameworkDetector, ImageBuilder, Provided, RepoFiles,
+    Source, Toolchains,
 };
 
 use crate::deploy_config::resolve_deploy;
 use crate::skip::skipped_by;
-
-/// The lines of a failing command's output kept in the report.
-const REPORTED_LINES: usize = 20;
 
 #[derive(Debug, Clone, Copy)]
 pub struct BuildRequest<'a> {
@@ -121,6 +120,9 @@ pub struct BuildTools<'a> {
     /// Puts what a build's hook needs in place in the project's folder, before its commands run (decision 0147); none:
     /// a build with a hook fails, saying it cannot be built here.
     pub hooks: Option<&'a PutHook<'a>>,
+    /// Prepares the system a build's preset names, which its commands run on (decision 0158); none: a build that names
+    /// one fails, saying this server cannot provide it.
+    pub systems: Option<&'a crate::build_system::PrepareSystem<'a>>,
 }
 
 impl std::fmt::Debug for BuildTools<'_> {
@@ -207,9 +209,14 @@ fn build_fetched(
     if let Err(reason) = crate::build_hook::put(tools, &spec, &dir) {
         return failed(reason, Some(spec));
     }
+    let system = match crate::build_system::prepare(tools, spec.build.system, &dir) {
+        Ok(system) => system,
+        Err(reason) => return failed(reason, Some(spec)),
+    };
     let caches = crate::build_cache::restore(request, tools, &spec, &*(tools.open)(&dir));
     let env = crate::build_env::for_commands(request, fetched, &spec.build, &env);
-    if let Err(reason) = run_commands(request, tools, &commands, &dir, &env, &folders) {
+    let ran = crate::build_commands::run(request, tools, &commands, &dir, &env, &folders, system.as_ref());
+    if let Err(reason) = ran {
         return failed(reason, Some(spec));
     }
     crate::build_cache::keep(request, tools, &caches);
@@ -277,50 +284,6 @@ fn program_asked(
     Ok(Some(ask))
 }
 
-/// Runs each command in `dir`, in turn, with the build cache's home and the toolchain's `folders`, and the programs the
-/// dependencies installed where it says so: why the first that failed failed.
-fn run_commands(
-    request: &BuildRequest<'_>,
-    tools: &BuildTools<'_>,
-    commands: &[(String, bool)],
-    dir: &Path,
-    env: &[(String, String)],
-    folders: &[PathBuf],
-) -> Result<(), String> {
-    let home = tools.cache.map(|cache| cache.home());
-    let found = weft_ports::dependency_programs(dir, request.workdir);
-    for (command, programs) in commands {
-        let programs = if *programs { &found[..] } else { &[] };
-        let run = CommandSpec {
-            command,
-            dir,
-            checkout: request.workdir,
-            env,
-            timeout: request.timeout,
-            output: request.log,
-            wrapper: None,
-            home: home.as_deref(),
-            image_root: None,
-            system_root: None,
-            toolchain: folders,
-            programs,
-        };
-        let outcome = tools.runner.run(&run).map_err(|error| error.to_string())?;
-        if !outcome.succeeded {
-            let how = if outcome.timed_out {
-                format!("ran past its {}s time limit", request.timeout.as_secs())
-            } else {
-                format!(
-                    "exited with {}",
-                    outcome.exit_code.map_or_else(|| "a signal".to_owned(), |c| c.to_string())
-                )
-            };
-            return Err(format!("`{command}` {how}{}", tail(&outcome.output_tail)));
-        }
-    }
-    Ok(())
-}
-
 /// Where in its output directory a site is, now that its build has left it there (decision 0145).
 fn settle_output(files: &dyn weft_ports::RepoFiles, spec: &mut DeploySpec) {
     let build = &mut spec.build;
@@ -375,12 +338,6 @@ fn built_output(
     }
     output.warnings.extend(read);
     Ok(Some(output))
-}
-
-fn tail(output: &str) -> String {
-    let lines: Vec<&str> = output.lines().collect();
-    let kept = lines.get(lines.len().saturating_sub(REPORTED_LINES)..).unwrap_or_default();
-    if kept.is_empty() { String::new() } else { format!(":\n{}", kept.join("\n")) }
 }
 
 #[cfg(test)]

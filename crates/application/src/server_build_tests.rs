@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use weft_adapter_config_procfile::Procfile;
 use weft_adapter_config_vercel::{BuildOutputApi, VercelJson};
 use weft_adapter_fakes::{FixtureSource, MemoryFiles, ScriptedRunner};
@@ -78,6 +80,7 @@ fn build_full(
             toolchains: None,
             say: &|_| {},
             hooks: None,
+            systems: None,
         },
     )
 }
@@ -350,6 +353,7 @@ fn serves_what_the_build_left_in_vercel_output_in_place_of_its_config() {
         toolchains: None,
         say: &|_| {},
         hooks: None,
+        systems: None,
     };
     let outcome = run_build(&request, &tools);
     assert_eq!(outcome.result, Ok(()));
@@ -385,3 +389,6 @@ mod within;
 
 #[path = "server_build_hook_tests.rs"]
 mod hook;
+
+#[path = "server_build_system_tests.rs"]
+mod system;

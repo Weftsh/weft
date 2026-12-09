@@ -74,6 +74,7 @@ fn build(
         toolchains: None,
         say: &say,
         hooks: None,
+        systems: None,
     };
     let outcome = run_build(&request, &tools);
     (outcome, said.into_inner())
