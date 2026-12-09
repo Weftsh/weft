@@ -79,6 +79,7 @@ fn server(upstream: &str, prerenders: &[(&str, Prerender)]) -> (TempDir, Arc<Man
         overrides: Vec::new(),
         time_limits: BTreeMap::new(),
         prerenders,
+        bun: Vec::new(),
     });
     let routes = json!({"routes": [
         {"host": "kit.weft.test", "project": "prj_1", "revision": "rev_1", "environment": "production"}

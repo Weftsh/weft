@@ -22,6 +22,13 @@ pub const API_MANIFEST: &str = ".weft/api-functions.json";
 pub const API_HOST_COMMAND: &str = "WEFT_API=.weft/api-functions.json exec node .weft/function-host.mjs";
 /// The same, on Bun, for functions that ask for it (`bunVersion`, or `engines.bun`), as Vercel runs them (decision 0159).
 pub const API_HOST_BUN_COMMAND: &str = "WEFT_API=.weft/api-functions.json exec bun .weft/function-host.mjs";
+/// The web process of a deploy that serves a build output's functions: the function host, given their folder.
+pub const OUTPUT_HOST_COMMAND: &str =
+    "WEFT_FUNCTIONS=.vercel/output/functions exec node .weft/function-host.mjs";
+/// The same, on Bun, for an output whose every function but its edge ones asks for Bun (`runtime: "bun1.x"`), as Vercel
+/// runs them (decision 0159). Where some ask for Node, the host runs on Node and hands Bun's to a Bun beside it.
+pub const OUTPUT_HOST_BUN_COMMAND: &str =
+    "WEFT_FUNCTIONS=.vercel/output/functions exec bun .weft/function-host.mjs";
 
 /// The language a function in `api/` is written in, by its extension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
