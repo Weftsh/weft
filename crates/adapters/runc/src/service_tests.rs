@@ -268,29 +268,6 @@ fn takes_away_what_it_pinned_when_the_process_stops() {
 }
 
 #[test]
-fn answers_only_the_agents_user() {
-    // This test runs as root: a service for another user refuses it, and one for root answers.
-    let fixture = Fixture::new(AGENT);
-    let socket = fixture.dir.path().join("runtime.sock");
-    let service = Arc::clone(fixture.service.as_ref().unwrap());
-    let path = socket.clone();
-    std::thread::spawn(move || service.serve(&path));
-    let started = std::time::Instant::now();
-    let said = loop {
-        match ServiceRuntime::connect(&socket) {
-            Ok(_) => panic!("answered root, not the agent's user"),
-            Err(e)
-                if e.kind() == std::io::ErrorKind::NotFound && started.elapsed() < Duration::from_secs(5) =>
-            {
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            Err(e) => break e.to_string(),
-        }
-    };
-    assert!(said.contains("answers only the agent's user"), "{said}");
-}
-
-#[test]
 fn holds_back_every_call_while_it_is_quieted_to_exit() {
     // A service for root, which this test runs as: it answers once it is no longer held quiet.
     let fixture = Fixture::new(0);
@@ -381,3 +358,6 @@ fn forgets_a_snapshot_when_told_and_when_its_process_starts_afresh() {
 
 #[path = "service_listening_tests.rs"]
 mod listening;
+
+#[path = "service_answers_tests.rs"]
+mod answers;

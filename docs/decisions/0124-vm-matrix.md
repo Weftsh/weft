@@ -78,12 +78,36 @@ its cause in the run's own log.
 - arm64 is in the matrix too (`vms-arm64`), as the PRD's matrix names it. The release is built for arm64 on an x86-64
   runner, as the Release workflow builds it (jemalloc for 64 KiB pages included), and packed with the control plane and
   CLI for arm64; each system's own arm64 image then boots on GitHub's arm64 runner (`ubuntu-24.04-arm`), on QEMU's
-  `virt` machine with UEFI. GitHub documents no KVM on those runners, so the job says whether `/dev/kvm` is there, and
-  where it is not the machine is emulated on its own architecture, which is far quicker than arm64 emulated on
-  x86-64. An emulated machine is given four times as long for each wait (`slow` in `tools/vm-test.sh`); the install's
-  own limit, 600 s in the control plane, stays as a server is held to it. In this sandbox, which has no KVM, an
-  emulated x86-64 Ubuntu 24.04 ran the whole scenario that way: SSH 164 s after it booted, its agent calling in 399 s
-  after the install began, the app answering 3.5 s after its deploy and waking 3.4 s after its visitor asked.
+  `virt` machine with UEFI. That runner has had no `/dev/kvm` in any run, so the job says so and the machine is
+  emulated on its own architecture, which is far quicker than arm64 emulated on x86-64: as a Neoverse N1 (the
+  processor of Hetzner's arm64 servers and AWS's Graviton2) with as many processors as the runner, four at most, and
+  QEMU's own pointer authentication (`pauth-impdef=on`), where QEMU's `max` processor, with the architected cipher
+  each signed return address costs and SVE, took the installs past their limit; and its network card looks for no
+  option ROM, which UEFI does not need. An emulated machine is given four times as long for each wait (`slow` in
+  `tools/vm-test.sh`); the install's own limit, 600 s in the control plane, stays as a server is held to it. In this
+  sandbox, which has no KVM, an emulated x86-64 Ubuntu 24.04 ran the whole scenario that way: SSH 164 s after it
+  booted, its agent calling in 399 s after the install began, the app answering 3.5 s after its deploy and waking
+  3.4 s after its visitor asked.
+- On the arm64 runner, emulated (heavy run 48355641321, at `10dd04f`), every system passed every step, beside the
+  three x86-64 ones on theirs:
+
+  | | Ubuntu 24.04.5 LTS | Ubuntu 26.04.1 LTS | Debian 13 (trixie) |
+  | --- | --- | --- | --- |
+  | SSH, after the machine booted | 150.8 s | 178.9 s | 59.1 s |
+  | Installed, its agent calling in, after the install began | 443.9 s | 455.8 s | 162.0 s |
+  | The app answering through the router, after the deploy began | 4.5 s | 4.5 s | 2.2 s |
+  | Woken and answering its visitor, after they asked | 3.3 s | 3.2 s | 1.3 s |
+
+  The red runs before it found two things that were Weft's, not the machine's. A woken app that took more
+  than 30 s to restore had the router's 503 ("still starting ... try again in a moment", with `Retry-After`), as any
+  program does that is not a browser; the step took that for the end of the wake, and now asks again as it is told,
+  as a program should. And Ubuntu 26.04's install ran out of its ten minutes twice: Ubuntu runs needrestart after
+  every apt run, and its APT hook restarts on its own each of the server's services whose libraries changed, which are
+  not Weft's to restart, and CRIU went in an apt run of its own, which ran needrestart and dpkg's triggers again. The
+  install now suspends needrestart (`NEEDRESTART_SUSPEND=1`) and installs CRIU in its one apt run (`10dd04f`); a
+  server's own services take the new libraries at their next start. When a step fails, the log holds the project's
+  own log and, from the machine, any CRIU or `runc restore` still running, what apt has run and for how long, and
+  what the machine was busy with.
 - Debian's images could not be fetched from this sandbox (cloud.debian.org is out of its reach), so Debian 13 is
   tried on GitHub's runners alone; a fix for it is tried here against the part of Debian's system it is about (as
   runc 1.1 was, unpacked from Ubuntu's archive) before the matrix runs again.

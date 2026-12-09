@@ -98,6 +98,30 @@ fn an_app_reaches_neither_another_app_nor_anything_else_on_the_servers_loopback(
     assert_eq!(runtime.listening("prj_1.rev_2.web"), Some(true), "the runtime sees it listen, inside");
 }
 
+/// An app that listens only on its own loopback, as one may (`127.0.0.1`, or `localhost`), is reached through its port
+/// on the server's loopback, the router's connection coming from its own loopback, as on the server's network. Ubuntu
+/// 26.04's pasta hands such a connection to the network's own address unless asked not to, and the router's
+/// connection was reset (CI's run of `e70e1ab`).
+#[test]
+fn reaches_an_app_that_listens_only_on_its_own_loopback() {
+    let fixture = fixture();
+    let runtime = fixture.runtime();
+    let port = free_app_port();
+    let mut app = spec(
+        "prj_1.rev_1.web",
+        "exec python3 -m http.server --bind 127.0.0.1 \"$PORT\"",
+        &build(&fixture, "rev_1"),
+    );
+    app.env.push(("PORT".to_owned(), port.to_string()));
+    runtime.start(&app).unwrap();
+    eventually(|| runtime.listening(&app.id) == Some(true));
+    assert!(answers(SocketAddr::from((Ipv4Addr::LOCALHOST, port))), "the router reaches it on its loopback");
+    eventually(|| runtime.read_output(&app.id, 0).0.contains("\"GET / HTTP/1.0\" 200"));
+    let said = runtime.read_output(&app.id, 0).0;
+    let asked = said.lines().find(|line| line.contains("\"GET / HTTP/1.0\"")).unwrap_or_default();
+    assert!(asked.starts_with("127.0.0.1 "), "the router's connection comes from its own loopback: {said}");
+}
+
 /// An app's container gone without its network (deleted from under the runtime, say, by hand) is started again under
 /// its id: the network the last one kept goes with its bundle, and pasta is never left running for no container.
 #[test]
