@@ -26,7 +26,7 @@ fn attribution(query: &std::collections::BTreeMap<String, String>) -> String {
     weft_domain::ATTRIBUTION
         .iter()
         .filter_map(|key| query.get(*key).map(|value| (key, value)))
-        .map(|(key, value)| format!("{key}={}", hex(&value.chars().take(200).collect::<String>())))
+        .map(|(key, value)| format!("{key}={}", packed(&value.chars().take(200).collect::<String>())))
         .collect::<Vec<_>>()
         .join("&")
 }
@@ -36,7 +36,7 @@ fn attribution_of(kept: &str) -> std::collections::BTreeMap<String, String> {
     kept.split('&')
         .filter_map(|pair| pair.split_once('='))
         .filter(|(key, _)| weft_domain::ATTRIBUTION.contains(key))
-        .filter_map(|(key, value)| Some((key.to_owned(), unhex(value)?)))
+        .filter_map(|(key, value)| Some((key.to_owned(), unpacked(value)?)))
         .collect()
 }
 
@@ -50,16 +50,14 @@ fn local(next: Option<&str>) -> String {
     }
 }
 
-fn hex(text: &str) -> String {
-    text.bytes().map(|b| format!("{b:02x}")).collect()
+/// `text` as the sign-in cookie keeps it: base64url, which holds no `.`, `&` or `=` to split on, and grows a third
+/// where hex doubled, so the largest MCP client's sign-in still fits the 4096 bytes a browser keeps (decision 0161).
+fn packed(text: &str) -> String {
+    weft_domain::base64url::encode(text.as_bytes())
 }
 
-fn unhex(text: &str) -> Option<String> {
-    let bytes = (0..text.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(text.get(i..i + 2)?, 16).ok())
-        .collect::<Option<Vec<u8>>>()?;
-    String::from_utf8(bytes).ok()
+fn unpacked(text: &str) -> Option<String> {
+    String::from_utf8(weft_domain::base64url::decode(text)?).ok()
 }
 
 fn redirect(to: &str, cookies: &[String]) -> Response {
@@ -96,7 +94,7 @@ pub(super) async fn start<S: Stores>(
     // An installation of Weft's GitHub App to link once GitHub says who this is (decision 0045): digits only.
     let installation =
         start.get("installation").filter(|id| id.parse::<u64>().is_ok()).cloned().unwrap_or_default();
-    let kept = format!("{nonce}.{}.{}.{installation}", hex(&next), hex(&attribution(&start)));
+    let kept = format!("{nonce}.{}.{}.{installation}", packed(&next), packed(&attribution(&start)));
     let cookie = cookies::set(OAUTH, &kept, "/v1/auth", OAUTH_SECONDS, &state.public_url);
     let url = github.authorize_url(&nonce, &format!("{}{CALLBACK}", state.public_url));
     redirect(&url, &[cookie])
@@ -122,7 +120,11 @@ pub(super) async fn callback<S: Stores>(
             let mut parts = rest.splitn(3, '.');
             let (next, kept) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
             let installation = parts.next().and_then(|id| id.parse::<u64>().ok());
-            (local(unhex(next).as_deref()), attribution_of(&unhex(kept).unwrap_or_default()), installation)
+            (
+                local(unpacked(next).as_deref()),
+                attribution_of(&unpacked(kept).unwrap_or_default()),
+                installation,
+            )
         }
         _ => {
             return refused(

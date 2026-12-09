@@ -189,6 +189,9 @@ The first release, 0.1.0, will hold everything below.
 - Self-host the control plane on your own server in one command, or use the hosted service.
 - The HTTP API as an OpenAPI 3.1 document, served by every control plane at `/v1/openapi.json`, to generate a
   client from.
+- Connect an MCP client to the control plane itself, with no `weft` binary: `claude mcp add --transport http weft
+  https://<control plane>/v1/mcp`. The client opens your browser, you sign in with GitHub and allow it, and it gets a
+  token of its own for 90 days; a client given a token sends it as a bearer token instead.
 - `weft login` signs in from Chrome: confirming on its page hands the CLI its token, where Chrome had refused to send
   the browser on to the CLI and the CLI waited until it gave up.
 - What weft.sh promises (every page's own title and description, calls to action that are counted, the footer's

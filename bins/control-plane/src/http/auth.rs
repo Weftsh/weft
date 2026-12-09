@@ -43,7 +43,10 @@ pub(super) async fn require_token<S: Stores>(
     response
 }
 
-async fn by_token<S: Stores>(state: &AppState<S>, token: &str) -> Result<(TeamId, Caller), Response> {
+pub(super) async fn by_token<S: Stores>(
+    state: &AppState<S>,
+    token: &str,
+) -> Result<(TeamId, Caller), Response> {
     if same(token.as_bytes(), state.token.as_bytes()) {
         return Ok((TeamId::first(), Caller::Operator));
     }

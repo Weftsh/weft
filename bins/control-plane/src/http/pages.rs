@@ -5,14 +5,14 @@ pub(super) fn escape(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
-/// A whole page: `body` is HTML the caller has escaped.
+/// A whole page, its title and `body` in its one `main` landmark: `body` is HTML the caller has escaped.
 pub(super) fn page(title: &str, body: &str) -> String {
     format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" \
          content=\"width=device-width, initial-scale=1\"><title>{title} · Weft</title><style>body{{font: 16px/1.5 \
          system-ui, sans-serif; max-width: 40rem; margin: 4rem auto; padding: 0 1rem; color: #111214}} button{{font: \
          inherit; padding: .6rem 1rem; border-radius: 8px; border: 0; background: #111214; color: #fff}}</style>\
-         </head><body><h1>{title}</h1>{body}</body></html>",
+         </head><body><main><h1>{title}</h1>{body}</main></body></html>",
         title = escape(title)
     )
 }
@@ -55,6 +55,13 @@ mod tests {
     #[test]
     fn escapes_what_html_would_read_as_markup() {
         assert_eq!(escape("<a href=\"x\">&</a>"), "&lt;a href=&quot;x&quot;&gt;&amp;&lt;/a&gt;");
+    }
+
+    #[test]
+    fn puts_what_it_shows_in_one_main_landmark() {
+        let html = page("Let a program in", "<p>Asks</p>");
+        assert_eq!(html.matches("<main>").count(), 1, "{html}");
+        assert!(html.contains("<body><main><h1>Let a program in</h1><p>Asks</p></main></body>"), "{html}");
     }
 
     #[test]
