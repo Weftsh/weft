@@ -5,14 +5,16 @@ Date: 2026-12-08. Status: accepted.
 ## Question
 
 The PRD lists two Cucumber scenarios with a clock in them: "Connecting a fresh Ubuntu server over SSH installs the
-agent in under 2 minutes" and "Self-host on a fresh server reaches first deploy in under 10 minutes". The features
+agent in under 2 minutes" and "Self-host on a fresh server reaches first deploy in under 10 minutes". Its goals, and
+Phase 1's gate, add two more: "Connect a server to first live URL in under 5 minutes; later deploys under 3 minutes for
+supported frameworks". The features
 runner holds every other promise against the real control plane and CLI with fakes behind them, in one process,
 in seconds. Neither of these can be proved that way: what they time is apt, systemd, a download, SSH and a fresh
 machine. Where do they run, and what does the clock measure?
 
 ## Decision
 
-- **One script, `tools/timed-test.sh`, in three parts**, as the upgrade, load and chaos tests are (decisions 0116,
+- **One script, `tools/timed-test.sh`, in four parts**, as the upgrade, load and chaos tests are (decisions 0116,
   0118, 0121). It carries out `specs/features/timed.feature` (`@timed`), says each step as it holds and how long it
   took, and fails on the first that does not. The features runner leaves `@timed` to it, and a test holds the
   scenarios' steps to what the script says, word for word.
@@ -24,6 +26,14 @@ machine. Where do they run, and what does the clock measure?
     control plane with its data in memory that may reach servers at private addresses. The clock starts as the
     server is connected (`weft servers connect`); the key Weft answers with is added, as the server's owner would add
     it; `weft servers install` runs; the clock stops when its agent calls in. Held to 2 minutes.
+  - `first-live` (as root, added 9 December 2026): `ssh-install`'s steps, then a Next.js 15 app
+    (`tools/timed/next-app`, its versions pinned by its lockfile, as a person's repository pins them) deployed with
+    `weft deploy --folder` and built on the server from nothing: Node fetched from nodejs.org (decision 0090), its
+    packages from npm's registry, `next build`, then `next start`. The clock runs from connecting the server
+    to the page answering through the router at production's address, and is held to 5 minutes. Then the page is
+    changed and deployed again; that clock runs from the deploy to the change answering, and is held to 3 minutes. The
+    app is Next.js because it is the framework most of Vercel's users bring; it is sent as a folder rather than cloned from GitHub because the two differ by a clone of a few files, and a
+    clone would make the run hang on a repository outside it.
   - `self-host` (as root): `install/self-host.sh` run as its first line says, which installs Postgres from apt, the
     control plane, the agent and the router as systemd services; then the `weft` command it installed creates a
     project and deploys a folder to it. The clock starts with the script and stops when the site answers through the
@@ -49,11 +59,18 @@ standing in for systemd and the machine's own Weft files left as they were:
 - self-host: self-hosted in 11.9 s (Postgres already installed here, given as `WEFT_DATABASE_URL`), and the site
   answered 12.1 s after the script began.
 
+`first-live`, first tried in this cloud sandbox on 9 December 2026 as `ssh-install` was (with `/etc` under an overlay
+that vanished with the run, and the installed agent given this sandbox's proxy to reach nodejs.org and npm): the agent
+called in 5.1 s after the server was connected, the Next.js app answered 29.1 s after it was connected, and the change
+answered 19.0 s after it was deployed.
+
 ## Consequences
 
 - The numbers on GitHub's runner include apt installing Postgres, near Ubuntu's mirrors; a server further from them
   takes longer, and the scenario holds the PRD's limit, not a typical time.
 - The parts need root, git, python3, openssl, curl and ss, and `ssh-install` needs sshd; the heavy job installs
   openssh-server where the runner lacks it.
+- `first-live`'s times include downloading Node and Next.js's packages from the internet, as a person's server does;
+  a registry that is slow that day makes the run slow, and the scenario holds the PRD's limits, not a typical time.
 - What it does not time: installing over SSH on another machine across a network (the control plane and the server
   are one machine here, so SSH and the agent's first call are local), and a server whose OS is not Ubuntu's.

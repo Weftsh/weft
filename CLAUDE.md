@@ -30,7 +30,7 @@ tools/cost-test.sh         # the control plane and its Postgres, priced for each
 cargo xtask build-time --base <commit>   # this tree and the base built clean, one after the other: more than a tenth slower needs a maintainer's sign-off (decision 0163)
 tools/zap-scan.sh          # ZAP on the API, the dashboard and what the router serves; medium risk or more fails it (decision 0120)
 tools/chaos-test.sh        # the control plane down, the bucket out of reach, a partition and a reboot, every app serving (decision 0121)
-tools/timed-test.sh build && sudo tools/timed-test.sh ssh-install   # on a fresh server: installed over SSH in under 2 minutes, `self-host` a first deploy in under 10 (decision 0123)
+tools/timed-test.sh build && sudo tools/timed-test.sh ssh-install   # on a fresh server: installed over SSH in under 2 minutes, `first-live` a Next.js app live in under 5 and a change in under 3 more, `self-host` a first deploy in under 10 (decision 0123)
 tools/vm-test.sh build && tools/vm-test.sh ubuntu-24.04   # a fresh VM of a supported system (ubuntu-26.04, debian-13): SSH install to wake (decision 0124)
 tools/conformance-test.sh   # every folder with a vercel.json in tools/conformance/sources.tsv deployed with no edits, held to deployed.txt (`--part k/n`; decision 0131)
 WEFT_OPENSSH_USER=root WEFT_OPENSSH_PASSWORD="$(cat password-file)" cargo nextest run -p weft-adapter-ssh --features openssh --test-threads 1 openssh   # a port's contract against its real vendor (decision 0125; .github/workflows/vendors.yml)
@@ -679,7 +679,8 @@ serves, failing on any alert of medium risk or more that `tools/zap/accepted.tsv
 (`tools/zap-scan.sh`, decision 0120), the chaos suite, which stops the control plane, takes the bucket out of reach,
 cuts the server off and restarts it with every app serving (`tools/chaos-test.sh`, decision 0121, its scenario `@chaos`
 in `specs/features/chaos.feature`), the timed setup scenarios, each on a fresh runner of its own: a server connected over
-SSH running its agent in under 2 minutes, and self-hosting reaching a first deploy in under 10 (`tools/timed-test.sh`,
+SSH running its agent in under 2 minutes, one serving a Next.js app built on it from nothing in under 5 and a change to
+it in under 3 more, and self-hosting reaching a first deploy in under 10 (`tools/timed-test.sh`,
 decision 0123, its scenarios `@timed` in `specs/features/timed.feature`), the VM matrix, a fresh machine of each
 supported system booted from its own cloud image and taken from an install over SSH to a frozen app woken
 (`tools/vm-test.sh`, decision 0124, its scenario `@vms` in `specs/features/vms.feature`), the vercel.json conformance
