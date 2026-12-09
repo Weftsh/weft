@@ -49,15 +49,38 @@ next_after() { api "$runs?branch=main&per_page=30" --jq "[.workflow_runs[] | sel
 # Whether run $1 ("id status conclusion head_sha url") was for a commit that holds $sha.
 holds() { [ -n "$1" ] && git merge-base --is-ancestor "$sha" "$(cut -d' ' -f4 <<<"$1")" 2>/dev/null; }
 
-# Whether any file named on stdin starts a run, by ci.yml's `paths`: everything but Markdown and docs/, except
-# CLAUDE.md and skills/.
+# The `paths` of ci.yml's `push`, in order, read from the workflow as $sha has it, which is the one GitHub ran: a
+# copy of them here once missed CHANGELOG.md and the guides, and said a push that started a run had started none.
+push_paths() {
+  git show "$sha:.github/workflows/ci.yml" | awk '
+    /^  push:/ { push = 1; next }
+    push && /^  [^ ]/ { exit }
+    push && /^    paths:/ { listed = 1; next }
+    listed && /^      - / { sub(/^      - /, ""); gsub(/"/, ""); print; next }
+    listed { exit }'
+}
+
+# Whether any file named on stdin starts a run, as GitHub reads `paths`: the last pattern a file matches decides, and
+# one that starts with `!` leaves it out. `**/` stands for any folders or none and `*` for anything, as these patterns
+# use them.
 starts_run() {
+  local patterns file pattern glob starts left_out
+  mapfile -t patterns < <(push_paths)
+  [ "${#patterns[@]}" -gt 0 ] || return 0
   while IFS= read -r file; do
-    case "$file" in
-      CLAUDE.md | skills/*) return 0 ;;
-      *.md | docs/*) ;;
-      *) return 0 ;;
-    esac
+    starts=false
+    for pattern in "${patterns[@]}"; do
+      left_out=false
+      [ "${pattern:0:1}" = '!' ] && left_out=true
+      glob=${pattern#!}
+      glob=${glob//\*\*\//}
+      glob=${glob//\*\*/*}
+      # shellcheck disable=SC2053 # the pattern is a glob on purpose
+      if [[ $file == $glob ]]; then
+        if $left_out; then starts=false; else starts=true; fi
+      fi
+    done
+    $starts && return 0
   done
   return 1
 }
