@@ -429,6 +429,11 @@ down gets paid for again.
   here: try `tools/zap-scan.sh` with `ZAP_COMMAND` naming a stand-in that writes `zap.json` as ZAP's
   `traditional-json` report does, and leave ZAP itself to the heavy suites (`-f suites=zap`). Do not retry the
   download.
+- Every fuzz target failed at once on GitHub's runner ("can't find crate for `core`", "sanitizer is incompatible with
+  statically linked libc", for `x86_64-unknown-linux-musl`) and passed here: cargo-fuzz builds for the target its own
+  program was built for, and the prebuilt one `taiki-e/install-action` gives the runner is a musl build. `cargo xtask
+  fuzz` passes the pinned nightly's host (`rustc -vV`) as `--target`, and builds each target before running it, so a
+  fuzzer that does not build is never reported as one that found something.
 - `pip install --user semgrep` replaced packages the system's Python tools pin (openapi-spec-validator's `jsonschema`),
   which then failed: never install into the system's Python. Semgrep lives in a virtualenv, `~/.cache/weft-semgrep` as
   CI's does.
