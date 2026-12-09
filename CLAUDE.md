@@ -281,8 +281,12 @@ down gets paid for again.
 - An app in a network of its own that listens on `127.0.0.1` answered the router with a reset on CI (26.04) and was
   reached here (24.04): pasta from 2024 on hands a connection from the server's loopback to the network's own address
   unless given `--host-lo-to-ns-lo`, which 24.04's pasta does not know (it always hands it to the loopback). The agent
-  gives the option where `pasta --help` lists it (`crates/adapters/runc/src/network.rs`). What a newer pasta does was
-  read from its manual, `pasta.1` in Ubuntu 26.04's package from `archive.ubuntu.com`, unpacked and not run.
+  gives the option where pasta takes it (`crates/adapters/runc/src/network.rs`). What a newer pasta does was read from
+  its manual, `pasta.1` in Ubuntu 26.04's package from `archive.ubuntu.com`, unpacked and not run. The VM test on Debian
+  13 then had the same resets: its pasta (0.0~git20250503) knows the option, but writes `--help` and leaves with
+  `_exit`, unflushed, so through a pipe its help is cut short before it. Ask a program whether it takes an option by how
+  `<program> <option> --version` ends, never by its help. Debian's own pasta is Ubuntu 25.10's (questing): its package
+  and source (`.orig.tar.xz`) come from `archive.ubuntu.com`, to unpack and read, never run.
 - In the cloud sandbox, downloading a third-party server and running it (MinIO, workerd) is refused by the
   permission checker, twice each. Do not retry: use a stand-in (moto, `tools/e2e/*.mjs`) or ask the maintainer.
 - `cargo xtask check` refuses `std::net` in the domain, ports, application and contracts, even for a plain
@@ -471,6 +475,12 @@ down gets paid for again.
   runc before 1.2 remounts a read-only bind with only the flags it is given (1.2 and later add the rest, so Ubuntu never
   showed it). What a container only reads is mounted `noexec` (`config::read_only` in the runc adapter). To try an old
   runc here, unpack Ubuntu's (`apt-get download runc=1.1.12-0ubuntu3`, then `dpkg-deb -x`) and never install it.
+- The load suite's wake storm took 7.9 s at the 95th percentile once apps had networks of their own, its late answers
+  about 1, 3 and 7 s behind the rest: pasta takes every connection the router opens at once, and its own connections
+  then overflowed the app's queue of connections not yet taken (five, for Python's `http.server`), so the kernel tried
+  each dropped one again on its retry timer. The router opens at most four new connections to an app at once
+  (`bins/router/src/opening.rs`). Answers late by those whole steps point at a full accept queue; `weft-load storm`
+  straight at the app shows whether the app alone overflows.
 
 ## Map
 

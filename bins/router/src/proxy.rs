@@ -15,15 +15,18 @@ use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::{TokioExecutor, TokioIo};
 
+use crate::opening::Paced;
+
 /// One connection pool for every app on the server.
-pub(crate) type AppClient = Client<HttpConnector, Body>;
+pub(crate) type AppClient = Client<Paced, Body>;
 
 /// Each write to an app leaves at once (`TCP_NODELAY`), as on every connection the router takes: a request's body
-/// sent after its head would otherwise wait for the app's acknowledgement of the head.
+/// sent after its head would otherwise wait for the app's acknowledgement of the head. New connections to an app are
+/// opened no faster than it takes them ([`Paced`]).
 pub(crate) fn client() -> AppClient {
     let mut connector = HttpConnector::new();
     connector.set_nodelay(true);
-    Client::builder(TokioExecutor::new()).build(connector)
+    Client::builder(TokioExecutor::new()).build(Paced::new(connector))
 }
 
 /// Headers that describe one connection, not the request: never passed on (RFC 9110, section 7.6.1).

@@ -46,15 +46,26 @@ const TO_ITS_LOOPBACK: &str = "--host-lo-to-ns-lo";
 /// it did on the server's network: an app that listens on `127.0.0.1` or `localhost` is reached as it always was.
 /// pasta did so by default until 2024 (Ubuntu 24.04's does); since then it hands such a connection to the network's
 /// own address unless asked (Ubuntu 26.04's), where an app on its loopback is never reached and the router
-/// sees the connection reset. Asked wherever pasta knows the option, as `pasta --help` says.
+/// sees the connection reset. Asked wherever pasta takes the option.
 fn to_its_loopback() -> &'static [&'static str] {
     static KNOWN: OnceLock<bool> = OnceLock::new();
-    let known = *KNOWN.get_or_init(|| {
-        let help =
-            Command::new("pasta").env_clear().env("PATH", PATH).arg("--help").stdin(Stdio::null()).output();
-        help.is_ok_and(|help| String::from_utf8_lossy(&help.stdout).contains(TO_ITS_LOOPBACK))
-    });
-    if known { &[TO_ITS_LOOPBACK] } else { &[] }
+    if *KNOWN.get_or_init(|| takes_its_loopback_option(PATH)) { &[TO_ITS_LOOPBACK] } else { &[] }
+}
+
+/// Whether the pasta found on `path` takes [`TO_ITS_LOOPBACK`]: given it and then `--version`, a pasta that knows it
+/// says its version and succeeds, and one that does not fails at the option, before it reads `--version`. Asked by how
+/// it ends, never by what it prints: Debian 13's pasta leaves with `_exit` and its output unflushed, so what reaches a
+/// pipe is cut short, and its `--help` loses this option.
+fn takes_its_loopback_option(path: &str) -> bool {
+    let asked = Command::new("pasta")
+        .env_clear()
+        .env("PATH", path)
+        .args([TO_ITS_LOOPBACK, "--version"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    asked.is_ok_and(|ended| ended.success())
 }
 
 /// Makes the namespaces a container joins, owned by `user` on the server, joined to the server's network: pasta
@@ -266,6 +277,32 @@ mod tests {
             "{program} leads to {}",
             real.display()
         );
+    }
+
+    /// Debian 13's pasta writes its help and leaves with `_exit`, unflushed: read through a pipe, all that came after
+    /// its first full buffers is lost, this option with it, and the agent left the option out (the VM test's router
+    /// then had its connections to an app on its loopback reset). Whether pasta takes the option is asked of pasta.
+    #[test]
+    fn asks_pasta_whether_it_takes_the_option_not_what_its_help_says() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = weft_testkit::TempDir::new("pasta-option");
+        let stand_in = |script: &str| {
+            let pasta = dir.path().join("pasta");
+            std::fs::write(&pasta, script).unwrap();
+            std::fs::set_permissions(&pasta, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        let path = dir.path().to_str().unwrap();
+        // As Debian 13's: the help that reaches the pipe has lost the option, which it takes.
+        stand_in(concat!(
+            "#!/bin/sh\n",
+            "[ \"$1\" = --help ] && { echo 'Usage: pasta [OPTION]...'; exit 0; }\n",
+            "[ \"$1\" = --host-lo-to-ns-lo ] && [ \"$2\" = --version ] && { echo 'pasta 0.0~git20250503'; exit 0; }\n",
+            "exit 1\n"
+        ));
+        assert!(takes_its_loopback_option(path), "a pasta that takes the option, whatever its help says");
+        // As Ubuntu 24.04's: it knows no such option, and says so with its usage, failing.
+        stand_in("#!/bin/sh\necho 'Usage: pasta [OPTION]...' >&2\nexit 1\n");
+        assert!(!takes_its_loopback_option(path), "a pasta that refuses it");
     }
 
     #[test]
