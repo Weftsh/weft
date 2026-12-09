@@ -27,6 +27,13 @@ pub async fn lists_a_projects_domains_and_every_domain(store: &impl DomainStore)
             (domain("www.shop.example"), project("prj_shop")),
         ]
     );
+    let asked = [project("prj_shop"), project("prj_none")];
+    assert_eq!(
+        store.of_projects(&asked).await.unwrap(),
+        [(domain("shop.example"), project("prj_shop")), (domain("www.shop.example"), project("prj_shop"))],
+        "a team's projects' own, sorted by domain"
+    );
+    assert_eq!(store.of_projects(&[]).await.unwrap(), []);
 }
 
 pub async fn gives_a_domain_to_one_project_only(store: &impl DomainStore) {

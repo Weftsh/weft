@@ -12,7 +12,8 @@ pub enum BypassStoreError {
 
 /// A project's bypass tokens.
 ///
-/// - `list` returns a project's tokens, oldest first; `all` every token with its project.
+/// - `list` returns a project's tokens, oldest first; `all` every token with its project, and `of_projects` those of
+///   `all` that belong to one of `projects`, in the order `all` lists them.
 /// - `revoke` says whether the project had that token; another project's token is left alone.
 pub trait BypassStore: Send + Sync {
     fn add(
@@ -33,4 +34,17 @@ pub trait BypassStore: Send + Sync {
     ) -> impl Future<Output = Result<Vec<BypassToken>, BypassStoreError>> + Send;
 
     fn all(&self) -> impl Future<Output = Result<Vec<(ProjectId, BypassToken)>, BypassStoreError>> + Send;
+
+    /// The tokens of a team's projects, for its servers' routing tables (decision 0162). This reads `all`; a store
+    /// that can read only those does so instead.
+    fn of_projects(
+        &self,
+        projects: &[ProjectId],
+    ) -> impl Future<Output = Result<Vec<(ProjectId, BypassToken)>, BypassStoreError>> + Send {
+        async move {
+            let mut all = self.all().await?;
+            all.retain(|(project, _)| projects.contains(project));
+            Ok(all)
+        }
+    }
 }

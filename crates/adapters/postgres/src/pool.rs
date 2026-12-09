@@ -171,3 +171,20 @@ pub(crate) async fn placements(stores: &PgStores) -> Result<Vec<Placement>, Serv
     .map_err(unavailable)?;
     rows.into_iter().map(placed).collect()
 }
+
+pub(crate) async fn placements_of(
+    stores: &PgStores,
+    projects: &[ProjectId],
+) -> Result<Vec<Placement>, ServerStoreError> {
+    let ids: Vec<&str> = projects.iter().map(ProjectId::as_str).collect();
+    let rows: Vec<PlacementRow> = sqlx::query_as(concat!(
+        "SELECT ",
+        placement_columns!(),
+        " FROM placements WHERE project = ANY($1) ORDER BY project, environment"
+    ))
+    .bind(&ids)
+    .fetch_all(&stores.pool)
+    .await
+    .map_err(unavailable)?;
+    rows.into_iter().map(placed).collect()
+}

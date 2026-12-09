@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
 use weft_domain::{
-    AgentReport, ConnectionKey, Placement, ServerConnection, ServerId, ServerLabel, ServerRecord, SshTarget,
-    Standing, TeamId, Timestamp,
+    AgentReport, ConnectionKey, Placement, ProjectId, ServerConnection, ServerId, ServerLabel, ServerRecord,
+    SshTarget, Standing, TeamId, Timestamp,
 };
 use weft_ports::{ServerStore, ServerStoreError};
 
@@ -338,6 +338,10 @@ impl ServerStore for PgStores {
 
     async fn placements(&self) -> Result<Vec<Placement>, ServerStoreError> {
         crate::pool::placements(self).await
+    }
+
+    async fn placements_of(&self, projects: &[ProjectId]) -> Result<Vec<Placement>, ServerStoreError> {
+        crate::pool::placements_of(self, projects).await
     }
 
     /// One conditional update, judged against `last_seen` as the row holds it: an agent's call in between makes it

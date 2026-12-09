@@ -27,6 +27,15 @@ pub async fn lists_tokens_oldest_first_and_every_project(store: &impl BypassStor
     let all = store.all().await.unwrap();
     assert_eq!(all.len(), 3);
     assert!(all.contains(&(project("prj_blog"), token("byp_c", TokenScope::Previews, 3))));
+    let asked = [project("prj_shop"), project("prj_none")];
+    let theirs: Vec<_> = all.into_iter().filter(|(project, _)| asked.contains(project)).collect();
+    assert_eq!(
+        store.of_projects(&asked).await.unwrap(),
+        theirs,
+        "a team's projects' own, as `all` lists them"
+    );
+    assert_eq!(theirs.len(), 2);
+    assert_eq!(store.of_projects(&[]).await.unwrap(), []);
 }
 
 pub async fn revokes_only_the_projects_own_token(store: &impl BypassStore) {

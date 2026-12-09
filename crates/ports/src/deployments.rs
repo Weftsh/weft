@@ -22,10 +22,21 @@ pub struct Standing {
     pub production: Option<Revision>,
 }
 
+/// What a server's routing table needs of a project (decision 0162): the revision its production serves, and the
+/// newest ready revision of each of its branches, newest first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Routed {
+    pub project: ProjectId,
+    pub production: Option<RevisionId>,
+    pub ready: Vec<Revision>,
+}
+
 /// Revisions and production aliases.
 ///
 /// - `revisions` lists a project's revisions newest first.
 /// - `standing` answers for many projects at once, in the order asked, what `revisions` and `alias` would.
+/// - `routed` answers for many projects at once, in the order asked: the revision `alias` says production serves,
+///   and of `revisions` the newest ready one of each branch, in their order.
 /// - `alias` of a project with none yet is an empty alias at version 0.
 /// - `save_alias` is a compare-and-set: it stores `alias` only if the stored alias is still at `read_at`,
 ///   and otherwise answers `Conflict` and changes nothing (`specs/tla/AliasSwap.tla`).
@@ -104,6 +115,27 @@ pub trait DeploymentStore: Send + Sync {
                     newest: revisions.first().cloned(),
                     production,
                 });
+            }
+            Ok(all)
+        }
+    }
+
+    /// What each of `projects` routes, for the routing tables servers ask for every few seconds. This reads each
+    /// one's revisions and alias in turn; a store that can answer in one read does so instead.
+    fn routed(
+        &self,
+        projects: &[ProjectId],
+    ) -> impl Future<Output = Result<Vec<Routed>, DeploymentStoreError>> + Send {
+        async move {
+            let mut all = Vec::with_capacity(projects.len());
+            for project in projects {
+                let mut branches = std::collections::BTreeSet::new();
+                let ready = self.revisions(project).await?.into_iter();
+                let ready =
+                    ready.filter(|r| r.status == RevisionStatus::Ready && branches.insert(r.branch.clone()));
+                let ready = ready.collect();
+                let production = self.alias(project).await?.current().cloned();
+                all.push(Routed { project: project.clone(), production, ready });
             }
             Ok(all)
         }
