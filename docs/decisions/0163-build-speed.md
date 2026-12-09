@@ -67,7 +67,10 @@ On this sandbox's machine, 9 December 2026, `cargo xtask build-time` on the tool
 - The same with a commit carrying `Build-time-signed-off-by: hand run, to see the trailer counted` on top: 111.5 s and
   177.0 s, then 109.5 s and 169.5 s, +56.8%, passed and named the sign-off.
 
-Each run left no worktree and no folder behind. The same machine built the same tree in 170 s one hour and 191 s
+Each run left no worktree and no folder behind.
+
+On GitHub's runner, the push that brought the check to main (`5a1d347`, Build time run 48283761690): its base `e687e50`
+built clean in 182.7 s and the tree in 179.8 s, −1.6%, within; the whole job took 6 minutes 28 seconds. The same machine built the same tree in 170 s one hour and 191 s
 another, which is why times are only compared with a base built beside them.
 
 ## Consequences
