@@ -40,13 +40,17 @@
 #   that does not deploy, deployed a second time, fails it, and the pass rate is reported against the target of 90 in 100
 #   (tools/conformance-test.sh, decision 0131). A release refuses a commit this has not passed on. Each part's outcomes
 #   and logs are kept as an artifact.
+# - Pins: every release archive of Zola's an agent would fetch that GitHub keeps no digest of, summed again as GitHub
+#   serves it and held to the sums Weft pins in crates/adapters/toolchains/src/zola.sums: a sum that changed, an archive
+#   gone or one not pinned fails it (tools/program-pins.sh, decision 0157). While the file pins nothing, it prints the
+#   lines to commit there.
 name: Heavy suites
 
 on:
   workflow_dispatch:
     inputs:
       suites:
-        description: "The suites to run, space-separated (mutants fuzz upgrade load chaos timed vms zap advisories conformance), or all"
+        description: "The suites to run, space-separated (mutants fuzz upgrade load chaos timed vms zap advisories conformance pins), or all"
         required: false
         default: all
       from:
@@ -455,3 +459,16 @@ jobs:
           tool: cargo-deny
       - name: The lockfile against RustSec's advisories as they are today
         run: cargo deny --config .unslop/deny.toml check advisories
+
+  pins:
+    if: inputs.suites == 'all' || contains(inputs.suites, 'pins')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+      - name: Zola's release archives GitHub keeps no digest of, against the sums Weft pins
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/program-pins.sh
