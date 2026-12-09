@@ -26,6 +26,19 @@ fn introduces_itself_with_tool_support() {
     assert!(reply["result"]["capabilities"]["tools"].is_object());
 }
 
+/// MCP's handshake: a version this server speaks is answered with itself, any other with the one it prefers.
+#[test]
+fn answers_a_client_in_the_version_it_asks_for_when_it_speaks_it() {
+    let log = RefCell::new(Vec::new());
+    for (asked, answered) in
+        [("2025-11-25", "2025-11-25"), ("2025-03-26", "2025-03-26"), ("2099-01-01", PROTOCOL_VERSION)]
+    {
+        let hello =
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": asked}});
+        assert_eq!(ask(&hello, &echo(&log))["result"]["protocolVersion"], answered, "asked {asked}");
+    }
+}
+
 /// MCP parity: every operation in the contract is a tool, with its inputs as the schema.
 #[test]
 fn lists_one_tool_per_operation_with_its_inputs() {

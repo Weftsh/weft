@@ -11,11 +11,11 @@ use serde_json::{Map, Value, json};
 use crate::idempotency::IDEMPOTENCY_KEY_ARGUMENT;
 use crate::{ApiError, Method, OPERATIONS, Operation};
 
-/// The version of MCP this server speaks, which `initialize` answers with.
+/// The version of MCP this server prefers, which `initialize` answers a client asking for one it does not speak.
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
 
-/// The versions a client may name in the `MCP-Protocol-Version` header over HTTP. This server answers each as
-/// `PROTOCOL_VERSION` does: tools, called and listed, are all it offers, and they are the same in each.
+/// The versions this server speaks, which a client may ask for in `initialize` and name in the `MCP-Protocol-Version`
+/// header over HTTP: tools, called and listed, are all it offers, and they are the same in each.
 pub const PROTOCOL_VERSIONS: [&str; 3] = ["2025-03-26", "2025-06-18", "2025-11-25"];
 
 /// What a message needs: an answer now, an operation performed first, or nothing (a notification).
@@ -53,6 +53,12 @@ impl ToolCall {
     }
 }
 
+/// The version `initialize` answers with: the client's own when this server speaks it, as MCP's handshake asks,
+/// and otherwise the one it prefers, for the client to take or leave.
+fn spoken(asked: Option<&str>) -> &'static str {
+    PROTOCOL_VERSIONS.into_iter().find(|version| Some(*version) == asked).unwrap_or(PROTOCOL_VERSION)
+}
+
 /// Reads one message.
 #[must_use]
 pub fn step(message: &str) -> Step {
@@ -68,7 +74,7 @@ pub fn step(message: &str) -> Step {
         "initialize" => answer(
             id,
             json!({
-                "protocolVersion": PROTOCOL_VERSION,
+                "protocolVersion": spoken(request.pointer("/params/protocolVersion").and_then(Value::as_str)),
                 "capabilities": { "tools": {} },
                 "serverInfo": { "name": "weft", "version": crate::VERSION }
             }),
