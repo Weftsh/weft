@@ -21,6 +21,21 @@ test("refuses to send a call that lacks what it needs, in its path or not", () =
   assert.throws(() => request("env.set", { name: "shop", value: "x" } as never), /env.set needs key/);
 });
 
+test("refuses a name a browser would read as a step up the path, so a call never reaches another route", () => {
+  // `/v1/servers/../remove` is `/v1/remove` once a browser reads it, and `/v1/servers/%2e%2e/remove` too.
+  for (const id of [".", ".."]) {
+    assert.throws(
+      () => request("servers.remove", { id }),
+      (error: unknown) => {
+        assert.ok(error instanceof ApiError);
+        assert.equal(error.code, "invalid_input");
+        return true;
+      },
+    );
+  }
+  assert.equal(request("servers.remove", { id: "..." }).url, "/v1/servers/.../remove");
+});
+
 test("sends an idempotency key with every write, and none with a read", async () => {
   const sent: RequestInit[] = [];
   globalThis.fetch = (async (_url: string, init: RequestInit) => {

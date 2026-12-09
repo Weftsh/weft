@@ -64,6 +64,10 @@ export function settings(options) {
     }
     found[option] = value;
   }
+  // fetch reads a path segment of `.` or `..` as a step up the path, escaped or not: no project is called either.
+  if (found.project === "." || found.project === "..") {
+    throw new WeftError(0, "not_configured", `WEFT_PROJECT cannot be "${found.project}": no project is called that`);
+  }
   const fetcher = options.fetch ?? globalThis.fetch;
   if (typeof fetcher !== "function") throw new WeftError(0, "not_configured", "no fetch here: pass { fetch }");
   return {
