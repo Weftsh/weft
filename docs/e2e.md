@@ -179,6 +179,7 @@ it, as its ACME client would have.
 | 135 | One build path (decision 0156): acme/vgatsby's revision built before it, its container stopped, comes back up seeing its build at `/weft/build` and at its server path and serves its pages, SSR, DSG and function (200); its first build at `/weft/build` keeps webpack packs naming `/weft/build`, and its second takes Gatsby's JavaScript bundles in 1.2 s (7.7 s), its HTML renderer in 0.9 s (10.6 s), its rendering engines in 4.0 s (22.8 s) and Gatsby's whole build in 12.7 s (50 s); acme/nxcache's second build compiles in 1.1 s (3.8 s); `weft run nxcache` runs in `/weft/build` and sees none of the agent's data | 2026-12-09 | Pass |
 | 136 | Hugo and Zola (decision 0157): acme/vhugo, a `hugo.toml` and content with no `package.json`, deployed with `HUGO_VERSION=0.139.0` builds with the Hugo fetched from a stand-in GitHub, checked against its release's sums, keeps it on the server and serves `public`; acme/vzola with `ZOLA_VERSION=0.15.0` (no digest, no pin) is refused saying why and keeps nothing, with `0.21.0` builds checked by GitHub's digest, with `latest` is refused as no version; Hugo 0.140.0 whose archive no longer matches its sums fails and production keeps 0.139.0 | 2026-12-09 | Pass |
 | 137 | Jekyll and Middleman (decision 0158): acme/vjekyll, a Jekyll 4 site with a Gemfile and no `package.json`, builds on Ruby's official image pulled once with buildah by its digest (`bundle install` compiling eventmachine and the rest, `jekyll build`) and serves the `out` its config names; a second deploy keeps the image and installs no gem; acme/vmiddle, a Middleman 4 site, builds into `build` and serves it; a probe branch's build runs as nobody on Ruby 3.3.14, reads the server's certificates at `/weft/certificates`, sees no `/etc/weft`, none of the server's home and of the agent's data only the folders to its own home, and cannot write the system | 2026-12-09 | Pass (fixed: certificates under a folder the image keeps to root) |
+| 138 | Functions in `api/` on Bun (decision 0159): acme/vbunfn, a site whose TypeScript functions in `api/` use `Bun.version` and whose vercel.json says `bunVersion`, with no `package.json`, runs them in `bun .weft/function-host.mjs` as nobody, with Bun fetched beside npm, a function's source never served and a JSON body parsed; acme/vbunfnpkg asks with `engines.bun`; acme/vbunsite, files with `bunVersion`, says nothing of it runs on Bun | 2026-12-09 | Pass |
 
 ### 1. A static site
 
@@ -4458,3 +4459,33 @@ http_parser.rb and json, `jekyll build` wrote `/weft/build/out`, the deployment 
 `/weft/certificates/0.pem`, found no `/etc/weft` and no `/home/user`, got "Read-only file system" for `/usr/bin`, and of
 `/tmp/weft-e2e` found only the folders leading to its own home in the project's cache, not the agent's token. Its `PATH`
 was `/weft/build/node_modules/.bin:/weft/build/vendor/bin:/weft/build/vendor/bundle/ruby/3.3.0/bin` then the standard one.
+
+### 138. Functions in `api/` on Bun
+
+A site's functions in `api/` that ask for Bun (`bunVersion` in vercel.json, or `engines.bun` in package.json) run on
+Bun, fetched beside the package manager, in Weft's function host started by `bun` (decision 0159). The Bun is the newest
+on the npm registry (`@oven/bun-linux-x64`), through this sandbox's proxy as a server reaches it.
+
+```sh
+# acme/vbunfn: index.html, vercel.json { "bunVersion": "1.x" }, api/hello.ts and api/users/[id].ts (TypeScript, reading
+#   Bun.version), api/echo.ts (answers the JSON body it was sent), api/_lib/greet.ts; no package.json
+# acme/vbunfnpkg: package.json { "engines": { "bun": "1.x" } }, api/who.js
+# acme/vbunsite: index.html and vercel.json { "bunVersion": "1.x" }, nothing else
+$W projects create vbunfn --repo acme/vbunfn && $W deploy vbunfn && $W deployments list vbunfn
+r vbunfn.weft.localhost '/api/hello?name=Ada' && r vbunfn.weft.localhost /api/users/7 && r vbunfn.weft.localhost /
+r vbunfn.weft.localhost /api/hello.ts && r vbunfn.weft.localhost /api/_lib/greet.ts
+curl -s --noproxy '*' -H 'Host: vbunfn.weft.localhost' -H 'content-type: application/json' -d '{"items":2}' \
+  http://127.0.0.1:8080/api/echo                 # and a body cut short: 400
+$W projects create vbunfnpkg --repo acme/vbunfnpkg && $W deploy vbunfnpkg && r vbunfnpkg.weft.localhost /api/who
+$W projects create vbunsite --repo acme/vbunsite && $W deploy vbunsite && $W deployments list vbunsite
+ps -eo user,args | grep function-host
+```
+
+Last run 9 December 2026. vbunfn said "runs on Node 26.14.0 with npm and Bun 1.4.5" and ran the functions
+api/users/[id], api/echo and api/hello, with no warning. `/api/hello?name=Ada` answered "Hello, Ada, from Bun 1.4.5",
+`/api/users/7` `{"id":"7","bun":"1.4.5","pid":7,"runtime":"node"}` (Bun names itself `node` in `process.release`),
+`/` the site's `<h1>Functions on Bun</h1>`, `/api/hello.ts` the function ("Hello, stranger, from Bun 1.4.5"), not its
+source, and `/api/_lib/greet.ts` "Not found.". `/api/echo` answered `{"got":{"items":2},"on":"Bun 1.4.5"}`, and 400 for
+a body cut short. vbunfnpkg's `/api/who` answered `{"bun":"1.4.5","node":"26.3.0"}`, with Bun 1.4.5 in its running line.
+vbunsite served `<h1>Only files</h1>` with the warning "Weft runs a server made for Vercel, Nitro's, or the functions in
+api/ on Bun; this app serves its files". `ps` showed `nobody bun .weft/function-host.mjs` for both function deploys.

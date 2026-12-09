@@ -50,7 +50,7 @@ run?
   runs from its Dockerfile. An app whose own server answers every request (a framework's, a Procfile's, a Dockerfile's,
   or one Weft starts for a server made for Vercel) keeps it, and `api/` is a warning saying its functions are not run.
   Remix, React Router, RedwoodJS, Storybook and the Node and Bun presets are left alone, as Vercel leaves them.
-  `bunVersion` with functions in `api/` is a warning: they run on Node.
+  `bunVersion` with functions in `api/` is a warning: they run on Node (until decision 0159).
 
 ## Consequences
 
@@ -60,4 +60,5 @@ run?
   for every deploy, without a new build.
 - Functions in `api/` beside an app's own server, which Vercel runs side by side, were not run: that app has one web
   process. Beside a server made for Vercel they now run in its process (decision 0136).
-- Functions in `api/` asking for Bun run on Node, as a build output's do (decision 0134).
+- Functions in `api/` asking for Bun ran on Node, as a build output's do (decision 0134); they run on Bun since decision
+  0159.

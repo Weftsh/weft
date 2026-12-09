@@ -2,6 +2,7 @@
 //! built and run by the real agent, each function called by the real function host under the real Node, or by the
 //! server host beside a server made for Vercel (decision 0136).
 
+use cucumber::gherkin::Step;
 use cucumber::{given, then};
 
 use crate::steps::builds::send;
@@ -56,6 +57,28 @@ fn a_site_with_functions(world: &mut Weft, repo: String) {
         file(
             "api/own-server.mjs",
             "import http from 'node:http';\nhttp.createServer((req, res) => res.end('From its own server')).listen(3000);\n",
+        ),
+    ];
+    world.repository = Some((repo, files));
+}
+
+/// A site whose functions say which runtime started them: the stand-in Bun marks its processes (`runtimes.rs`), as
+/// nothing else does; with the vercel.json given.
+#[given(
+    regex = r"^the repository (\S+) is a site whose functions in api/ say what runs them, and its vercel\.json says$"
+)]
+fn a_site_with_functions_that_say_their_runtime(world: &mut Weft, repo: String, step: &Step) {
+    let vercel = step.docstring.clone().expect("the vercel.json, in a \"\"\" block");
+    let runtime = "const runtime = () => (process.env.WEFT_STAND_IN === 'bun' ? 'Bun' : 'Node');\n";
+    let files = vec![
+        file("index.html", "The shop\n"),
+        file("vercel.json", vercel.trim()),
+        file("api/runtime.js", &format!("{runtime}module.exports = (req, res) => res.send(runtime());\n")),
+        file(
+            "api/users/[id].mjs",
+            &format!(
+                "{runtime}export default (req, res) => res.json({{ id: req.query.id, on: runtime() }});\n"
+            ),
         ),
     ];
     world.repository = Some((repo, files));
