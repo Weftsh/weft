@@ -5,6 +5,7 @@ mod affected;
 mod app_sdk;
 mod architecture;
 mod background;
+mod build_time;
 mod changelog;
 mod containers;
 mod coverage;
@@ -45,6 +46,7 @@ cargo xtask <command>
   mutants      the domain's mutation score, held to 70% (hours: `--shard k/n` runs a part, `--judge dir...` judges parts)
   semgrep      Weft's Semgrep rules against their fixtures, then every file (needs .semgrep/requirements.txt's release)
   fuzz         every fuzz target under cargo-fuzz, five minutes each (`--time s`, or name targets; needs the pinned nightly)
+  build-time   this tree and --base built clean, one after the other: more than a tenth slower needs a sign-off
   needs-node   prints whether `ci --base` would run a web gate (true or false): CI sets up Node only then
   needs-criu   prints whether `ci --base` would run the container tests: CI installs CRIU only then
   needs-buildah  prints whether `ci --base` would run the image builder's tests: CI sees to buildah only then
@@ -74,6 +76,7 @@ fn main() -> ExitCode {
         Some("coverage") => coverage::standalone(&root, args.get(1..).unwrap_or_default()),
         Some("mutants") => mutants::run(&root, args.get(1..).unwrap_or_default()),
         Some("fuzz") => fuzz::run(&root, args.get(1..).unwrap_or_default()),
+        Some("build-time") => build_time::run(&root, args.get(1..).unwrap_or_default()),
         Some("semgrep") => semgrep::standalone(&root),
         Some("needs-node") => affected::needs_node(&root, flag(&args, "--base").filter(|b| !b.is_empty()))
             .map(|yes| println!("{yes}")),
