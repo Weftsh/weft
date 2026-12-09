@@ -18,6 +18,7 @@ mod image;
 mod limits;
 mod log;
 mod network;
+mod roots;
 mod runtime;
 mod seen;
 mod service;

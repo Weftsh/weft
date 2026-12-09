@@ -1,5 +1,5 @@
-//! Commands run against an image's filesystem, and with the programs a project's dependencies installed: real
-//! containers, run as root as `builds_tests.rs`'s are.
+//! Commands run against an image's filesystem, on a system's (decision 0158), and with the programs a project's
+//! dependencies installed: real containers, run as root as `builds_tests.rs`'s are.
 
 use super::tests::fixture;
 use super::*;
@@ -97,4 +97,68 @@ fn refuses_an_image_root_outside_its_checkout() {
         programs: &[],
     };
     assert!(fixture.runner.run(&spec).unwrap_err().reason.contains("is not in its checkout"));
+}
+
+/// As Ruby's builds run (decision 0158): the system's filesystem is the whole root, read-only, with none of the server's
+/// programs or settings; the checkout at `/weft/build`, its home and the toolchain are there as for any build, its
+/// programs found on the standard `PATH`, and the system's own variables (its locale) win over the agent's.
+#[test]
+fn runs_a_build_on_a_systems_filesystem_with_its_checkout_home_and_toolchain_and_none_of_the_servers() {
+    let fixture = fixture();
+    let checkout = fixture.checkout("rev_1");
+    let script = |path: &Path, body: &str| {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    };
+    let system = fixture.dir.path().join("systems/ruby/rootfs");
+    crate::image::tests::image_of("/bin/sh", &system);
+    script(&system.join("usr/local/bin/ruby"), "echo ruby 3.3.14");
+    // Anyone may write here but for the system being read-only.
+    std::fs::set_permissions(
+        system.join("usr/local/bin"),
+        std::os::unix::fs::PermissionsExt::from_mode(0o777),
+    )
+    .unwrap();
+    script(&checkout.join("vendor/bin/jekyll"), "echo jekyll in \"$(pwd)\"");
+    let toolchain = fixture.dir.path().join("toolchains/node/22.11.0");
+    script(&toolchain.join("bin/node"), "echo node 22.11.0");
+    let home = fixture.dir.path().join("cache/prj_1/home");
+    std::fs::create_dir_all(&home).unwrap();
+    let env = [
+        ("LANG".to_owned(), "C.UTF-8".to_owned()),
+        ("GEM_HOME".to_owned(), checkout.join("vendor/bundle/ruby/3.3.0").display().to_string()),
+    ];
+    let programs = [checkout.join("vendor/bin")];
+    let spec = CommandSpec {
+        command: "ruby; jekyll; node; echo \"$LANG $GEM_HOME $HOME\"; echo made > vendor/made; echo kept > \"$HOME/kept\"; (echo x > /usr/local/bin/x) 2>/dev/null || echo read-only; test -e /etc/weft || echo no-etc-weft; test -e /usr/bin/env || echo none-of-the-servers-programs",
+        dir: &checkout,
+        checkout: &checkout,
+        env: &env,
+        timeout: Duration::from_secs(30),
+        output: None,
+        wrapper: None,
+        home: Some(&home),
+        image_root: None,
+        system_root: Some(&system),
+        toolchain: &[toolchain],
+        programs: &programs,
+    };
+    let outcome = fixture.runner.run(&spec).unwrap();
+    assert!(outcome.succeeded, "{}", outcome.output_tail);
+    assert_eq!(
+        outcome.output_tail,
+        format!(
+            "ruby 3.3.14\njekyll in /weft/build\nnode 22.11.0\nC.UTF-8 /weft/build/vendor/bundle/ruby/3.3.0 {}\n\
+             read-only\nno-etc-weft\nnone-of-the-servers-programs",
+            home.display()
+        )
+    );
+    assert_eq!(std::fs::read_to_string(checkout.join("vendor/made")).unwrap(), "made\n");
+    assert_eq!(std::fs::read_to_string(home.join("kept")).unwrap(), "kept\n");
+    assert!(
+        !system.join("usr/local/bin/x").exists(),
+        "the system is every such build's, and none may change it"
+    );
+    assert_eq!(fixture.left(), Vec::<String>::new());
 }
