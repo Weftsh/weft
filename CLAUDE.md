@@ -654,8 +654,9 @@ supported system booted from its own cloud image and taken from an install over 
 corpus, every folder holding a vercel.json in the public repositories `tools/conformance/sources.tsv` pins, each deployed
 with no edits in ten parts and judged together, failing on any entry `tools/conformance/deployed.txt` lists that did not
 deploy, which the Release workflow waits on for its own commit (`tools/conformance-test.sh`, decision 0131, its scenario
-`@conformance` in `specs/features/conformance.feature`), and the lockfile against
-RustSec's advisories as they are today. Each runs alone with `-f suites=<name>`. Real-vendor contracts run on demand in
+`@conformance` in `specs/features/conformance.feature`), the lockfile against
+RustSec's advisories as they are today, and the Zola pins, every Zola archive an agent would fetch that GitHub keeps no
+digest of summed again as GitHub serves it and held to `zola.sums` (`tools/program-pins.sh`, decision 0157). Each runs alone with `-f suites=<name>`. Real-vendor contracts run on demand in
 `.github/workflows/vendors.yml` (decision 0125): each port's contract, unchanged, behind a cargo feature of its adapter,
 against the real vendor the maintainer's secrets name (`-f vendors="openssh bucket"`), each case in a place of its own
 that the run removes; OpenSSH needs no secret.
