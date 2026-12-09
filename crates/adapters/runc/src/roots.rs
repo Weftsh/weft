@@ -38,11 +38,17 @@ pub(crate) fn image(
     document
 }
 
+/// Where a build on a system is shown each certificate file the agent's settings name, which the setting then names: the
+/// system's own folders on the way to the server's path may shut out the build's user, as Ruby's image keeps `/root` to
+/// root alone, where a server may keep its proxy's certificates.
+const CERTIFICATES: &str = "/weft/certificates";
+
 /// A command of a build that runs on an image's system in place of the server's (decision 0158): its root is that
-/// system's filesystem, read-only, which every such build shares; its checkout at `/weft/build`, its home, the
-/// toolchain and the certificate files the agent's settings name, as for any build; the server's resolver, read-only;
-/// and `scratch` as its `/tmp`. Its `PATH` is the standard one, after the programs' folders and the toolchain's; its other
-/// variables are the system's own and the build's (`env`), over the agent's passed settings.
+/// system's filesystem, read-only, which every such build shares; its checkout at `/weft/build`, its home and the
+/// toolchain, as for any build; the certificate files the agent's settings name, read-only, in `CERTIFICATES`; the
+/// server's resolver, read-only; and `scratch` as its `/tmp`. Its `PATH` is the standard one, after the programs' folders
+/// and the toolchain's; its other variables are the system's own and the build's (`env`), over the agent's passed
+/// settings.
 pub(crate) fn system(
     common: &Common<'_>,
     spec: &CommandSpec<'_>,
@@ -61,9 +67,18 @@ pub(crate) fn system(
     let path = folders.map(|folder| format!("{}:", folder.display())).collect::<String>();
     let home = spec.home.map_or_else(|| "/tmp".to_owned(), |home| home.display().to_string());
     let own = [format!("PATH={path}{}", config::PATH), format!("HOME={home}"), "TMPDIR=/tmp".to_owned()];
+    let shown = |index: usize| Path::new(CERTIFICATES).join(format!("{index}.pem"));
+    let moved = |name: &str, value: &str| {
+        let index = common.certificates.iter().position(|path| path == Path::new(value));
+        let certificate = crate::host::CERTIFICATE_FILES.contains(&name);
+        index
+            .filter(|_| certificate)
+            .map_or_else(|| value.to_owned(), |index| shown(index).display().to_string())
+    };
     // The system's locale over the agent's: an image has only the locales it was made with.
-    let passed = common.passed.iter().filter(|(name, _)| !named(name));
-    let env = own.into_iter().chain(passed.chain(&given).map(|(k, v)| format!("{k}={v}"))).collect();
+    let passed =
+        common.passed.iter().filter(|(name, _)| !named(name)).map(|(k, v)| format!("{k}={}", moved(k, v)));
+    let env = own.into_iter().chain(passed).chain(given.iter().map(|(k, v)| format!("{k}={v}"))).collect();
     let process = config::process(common, args, env, &seen::inside(spec.checkout, spec.dir));
     let mut mounts = config::own_mounts(common, Some(scratch));
     let resolver = Path::new("/etc/resolv.conf");
@@ -71,7 +86,8 @@ pub(crate) fn system(
         mounts.push(config::read_only(resolver));
     }
     mounts.extend(common.toolchain.iter().map(|path| config::programs(path)));
-    mounts.extend(common.certificates.iter().map(|path| config::read_only(path)));
+    let certificates = common.certificates.iter().enumerate();
+    mounts.extend(certificates.map(|(index, path)| config::read_only_at(path, &shown(index))));
     // Last, so they sit over a `/tmp` they may be in.
     mounts.push(config::at_build(spec.checkout));
     if let Some(home) = spec.home {
@@ -79,3 +95,7 @@ pub(crate) fn system(
     }
     config::document(common, process, system, mounts, None)
 }
+
+#[cfg(test)]
+#[path = "roots_tests.rs"]
+mod tests;

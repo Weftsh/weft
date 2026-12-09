@@ -295,7 +295,12 @@ pub(crate) fn programs(path: &Path) -> Value {
 /// `noexec` too. Where it is made in a user namespace, the kernel refuses a remount that would drop a flag the
 /// file's own mount has, and runc before 1.2 asks for only these: Debian 13's `resolv.conf` is on a `noexec` `/run`.
 pub(crate) fn read_only(path: &Path) -> Value {
-    json!({"destination": path, "type": "bind", "source": path, "options": ["rbind", "ro", "nosuid", "nodev", "noexec"]})
+    read_only_at(path, path)
+}
+
+/// What the container only reads, as `read_only` shows it, at another path.
+pub(crate) fn read_only_at(source: &Path, destination: &Path) -> Value {
+    json!({"destination": destination, "type": "bind", "source": source, "options": ["rbind", "ro", "nosuid", "nodev", "noexec"]})
 }
 
 /// What every container sees: its own (`own_mounts`), then the system's folders, files of `/etc`, runtimes and
