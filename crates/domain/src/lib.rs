@@ -140,7 +140,7 @@ pub use alias::{AliasError, ProductionAlias, RevisionStatus};
 pub use analytics::{ATTRIBUTION, Captured, funnel};
 pub use api_functions::{
     API_HOST_BUN_COMMAND, API_HOST_COMMAND, API_MANIFEST, ApiConflict, ApiFunction, ApiFunctions, ApiRuntime,
-    FUNCTION_HOST, platform_file,
+    FUNCTION_HOST, OUTPUT_HOST_BUN_COMMAND, OUTPUT_HOST_COMMAND, platform_file,
 };
 pub use api_routes::{ApiHit, ApiRoutes, merge_query};
 pub use app_key::{

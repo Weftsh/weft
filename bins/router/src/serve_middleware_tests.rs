@@ -79,6 +79,7 @@ fn spec() -> DeploySpec {
         functions: vec!["fn".to_owned(), "_middleware".to_owned()],
         time_limits: std::collections::BTreeMap::new(),
         prerenders: std::collections::BTreeMap::new(),
+        bun: Vec::new(),
         overrides: vec![FileOverride {
             file: "about.html".to_owned(),
             path: Some("about".to_owned()),

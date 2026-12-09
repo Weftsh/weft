@@ -2,9 +2,12 @@
 //! `package.json`, unless `engines.node` names Node and only `bunVersion` names Bun. Weft runs a server made for
 //! Vercel (decision 0133), the server Nitro builds (Nitro's and Nuxt's, which Nitro's Vercel preset runs on Bun) and
 //! the functions in `api/` (decision 0159) on Bun: each is started with `bun` in place of `node`, with Bun fetched
-//! beside the package manager. Anything else the app runs keeps its own command, and a warning says so.
+//! beside the package manager. Anything else the app runs keeps its own command, and a warning says so. A build
+//! output's functions that its `.vc-config.json` files give to Bun run on Bun too, with Bun fetched the same way.
 
-use crate::api_functions::{API_HOST_BUN_COMMAND, API_HOST_COMMAND};
+use crate::api_functions::{
+    API_HOST_BUN_COMMAND, API_HOST_COMMAND, OUTPUT_HOST_BUN_COMMAND, OUTPUT_HOST_COMMAND,
+};
 use crate::deploy_spec::{DeploySpec, ServiceKind};
 use crate::preset::{NITRO_SERVER, SERVER_HOST};
 use crate::toolchain::{ManagerAsk, ManagerTool};
@@ -12,6 +15,9 @@ use crate::version_range::Range;
 
 /// The one major line of Bun Vercel runs (`bun1.x`).
 pub const BUN_MAJOR: u64 = 1;
+/// What a deploy that asked for Bun and runs nothing on it is told.
+const RUNS: &str = "Weft runs a server made for Vercel, Nitro's, or the functions in api/ on Bun";
+const SERVES_FILES: &str = "this app serves its files";
 
 /// The Bun major `text` asks for (`1.x`, `^1.2`, `>=1`), as Vercel reads `bunVersion` and `engines.bun`: an npm range
 /// that allows a release of Bun 1. Weft runs Bun's newest release, as Vercel's `bun1.x` runtime does. The error says
@@ -79,10 +85,11 @@ impl DeploySpec {
         }
     }
 
-    /// Settles Bun for a deploy once its functions in `api/` are found (decision 0159): where Weft's function host is
-    /// its web process, the functions run on Bun, as Vercel runs them; a deploy that serves only files runs nothing on
-    /// Bun, and a warning says so.
+    /// Settles Bun for a deploy once its functions in `api/` are found, or the build output its build left is read
+    /// (decision 0159): where Weft's function host is its web process, the functions run on Bun, as Vercel runs them; a
+    /// deploy that serves only files runs nothing on Bun, and a warning says so.
     pub fn settle_bun(&mut self) {
+        self.settle_output_bun();
         let engines = std::mem::take(&mut self.build.bun_from_engines);
         if self.build.bun.is_none() {
             return;
@@ -101,6 +108,29 @@ impl DeploySpec {
         }
     }
 
+    /// A build output's functions that its `.vc-config.json` files give to Bun run on Bun, with Bun fetched beside the
+    /// package manager; a word given before its build ran, that the deploy serves only files, is taken back.
+    fn settle_output_bun(&mut self) {
+        let asks = self.output.as_ref().is_some_and(|output| !output.bun.is_empty());
+        let hosts = |command: &str| [OUTPUT_HOST_COMMAND, OUTPUT_HOST_BUN_COMMAND].contains(&command);
+        if !asks || !self.web().is_some_and(|web| hosts(&web.command)) {
+            return;
+        }
+        self.fetch_bun();
+        let files = format!("{RUNS}; {SERVES_FILES}");
+        self.warnings.retain(|warning| warning.message != files);
+    }
+
+    /// What a build output's functions still need fetched once its build has run on `toolchain_ask`'s runtime (or on
+    /// none): Bun, which the build did not run on, beside exactly what it did; none when the build ran on Bun already.
+    pub fn bun_to_fetch(&self) -> Option<crate::toolchain::ToolchainAsk> {
+        let bun = self.build.toolchain_ask.as_ref()?.bun.clone()?;
+        let Some(ran) = self.build.toolchain else { return self.build.toolchain_ask.clone() };
+        let has_bun =
+            ran.bun.is_some() || ran.manager.is_some_and(|manager| manager.tool == ManagerTool::Bun);
+        (!has_bun).then(|| crate::toolchain::ToolchainAsk { bun: Some(bun), ..ran.ask() })
+    }
+
     /// Bun fetched beside the package manager, unless Bun is the package manager already.
     fn fetch_bun(&mut self) {
         let ask = self.build.toolchain_ask.get_or_insert_default();
@@ -112,9 +142,8 @@ impl DeploySpec {
 
     /// What `key` in `file` asked for runs on Node, or is files: the warning says what runs as it is written.
     fn runs_nothing_on_bun(&mut self, file: &str, key: &str) {
-        const RUNS: &str = "Weft runs a server made for Vercel, Nitro's, or the functions in api/ on Bun";
         let message = self.web().map_or_else(
-            || format!("{RUNS}; this app serves its files"),
+            || format!("{RUNS}; {SERVES_FILES}"),
             |web| format!("{RUNS}; this app's `{}` runs as it is written", web.command),
         );
         self.warn(file, key, &message);

@@ -186,3 +186,63 @@ fn runs_on_node_where_nothing_asks_for_bun() {
     assert_eq!((fetched_bun(&spec), spec.build.bun), (None, None));
     assert!(spec.warnings.is_empty());
 }
+
+/// A build output with a Node function and one its `.vc-config.json` gives to Bun, served by the host on Node, as
+/// read once its build ran: a word that it serves only files was given before.
+fn mixed_output() -> DeploySpec {
+    let mut spec = DeploySpec::empty(ConfigKind::BuildOutput);
+    spec.output = Some(crate::BuildOutput {
+        functions: vec!["fn".to_owned(), "api/runtime".to_owned()],
+        bun: vec!["api/runtime".to_owned()],
+        ..crate::BuildOutput::default()
+    });
+    spec.services.push(web(crate::OUTPUT_HOST_COMMAND));
+    spec.warn("vercel.json", "bunVersion", &format!("{RUNS}; {SERVES_FILES}"));
+    spec.warn("vercel.json", "regions", "not applied");
+    spec
+}
+
+#[test]
+fn fetches_bun_for_the_functions_a_build_output_gives_to_it_and_takes_back_the_word_on_files() {
+    let mut spec = mixed_output();
+    spec.settle_bun();
+    assert_eq!(fetched_bun(&spec), Some(ManagerAsk::latest(ManagerTool::Bun)));
+    assert_eq!(command(&spec), crate::OUTPUT_HOST_COMMAND, "its Node function keeps the host on Node");
+    let keys: Vec<&str> = spec.warnings.iter().map(|warning| warning.key.as_str()).collect();
+    assert_eq!(keys, ["regions"], "its build left functions that run on Bun");
+
+    let mut node = mixed_output();
+    node.output.as_mut().unwrap().bun.clear();
+    node.settle_bun();
+    assert_eq!((fetched_bun(&node), node.warnings.len()), (None, 2), "nothing of it asks for Bun");
+
+    let mut own = mixed_output();
+    own.services = vec![web("node server.js")];
+    own.settle_bun();
+    assert_eq!(fetched_bun(&own), None, "a process of its own runs its functions, not Weft's host");
+}
+
+#[test]
+fn fetches_after_the_build_only_the_bun_its_runtime_lacks() {
+    use crate::toolchain::{ManagerVersion, Toolchain};
+    use crate::version_range::Version;
+    let mut spec = mixed_output();
+    assert_eq!(spec.bun_to_fetch(), None, "nothing asks for Bun until the output is settled");
+    spec.settle_bun();
+    let asked = spec.build.toolchain_ask.clone();
+    assert_eq!(spec.bun_to_fetch(), asked, "a build that ran on nothing: Node's newest LTS release, and Bun");
+
+    // npm, which comes with Node.
+    let ran = Toolchain { node: Version::new(22, 11, 0), manager: None, bun: None, program: None };
+    spec.build.toolchain = Some(ran);
+    let ask = spec.bun_to_fetch().unwrap();
+    assert_eq!(ask.node, ran.ask().node, "exactly the Node it ran on");
+    assert_eq!(ask.manager, ran.ask().manager);
+    assert_eq!(ask.bun, Some(ManagerAsk::latest(ManagerTool::Bun)));
+
+    spec.build.toolchain = Some(Toolchain { bun: Some(Version::new(1, 3, 4)), ..ran });
+    assert_eq!(spec.bun_to_fetch(), None, "it ran on Bun beside npm already");
+    let bun = ManagerVersion { tool: ManagerTool::Bun, version: Version::new(1, 3, 4) };
+    spec.build.toolchain = Some(Toolchain { manager: Some(bun), ..ran });
+    assert_eq!(spec.bun_to_fetch(), None, "Bun is its package manager");
+}

@@ -73,6 +73,9 @@ pub struct BuildOutput {
     /// The functions with a `.prerender-config.json`, by path, whose answers the router keeps (decision 0148).
     #[serde(default)]
     pub prerenders: std::collections::BTreeMap<String, crate::Prerender>,
+    /// The functions whose `.vc-config.json` gives them to Bun (`runtime: "bun1.x"`), which run on Bun (decision 0159).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bun: Vec<String>,
 }
 
 /// One of `overrides`: `about.html` served at `about`, say.
