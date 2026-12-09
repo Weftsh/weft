@@ -8,7 +8,9 @@
 //! decoded name), or the host, and, when given, its value: a regular expression over the whole value, or tests it
 //! passes, as a build output's do (decision 0151). A value a pattern cannot judge in time never makes a route apply.
 //! What the `has` conditions bind fills `:name` in the route's destination, over a segment of the same name, and in
-//! its headers' names and values once anything is captured by name (decision 0152).
+//! its headers' names and values once anything is captured by name (decision 0152). A rewrite whose destination's path,
+//! host and fragment say none of its parameters has them added to its query, and the visitor's query goes over its
+//! destination's (decision 0153).
 
 use crate::ConditionField;
 use crate::api_routes::{ApiRoutes, merge_query};
@@ -90,7 +92,11 @@ impl RouteTable {
             rewrites: spec
                 .rewrites
                 .iter()
-                .map(|r| Ok((matcher(&r.source, &r.when)?, r.destination.clone())))
+                .map(|r| {
+                    let matcher = matcher(&r.source, &r.when)?;
+                    let destination = with_unused(&r.destination, &matcher.parameters());
+                    Ok((matcher, destination))
+                })
                 .collect::<Result<_, PatternError>>()?,
             api: spec.api_functions().map(|api| ApiRoutes::compile(api, spec.url_style.clean_urls)),
             defaults: spec.build.default_routes.as_ref().map(|routes| routes.compile()).transpose()?,
@@ -145,10 +151,13 @@ impl RouteTable {
                 destination.split_once('?').map_or((destination.as_str(), None), |(p, q)| (p, Some(q)));
             // A rewrite to a function calls it, unless a file is there: the filesystem comes first.
             let called = (!file_exists(path)).then(|| api.at(path).or_else(|| api.routed(path))).flatten();
+            // The router adds `query` over the visitor's: the destination's part leaves out what the visitor names.
+            let under = query.map(|query| unnamed_by(query, request.query));
             return match called {
-                Some(hit) => {
-                    RouteOutcome::Function { name: hit.name, query: merge_query(query, hit.query.as_deref()) }
-                }
+                Some(hit) => RouteOutcome::Function {
+                    name: hit.name,
+                    query: merge_query(under.as_deref().filter(|q| !q.is_empty()), hit.query.as_deref()),
+                },
                 None => rewritten,
             };
         }
@@ -159,11 +168,13 @@ impl RouteTable {
         }
     }
 
-    /// The first rewrite that applies.
+    /// The first rewrite that applies. A request carries no fragment, so the destination asks for none.
     fn rewritten(&self, request: &RouteRequest<'_>) -> Option<RouteOutcome> {
         self.rewrites.iter().find_map(|(matcher, destination)| {
             let captures = matcher.applies(request)?;
-            Some(RouteOutcome::Rewrite { destination: fill(destination, &captures) })
+            let filled = fill(destination, &captures);
+            let destination = filled.split_once('#').map_or(filled.as_str(), |(asked, _)| asked).to_owned();
+            Some(RouteOutcome::Rewrite { destination })
         })
     }
 }
@@ -189,6 +200,18 @@ fn condition(source: &str, c: &RouteCondition) -> Result<Check, PatternError> {
 }
 
 impl Matcher {
+    /// The names a destination can fill from this matcher: its source's segments, then what its conditions bind.
+    fn parameters(&self) -> Vec<String> {
+        let mut names: Vec<String> = Vec::new();
+        let bound = self.has.iter().flat_map(Check::binds);
+        for name in self.pattern.names().flatten().map(str::to_owned).chain(bound) {
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        names
+    }
+
     /// What the source captured and the `has` conditions bound, a later one's over an earlier one's and either's
     /// over a segment's, when the path matches and every condition says the route applies: each `has` holds and no
     /// `missing` does, and none could not judge the request.
@@ -223,6 +246,42 @@ fn values(check: &Check, request: &RouteRequest<'_>) -> Vec<String> {
     }
 }
 
+/// `destination` with each of `parameters` its query does not name added to it as `name=:name`, as Vercel adds a
+/// rewrite's, unless its path, host or fragment says any of them.
+fn with_unused(destination: &str, parameters: &[String]) -> String {
+    let (rest, fragment) = destination.split_once('#').map_or((destination, None), |(r, f)| (r, Some(f)));
+    let (base, query) = rest.split_once('?').map_or((rest, None), |(b, q)| (b, Some(q)));
+    let said = said_names(base).chain(fragment.into_iter().flat_map(said_names)).collect::<Vec<_>>();
+    if parameters.iter().any(|name| said.contains(&name.as_str())) {
+        return destination.to_owned();
+    }
+    let query = query.filter(|query| !query.is_empty());
+    let named =
+        |name: &str| query.is_some_and(|q| q.split('&').any(|pair| pair.split('=').next() == Some(name)));
+    let added = parameters.iter().filter(|name| !named(name)).map(|name| format!("{name}=:{name}"));
+    let query = query.map(str::to_owned).into_iter().chain(added).collect::<Vec<_>>().join("&");
+    if query.is_empty() {
+        return destination.to_owned();
+    }
+    let fragment = fragment.map(|f| format!("#{f}")).unwrap_or_default();
+    format!("{base}?{query}{fragment}")
+}
+
+/// The names `text` says as `:name`.
+fn said_names(text: &str) -> impl Iterator<Item = &str> {
+    text.split(':').skip(1).filter_map(|after| {
+        let len = after.bytes().take_while(|b| b.is_ascii_alphanumeric() || *b == b'_').count();
+        after.get(..len).filter(|name| !name.is_empty())
+    })
+}
+
+/// The pairs of `query` whose name `visitor`'s query does not hold, as sent.
+fn unnamed_by(query: &str, visitor: &[(String, String)]) -> String {
+    let name = |pair: &str| pair.split_once('=').map_or(pair, |(name, _)| name).to_owned();
+    let held = |pair: &&str| visitor.iter().any(|(sent, _)| *sent == name(pair));
+    query.split('&').filter(|pair| !pair.is_empty() && !held(pair)).collect::<Vec<_>>().join("&")
+}
+
 #[cfg(test)]
 #[path = "route_table_tests.rs"]
 mod tests;
@@ -230,3 +289,7 @@ mod tests;
 #[cfg(test)]
 #[path = "route_table_bound_tests.rs"]
 mod bound_tests;
+
+#[cfg(test)]
+#[path = "route_table_query_tests.rs"]
+mod query_tests;

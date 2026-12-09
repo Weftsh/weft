@@ -52,7 +52,7 @@ matched, and `host` to the host a pattern matched; a later condition's name repl
   now filled escaped, where before it was filled decoded.
 - A redirect's `Location` cannot be given a line break by a visitor through a bound query value; a header's and cookie's
   value cannot hold one, as HTTP refuses them.
-- A rewrite's unused parameters added to its destination's query are a step of their own.
+- A rewrite's unused parameters added to its destination's query are a step of their own (decision 0153).
 
 ## Why
 

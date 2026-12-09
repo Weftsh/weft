@@ -51,7 +51,9 @@ pub(crate) async fn answer(
                 Some((path, query)) => (path, Some(query)),
                 None => (destination.as_str(), None),
             };
-            target.respond(path, rewritten_query.or(uri.query()), request).await
+            // The visitor's query over the destination's: a parameter both name keeps the visitor's value.
+            let query = merge_query(rewritten_query, uri.query());
+            target.respond(path, query.as_deref(), request).await
         }
         // The visitor's path, with the values its route gives (a dynamic segment's, a rewrite's) added to its query.
         RouteOutcome::Function { name, query } => {

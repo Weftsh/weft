@@ -97,6 +97,14 @@ Feature: Vercel config compatibility
     When a request for "/docs" arrives with the cookie "version=v3"
     Then it is redirected to "/docs/v3" with status 307
 
+  Scenario: A rewrite passes the parameters its destination does not say in its query, as Vercel does
+    Given a repository whose vercel.json is
+      """
+      { "rewrites": [{ "source": "/blog/:slug", "destination": "/post.html" }] }
+      """
+    When a request for "/blog/hello" arrives
+    Then it is rewritten to "/post.html?slug=hello"
+
   Scenario Outline: Clean URLs drop .html and index, and trailingSlash false drops the slash
     Given a repository whose vercel.json is
       """
