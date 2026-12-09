@@ -6,7 +6,7 @@
 //! and serves its framework. A Dockerfile is filled in by nothing: it says how its app is built and run (decision
 //! 0077).
 
-use weft_domain::{ConfigKind, DeploySpec, ProjectBuild};
+use weft_domain::{ConfigKind, DeploySpec, ProjectBuild, RouteTable};
 use weft_ports::{ConfigError, ConfigSource, FrameworkDetector, RepoFiles};
 
 /// The configuration a deploy follows: the highest-precedence config file found, with whatever it leaves
@@ -50,7 +50,8 @@ pub fn resolve_deploy(
 
 /// The spec from the highest-precedence config file found, or `None` when there is none (framework
 /// detection then decides). Every lower-precedence config that is also present is named in a warning, so
-/// nothing is skipped silently.
+/// nothing is skipped silently. A route the router could not compile stops the deploy and says why, as Vercel's
+/// does, rather than a build that goes ready and is never served.
 pub fn resolve_config(
     sources: &[&dyn ConfigSource],
     files: &dyn RepoFiles,
@@ -68,6 +69,12 @@ pub fn resolve_config(
                 spec.warn(found.source.file(), "(whole file)", &message);
             }
         }
+    }
+    if let Some(spec) = &chosen {
+        RouteTable::compile(spec).map_err(|refused| ConfigError::Invalid {
+            file: spec.source.file().to_owned(),
+            message: refused.to_string(),
+        })?;
     }
     Ok(chosen)
 }
@@ -120,6 +127,24 @@ mod tests {
         assert!(
             matches!(resolve_config(&SOURCES, &files), Err(ConfigError::Invalid { file, .. }) if file == "vercel.json")
         );
+    }
+
+    #[test]
+    fn stops_on_a_route_the_router_could_not_serve_and_says_why() {
+        // It went ready, took production and answered 503, the reason only in the router's own log (9 December).
+        for (source, why) in [
+            ("/((?(5)a)*/x)", "it uses a conditional, which JavaScript's regular expressions do not have"),
+            ("/{a}", "`{...}` groups are not supported"),
+        ] {
+            let json = format!(r#"{{"rewrites": [{{"source": "{source}", "destination": "/about.html"}}]}}"#);
+            let files = MemoryFiles::new(&[("vercel.json", json.as_str())]);
+            let refused = resolve_config(&SOURCES, &files);
+            let Err(ConfigError::Invalid { file, message }) = refused else {
+                panic!("{source}: {refused:?}")
+            };
+            assert_eq!(file, "vercel.json");
+            assert_eq!(message, format!("`{source}`: {why}"));
+        }
     }
 
     #[test]

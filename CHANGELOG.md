@@ -43,6 +43,10 @@ The first release, 0.1.0, will hold everything below.
   the requests that hold it, as on Vercel, so a route for Next.js's flight data or for signed-in members answers only
   them, and a condition's named groups fill the destination; a route whose condition cannot be read is left out and
   named on the deploy, and middleware runs without it.
+- A vercel.json or platform.json route the router could not serve stops the deploy, which says why, and production
+  stays as it was: a pattern JavaScript's regular expressions do not have (a conditional, a subroutine call) or a
+  `{...}` group. Such a deploy used to go ready and answer every request with 503. A build output's route that uses
+  one is left out and named on the deploy, as one that cannot be read is.
 - vercel.json's rewrites, redirects and headers whose conditions test a value (`{"eq": "admin"}`, `pre`, `gte` and the
   rest) apply only to the requests that pass the test, as on Vercel, where they applied to any request that had the
   key; and a condition a visitor's value keeps a pattern from judging never lets a route apply.
