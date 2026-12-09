@@ -183,6 +183,7 @@ it, as its ACME client would have.
 | 138 | Functions in `api/` on Bun (decision 0159): acme/vbunfn, a site whose TypeScript functions in `api/` use `Bun.version` and whose vercel.json says `bunVersion`, with no `package.json`, runs them in `bun .weft/function-host.mjs` as nobody, with Bun fetched beside npm, a function's source never served and a JSON body parsed; acme/vbunfnpkg asks with `engines.bun`; acme/vbunsite, files with `bunVersion`, says nothing of it runs on Bun | 2026-12-09 | Pass |
 | 139 | Build output functions on Bun (decision 0159): acme/vbunout, a build output whose `.vc-config.json` files give `api/runtime` and `api/again` to Bun (`bun1.x`) and `api/node` to Node, runs a function host on Node that hands the Bun functions to one Bun beside it, in a 0700 folder of the app's own `/tmp`, removed when that Bun stops and started again on the next request; acme/vbunoutall, every function on Bun, runs one host on Bun; Bun fetched once the build has run | 2026-12-09 | Pass |
 | 140 | `weft login` in Chrome (decisions 0013, 0120): the real CLI's page, followed in Chrome through the GitHub stand-in as octocat, confirmed with "Sign the CLI in"; Chrome follows the 303 to the CLI on `127.0.0.1` with nothing refused by the page's policy, the CLI keeps its token and `weft whoami` answers octocat; before the fix Chrome refused the redirect (`form-action 'self'`) and the CLI was never answered | 2026-12-09 | Pass (fixed: the page's policy names the CLI's own port) |
+| 141 | MCP from the control plane (decision 0161): a client following MCP's authorization spec finds where to sign in from `/v1/mcp`'s 401, reads both metadata documents, registers (its non-loopback redirect dropped), and opens the authorization in Chrome, which signs in through the GitHub stand-in as octocat and shows the consent page (desktop and phone, nothing refused by its policy); Allow sends Chrome to the client's listener on `127.0.0.1` with the code and its state unchanged; the exchange gives a 90-day bearer token (`no-store`), the same code again `invalid_grant`; `initialize` answers 2025-11-25, 91 tools, `whoami` octocat, another site's Origin 403; Claude Code itself reads the 401 as "Needs authentication"; octocat removed, the token is refused | 2026-12-09 | Pass |
 
 ### 1. A static site
 
@@ -4563,3 +4564,35 @@ You can close this tab", the console held nothing the policy refused, the CLI sa
 `weft whoami` answered "octocat (a member of this team)". octocat was removed again, after which the kept token was
 refused. Before the fix, the same page in Chrome logged "Sending form data to '.../v1/auth/cli' violates the following
 Content Security Policy directive: "form-action 'self'"" and the CLI heard nothing.
+
+### 141. MCP from the control plane, signed in in the browser
+
+An MCP client connects to `/v1/mcp` by its address and signs in with OAuth to a callback on the person's own machine
+(decision 0161). The client's part is done here as MCP's authorization spec has a client do it, and the person's in
+Chrome.
+
+```sh
+curl -X POST $CP/v1/mcp -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}'   # 401, WWW-Authenticate names the metadata
+curl $CP/.well-known/oauth-protected-resource/v1/mcp; curl $CP/.well-known/oauth-authorization-server
+curl -X POST $CP/oauth/register -d '{"client_name":"...","redirect_uris":["http://127.0.0.1/callback"]}'
+# a listener on 127.0.0.1:<port>; Chrome (Playwright) opens /oauth/authorize?... with an S256 challenge and a state,
+# signs in through the GitHub stand-in as octocat, and presses Allow
+curl -X POST $CP/oauth/token -d 'grant_type=authorization_code&code=...&code_verifier=...&...'
+curl -X POST $CP/v1/mcp -H "Authorization: Bearer <token>" -d '<initialize, tools/list, tools/call whoami>'
+claude mcp add --transport http weft $CP/v1/mcp && claude mcp get weft    # in a config folder of its own
+```
+
+Run on 2026-12-09 against the stack's control plane, restarted on this build with its environment as it was, octocat
+added with `$W members add octocat`. The 401 named `/.well-known/oauth-protected-resource/v1/mcp`, whose resource
+was `http://127.0.0.1:4700/v1/mcp`, signed in at the control plane; the server's metadata named the three endpoints
+and `S256`. Registration answered 201 with a `wmc1.` client id. Chrome's first stop was the GitHub stand-in; after it,
+the consent page said "A program on your computer, calling itself Hand-run client, asks to act as octocat on this Weft
+control plane ... Your browser will hand it over at 127.0.0.1:36361", with no sideways scroll at 390 px and nothing in
+the console refused by its policy. Allow sent Chrome to the listener's `/callback` with `code` and `state`, the state
+as sent. The exchange answered 200, a Bearer token for 7775999 s, `Cache-Control: no-store`, and the same code a
+second time 400 `invalid_grant`. With the token, `initialize` (asking 2025-11-25) answered 2025-11-25, the
+initialized notification 202, `tools/list` 91 tools, `whoami` `{"login": "octocat", ...}`, `list_projects` the
+team's seven projects, and the same `initialize` with `Origin: https://evil.example` 403. Claude Code, given the
+address with no token, listed it as "! Needs authentication"; it refuses to read a server's JSON from stdin inside a
+Claude Code session, so the token was not handed to it, and never went on a command line. With octocat removed, a
+`ping` with the token answered 401. The control plane's log held nothing of the code or the token.

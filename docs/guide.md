@@ -665,8 +665,14 @@ Any write can be sent again safely with an idempotency key (decision 0031): `wef
 deploy-42` run twice deploys once and answers the same both times; MCP tools take `idempotency_key`, and the API
 reads the `Idempotency-Key` header. A different request under a used key is refused, and keys last a day.
 
-Coding agents get the same operations as MCP tools: add `weft mcp` as a stdio MCP server (with
-`WEFT_API_URL` and `WEFT_TOKEN` in its environment) to Claude Code or any MCP client. The agent skill in
+Coding agents get the same operations as MCP tools, two ways (decision 0161). The control plane serves them at
+`/v1/mcp`: `claude mcp add --transport http weft https://<control plane>/v1/mcp` in Claude Code, or the same address in
+any MCP client that speaks HTTP. The first time it connects, the client opens your browser on the control plane, you
+sign in with GitHub if you have not, and a page asks whether that program, by the name it gave and the port on your
+computer it listens on, may act as you. Allow it and the client is handed a token of its own for 90 days, listed with
+your other tokens, which stops working the moment you leave the team. A client that cannot sign in (CI, an agent given
+an agent token) sends `Authorization: Bearer <token>` instead. Or run `weft mcp` as a stdio MCP server, with
+`WEFT_API_URL` and `WEFT_TOKEN` in its environment, for a client that starts commands. The agent skill in
 `skills/weft/SKILL.md` (copy the folder into `.claude/skills/` in a project, or `~/.claude/skills/`) teaches
 an agent the loop: deploy a branch, wait for it, read why it failed, fix, redeploy, and test the preview with
 a bypass token. Its tests fail if it shows a command the CLI does not take or a tool `weft mcp` does not

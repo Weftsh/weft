@@ -8,7 +8,8 @@ description: Deploy, debug and test apps on Weft (weft.sh) without a human. Use 
 Weft deploys a GitHub repository to the team's own servers. Every branch gets a preview at
 `<branch>--<project>.<previews domain>`, behind GitHub sign-in; production is the `main` branch at
 `<project>.<platform domain>`. Everything here is the same operation whether it is run as a command or
-called as an MCP tool: `weft mcp` serves each one, with the tool name given beside it.
+called as an MCP tool: `weft mcp` serves each one, and so does the control plane itself at `/v1/mcp` (a client
+signs in to it in your person's browser), with the tool name given beside it.
 
 Set `WEFT_API_URL` (the control plane) and `WEFT_TOKEN` (a token from `weft login`, or one the team gave
 you; ask for an agent token, `weft tokens create --name <you> --project <project>`, which reaches one project's

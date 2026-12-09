@@ -39,7 +39,7 @@ fn bad_request() -> Response {
         .into_response()
 }
 
-async fn session<S: Stores>(state: &AppState<S>, headers: &HeaderMap) -> Option<SignedIn> {
+pub(super) async fn session<S: Stores>(state: &AppState<S>, headers: &HeaderMap) -> Option<SignedIn> {
     let token = cookies::read(headers, SESSION)?;
     state.accounts().signed_in(token).await.ok().flatten()
 }

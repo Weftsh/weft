@@ -24,7 +24,7 @@ stay on your servers and in your own S3 bucket.
 - **The rest of a platform**: encrypted environment variables, logs, metrics, uptime checks, crons, background jobs,
   file storage in your bucket, a firewall and rate limits, and alerts by email.
 - **One API, three ways in**: the web dashboard, the `weft` command line (`--json` on every command), and an MCP
-  server, so coding agents can deploy and debug as you do.
+  server, from the control plane or the CLI, so coding agents can deploy and debug as you do.
 
 ## Quick start
 

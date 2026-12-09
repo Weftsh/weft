@@ -34,8 +34,11 @@ mod github_app;
 mod import;
 mod jobs;
 mod logs;
+mod mcp_http;
 mod members;
 mod metrics;
+mod oauth;
+mod oauth_consent;
 mod openapi;
 mod page_policy;
 mod pages;
@@ -167,9 +170,12 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route_layer(middleware::from_fn_with_state(state.clone(), crate::idempotency::once_per_key::<S>))
         .route_layer(middleware::from_fn_with_state(state.clone(), auth::require_token::<S>));
     let agents = agent_routes(&state);
+    // MCP's tool calls go to the API's own routes in process, behind every layer above (decision 0161).
+    let mcp = mcp_http::routes::<S>(api.clone().with_state(state.clone()));
     Router::new()
         .merge(open::<S>())
         .merge(api)
+        .merge(mcp)
         .merge(agents)
         .merge(webhooks::<S>())
         .merge(pages::<S>())
@@ -192,6 +198,8 @@ fn open<S: Stores>() -> Router<AppState<S>> {
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route(weft_contracts::openapi::OPENAPI_ROUTE, get(openapi::serve))
+        // How an MCP client signs in, and the page where a person lets it in (decision 0161).
+        .merge(oauth::routes::<S>())
 }
 
 /// Pages for a browser: their credential is the session cookie they set.
