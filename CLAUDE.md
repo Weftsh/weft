@@ -460,6 +460,12 @@ down gets paid for again.
   runc before 1.2 remounts a read-only bind with only the flags it is given (1.2 and later add the rest, so Ubuntu never
   showed it). What a container only reads is mounted `noexec` (`config::read_only` in the runc adapter). To try an old
   runc here, unpack Ubuntu's (`apt-get download runc=1.1.12-0ubuntu3`, then `dpkg-deb -x`) and never install it.
+- The load suite's wake storm took 7.9 s at the 95th percentile once apps had networks of their own, its late answers
+  about 1, 3 and 7 s behind the rest: pasta takes every connection the router opens at once, and its own connections
+  then overflowed the app's queue of connections not yet taken (five, for Python's `http.server`), so the kernel tried
+  each dropped one again on its retry timer. The router opens at most four new connections to an app at once
+  (`bins/router/src/opening.rs`). Answers late by those whole steps point at a full accept queue; `weft-load storm`
+  straight at the app shows whether the app alone overflows.
 
 ## Map
 

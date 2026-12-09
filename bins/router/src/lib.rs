@@ -46,6 +46,7 @@ mod load;
 mod meter;
 mod middleware;
 mod moving;
+mod opening;
 mod output;
 mod page_body;
 mod page_cache;

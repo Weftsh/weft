@@ -31,6 +31,15 @@ kept to the router, from inside the server as well as from outside?
   13's pasta (0.0~git20250503) knows it, but writes its `--help` unflushed before `_exit`, so the help read through a
   pipe was cut short before the option, the agent left it out, and the VM test on Debian 13 had the router's
   connections reset (heavy run 48380544509).
+- **The router opens connections to an app no faster than the app takes them.** pasta takes each of the router's
+  connections at once, whatever the app's queue of connections it has not yet taken holds, and only then opens its own
+  to the app. Fifty visitors held while an app woke became fifty connections at once; an app with a short queue
+  (Python's `http.server` keeps five) had the rest dropped, and the kernel tried each again after 1, 3 and 7 s: the
+  load suite's wake storm took 7.9 s at the 95th percentile, where its target is 2 s (heavy run 48380544509). When the
+  router reached the app itself, the app's queue held the router's connections back, and the requests behind them took
+  the connections the first had finished with. Now the router holds itself back (`bins/router/src/opening.rs`): at
+  most four connections to one app are new at once, each until the app first answers on it or 20 ms pass, and a
+  request waiting for one takes whichever connection comes free first.
 - **Its addresses are the network's own**, `169.254.1.2/16` and `fd77:6566:7400::2`, with pasta at `169.254.1.1` as
   its gateway and DNS server; pasta's default would copy the server's own public address in. Its outgoing connections
   leave as the server's own. Its DNS goes through pasta to the server's resolver: the container's `/etc/resolv.conf`
@@ -126,5 +135,11 @@ then those apps are as reachable as they were.
 - By hand (flow 142 in `docs/e2e.md`): two apps on the e2e stack, each asking for the other, the router and the
   control plane on `127.0.0.1`, and a `weft run` of one asking for the other; a build that installs from npm through
   the sandbox's proxy.
+- The router's test sends fifty requests at once through a stand-in for pasta (a forwarder that takes every
+  connection and then opens its own) to an app whose queue holds five. Before, a connection waited 1.05 s to be taken;
+  now none waits, and all fifty are answered in about 30 ms, in 30 runs of 30, beside six busy loops on four
+  processors as well. The load suite by hand on release binaries: the wake storm's 95th percentile 184 ms in the first
+  round and 968 ms in the second (a wake here is a fresh start, as CRIU cannot run), where on the commit before the
+  first round's slowest answer took 2.0 s.
 - IPv6 inside the network is configured but untried with a server that has IPv6 of its own: this sandbox and the CI
   runners have none.
