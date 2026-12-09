@@ -1,6 +1,6 @@
-//! What nodejs.org and the npm registry publish, laid out in a folder as Weft reads it over `file://`
-//! (`WEFT_NODE_DIST=file://<folder>/dist`, `WEFT_NPM_REGISTRY=file://<folder>/registry`): the stand-in this crate's
-//! tests and the features publish Node and package managers with.
+//! What nodejs.org, the npm registry and GitHub's releases publish, laid out in a folder as Weft reads it over
+//! `file://` (`WEFT_NODE_DIST=file://<folder>/dist`, `WEFT_NPM_REGISTRY=file://<folder>/registry`, and
+//! `mirror_programs`' for Hugo and Zola): the stand-in this crate's tests and the features publish runtimes with.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -10,6 +10,10 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use sha2::{Digest, Sha256, Sha512};
 use weft_domain::Version;
+
+#[path = "mirror_programs.rs"]
+mod programs;
+pub use programs::{Checked, flat_tar_gz};
 
 /// A file in an archive: its path under the archive's one folder, what it holds, and its mode.
 #[derive(Debug, Clone, Copy)]

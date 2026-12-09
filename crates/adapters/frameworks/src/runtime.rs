@@ -34,7 +34,7 @@ pub(crate) fn ask(
             None
         }
     });
-    (ToolchainAsk { node, manager: manager_ask(manager), bun: None }, warning)
+    (ToolchainAsk { node, manager: manager_ask(manager), bun: None, program: None }, warning)
 }
 
 /// The Bun `engines.bun` asks to run on (decision 0134), and a warning for a version Weft cannot run, which runs the

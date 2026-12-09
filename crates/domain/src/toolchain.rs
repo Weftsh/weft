@@ -7,6 +7,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::connect::Arch;
+use crate::site_program::{ProgramAsk, ProgramVersion};
 use crate::version_range::{Range, RangeError, Version};
 
 /// A package manager that does not come with Node (npm does).
@@ -268,6 +269,8 @@ pub struct ToolchainAsk {
     /// Bun, for an app that runs on it beside another package manager (`vercel.json`'s `bunVersion`):
     /// none where Bun is the package manager, whose program runs the app. Its `tool` is Bun.
     pub bun: Option<ManagerAsk>,
+    /// A program the site builds with that is not a Node package: Hugo or Zola (decision 0157).
+    pub program: Option<ProgramAsk>,
 }
 
 /// The package manager a build ran with, at its version.
@@ -286,6 +289,9 @@ pub struct Toolchain {
     /// The Bun its app runs on beside a package manager that is not Bun (`vercel.json`'s `bunVersion`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bun: Option<Version>,
+    /// The Hugo or Zola its build ran with (decision 0157).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<ProgramVersion>,
 }
 
 impl Toolchain {
@@ -299,12 +305,13 @@ impl Toolchain {
             bun: self
                 .bun
                 .map(|version| ManagerAsk { version: Some(version), ..ManagerAsk::latest(ManagerTool::Bun) }),
+            program: self.program.map(ProgramVersion::ask),
         }
     }
 }
 
-/// `Node 22.11.0 with pnpm 9.15.0`, or `with npm` when it is Node's own, and `and Bun 1.3.4` for an app that runs on
-/// Bun beside them.
+/// `Node 22.11.0 with pnpm 9.15.0`, or `with npm` when it is Node's own, `and Bun 1.3.4` for an app that runs on Bun
+/// beside them, and `and Zola 0.19.1` for a site built with a program that is not a Node package.
 impl fmt::Display for Toolchain {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Node {} with ", self.node)?;
@@ -312,8 +319,11 @@ impl fmt::Display for Toolchain {
             Some(manager) => write!(f, "{} {}", manager.tool.name(), manager.version)?,
             None => f.write_str("npm")?,
         }
-        match self.bun {
-            Some(bun) => write!(f, " and Bun {bun}"),
+        if let Some(bun) = self.bun {
+            write!(f, " and Bun {bun}")?;
+        }
+        match self.program {
+            Some(program) => write!(f, " and {program}"),
             None => Ok(()),
         }
     }

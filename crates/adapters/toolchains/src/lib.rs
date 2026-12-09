@@ -1,7 +1,8 @@
 //! Toolchains over nodejs.org's dist and the npm registry (decision 0090): the Node release a repository's ask
 //! chooses, checked against its release's `SHASUMS256.txt`, and its package manager from the registry, checked against
-//! the registry's integrity and any hash `packageManager` pins, each kept in a folder of its own on the server until
-//! nothing has used it for a while. Calls block (`ureq`); a `file://` address reads a folder (`mirror`).
+//! the registry's integrity and any hash `packageManager` pins; and Hugo or Zola from their GitHub releases (decision
+//! 0157), checked against Hugo's sums, a sum Weft pins or GitHub's digest; each kept in a folder of its own on the
+//! server until nothing has used it for a while. Calls block (`ureq`); a `file://` address reads a folder (`mirror`).
 
 mod fetch;
 mod kept;
@@ -9,17 +10,20 @@ pub mod mirror;
 mod native;
 mod node;
 mod packages;
+mod programs;
 mod unpack;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use weft_domain::connect::Arch;
-use weft_domain::{ManagerTool, Toolchain, ToolchainAsk, node_platform};
+use weft_domain::{ManagerTool, ProgramVersion, SiteProgram, Toolchain, ToolchainAsk, node_platform};
 use weft_ports::{Provided, ToolchainError, Toolchains};
 
 use crate::fetch::Fetcher;
 use crate::kept::Kept;
+use crate::programs::Releases;
+pub use crate::programs::{GITHUB, GITHUB_API};
 
 /// Where Node's releases are published.
 pub const NODE_DIST: &str = "https://nodejs.org/dist";
@@ -35,6 +39,8 @@ pub struct ServerToolchains {
     node_dist: Option<String>,
     registry: String,
     fetcher: Fetcher,
+    /// Where Hugo's and Zola's releases come from.
+    releases: Releases,
     arch: Arch,
     platform: &'static str,
     /// An x86-64 processor without AVX2, which takes Bun's baseline build.
@@ -47,6 +53,7 @@ impl std::fmt::Debug for ServerToolchains {
             .field("kept", &self.kept)
             .field("node_dist", &self.node_dist)
             .field("registry", &self.registry)
+            .field("releases", &self.releases.downloads)
             .field("platform", &self.platform)
             .finish_non_exhaustive()
     }
@@ -78,10 +85,27 @@ impl ServerToolchains {
             node_dist: node_dist.map(|dist| dist.trim_end_matches('/').to_owned()),
             registry: registry.trim_end_matches('/').to_owned(),
             fetcher: Fetcher::new(roots)?,
+            releases: Releases::default(),
             arch,
             platform: node_platform(arch),
             baseline: arch == Arch::X86_64 && !avx2,
         })
+    }
+
+    /// The same, fetching Hugo's and Zola's releases from `downloads` (GitHub's) and asking `api` (GitHub's API) for
+    /// their digests.
+    #[must_use]
+    pub fn with_github(mut self, downloads: &str, api: &str) -> Self {
+        self.releases.downloads = downloads.trim_end_matches('/').to_owned();
+        self.releases.api = api.trim_end_matches('/').to_owned();
+        self
+    }
+
+    /// The same, pinning the sums in `pins` (`<sha256>  <archive>` lines) besides those Weft pins.
+    #[must_use]
+    pub fn pinning(mut self, pins: &str) -> Self {
+        self.releases.pin(pins);
+        self
     }
 
     /// nodejs.org's word for this server (`linux-x64`).
@@ -92,6 +116,9 @@ impl ServerToolchains {
 
 /// A part's tool as a person reads it, from its folder's name.
 fn tool_name(folder: &str) -> &str {
+    if let Some(program) = SiteProgram::from_program(folder) {
+        return program.name();
+    }
     MANAGERS.iter().find(|tool| tool.folder() == folder).map_or("Node", |tool| tool.name())
 }
 
@@ -117,7 +144,15 @@ impl Toolchains for ServerToolchains {
             }
             None => None,
         };
-        Ok(Provided { toolchain: Toolchain { node: release.version, manager, bun }, parts })
+        let program = match ask.program {
+            Some(ask) => {
+                let (program, part) = self.program(ask)?;
+                parts.push(part);
+                Some(program)
+            }
+            None => None,
+        };
+        Ok(Provided { toolchain: Toolchain { node: release.version, manager, bun, program }, parts })
     }
 
     fn prune(&self, keep: &[Toolchain], unused_for: Duration) -> Result<Vec<String>, ToolchainError> {
@@ -126,7 +161,9 @@ impl Toolchains for ServerToolchains {
                 let manager =
                     toolchain.manager.is_some_and(|m| m.tool.folder() == tool && m.version == version);
                 let bun = tool == ManagerTool::Bun.folder() && toolchain.bun == Some(version);
-                if tool == "node" { toolchain.node == version } else { manager || bun }
+                let program = SiteProgram::from_program(tool)
+                    .is_some_and(|program| toolchain.program == Some(ProgramVersion { program, version }));
+                if tool == "node" { toolchain.node == version } else { manager || bun || program }
             })
         };
         let removed = self.kept.prune(kept_by, unused_for)?;

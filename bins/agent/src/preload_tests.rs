@@ -15,7 +15,7 @@ fn beside_nextjs(node: Option<&str>) -> DeploySpec {
     let function = ApiFunction { name: "api/hello".to_owned(), file: "api/hello.js".to_owned() };
     spec.api_in_server = Some(ApiFunctions { functions: vec![function], ..ApiFunctions::default() });
     spec.build.toolchain =
-        node.and_then(Version::parse).map(|node| Toolchain { node, manager: None, bun: None });
+        node.and_then(Version::parse).map(|node| Toolchain { node, manager: None, bun: None, program: None });
     spec
 }
 

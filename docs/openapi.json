@@ -1995,6 +1995,23 @@
         ],
         "type": "object"
       },
+      "ProgramVersion": {
+        "description": "`weft_domain::ProgramVersion`: the site program a build ran, at its release.",
+        "properties": {
+          "program": {
+            "$ref": "#/components/schemas/SiteProgram"
+          },
+          "version": {
+            "description": "Its release: `0.19.1`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "program",
+          "version"
+        ],
+        "type": "object"
+      },
       "ProjectBuild": {
         "description": "`weft_domain::ProjectBuild`: the settings a project sets for its builds, each set or not.",
         "properties": {
@@ -3012,6 +3029,14 @@
           }
         ]
       },
+      "SiteProgram": {
+        "description": "`weft_domain::SiteProgram`: a static site generator Weft fetches as it fetches Node.",
+        "enum": [
+          "hugo",
+          "zola"
+        ],
+        "type": "string"
+      },
       "SmokeTest": {
         "description": "`weft_domain::SmokeTest`: how a preview answered `GET /` once its server routed it.",
         "properties": {
@@ -3376,6 +3401,17 @@
           "node": {
             "description": "Node's release: `22.11.0`.",
             "type": "string"
+          },
+          "program": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProgramVersion",
+                "description": "The site program its build ran (Hugo's or Zola's, decision 0157)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [

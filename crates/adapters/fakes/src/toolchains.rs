@@ -7,21 +7,42 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use weft_domain::connect::Arch;
 use weft_domain::{
-    ManagerAsk, ManagerTool, ManagerVersion, NodeRelease, Toolchain, ToolchainAsk, Version, choose_node,
+    ManagerAsk, ManagerTool, ManagerVersion, NodeRelease, ProgramAsk, ProgramVersion, SiteProgram, Toolchain,
+    ToolchainAsk, Version, choose_node,
 };
 use weft_ports::{Clock, Provided, ToolchainError, ToolchainPart, Toolchains};
 
 use crate::{ManualClock, lock};
 
-/// A part as the fake keeps it: Node (no tool) or a package manager, at a version.
-type Part = (Option<ManagerTool>, Version);
+/// What a part is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Tool {
+    Node,
+    Manager(ManagerTool),
+    Program(SiteProgram),
+}
+
+/// A part as the fake keeps it: a tool at a version.
+type Part = (Tool, Version);
+
+/// A site program's release as GitHub publishes it.
+#[derive(Debug, Clone)]
+struct Release {
+    release: ProgramVersion,
+    /// What checks its archive (`hugo_0.58.2_checksums.txt`, `GitHub's digest`); none: nothing does.
+    checked_by: Option<String>,
+    /// Its archive changed after that was taken.
+    tampered: bool,
+}
 
 pub struct MemoryToolchains {
     root: PathBuf,
     node: Vec<NodeRelease>,
     managers: Vec<ManagerVersion>,
     tampered: Vec<Version>,
+    programs: Vec<Release>,
     clock: Arc<dyn Clock>,
     /// Each kept part, with when it was last provided (milliseconds).
     kept: Mutex<BTreeMap<Part, u64>>,
@@ -31,7 +52,28 @@ impl MemoryToolchains {
     /// Publishing `node` and `managers` (each tool's latest last), and keeping nothing; folders go under `root`.
     pub fn new(root: PathBuf, node: Vec<NodeRelease>, managers: Vec<ManagerVersion>) -> Self {
         let clock = Arc::new(ManualClock::default());
-        Self { root, node, managers, tampered: Vec::new(), clock, kept: Mutex::default() }
+        Self {
+            root,
+            node,
+            managers,
+            tampered: Vec::new(),
+            programs: Vec::new(),
+            clock,
+            kept: Mutex::default(),
+        }
+    }
+
+    /// The same, publishing a site program's `release`, its archive checked by `checked_by` (none: nothing checks
+    /// it), and changed after that was taken when `tampered`.
+    #[must_use]
+    pub fn with_program(
+        mut self,
+        release: ProgramVersion,
+        checked_by: Option<String>,
+        tampered: bool,
+    ) -> Self {
+        self.programs.push(Release { release, checked_by, tampered });
+        self
     }
 
     /// The same, with Node `version`'s archive changed after its sums were published.
@@ -54,15 +96,23 @@ impl MemoryToolchains {
     }
 
     fn folder(&self, (tool, version): Part) -> PathBuf {
-        self.root.join(tool.map_or("node", ManagerTool::folder)).join(version.to_string())
+        let folder = match tool {
+            Tool::Node => "node",
+            Tool::Manager(tool) => tool.folder(),
+            Tool::Program(program) => program.program(),
+        };
+        self.root.join(folder).join(version.to_string())
     }
 
     /// The part, kept now if it was not, and whether it was fetched for it.
     fn take(&self, part: Part) -> ToolchainPart {
         let now = self.clock.now().as_millis();
         let fetched = lock(&self.kept).insert(part, now).is_none();
-        let fetched_from =
-            fetched.then(|| if part.0.is_none() { "nodejs.org" } else { "registry.npmjs.org" });
+        let fetched_from = fetched.then_some(match part.0 {
+            Tool::Node => "nodejs.org",
+            Tool::Manager(_) => "registry.npmjs.org",
+            Tool::Program(_) => "github.com",
+        });
         ToolchainPart {
             name: name(part),
             folder: self.folder(part),
@@ -92,6 +142,30 @@ impl MemoryToolchains {
             _ => Ok(found),
         }
     }
+
+    /// The site program `ask` asks for, at its version or Vercel's default, as GitHub publishes it.
+    fn program(&self, ask: ProgramAsk) -> Result<ProgramVersion, ToolchainError> {
+        let release = ProgramVersion {
+            program: ask.program,
+            version: ask.version.unwrap_or(ask.program.vercel_default()),
+        };
+        let published = self.programs.iter().find(|published| published.release == release);
+        let published =
+            published.ok_or_else(|| ToolchainError::NoMatch(format!("{release} is not published")))?;
+        if lock(&self.kept).contains_key(&(Tool::Program(release.program), release.version)) {
+            return Ok(release);
+        }
+        let archive = release.program.archives(release.version, Arch::X86_64).swap_remove(0);
+        match &published.checked_by {
+            None => Err(ToolchainError::Unchecked(format!(
+                "{release} cannot be checked: GitHub keeps no digest of {archive} and Weft pins no sum of it"
+            ))),
+            Some(against) if published.tampered => {
+                Err(ToolchainError::Mismatch { what: archive, against: against.clone() })
+            }
+            Some(_) => Ok(release),
+        }
+    }
 }
 
 impl std::fmt::Debug for MemoryToolchains {
@@ -105,15 +179,16 @@ impl std::fmt::Debug for MemoryToolchains {
 
 fn name((tool, version): Part) -> String {
     match tool {
-        None => format!("Node {version}"),
-        Some(tool) => format!("{} {version}", tool.name()),
+        Tool::Node => format!("Node {version}"),
+        Tool::Manager(tool) => format!("{} {version}", tool.name()),
+        Tool::Program(program) => format!("{} {version}", program.name()),
     }
 }
 
 impl Toolchains for MemoryToolchains {
     fn provide(&self, ask: &ToolchainAsk) -> Result<Provided, ToolchainError> {
         let node = choose_node(&self.node, ask.node.as_ref()).map_err(ToolchainError::NoMatch)?;
-        let kept = lock(&self.kept).contains_key(&(None, node));
+        let kept = lock(&self.kept).contains_key(&(Tool::Node, node));
         if self.tampered.contains(&node) && !kept {
             let what = format!("node-v{node}-linux-x64.tar.gz");
             return Err(ToolchainError::Mismatch { what, against: "SHASUMS256.txt".to_owned() });
@@ -124,9 +199,14 @@ impl Toolchains for MemoryToolchains {
             Some(_) if manager.is_some_and(|m| m.tool == ManagerTool::Bun) => None,
             bun => bun.as_ref().map(|ask| self.manager(ask)).transpose()?,
         };
-        let mut parts = vec![self.take((None, node))];
-        parts.extend([manager, bun].into_iter().flatten().map(|m| self.take((Some(m.tool), m.version))));
-        Ok(Provided { toolchain: Toolchain { node, manager, bun: bun.map(|bun| bun.version) }, parts })
+        let program = ask.program.map(|ask| self.program(ask)).transpose()?;
+        let mut parts = vec![self.take((Tool::Node, node))];
+        parts.extend(
+            [manager, bun].into_iter().flatten().map(|m| self.take((Tool::Manager(m.tool), m.version))),
+        );
+        parts.extend(program.map(|p| self.take((Tool::Program(p.program), p.version))));
+        let toolchain = Toolchain { node, manager, bun: bun.map(|bun| bun.version), program };
+        Ok(Provided { toolchain, parts })
     }
 
     fn prune(&self, keep: &[Toolchain], unused_for: Duration) -> Result<Vec<String>, ToolchainError> {
@@ -134,11 +214,12 @@ impl Toolchains for MemoryToolchains {
         let unused_for = u64::try_from(unused_for.as_millis()).unwrap_or(u64::MAX);
         let kept_by = |part: &Part| {
             keep.iter().any(|t| match part.0 {
-                None => t.node == part.1,
-                Some(tool) => {
+                Tool::Node => t.node == part.1,
+                Tool::Manager(tool) => {
                     t.manager == Some(ManagerVersion { tool, version: part.1 })
                         || (tool == ManagerTool::Bun && t.bun == Some(part.1))
                 }
+                Tool::Program(program) => t.program == Some(ProgramVersion { program, version: part.1 }),
             })
         };
         let mut kept = lock(&self.kept);
@@ -157,13 +238,22 @@ impl Toolchains for MemoryToolchains {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use weft_testkit::toolchains::Published;
+    use weft_testkit::toolchains::{ProgramCheck, Published};
 
     fn make(published: &Published) -> (MemoryToolchains, ()) {
         let mut fake =
             MemoryToolchains::new("/kept".into(), published.node.clone(), published.managers.clone());
         for version in &published.tampered {
             fake = fake.tampered(*version);
+        }
+        for program in &published.programs {
+            let checked_by = match program.check {
+                ProgramCheck::Sums => Some(format!("hugo_{}_checksums.txt", program.release.version)),
+                ProgramCheck::Digest => Some("GitHub's digest".to_owned()),
+                ProgramCheck::Pin => Some("the sum Weft pins".to_owned()),
+                ProgramCheck::Nothing => None,
+            };
+            fake = fake.with_program(program.release, checked_by, program.tampered);
         }
         (fake, ())
     }
@@ -175,7 +265,7 @@ mod tests {
         let clock = Arc::new(ManualClock::at(0));
         let (fake, ()) = make(&Published::usual());
         let fake = fake.with_clock(clock.clone());
-        fake.provide(&ToolchainAsk { node: None, manager: None, bun: None }).unwrap();
+        fake.provide(&ToolchainAsk { node: None, manager: None, bun: None, program: None }).unwrap();
         let month = Duration::from_secs(30 * 86_400);
         clock.advance(month - Duration::from_secs(1));
         assert!(fake.prune(&[], month).unwrap().is_empty());

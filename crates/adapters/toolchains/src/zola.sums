@@ -1,0 +1,4 @@
+# The sums Weft pins of Zola's release archives that GitHub keeps no digest of (decision 0157): Zola publishes no sums,
+# and GitHub has kept a digest only of assets uploaded since June 2025. Each line is `<sha256>  <archive>`, as
+# sha256sum writes it, taken from the asset GitHub serves by the `pins` heavy suite (tools/program-pins.sh), which
+# reads every one again, and fails on any that changed, each time it runs. Never edit a sum by hand.

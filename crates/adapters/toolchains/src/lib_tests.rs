@@ -3,10 +3,10 @@ use std::time::SystemTime;
 
 use weft_domain::{ManagerAsk, ManagerVersion, NodeAsk, Version};
 use weft_testkit::TempDir;
-use weft_testkit::toolchains::Published;
+use weft_testkit::toolchains::{ProgramCheck, Published};
 
 use super::*;
-use crate::mirror::{File, Mirror};
+use crate::mirror::{Checked, File, Mirror};
 
 /// What a case keeps alive: the mirror's folder and the server's.
 struct Held {
@@ -20,7 +20,8 @@ fn script(says: &str) -> String {
 }
 
 /// The toolchains, keeping nothing yet, over a mirror publishing `published`: each Node a `bin/node` that says its
-/// version, each package manager a program of its own name that says its version.
+/// version, each package manager a program of its own name that says its version, and each Hugo or Zola release its
+/// program, which says its release, checked as the case says.
 fn make(published: &Published) -> (ServerToolchains, Held) {
     let folder = TempDir::new("toolchains-mirror");
     let kept = TempDir::new("toolchains-kept");
@@ -55,13 +56,28 @@ fn make(published: &Published) -> (ServerToolchains, Held) {
     for version in &published.tampered {
         mirror.tamper_node(*version, platform).unwrap();
     }
+    let mut pins = String::new();
+    for program in &published.programs {
+        let checked = match program.check {
+            ProgramCheck::Sums => Checked::Sums,
+            ProgramCheck::Digest => Checked::Digest,
+            ProgramCheck::Pin => Checked::Pin,
+            ProgramCheck::Nothing => Checked::Nothing,
+        };
+        let says = script(&program.release.to_string());
+        let pin = mirror
+            .program(program.release, toolchains.arch, says.as_bytes(), checked, program.tampered)
+            .unwrap();
+        pins.extend(pin.map(|line| format!("{line}\n")));
+    }
+    let toolchains = toolchains.with_github(&mirror.github_releases(), &mirror.github_api()).pinning(&pins);
     (toolchains, Held { mirror, folder, kept })
 }
 
 weft_testkit::toolchains_contract!(make);
 
 fn nothing() -> ToolchainAsk {
-    ToolchainAsk { node: None, manager: None, bun: None }
+    ToolchainAsk { node: None, manager: None, bun: None, program: None }
 }
 
 fn says(program: &Path) -> String {
@@ -91,6 +107,7 @@ fn links_a_package_managers_programs_into_its_bin() {
         node: None,
         manager: Some(ManagerAsk { tool: ManagerTool::Pnpm, version: None, major: None, hash: None }),
         bun: None,
+        program: None,
     };
     let provided = toolchains.provide(&ask).unwrap();
     let pnpm = &provided.parts[1];
@@ -106,6 +123,7 @@ fn chooses_among_what_it_keeps_when_what_is_published_cannot_be_read() {
         node: Version::new(20, 18, 1),
         manager: Some(ManagerVersion { tool: ManagerTool::Pnpm, version: Version::new(9, 15, 0) }),
         bun: None,
+        program: None,
     };
     toolchains.provide(&ran.ask()).unwrap();
     toolchains.provide(&nothing()).unwrap();
@@ -114,10 +132,16 @@ fn chooses_among_what_it_keeps_when_what_is_published_cannot_be_read() {
     let lts = toolchains.provide(&nothing()).unwrap();
     assert_eq!((lts.toolchain.node, lts.parts[0].fetched_from.clone()), (Version::new(22, 11, 0), None));
     let latest = ManagerAsk { tool: ManagerTool::Pnpm, version: None, major: None, hash: None };
-    let kept = toolchains.provide(&ToolchainAsk { node: None, manager: Some(latest), bun: None }).unwrap();
+    let kept = toolchains
+        .provide(&ToolchainAsk { node: None, manager: Some(latest), bun: None, program: None })
+        .unwrap();
     assert_eq!(kept.toolchain.manager.map(|m| m.version), Some(Version::new(9, 15, 0)));
-    let newer =
-        ToolchainAsk { node: Some(NodeAsk::parse("23", ".nvmrc").unwrap()), manager: None, bun: None };
+    let newer = ToolchainAsk {
+        node: Some(NodeAsk::parse("23", ".nvmrc").unwrap()),
+        manager: None,
+        bun: None,
+        program: None,
+    };
     let refused = toolchains.provide(&newer).unwrap_err();
     assert!(refused.to_string().starts_with("could not fetch Node's list of releases: "), "{refused}");
 }
@@ -133,6 +157,7 @@ fn with_no_dist_runs_only_the_node_the_server_keeps() {
         node: Some(NodeAsk::parse("20", ".nvmrc").unwrap()),
         manager: None,
         bun: None,
+        program: None,
     });
     assert_eq!(
         refused.unwrap_err().to_string(),
@@ -165,8 +190,9 @@ fn refuses_a_package_whose_tarball_is_not_what_the_registry_says() {
     bytes.push(0);
     std::fs::write(&tarball, bytes).unwrap();
     let ask = ManagerAsk { tool: ManagerTool::Yarn, version: None, major: None, hash: None };
-    let refused =
-        toolchains.provide(&ToolchainAsk { node: None, manager: Some(ask), bun: None }).unwrap_err();
+    let refused = toolchains
+        .provide(&ToolchainAsk { node: None, manager: Some(ask), bun: None, program: None })
+        .unwrap_err();
     assert_eq!(refused.to_string(), "yarn-1.22.22.tgz does not match the npm registry's integrity");
     assert!(!held.kept.path().join("toolchains/yarn/1.22.22").exists());
 }
@@ -195,11 +221,12 @@ fn takes_a_pin_to_the_tarball_or_for_yarn_berry_to_its_one_file() {
             major: None,
             hash: Some(pin.clone()),
         };
-        let provided =
-            fresh.provide(&ToolchainAsk { node: None, manager: Some(ask.clone()), bun: None }).unwrap();
+        let provided = fresh
+            .provide(&ToolchainAsk { node: None, manager: Some(ask.clone()), bun: None, program: None })
+            .unwrap();
         assert_eq!(says(&provided.parts[1].folder.join("bin/yarn")), "4.5.3");
         assert!(
-            fresh.provide(&ToolchainAsk { node: None, manager: Some(ask), bun: None }).is_ok(),
+            fresh.provide(&ToolchainAsk { node: None, manager: Some(ask), bun: None, program: None }).is_ok(),
             "kept, the pin {pin} still holds"
         );
     }
@@ -210,6 +237,7 @@ fn latest_pnpm() -> ToolchainAsk {
         node: None,
         manager: Some(ManagerAsk { tool: ManagerTool::Pnpm, version: None, major: None, hash: None }),
         bun: None,
+        program: None,
     }
 }
 
@@ -258,6 +286,7 @@ fn fetches_again_a_pnpm_kept_without_its_program() {
             hash: None,
         }),
         bun: None,
+        program: None,
     };
     for ask in [latest_pnpm(), pinned] {
         let folder = toolchains.provide(&ask).unwrap().parts[1].folder.clone();

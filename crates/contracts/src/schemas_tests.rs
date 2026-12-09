@@ -1,8 +1,8 @@
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use weft_domain::{
-    Cron, CronTask, DiskWrites, ManagerTool, ManagerVersion, MinuteTotals, ProjectBuild, Running,
-    ScreenshotToken, Site, SmokeTest, Toolchain, Version, Worker,
+    Cron, CronTask, DiskWrites, ManagerTool, ManagerVersion, MinuteTotals, ProgramVersion, ProjectBuild,
+    Running, ScreenshotToken, Site, SiteProgram, SmokeTest, Toolchain, Version, Worker,
 };
 
 use super::*;
@@ -71,6 +71,7 @@ fn a_running_deployment_is_written_as_its_shape_says() {
                         version: Version { major: 9, minor: 12, patch: 0 },
                     }),
                     bun: None,
+                    program: None,
                 }),
                 functions: vec!["api/hello".into()],
                 workers: vec![Worker { name: "queue".into(), command: "node queue.js".into() }],
@@ -84,8 +85,17 @@ fn a_running_deployment_is_written_as_its_shape_says() {
         let bare = Running { site, toolchain: None, functions: vec![], workers: vec![], crons: vec![] };
         same::<_, RunningShape>(&bare);
     }
-    same::<_, ToolchainShape>(&Toolchain { node: version(), manager: None, bun: None });
-    same::<_, ToolchainShape>(&Toolchain { node: version(), manager: None, bun: Some(version()) });
+    same::<_, ToolchainShape>(&Toolchain { node: version(), manager: None, bun: None, program: None });
+    same::<_, ToolchainShape>(&Toolchain {
+        node: version(),
+        manager: None,
+        bun: Some(version()),
+        program: None,
+    });
+    for program in SiteProgram::ALL {
+        let program = Some(ProgramVersion { program, version: version() });
+        same::<_, ToolchainShape>(&Toolchain { node: version(), manager: None, bun: None, program });
+    }
 }
 
 #[test]

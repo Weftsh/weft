@@ -72,7 +72,7 @@ mod tests {
     fn ran_on(node: Version, pnpm: Option<Version>) -> DeploySpec {
         let mut spec = DeploySpec::empty(ConfigKind::Detected);
         let manager = pnpm.map(|version| ManagerVersion { tool: ManagerTool::Pnpm, version });
-        spec.build.toolchain = Some(Toolchain { node, manager, bun: None });
+        spec.build.toolchain = Some(Toolchain { node, manager, bun: None, program: None });
         spec
     }
 
@@ -105,6 +105,9 @@ mod tests {
         write("rev_2.deploy.json", &DeploySpec::empty(ConfigKind::Detected));
         std::fs::write(shop.join("rev_3.deploy.json"), "not json").unwrap();
         let kept = kept_builds(&data.path().join("builds"));
-        assert_eq!(kept, [Toolchain { node: Version::new(20, 18, 1), manager: None, bun: None }]);
+        assert_eq!(
+            kept,
+            [Toolchain { node: Version::new(20, 18, 1), manager: None, bun: None, program: None }]
+        );
     }
 }

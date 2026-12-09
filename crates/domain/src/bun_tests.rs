@@ -14,7 +14,7 @@ fn server(node: Option<&str>, manager: Option<ManagerAsk>, engines_bun: Option<u
         build: BuildSettings {
             install_command: Some("npm install".to_owned()),
             framework: Some("express".to_owned()),
-            toolchain_ask: Some(ToolchainAsk { node, manager, bun: None }),
+            toolchain_ask: Some(ToolchainAsk { node, manager, bun: None, program: None }),
             bun: engines_bun,
             ..BuildSettings::default()
         },
