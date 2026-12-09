@@ -59,3 +59,7 @@ and where does it run?
   crate built from a second folder passed for the first one's (2ebeafb's `weft-contracts` was linked against
   07d2d2e's `weft-domain`, and failed to build). Each release's own crates are built again on every run; the
   dependencies from crates.io are built once for them all.
+- Its first runs on GitHub's runner, on 9 December 2026, with no release tag yet: run 48289996055 upgraded from one
+  release alone (main a week and a day before, ee1835d), green but short of N-2, so the workflow now refuses fewer
+  than two; run 48293881021 went from 0.0.1 (7cbe262) and 0.0.2 (abbae46) to this tree in under seven minutes, and
+  answered 94,267 visitors on each of the site and the app, none left unanswered.

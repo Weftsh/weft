@@ -58,7 +58,7 @@ the toolchain's `llvm-tools` (`rustup component add llvm-tools`) for coverage (d
 domain's mutation score (decision 0114), `cargo-fuzz` and the nightly toolchain `xtask/src/fuzz.rs` pins for fuzzing
 (decision 0117), ast-grep at the release `.unslop/requirements.txt` pins for the Rust rule pack (`pip install -r
 .unslop/requirements.txt` in a virtualenv, its `bin` on `PATH`; decision 0130), Semgrep at the release `.semgrep/requirements.txt` pins (`python3 -m venv ~/.cache/weft-semgrep &&
-~/.cache/weft-semgrep/bin/pip install -r .semgrep/requirements.txt`, then that folder's `bin` on `PATH`; decision 0119), docker for ZAP's image in `tools/zap-scan.sh` (decision 0120), moto's server for `tools/chaos-test.sh` (`pip install 'moto[server]'`, decision 0121), QEMU (`qemu-system-x86`, `qemu-utils`) and the musl target for `tools/vm-test.sh` (decision 0124), Java 11+ for TLC,
+~/.cache/weft-semgrep/bin/pip install -r .semgrep/requirements.txt`, then that folder's `bin` on `PATH`; decision 0119), docker for ZAP's image in `tools/zap-scan.sh` (decision 0120), moto's server for `tools/chaos-test.sh` (`pip install 'moto[server]'`, decision 0121), QEMU (`qemu-system-x86`, or `qemu-system-arm` and `qemu-efi-aarch64` on arm64, and `qemu-utils`) and the musl target for `tools/vm-test.sh` (decision 0124), Java 11+ for TLC,
 and Postgres (`initdb`, `pg_ctl`) for `weft-adapter-postgres`'s tests: `cargo xtask` starts a throwaway server
 for them on its own (decision 0004), and runc for `weft-adapter-runc`'s, which make real containers and so run as
 root: under `sudo -n` when the gates are not root (decision 0047), with nftables (`nft`) for the test that closes an
@@ -687,7 +687,7 @@ in `specs/features/chaos.feature`), the timed setup scenarios, each on a fresh r
 SSH running its agent in under 2 minutes, one serving a Next.js app built on it from nothing in under 5 and a change to
 it in under 3 more, and self-hosting reaching a first deploy in under 10, the last two on an arm64 runner as well
 (`tools/timed-test.sh`, decision 0123, its scenarios `@timed` in `specs/features/timed.feature`), the VM matrix, a fresh machine of each
-supported system booted from its own cloud image and taken from an install over SSH to a frozen app woken
+supported system booted from its own cloud image, on x86-64 and on GitHub's arm64 runner, and taken from an install over SSH to a frozen app woken
 (`tools/vm-test.sh`, decision 0124, its scenario `@vms` in `specs/features/vms.feature`), the vercel.json conformance
 corpus, every folder holding a vercel.json in the public repositories `tools/conformance/sources.tsv` pins, each deployed
 with no edits in ten parts and judged together, failing on any entry `tools/conformance/deployed.txt` lists that did not

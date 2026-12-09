@@ -84,7 +84,11 @@ export function InstallServer({
 
   return (
     <div className="grid gap-3 rounded-md border border-dashed border-border p-3">
-      <Command caption="Weft is not installed here yet. First add Weft's key to the server:" text={addKey} />
+      <Command
+        caption="Weft is not installed here yet. First add Weft's key to the server:"
+        text={addKey}
+        what={`the command that adds Weft's key to ${id}`}
+      />
       <div className="flex flex-wrap gap-2">
         {/* An install takes several seconds: the button says it is under way rather than looking pressed. */}
         <Button
@@ -100,7 +104,12 @@ export function InstallServer({
             Show the install script
           </Button>
         )}
-        <Button variant="link" aria-expanded={withPassword} onClick={() => setWithPassword(!withPassword)}>
+        <Button
+          variant="link"
+          aria-expanded={withPassword}
+          onClick={() => setWithPassword(!withPassword)}
+          aria-label={withPassword ? `Add the key instead to ${id}` : `Use a password instead for ${id}`}
+        >
           {withPassword ? "Add the key instead" : "Use a password instead"}
         </Button>
       </div>
@@ -135,6 +144,7 @@ export function InstallServer({
         <Command
           caption="Or run this on the server as root. It holds the server's own key: run it there and nowhere else."
           text={script}
+          what={`the install script for ${id}`}
         />
       ) : null}
     </div>

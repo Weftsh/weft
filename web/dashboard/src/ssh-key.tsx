@@ -45,7 +45,9 @@ export function SshKey({ server, onChanged }: { server: Server; onChanged: () =>
         ) : null}
       </p>
       {said ? <Notice>{said.text}</Notice> : null}
-      {said?.command ? <Command caption={said.caption ?? ""} text={said.command} /> : null}
+      {said?.command ? (
+        <Command caption={said.caption ?? ""} text={said.command} what={`the command for ${id}'s key`} />
+      ) : null}
       {refused ? (
         <div className="whitespace-pre-line">
           <Notice tone="error">{refused}</Notice>

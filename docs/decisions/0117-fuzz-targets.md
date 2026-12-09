@@ -76,5 +76,9 @@ toolchain and the workspace forbids `unsafe`?
   recursion, backtracking verbs, `\K`, `\G` and the absent operator, saying which, as the deploy's warnings say of
   a pattern that cannot be read. Both inputs are seeds (`found-...`); the two targets then ran four minutes each here
   (284,315 and 1,347,915 inputs) and found nothing.
+- With those fixed, every target ran its 20 minutes on the runner and found nothing (heavy run 48303619808, on
+  `fce085c`, 9 December 2026), in millions of inputs each: `proxy_header` 150.3 million, `query` 121.2 million,
+  `agent_protocol` 28.3 million, `request_values` 16.8 million, `url_path` 9.0 million, `config_files` 2.9 million,
+  `upload_archive` 2.2 million and `route_pattern` 1.4 million.
 - Coverage-guided fuzzing finds what a fixed seed set cannot, but only when someone starts it: like the other heavy
   suites, it runs before a release until the maintainer agrees to a schedule.

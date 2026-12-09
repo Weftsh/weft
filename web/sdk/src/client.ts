@@ -39,6 +39,9 @@ export function request<Id extends SessionOperationId>(id: Id, inputs: Inputs[Id
   const path = template.replace(/\{(\w+)\}/g, (_, name: string) => {
     const value = given[name];
     if (value === undefined) throw needs(name);
+    // A browser reads a segment of `.` or `..` as a step up the path, escaped or not, so `servers.remove` of `..`
+    // would go to `/v1/remove`: no name the API gives is either, and none is sent.
+    if (value === "." || value === "..") throw new ApiError(0, "invalid_input", `${name} cannot be "${value}"`);
     return encodeURIComponent(String(value));
   });
   const rest: Record<string, Value> = {};

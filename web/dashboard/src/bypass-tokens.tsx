@@ -21,6 +21,7 @@ function Made({ name, made }: { name: string; made: BypassMade }) {
       <Command
         caption={`A bypass token for ${name}'s ${opens}, shown this once: keep it in your CI's secrets. It opens them within seconds, once each server's router has it.`}
         text={made.token}
+        what={`the bypass token for ${name}`}
       />
       <p className="text-xs text-muted-foreground">
         <Words text="Send it in the `x-weft-protection-bypass` header; add `x-weft-set-bypass-cookie: true` to keep it in a browser." />

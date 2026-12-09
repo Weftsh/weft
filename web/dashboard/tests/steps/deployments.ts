@@ -145,7 +145,7 @@ Then("the API lists no deployments of {string}", async ({ request }, name: strin
 });
 
 Then("every control that moves production is marked for a person to confirm", async ({ page }) => {
-  const moves = page.getByRole("button", { name: /^(Promote|Roll back)$/ });
+  const moves = page.getByRole("button", { name: /^(Promote .+|Roll back)$/ });
   await expect(moves.first()).toBeVisible();
   expect(await moves.count()).toBeGreaterThanOrEqual(2);
   for (const control of await moves.all()) {

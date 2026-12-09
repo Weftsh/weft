@@ -216,9 +216,10 @@ status_of() { # <project>: the newest deployment's id and status
   weft --json deployments list "$1" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(*((d[0]["id"], d[0]["status"]) if d else ("-", "none")))'
 }
 last_line() { # <project> <deployment>: why its deployment failed, or else the build's last line, on one line and short
-  weft --json deployments logs "$1" "$2" --lines 40 > "$R/said.json" 2> /dev/null || : > "$R/said.json"
+  # The build's last thousand lines are kept whole in the log folder (the run's artifact), as <project>.build.log.
+  weft --json deployments logs "$1" "$2" --lines 1000 > "$R/said.json" 2> /dev/null || : > "$R/said.json"
   weft --json deployments list "$1" > "$R/listed.json" 2> /dev/null || : > "$R/listed.json"
-  python3 - "$2" "$R/said.json" "$R/listed.json" << 'PY'
+  python3 - "$2" "$R/said.json" "$R/listed.json" "$LOG/$1.build.log" << 'PY'
 import json, sys
 def load(path):
     try:
@@ -228,6 +229,8 @@ def load(path):
         return None
 deployment, said, listed = sys.argv[1], load(sys.argv[2]), load(sys.argv[3]) or []
 lines = [line.get("text", "").strip() for line in (said or {}).get("lines", [])]
+with open(sys.argv[4], "w") as kept:
+    kept.writelines(line.get("text", "").rstrip() + "\n" for line in (said or {}).get("lines", []))
 lines = [line for line in lines if line]
 why = next((d.get("error") for d in listed if d.get("id") == deployment), None)
 fallback = "the build printed nothing" if said is not None else "its log could not be read"
@@ -239,7 +242,7 @@ PY
 explain() { # <source> <folder>: after last_line, the build's last lines and the entry's vercel.json, for the job's log alone
   git -C "$1" show "FETCH_HEAD:$2/vercel.json" > "$R/config.json" 2> /dev/null || : > "$R/config.json"
   python3 - "$R/said.json" "$R/config.json" << 'PY'
-import json, sys
+import json, re, sys
 def load(path):
     try:
         with open(path) as file:
@@ -247,7 +250,17 @@ def load(path):
     except (OSError, ValueError):
         return None
 lines = [line.get("text", "").rstrip() for line in (load(sys.argv[1]) or {}).get("lines", [])]
-for line in [line for line in lines if line.strip()][-15:]:
+# A stack trace's frames are folded to its first two, so the error a build ends on, printed above its frames, is
+# among the lines shown rather than pushed out by them.
+frame = re.compile(r"^\s*(\S+:\s+)?at\s")
+shown, run = [], 0
+for line in [line for line in lines if line.strip()]:
+    run = run + 1 if frame.match(line) else 0
+    if run <= 2:
+        shown.append(line)
+    elif run == 3:
+        shown.append("        ... more frames")
+for line in shown[-25:]:
     print("    | " + line[:200])
 config = load(sys.argv[2])
 if config is not None:
@@ -339,7 +352,7 @@ while IFS=$'\t' read -r entry src top folder; do
     deploy_entry "$name"
   fi
   printf '%s\t%s\t%s\t%s\t%s\n' "$entry" "$outcome" "$code" "$why" "$first" | tee -a "$U/results.tsv" | cut -c1-240
-  [ "$status" != failed ] || explain "$src" "$folder"
+  [ "$status" != failed ] || { explain "$src" "$folder" && echo "    its build's whole log: log/$name.build.log"; }
   case "$status:$code" in failed:* | ready:4??) look "$name" "$id" "$src" "$folder" ;; esac
 done < "$R/mine.tsv"
 holds "When each entry of the corpus is deployed with no edits, as production"

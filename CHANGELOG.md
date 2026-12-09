@@ -188,6 +188,8 @@ The first release, 0.1.0, will hold everything below.
 - A self-hosted control plane logs, as it starts, every host it will reach, so a firewall can let out only those.
 - The dashboard runs only the code it was built with: each page's policy names its own inline scripts, so a script
   slipped into a page does not run, and no other site can frame it.
+- The dashboard and `@weft/app` never send a name of `.` or `..` in a request's path, which a browser or Node's
+  fetch reads as a step up the path, so a call cannot reach another route than the one asked for.
 - A build whose repository leaves a link where Weft writes the files it runs an app with (`.weft`, or a folder above
   the project's directory) fails, rather than writing them wherever the link leads on the server.
 
@@ -195,6 +197,8 @@ The first release, 0.1.0, will hold everything below.
 
 - The web dashboard, the `weft` command line (`--json` on every command) and an MCP server, all generated from one
   contract, and a skill that teaches coding agents to deploy and debug.
+- An agent that drives a browser of its own, as agent-browser does, can tell every control on every dashboard page
+  apart by its role and name: each deployment's Promote, each server's Copy and each Save says what it acts on.
 - Self-host the control plane on your own server in one command, or use the hosted service.
 - The HTTP API as an OpenAPI 3.1 document, served by every control plane at `/v1/openapi.json`, to generate a
   client from.

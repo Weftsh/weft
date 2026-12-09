@@ -109,7 +109,13 @@ export function FreezeSettings({
         ) : null}
       </div>
       <div>
-        <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>
+        <Button
+          type="submit"
+          variant="primary"
+          disabled={pending}
+          focusableWhenDisabled
+          aria-label="Save when apps freeze"
+        >
           {pending ? "Saving…" : "Save"}
         </Button>
       </div>

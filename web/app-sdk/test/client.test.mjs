@@ -42,6 +42,20 @@ test("says which variable is missing, when a call is made and not on import", as
   }
 });
 
+test("refuses a project fetch would read as a step up the path, before any request is made", async () => {
+  // `/v1/projects/../blobs` is `/v1/blobs` once fetch reads it, escaped or not.
+  for (const project of [".", ".."]) {
+    let asked = 0;
+    const fetch = /** @type {typeof globalThis.fetch} */ (async () => (asked++, new Response("{}")));
+    await assert.rejects(weft({ token: KEY, apiUrl: "http://127.0.0.1:1", project, fetch }).blobs.list(), (error) => {
+      assert.ok(error instanceof WeftError);
+      assert.equal(error.code, "not_configured");
+      return true;
+    });
+    assert.equal(asked, 0);
+  }
+});
+
 test("throws the API's refusal with its status, code and words, never the key", async () => {
   const refusal = { status: 403, code: "forbidden", message: "a preview's key cannot keep production's files" };
   const api = await standIn({ refuse: refusal });
