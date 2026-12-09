@@ -234,3 +234,20 @@ async fn signing_in_again_ends_the_browsers_previous_session() {
     assert!(state.accounts().signed_in(&first).await.unwrap().is_none(), "the old session ended");
     assert!(state.accounts().signed_in(&second).await.unwrap().is_some());
 }
+
+/// Browsers hold a form's redirect to the page's `form-action` too, so the CLI's sign-in page lets its form send
+/// the browser on to the CLI's own port on this computer, and to nowhere else: not another port, not another host.
+#[tokio::test]
+async fn the_cli_sign_in_page_may_send_its_form_on_to_the_cli_alone() {
+    let github = Arc::new(FakeGitHub::default());
+    let state = state().with_github(Arc::clone(&github));
+    let session = sign_in_again(&state, &github, None).await;
+    let mut ask = get("/v1/auth/cli?port=50123&state=abcdef0123456789abcd");
+    ask.headers_mut().insert(header::COOKIE, format!("weft_session={session}").parse().unwrap());
+    let response = router(state.clone()).oneshot(ask).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let policy = response.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap().to_owned();
+    assert!(policy.contains("; form-action 'self' http://127.0.0.1:50123; "), "{policy}");
+    assert_eq!(policy.matches("127.0.0.1").count(), 1, "{policy}");
+    assert!(!policy.contains("unsafe-inline") && policy.contains("frame-ancestors 'none'"), "{policy}");
+}

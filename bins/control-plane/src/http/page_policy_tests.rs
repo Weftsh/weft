@@ -3,7 +3,7 @@
 
 use axum::http::{Method, StatusCode, header};
 
-use super::{Inline, NOT_A_PAGE, of};
+use super::{Inline, NOT_A_PAGE, of, sending_forms_to};
 use crate::http::router;
 use crate::http::session_tests::send;
 use crate::http::tests::state;
@@ -37,6 +37,17 @@ fn names_each_inline_script_and_style_by_its_hash_and_nothing_inline_else() {
              form-action 'self'; frame-ancestors 'none'"
         )
     );
+}
+
+#[test]
+fn a_page_sending_its_form_to_a_program_here_may_send_it_there_and_nowhere_else() {
+    let domains =
+        weft_contracts::Domains { platform: "weft.test".into(), previews: "preview.weft.test".into() };
+    let html = "<!doctype html><style>body{color:red}</style><form method=post action=/v1/auth/cli></form>";
+    let sending = sending_forms_to(html, &domains, "http://127.0.0.1:50123").to_str().unwrap().to_owned();
+    let plain = policy(html);
+    assert_eq!(sending, plain.replace("form-action 'self';", "form-action 'self' http://127.0.0.1:50123;"));
+    assert!(plain.contains("form-action 'self'; "), "{plain}");
 }
 
 #[test]
