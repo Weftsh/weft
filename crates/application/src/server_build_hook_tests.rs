@@ -66,6 +66,7 @@ fn built_with(hooks: Option<&PutHook<'_>>, runner: &ScriptedRunner, routing: &st
         toolchains: None,
         say: &|_| {},
         hooks,
+        systems: None,
     };
     run_build(&request, &tools)
 }

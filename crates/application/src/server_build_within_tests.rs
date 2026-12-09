@@ -48,6 +48,7 @@ fn built(before: &[(&'static str, &'static str)], after: &[(&'static str, &'stat
         toolchains: None,
         say: &|_| {},
         hooks: None,
+        systems: None,
     };
     run_build(&request, &tools)
 }

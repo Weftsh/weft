@@ -160,10 +160,7 @@ impl Agent {
             root: root.as_ref(),
             say: &said,
         });
-        let source: &dyn Source = match &folder {
-            Some(folder) => folder,
-            None => &*self.source,
-        };
+        let source: &dyn Source = folder.as_ref().map_or(&*self.source, |folder| folder);
         // The project's folder, seeing the folders above it in the checkout: a monorepo's app takes its workspace's
         // package manager.
         let open = |dir: &Path| -> Box<dyn RepoFiles> { Box::new(FsRepo::within(workdir, dir)) };
@@ -179,9 +176,9 @@ impl Agent {
             cache: Some(&cache),
             toolchains: self.apps.toolchains(),
             hooks: Some(&hooks),
+            systems: None,
             say: &said,
         };
-        let image = format!("localhost/weft-{}", project.to_ascii_lowercase());
         let request = BuildRequest {
             repo: &repo,
             branch,
@@ -194,7 +191,7 @@ impl Agent {
             log: Some(log),
             pushed: *pushed,
             production: *production,
-            image: &image,
+            image: &format!("localhost/weft-{}", project.to_ascii_lowercase()),
             toolchain: toolchain.as_deref(),
             settings: Some(&**build),
             deployment: crate::vercel_vars::deployment(&job.work),
