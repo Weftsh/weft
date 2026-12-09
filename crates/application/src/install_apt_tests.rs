@@ -1,0 +1,92 @@
+//! The install script fetches the archive's indexes again while a mirror is part way through a sync, as Ubuntu's
+//! security archive was on 9 December 2026 ("File has unexpected size ... Mirror sync in progress?"), rather than stop
+//! the install on the first miss.
+
+use std::os::unix::fs::PermissionsExt;
+use std::process::Command;
+
+use weft_testkit::TempDir;
+
+use super::tests::{at, script};
+
+/// What running the script's `archive_indexes` did, with an `apt-get` whose first `failures` updates fail as a
+/// mirror mid-sync makes them fail, and a `sleep` that only notes how long it was asked to wait.
+struct Fetched {
+    succeeded: bool,
+    updates: usize,
+    waits: Vec<String>,
+    said: String,
+}
+
+fn fetch_indexes(failures: usize) -> Fetched {
+    let script = script();
+    let function = &script[at(&script, "# apt: begin")..at(&script, "# apt: end")];
+    let dir = TempDir::new("install-apt");
+    let programs = [
+        (
+            "apt-get",
+            "#!/bin/sh\n[ \"$1\" = update ] || exit 2\necho update >> \"$NOTES/updates\"\n\
+             [ \"$(wc -l < \"$NOTES/updates\")\" -gt \"$FAILURES\" ] && exit 0\n\
+             echo 'E: Failed to fetch http://security.ubuntu.com/ubuntu/dists/resolute-security/main/binary-arm64/\
+             Packages.xz  File has unexpected size (879460 != 879484). Mirror sync in progress?' >&2\nexit 100\n",
+        ),
+        ("sleep", "#!/bin/sh\necho \"$1\" >> \"$NOTES/waits\"\n"),
+    ];
+    for (name, body) in programs {
+        let path = dir.path().join(name);
+        std::fs::write(&path, body).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let path = format!("{}:{}", dir.path().display(), std::env::var("PATH").unwrap_or_default());
+    let out = Command::new("bash")
+        .arg("-c")
+        .arg(format!("set -euo pipefail\n{function}\narchive_indexes"))
+        .env("PATH", path)
+        .env("NOTES", dir.path())
+        .env("FAILURES", failures.to_string())
+        .output()
+        .unwrap();
+    let read = |name: &str| std::fs::read_to_string(dir.path().join(name)).unwrap_or_default();
+    Fetched {
+        succeeded: out.status.success(),
+        updates: read("updates").lines().count(),
+        waits: read("waits").lines().map(str::to_owned).collect(),
+        said: String::from_utf8_lossy(&out.stderr).into_owned(),
+    }
+}
+
+#[test]
+fn fetches_the_archives_indexes_once_when_the_mirror_is_whole() {
+    let fetched = fetch_indexes(0);
+    assert!(fetched.succeeded, "{}", fetched.said);
+    assert_eq!((fetched.updates, fetched.waits.len()), (1, 0));
+    assert_eq!(fetched.said, "");
+}
+
+#[test]
+fn fetches_the_archives_indexes_again_while_a_mirror_is_part_way_through_a_sync() {
+    let fetched = fetch_indexes(2);
+    assert!(fetched.succeeded, "{}", fetched.said);
+    assert_eq!(fetched.updates, 3);
+    assert_eq!(fetched.waits, ["10", "20"], "a little longer each time");
+    assert!(fetched.said.contains("Mirror sync in progress?"), "apt's own words are shown: {}", fetched.said);
+    assert!(fetched.said.contains("fetched again in 10 s"), "{}", fetched.said);
+}
+
+#[test]
+fn stops_the_install_with_apts_words_when_the_indexes_never_download() {
+    let fetched = fetch_indexes(usize::MAX);
+    assert!(!fetched.succeeded, "the install stops");
+    assert_eq!(fetched.updates, 5);
+    assert_eq!(fetched.waits, ["10", "20", "40", "60"], "two minutes and ten seconds in all, then no more");
+    assert!(fetched.said.contains("did not download after 5 tries"), "{}", fetched.said);
+}
+
+#[test]
+fn fetches_the_indexes_through_the_retrying_function_before_installing_anything() {
+    let script = script();
+    let body = &script[at(&script, "# apt: end")..];
+    let fetched = at(body, "archive_indexes\n");
+    assert!(fetched < at(body, "apt-get install"), "the indexes come first");
+    assert!(!body.contains("apt-get update"), "nothing fetches them without trying again");
+}

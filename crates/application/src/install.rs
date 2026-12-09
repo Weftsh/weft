@@ -78,6 +78,23 @@ router_port() {
   echo "$port"
 }
 # ports: end
+# apt: begin
+# The archive's indexes. A mirror part way through a sync serves some of them a moment apart, and apt-get says so
+# ("Mirror sync in progress?"); a little later they agree. Tried five times over two minutes, then the install stops
+# with apt's own words.
+archive_indexes() {
+  local try wait
+  for try in 1 2 3 4 5; do
+    apt-get update -qq && return 0
+    [ "$try" -lt 5 ] || break
+    case "$try" in 1) wait=10 ;; 2) wait=20 ;; 3) wait=40 ;; *) wait=60 ;; esac
+    echo "the archive's indexes did not all download, so they are fetched again in $wait s" >&2
+    sleep "$wait"
+  done
+  echo "the archive's indexes did not download after $try tries: apt-get says why above" >&2
+  return 1
+}
+# apt: end
 case "$(uname -m)" in
   x86_64|amd64) target=x86_64-unknown-linux-musl ;;
   aarch64|arm64) target=aarch64-unknown-linux-musl ;;
@@ -86,7 +103,7 @@ esac
 if [ "$(id -u)" -ne 0 ]; then echo "run this as root, or with sudo" >&2; exit 1; fi
 command -v systemctl >/dev/null || { echo "Weft runs as systemd services, and systemd is not here" >&2; exit 1; }
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq
+archive_indexes
 # runc: each app, and each build command, runs in a container of its own (decisions 0047 and 0062). nftables: the
 # apps' ports are closed to everything but this server (decision 0076). buildah, passt and uidmap: an app with a
 # Dockerfile is built into an image here, and runs in a network of its own (decision 0077).
@@ -338,3 +355,7 @@ mod lockdown_tests;
 #[cfg(test)]
 #[path = "install_runtime_tests.rs"]
 mod runtime_tests;
+
+#[cfg(test)]
+#[path = "install_apt_tests.rs"]
+mod apt_tests;
