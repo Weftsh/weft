@@ -195,17 +195,7 @@ fn build_fetched(
     if spec.build.dockerfile.is_some() {
         return crate::image_build::build_image(request, tools.images, spec, &dir, &env);
     }
-    // The install puts the dependencies' programs in place and runs with the toolchain's alone, as Vercel's does, so a
-    // `pnpm` a dependency installed never stands in for the one the build was given; the build and release commands
-    // find them first on their `PATH`.
-    let commands: Vec<(String, bool)> = [
-        (&spec.build.install_command, false),
-        (&spec.build.build_command, true),
-        (&spec.build.release_command, true),
-    ]
-    .into_iter()
-    .filter_map(|(command, programs)| Some((command.clone()?, programs)))
-    .collect();
+    let commands = commands_of(&spec);
     if let Err(reason) = crate::build_hook::put(tools, &spec, &dir) {
         return failed(reason, Some(spec));
     }
@@ -222,7 +212,10 @@ fn build_fetched(
     crate::build_cache::keep(request, tools, &caches);
     // Read again: what the build wrote is there now.
     match built_output(tools, &*(tools.open)(&dir), &spec) {
-        Ok(Some(output)) => BuildOutcome::built(output),
+        Ok(Some(mut output)) => match bun_for_output(tools, &mut output) {
+            Ok(()) => BuildOutcome::built(output),
+            Err(reason) => failed(reason, Some(output)),
+        },
         Ok(None) => {
             settle_output(&*(tools.open)(&dir), &mut spec);
             if spec.output.is_none() && spec.api_functions().is_none() && !spec.functions.is_empty() {
@@ -255,13 +248,45 @@ fn provide(
         },
     };
     let provided = toolchains.provide(&ask).map_err(|error| error.to_string())?;
+    say_parts(tools, &provided);
+    Ok(Some(provided))
+}
+
+/// Each part of a runtime, said in the build's log as it is found.
+fn say_parts(tools: &BuildTools<'_>, provided: &Provided) {
     for part in &provided.parts {
         match &part.fetched_from {
             Some(host) => (tools.say)(&format!("{}, fetched from {host}", part.name)),
             None => (tools.say)(&format!("{}, kept on this server", part.name)),
         }
     }
-    Ok(Some(provided))
+}
+
+/// The install, build and release commands, each with whether it finds the dependencies' programs first on its
+/// `PATH`. The install puts those programs in place and runs with the toolchain's alone, as Vercel's does, so a `pnpm`
+/// a dependency installed never stands in for the one the build was given.
+fn commands_of(spec: &DeploySpec) -> Vec<(String, bool)> {
+    [
+        (&spec.build.install_command, false),
+        (&spec.build.build_command, true),
+        (&spec.build.release_command, true),
+    ]
+    .into_iter()
+    .filter_map(|(command, programs)| Some((command.clone()?, programs)))
+    .collect()
+}
+
+/// The Bun a build output's functions ask for (decision 0159), now that its build has left it: fetched beside exactly
+/// the runtime the build ran on, and kept as what the deploy runs on. Nothing on a server that provides no runtime.
+fn bun_for_output(tools: &BuildTools<'_>, output: &mut DeploySpec) -> Result<(), String> {
+    output.settle_bun();
+    let (Some(toolchains), Some(ask)) = (tools.toolchains, output.bun_to_fetch()) else {
+        return Ok(());
+    };
+    let provided = toolchains.provide(&ask).map_err(|error| error.to_string())?;
+    say_parts(tools, &provided);
+    output.build.toolchain = Some(provided.toolchain);
+    Ok(())
 }
 
 /// What a first build asks for (a rebuild asks for exactly what its first build ran on): its preset's site program, or

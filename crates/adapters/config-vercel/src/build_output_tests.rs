@@ -28,19 +28,37 @@ fn sveltekit() -> MemoryFiles {
     ])
 }
 
+/// A build output whose functions are given to the runtimes named, by path.
+fn functions_on(runtimes: &[(&str, &str)]) -> DeploySpec {
+    let mut files = vec![(".vercel/output/config.json".to_owned(), r#"{"version": 3}"#.to_owned())];
+    for (name, runtime) in runtimes {
+        let config = format!(r#"{{"runtime": "{runtime}", "handler": "index.js"}}"#);
+        files.push((format!(".vercel/output/functions/{name}.func/.vc-config.json"), config));
+        files.push((
+            format!(".vercel/output/functions/{name}.func/index.js"),
+            "export default () => {}".to_owned(),
+        ));
+    }
+    let files: Vec<(&str, &str)> = files.iter().map(|(path, text)| (path.as_str(), text.as_str())).collect();
+    BuildOutputApi.load(&MemoryFiles::new(&files)).unwrap().unwrap()
+}
+
 #[test]
-fn says_a_bun_function_runs_on_node() {
-    let files = MemoryFiles::new(&[
-        (".vercel/output/config.json", r#"{"version": 3}"#),
-        (
-            ".vercel/output/functions/api.func/.vc-config.json",
-            r#"{"runtime": "bun1.x", "handler": "index.js"}"#,
-        ),
-        (".vercel/output/functions/api.func/index.js", "export default () => new Response('hi')"),
-    ]);
-    let spec = BuildOutputApi.load(&files).unwrap().unwrap();
-    let warning = spec.warnings.iter().find(|w| w.key == "functions/api.func").expect("a warning");
-    assert!(warning.message.contains("a Bun function: run by Node"), "{}", warning.message);
+fn runs_the_functions_it_gives_to_bun_on_bun() {
+    let spec = functions_on(&[("api", "bun1.x"), ("edge", "edge")]);
+    assert_eq!(spec.output.as_ref().unwrap().bun, ["api"]);
+    assert!(!spec.warnings.iter().any(|w| w.key == "functions/api.func"), "{:?}", spec.warnings);
+    let command = spec.web().map(|web| web.command.as_str());
+    assert_eq!(command, Some(weft_domain::OUTPUT_HOST_BUN_COMMAND), "no function of it asks for Node");
+
+    let mixed = functions_on(&[("api", "bun1.x"), ("fn", "nodejs22.x")]);
+    assert_eq!(mixed.output.as_ref().unwrap().bun, ["api"]);
+    let command = mixed.web().map(|web| web.command.as_str());
+    assert_eq!(command, Some(HOST_COMMAND), "Node's function keeps the host on Node, with Bun beside it");
+
+    let node = functions_on(&[("fn", "nodejs22.x")]);
+    assert!(node.output.as_ref().unwrap().bun.is_empty());
+    assert_eq!(node.web().map(|web| web.command.as_str()), Some(HOST_COMMAND));
 }
 
 #[test]
