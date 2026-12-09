@@ -122,6 +122,10 @@ cleanup() {
     for unit in agent runtime router; do
       on_vm "journalctl -u weft-$unit --no-pager -o cat -n 40" 2>&1 | grep -iv token | sed "s/^/the $unit said: /" >&2
     done
+    # What the machine was busy with: a first boot goes on after it takes SSH (cloud-init, snapd, apt's own timers), and
+    # an install Weft stopped waiting for goes on too, so where it had got to shows among the busiest processes.
+    on_vm 'cloud-init status --long 2>/dev/null | head -n 3; systemctl list-jobs --no-pager 2>/dev/null | head -n 12
+      ps -eo pid,etime,time,args --sort=-time | head -n 15' 2>&1 | grep -iv token | sed 's/^/the server was busy with: /' >&2
     # How a wake went is in the project's own log, where the agent notes a snapshot it could not restore; and a restore
     # that has not ended shows on the server as CRIU still running, with its own log of how far it got.
     weft logs hello --lines 30 2>&1 | grep -iv token | sed 's/^/the project logged: /' >&2
