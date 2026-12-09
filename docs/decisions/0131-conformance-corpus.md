@@ -55,3 +55,30 @@ corpus, how is one entry judged, where does it run, and how does a drop block a 
   suites with `suites=conformance` on it, then start the release.
 - Netlify, Render, Fly and Railway, when their adapters arrive, each get a corpus of their own the same way (PRD: "its
   own conformance corpus").
+
+## Where it stands
+
+On 9 December 2026 (heavy run 48236119488, at `8a9f81f`), 76 of the 96 entries deployed: 79.2%, under the 90% the PRD
+sets for general availability. Each of the other twenty was read for why, from the job's log and, where that cut the
+reason off, from a run by hand of the entry alone. None found a difference to Vercel for Weft to build:
+
+- **Seven use `services`** (`services/*`, `websockets/flask-ai-chat` and `fastapi-ai-chat`, `container-images/demo`):
+  several services from one repository, which the PRD puts after v1. Each is refused with that reason.
+- **Seven need values their own Deploy button asks for** (its `env=`), which the corpus does not give: API keys for
+  Moralis (`solutions/mint-nft`), ConfigCat, Upstash, Optimizely, Split and PostHog (`edge-middleware/*`), and a
+  Neptune graph (`solutions/aws-neptune-analytics`).
+- **Two need a database their Deploy button adds** (`products` of `postgres` and `redis`): `storage/postgres-sveltekit`
+  imports `POSTGRES_URL` from SvelteKit's `$env/static/private`, which fails its build when unset, and
+  `storage/kv-redis-sveltekit` builds and answers 500 with no Redis to reach.
+- **Four fail against the dependencies their own lockfile pins**, which a Vercel build installs the same way:
+  `solutions/web3-authentication` and `web3-data-fetching` stop at TypeScript errors in their own pages;
+  `framework-boilerplates/storybook` pins Storybook 7.6's Next.js framework beside Next.js 16, which no longer has the
+  `next/config` it requires ("Cannot find module 'next/config'"); and `solutions/platforms-slate-supabase` imports
+  `/fonts/stylesheet.css`, which its `public/` does not hold and Next.js 16's Turbopack refuses ("server relative
+  imports are not implemented yet"), besides the keys its Deploy button asks for.
+
+So what holds the rate down is what the corpus is: with `services` built, 83 of 96 would deploy. The target stays the
+PRD's; reaching it needs the corpus to give its entries the values their Deploy buttons ask for, or `services`, which
+waits for the PRD to bring it forward. A failed entry's whole build log is kept in the run's artifact
+(`log/<project>.build.log`), and the job's log folds a stack trace's frames, so the error above them shows: the last
+fifteen lines it printed until then were storybook's frames alone.
