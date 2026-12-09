@@ -1,0 +1,229 @@
+//! Every operation in the contract as an MCP tool (JSON-RPC 2.0), with no code per operation: the method and
+//! path come from the contract, the inputs named in the path fill it, and the rest form the JSON body (or the
+//! query, for a read or a removal). A flag (`dry_run`) is a boolean; every other input is text. A write's tool
+//! also takes an `idempotency_key`, sent as the header. So the MCP surface cannot drift from the API.
+//!
+//! Nothing here does I/O: `weft mcp` serves it over stdin and stdout (decision 0008), and the control plane at
+//! `/v1/mcp` over HTTP (decision 0161), each performing a tool's call its own way.
+
+use serde_json::{Map, Value, json};
+
+use crate::idempotency::IDEMPOTENCY_KEY_ARGUMENT;
+use crate::{ApiError, Method, OPERATIONS, Operation};
+
+/// The version of MCP this server speaks, which `initialize` answers with.
+pub const PROTOCOL_VERSION: &str = "2025-06-18";
+
+/// The versions a client may name in the `MCP-Protocol-Version` header over HTTP. This server answers each as
+/// `PROTOCOL_VERSION` does: tools, called and listed, are all it offers, and they are the same in each.
+pub const PROTOCOL_VERSIONS: [&str; 3] = ["2025-03-26", "2025-06-18", "2025-11-25"];
+
+/// What a message needs: an answer now, an operation performed first, or nothing (a notification).
+#[derive(Debug)]
+pub enum Step {
+    Answer(Value),
+    Call(ToolCall),
+    Notification,
+}
+
+/// A tool's call, checked against its operation's inputs: what to perform, and how to answer once it is done.
+#[derive(Debug)]
+pub struct ToolCall {
+    id: Value,
+    pub op: &'static Operation,
+    pub arguments: Map<String, Value>,
+}
+
+impl ToolCall {
+    /// The answer to the call, from what the API said.
+    #[must_use]
+    pub fn finish(self, outcome: Result<Value, ApiError>) -> Value {
+        let result = match outcome {
+            Ok(value) => json!({
+                "content": [{ "type": "text", "text": serde_json::to_string_pretty(&value).unwrap_or_default() }],
+                "isError": false
+            }),
+            Err(error) => tool_error(&format!(
+                "{} ({})",
+                error.message,
+                serde_json::to_value(error.code).unwrap_or_default().as_str().unwrap_or("error")
+            )),
+        };
+        answer(self.id, result)
+    }
+}
+
+/// Reads one message.
+#[must_use]
+pub fn step(message: &str) -> Step {
+    let request: Value = match serde_json::from_str(message) {
+        Ok(request) => request,
+        Err(error) => return Step::Answer(failure(Value::Null, -32700, &format!("parse error: {error}"))),
+    };
+    let Some(id) = request.get("id").cloned() else {
+        return Step::Notification;
+    };
+    let method = request.get("method").and_then(Value::as_str).unwrap_or_default();
+    Step::Answer(match method {
+        "initialize" => answer(
+            id,
+            json!({
+                "protocolVersion": PROTOCOL_VERSION,
+                "capabilities": { "tools": {} },
+                "serverInfo": { "name": "weft", "version": crate::VERSION }
+            }),
+        ),
+        "ping" => answer(id, json!({})),
+        "tools/list" => answer(id, json!({ "tools": OPERATIONS.iter().map(tool).collect::<Vec<_>>() })),
+        "tools/call" => match checked(request.get("params")) {
+            Ok((op, arguments)) => return Step::Call(ToolCall { id, op, arguments }),
+            Err(refused) => answer(id, refused),
+        },
+        _ => failure(id, -32601, &format!("method not found: {method}")),
+    })
+}
+
+/// Performs one operation with a tool's arguments, as whoever serves the tools reaches the API.
+pub type Perform<'a> = dyn Fn(&Operation, &Map<String, Value>) -> Result<Value, ApiError> + 'a;
+
+/// The answer to one message, performing a tool's call with `call`; `None` for a notification.
+pub fn handle(message: &str, call: &Perform<'_>) -> Option<Value> {
+    match step(message) {
+        Step::Answer(answer) => Some(answer),
+        Step::Call(tool_call) => {
+            let outcome = call(tool_call.op, &tool_call.arguments);
+            Some(tool_call.finish(outcome))
+        }
+        Step::Notification => None,
+    }
+}
+
+/// One operation as an HTTP request: its method, its path with the query, its body, and its idempotency key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OperationRequest {
+    pub method: Method,
+    pub path: String,
+    /// The JSON body, for every method but `GET` and `DELETE`, which put their inputs in the query.
+    pub body: Option<Value>,
+    pub idempotency_key: Option<String>,
+}
+
+/// How the API is asked for `op` with `inputs`: each input named in the path fills it, the rest go in the query
+/// (`GET`, `DELETE`) or the body, and an idempotency key goes in its header, never in the path or the body.
+#[must_use]
+pub fn request_of(op: &Operation, inputs: &Map<String, Value>) -> OperationRequest {
+    let mut path = op.path.to_owned();
+    let mut body = Map::new();
+    let mut query = Vec::new();
+    let idempotency_key = inputs.get(IDEMPOTENCY_KEY_ARGUMENT).and_then(Value::as_str).map(str::to_owned);
+    for (name, value) in inputs.iter().filter(|(name, _)| *name != IDEMPOTENCY_KEY_ARGUMENT) {
+        let text = value.as_str().map_or_else(|| value.to_string(), str::to_owned);
+        if op.in_path(name) {
+            path = path.replace(&format!("{{{name}}}"), &segment(&text));
+        } else if op.uses_query() {
+            query.push(format!("{}={}", segment(name), segment(&text)));
+        } else {
+            body.insert(name.clone(), value.clone());
+        }
+    }
+    if !query.is_empty() {
+        path = format!("{path}?{}", query.join("&"));
+    }
+    let body = (!op.uses_query()).then_some(Value::Object(body));
+    OperationRequest { method: op.method, path, body, idempotency_key }
+}
+
+/// `value` as one path segment or query value: letters, digits, `-` and `_` as they are, every other byte
+/// percent-encoded, so no input can add a segment, a query parameter or a fragment.
+#[must_use]
+pub fn segment(value: &str) -> String {
+    value
+        .bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b == b'-' || b == b'_' {
+                char::from(b).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
+
+fn tool(op: &Operation) -> Value {
+    let properties: Map<String, Value> = op
+        .inputs
+        .iter()
+        .map(|input| {
+            let kind = if input.flag { "boolean" } else { "string" };
+            (input.name.to_owned(), json!({ "type": kind, "description": input.summary }))
+        })
+        .chain(writes(op).then(|| {
+            (IDEMPOTENCY_KEY_ARGUMENT.to_owned(), json!({ "type": "string", "description": KEY_SUMMARY }))
+        }))
+        .collect();
+    let required: Vec<&str> = op.inputs.iter().filter(|i| i.required).map(|i| i.name).collect();
+    json!({
+        "name": op.mcp_tool,
+        "description": op.summary,
+        "inputSchema": { "type": "object", "properties": properties, "required": required, "additionalProperties": false }
+    })
+}
+
+/// What a write's tool says of its idempotency key.
+const KEY_SUMMARY: &str =
+    "Send the same key when you retry this call: it then happens once, and the first answer comes back";
+
+/// Whether `op` changes something, and so takes an idempotency key.
+fn writes(op: &Operation) -> bool {
+    op.method != Method::Get
+}
+
+/// The operation a call names, with its arguments, or the tool error that says why it cannot be made.
+fn checked(params: Option<&Value>) -> Result<(&'static Operation, Map<String, Value>), Value> {
+    let name = params.and_then(|p| p.get("name")).and_then(Value::as_str).unwrap_or_default();
+    let Some(op) = OPERATIONS.iter().find(|op| op.mcp_tool == name) else {
+        return Err(tool_error(&format!("there is no tool called `{name}`")));
+    };
+    let arguments =
+        params.and_then(|p| p.get("arguments")).and_then(Value::as_object).cloned().unwrap_or_default();
+    if let Some(missing) =
+        op.inputs.iter().find(|i| i.required && !arguments.get(i.name).is_some_and(Value::is_string))
+    {
+        return Err(tool_error(&format!("`{}` is required: {}", missing.name, missing.summary)));
+    }
+    let known =
+        |k: &str| op.inputs.iter().any(|i| i.name == k) || (writes(op) && k == IDEMPOTENCY_KEY_ARGUMENT);
+    if let Some(unknown) = arguments.keys().find(|k| !known(k)) {
+        return Err(tool_error(&format!("`{name}` takes no `{unknown}`")));
+    }
+    if let Some(flag) =
+        op.inputs.iter().find(|i| i.flag && arguments.get(i.name).is_some_and(|v| !v.is_boolean()))
+    {
+        return Err(tool_error(&format!("`{}` is true or false: {}", flag.name, flag.summary)));
+    }
+    Ok((op, arguments))
+}
+
+fn tool_error(message: &str) -> Value {
+    json!({ "content": [{ "type": "text", "text": message }], "isError": true })
+}
+
+fn answer(id: Value, result: Value) -> Value {
+    message(id, "result", result)
+}
+
+fn failure(id: Value, code: i64, text: &str) -> Value {
+    message(id, "error", json!({ "code": code, "message": text }))
+}
+
+fn message(id: Value, kind: &str, body: Value) -> Value {
+    let mut message = Map::new();
+    message.insert("jsonrpc".to_owned(), Value::from("2.0"));
+    message.insert("id".to_owned(), id);
+    message.insert(kind.to_owned(), body);
+    Value::Object(message)
+}
+
+#[cfg(test)]
+#[path = "mcp_tests.rs"]
+mod tests;
