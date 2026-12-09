@@ -36,7 +36,9 @@ Read from the published `@vercel/frameworks` 3.35.1 and `@vercel/static-build` 3
   (decision 0084), and keeps its filesystem. Each command of such a build runs in a container whose whole system is that
   filesystem, read-only, in place of the server's: it sees Ruby, Bundler, a compiler and Debian's libraries, and of the
   server only its own checkout at `/weft/build`, its home, the build's Node toolchain when there is a `package.json`,
-  and the resolver and the certificate files the agent's settings name, read-only, as every build has them. The image's
+  and the resolver, read-only, as every build has it. The certificate files the agent's settings name are shown to it
+  read-only at `/weft/certificates`, and `SSL_CERT_FILE` and `NODE_EXTRA_CA_CERTS` name them there: the image's own
+  folders on the way to the server's path may shut out the build's user (Ruby's image keeps `/root` to root alone). The image's
   own variables (`LANG`, `RUBY_VERSION`) reach the commands, with Vercel's `BUNDLE_*` settings and `GEM_HOME` over
   them, and `BUNDLE_APP_CONFIG` the project's own `.bundle`, Bundler's default, which Ruby's image moves elsewhere. The
   build command and the release command find the gems' programs, `vendor/bin` and the gems' own `bin`, after the
@@ -73,4 +75,7 @@ Hugo, Brunch and Zola, the install with and without a `Gemfile` and a `package.j
 Ruby, the checkout at `/weft/build`, the gems' programs, the build's Node and Bundler's settings, and none of the server's
 own folders (`builds_image_tests.rs`). The scenarios in `specs/features/ruby-sites.feature` deploy a Jekyll site whose
 `jekyll` builds only with Vercel's settings for Bundler, pull the system once and keep it, and fail a build on a server
-that cannot build images, saying why.
+that cannot build images, saying why. By hand (`docs/e2e.md`, flow 137), a real Jekyll 4 site and a real Middleman 4
+site built on the pinned image, their gems' native code compiled by its compiler, and were served; a second build
+installed no gem; and a build there saw none of the server but its own checkout and home. That run found the
+certificates a build could not reach under the image's `/root`, which `/weft/certificates` answers.
