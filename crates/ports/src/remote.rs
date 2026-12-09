@@ -72,8 +72,10 @@ pub enum RemoteError {
     KeyRefused(String),
     #[error("the server refused the password for {0}")]
     PasswordRefused(String),
-    #[error("the command was still running after {0} seconds")]
-    TimedOut(u64),
+    /// Weft stopped waiting for the command: `said` is what it had written by then, its output and then its
+    /// errors.
+    #[error("the command was still running after {seconds} seconds")]
+    TimedOut { seconds: u64, said: Vec<u8> },
     #[error("the SSH connection failed: {0}")]
     Failed(String),
 }
@@ -83,6 +85,7 @@ pub enum RemoteError {
 /// - `run` connects as the target's user with its credential, runs `command` with `stdin` on its standard input
 ///   (then closed), and waits for it to exit, up to `limit`. It returns the exit status, both outputs, and
 ///   the key the server presented.
+/// - A command still running at `limit` is `TimedOut`, with what it had said by then.
 /// - With `host_key` given, a server presenting any other key is `HostKeyChanged`, and nothing is run.
 /// - A server that does not accept the key is `KeyRefused`; one that does not accept the password,
 ///   `PasswordRefused`.

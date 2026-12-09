@@ -1,6 +1,7 @@
 //! Servers reachable over SSH, in memory: each has a host key, each user's `authorized_keys` and password, and a
 //! function that answers the commands run on it. A key edit's script is applied to the lines as the real one
-//! would (`KeyEdit::apply`). What was run is kept, so a test can say nothing else was.
+//! would (`KeyEdit::apply`). A command can be made to outlast any wait, having said what its answer gives. What was run
+//! is kept, so a test can say nothing else was.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -30,6 +31,8 @@ struct Host {
     /// Each user's password, for those that have one.
     passwords: HashMap<String, String>,
     answer: Answer,
+    /// Commands that run on past any wait.
+    outlasting: Vec<String>,
 }
 
 impl Host {
@@ -85,6 +88,7 @@ impl FakeServers {
             authorized: HashMap::new(),
             passwords: HashMap::new(),
             answer: Arc::new(answer),
+            outlasting: Vec::new(),
         };
         inner.hosts.insert(host.to_owned(), server);
         host_key
@@ -107,6 +111,13 @@ impl FakeServers {
             let kept: Vec<&str> =
                 lines.lines().filter(|line| !line.split([' ', '\t']).any(|f| f == key)).collect();
             *lines = kept.iter().map(|line| format!("{line}\n")).collect();
+        }
+    }
+
+    /// Has `command` run on `host` past any wait, having said what `host`'s answer gives for it.
+    pub fn outlasting(&self, host: &str, command: &str) {
+        if let Some(server) = lock(&self.inner).hosts.get_mut(host) {
+            server.outlasting.push(command.to_owned());
         }
     }
 
@@ -146,10 +157,10 @@ impl RemoteShell for FakeServers {
         remote: &Remote<'_>,
         command: &str,
         stdin: &[u8],
-        _limit: Duration,
+        limit: Duration,
     ) -> Result<Ran, RemoteError> {
         let target = remote.target;
-        let (answer, host_key) = {
+        let (answer, host_key, outlasts) = {
             let mut inner = lock(&self.inner);
             let server = inner.hosts.get(&target.host).ok_or_else(|| {
                 RemoteError::Unreachable(format!("no server answers at {}:{}", target.host, target.port))
@@ -160,6 +171,7 @@ impl RemoteShell for FakeServers {
             }
             server.admits(&format!("{}@{}", target.user, target.host), &target.user, remote.credential)?;
             let answer = Arc::clone(&server.answer);
+            let outlasts = server.outlasting.iter().any(|outlasting| outlasting == command);
             let edited = (command == KEY_EDIT_COMMAND).then(|| KeyEdit::read(stdin)).flatten();
             if let Some(edit) = edited
                 && let Some(server) = inner.hosts.get_mut(&target.host)
@@ -176,9 +188,12 @@ impl RemoteShell for FakeServers {
             if edited.is_some() {
                 return Ok(Ran { host_key, status: Some(0), stdout: Vec::new(), stderr: Vec::new() });
             }
-            (answer, host_key)
+            (answer, host_key, outlasts)
         };
         let (status, stdout, stderr) = answer(command, stdin);
+        if outlasts {
+            return Err(RemoteError::TimedOut { seconds: limit.as_secs(), said: [stdout, stderr].concat() });
+        }
         Ok(Ran { host_key, status: Some(status), stdout, stderr })
     }
 }
@@ -187,7 +202,7 @@ impl RemoteShell for FakeServers {
 mod tests {
     use weft_domain::SshTarget;
     use weft_ports::SshKeys;
-    use weft_testkit::remote_shell::{TestServer, answer};
+    use weft_testkit::remote_shell::{OUTLASTS, TestServer, answer};
 
     use super::*;
     use crate::TestSshKeys;
@@ -198,6 +213,7 @@ mod tests {
         let (ours, theirs) = (keys.generate("weft@srv_1"), keys.generate("someone"));
         let (own, fresh) = (keys.generate("owner@laptop"), keys.generate("weft@srv_1"));
         servers.add("203.0.113.10", answer);
+        servers.outlasting("203.0.113.10", OUTLASTS);
         servers.authorize("203.0.113.10", "deploy", &own.public);
         servers.authorize("203.0.113.10", "deploy", &ours.public);
         servers.set_password("203.0.113.10", "deploy", "correct horse");
