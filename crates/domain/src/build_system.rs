@@ -36,8 +36,9 @@ impl BuildSystem {
 
     /// The variables every command of a build in `dir` (the project's folder) has on it: Bundler's settings as
     /// Vercel's install gives them (`@vercel/static-build`), which the build's own commands keep, so that `bundle exec`
-    /// and the programs in `vendor/bin` find what the install put in `vendor/bundle`; and `GEM_HOME` in that folder, as
-    /// Vercel's build sets it, which is where a newer Bundler a lockfile asks for goes.
+    /// and the programs in `vendor/bin` find what the install put in `vendor/bundle`; `GEM_HOME` in that folder, as
+    /// Vercel's build sets it, which is where a newer Bundler a lockfile asks for goes; and Bundler's own settings read
+    /// from the project's `.bundle`, its default, which an image may have moved (Ruby's official image does).
     pub fn variables(self, dir: &Path) -> Vec<(String, String)> {
         match self {
             Self::Ruby => {
@@ -51,10 +52,11 @@ impl BuildSystem {
                     ("BUNDLE_DISABLE_VERSION_CHECK", "1"),
                 ];
                 let gems = ("GEM_HOME".to_owned(), dir.join(Self::GEMS).display().to_string());
+                let own = ("BUNDLE_APP_CONFIG".to_owned(), dir.join(".bundle").display().to_string());
                 settings
                     .map(|(name, value)| (name.to_owned(), value.to_owned()))
                     .into_iter()
-                    .chain([gems])
+                    .chain([gems, own])
                     .collect()
             }
         }
@@ -83,6 +85,7 @@ mod tests {
         assert_eq!(get("BUNDLE_CACHE_PATH"), Some("vendor/cache"));
         assert_eq!(get("BUNDLE_DISABLE_SHARED_GEMS"), Some("1"));
         assert_eq!(get("GEM_HOME"), Some("/weft/build/site/vendor/bundle/ruby/3.3.0"));
+        assert_eq!(get("BUNDLE_APP_CONFIG"), Some("/weft/build/site/.bundle"));
         let programs = BuildSystem::Ruby.programs(dir);
         assert_eq!(programs[0], Path::new("/weft/build/site/vendor/bin"));
         assert_eq!(programs[1], Path::new("/weft/build/site/vendor/bundle/ruby/3.3.0/bin"));
