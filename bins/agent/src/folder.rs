@@ -136,7 +136,7 @@ fn nest<'r>(into: &Path, root: &'r RootDirectory) -> Result<Option<&'r RootDirec
         return Ok(None);
     }
     let staging = crate::archive::beside(into, "nesting");
-    let _ = std::fs::remove_dir_all(&staging);
+    let _ = crate::tree::remove(&staging);
     let moved = std::fs::rename(into, &staging)
         .and_then(|()| at.parent().map_or(Ok(()), std::fs::create_dir_all))
         .and_then(|()| std::fs::rename(&staging, &at));

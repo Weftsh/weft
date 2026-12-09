@@ -26,7 +26,7 @@ impl Agent {
         let spec = match built {
             Ok(Some(spec)) => spec,
             other => {
-                let _ = std::fs::remove_dir_all(workdir);
+                let _ = crate::tree::remove(workdir);
                 return other.map(|_| ());
             }
         };
@@ -47,7 +47,7 @@ impl Agent {
             ),
         };
         self.note(project, revision, &text);
-        let _ = std::fs::remove_dir_all(workdir);
+        let _ = crate::tree::remove(workdir);
         let _ = std::fs::remove_file(&saved);
         Ok(())
     }

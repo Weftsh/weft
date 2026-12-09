@@ -56,7 +56,7 @@ impl Agent {
         self.apps.build_logs.start_as(&log, project, revision, &process, &env)?;
         let ran = one_off.run_in_copy(project, revision, command, &env, &copy, &log);
         self.apps.build_logs.finish_as(&process);
-        let _ = std::fs::remove_dir_all(&copy);
+        let _ = crate::tree::remove(&copy);
         let ended = ran.map_err(|why| redact(&why, secrets(&env)))?;
         worked.exit_code = ended.exit_code.filter(|_| !ended.timed_out);
         match worked.exit_code {
@@ -161,7 +161,7 @@ fn image_env(image: &ImageConfig, app: &BTreeMap<String, String>) -> Vec<(String
 /// A copy of `build` at `copy`, sharing its blocks where the filesystem can (`--reflink=auto`), its owners, modes
 /// and links kept.
 pub(crate) fn copy_build(build: &Path, copy: &Path) -> Result<(), String> {
-    let _ = std::fs::remove_dir_all(copy);
+    let _ = crate::tree::remove(copy);
     let made = copy.parent().map_or(Ok(()), std::fs::create_dir_all);
     made.map_err(|e| format!("cannot make a folder for the run's copy of the build: {e}"))?;
     let status = std::process::Command::new("cp")
@@ -173,7 +173,7 @@ pub(crate) fn copy_build(build: &Path, copy: &Path) -> Result<(), String> {
     if status.success() {
         Ok(())
     } else {
-        let _ = std::fs::remove_dir_all(copy);
+        let _ = crate::tree::remove(copy);
         Err(format!("cannot copy the build to run the command in: cp {status}"))
     }
 }
@@ -184,7 +184,7 @@ pub(crate) fn copy_build(build: &Path, copy: &Path) -> Result<(), String> {
 pub(crate) fn clear_runs(data_dir: &Path) {
     for left in std::fs::read_dir(data_dir.join("runs")).into_iter().flatten().flatten() {
         let path = left.path();
-        drop(if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) });
+        drop(if path.is_dir() { crate::tree::remove(&path) } else { std::fs::remove_file(&path) });
     }
 }
 

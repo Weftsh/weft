@@ -59,5 +59,13 @@ toolchain and the workspace forbids `unsafe`?
 - The first runs, a minute per target, found the router's percent-decoders lenient: `%+2` read as byte 2 (Rust's
   number parser takes a leading `+`) and `%E` at the end of a parameter as byte 14. One strict decoder now serves the
   three routes that had their own, and both inputs are seeds (`found-...`).
+- The first run on GitHub's runner (heavy run 48291857752, 9 December 2026) found, 14 seconds into `upload_archive`, an
+  uploaded folder whose entry gave it mode 0377: tar set it as given, and an agent that is not root (as the runner's
+  user is, and an installed agent) could neither list it to remove its unpacking folder nor, later, remove the build.
+  Root lists any folder, which is why it never showed here. An upload's folders are now 0755, whatever their entries
+  say, and the agent removes what it made whole, opening a folder to its owner where it must (a cache's read-only
+  folders, as Go's module cache has). The input is a seed (`found-a-folder-its-owner-cannot-list`); the target then
+  ran five minutes as `nobody` (348,317 inputs) and found nothing. Run a finding that reads or removes files as a user,
+  not root: `setpriv --reuid=65534 --regid=65534 --clear-groups` with a `TMPDIR` that user owns.
 - Coverage-guided fuzzing finds what a fixed seed set cannot, but only when someone starts it: like the other heavy
   suites, it runs before a release until the maintainer agrees to a schedule.
