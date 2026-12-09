@@ -80,6 +80,8 @@ interface RowProps {
   /** What moves production from this row: promoting it, or rolling back from it. */
   readonly move?: {
     readonly label: "Promote" | "Roll back";
+    /** The button's name: its label, and for Promote which deployment, so each row's is its own. */
+    readonly names: string;
     readonly confirm: string;
     readonly act: () => Promise<void>;
   };
@@ -131,7 +133,7 @@ function Row({ name, deployment, address, jobs, move }: RowProps) {
       </div>
       {move ? (
         <div>
-          <Button size="sm" onClick={move.act} data-agent-confirm={move.confirm}>
+          <Button size="sm" onClick={move.act} data-agent-confirm={move.confirm} aria-label={move.names}>
             {move.label}
           </Button>
         </div>
@@ -177,11 +179,13 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
   const moveFrom = (deployment: Deployment): RowProps["move"] => {
     if (deployment.production) {
       if (!another) return undefined;
-      return { label: "Roll back", confirm: ROLLS_BACK, act: act(() => call("projects.rollback", { name })) };
+      const back = act(() => call("projects.rollback", { name }));
+      return { label: "Roll back", names: "Roll back", confirm: ROLLS_BACK, act: back };
     }
     if (deployment.status !== "ready") return undefined;
     const promote = () => call("deployments.promote", { name, id: deployment.id });
-    return { label: "Promote", confirm: MOVES_PRODUCTION, act: act(promote) };
+    const which = [deployment.branch, deployment.commit?.slice(0, 7), deployment.id].filter(Boolean).join(" ");
+    return { label: "Promote", names: `Promote ${which}`, confirm: MOVES_PRODUCTION, act: act(promote) };
   };
 
   const heading = (

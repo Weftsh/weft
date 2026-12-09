@@ -75,7 +75,7 @@ When(
 When("I copy the command that adds that server's key", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const server = row(page, thatServer().id);
-  await server.getByRole("button", { name: "Copy" }).click();
+  await server.getByRole("button", { name: "Copy the command that adds" }).click();
   await expect(server.getByText("Copied.")).toBeVisible();
 });
 

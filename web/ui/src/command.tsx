@@ -1,13 +1,14 @@
 "use client";
 
 // A command or script to run somewhere else (on a server, in a terminal): shown whole, wrapped rather than cut
-// off, with a button that copies it. Whether it copied is said in words, which a screen reader announces.
+// off, with a button that copies it, named for what it copies (`what`), so a screen reader or a browser agent tells
+// one Copy from another. Whether it copied is said in words, which a screen reader announces.
 
 import { useState } from "react";
 
 import { Button } from "./button.tsx";
 
-export function Command({ caption, text }: { caption: string; text: string }) {
+export function Command({ caption, text, what }: { caption: string; text: string; what: string }) {
   const [copied, setCopied] = useState<boolean>();
   async function copy() {
     try {
@@ -28,7 +29,7 @@ export function Command({ caption, text }: { caption: string; text: string }) {
         {text}
       </pre>
       <div className="flex flex-wrap items-center gap-3">
-        <Button size="sm" onClick={copy}>
+        <Button size="sm" onClick={copy} aria-label={`Copy ${what}`}>
           Copy
         </Button>
         <span role="status" className="text-xs text-muted-foreground">

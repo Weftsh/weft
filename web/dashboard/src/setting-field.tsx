@@ -64,7 +64,13 @@ export function SettingField({
         />
         {/* Level with the input: its label is 20px tall, then a 6px gap. */}
         <div className="sm:pt-[26px]">
-          <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={pending}
+            focusableWhenDisabled
+            aria-label={`Save ${label.toLowerCase()}`}
+          >
             {pending ? "Saving…" : "Save"}
           </Button>
         </div>

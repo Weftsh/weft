@@ -51,7 +51,13 @@ export function BuildSettings({ project, onSaved }: { project: Project; onSaved:
         ))}
       </div>
       <div>
-        <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>
+        <Button
+          type="submit"
+          variant="primary"
+          disabled={pending}
+          focusableWhenDisabled
+          aria-label="Save build settings"
+        >
           {pending ? "Saving…" : "Save"}
         </Button>
       </div>

@@ -99,6 +99,7 @@ export function ShareLink({ name, branch, onChanged }: { name: string; branch: s
           <Command
             caption={`Anyone with this link can open the preview for ${lasts(link.expires_at)}.`}
             text={link.url}
+            what="the share link"
           />
         ) : null}
       </form>

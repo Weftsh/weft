@@ -47,6 +47,7 @@ function Policy({ bucket, prefix }: { bucket: string; prefix: string }) {
             <Command
               caption="On AWS S3 or MinIO, attach this to the key: it may write, read, delete and list under the prefix, and nothing else."
               text={policy.iam}
+              what="the policy for AWS S3 or MinIO"
             />
             <ul aria-label="Elsewhere" className="grid gap-1 text-xs text-muted-foreground">
               {policy.elsewhere.map((line) => (

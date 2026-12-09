@@ -86,6 +86,7 @@ export function MakeToken({ onMade }: { onMade: () => void }) {
         <Command
           caption={`Made ${made.name ?? "a token"} (${made.id}): it reaches ${reaches(made)}, ${stops(made)}. Give it to the agent as WEFT_TOKEN. It is shown this once:`}
           text={made.token}
+          what={`the token ${made.name ?? made.id}`}
         />
       ) : null}
     </form>
