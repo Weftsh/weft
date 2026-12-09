@@ -112,6 +112,8 @@ pub(super) async fn start(world: &Weft, kit: Kit) -> Started {
         screenshot_image: Some(super::smoke::IMAGE.to_owned()),
         node_dist: None,
         npm_registry: String::new(),
+        github_releases: String::new(),
+        github_api: String::new(),
         cert_file: None,
         runtime_socket: None,
     };

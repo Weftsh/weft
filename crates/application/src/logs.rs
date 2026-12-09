@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use weft_domain::{PLAIN_VARIABLES, ProjectId, RevisionId};
+use weft_domain::{PLAIN_VARIABLES, ProjectId, RevisionId, SiteProgram};
 use weft_ports::{KEPT_BUILD_LINES, LogLine, LogStore, LogStoreError, NewLogLine};
 
 /// Values shorter than this are not redacted: a variable set to `1` or `true` would blank half the log.
@@ -25,9 +25,13 @@ pub fn redact<'a>(text: &str, values: impl IntoIterator<Item = &'a str>) -> Stri
 }
 
 /// The values of a build's variables that are secrets: all of them but those the platform gives that are no
-/// secret (where the API is, the project's name), which a log may show.
+/// secret (where the API is, the project's name) and the release a site's program is fetched at (`HUGO_VERSION`,
+/// `ZOLA_VERSION`, decision 0157), which a log may show. A value another variable holds too is still a secret.
 pub fn secrets(env: &BTreeMap<String, String>) -> impl Iterator<Item = &str> {
-    env.iter().filter(|(name, _)| !PLAIN_VARIABLES.contains(&name.as_str())).map(|(_, value)| value.as_str())
+    let plain = |name: &str| {
+        PLAIN_VARIABLES.contains(&name) || SiteProgram::ALL.iter().any(|program| program.variable() == name)
+    };
+    env.iter().filter(move |(name, _)| !plain(name)).map(|(_, value)| value.as_str())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -143,6 +147,25 @@ mod tests {
             "connecting to [redacted] (password [redacted]), retry 1"
         );
         assert_eq!(redact("nothing secret", values), "nothing secret");
+    }
+
+    #[test]
+    fn leaves_the_release_a_sites_program_is_fetched_at_unless_a_secret_holds_it_too() {
+        let mut env = BTreeMap::from([
+            ("HUGO_VERSION".to_owned(), "0.139.0".to_owned()),
+            ("ZOLA_VERSION".to_owned(), "0.19.1".to_owned()),
+            ("DATABASE_URL".to_owned(), "postgres://secret".to_owned()),
+        ]);
+        let line = "Hugo 0.139.0 and Zola 0.19.1, fetched from github.com, for postgres://secret";
+        assert_eq!(
+            redact(line, secrets(&env)),
+            "Hugo 0.139.0 and Zola 0.19.1, fetched from github.com, for [redacted]"
+        );
+        env.insert("PIN".to_owned(), "0.19.1".to_owned());
+        assert_eq!(
+            redact(line, secrets(&env)),
+            "Hugo 0.139.0 and Zola [redacted], fetched from github.com, for [redacted]"
+        );
     }
 
     #[test]

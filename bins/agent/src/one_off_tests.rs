@@ -42,6 +42,8 @@ fn built(data: &TempDir, spec: &DeploySpec) -> Agent {
         screenshot_image: None,
         node_dist: None,
         npm_registry: String::new(),
+        github_releases: String::new(),
+        github_api: String::new(),
         cert_file: None,
         runtime_socket: None,
     };

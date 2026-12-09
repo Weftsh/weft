@@ -42,6 +42,10 @@ pub struct Config {
     pub node_dist: Option<String>,
     /// Where package managers come from (`WEFT_NPM_REGISTRY`): the npm registry unless told.
     pub npm_registry: String,
+    /// Where Hugo's and Zola's releases are downloaded from (`WEFT_GITHUB_RELEASES`, decision 0157), and the API that
+    /// says their digests (`WEFT_GITHUB_API`): GitHub's unless told.
+    pub github_releases: String,
+    pub github_api: String,
     /// The root certificates downloads trust in place of Mozilla's (`SSL_CERT_FILE`), behind a proxy that holds its own.
     pub cert_file: Option<PathBuf>,
     /// The runtime service beside the agent (`WEFT_RUNTIME_SOCKET`, decision 0132), which runs its apps as root so
@@ -142,10 +146,20 @@ impl Config {
                 .map(|registry| registry.trim().to_owned())
                 .filter(|registry| !registry.is_empty())
                 .unwrap_or_else(|| weft_adapter_toolchains::NPM_REGISTRY.to_owned()),
+            github_releases: or_default(get("WEFT_GITHUB_RELEASES"), weft_adapter_toolchains::GITHUB),
+            github_api: or_default(get("WEFT_GITHUB_API"), weft_adapter_toolchains::GITHUB_API),
             cert_file: get("SSL_CERT_FILE").filter(|v| !v.is_empty()).map(PathBuf::from),
             runtime_socket: get("WEFT_RUNTIME_SOCKET").filter(|v| !v.is_empty()).map(PathBuf::from),
         })
     }
+}
+
+/// A setting's value, trimmed, or `default` where it is unset or empty.
+fn or_default(value: Option<String>, default: &str) -> String {
+    value
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| default.to_owned())
 }
 
 #[cfg(test)]
@@ -288,6 +302,27 @@ mod tests {
             with(&[("WEFT_NODE_DIST", "")]).0,
             None,
             "set empty, builds use the server's own runtimes"
+        );
+    }
+
+    #[test]
+    fn fetches_hugo_and_zola_from_github_unless_told_where() {
+        let base =
+            [("WEFT_CONTROL_PLANE", "http://cp"), ("WEFT_AGENT_TOKEN", "t"), ("WEFT_SERVER_ID", "srv_1")];
+        let config = Config::from_env(env(&base)).unwrap();
+        assert_eq!(
+            (config.github_releases.as_str(), config.github_api.as_str()),
+            ("https://github.com", "https://api.github.com")
+        );
+        let mut told = base.to_vec();
+        told.extend([
+            ("WEFT_GITHUB_RELEASES", " file:///srv/github "),
+            ("WEFT_GITHUB_API", "file:///srv/github-api"),
+        ]);
+        let config = Config::from_env(env(&told)).unwrap();
+        assert_eq!(
+            (config.github_releases.as_str(), config.github_api.as_str()),
+            ("file:///srv/github", "file:///srv/github-api")
         );
     }
 }

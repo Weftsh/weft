@@ -183,8 +183,14 @@ is its `index.html` (a Create React App's missing `/static/` file stays a 404), 
 cache headers, beneath any header your `vercel.json` sets. A Gatsby site on Gatsby 4 or later is built as Vercel builds
 it (decision 0147): its redirects, trailing slash and path prefix route as on Vercel, a miss gets its `404.html`, pages it
 renders on request (SSR, and DSG, rendered on every request for now) render through Gatsby's own engines, and its Gatsby
-Functions answer under `/api/`; its own `onPostBuild` still runs first. Hugo, Jekyll and
-Zola, whose programs are not Node packages, are not presets yet: name their build command and output directory. A server made for Vercel needs no `start` script either: with Express, Hono,
+Functions answer under `/api/`; its own `onPostBuild` still runs first. A Hugo or Zola site
+needs no `package.json` (decision 0157): the server fetches the Hugo or Zola Vercel would use, at the release
+`HUGO_VERSION` or `ZOLA_VERSION` names among your variables (`weft env set docs HUGO_VERSION 0.139.0`), else Vercel's
+default (Hugo 0.58.2, Zola 0.13.0), from their GitHub releases, checks it (Hugo against the sums its release publishes,
+Zola against a sum Weft pins or the digest GitHub keeps), and keeps it on the server as it keeps Node. The site builds
+into `public`, or the `publishDir` Hugo's config names, and the deployment says which release it ran. Jekyll and
+Middleman, which build with Ruby, are not presets yet: name their build command and output directory. A server made for
+Vercel needs no `start` script either: with Express, Hono,
 Fastify, Koa, H3, Elysia or NestJS among its dependencies, Weft runs the first of `app`, `index`, `server`,
 `src/index`, `src/app` and `src/server` (`.js`, `.ts` and their kin; NestJS looks in `src/main` first) that imports
 it, through a small host that serves whatever the file exports, an app or a `fetch`, or holds a `listen` of its own

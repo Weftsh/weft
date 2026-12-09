@@ -45,9 +45,13 @@ Read from the published `@vercel/static-build` 34.0.0 and `@vercel/frameworks` 3
   assets uploaded since June 2025), against a sum Weft pins in the agent, which a release of the agent carries under
   Weft's signature (decision 0089). The pins were taken from GitHub's own assets on a GitHub runner by the `pins` heavy
   suite (`tools/program-pins.sh`), which reads every pinned asset again, and fails on any that changed, each time it
-  runs. A release with neither a digest nor a pin is refused, naming the releases that can be checked. Only the
+  runs. A release with neither a digest nor a pin is refused, saying why. Only the
   program itself is taken from the archive, never through a link, and nothing is kept of a download that does not
   match.
+- **The version variables are no secret.** Weft hides every value of a project's variables from build logs and from
+  what a failed deployment says; the values of `HUGO_VERSION` and `ZOLA_VERSION` name a release, and the log says
+  which release it fetched, so they are shown, as `WEFT_API_URL` and `WEFT_PROJECT` are. A value another variable holds
+  too is still hidden.
 - **Where they come from**: `https://github.com` and `https://api.github.com`, unless the agent is told
   (`WEFT_GITHUB_RELEASES`, `WEFT_GITHUB_API`; a `file://` folder laid out as GitHub's addresses are, for tests and for a
   server that reaches no GitHub).
