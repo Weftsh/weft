@@ -3,9 +3,7 @@
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
-use weft_contracts::{
-    ApiError, ErrorCode, IDEMPOTENCY_KEY_ARGUMENT, IDEMPOTENCY_KEY_HEADER, Method, Operation,
-};
+use weft_contracts::{ApiError, ErrorCode, IDEMPOTENCY_KEY_HEADER, Method, Operation};
 
 pub(crate) struct Client {
     base: String,
@@ -105,29 +103,13 @@ impl Client {
 
     /// Performs `op` with `inputs`: those named in its path fill it, the rest are its JSON body.
     pub(crate) fn operation(&self, op: &Operation, inputs: &Map<String, Value>) -> Result<Value, ApiError> {
-        let mut path = op.path.to_owned();
-        let mut body = Map::new();
-        let mut query = Vec::new();
-        // The key travels as a header, never in the path or the body.
-        let key =
-            inputs.get(IDEMPOTENCY_KEY_ARGUMENT).and_then(Value::as_str).or(self.idempotency_key.as_deref());
-        for (name, value) in inputs.iter().filter(|(name, _)| *name != IDEMPOTENCY_KEY_ARGUMENT) {
-            let text = value.as_str().map_or_else(|| value.to_string(), str::to_owned);
-            if op.in_path(name) {
-                path = path.replace(&format!("{{{name}}}"), &segment(&text));
-            } else if op.uses_query() {
-                query.push(format!("{}={}", segment(name), segment(&text)));
-            } else {
-                body.insert(name.clone(), value.clone());
-            }
-        }
-        if !query.is_empty() {
-            path = format!("{path}?{}", query.join("&"));
-        }
-        match op.method {
-            Method::Get => self.get(&path),
-            Method::Delete => self.remove(&path, key),
-            method => self.send(method, &path, &Value::Object(body), key),
+        let asked = weft_contracts::mcp::request_of(op, inputs);
+        // The key travels as a header, never in the path or the body: the tool's own, or the command's.
+        let key = asked.idempotency_key.as_deref().or(self.idempotency_key.as_deref());
+        match (asked.method, asked.body) {
+            (Method::Get, _) => self.get(&asked.path),
+            (Method::Delete, _) => self.remove(&asked.path, key),
+            (method, body) => self.send(method, &asked.path, &body.unwrap_or_default(), key),
         }
     }
 
@@ -171,28 +153,11 @@ impl Client {
 }
 
 /// Escapes a path segment, so a name with `/` or `?` cannot reach a different route.
-pub(crate) fn segment(value: &str) -> String {
-    value
-        .bytes()
-        .map(|b| {
-            if b.is_ascii_alphanumeric() || b == b'-' || b == b'_' {
-                char::from(b).to_string()
-            } else {
-                format!("%{b:02X}")
-            }
-        })
-        .collect()
-}
+pub(crate) use weft_contracts::mcp::segment;
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn escapes_anything_that_could_change_the_route() {
-        assert_eq!(segment("shop"), "shop");
-        assert_eq!(segment("../a?b"), "%2E%2E%2Fa%3Fb");
-    }
 
     #[test]
     fn reports_an_unreachable_control_plane_as_unavailable() {

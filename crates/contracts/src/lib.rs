@@ -53,6 +53,7 @@ pub mod identity;
 pub mod import;
 pub mod jobs;
 pub mod logs;
+pub mod mcp;
 pub mod members;
 pub mod metrics;
 pub mod moves;
