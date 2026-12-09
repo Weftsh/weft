@@ -50,6 +50,7 @@ mod install;
 mod jobs;
 mod local_dev;
 mod logs;
+pub(crate) mod mcp_http;
 mod metrics;
 mod moves;
 pub(crate) mod names;

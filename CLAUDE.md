@@ -323,6 +323,10 @@ down gets paid for again.
   test thread, which also polls every scenario, and it had been a hair under that thread's 2 MiB. A step that builds the
   CLI does it in `spawn_blocking`, as `weft()` does. To find such a step: the run passes with `RUST_MIN_STACK=8388608`
   if it is depth, not recursion; then run each feature alone (`WEFT_FEATURE=<name>.feature`) to find the one that aborts.
+  When every feature aborts before its first step ends, it is the scenario's world: cucumber's futures hold `Weft` by
+  value, and a debug build copies it dozens of times a frame (at 6 KB it took the whole 2 MiB, 360 KB in one frame). A
+  field holding more than a few hundred bytes inline is boxed (`config`, `control_plane`, `mcp`). `gdb -batch -ex run
+  -ex bt` on the binary `cargo nextest list -p weft-features --message-format json` names shows the frame.
 - An app under gVisor said "cannot create /run/weft/output: Permission denied", and chowning the file first did not
   help: a detached `runsc run` hands the stdio file it is given to root. Under gVisor the app keeps the output runsc
   hands it, with no reopen and no output mount (decision 0107); runc's wrapper still reopens it, for CRIU.

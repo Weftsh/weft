@@ -32,7 +32,7 @@ impl Drop for Answering {
 
 #[given("the control plane answers DNS for its domains")]
 async fn the_control_plane_answers_dns(world: &mut Weft) {
-    let state = world.control_plane.clone().expect("the control plane is not running");
+    let state = *world.control_plane.clone().expect("the control plane is not running");
     let authority =
         Authority::new(&[&state.domains.platform, &state.domains.previews], &["ns1.example.net"]).unwrap();
     let server = NameServer::new(authority);
