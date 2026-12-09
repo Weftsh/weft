@@ -90,3 +90,66 @@ fn fetches_the_indexes_through_the_retrying_function_before_installing_anything(
     assert!(fetched < at(body, "apt-get install"), "the indexes come first");
     assert!(!body.contains("apt-get update"), "nothing fetches them without trying again");
 }
+
+/// What the script's package step did with an archive whose `apt-cache policy criu` says `policy`: each `apt-get`
+/// run, with the two settings it was given that change what apt does, and what the step said.
+struct Installed {
+    runs: Vec<String>,
+    said: String,
+}
+
+fn install_packages(policy: &str) -> Installed {
+    let script = script();
+    let function = &script[at(&script, "# apt: begin")..at(&script, "# apt: end")];
+    let step = &script[at(&script, "# needrestart")..at(&script, "tmp=\"$(mktemp -d)\"")];
+    let dir = TempDir::new("install-packages");
+    let programs = [
+        (
+            "apt-get",
+            "#!/bin/sh\necho \"$* | DEBIAN_FRONTEND=${DEBIAN_FRONTEND:-} NEEDRESTART_SUSPEND=${NEEDRESTART_SUSPEND:-}\" \
+             >> \"$NOTES/runs\"\n",
+        ),
+        ("apt-cache", "#!/bin/sh\n[ \"$*\" = 'policy criu' ] || exit 2\nprintf '%s' \"$POLICY\"\n"),
+    ];
+    for (name, body) in programs {
+        let path = dir.path().join(name);
+        std::fs::write(&path, body).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let path = format!("{}:{}", dir.path().display(), std::env::var("PATH").unwrap_or_default());
+    let out = Command::new("bash")
+        .arg("-c")
+        .arg(format!("set -euo pipefail\n{function}\n{step}"))
+        .env("PATH", path)
+        .env("NOTES", dir.path())
+        .env("POLICY", policy)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let runs = std::fs::read_to_string(dir.path().join("runs")).unwrap_or_default();
+    Installed {
+        runs: runs.lines().map(str::to_owned).collect(),
+        said: String::from_utf8_lossy(&out.stderr).into_owned(),
+    }
+}
+
+const SETTINGS: &str = " | DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1";
+
+#[test]
+fn installs_criu_with_everything_else_in_one_run_where_the_archive_has_it() {
+    let installed = install_packages("criu:\n  Installed: (none)\n  Candidate: 4.1.1-1\n  Version table:\n");
+    let everything =
+        "install -y -qq ca-certificates curl git iproute2 nftables runc buildah passt uidmap criu";
+    assert_eq!(installed.runs, ["update -qq".to_owned() + SETTINGS, everything.to_owned() + SETTINGS]);
+    assert_eq!(installed.said, "");
+}
+
+#[test]
+fn says_frozen_apps_start_afresh_where_the_archive_has_no_criu_and_installs_the_rest() {
+    for policy in ["criu:\n  Installed: (none)\n  Candidate: (none)\n  Version table:\n", ""] {
+        let installed = install_packages(policy);
+        let rest = "install -y -qq ca-certificates curl git iproute2 nftables runc buildah passt uidmap";
+        assert_eq!(installed.runs, ["update -qq".to_owned() + SETTINGS, rest.to_owned() + SETTINGS]);
+        assert!(installed.said.contains("CRIU is not in this system's archive"), "{}", installed.said);
+    }
+}

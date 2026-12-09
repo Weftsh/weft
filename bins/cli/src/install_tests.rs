@@ -289,4 +289,13 @@ fn self_host_fetches_the_archives_indexes_as_a_servers_install_does() {
     let installing = function(&script, "self_host");
     assert!(in_self_host(installing, "  archive_indexes\n") < in_self_host(installing, "apt-get install"));
     assert_eq!(script.matches("apt-get update").count(), 1, "only inside archive_indexes");
+    // Nothing of the server's own is restarted by needrestart as apt runs, here or in a server's install.
+    let settings = "export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1\n";
+    assert!(in_self_host(installing, settings) < in_self_host(installing, "  archive_indexes\n"));
+    assert!(at_line(&install, settings) < at_line(&install, "archive_indexes\n"));
+}
+
+/// Where `line` first starts a line of `script`.
+fn at_line(script: &str, line: &str) -> usize {
+    script.find(&format!("\n{line}")).unwrap_or_else(|| panic!("no line {line:?}"))
 }

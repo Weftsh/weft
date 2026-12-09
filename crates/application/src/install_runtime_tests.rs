@@ -57,14 +57,6 @@ fn tells_the_agent_where_the_runtime_service_answers_and_starts_it_first() {
     assert!(script.contains("systemctl restart weft-firewall weft-runtime weft-agent weft-router "));
 }
 
-#[test]
-fn installs_criu_where_the_system_has_it_and_goes_on_where_it_does_not() {
-    let script = script();
-    let line = script.lines().find(|line| line.starts_with("apt-get install -y -qq criu")).unwrap();
-    assert!(line.contains(" || echo "), "a system whose archive has no CRIU still gets Weft: {line}");
-    assert!(at(&script, "apt-get install -y -qq ca-certificates") < at(&script, line));
-}
-
 /// Runs the install's copy of the agent's program for the runtime service into `programs`, as the user running
 /// the test, from a release whose agent says `agent`.
 fn copy_release(programs: &std::path::Path, version: &str, agent: &str) {

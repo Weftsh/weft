@@ -290,7 +290,8 @@ install_this_server() {
 
 self_host() {
   check_server
-  export DEBIAN_FRONTEND=noninteractive
+  # needrestart would restart this server's services after each apt run, as a server's install says (install.rs).
+  export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
   say "Installing what Weft needs"
   archive_indexes
   apt-get install -y -qq ca-certificates curl iproute2 >/dev/null
