@@ -301,6 +301,7 @@ fn run_commands(
             wrapper: None,
             home: home.as_deref(),
             image_root: None,
+            system_root: None,
             toolchain: folders,
             programs,
         };

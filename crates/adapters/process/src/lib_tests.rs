@@ -15,6 +15,7 @@ fn run(command: &str, timeout: Duration) -> CommandOutcome {
         wrapper: None,
         home: None,
         image_root: None,
+        system_root: None,
         toolchain: &[],
         programs: &[],
     };
@@ -34,6 +35,7 @@ fn gives_a_build_the_home_it_is_handed() {
         wrapper: None,
         home: Some(home.path()),
         image_root: None,
+        system_root: None,
         toolchain: &[],
         programs: &[],
     };
@@ -64,6 +66,7 @@ fn finds_the_toolchains_programs_before_the_servers_own() {
         wrapper: None,
         home: None,
         image_root: None,
+        system_root: None,
         toolchain: &folders,
         programs: &[],
     };
@@ -98,6 +101,7 @@ fn finds_the_dependencies_programs_before_the_toolchains() {
         wrapper: None,
         home: None,
         image_root: None,
+        system_root: None,
         toolchain: &folders,
         programs: &programs,
     };
@@ -175,6 +179,7 @@ fn adds_what_a_command_prints_to_its_log_as_it_prints_it() {
         wrapper: None,
         home: None,
         image_root: None,
+        system_root: None,
         toolchain: &[],
         programs: &[],
     };
@@ -210,6 +215,7 @@ fn runs_a_wrapper_in_its_place_but_names_the_command() {
         wrapper: Some("echo from the wrapper"),
         home: None,
         image_root: None,
+        system_root: None,
         toolchain: &[],
         programs: &[],
     };

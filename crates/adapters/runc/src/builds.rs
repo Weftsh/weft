@@ -142,6 +142,7 @@ impl BuildContainers {
             wrapper: None,
             home: None,
             image_root: None,
+            system_root: None,
             toolchain: &[],
             programs: &[],
         };
@@ -226,6 +227,7 @@ impl CommandRunner for BuildContainers {
             wrapper: Some(&line),
             home: None,
             image_root: None,
+            system_root: None,
             ..*spec
         };
         let (oci, named) = (&self.oci, id.as_str());

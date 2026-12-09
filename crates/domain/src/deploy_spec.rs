@@ -79,6 +79,10 @@ pub struct BuildSettings {
     /// `package.json`'s `engines.bun`, as Vercel chooses between them and `engines.node`. None: Node.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bun: Option<u64>,
+    /// The system its build runs on in place of the server's own: Ruby's, for a Jekyll or Middleman site (decision
+    /// 0158). None: the server's, with the runtime in `toolchain`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system: Option<crate::build_system::BuildSystem>,
     /// Its build is not told it is on Vercel: it sees none of `VERCEL` and `VERCEL_ENV`, the other variables Vercel
     /// gives its builds still (decision 0138). Detection sets it for Nitro and Nuxt, whose tools read either, through
     /// std-env, as a reason to build for Vercel's platform (Nitro's preset, `@nuxt/image`'s provider) rather than the

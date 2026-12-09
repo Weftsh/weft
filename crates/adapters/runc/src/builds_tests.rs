@@ -86,6 +86,7 @@ impl Fixture {
             wrapper: None,
             home: None,
             image_root: None,
+            system_root: None,
             toolchain: &[],
             programs: &[],
         };
@@ -149,6 +150,7 @@ fn builds_every_revision_at_one_path_where_its_programs_and_variables_find_it() 
             wrapper: None,
             home: None,
             image_root: None,
+            system_root: None,
             toolchain: &[],
             programs: &programs,
         };
@@ -258,6 +260,7 @@ fn keeps_what_a_build_writes_in_its_home_for_the_next_and_shows_it_no_other_cach
             wrapper: None,
             home: Some(&home),
             image_root: None,
+            system_root: None,
             toolchain: &[],
             programs: &[],
         };
@@ -298,6 +301,7 @@ fn runs_a_build_on_the_toolchain_it_is_handed_which_it_may_not_change() {
         wrapper: None,
         home: None,
         image_root: None,
+        system_root: None,
         toolchain: &folders,
         programs: &[],
     };
@@ -322,6 +326,7 @@ fn refuses_a_folder_outside_its_checkout() {
         wrapper: None,
         home: None,
         image_root: None,
+        system_root: None,
         toolchain: &[],
         programs: &[],
     };
@@ -349,6 +354,7 @@ fn removes_a_build_an_agent_that_stopped_mid_build_left_running() {
         wrapper: None,
         home: None,
         image_root: None,
+        system_root: None,
         toolchain: &[],
         programs: &[],
     };

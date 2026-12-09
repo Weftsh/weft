@@ -43,6 +43,7 @@ pub(crate) fn skipped_by(
         wrapper: None,
         home: None,
         image_root: None,
+        system_root: None,
         toolchain,
         programs: &[],
     };

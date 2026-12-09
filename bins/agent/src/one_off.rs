@@ -140,6 +140,7 @@ impl OneOff {
             wrapper: None,
             home: None,
             image_root: image_root.as_deref(),
+            system_root: None,
             toolchain: &toolchain,
             programs: &programs,
         };
