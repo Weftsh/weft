@@ -110,6 +110,7 @@ pub(super) async fn start(world: &Weft, kit: Kit) -> Started {
         runtime: weft_agent::config::RuntimeChoice::Processes,
         public_address: kit.address,
         screenshot_image: Some(super::smoke::IMAGE.to_owned()),
+        ruby_image: Some(weft_domain::BuildSystem::Ruby.image().to_owned()),
         node_dist: None,
         npm_registry: String::new(),
         github_releases: String::new(),

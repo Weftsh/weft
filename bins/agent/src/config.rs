@@ -37,6 +37,9 @@ pub struct Config {
     /// The image headless Chrome comes from, for each preview's screenshot (`WEFT_SCREENSHOT_IMAGE`, decision 0084);
     /// none, set empty, where the server takes no screenshots.
     pub screenshot_image: Option<String>,
+    /// The image Ruby's system comes from, which Jekyll and Middleman sites build on (`WEFT_RUBY_IMAGE`, decision
+    /// 0158): Ruby's official image, pinned by its digest, unless told; none, set empty, where such sites cannot build.
+    pub ruby_image: Option<String>,
     /// Where Node's releases come from (`WEFT_NODE_DIST`, decision 0090): nodejs.org's unless told; none, set empty,
     /// where builds and apps use the server's own runtimes.
     pub node_dist: Option<String>,
@@ -136,6 +139,10 @@ impl Config {
                 .transpose()?,
             screenshot_image: match get("WEFT_SCREENSHOT_IMAGE") {
                 None => Some(crate::screenshot::DEFAULT_IMAGE.to_owned()),
+                Some(image) => Some(image.trim().to_owned()).filter(|image| !image.is_empty()),
+            },
+            ruby_image: match get("WEFT_RUBY_IMAGE") {
+                None => Some(weft_domain::BuildSystem::Ruby.image().to_owned()),
                 Some(image) => Some(image.trim().to_owned()).filter(|image| !image.is_empty()),
             },
             node_dist: match get("WEFT_NODE_DIST") {
@@ -280,6 +287,21 @@ mod tests {
         assert!(pinned.contains("chromedp/headless-shell") && pinned.contains("@sha256:"), "{pinned}");
         assert_eq!(with("zenika/alpine-chrome:124"), Ok(Some("zenika/alpine-chrome:124".to_owned())));
         assert_eq!(with(""), Ok(None), "set empty, none are taken");
+    }
+
+    #[test]
+    fn builds_ruby_sites_on_the_pinned_ruby_image_unless_told_otherwise() {
+        let base =
+            [("WEFT_CONTROL_PLANE", "http://cp"), ("WEFT_AGENT_TOKEN", "t"), ("WEFT_SERVER_ID", "srv_1")];
+        let with = |image: &str| {
+            let mut pairs = base.to_vec();
+            pairs.push(("WEFT_RUBY_IMAGE", image));
+            Config::from_env(env(&pairs)).map(|c| c.ruby_image)
+        };
+        let pinned = Config::from_env(env(&base)).unwrap().ruby_image.unwrap();
+        assert!(pinned.starts_with("docker.io/library/ruby:3.3.") && pinned.contains("@sha256:"), "{pinned}");
+        assert_eq!(with(" ruby:3.4 "), Ok(Some("ruby:3.4".to_owned())));
+        assert_eq!(with(""), Ok(None), "set empty, Ruby's sites cannot build");
     }
 
     #[test]

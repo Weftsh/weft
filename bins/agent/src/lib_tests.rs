@@ -38,6 +38,7 @@ fn stranded(data: &TempDir, runtime: Arc<MemoryRuntime>) -> Agent {
         runtime: config::RuntimeChoice::Processes,
         public_address: None,
         screenshot_image: None,
+        ruby_image: None,
         node_dist: None,
         npm_registry: String::new(),
         github_releases: String::new(),

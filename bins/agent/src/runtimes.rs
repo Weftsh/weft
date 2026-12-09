@@ -50,6 +50,22 @@ pub(crate) fn screenshots(image: Option<String>, contained: bool, buildah: bool)
     None
 }
 
+/// The image Ruby's system comes from (decision 0158), where this server can build on it: builds run in containers,
+/// on a system buildah builds from that image. The agent says which as it starts.
+pub(crate) fn systems(image: Option<String>, contained: bool, buildah: bool) -> Option<String> {
+    let why = match image {
+        None => "WEFT_RUBY_IMAGE is set empty",
+        Some(_) if !contained => "they build in a container, and commands here run as plain processes",
+        Some(_) if !buildah => "their system is built with buildah, which is not installed",
+        Some(image) => {
+            eprintln!("Jekyll and Middleman sites build on Ruby's system, from {image}");
+            return Some(image);
+        }
+    };
+    eprintln!("Jekyll and Middleman sites cannot build here: {why}");
+    None
+}
+
 /// Builds in containers beside the apps', or as plain processes where runc cannot run one: refused under
 /// `WEFT_RUNTIME=containers`, which promises both.
 fn builds(config: &Config) -> std::io::Result<Runner> {
