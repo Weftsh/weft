@@ -26,7 +26,7 @@ use crate::cli::{self, quote};
 use crate::config::{self, Common, NOBODY};
 use crate::delegation;
 use crate::host::{self, Host};
-use crate::seen;
+use crate::{roots, seen};
 
 /// The container's first process: runs the command (`$1`) and, when it fails in a cgroup that stopped a process
 /// for its memory, says so after its output, naming the limit (`$2`, given only when the build is held to one).
@@ -245,7 +245,10 @@ impl CommandRunner for BuildContainers {
 fn build_config(common: &Common<'_>, spec: &CommandSpec<'_>, rootfs: &Path, scratch: &Path) -> Value {
     let args = args(common, spec);
     if let Some(image) = spec.image_root {
-        return image_config(common, spec, args, image, scratch);
+        return roots::image(common, spec, args, image, scratch);
+    }
+    if let Some(system) = spec.system_root {
+        return roots::system(common, spec, args, system, scratch);
     }
     // The checkout is shown at the one path every build is (decision 0156), and named there.
     let given: Vec<(String, String)> =
@@ -280,34 +283,6 @@ fn build_config(common: &Common<'_>, spec: &CommandSpec<'_>, rootfs: &Path, scra
 fn args(common: &Common<'_>, spec: &CommandSpec<'_>) -> Value {
     let limit = common.cgroup.map(|_| common.limits.memory_mb.to_string()).unwrap_or_default();
     json!(["sh", "-c", WRAPPER, "weft-build", spec.command, limit])
-}
-
-/// A command run against an app built from a Dockerfile (decision 0083): its root is the image's filesystem, a copy
-/// it may change, run by the image's own `sh`, in the image's working directory, with the image's variables and the
-/// app's (`env`, which names its `PATH`) and none of the server's folders, settings or runtimes; the server's
-/// resolver, read-only, since it shares the server's network as a build does; and `scratch` as its `/tmp`.
-fn image_config(
-    common: &Common<'_>,
-    spec: &CommandSpec<'_>,
-    args: Value,
-    root: &Path,
-    scratch: &Path,
-) -> Value {
-    let inside = spec.dir.strip_prefix(root).unwrap_or_else(|_| Path::new(""));
-    let cwd = Path::new("/").join(inside);
-    let own = [("HOME", "/tmp"), ("TMPDIR", "/tmp")].map(|(k, v)| format!("{k}={v}"));
-    let env = own.into_iter().chain(spec.env.iter().map(|(k, v)| format!("{k}={v}"))).collect();
-    let process = config::process(common, args, env, &cwd);
-    let mut mounts = config::own_mounts(common, Some(scratch));
-    let resolver = Path::new("/etc/resolv.conf");
-    if resolver.exists() {
-        mounts.push(config::read_only(resolver));
-    }
-    let mut document = config::document(common, process, root, mounts, None);
-    if let Some(root) = document.get_mut("root").and_then(Value::as_object_mut) {
-        root.insert("readonly".to_owned(), json!(false));
-    }
-    document
 }
 
 /// Hands a build no build command ran in (git made it the agent's) to the user its app runs as, where the agent is

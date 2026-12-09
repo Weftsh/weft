@@ -40,7 +40,7 @@ status=$?
 while kill -0 \"$app\" 2>/dev/null; do wait \"$app\"; status=$?; done
 exit \"$status\"";
 
-const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+pub(crate) const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 /// A CPU limit's accounting period, in microseconds.
 pub(crate) const PERIOD: u64 = 100_000;
 /// The most files a container may have open at once.
@@ -287,7 +287,7 @@ pub(crate) fn at_build(source: &Path) -> Value {
 }
 
 /// A folder of programs the container runs, at the path it has on the server, read-only.
-fn programs(path: &Path) -> Value {
+pub(crate) fn programs(path: &Path) -> Value {
     json!({"destination": path, "type": "bind", "source": path, "options": ["rbind", "ro", "nosuid", "nodev"]})
 }
 

@@ -16,6 +16,7 @@ mod host;
 mod image;
 mod log;
 mod network;
+mod roots;
 mod runtime;
 mod seen;
 mod service;
