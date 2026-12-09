@@ -177,6 +177,7 @@ it, as its ACME client would have.
 | 133 | A route's `env` (decision 0154): acme/vplain's rewrite of `/sec/:p` to `/$SECTION/:p?not=$OTHER` listing `SECTION` reaches the app as `/docs/x?not=$OTHER`, its redirect of `/go/:p` to `$SITE_URL/:p` answers 307 to `https://example.org/start`; acme/visr's build output route fills `$SITE_NAME` in its `dest`, its headers and its transform's `args`, never the unlisted `$OTHER`; the router's file of each revision is mode 600 and holds only the names its routes list | 2026-12-09 | Pass |
 | 134 | A framework's cache folders and Vercel's 5 GB (decision 0155): acme/vgatsby's first build starts from nothing and keeps npm's downloads (991 MB) and Gatsby's `.cache` and `public` (201 MB), past the old 1 GB and within 5 GB; its second puts both folders back, its npm install takes 1 minute where the first took 4 and its queries are not run again; a commit that holds `public/robots.txt` is built as it is, its log saying "the commit holds public, so its framework's caches are neither put back nor kept", and serves that file | 2026-12-09 | Pass |
 | 135 | One build path (decision 0156): acme/vgatsby's revision built before it, its container stopped, comes back up seeing its build at `/weft/build` and at its server path and serves its pages, SSR, DSG and function (200); its first build at `/weft/build` keeps webpack packs naming `/weft/build`, and its second takes Gatsby's JavaScript bundles in 1.2 s (7.7 s), its HTML renderer in 0.9 s (10.6 s), its rendering engines in 4.0 s (22.8 s) and Gatsby's whole build in 12.7 s (50 s); acme/nxcache's second build compiles in 1.1 s (3.8 s); `weft run nxcache` runs in `/weft/build` and sees none of the agent's data | 2026-12-09 | Pass |
+| 136 | Hugo and Zola (decision 0157): acme/vhugo, a `hugo.toml` and content with no `package.json`, deployed with `HUGO_VERSION=0.139.0` builds with the Hugo fetched from a stand-in GitHub, checked against its release's sums, keeps it on the server and serves `public`; acme/vzola with `ZOLA_VERSION=0.15.0` (no digest, no pin) is refused saying why and keeps nothing, with `0.21.0` builds checked by GitHub's digest, with `latest` is refused as no version; Hugo 0.140.0 whose archive no longer matches its sums fails and production keeps 0.139.0 | 2026-12-09 | Pass |
 
 ### 1. A static site
 
@@ -4387,3 +4388,39 @@ not dropped. nxcache's first build compiled in 3.8 s, from nothing, and kept pac
 second put `.next/cache` back and compiled in 1.1 s, and served `/` (200). `weft run` printed `/weft/build`, found
 `.next`, `node_modules` and Next.js 15.5.7, and its container held nothing under `/tmp/weft-e2e` but the toolchain it
 was given.
+
+### 136. Hugo and Zola
+
+A Hugo or Zola site needs no `package.json` (decision 0157): the server fetches the program from GitHub's releases,
+checks it, and keeps it as it keeps Node. This sandbox cannot reach GitHub's release downloads, and installing what
+Ubuntu's own Hugo needs to run was refused, so the releases are a stand-in GitHub in a folder (as in
+`specs/features/site-programs.feature`): each archive holds a `hugo` or `zola` that writes the site's index into
+`public/`, saying which release ran. The real programs are built with by the conformance suite's Hugo and Zola entries
+on a GitHub runner.
+
+```sh
+# /tmp/weft-e2e/gh/github/gohugoio/hugo/releases/download/v0.139.0/: hugo_extended_0.139.0_linux-amd64.tar.gz and
+#   hugo_0.139.0_checksums.txt (its sum, and a line for another archive); v0.140.0/: an archive changed after its sum
+# /tmp/weft-e2e/gh/github/getzola/zola/releases/download/v0.21.0/zola-v0.21.0-x86_64-unknown-linux-gnu.tar.gz
+# /tmp/weft-e2e/gh/github-api/repos/getzola/zola/releases/tags/v0.21.0 (its digest) and v0.15.0 ("digest": null)
+WEFT_GITHUB_RELEASES=file:///tmp/weft-e2e/gh/github WEFT_GITHUB_API=file:///tmp/weft-e2e/gh/github-api weft-agent ...
+$W projects create vhugo --repo acme/vhugo         # hugo.toml (baseURL) and content/_index.md, nothing else
+$W env set vhugo HUGO_VERSION 0.139.0 && $W deploy vhugo
+$W deployments list vhugo && $W deployments logs vhugo <rev> && r vhugo.weft.localhost /
+ls /tmp/weft-e2e/data-a/toolchains/hugo/0.139.0/bin
+$W projects create vzola --repo acme/vzola         # config.toml (base_url) and content/_index.md
+$W env set vzola ZOLA_VERSION 0.15.0 && $W deploy vzola
+$W env set vhugo HUGO_VERSION 0.140.0              # deploys production again
+$W env set vzola ZOLA_VERSION 0.21.0 && $W deploy vzola
+$W env set vzola ZOLA_VERSION latest
+```
+
+Last run 9 December 2026: vhugo said "runs on Node 26.14.0 with npm and Hugo 0.139.0", its log "Hugo 0.139.0, fetched
+from /tmp/weft-e2e/gh/github" then `$ hugo --gc`, run in `/weft/build`, and it served "Hello from Hugo on Weft"; the
+server kept `toolchains/hugo/0.139.0/bin/hugo` alone, not the archive's README. vzola at 0.15.0 failed with "Zola 0.15.0
+cannot be checked: GitHub keeps no digest of zola-v0.15.0-x86_64-unknown-linux-gnu.tar.gz and Weft pins no sum of it",
+and nothing of it was kept. Hugo 0.140.0 failed with "hugo_extended_0.140.0_linux-amd64.tar.gz does not match
+hugo_0.140.0_checksums.txt", nothing of it was kept, and production went on serving 0.139.0's revision. vzola at 0.21.0
+ran `zola build` and served "Hello from Zola on Weft", saying "with npm and Zola 0.21.0". With `latest` it failed with
+"ZOLA_VERSION is `latest`, which is not a version: Weft reads a release as three numbers, as 0.19.1", and production
+kept 0.21.0.
