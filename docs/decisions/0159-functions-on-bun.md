@@ -1,4 +1,4 @@
-# 0159: Functions in `api/` that ask for Bun run on Bun
+# 0159: Functions in `api/`, and a build output's, that ask for Bun run on Bun
 
 Date: 2026-12-09. Status: accepted.
 
@@ -10,6 +10,9 @@ host on Node whatever they asked, with a warning on `bunVersion` saying so. On V
 functions to its `bun1.x` runtime, so a function written for Bun (one that reads `Bun.version`, or imports `bun:sqlite`)
 answered on Vercel and failed on Weft. That is a feature that does less than Vercel's, not a difference to record. When
 do a project's functions run on Bun, and how does the deploy know, given that `api/` is read only once the checkout is?
+And a Build Output API function whose `.vc-config.json` names `runtime: "bun1.x"` ran on Node too, with a warning, where
+Vercel runs it on Bun: the build output is read only once the build has run, after its toolchain was chosen, and one
+output may give some functions to Bun and others to Node.
 
 ## Decision
 
@@ -30,6 +33,20 @@ do a project's functions run on Bun, and how does the deploy know, given that `a
   A web process of its own (a server made for Vercel, Nitro's, or any other) was judged before, as decision 0134 says,
   and is left as it was; functions beside a server made for Vercel run in its process (decision 0136), so on Bun where
   it does.
+- **A build output's functions go where each asks.** A function whose `.vc-config.json` names a `bun` runtime is Bun's,
+  and one naming any other runtime but edge is Node's, as on Vercel each function names its own. An output whose every
+  such function is Bun's starts its function host with `bun`
+  (`WEFT_FUNCTIONS=.vercel/output/functions exec bun .weft/function-host.mjs`); one with both starts it with `node`,
+  and the host hands each request for a Bun function, whole, to the same host started with `bun` beside it, once the
+  first such request comes. The two speak over a Unix socket in a folder of the app's temporary directory that only
+  the app's user can open (made with `mkdtemp`, mode 0700), never a port another app on the server could reach around
+  the router; the name of the socket reaches Bun in a variable it deletes as it reads it, and a stop sent to the app
+  stops Bun and removes the folder before the app ends. A Bun that stops is started again on the next request; one
+  that cannot start answers 502, and the project's logs say why.
+- **Bun is fetched once the build has run.** The build output is read after the build, so its Bun is fetched then
+  (`bun_to_fetch`): exactly the toolchain the build ran on, with the newest Bun 1 added, checked as before, and the
+  deployment's toolchain is that one, so the running line names Bun and a rebuild elsewhere asks for it again. A
+  toolchain that already has Bun, or whose package manager is Bun, fetches nothing more.
 
 ## Consequences
 
@@ -37,6 +54,8 @@ do a project's functions run on Bun, and how does the deploy know, given that `a
   (`specs/features/api-functions.feature`, e2e flow 138). The deployment's running line names Bun beside the package
   manager ("runs on Node 26.14.0 with npm and Bun 1.4.5"), and a rebuild elsewhere asks for exactly that Bun again.
 - A deploy that asks for Bun and serves only files still says that nothing of it runs on Bun, on the key that asked.
-- A Build Output API function with `runtime: "bun1.x"` in its `.vc-config.json` still runs on Node, with a warning on
-  that function (decision 0134): the build output is read once the build has run, after the toolchain was chosen, and
-  one host process may hold functions of both runtimes. That is work of its own, and a gap until it is built.
+- A build output whose functions ask for Bun (`runtime: "bun1.x"`) deploys with no edits and they answer on Bun, its
+  Node functions beside them on Node (`specs/features/build-output.feature`, e2e flow 139). The warning that such a
+  function runs on Node is gone.
+- A deployment that mixes both runs two processes for its functions once a Bun function has been asked for, in the
+  one app's container and its limits; one that gives every function to Bun runs one.

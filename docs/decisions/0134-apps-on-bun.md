@@ -50,6 +50,5 @@ is `Bun.serve`. When does an app run on Bun on Weft, which Bun, and where does i
   dashboard's running line ("with npm and Bun 1.4.5") show it, and the server keeps Bun until nothing has used it for
   a while, as it keeps every package manager.
 - `platform.json` takes `bunVersion` as `vercel.json` does.
-- A Build Output API function asking for Bun (`runtime: "bun1.x"` in its `.vc-config.json`) still runs on Node through
-  the function host (decision 0023), and the deployment carries a warning on that function that says so. The build
-  output is read only once the build has run, after its toolchain was chosen, so running it on Bun is work of its own.
+- A Build Output API function asking for Bun (`runtime: "bun1.x"` in its `.vc-config.json`) runs on Bun, fetched
+  once the build has run, beside a function host on Node when others ask for Node (decision 0159).

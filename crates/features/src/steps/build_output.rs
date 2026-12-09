@@ -28,6 +28,11 @@ enum Extra<'a> {
     /// `rsc` header, a page named by the host, members' pages refused with no session, and a route whose condition's
     /// pattern the router cannot read; and a route that fills the project's variable it lists (decision 0154).
     Conditions,
+    /// A function at `api/runtime` whose `.vc-config.json` gives it to Bun, and one at `api/node` to Node; or, `all`,
+    /// every function given to Bun (decision 0159). Each says what runs it.
+    Bun {
+        all: bool,
+    },
 }
 
 /// `config.json`, with a route to the edge function or the middleware when there is one.
@@ -49,6 +54,7 @@ fn config(extra: Extra<'_>) -> String {
                 .to_owned(),
             "",
         ),
+        Extra::Bun { .. } => (r#"{"src": "^/api/(runtime|node)$", "dest": "/api/$1"},"#.to_owned(), ""),
         Extra::Edge(path) | Extra::Stuck(path) => {
             (format!(r#"{{"src": "^/{path}$", "dest": "/{path}"}},"#), "")
         }
@@ -101,6 +107,10 @@ export default (req, res) => {
   res.end(`Render ${renders} of ${page}`);
 };";
 
+/// A function that says what runs it: the stand-in Bun says it is Bun (`runtimes.rs`).
+const RUNTIME: &str = "export default (req, res) =>
+  res.end(`${process.env.WEFT_STAND_IN === 'bun' ? 'Bun' : 'Node'} at ${req.url}`);";
+
 /// A Node function that takes the request and never answers it.
 const STUCK: &str = "export default (req, res) => {};";
 
@@ -143,18 +153,37 @@ fn build_script(extra: Extra<'_>) -> String {
             ));
             return script;
         }
+        Extra::Bun { all } => {
+            let node = if all {
+                script.push_str(&format!(
+                    "sed -i 's/nodejs22.x/bun1.x/' {out}/functions/fn.func/.vc-config.json\n"
+                ));
+                None
+            } else {
+                Some(("api/node", "nodejs22.x"))
+            };
+            for (name, runtime) in std::iter::once(("api/runtime", "bun1.x")).chain(node) {
+                script.push_str(&function_dir(out, name, runtime, RUNTIME));
+            }
+            return script;
+        }
         Extra::Edge(edge) => (edge, EDGE, "edge"),
         Extra::Middleware => ("_middleware", MIDDLEWARE, "edge"),
         Extra::Stuck(path) => (path, STUCK, "nodejs22.x"),
     };
+    script.push_str(&function_dir(out, name, runtime, code));
+    script
+}
+
+/// The lines that write the function `name`, run by `runtime`, from `code`.
+fn function_dir(out: &str, name: &str, runtime: &str, code: &str) -> String {
     let dir = format!("{out}/functions/{name}.func");
-    script.push_str(&format!(
+    format!(
         "mkdir -p {dir}\n\
          echo '{{\"runtime\": \"{runtime}\", \"entrypoint\": \"index.js\"}}' > {dir}/.vc-config.json\n\
          echo '{{\"type\": \"module\"}}' > {dir}/package.json\n\
          cat > {dir}/index.js <<'JS'\n{code}\nJS\n"
-    ));
-    script
+    )
 }
 
 /// The function host runs under Node, which every CI runner has. Without it these scenarios cannot pass, so
@@ -236,6 +265,20 @@ fn a_sveltekit_app_with_isr(world: &mut Weft, repo: String) {
 )]
 fn a_sveltekit_app_with_conditions(world: &mut Weft, repo: String) {
     adapter_vercel(world, repo, Extra::Conditions);
+}
+
+#[given(
+    regex = r#"^the repository (\S+) is a SvelteKit app built with its Vercel adapter, with a function at "api/runtime" its output gives to Bun and one at "api/node" to Node$"#
+)]
+fn a_sveltekit_app_with_a_bun_function(world: &mut Weft, repo: String) {
+    adapter_vercel(world, repo, Extra::Bun { all: false });
+}
+
+#[given(
+    regex = r"^the repository (\S+) is a SvelteKit app built with its Vercel adapter, its every function given to Bun$"
+)]
+fn a_sveltekit_app_all_on_bun(world: &mut Weft, repo: String) {
+    adapter_vercel(world, repo, Extra::Bun { all: true });
 }
 
 #[then(expr = "the router on that server answers {string} sent with {string} with {string}")]

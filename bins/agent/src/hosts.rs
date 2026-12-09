@@ -2,7 +2,8 @@
 //! (decision 0023), and for the functions in `api/`, with the file of each (decision 0135); and the one that starts a
 //! server in Vercel's zero-config shape (decision 0133), which runs the functions in `api/` beside it when the build has
 //! any (decision 0136), and the preload that loads them into a framework's own server (decision 0137). Beside them go
-//! what puts the functions beside a server, what runs them, Vercel's helpers for a Node function and how a
+//! what puts the functions beside a server, what runs them (with the Bun beside a host on Node for those a build
+//! output gives to Bun, decision 0159), Vercel's helpers for a Node function and how a
 //! project's TypeScript is loaded, which they import. Each is written
 //! within the build through no link: a repository, or the build it ran, can leave `.weft`, or a folder on the way to
 //! the project, as a link to anywhere on the server, and nothing is written there.
@@ -28,6 +29,9 @@ const FUNCTIONS_SCRIPT: &str = include_str!("functions.mjs");
 /// Where Vercel's helpers for a Node function go, beside the function host that imports them.
 const NODE_HELPERS: &str = ".weft/node-helpers.mjs";
 const NODE_HELPERS_SCRIPT: &str = include_str!("node-helpers.mjs");
+/// The Bun beside a host on Node, for the functions a build output gives to Bun (decision 0159).
+const ON_BUN: &str = ".weft/on-bun.mjs";
+const ON_BUN_SCRIPT: &str = include_str!("on-bun.mjs");
 
 /// Writes each host the build needs into its project's folder, in `workdir`, the agent's own.
 pub(crate) fn write(spec: &DeploySpec, workdir: &Path) -> Result<(), String> {
@@ -51,6 +55,7 @@ pub(crate) fn write(spec: &DeploySpec, workdir: &Path) -> Result<(), String> {
         let limits = serde_json::to_vec(&limits).unwrap_or_default();
         put(FUNCTIONS, FUNCTIONS_SCRIPT.as_bytes())
             .and_then(|()| put(NODE_HELPERS, NODE_HELPERS_SCRIPT.as_bytes()))
+            .and_then(|()| put(ON_BUN, ON_BUN_SCRIPT.as_bytes()))
             .and_then(|()| put(FUNCTION_LIMITS, &limits))
             .map_err(|e| format!("built, but could not write the function host: {e}"))?;
     }

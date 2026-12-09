@@ -5,7 +5,8 @@ Feature: Apps built for Vercel's Build Output API
   says so (decision 0027). Middleware, as Next.js writes it, runs before the routes go on. A function's time
   limit, vercel.json's `maxDuration` or its own, holds it as Vercel's does (decision 0067). What it holds that
   Weft does not run yet is named on the deploy. A route that asks for a header, a host or a cookie (`has`,
-  `missing`) matches only the requests that hold it, as on Vercel (decision 0150).
+  `missing`) matches only the requests that hold it, as on Vercel (decision 0150). A function its output gives to
+  Bun (`runtime: "bun1.x"`) runs on Bun, fetched beside the package manager, and the others on Node (decision 0159).
 
   Background:
     Given the control plane is running
@@ -93,3 +94,28 @@ Feature: Apps built for Vercel's Build Output API
     And the router on that server answers "shop.weft.test/members" sent with "cookie: theme=dark; session=abc123" with "Rendered by the function at /members"
     And the router on that server answers "shop.weft.test/odd" sent with "x-odd: (unclosed" with "Rendered by the function at /odd"
     And the router on that server answers "shop.weft.test/named" with "Rendered by the function at /named?name=acme&other=$OTHER"
+
+  Scenario: A function its output gives to Bun runs on Bun, fetched beside the package manager, and a Node function on Node
+    Given Node 20.18.1, 22.11.0 (LTS) and 23.3.0 are published
+    And Bun 1.3.4 is published, and is Bun's latest
+    And the repository acme/shop is a SvelteKit app built with its Vercel adapter, with a function at "api/runtime" its output gives to Bun and one at "api/node" to Node
+    And a server that fetches each repository's runtime is connected
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the server built it and reported back
+    And `weft deployments list shop` says "runs on Node 22.11.0 with npm and Bun 1.3.4"
+    And the router on that server answers "shop.weft.test/api/runtime" with "Bun at /api/runtime"
+    And the router on that server answers "shop.weft.test/api/node" with "Node at /api/node"
+    And the router on that server answers "shop.weft.test/blog" with "Rendered by the function at /blog"
+
+  Scenario: An output whose every function asks for Bun runs them all on Bun
+    Given Node 20.18.1, 22.11.0 (LTS) and 23.3.0 are published
+    And Bun 1.3.4 is published, and is Bun's latest
+    And the repository acme/shop is a SvelteKit app built with its Vercel adapter, its every function given to Bun
+    And a server that fetches each repository's runtime is connected
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the server built it and reported back
+    And `weft deployments list shop` says "runs on Node 22.11.0 with npm and Bun 1.3.4"
+    And the router on that server answers "shop.weft.test/api/runtime" with "Bun at /api/runtime"
+    And the router on that server answers "shop.weft.test/blog" with "Rendered by the function at /blog"
