@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use weft_domain::{
-    BuildHook, CommitNote, ConfigKind, DeploySpec, DeployUrls, GitHubIds, ProjectBuild, RepoRef, RepoToken,
-    RootDirectory, Toolchain,
+    BuildHook, CommitNote, ConfigKind, DeploySpec, DeployUrls, GitHubIds, ProgramAsk, ProjectBuild, RepoRef,
+    RepoToken, RootDirectory, Toolchain, ToolchainAsk,
 };
 use weft_ports::{
     BuildCache, CommandRunner, CommandSpec, ConfigSource, Fetched, FrameworkDetector, ImageBuilder, Provided,
@@ -180,7 +180,7 @@ fn build_fetched(
     let mut merged = spec.build.env.clone();
     merged.extend(request.env.iter().map(|(k, v)| (k.clone(), v.clone())));
     let env: Vec<(String, String)> = merged.into_iter().collect();
-    let folders = match provide(request, tools, &spec) {
+    let folders = match provide(request, tools, &spec, &env) {
         Ok(provided) => {
             spec.build.toolchain = provided.as_ref().map(|provided| provided.toolchain);
             provided.as_ref().map(Provided::folders).unwrap_or_default()
@@ -235,14 +235,17 @@ fn provide(
     request: &BuildRequest<'_>,
     tools: &BuildTools<'_>,
     spec: &DeploySpec,
+    env: &[(String, String)],
 ) -> Result<Option<Provided>, String> {
     let Some(toolchains) = tools.toolchains.filter(|_| spec.build.dockerfile.is_none()) else {
         return Ok(None);
     };
     let ask = match (request.toolchain, &spec.build.toolchain_ask) {
         (Some(ran), _) => ran.ask(),
-        (None, Some(ask)) => ask.clone(),
-        (None, None) => return Ok(None),
+        (None, ask) => match program_asked(ask.clone(), env)? {
+            Some(ask) => ask,
+            None => return Ok(None),
+        },
     };
     let provided = toolchains.provide(&ask).map_err(|error| error.to_string())?;
     for part in &provided.parts {
@@ -252,6 +255,26 @@ fn provide(
         }
     }
     Ok(Some(provided))
+}
+
+/// What a first build asks for (a rebuild asks for exactly what its first build ran on): its preset's site program, or
+/// else the one whose variable the build's variables set, at the version that variable names or at Vercel's default, as
+/// Vercel fetches Hugo and Zola (decision 0157). A version that is not one fails the build, saying so.
+fn program_asked(
+    ask: Option<ToolchainAsk>,
+    env: &[(String, String)],
+) -> Result<Option<ToolchainAsk>, String> {
+    let named = ProgramAsk::named_by(env);
+    let mut ask = match (ask, named) {
+        (Some(ask), _) => ask,
+        (None, Some(_)) => ToolchainAsk::default(),
+        (None, None) => return Ok(None),
+    };
+    if let Some(program) = ask.program.or(named) {
+        let version = program.resolve(env).map_err(|error| error.to_string())?;
+        ask.program = Some(version.ask());
+    }
+    Ok(Some(ask))
 }
 
 /// Runs each command in `dir`, in turn, with the build cache's home and the toolchain's `folders`, and the programs the

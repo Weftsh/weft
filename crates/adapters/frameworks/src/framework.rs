@@ -1,6 +1,6 @@
 //! The frameworks Weft has presets for: how each is recognised, built and served, as Vercel's presets do.
 
-use weft_domain::{NITRO_SERVER, OutputWithin};
+use weft_domain::{NITRO_SERVER, OutputWithin, SiteProgram};
 use weft_ports::RepoFiles;
 
 use crate::backend::{self, Backend};
@@ -75,11 +75,22 @@ pub(crate) struct Plan {
     pub(crate) within: Option<OutputWithin>,
     /// What Vercel routes for it where it serves files (decision 0146).
     pub(crate) routes: Option<&'static crate::routes::Routes>,
+    /// The program its build runs, fetched as Node is (decision 0157).
+    pub(crate) program: Option<SiteProgram>,
 }
 
 impl Plan {
     const fn new(build: Option<String>, serve: Serve, problems: Vec<Problem>) -> Self {
-        Self { build, serve, problems, off_vercel: false, build_always: false, within: None, routes: None }
+        Self {
+            build,
+            serve,
+            problems,
+            off_vercel: false,
+            build_always: false,
+            within: None,
+            routes: None,
+            program: None,
+        }
     }
 }
 
@@ -222,11 +233,7 @@ impl Framework {
             }
             // As Vercel writes it: the build finds the dependencies' programs on its `PATH`, and some run two
             // (`ng build && scully`) or run through `npx` already.
-            Self::Static(site) => {
-                let (build, serve) = (Some(site.build.to_owned()), files_in(site.output));
-                let (build_always, within, routes) = (site.build_always, site.within, site.routes);
-                return Plan { build_always, within, routes, ..Plan::new(build, serve, problems) };
-            }
+            Self::Static(site) => return static_plan(site, files, problems),
             Self::Vite => ("vite build", files_in("dist")),
             Self::Node => {
                 let entry = backend::server_entry(files).filter(|_| !package.has_script("start"));
@@ -259,6 +266,14 @@ impl Framework {
         let routes = matches!(self, Self::Astro).then_some(&crate::routes::ASTRO);
         Plan { off_vercel, routes, ..Plan::new(Some(manager.exec(build)), serve, problems) }
     }
+}
+
+/// A static site's plan, as Vercel's preset for it says.
+fn static_plan(site: &'static StaticSite, files: &dyn RepoFiles, problems: Vec<Problem>) -> Plan {
+    let serve = Serve::Files(crate::programs::output(site, files));
+    let (build_always, within, routes, program) = (site.build_always, site.within, site.routes, site.program);
+    let build = Some(site.build.to_owned());
+    Plan { build_always, within, routes, program, ..Plan::new(build, serve, problems) }
 }
 
 /// What a Vercel adapter builds: `.vercel/output`, which the build reads once it has run (decision 0023)

@@ -11,12 +11,14 @@ mod framework;
 mod gatsby;
 mod manager;
 mod package;
+mod programs;
 mod routes;
 mod runtime;
 mod statics;
 
 use weft_domain::{
-    BuildHook, BuildSettings, ConfigKind, ConfigWarning, Preset, Service, ServiceKind, Transformed,
+    BuildHook, BuildSettings, ConfigKind, ConfigWarning, Preset, ProgramAsk, Service, ServiceKind,
+    Transformed,
 };
 use weft_ports::{ConfigError, FrameworkDetector, RepoFiles};
 
@@ -37,7 +39,9 @@ pub struct PackageJson;
 
 impl FrameworkDetector for PackageJson {
     fn detect(&self, files: &dyn RepoFiles, named: Option<&str>) -> Result<Option<Preset>, ConfigError> {
-        let Some(bytes) = files.read(package::FILE) else { return Ok(None) };
+        let Some(bytes) = files.read(package::FILE) else {
+            return Ok(programs::without_package(files, named));
+        };
         let package = Package::parse(&bytes)?;
         let found = Manager::detect(package.manager.as_deref(), files);
         let manager = found.manager;
@@ -64,7 +68,8 @@ impl FrameworkDetector for PackageJson {
         } else {
             plan.build
         };
-        let (toolchain_ask, unread) = runtime::ask(&package, &found, files);
+        let (mut toolchain_ask, unread) = runtime::ask(&package, &found, files);
+        toolchain_ask.program = plan.program.map(ProgramAsk::of);
         warnings.extend(unread);
         let (bun, unread) = runtime::bun(&package);
         warnings.extend(unread);
@@ -133,3 +138,7 @@ mod statics_tests;
 #[cfg(test)]
 #[path = "routes_tests.rs"]
 mod routes_tests;
+
+#[cfg(test)]
+#[path = "programs_tests.rs"]
+mod programs_tests;

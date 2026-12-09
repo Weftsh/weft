@@ -44,11 +44,20 @@ pub(super) fn build(
     toolchains: &MemoryToolchains,
     ran: Option<&Toolchain>,
 ) -> (BuildOutcome, Vec<Vec<PathBuf>>, Vec<String>) {
+    build_with(files, toolchains, ran, &BTreeMap::new())
+}
+
+/// The same, with the project's variables `env`.
+pub(super) fn build_with(
+    files: &[(&str, &str)],
+    toolchains: &MemoryToolchains,
+    ran: Option<&Toolchain>,
+    env: &BTreeMap<String, String>,
+) -> (BuildOutcome, Vec<Vec<PathBuf>>, Vec<String>) {
     let source = FixtureSource::new("acme/shop", files);
     let runner = ScriptedRunner::default();
     let dir = TempDir::new("runtime-build");
     let repo = RepoRef::parse("acme/shop").unwrap();
-    let env = BTreeMap::new();
     let request = BuildRequest {
         repo: &repo,
         branch: "main",
@@ -57,7 +66,7 @@ pub(super) fn build(
         workdir: dir.path(),
         root: None,
         timeout: Duration::from_secs(60),
-        env: &env,
+        env,
         log: None,
         pushed: false,
         production: true,
@@ -153,3 +162,6 @@ fn gives_no_runtime_to_a_repository_with_no_package_json() {
     assert_eq!((handed, said), (vec![Vec::new()], Vec::<String>::new()));
     assert!(toolchains.kept().is_empty());
 }
+
+#[path = "server_build_program_tests.rs"]
+mod program;
