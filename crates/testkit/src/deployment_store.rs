@@ -119,6 +119,7 @@ pub async fn keeps_what_a_revision_runs(store: &impl DeploymentStore) {
             node: weft_domain::Version::new(20, 18, 1),
             manager: Some(pnpm),
             bun: None,
+            program: None,
         }),
         functions: vec!["api/hello".to_owned()],
         workers: vec![Worker { name: "emails".to_owned(), command: "python3 emails.py".to_owned() }],

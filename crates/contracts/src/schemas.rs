@@ -153,6 +153,27 @@ pub(crate) struct ToolchainShape {
     /// `1.3.4`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bun: Option<String>,
+    /// The site program its build ran (Hugo's or Zola's, decision 0157).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<ProgramVersionShape>,
+}
+
+/// `weft_domain::ProgramVersion`: the site program a build ran, at its release.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[schema(as = ProgramVersion)]
+pub(crate) struct ProgramVersionShape {
+    pub program: SiteProgramShape,
+    /// Its release: `0.19.1`.
+    pub version: String,
+}
+
+/// `weft_domain::SiteProgram`: a static site generator Weft fetches as it fetches Node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+#[schema(as = SiteProgram)]
+pub(crate) enum SiteProgramShape {
+    Hugo,
+    Zola,
 }
 
 /// `weft_domain::ManagerVersion`: the package manager a build ran with, at its version.

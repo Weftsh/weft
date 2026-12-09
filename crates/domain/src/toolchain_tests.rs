@@ -120,16 +120,33 @@ fn names_the_package_holding_pnpms_program_for_each_kind_of_server_and_none_for_
 
 #[test]
 fn says_a_toolchain_as_a_deployment_shows_it() {
-    let npm = Toolchain { node: Version::new(22, 11, 0), manager: None, bun: None };
+    let npm = Toolchain { node: Version::new(22, 11, 0), manager: None, bun: None, program: None };
     assert_eq!(npm.to_string(), "Node 22.11.0 with npm");
     let pnpm = ManagerVersion { tool: ManagerTool::Pnpm, version: Version::new(9, 15, 0) };
     assert_eq!(Toolchain { manager: Some(pnpm), ..npm }.to_string(), "Node 22.11.0 with pnpm 9.15.0");
 }
 
 #[test]
+fn keeps_says_and_asks_again_for_the_site_program_a_build_ran_with() {
+    use crate::site_program::{ProgramVersion, SiteProgram};
+    let zola = ProgramVersion { program: SiteProgram::Zola, version: Version::new(0, 19, 1) };
+    let ran = Toolchain { node: Version::new(22, 11, 0), manager: None, bun: None, program: Some(zola) };
+    assert_eq!(ran.to_string(), "Node 22.11.0 with npm and Zola 0.19.1");
+    let json = serde_json::to_value(ran).unwrap();
+    assert_eq!(json["program"], serde_json::json!({ "program": "zola", "version": "0.19.1" }));
+    assert_eq!(serde_json::from_value::<Toolchain>(json).unwrap(), ran);
+    let again = ran.ask().program.unwrap();
+    assert_eq!((again.program, again.version), (SiteProgram::Zola, Some(Version::new(0, 19, 1))));
+    // What a build recorded before Weft fetched site programs still reads, with none.
+    let before: Toolchain = serde_json::from_value(serde_json::json!({"node": "22.11.0"})).unwrap();
+    assert_eq!((before.program, before.ask().program), (None, None));
+}
+
+#[test]
 fn keeps_a_toolchain_as_plain_json() {
     let pnpm = ManagerVersion { tool: ManagerTool::YarnBerry, version: Version::new(4, 5, 3) };
-    let toolchain = Toolchain { node: Version::new(20, 18, 1), manager: Some(pnpm), bun: None };
+    let toolchain =
+        Toolchain { node: Version::new(20, 18, 1), manager: Some(pnpm), bun: None, program: None };
     let json = serde_json::to_value(toolchain).unwrap();
     assert_eq!(
         json,
@@ -144,8 +161,12 @@ fn keeps_a_toolchain_as_plain_json() {
 #[test]
 fn keeps_says_and_asks_again_for_the_bun_an_app_runs_on_beside_its_package_manager() {
     let pnpm = ManagerVersion { tool: ManagerTool::Pnpm, version: Version::new(9, 15, 0) };
-    let ran =
-        Toolchain { node: Version::new(22, 11, 0), manager: Some(pnpm), bun: Some(Version::new(1, 3, 4)) };
+    let ran = Toolchain {
+        node: Version::new(22, 11, 0),
+        manager: Some(pnpm),
+        bun: Some(Version::new(1, 3, 4)),
+        program: None,
+    };
     assert_eq!(ran.to_string(), "Node 22.11.0 with pnpm 9.15.0 and Bun 1.3.4");
     let json = serde_json::to_value(ran).unwrap();
     assert_eq!(json["bun"], "1.3.4");

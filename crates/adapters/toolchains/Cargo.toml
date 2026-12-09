@@ -1,6 +1,6 @@
 [package]
 name = "weft-adapter-toolchains"
-description = "Toolchains over nodejs.org's dist and the npm registry (ureq, sha2, flate2, tar): the Node a repository asks for, checked against its release's SHASUMS256.txt, and its package manager (with pnpm's program for the server, which its install script would put in place), checked against the registry's integrity and packageManager's hash, each kept on the server until nothing has used it for a while; or read from a mirror in a folder"
+description = "Toolchains over nodejs.org's dist, the npm registry and GitHub's releases (ureq, sha2, flate2, tar): the Node a repository asks for, checked against its release's SHASUMS256.txt, and its package manager (with pnpm's program for the server, which its install script would put in place), checked against the registry's integrity and packageManager's hash, and Hugo or Zola from their GitHub releases (only the program taken from the archive), checked against Hugo's published sums, a sum Weft pins or GitHub's digest, each kept on the server until nothing has used it for a while; or read from a mirror in a folder"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -59,6 +59,7 @@ pub mod ssh_keys;
 pub mod storage_store;
 pub mod tokens;
 pub mod toolchains;
+pub mod toolchains_programs;
 pub mod upload_store;
 pub mod uptime_probe;
 pub mod uptime_store;

@@ -115,6 +115,7 @@ fn a_rebuild_runs_on_exactly_the_runtime_its_first_build_ran_on() {
         node: Version::new(20, 18, 1),
         manager: Some(ManagerVersion { tool: ManagerTool::Pnpm, version: Version::new(9, 14, 4) }),
         bun: None,
+        program: None,
     };
     let asks_latest = r#"{"packageManager": "pnpm", "scripts": {"build": "vite build"}}"#;
     let (outcome, handed, _) = build(&[("package.json", asks_latest)], &toolchains(), Some(&ran));
