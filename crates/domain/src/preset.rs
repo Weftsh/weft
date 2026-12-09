@@ -66,6 +66,7 @@ impl DeploySpec {
         }
         own.off_vercel |= build.off_vercel;
         own.hook = own.hook.or(build.hook);
+        own.system = own.system.or(build.system);
         if !chose_how_to_serve {
             own.output_directory = build.output_directory;
             own.output_within = build.output_within;
@@ -147,6 +148,18 @@ mod tests {
         assert_eq!(spec.build.build_command.as_deref(), Some("make site"));
         assert_eq!(spec.build.output_directory.as_deref(), Some("public"));
         assert!(spec.services.is_empty(), "an output directory was chosen, so no app is added");
+    }
+
+    /// A Jekyll site whose `vercel.json` names its own build command still builds on Ruby's system (decision 0158).
+    #[test]
+    fn builds_on_the_system_its_preset_names_whatever_the_configuration_set() {
+        let mut spec = DeploySpec::empty(ConfigKind::Vercel);
+        spec.build.build_command = Some("bundle exec jekyll build --future".to_owned());
+        let mut build = settings("bundle install", "jekyll build", Some("_site"));
+        build.system = Some(crate::BuildSystem::Ruby);
+        spec.fill_from(Preset { build, services: Vec::new(), warnings: Vec::new() });
+        assert_eq!(spec.build.system, Some(crate::BuildSystem::Ruby));
+        assert_eq!(spec.build.build_command.as_deref(), Some("bundle exec jekyll build --future"));
     }
 
     #[test]
