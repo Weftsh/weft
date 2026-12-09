@@ -73,6 +73,12 @@ packages downloaded, `next build` from nothing) answered 44.4 s after it was con
 was deployed; in the same run `ssh-install`'s agent called in 30.2 s, and `self-host`'s site answered 41.5 s after the
 script began.
 
+On GitHub's arm64 runner (Ubuntu 24.04, heavy run 48288287778's two arm64 parts at `bae08a3`, green on their first run,
+with this commit built there): the agent called in 25.9 s after the server was connected, the Next.js app answered
+51.4 s after it was connected and the change 19.1 s after it was deployed, and self-hosting's site answered 43.7 s
+after the script began. The x86-64 parts of the same run: 56.7 s and 21.3 s for the Next.js app, 17.3 s for the agent
+alone, 28.5 s for self-hosting.
+
 ## Consequences
 
 - The numbers on GitHub's runner include apt installing Postgres, near Ubuntu's mirrors; a server further from them
