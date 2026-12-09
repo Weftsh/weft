@@ -65,4 +65,18 @@ impl DomainStore for PgStores {
                 .map_err(unavailable)?;
         rows.iter().map(|(d, p)| Ok((domain(d)?, project(p)?))).collect()
     }
+
+    async fn of_projects(
+        &self,
+        projects: &[ProjectId],
+    ) -> Result<Vec<(CustomDomain, ProjectId)>, DomainStoreError> {
+        let ids: Vec<&str> = projects.iter().map(ProjectId::as_str).collect();
+        let rows: Vec<(String, String)> =
+            sqlx::query_as("SELECT domain, project FROM domains WHERE project = ANY($1) ORDER BY domain")
+                .bind(&ids)
+                .fetch_all(&self.pool)
+                .await
+                .map_err(unavailable)?;
+        rows.iter().map(|(d, p)| Ok((domain(d)?, project(p)?))).collect()
+    }
 }

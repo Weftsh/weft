@@ -5,8 +5,8 @@ use std::future::Future;
 use std::collections::BTreeSet;
 
 use weft_domain::{
-    AgentReport, ConnectionKey, Placement, ServerConnection, ServerId, ServerLabel, ServerRecord, Standing,
-    TeamId, Timestamp,
+    AgentReport, ConnectionKey, Placement, ProjectId, ServerConnection, ServerId, ServerLabel, ServerRecord,
+    Standing, TeamId, Timestamp,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -35,7 +35,8 @@ pub enum ServerStoreError {
 /// - `place` is a compare-and-set (`specs/tla/Placement.tla`): it records the placement only if the app (its
 ///   project and environment) has none and its server stands active (one never seen counts as active), and
 ///   returns the placement the app has afterwards, whichever won, or `None` if it has none.
-///   `placements` lists them all, by project, then environment by name.
+///   `placements` lists them all, by project, then environment by name, and `placements_of` those of them that are
+///   of one of `projects`.
 /// - `stand` and `retire` are the autoscaler's compare-and-sets (`specs/tla/Autoscaler.tla`): `stand` moves a
 ///   server from one standing to another only if it stands as `from` and, with `keep_one_active`, another
 ///   server of the same team stays active; `retire` moves a draining server on which no app is placed, and that no
@@ -138,6 +139,19 @@ pub trait ServerStore: Send + Sync {
     ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 
     fn placements(&self) -> impl Future<Output = Result<Vec<Placement>, ServerStoreError>> + Send;
+
+    /// The placements of a team's projects, for its servers' routing tables (decision 0162). This reads
+    /// `placements`; a store that can read only those does so instead.
+    fn placements_of(
+        &self,
+        projects: &[ProjectId],
+    ) -> impl Future<Output = Result<Vec<Placement>, ServerStoreError>> + Send {
+        async move {
+            let mut all = self.placements().await?;
+            all.retain(|placement| projects.contains(&placement.project));
+            Ok(all)
+        }
+    }
 
     fn retired(&self, server: &ServerId) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 

@@ -63,4 +63,20 @@ impl BypassStore for PgStores {
         .map_err(unavailable)?;
         rows.into_iter().map(read).collect()
     }
+
+    async fn of_projects(
+        &self,
+        projects: &[ProjectId],
+    ) -> Result<Vec<(ProjectId, BypassToken)>, BypassStoreError> {
+        let ids: Vec<&str> = projects.iter().map(ProjectId::as_str).collect();
+        let rows: Vec<Row> = sqlx::query_as(
+            "SELECT project, id, digest, scope, created_at FROM bypass_tokens WHERE project = ANY($1) \
+             ORDER BY project, created_at, id",
+        )
+        .bind(&ids)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter().map(read).collect()
+    }
 }

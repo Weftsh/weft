@@ -83,7 +83,7 @@ pub use clouds::{CloudStore, CloudStoreError, LimitSet};
 pub use commands::{CommandError, CommandOutcome, CommandRunner, CommandSpec, dependency_programs};
 pub use compute::{ComputeProvider, FloatingAddress, Machine, NewMachine, ProviderError};
 pub use config::{ConfigError, ConfigSource, FrameworkDetector, RepoFiles};
-pub use deployments::{DeploymentStore, DeploymentStoreError, Standing};
+pub use deployments::{DeploymentStore, DeploymentStoreError, Routed, Standing};
 pub use disk_writes::{DiskWriteStore, DiskWriteStoreError};
 pub use dns::{Dns, DnsError};
 pub use domain_check::{CertificateProbe, DomainResolver};

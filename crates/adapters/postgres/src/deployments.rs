@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use weft_domain::{
     GitHubIds, ProductionAlias, ProjectId, Revision, RevisionId, RevisionStatus, Running, SmokeTest,
 };
-use weft_ports::{DeploymentStore, DeploymentStoreError, Standing};
+use weft_ports::{DeploymentStore, DeploymentStoreError, Routed, Standing};
 
 use crate::{PgStores, corrupt, millis, timestamp};
 
@@ -300,6 +300,48 @@ impl DeploymentStore for PgStores {
                 project: project.clone(),
                 newest: newest.get(project).cloned(),
                 production: production.get(project).cloned(),
+            })
+            .collect())
+    }
+
+    /// Two reads whatever the number of projects: the newest ready revision of each of their branches, from an index
+    /// of ready revisions alone, and what each one's alias serves.
+    async fn routed(&self, projects: &[ProjectId]) -> Result<Vec<Routed>, DeploymentStoreError> {
+        let ids: Vec<&str> = projects.iter().map(ProjectId::as_str).collect();
+        let ready: Vec<Row> = sqlx::query_as(concat!(
+            "SELECT ",
+            columns!(),
+            " FROM (SELECT DISTINCT ON (project, branch) * FROM revisions",
+            " WHERE project = ANY($1) AND status = 'ready' ORDER BY project, branch, seq DESC) newest",
+            " ORDER BY seq DESC"
+        ))
+        .bind(&ids)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        let serving: Vec<(String, String)> = sqlx::query_as(
+            "SELECT project, current FROM aliases WHERE project = ANY($1) AND current IS NOT NULL",
+        )
+        .bind(&ids)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        let mut production = HashMap::new();
+        for (project, current) in serving {
+            let current = RevisionId::parse(&current).map_err(|e| unavailable(corrupt("aliases", e)))?;
+            production.insert(project, current);
+        }
+        let mut by_project: HashMap<ProjectId, Vec<Revision>> = HashMap::new();
+        for row in ready {
+            let revision = revision(row)?;
+            by_project.entry(revision.project.clone()).or_default().push(revision);
+        }
+        Ok(projects
+            .iter()
+            .map(|project| Routed {
+                project: project.clone(),
+                production: production.get(project.as_str()).cloned(),
+                ready: by_project.remove(project).unwrap_or_default(),
             })
             .collect())
     }

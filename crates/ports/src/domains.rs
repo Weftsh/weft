@@ -18,7 +18,8 @@ pub enum DomainStoreError {
 /// - `add` refuses a domain that already belongs to any project, atomically: two adds racing for one
 ///   domain leave it with exactly one project.
 /// - `remove` says whether the project had the domain; another project's domain is left alone.
-/// - `list` returns a project's domains sorted; `all` every domain with its project, sorted by domain.
+/// - `list` returns a project's domains sorted; `all` every domain with its project, sorted by domain, and
+///   `of_projects` those of `all` that belong to one of `projects`.
 pub trait DomainStore: Send + Sync {
     fn add(
         &self,
@@ -38,4 +39,17 @@ pub trait DomainStore: Send + Sync {
     ) -> impl Future<Output = Result<Vec<CustomDomain>, DomainStoreError>> + Send;
 
     fn all(&self) -> impl Future<Output = Result<Vec<(CustomDomain, ProjectId)>, DomainStoreError>> + Send;
+
+    /// The domains of a team's projects, for its servers' routing tables (decision 0162). This reads `all`; a
+    /// store that can read only those does so instead.
+    fn of_projects(
+        &self,
+        projects: &[ProjectId],
+    ) -> impl Future<Output = Result<Vec<(CustomDomain, ProjectId)>, DomainStoreError>> + Send {
+        async move {
+            let mut all = self.all().await?;
+            all.retain(|(_, project)| projects.contains(project));
+            Ok(all)
+        }
+    }
 }

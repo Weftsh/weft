@@ -196,6 +196,42 @@ pub async fn says_where_many_projects_stand_at_once(store: &impl DeploymentStore
     assert_eq!(store.standing(&[]).await.unwrap(), Vec::new());
 }
 
+/// What a server's routing table reads of many projects at once (decision 0162): the revision production serves, and
+/// the newest ready build of each branch, newest first; never one that failed, still builds or is older.
+pub async fn routes_the_newest_ready_build_of_each_branch(store: &impl DeploymentStore) {
+    let feature = |id: &str, status, at| Revision {
+        branch: "feature/login".to_owned(),
+        environment: weft_domain::EnvTarget::Preview,
+        ..revision(id, "prj_a", status, at)
+    };
+    store.add_revision(revision("rev_1", "prj_a", RevisionStatus::Ready, 1)).await.unwrap();
+    store.add_revision(feature("rev_2", RevisionStatus::Ready, 2)).await.unwrap();
+    store.add_revision(revision("rev_3", "prj_a", RevisionStatus::Ready, 3)).await.unwrap();
+    store.add_revision(feature("rev_4", RevisionStatus::Failed, 4)).await.unwrap();
+    store.add_revision(revision("rev_5", "prj_a", RevisionStatus::Building, 5)).await.unwrap();
+    store.add_revision(revision("rev_6", "prj_b", RevisionStatus::Ready, 6)).await.unwrap();
+    let mut alias = ProductionAlias::default();
+    alias.promote(&rev("rev_1"), RevisionStatus::Ready, 0).unwrap();
+    store.save_alias(&project("prj_a"), &alias, 0).await.unwrap();
+    let asked = [project("prj_b"), project("prj_none"), project("prj_a")];
+    let routed = store.routed(&asked).await.unwrap();
+    let read: Vec<(String, Option<String>, Vec<String>)> = routed
+        .iter()
+        .map(|r| {
+            let ready = r.ready.iter().map(|r| r.id.to_string()).collect();
+            (r.project.to_string(), r.production.as_ref().map(ToString::to_string), ready)
+        })
+        .collect();
+    let expected = [
+        ("prj_b".to_owned(), None, vec!["rev_6".to_owned()]),
+        ("prj_none".to_owned(), None, Vec::new()),
+        ("prj_a".to_owned(), Some("rev_1".to_owned()), vec!["rev_3".to_owned(), "rev_2".to_owned()]),
+    ];
+    assert_eq!(read, expected, "in the order asked, a project with nothing included");
+    assert_eq!(routed[2].ready[1], feature("rev_2", RevisionStatus::Ready, 2), "each read back whole");
+    assert_eq!(store.routed(&[]).await.unwrap(), Vec::new());
+}
+
 /// How a revision's preview answered its smoke test is kept whole, replaced when it is recorded again, and read back
 /// with it, in a list of many projects too.
 pub async fn keeps_how_a_previews_smoke_test_went(store: &impl DeploymentStore) {
@@ -249,7 +285,8 @@ macro_rules! deployment_store_contract {
                 saves_the_alias_only_if_nobody_changed_it_since_it_was_read,
                 keeps_a_rollback_holding_until_something_is_promoted,
                 keeps_each_projects_alias_apart,
-                says_where_many_projects_stand_at_once);
+                says_where_many_projects_stand_at_once,
+                routes_the_newest_ready_build_of_each_branch);
         }
     };
     ($make:expr) => {
@@ -265,7 +302,8 @@ macro_rules! deployment_store_contract {
                 saves_the_alias_only_if_nobody_changed_it_since_it_was_read,
                 keeps_a_rollback_holding_until_something_is_promoted,
                 keeps_each_projects_alias_apart,
-                says_where_many_projects_stand_at_once);
+                says_where_many_projects_stand_at_once,
+                routes_the_newest_ready_build_of_each_branch);
         }
     };
 }

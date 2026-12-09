@@ -163,7 +163,11 @@ pub async fn keeps_the_first_placement_of_an_app_and_says_which_won(store: &impl
     assert_eq!(previews, Some(preview.clone()), "previews are an app of their own");
     let other = placement("prj_0", EnvTarget::Production, "srv_b", 4);
     store.place(other.clone()).await.unwrap();
-    assert_eq!(store.placements().await.unwrap(), [other, preview, first], "by project, then environment");
+    let all = [other.clone(), preview.clone(), first.clone()];
+    assert_eq!(store.placements().await.unwrap(), all, "by project, then environment");
+    let asked = [ProjectId::parse("prj_1").unwrap(), ProjectId::parse("prj_9").unwrap()];
+    assert_eq!(store.placements_of(&asked).await.unwrap(), [preview, first], "only those asked for");
+    assert_eq!(store.placements_of(&[]).await.unwrap(), []);
 }
 
 async fn seen(store: &impl ServerStore, id: &str) {
