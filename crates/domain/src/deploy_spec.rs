@@ -79,6 +79,10 @@ pub struct BuildSettings {
     /// `package.json`'s `engines.bun`, as Vercel chooses between them and `engines.node`. None: Node.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bun: Option<u64>,
+    /// Whether `bun` is `package.json`'s `engines.bun`, not the config's `bunVersion`, while a deploy that serves files
+    /// waits for its functions in `api/` to be found (`settle_bun`); never kept.
+    #[serde(skip)]
+    pub bun_from_engines: bool,
     /// The system its build runs on in place of the server's own: Ruby's, for a Jekyll or Middleman site (decision
     /// 0158). None: the server's, with the runtime in `toolchain`.
     #[serde(default, skip_serializing_if = "Option::is_none")]

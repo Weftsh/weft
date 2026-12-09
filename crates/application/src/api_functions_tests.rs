@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use weft_adapter_fakes::MemoryFiles;
-use weft_domain::{FunctionRule, ToolchainAsk};
+use weft_domain::{FunctionRule, ManagerAsk, ManagerTool, ToolchainAsk};
 
 use super::*;
 
@@ -184,11 +184,34 @@ fn gives_each_function_the_time_limit_vercel_json_names_its_file_with() {
 }
 
 #[test]
-fn says_the_functions_run_on_node_where_the_project_asks_for_bun() {
+fn runs_the_functions_on_bun_fetched_beside_the_package_manager_where_the_project_asks() {
     let mut spec = DeploySpec::empty(ConfigKind::Vercel);
     spec.build.bun = Some(1);
-    let (_, spec) = found(&[("api/hello.ts", "")], spec);
-    assert_eq!(warned(&spec), [("vercel.json", "bunVersion")]);
+    let (result, spec) = found(&[("api/hello.ts", "")], spec);
+    assert_eq!(result, Ok(()));
+    let web = spec.web().map(|web| web.command.as_str());
+    assert_eq!(web, Some(weft_domain::API_HOST_BUN_COMMAND));
+    let bun = spec.build.toolchain_ask.as_ref().and_then(|ask| ask.bun.clone());
+    assert_eq!(bun, Some(ManagerAsk::latest(ManagerTool::Bun)));
+    assert_eq!((spec.build.bun, warned(&spec)), (Some(1), Vec::new()), "no word: they run on Bun");
+}
+
+#[test]
+fn says_bun_runs_nothing_where_the_project_asks_for_it_and_serves_only_files() {
+    for (engines, file, key) in [(false, "vercel.json", "bunVersion"), (true, "package.json", "engines.bun")]
+    {
+        let mut spec = DeploySpec::empty(ConfigKind::Vercel);
+        spec.build.bun = Some(1);
+        spec.build.bun_from_engines = engines;
+        let (_, spec) = found(&[("index.html", "")], spec);
+        assert_eq!(warned(&spec), [(file, key)]);
+        assert!(
+            spec.warnings[0].message.contains("this app serves its files"),
+            "{}",
+            spec.warnings[0].message
+        );
+        assert_eq!((spec.build.bun, spec.build.bun_from_engines), (None, false));
+    }
 }
 
 /// A folder of `count` data files beside one function, listed without holding them.

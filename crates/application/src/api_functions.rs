@@ -20,8 +20,15 @@ pub(crate) const MOST_FILES: usize = 10_000;
 /// Finds the functions in `files`' `api/` folder and makes `spec` run them, or says why the deploy fails: two that
 /// would answer the same path (in Vercel's words), or more files there than a build reads. Nothing changes for an
 /// app built from its own Dockerfile or Procfile, a build output the repository holds, or a framework that serves
-/// `api/` itself.
+/// `api/` itself. Then whether the app runs on Bun is settled: its functions do, where it asks (decision 0159).
 pub(crate) fn find_api(files: &dyn RepoFiles, spec: &mut DeploySpec) -> Result<(), String> {
+    let found = place(files, spec);
+    spec.settle_bun();
+    found
+}
+
+/// Where the functions in `api/` run: in Weft's function host, beside the app's own server, or nowhere.
+fn place(files: &dyn RepoFiles, spec: &mut DeploySpec) -> Result<(), String> {
     let own = matches!(spec.source, ConfigKind::Procfile | ConfigKind::Dockerfile | ConfigKind::BuildOutput);
     let framework = spec.build.framework.as_deref().unwrap_or_default();
     if own
@@ -78,15 +85,9 @@ pub(crate) fn find_api(files: &dyn RepoFiles, spec: &mut DeploySpec) -> Result<(
             command: API_HOST_COMMAND.to_owned(),
             kind: ServiceKind::Web,
         });
-        // The function host runs on Node, which a project with no package.json asks nothing of: the newest LTS release.
+        // The function host runs on Node, which a project with no package.json asks nothing of: the newest LTS release;
+        // or on Bun beside it, where the project asks (`settle_bun`).
         spec.build.toolchain_ask.get_or_insert_with(ToolchainAsk::default);
-        if spec.build.bun.is_some() {
-            spec.warn(
-                file,
-                "bunVersion",
-                "the functions in api/ run on Node: Weft runs Bun for an app's own server",
-            );
-        }
     }
     spec.api = Some(api);
     Ok(())
