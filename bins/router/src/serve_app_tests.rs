@@ -50,7 +50,10 @@ fn data(upstream: Option<&str>, output_directory: Option<&str>) -> TempDir {
         "source": "Procfile", "build": {"output_directory": output_directory, "env": {}},
         "services": [{"name": "web", "command": "python3 server.py", "kind": "Web"}],
         "redirects": [{"source": "/old", "destination": "/new", "status": 308, "when": {"has": [], "missing": []}}],
-        "rewrites": [{"source": "/v1/:path*", "destination": "/api/:path*?from=v1", "when": {"has": [], "missing": []}}],
+        "rewrites": [
+            {"source": "/v1/:path*", "destination": "/api/:path*?from=v1", "when": {"has": [], "missing": []}},
+            {"source": "/t/:id", "destination": "/item?tab=info#top", "when": {"has": [], "missing": []}}
+        ],
         "headers": [{"source": "/(.*)", "headers": [["X-Frame-Options", "DENY"]], "when": {"has": [], "missing": []}}],
         "url_style": {"clean_urls": false, "trailing_slash": null},
         "crons": [], "functions": [], "images": null,
@@ -101,6 +104,14 @@ async fn follows_the_deploys_routes_before_the_app() {
     assert_eq!((status, headers["location"].to_str().unwrap()), (StatusCode::PERMANENT_REDIRECT, "/new"));
     let (_, _, body) = send(&dir, request("GET", "/v1/users", "")).await;
     assert!(body.starts_with("GET | /api/users?from=v1 |"), "{body}");
+    // The visitor's query goes over the destination's (decision 0153).
+    let (_, _, body) = send(&dir, request("GET", "/v1/users?page=2", "")).await;
+    assert!(body.starts_with("GET | /api/users?from=v1&page=2 |"), "{body}");
+    let (_, _, body) = send(&dir, request("GET", "/v1/users?from=me&page=2", "")).await;
+    assert!(body.starts_with("GET | /api/users?from=me&page=2 |"), "{body}");
+    // A request carries no fragment, so the destination's is left out before the visitor's query joins it.
+    let (_, _, body) = send(&dir, request("GET", "/t/7?tab=x", "")).await;
+    assert!(body.starts_with("GET | /item?id=7&tab=x |"), "{body}");
 }
 
 #[tokio::test]

@@ -254,7 +254,9 @@ In either file, a rewrite, redirect or header rule's `has` and `missing` are jud
 0151): a value is a pattern the whole value matches, or tests it must pass (`{"eq": "admin"}`, `pre`, `gte` and the
 rest), and a condition Weft cannot read stops the deploy, as it does on Vercel. What a `has` condition captures fills
 the rule's destination and header values by name (decision 0152): a key given no value as `:key`, a value's named group
-as `:group`, and a host matched by a pattern as `:host`; a query parameter's value arrives escaped.
+as `:group`, and a host matched by a pattern as `:host`; a query parameter's value arrives escaped. A rewrite whose
+destination says none of its parameters hands them on in its query (`/blog/:slug` to `/post.html` asks for
+`/post.html?slug=hello`), and the visitor's query goes over the destination's (decision 0153).
 
 A build that leaves `.vercel/output` (Vercel's Build Output API v3, which SvelteKit's `adapter-vercel` and
 `adapter-auto` write, Astro's `@astrojs/vercel`, and Nitro and Nuxt when their config names Vercel's preset) is

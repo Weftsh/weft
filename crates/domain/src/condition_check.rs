@@ -52,6 +52,22 @@ impl Check {
         self.key.as_deref()
     }
 
+    /// The names it binds when it holds, in the order it binds them.
+    pub(crate) fn binds(&self) -> Vec<String> {
+        let mut names: Vec<String> = match &self.pattern {
+            None => self.bound_key("").into_iter().map(|(name, _)| name).collect(),
+            Some(_) if self.field == ConditionField::Host => vec!["host".to_owned()],
+            Some(_) => Vec::new(),
+        };
+        let groups = self.pattern.iter().flat_map(|pattern| pattern.capture_names().flatten());
+        for group in groups {
+            if !names.iter().any(|name| name == group) {
+                names.push(group.to_owned());
+            }
+        }
+        names
+    }
+
     /// Whether any of `values`, the request's for this condition's field and key, passes it.
     pub(crate) fn judge(&self, values: impl IntoIterator<Item = String>) -> Judged {
         let any_case = self.field == ConditionField::Host;
