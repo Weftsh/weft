@@ -22,7 +22,8 @@ Vercel's limit when decision 0079 took it; Vercel has since raised its build cac
   Eleventy `.cache`, Nuxt `.nuxt`, inside the project's folder (its root directory when it has one). They are put back
   before the install, as Vercel restores its cache, and kept again once every command has succeeded, as decision 0079
   says of `.next/cache`, with its production and previews apart and its copy in the team's bucket.
-  Jekyll's and Middleman's are Ruby's, and wait for Weft to build either.
+  Jekyll's and Middleman's, `vendor/bin`, `vendor/cache` and `vendor/bundle`, are kept the same way since decision 0158
+  made them presets.
 - **A cache folder the commit holds is the commit's.** Vercel unpacks its cache over the checkout, so a file it kept
   replaces the commit's own of the same name, and a file a newer commit adds to `public` can be served as the last
   build left it. On Weft, when the commit holds any of the framework's cache folders, none of them is put back or kept,

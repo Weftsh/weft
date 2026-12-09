@@ -3,7 +3,7 @@
 //! them in Vercel's order, in three runs around the presets Weft decides by more than a dependency: before
 //! Create React App, before Vite, and after Vite.
 
-use weft_domain::{OutputWithin, SiteProgram};
+use weft_domain::{BuildSystem, OutputWithin, SiteProgram};
 use weft_ports::RepoFiles;
 
 use crate::package::Package;
@@ -44,6 +44,8 @@ pub(crate) struct StaticSite {
     pub(crate) routes: Option<&'static Routes>,
     /// The program its build runs, which the server fetches as it fetches Node (decision 0157): Hugo's or Zola's.
     pub(crate) program: Option<SiteProgram>,
+    /// The system its build runs on in place of the server's (decision 0158): Ruby's, for Jekyll and Middleman.
+    pub(crate) system: Option<BuildSystem>,
 }
 
 use Detector::{Content, Major, Package as Pkg, Path};
@@ -65,6 +67,7 @@ const fn site(
         within: None,
         routes: None,
         program: None,
+        system: None,
     }
 }
 
@@ -85,6 +88,7 @@ const fn any(
         within: None,
         routes: None,
         program: None,
+        system: None,
     }
 }
 
@@ -95,6 +99,10 @@ impl StaticSite {
 
     const fn running(self, program: SiteProgram) -> Self {
         Self { program: Some(program), ..self }
+    }
+
+    const fn on(self, system: BuildSystem) -> Self {
+        Self { system: Some(system), ..self }
     }
 }
 
@@ -158,7 +166,10 @@ pub(crate) const BEFORE_VITE: &[StaticSite] = &[
     site("stencil", &[Pkg("@stencil/core")], "stencil build", "www").routed(&routes::STENCIL),
     // Its folder is the `publishDir` its config names, read when it is planned.
     any("hugo", HUGO_CONFIG, "hugo --gc", "public").running(SiteProgram::Hugo),
+    // Its folder is the `destination` its config names, read when it is planned.
+    site("jekyll", &[Path("_config.yml")], "jekyll build", "_site").on(BuildSystem::Ruby),
     any("brunch", &[Pkg("brunch"), Path("brunch-config.js")], "brunch build --production", "public"),
+    site("middleman", &[Path("config.rb")], "bundle exec middleman build", "build").on(BuildSystem::Ruby),
     site("zola", &[Content("config.toml", "base_url")], "zola build", "public").running(SiteProgram::Zola),
 ];
 
@@ -202,13 +213,14 @@ pub(crate) fn detect(
     sites.iter().find(|site| site.used_by(package, files))
 }
 
-/// The first preset whose program the server fetches (Hugo's or Zola's) this repository uses, with no `package.json`.
-pub(crate) fn detect_program(files: &dyn RepoFiles) -> Option<&'static StaticSite> {
+/// The first preset that needs no `package.json` this repository uses, with none: one whose program the server fetches
+/// (Hugo's or Zola's) or that builds on a system of its own (Jekyll's or Middleman's).
+pub(crate) fn detect_without_package(files: &dyn RepoFiles) -> Option<&'static StaticSite> {
     let none = Package::default();
     [BEFORE_CRA, BEFORE_VITE, AFTER_VITE]
         .into_iter()
         .flatten()
-        .find(|site| site.program.is_some() && site.used_by(&none, files))
+        .find(|site| (site.program.is_some() || site.system.is_some()) && site.used_by(&none, files))
 }
 
 /// The preset `vercel.json`'s `framework` names.

@@ -76,7 +76,8 @@ impl FrameworkDetector for PackageJson {
         let mut build = BuildSettings {
             toolchain_ask: Some(toolchain_ask),
             bun,
-            install_command: Some(manager.install()),
+            install_command: programs::install(plan.system, files, Some(manager.install())),
+            system: plan.system,
             build_command,
             dev_command: package.has_script("dev").then(|| manager.run("dev")),
             framework: Some(framework.id().to_owned()),
@@ -142,3 +143,7 @@ mod routes_tests;
 #[cfg(test)]
 #[path = "programs_tests.rs"]
 mod programs_tests;
+
+#[cfg(test)]
+#[path = "ruby_tests.rs"]
+mod ruby_tests;

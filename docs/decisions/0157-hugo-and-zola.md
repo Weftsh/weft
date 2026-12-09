@@ -62,7 +62,8 @@ Read from the published `@vercel/static-build` 34.0.0 and `@vercel/frameworks` 3
 
 - Jekyll and Middleman build with Ruby and the gems a `Gemfile` names, many of which compile native code as they
   install. Vercel's build image has Ruby and a compiler; a server would need both, fetched and checked. Until then they
-  are not presets, and a repository that uses one names its build command and output directory itself.
+  are not presets, and a repository that uses one names its build command and output directory itself. (Since decision
+  0158 they are, built on Ruby's official image, pinned by its digest.)
 
 ## Consequences
 

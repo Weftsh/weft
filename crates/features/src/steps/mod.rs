@@ -66,6 +66,7 @@ mod replicas;
 mod reports;
 mod repositories;
 mod routing;
+mod ruby_sites;
 mod running;
 mod runs;
 pub(crate) mod runtimes;

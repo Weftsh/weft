@@ -1,6 +1,6 @@
 //! The frameworks Weft has presets for: how each is recognised, built and served, as Vercel's presets do.
 
-use weft_domain::{NITRO_SERVER, OutputWithin, SiteProgram};
+use weft_domain::{BuildSystem, NITRO_SERVER, OutputWithin, SiteProgram};
 use weft_ports::RepoFiles;
 
 use crate::backend::{self, Backend};
@@ -77,6 +77,8 @@ pub(crate) struct Plan {
     pub(crate) routes: Option<&'static crate::routes::Routes>,
     /// The program its build runs, fetched as Node is (decision 0157).
     pub(crate) program: Option<SiteProgram>,
+    /// The system its build runs on in place of the server's (decision 0158).
+    pub(crate) system: Option<BuildSystem>,
 }
 
 impl Plan {
@@ -90,6 +92,7 @@ impl Plan {
             within: None,
             routes: None,
             program: None,
+            system: None,
         }
     }
 }
@@ -273,7 +276,8 @@ fn static_plan(site: &'static StaticSite, files: &dyn RepoFiles, problems: Vec<P
     let serve = Serve::Files(crate::programs::output(site, files));
     let (build_always, within, routes, program) = (site.build_always, site.within, site.routes, site.program);
     let build = Some(site.build.to_owned());
-    Plan { build_always, within, routes, program, ..Plan::new(build, serve, problems) }
+    let system = site.system;
+    Plan { build_always, within, routes, program, system, ..Plan::new(build, serve, problems) }
 }
 
 /// What a Vercel adapter builds: `.vercel/output`, which the build reads once it has run (decision 0023)

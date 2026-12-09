@@ -55,6 +55,7 @@ Vercel runs each build command as written (`react-scripts build`, `ng build && s
 - Hugo, Jekyll, Middleman and Zola build with programs that are not Node packages. A server would have to fetch and
   check those programs, as it does Node (decision 0090). Until it does, they are not presets, and a repository that
   uses one names its build command and output directory itself. (Since decision 0157, Hugo and Zola are presets, their
-  programs fetched and checked as Node is; Jekyll and Middleman are still not.)
+  programs fetched and checked as Node is; since decision 0158, Jekyll and Middleman are presets too, built on Ruby's
+  official image.)
 - Vercel's default routes for these presets are not applied yet. Vercel applies them where the build output gives no
   routes of its own, for example a single-page app's fallback to `index.html`. That is the next change.
