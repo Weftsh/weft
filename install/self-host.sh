@@ -128,6 +128,22 @@ check_server() {
   esac
 }
 
+# The archive's indexes. A mirror part way through a sync serves some of them a moment apart, and apt-get says so
+# ("Mirror sync in progress?"); a little later they agree. Tried five times over two minutes, then the install stops
+# with apt's own words.
+archive_indexes() {
+  local try wait
+  for try in 1 2 3 4 5; do
+    apt-get update -qq && return 0
+    [ "$try" -lt 5 ] || break
+    case "$try" in 1) wait=10 ;; 2) wait=20 ;; 3) wait=40 ;; *) wait=60 ;; esac
+    echo "the archive's indexes did not all download, so they are fetched again in $wait s" >&2
+    sleep "$wait"
+  done
+  echo "the archive's indexes did not download after $try tries: apt-get says why above" >&2
+  return 1
+}
+
 # Installs the control plane, the weft command and the dashboard from the release at `releases`, checked. Its
 # downloads go in `tmp`, removed however the script ends.
 install_release() {
@@ -276,7 +292,7 @@ self_host() {
   check_server
   export DEBIAN_FRONTEND=noninteractive
   say "Installing what Weft needs"
-  apt-get update -qq
+  archive_indexes
   apt-get install -y -qq ca-certificates curl iproute2 >/dev/null
   install -d -m 0755 /etc/weft
   local releases

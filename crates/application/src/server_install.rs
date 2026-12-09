@@ -20,7 +20,8 @@ if [ \"$(id -u)\" = 0 ]; then echo root=root; elif sudo -n true 2>/dev/null; the
 else echo root=no; fi; grep -m1 '^MemTotal:' /proc/meminfo";
 
 const FACTS_LIMIT: Duration = Duration::from_secs(30);
-/// Long enough for `apt-get update` and two downloads on a slow line.
+/// Long enough for the archive's indexes, fetched again for up to two minutes while a mirror syncs, and two downloads
+/// on a slow line.
 const INSTALL_LIMIT: Duration = Duration::from_secs(600);
 
 /// What `FACTS_COMMAND` printed, read back.

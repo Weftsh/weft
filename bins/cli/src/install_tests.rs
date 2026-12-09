@@ -254,6 +254,39 @@ fn self_host_refuses_an_older_system_as_the_check_over_ssh_does() {
         "a systemd that says no version is judged by its system"
     );
     let script = std::fs::read_to_string(SELF_HOST).unwrap();
-    let checked = in_self_host(&script, "problems=\"$(system_problem /etc/os-release");
-    assert!(checked < in_self_host(&script, "apt-get update"), "checked before anything is installed");
+    in_self_host(function(&script, "check_server"), "problems=\"$(system_problem /etc/os-release");
+    let installing = function(&script, "self_host");
+    assert!(
+        in_self_host(installing, "  check_server\n") < in_self_host(installing, "  archive_indexes\n"),
+        "checked before anything is installed"
+    );
+}
+
+/// The text of the shell function `name` in `script`, from its first line to its closing brace.
+fn function<'a>(script: &'a str, name: &str) -> &'a str {
+    let start =
+        script.find(&format!("{name}() {{")).unwrap_or_else(|| panic!("the script has no function {name}"));
+    let length = script[start..].find("\n}\n").unwrap_or_else(|| panic!("{name} never closes"));
+    &script[start..start + length + 3]
+}
+
+/// Self-host fetches the archive's indexes as a server's install does, trying again while a mirror is part way through
+/// a sync, word for word: what the install's own tests hold of `archive_indexes` holds here too.
+#[test]
+fn self_host_fetches_the_archives_indexes_as_a_servers_install_does() {
+    let server = weft_domain::ServerId::parse("srv_abc").unwrap();
+    let install = weft_application::install_script(&weft_application::InstallSettings {
+        server: &server,
+        control_plane: "https://cp.example.com/",
+        agent_token: "a-token-of-at-least-thirty-two-chars",
+        releases: "https://github.com/weftsh/weft/releases/download",
+        version: "0.1.0",
+        locked_down: false,
+    })
+    .unwrap();
+    let script = std::fs::read_to_string(SELF_HOST).unwrap();
+    assert_eq!(function(&script, "archive_indexes"), function(&install, "archive_indexes"));
+    let installing = function(&script, "self_host");
+    assert!(in_self_host(installing, "  archive_indexes\n") < in_self_host(installing, "apt-get install"));
+    assert_eq!(script.matches("apt-get update").count(), 1, "only inside archive_indexes");
 }

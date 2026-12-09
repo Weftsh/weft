@@ -267,8 +267,30 @@ on_vm '! pgrep -f "python3 [s]erver.py"' > /dev/null || fail "the app is frozen,
 holds "Then the app is frozen"
 
 holds "When a visitor opens it"
+# A visitor's request is held while the app wakes, and a program's is answered after 30 s that the app is still
+# starting, with when to ask again (Retry-After), as a program is told to: an emulated machine can take longer than that
+# to restore the app, so the visitor asks again, as told, until this step's own limit. Any other answer fails the step.
+woken() { # <seconds>: the mark the app gives once it answers
+  local until=$(($(date +%s) + $1)) answer status body
+  while [ "$(date +%s)" -lt "$until" ]; do
+    answer=$(curl -sS --noproxy '*' --max-time $((until - $(date +%s) + 1)) -w '\n%{http_code}' \
+      -H "Host: hello.weft.localhost" "http://127.0.0.1:$HTTP/") || return 1
+    status=${answer##*$'\n'} body=${answer%$'\n'*}
+    if [ "$status" = 200 ]; then
+      printf '%s\n' "$body" | sed -n 's/.*, started //p'
+      return 0
+    fi
+    if [ "$status" != 503 ] || [[ "$body" != *"is still starting after"* ]]; then
+      echo "the router answered $status: $body" >&2
+      return 1
+    fi
+    say "the router said the app is still starting: asking again in 5 s" >&2
+    sleep 5
+  done
+  return 1
+}
 start=$(now)
-after=$(mark $((60 * slow))) || fail "the frozen app did not answer its visitor"
+after=$(woken $((60 * slow))) || fail "the frozen app did not answer its visitor"
 say "the frozen app woke and answered $(since "$start") s after its visitor asked"
 holds "Then the app wakes and answers them"
 if on_vm 'journalctl -u weft-agent --no-pager -o cat | grep -q "^frozen apps are snapshotted with CRIU"'; then
