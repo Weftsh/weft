@@ -1,0 +1,93 @@
+# Clean build time, held to the PRD's bar (decision 0163): a change that makes the workspace take more than a tenth
+# longer to build from nothing needs a maintainer's sign-off. `cargo xtask build-time` builds the change's base and its
+# tree clean, one after the other on this runner, each with the toolchain it pins, and compares them; a tree over the
+# line is measured once more before it is judged.
+#
+# Two clean builds are minutes, so this is a job of its own beside CI, started only by a change to what the build
+# compiles with: a manifest, the lockfile, the toolchain, .cargo/, or this check itself. A change to code alone rarely
+# moves a clean build by a tenth; one that might is run by hand: Actions, Build time, Run workflow, with the commit to
+# hold it to, or `gh api -X POST repos/Weftsh/weft/actions/workflows/build-time.yml/dispatches -f ref=main -f
+# "inputs[base]=<commit>"`.
+#
+# A sign-off on a push to main is a `Build-time-signed-off-by: <who>, <why>` trailer on one of its commits: only
+# maintainers, and agents a maintainer has told so, push to main. On a pull request it is the `build-time-signed-off`
+# label, which only a maintainer can add; its author's trailers count for nothing there.
+name: Build time
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Cargo.toml"
+      - "**/Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".cargo/**"
+      - ".github/workflows/build-time.yml"
+      - "xtask/src/build_time.rs"
+  pull_request:
+    types: [opened, reopened, synchronize, labeled, unlabeled]
+    paths:
+      - "Cargo.toml"
+      - "**/Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".cargo/**"
+      - ".github/workflows/build-time.yml"
+      - "xtask/src/build_time.rs"
+  workflow_dispatch:
+    inputs:
+      base:
+        description: The commit (in full) or the tag this one's clean build is held to
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-time-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  clean-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Fetch the base
+        # From the event, through the environment, never written into the script. Both with some history, so that
+        # base..HEAD is the commits this change adds, whose sign-offs count, and no older one's.
+        env:
+          BASE: ${{ inputs.base || github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ]; then
+            echo "no base to hold this commit to" && exit 1
+          fi
+          git fetch --quiet --depth 200 origin "$GITHUB_SHA"
+          git fetch --quiet --depth 200 origin "$BASE"
+          echo "BASE=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_ENV"
+      - name: Read the pinned toolchain
+        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      # The crates.io downloads and xtask's own build from main's cache; each clean build is made in a folder of its
+      # own, which nothing restores.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      - name: This tree's clean build against its base's
+        env:
+          EVENT: ${{ github.event_name }}
+          LABELLED: ${{ contains(github.event.pull_request.labels.*.name, 'build-time-signed-off') }}
+        run: |
+          args=(--base "$BASE")
+          if [ "$EVENT" = pull_request ]; then args+=(--pull-request); fi
+          if [ "$LABELLED" = true ]; then args+=(--signed-off "the build-time-signed-off label"); fi
+          cargo xtask build-time "${args[@]}"

@@ -234,11 +234,13 @@ fn runs_only_the_dashboards_gate_when_only_the_dashboard_changes() {
 
 #[test]
 fn runs_nothing_for_a_workflow_ci_never_runs() {
-    // The heavy suites, releases, the CLA check and Pebble's run on their own; ci.yml's gates never read them.
+    // The heavy suites, releases, the CLA check, the clean build's time and Pebble's run on their own; ci.yml's gates
+    // never read them.
     for elsewhere in [
         ".github/workflows/heavy.yml",
         ".github/workflows/release.yml",
         ".github/workflows/cla.yml",
+        ".github/workflows/build-time.yml",
         ".github/cla-signatures.txt",
     ] {
         let plan = plan_for(&files(&[elsewhere]), &workspace());

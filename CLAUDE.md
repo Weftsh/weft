@@ -27,6 +27,7 @@ cargo xtask semgrep        # Weft's Semgrep rules against their fixtures, then e
 tools/upgrade-test.sh <ref>...   # older releases, oldest first, upgraded to this tree with every app serving (decision 0116)
 tools/load-test.sh         # the PRD's targets on release binaries: router overhead, a wake storm, agent memory (decision 0118)
 tools/cost-test.sh         # the control plane and its Postgres, priced for each of forty busy servers, under the PRD's $0.25 a month (decision 0162)
+cargo xtask build-time --base <commit>   # this tree and the base built clean, one after the other: more than a tenth slower needs a maintainer's sign-off (decision 0163)
 tools/zap-scan.sh          # ZAP on the API, the dashboard and what the router serves; medium risk or more fails it (decision 0120)
 tools/chaos-test.sh        # the control plane down, the bucket out of reach, a partition and a reboot, every app serving (decision 0121)
 tools/timed-test.sh build && sudo tools/timed-test.sh ssh-install   # on a fresh server: installed over SSH in under 2 minutes, `self-host` a first deploy in under 10 (decision 0123)
@@ -632,6 +633,7 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 | Semgrep with Weft's own rules (`.semgrep/`, decision 0119): a secret in a derived `Debug`, a blocking call in async code, TLS checks off, shell or SQL built from values, a world-writable mode, randomness not from the OS, a secret compared with `==`, a workflow running what a pull request wrote, HTML from a string; an exception is a `nosemgrep` that says why | | The files a change touches that it reads, beside clippy and the tests; every file, and each rule against its fixture, when `.semgrep/` or `.semgrepignore` changed |
 | cargo-deny: licences, advisories (cargo-audit's RustSec database, decision 0119), bans, sources | | When a manifest changed |
 | cargo-machete: no crate declares a dependency it never uses (decision 0126) | | Yes |
+| Clean build time (decision 0163): this tree and its base built from nothing, one after the other on one runner; more than a tenth longer needs a maintainer's sign-off, a `Build-time-signed-off-by: <who>, <why>` trailer on a push to main (an agent writes it only with the maintainer's word for that change) or the `build-time-signed-off` label on a pull request | | In `build-time.yml`, beside CI, when a manifest, `Cargo.lock`, `rust-toolchain.toml` or `.cargo/` changed |
 | TLA+ model check, including every `must-fail` config breaking | | The models a changed spec reaches (`xtask/src/specs.rs`), and `CloudLimit` when `.github/workflows/ci.yml` or `xtask/` changed; every model when `tools/check-specs.sh` changed |
 | Dashboard (`web/sdk`, `web/ui`, `web/dashboard`, decision 0042): the SDK's and `web/ui`'s tests, every package's types, the static build, the browser features in `specs/features/dashboard/` (Playwright against the real control plane, in three shards, axe at desktop and phone widths, no sideways scroll), the JavaScript budget | | When those, the contract, the control plane's HTTP layer, the GitHub, Hetzner, Vercel and S3 stand-ins, what the web packages share, or how the web gates run changed |
 | Web lint (decision 0128): ESLint (JavaScript's, typescript-eslint's, Astro's and React's hooks rules), Prettier's layout and Unslop's TypeScript rule packs (`unslop check`, `web/unslop.config.json`, decision 0129) on every web package, `pnpm --dir web run lint`, beside clippy and the tests as Semgrep is | When the commit holds a file in `web/` | When anything in `web/` or how the web gates run changed |
@@ -643,7 +645,7 @@ A change to a global input runs everything: `Cargo.toml`, `Cargo.lock`, `rust-to
 `rustfmt.toml`, `.cargo/`, `.unslop/`, `.github/workflows/ci.yml`, `xtask/`, except the web gates and TLC, which a Rust-wide
 input leaves alone: they build with Node, and TLC reads the specs and nothing else. How the web gates run is `ci.yml` and the
 part of xtask that runs them (`gates.rs`, `site.rs`, `dashboard.rs`, `app_sdk.rs`, `web_rules.rs`, `background.rs`; `web_lint.rs`
-runs the web lint alone), not its fuzz, mutants or coverage commands; GitHub's other workflows (`heavy.yml`, `vendors.yml`, `release.yml`, `cla.yml`) are read by no gate
+runs the web lint alone), not its fuzz, mutants or coverage commands; GitHub's other workflows (`heavy.yml`, `vendors.yml`, `release.yml`, `cla.yml`, `build-time.yml`) are read by no gate
 and run none. `xtask/src/affected.rs` holds those lists; a
 crate that reads files outside its own directory at compile time is listed there too (`READ_BY`), so a change
 to `specs/tla` reruns the domain's conformance test.
@@ -682,7 +684,8 @@ CI minutes are a cost we keep as low as possible without lowering the bar. CI co
 
 - One job, one runner, `timeout-minutes: 10` (20 for a run started by hand, which has no base and measures every
   gated crate's coverage besides every other gate, decision 0113), and beside it on a pull request only `cla.yml`, a two-minute job that
-  reads no code: whether the author signed `CLA.md` (decision 0110). The gates run in order and the first red one stops the run. Nothing
+  reads no code: whether the author signed `CLA.md` (decision 0110), and, for a change to what the build compiles with (a
+  manifest, `Cargo.lock`, the toolchain, `.cargo/`), `build-time.yml`: two clean builds, about eight minutes (decision 0163). The gates run in order and the first red one stops the run. Nothing
   runs beside TLC: beside the dashboard's browser features it slowed them 2.3 times on the runner. Semgrep runs beside clippy and
   the tests, where installing it on a cold cache costs no time (decision 0119). The browser
   features run in three shards side by side, split scenario by scenario, each with its own control planes and stand-ins
