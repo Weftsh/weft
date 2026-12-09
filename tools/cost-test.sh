@@ -127,6 +127,7 @@ online() { [ "$(weft --json servers list | python3 -c 'import json,sys; print(su
 CONTROL=$!
 PIDS+=($CONTROL)
 wait_for "the control plane answering on :$CP" 60 curl -sf --noproxy '*' -o /dev/null "http://127.0.0.1:$CP/healthz"
+holds "Given Weft built as a release and running on Postgres"
 for i in $(seq 1 "$SERVERS"); do
   D=$R/s$i
   mkdir -p "$D" && chmod 0755 "$D"
@@ -159,7 +160,7 @@ sys.exit(0 if len(placed) == servers else f"{len(placed)} apps placed")
 PY
 answers() { curl -sf --noproxy '*' --max-time 5 -H "Host: $2" "http://127.0.0.1:$1/" > /dev/null; }
 while read -r port host; do wait_for "$host answering through its router" 60 answers "$port" "$host"; done < "$R/apps.txt"
-holds "Given Weft built as a release and running on Postgres, with forty servers connected, each an agent and a router serving an app of its own"
+holds "And forty servers connected, each an agent and a router serving an app of its own"
 
 # The visitor: each app asked once a second until told to stop, what it was answered counted by app ("200" only where
 # the answer names the app asked for, which answers with its own production name).
@@ -257,7 +258,7 @@ print(f"  Postgres: {postgres_cores * 100:.2f}% of a core, {pss_kb / 1024:.0f} M
 print(f"  for each of {servers} servers: ${each:.4f} a month, against $0.25")
 sys.exit(0 if each < 0.25 else 1)
 PY
-holds "Then the control plane and its database cost under \$0.25 a month for each server, priced on DigitalOcean"
+holds 'Then the control plane and its database cost under $0.25 a month for each server, priced on DigitalOcean'
 python3 - "$U/visits.json" << 'PY' || fail "not every visit was answered"
 import json, sys
 counts = json.load(open(sys.argv[1]))

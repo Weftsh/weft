@@ -44,8 +44,11 @@ fn every_scripted_step_is_one_its_script_says_holds() {
             }
         }
         assert!(steps.len() >= 5, "the @{tag} scenario's steps were not found: {steps:?}");
-        let unsaid: Vec<&String> =
-            steps.iter().filter(|step| !said.contains(&format!("holds \"{step}\""))).collect();
+        // In single quotes where the step holds a `$`, which double quotes would expand.
+        let says = |step: &String| {
+            said.contains(&format!("holds \"{step}\"")) || said.contains(&format!("holds '{step}'"))
+        };
+        let unsaid: Vec<&String> = steps.iter().filter(|step| !says(step)).collect();
         assert!(unsaid.is_empty(), "{script} never says these hold: {unsaid:?}");
     }
 }
