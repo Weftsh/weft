@@ -188,8 +188,14 @@ needs no `package.json` (decision 0157): the server fetches the Hugo or Zola Ver
 `HUGO_VERSION` or `ZOLA_VERSION` names among your variables (`weft env set docs HUGO_VERSION 0.139.0`), else Vercel's
 default (Hugo 0.58.2, Zola 0.13.0), from their GitHub releases, checks it (Hugo against the sums its release publishes,
 Zola against a sum Weft pins or the digest GitHub keeps), and keeps it on the server as it keeps Node. The site builds
-into `public`, or the `publishDir` Hugo's config names, and the deployment says which release it ran. Jekyll and
-Middleman, which build with Ruby, are not presets yet: name their build command and output directory. A server made for
+into `public`, or the `publishDir` Hugo's config names, and the deployment says which release it ran. A Jekyll site
+(a `_config.yml`) or a Middleman site (a `config.rb`) needs no settings either, with or without a `package.json`
+(decision 0158): it builds on Ruby's official image, Ruby 3.3 pinned by its digest, which the server pulls once with
+buildah and keeps, so the gems its `Gemfile` names install with `bundle install` into the project's `vendor` folder,
+compiling what they need, and are kept for the next build, as on Vercel. Jekyll builds into `_site`, or the
+`destination` its config names, and Middleman into `build`. `WEFT_RUBY_IMAGE` on the agent names another image (a
+mirror, or another Ruby), or none when empty; a server whose builds do not run in containers, or that lacks buildah,
+builds no such site and says why. A server made for
 Vercel needs no `start` script either: with Express, Hono,
 Fastify, Koa, H3, Elysia or NestJS among its dependencies, Weft runs the first of `app`, `index`, `server`,
 `src/index`, `src/app` and `src/server` (`.js`, `.ts` and their kin; NestJS looks in `src/main` first) that imports
