@@ -16,7 +16,8 @@ does it reach a server that has not built the project before?
   between builds: npm, pnpm, Yarn, Bun and Corepack keep what they fetch there (`~/.npm`, `~/.local/share/pnpm`,
   `~/.cache/yarn`, `~/.bun`, `~/.cache/node/corepack`), and a dependency fetched once is not fetched again. And the
   framework's own cache in the project's folder is put back before the commands run and kept again after the build
-  succeeds: `.next/cache` for Next.js, whose compiler, fetch cache and optimised images are there. `node_modules` is not
+  succeeds: `.next/cache` for Next.js, whose compiler, fetch cache and optimised images are there (decision 0155 adds
+  the folders Vercel keeps for Gatsby, Eleventy and Nuxt). `node_modules` is not
   kept: it holds what an install built for this server, and the app runs from the revision's own; the package managers'
   caches are what make the next install quick.
 - **Production's builds and previews' keep theirs apart**, on each server under `<data>/cache/<project>/production` and
@@ -29,8 +30,8 @@ does it reach a server that has not built the project before?
   of its own, after the build is reported, so it never delays a deploy; the next build on the server waits for the
   packing, never for the upload. A cache the server cannot fetch or unpack is passed over and the build starts from
   nothing, with a line in its log.
-- **One gigabyte at most**, as Vercel's. A cache that has grown past it after a build is dropped, with a line in the
-  log, and the next build starts from nothing and keeps its own.
+- **One gigabyte at most**, as Vercel's then; five since decision 0155, as Vercel's now. A cache that has grown past it
+  after a build is dropped, with a line in the log, and the next build starts from nothing and keeps its own.
 - **`VERCEL_FORCE_NO_BUILD_CACHE=1`**, among the project's variables, starts the build from nothing, as on Vercel; what
   it makes is kept in place of what was there.
 - **Each build's log says which it started from**: what this server kept, what the team's bucket kept, production's for

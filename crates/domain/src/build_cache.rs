@@ -3,9 +3,9 @@
 
 use std::collections::BTreeMap;
 
-/// The most a project's build cache may hold, as Vercel's: past it, it is dropped and the next build starts from
-/// nothing.
-pub const BUILD_CACHE_LIMIT_BYTES: u64 = 1 << 30;
+/// The most a project's build cache may hold, as Vercel's, 5 GB on every build machine since it raised it (decision
+/// 0155): past it, it is dropped and the next build starts from nothing.
+pub const BUILD_CACHE_LIMIT_BYTES: u64 = 5 << 30;
 
 /// The project variable that starts a build from nothing, as on Vercel.
 pub const FORCE_NO_BUILD_CACHE: &str = "VERCEL_FORCE_NO_BUILD_CACHE";
@@ -41,10 +41,16 @@ impl CacheKind {
 }
 
 /// The folders, inside the project's directory, where a framework caches its work between builds: put back before
-/// the commands run and kept again once they succeed. `framework` is the preset's id (`nextjs`).
+/// the commands run and kept again once they succeed. `framework` is the preset's id (`nextjs`). They are those of
+/// each preset's `cachePattern` in Vercel's frameworks list (decision 0155); Jekyll's and Middleman's, Ruby's
+/// folders, wait for Weft to build either.
 pub fn framework_caches(framework: Option<&str>) -> &'static [&'static str] {
     match framework {
         Some("nextjs") => &[".next/cache"],
+        // Gatsby builds again only what changed from what both hold: one without the other is no cache.
+        Some("gatsby") => &[".cache", "public"],
+        Some("eleventy") => &[".cache"],
+        Some("nuxtjs") => &[".nuxt"],
         _ => &[],
     }
 }
@@ -65,8 +71,11 @@ mod tests {
     }
 
     #[test]
-    fn keeps_next_js_cache_folder_and_nothing_for_other_frameworks() {
+    fn keeps_the_folders_vercel_keeps_for_each_framework_and_nothing_for_others() {
         assert_eq!(framework_caches(Some("nextjs")), [".next/cache"]);
+        assert_eq!(framework_caches(Some("gatsby")), [".cache", "public"]);
+        assert_eq!(framework_caches(Some("eleventy")), [".cache"]);
+        assert_eq!(framework_caches(Some("nuxtjs")), [".nuxt"]);
         assert!(framework_caches(Some("astro")).is_empty());
         assert!(framework_caches(None).is_empty());
     }

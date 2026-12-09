@@ -1,4 +1,4 @@
-//! A build's cache (decision 0079): every command's home, and Next.js's cache put back and kept.
+//! A build's cache (decisions 0079 and 0155): every command's home, and a framework's caches put back and kept.
 
 use std::cell::RefCell;
 
@@ -13,9 +13,25 @@ use super::*;
 const NEXT_APP: &str =
     r#"{"dependencies":{"next":"15"},"scripts":{"build":"next build","start":"next start"}}"#;
 
+const GATSBY_SITE: &str = r#"{"dependencies":{"gatsby":"3"},"scripts":{"build":"gatsby build"}}"#;
+
+/// The project's folder as it is: every file in it, by its path inside it.
 fn open(dir: &Path) -> Box<dyn RepoFiles> {
-    let package = std::fs::read_to_string(dir.join("package.json")).unwrap_or_default();
-    Box::new(MemoryFiles::new(&[("package.json", package.as_str())]))
+    fn walk(dir: &Path, at: &str, files: &mut Vec<(String, String)>) {
+        for item in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let name = item.file_name().to_string_lossy().into_owned();
+            let path = if at.is_empty() { name } else { format!("{at}/{name}") };
+            if item.path().is_dir() {
+                walk(&item.path(), &path, files);
+            } else {
+                files.push((path, std::fs::read_to_string(item.path()).unwrap_or_default()));
+            }
+        }
+    }
+    let mut files = Vec::new();
+    walk(dir, "", &mut files);
+    let files: Vec<(&str, &str)> = files.iter().map(|(path, text)| (path.as_str(), text.as_str())).collect();
+    Box::new(MemoryFiles::new(&files))
 }
 
 /// Builds `source`'s last commit with `cache`: how it went, and the lines it added to its log.
@@ -105,6 +121,48 @@ fn puts_next_js_cache_back_before_building_and_keeps_what_the_build_left() {
     assert_eq!(said, ["put .next/cache back as the last build kept it"]);
     assert_eq!(kept(&cache, ".next/cache", "first.txt").as_deref(), Some("from the first build"));
     assert_eq!(kept(&cache, ".next/cache", "second.txt").as_deref(), Some("from the second build"));
+}
+
+#[test]
+fn puts_back_gatsbys_cache_and_public_folder_together_and_keeps_both() {
+    let (cache, _dir) = cache();
+    let source = FixtureSource::new("acme/shop", &[("package.json", GATSBY_SITE)]);
+    let first = ScriptedRunner::default();
+    first.writes_when("run build", ".cache/redux/pages", "the first build's pages");
+    first.writes_when("run build", "public/index.html", "the first build's page");
+    let (outcome, _) = build(&source, &first, &cache, None);
+    assert_eq!(outcome.result, Ok(()));
+    let second = ScriptedRunner::default();
+    second.writes_when("run build", "public/about/index.html", "the second build's page");
+    let (outcome, said) = build(&source, &second, &cache, None);
+    assert_eq!(outcome.result, Ok(()));
+    assert_eq!(
+        said,
+        ["put .cache back as the last build kept it", "put public back as the last build kept it"]
+    );
+    assert_eq!(kept(&cache, ".cache", "redux/pages").as_deref(), Some("the first build's pages"));
+    assert_eq!(kept(&cache, "public", "index.html").as_deref(), Some("the first build's page"));
+    assert_eq!(kept(&cache, "public", "about/index.html").as_deref(), Some("the second build's page"));
+}
+
+#[test]
+fn builds_what_the_commit_holds_and_keeps_nothing_when_it_holds_one_of_the_cache_folders() {
+    let (cache, _dir) = cache();
+    let first = ScriptedRunner::default();
+    first.writes_when("run build", ".cache/redux/pages", "the first build's pages");
+    first.writes_when("run build", "public/index.html", "the first build's page");
+    let source = FixtureSource::new("acme/shop", &[("package.json", GATSBY_SITE)]);
+    assert_eq!(build(&source, &first, &cache, None).0.result, Ok(()));
+    let committed = FixtureSource::new(
+        "acme/shop",
+        &[("package.json", GATSBY_SITE), ("public/robots.txt", "User-agent: *")],
+    );
+    let second = ScriptedRunner::default();
+    second.writes_when("run build", ".cache/redux/pages", "the second build's pages");
+    let (outcome, said) = build(&committed, &second, &cache, None);
+    assert_eq!(outcome.result, Ok(()));
+    assert_eq!(said, ["the commit holds public, so its framework's caches are neither put back nor kept"]);
+    assert_eq!(kept(&cache, ".cache", "redux/pages").as_deref(), Some("the first build's pages"));
 }
 
 #[test]
