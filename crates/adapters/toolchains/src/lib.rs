@@ -101,10 +101,11 @@ impl ServerToolchains {
         self
     }
 
-    /// The same, pinning the sums in `pins` (`<sha256>  <archive>` lines) besides those Weft pins.
+    /// The same, checking Zola's archives against the sums in `pins` (`<sha256>  <archive>` lines) in place of those
+    /// Weft pins: for releases that are not GitHub's own, as a test's are.
     #[must_use]
     pub fn pinning(mut self, pins: &str) -> Self {
-        self.releases.pin(pins);
+        self.releases.pin_only(pins);
         self
     }
 

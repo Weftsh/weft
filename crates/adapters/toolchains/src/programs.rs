@@ -46,8 +46,8 @@ impl Default for Releases {
 }
 
 impl Releases {
-    pub(crate) fn pin(&mut self, text: &str) {
-        self.pins.extend(pins(text));
+    pub(crate) fn pin_only(&mut self, text: &str) {
+        self.pins = pins(text);
     }
 
     fn pinned(&self, archive: &str) -> Option<&str> {

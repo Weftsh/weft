@@ -43,17 +43,17 @@ Feature: Hugo and Zola sites build on the program Vercel would use
     Then the router on that server answers "shop.weft.test" with "Hello from Zola 0.21"
 
   Scenario: A release nothing can check is refused, and nothing of it is kept
-    Given Zola 0.15.0 is published on GitHub, with no digest and no sum Weft pins
+    Given Zola 0.4.0 is published on GitHub, with no digest and no sum Weft pins
     And I ran `weft projects create shop --repo acme/shop`
     And the repository acme/shop is a Zola site whose index says "Hello"
-    And I ran `weft env set shop ZOLA_VERSION 0.15.0`
+    And I ran `weft env set shop ZOLA_VERSION 0.4.0`
     And a server that fetches each repository's runtime is connected
     And I ran `weft deploy shop`
     And the server took its next job
     When I run `weft deployments list shop`
-    Then it prints "Zola 0.15.0 cannot be checked"
+    Then it prints "Zola 0.4.0 cannot be checked"
     And it prints "Weft pins no sum of it"
-    And the server keeps no Zola 0.15.0
+    And the server keeps no Zola 0.4.0
 
   Scenario: A version variable that names no version fails the build, saying so
     Given I ran `weft projects create shop --repo acme/shop`
