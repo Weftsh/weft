@@ -27,7 +27,10 @@ kept to the router, from inside the server as well as from outside?
   (Ubuntu 24.04's does); a newer pasta (Ubuntu 26.04's, 0.0~git20260120) hands such a connection to the network's own
   address unless asked with `--host-lo-to-ns-lo`, so an app on its loopback was never reached and the router's
   connection was reset: CI's first run on 26.04 found it, in the snapshot tests, whose app listens on `127.0.0.1`. The
-  agent asks for it wherever pasta knows the option, as `pasta --help` says, once.
+  agent asks for it wherever pasta takes the option, once, by how `pasta --host-lo-to-ns-lo --version` ends: Debian
+  13's pasta (0.0~git20250503) knows it, but writes its `--help` unflushed before `_exit`, so the help read through a
+  pipe was cut short before the option, the agent left it out, and the VM test on Debian 13 had the router's
+  connections reset (heavy run 48380544509).
 - **Its addresses are the network's own**, `169.254.1.2/16` and `fd77:6566:7400::2`, with pasta at `169.254.1.1` as
   its gateway and DNS server; pasta's default would copy the server's own public address in. Its outgoing connections
   leave as the server's own. Its DNS goes through pasta to the server's resolver: the container's `/etc/resolv.conf`
