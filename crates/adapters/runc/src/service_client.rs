@@ -160,6 +160,16 @@ impl Runtime for ServiceRuntime {
         }
     }
 
+    /// The service's word, for a process it runs in a network of its own (decision 0166); `None`, for the server's
+    /// own tables to say, when it has none, and from a service of an earlier release, which cannot read the call
+    /// (it runs no app in a network of its own).
+    fn listening(&self, id: &str) -> Option<bool> {
+        match self.ask(&Request::Listening(id.to_owned())) {
+            Ok(Answer::Listening(listening)) => listening,
+            _ => None,
+        }
+    }
+
     fn snapshots(&self) -> Result<(), String> {
         self.done(&Request::Snapshots)
     }

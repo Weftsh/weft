@@ -3,10 +3,11 @@
 //! `/weft/build`, where every build is (decision 0156), and a `/tmp` of its own on the server's disk; its home is the
 //! project's build cache (decision 0079), read-write at the path it has on the server, where package managers keep
 //! what they fetch, or that `/tmp` when it is given none. Not `/etc/weft` (the agent's token), not the agent's data,
-//! not another build or app, not the server's other processes; no capabilities and no new privileges. The server's
-//! network, which an install needs. With a cgroup (the agent is root), each command is held to `AppLimits::BUILD`,
-//! and runs as nobody, who is given the checkout first; an agent that is not root runs it in a user namespace of its
-//! own user.
+//! not another build or app, not the server's other processes; no capabilities and no new privileges. A network of
+//! its own (`isolation`), which reaches the internet, as an install needs, and on the server's loopback only the proxy
+//! the agent's settings name and what the command is handed (`reach`): no app, nothing else the server keeps there.
+//! With a cgroup (the agent is root), each command is held to `AppLimits::BUILD`, and runs as nobody, who is given
+//! the checkout first; an agent that is not root runs it in a user namespace of its own user.
 //!
 //! The command itself is run by another `CommandRunner` (the agent's own, `weft-adapter-process`), handed the line
 //! that starts the container as a `wrapper`: that runner writes the log, keeps the tail and names the command as the
@@ -26,7 +27,8 @@ use crate::cli::{self, quote};
 use crate::config::{self, Common, NOBODY};
 use crate::delegation;
 use crate::host::{self, Host};
-use crate::{roots, seen};
+use crate::isolation::{self, Forwards};
+use crate::{network, roots, seen};
 
 /// The container's first process: runs the command (`$1`) and, when it fails in a cgroup that stopped a process
 /// for its memory, says so after its output, naming the limit (`$2`, given only when the build is held to one).
@@ -68,8 +70,9 @@ impl std::fmt::Debug for BuildContainers {
 
 impl BuildContainers {
     /// Runs each command in a container made in `dir` (created if missing), its cgroup under `<cgroups>/builds`
-    /// when the agent is root, and under `builds` in the cgroup systemd handed it otherwise, by `inner`. A container an earlier agent left (it stopped mid-build) is removed:
-    /// that build's lease runs out and it is built again. Fails when runc cannot be run here.
+    /// when the agent is root, and under `builds` in the cgroup systemd handed it otherwise, by `inner`. A container
+    /// an earlier agent left (it stopped mid-build) is removed with its network: that build's lease runs out and it is
+    /// built again. Fails when runc cannot be run here.
     pub fn new(
         dir: impl Into<PathBuf>,
         cgroups: &str,
@@ -97,6 +100,7 @@ impl BuildContainers {
         }
         for folder in ["bundles", "scratch"] {
             for left in std::fs::read_dir(runner.dir.join(folder))?.flatten() {
+                network::disconnect(&left.path());
                 drop(std::fs::remove_dir_all(left.path()));
             }
         }
@@ -130,6 +134,7 @@ impl BuildContainers {
             system_root: None,
             toolchain: &[],
             programs: &[],
+            reach: &[],
         };
         let ran = self.run(&spec);
         drop(std::fs::remove_dir_all(&checkout));
@@ -144,13 +149,40 @@ impl BuildContainers {
         self.dir.join("state")
     }
 
-    /// Its bundle (`config.json` and an empty root) and its `/tmp`, made for `user`.
+    /// Its bundle (an empty root, and a `config.json` joining the network made for it) and its `/tmp`, made for `user`.
     fn prepare(
         &self,
         id: &str,
         spec: &CommandSpec<'_>,
         user: (u32, u32),
-    ) -> std::io::Result<(PathBuf, PathBuf)> {
+    ) -> Result<(PathBuf, PathBuf), String> {
+        let (bundle, rootfs, scratch) = self.folders(id, user).map_err(|e| e.to_string())?;
+        let forwards = Forwards { inward: None, outward: isolation::outward(&self.passed, spec.reach) };
+        let on_server = crate::image::on_server(&self.host, user);
+        let joined = isolation::connect(&bundle, on_server, self.host.root, &forwards)?;
+        let cgroup = self.cgroups.as_ref().ok().map(|parent| format!("{parent}/{id}"));
+        let common = Common {
+            host: &self.host,
+            cgroup: cgroup.as_deref(),
+            limits: self.limits,
+            user,
+            passed: &self.passed,
+            certificates: &self.certificates,
+            toolchain: spec.toolchain,
+            network: Some(&joined),
+        };
+        let written = serde_json::to_vec_pretty(&build_config(&common, spec, &rootfs, &scratch))
+            .map_err(std::io::Error::from)
+            .and_then(|json| std::fs::write(bundle.join("config.json"), json));
+        if let Err(error) = written {
+            network::disconnect(&bundle);
+            return Err(error.to_string());
+        }
+        Ok((bundle, scratch))
+    }
+
+    /// Its bundle, its empty root and its `/tmp`, made for `user`.
+    fn folders(&self, id: &str, user: (u32, u32)) -> std::io::Result<(PathBuf, PathBuf, PathBuf)> {
         let bundle = self.dir.join("bundles").join(id);
         let rootfs = bundle.join("rootfs");
         let scratch = self.dir.join("scratch").join(id);
@@ -163,19 +195,7 @@ impl BuildContainers {
         if self.host.root {
             std::os::unix::fs::lchown(&scratch, Some(user.0), Some(user.1))?;
         }
-        let cgroup = self.cgroups.as_ref().ok().map(|parent| format!("{parent}/{id}"));
-        let common = Common {
-            host: &self.host,
-            cgroup: cgroup.as_deref(),
-            limits: self.limits,
-            user,
-            passed: &self.passed,
-            certificates: &self.certificates,
-            toolchain: spec.toolchain,
-        };
-        let json = serde_json::to_vec_pretty(&build_config(&common, spec, &rootfs, &scratch))?;
-        std::fs::write(bundle.join("config.json"), json)?;
-        Ok((bundle, scratch))
+        Ok((bundle, rootfs, scratch))
     }
 }
 
@@ -229,6 +249,7 @@ impl CommandRunner for BuildContainers {
             (ran, watchdog.join().unwrap_or(false))
         });
         drop(cli::call(&self.state(), &["delete", "--force", &id]));
+        network::disconnect(&bundle);
         drop(std::fs::remove_dir_all(&bundle));
         drop(std::fs::remove_dir_all(&scratch));
         let outcome = ran?;
@@ -327,3 +348,7 @@ mod tests;
 #[cfg(test)]
 #[path = "builds_image_tests.rs"]
 mod image_tests;
+
+#[cfg(test)]
+#[path = "builds_network_tests.rs"]
+mod network_tests;

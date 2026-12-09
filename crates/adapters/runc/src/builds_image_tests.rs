@@ -30,6 +30,7 @@ fn runs_a_program_the_dependencies_installed_by_its_name_alone() {
         system_root: None,
         toolchain: &[],
         programs: &programs,
+        reach: &[],
     };
     let outcome = fixture.runner.run(&spec).unwrap();
     assert!(outcome.succeeded, "{}", outcome.output_tail);
@@ -61,6 +62,7 @@ fn runs_a_command_against_an_image_with_its_filesystem_as_the_root_and_none_of_t
         system_root: None,
         toolchain: &[],
         programs: &[],
+        reach: &[],
     };
     let outcome = fixture.runner.run(&spec).unwrap();
     assert!(outcome.succeeded, "{}", outcome.output_tail);
@@ -95,6 +97,7 @@ fn refuses_an_image_root_outside_its_checkout() {
         system_root: None,
         toolchain: &[],
         programs: &[],
+        reach: &[],
     };
     assert!(fixture.runner.run(&spec).unwrap_err().reason.contains("is not in its checkout"));
 }
@@ -143,6 +146,7 @@ fn runs_a_build_on_a_systems_filesystem_with_its_checkout_home_and_toolchain_and
         system_root: Some(&system),
         toolchain: &[toolchain],
         programs: &programs,
+        reach: &[],
     };
     let outcome = fixture.runner.run(&spec).unwrap();
     assert!(outcome.succeeded, "{}", outcome.output_tail);

@@ -118,6 +118,26 @@ esac
 # apps' ports are closed to everything but this server (decision 0076). buildah, passt and uidmap: an app with a
 # Dockerfile is built into an image here, and runs in a network of its own (decision 0077).
 apt-get install -y -qq ca-certificates curl git iproute2 nftables runc buildah passt uidmap $criu >/dev/null
+# pasta: begin
+# pasta makes each app's and each build's network (decision 0166) in a user namespace of the app's user. Where AppArmor
+# lets only a program its profile allows make one ($1, the kernel's switch, is 1), and no profile in $2 is pasta's
+# (Ubuntu 24.04's passt has none; 26.04's has), pasta is given the profile Ubuntu gives runc, loaded with $3.
+pasta_may_make_namespaces() {
+  [ "$(cat "$1" 2>/dev/null)" = 1 ] || return 0
+  if grep -lqsE '^[[:space:]]*profile[[:space:]]+[^[:space:]]+[[:space:]]+/usr/bin/pasta' "$2"/*; then return 0; fi
+  cat > "$2/usr.bin.pasta" <<'WEFT_PASTA'
+# Weft's (decision 0166): pasta may make a user namespace, as Ubuntu's own profile lets runc.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile pasta /usr/bin/pasta{,.avx2} flags=(unconfined) {
+  userns,
+}
+WEFT_PASTA
+  "$3" -r "$2/usr.bin.pasta"
+}
+# pasta: end
+pasta_may_make_namespaces /proc/sys/kernel/apparmor_restrict_unprivileged_userns /etc/apparmor.d apparmor_parser
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 release="{releases}/v{version}"
@@ -366,3 +386,7 @@ mod runtime_tests;
 #[cfg(test)]
 #[path = "install_apt_tests.rs"]
 mod apt_tests;
+
+#[cfg(test)]
+#[path = "install_pasta_tests.rs"]
+mod pasta_tests;

@@ -9,8 +9,8 @@
 //!
 //! Not the agent's data (other revisions, their variables, the agent's socket), not `/etc/weft` (the agent's
 //! token), not the server's other processes. No capabilities and no new privileges; its own process, IPC, host
-//! name, mount and cgroup namespaces; the server's network, since the router reaches it on its `PORT` on the
-//! loopback. With a cgroup, it is held to its `AppLimits`.
+//! name, mount and cgroup namespaces; and a network of its own (`isolation`), which the router reaches on its `PORT`
+//! on the server's loopback, and which reaches nothing else there. With a cgroup, it is held to its `AppLimits`.
 
 use std::path::{Path, PathBuf};
 
@@ -19,6 +19,7 @@ use weft_domain::AppLimits;
 use weft_ports::ProcessSpec;
 
 use crate::host::{Host, Layout};
+use crate::isolation::Joined;
 use crate::seen;
 
 /// Set in every container's environment, as the process runtime does.
@@ -65,6 +66,8 @@ pub(crate) struct Launch<'a> {
     pub(crate) output: &'a Path,
     /// The file CRIU reads its options from when the container is snapshotted or restored (`snapshot`).
     pub(crate) criu: &'a Path,
+    /// The network made for it, which it joins (`isolation`).
+    pub(crate) network: Option<&'a Joined>,
 }
 
 impl Launch<'_> {
@@ -77,6 +80,7 @@ impl Launch<'_> {
             passed: self.passed,
             certificates: self.certificates,
             toolchain: &self.spec.toolchain,
+            network: self.network,
         }
     }
 }
@@ -92,6 +96,8 @@ pub(crate) struct Common<'a> {
     pub(crate) certificates: &'a [PathBuf],
     /// The runtime Weft provided (decision 0090): its folders read-only, their `bin`s first on its `PATH`.
     pub(crate) toolchain: &'a [PathBuf],
+    /// The network made for it, which it joins (`isolation`): none only where a test leaves it out.
+    pub(crate) network: Option<&'a Joined>,
 }
 
 pub(crate) fn config(launch: &Launch<'_>, rootfs: &Path) -> Value {
@@ -171,6 +177,9 @@ fn linux(common: &Common<'_>) -> Map<String, Value> {
     if let Some(cgroup) = common.cgroup {
         linux.insert("cgroupsPath".to_owned(), json!(cgroup));
         linux.insert("resources".to_owned(), resources(common.limits, host.swap));
+    }
+    if let Some(joined) = common.network {
+        crate::isolation::join(&mut linux, joined);
     }
     linux
 }
@@ -313,11 +322,27 @@ pub(crate) fn mounts(common: &Common<'_>, tmp: Option<&Path>) -> Vec<Value> {
             all.push(programs(path));
         }
     }
-    all.extend(host.etc.iter().map(|path| read_only(path)));
+    all.extend(
+        host.etc.iter().filter(|path| path.as_path() != Path::new(RESOLVER)).map(|path| read_only(path)),
+    );
+    all.extend(resolver(common));
     all.extend(host.tools.iter().map(|path| programs(path)));
     all.extend(common.toolchain.iter().map(|path| programs(path)));
     all.extend(common.certificates.iter().map(|path| read_only(path)));
     all
+}
+
+/// Where a container reads which name servers to ask.
+const RESOLVER: &str = "/etc/resolv.conf";
+
+/// What a container is shown at `/etc/resolv.conf`, read-only: the one made for its network, which asks pasta
+/// (`isolation::resolver`); the server's own, where it has one, only for a container a test makes without a network.
+pub(crate) fn resolver(common: &Common<'_>) -> Option<Value> {
+    let server = Path::new(RESOLVER);
+    match common.network {
+        Some(joined) => Some(read_only_at(&joined.resolver, server)),
+        None => server.exists().then(|| read_only(server)),
+    }
 }
 
 /// What a container has of its own: its `/proc` and `/dev`, the server's `/sys` read-only, and a `/tmp`: a fresh

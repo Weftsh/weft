@@ -72,8 +72,8 @@ impl Camera<'_> {
         let grant = smoke_grant(host, until, |message| {
             HmacSha256::derived_from(key, SMOKE_GRANT_PURPOSE).sign(message)
         });
-        let port = if port == 80 { String::new() } else { format!(":{port}") };
-        let url = format!("http://{host}{port}/?{SMOKE_GRANT_PARAM}={grant}");
+        let shown = if port == 80 { String::new() } else { format!(":{port}") };
+        let url = format!("http://{host}{shown}/?{SMOKE_GRANT_PARAM}={grant}");
         let flags = [
             "--headless",
             "--no-sandbox",
@@ -91,11 +91,18 @@ impl Camera<'_> {
             url,
         ]);
         let line = format!("exec {}", words.map(|word| quote(&word)).collect::<Vec<_>>().join(" "));
-        self.shoot(&rootfs, &line, revision)
+        self.shoot(&rootfs, &line, revision, port)
     }
 
-    /// Runs `line` in a throwaway copy of Chrome's filesystem, and keeps the picture it leaves.
-    fn shoot(&self, rootfs: &Path, line: &str, revision: &RevisionId) -> Result<ScreenshotToken, String> {
+    /// Runs `line` in a throwaway copy of Chrome's filesystem, reaching the router's `port` on the server's loopback
+    /// and nothing else there, and keeps the picture it leaves.
+    fn shoot(
+        &self,
+        rootfs: &Path,
+        line: &str,
+        revision: &RevisionId,
+        port: u16,
+    ) -> Result<ScreenshotToken, String> {
         let run = self.data_dir.join("smoke-chrome").join("run");
         let copy = run.join("rootfs");
         crate::one_off::copy_build(rootfs, &copy).map_err(|why| format!("no screenshot: {why}"))?;
@@ -113,6 +120,7 @@ impl Camera<'_> {
             system_root: None,
             toolchain: &[],
             programs: &[],
+            reach: &[port],
         };
         let ran = self.runner.run(&spec);
         let kept = picture(&copy.join(SHOT)).and_then(|png| self.keep(revision, &png));

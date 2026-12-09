@@ -20,11 +20,10 @@ use crate::RuncRuntime;
 use crate::config::fingerprint;
 use crate::log;
 
-/// The file in a container's bundle that CRIU reads its options from.
-/// Why an image app is never snapshotted (decision 0077).
-const NOT_AN_IMAGE: &str =
-    "an app built from a Dockerfile is not snapshotted: CRIU would have to save its network's other end";
+/// Why an image app is never snapshotted (decision 0077): it runs in pasta's user namespace.
+const NOT_AN_IMAGE: &str = "an app built from a Dockerfile is not snapshotted: runc snapshots no process in a user namespace it did not make";
 
+/// The file in a container's bundle that CRIU reads its options from.
 pub(crate) const OPTIONS: &str = "criu.conf";
 
 /// What CRIU is told when it saves a container: its established connections too, or it refuses to.
@@ -74,7 +73,7 @@ pub(crate) fn missing_capabilities(status: &str) -> Result<Vec<&'static str>, St
 impl RuncRuntime {
     /// Saves a running container in `image` and stops it. Its bundle and record stay, for `bring_back`.
     pub(crate) fn save(&self, id: &str, image: &Path) -> Result<(), String> {
-        if self.bundle(id).join(crate::image::INSIDE).exists() {
+        if self.bundle(id).join(crate::image::IMAGE).exists() {
             return Err(NOT_AN_IMAGE.to_owned());
         }
         self.snapshots.clone()?;
@@ -96,10 +95,14 @@ impl RuncRuntime {
             return Err(why(&output.stderr, &image.join("dump.log")));
         }
         self.known().remove(id);
+        // Saved without its network (runc leaves out a namespace it was given by path), which `bring_back` makes anew:
+        // its port on the server is free while it is frozen.
+        crate::network::disconnect(&self.bundle(id));
         Ok(())
     }
 
-    /// Runs again, from `image`, the container `save` stopped, held to `spec`'s limits as they are now.
+    /// Runs again, from `image`, the container `save` stopped, held to `spec`'s limits as they are now, in a network
+    /// made for it anew.
     pub(crate) fn bring_back(&self, spec: &ProcessSpec, image: &Path) -> Result<(), String> {
         if spec.image.is_some() {
             return Err(NOT_AN_IMAGE.to_owned());
@@ -116,8 +119,29 @@ impl RuncRuntime {
         if self.status(id).is_some() {
             return Err("it is running already".to_owned());
         }
+        let bundle = self.bundle(id);
+        let joined =
+            crate::isolation::for_app(self, spec).inspect_err(|_| crate::network::disconnect(&bundle))?;
+        let restored = self.restore_into(spec, image, &joined);
+        if restored.is_err() {
+            crate::network::disconnect(&bundle);
+        }
+        restored?;
+        self.known().insert(id.clone());
+        crate::held_to::remember(self, id, spec.limits)
+            .map_err(|e| format!("restored, but its limits were not kept: {e}"))
+    }
+
+    /// Has runc restore the container from `image`, its config joining the network `joined`.
+    fn restore_into(
+        &self,
+        spec: &ProcessSpec,
+        image: &Path,
+        joined: &crate::isolation::Joined,
+    ) -> Result<(), String> {
+        let id = &spec.id;
         let log = self
-            .write_config(spec, None)
+            .write_config(spec, joined)
             .and_then(|()| std::fs::write(self.bundle(id).join(OPTIONS), RESTORING))
             .and_then(|()| File::options().append(true).open(self.log(id)))
             .map_err(|e| format!("cannot prepare its restore: {e}"))?;
@@ -149,9 +173,7 @@ impl RuncRuntime {
             drop(self.call(["delete", "--force", id]));
             return Err(why(&[], &image.join("restore.log")));
         }
-        self.known().insert(id.clone());
-        crate::held_to::remember(self, id, spec.limits)
-            .map_err(|e| format!("restored, but its limits were not kept: {e}"))
+        Ok(())
     }
 }
 

@@ -18,6 +18,7 @@ fn run(command: &str, timeout: Duration) -> CommandOutcome {
         system_root: None,
         toolchain: &[],
         programs: &[],
+        reach: &[],
     };
     ShellRunner.run(&spec).unwrap()
 }
@@ -38,6 +39,7 @@ fn gives_a_build_the_home_it_is_handed() {
         system_root: None,
         toolchain: &[],
         programs: &[],
+        reach: &[],
     };
     assert_eq!(ShellRunner.run(&spec).unwrap().output_tail, home.path().display().to_string());
 }
@@ -69,6 +71,7 @@ fn finds_the_toolchains_programs_before_the_servers_own() {
         system_root: None,
         toolchain: &folders,
         programs: &[],
+        reach: &[],
     };
     let outcome = ShellRunner.run(&spec).unwrap();
     let (said, path) = outcome.output_tail.split_once('\n').unwrap();
@@ -104,6 +107,7 @@ fn finds_the_dependencies_programs_before_the_toolchains() {
         system_root: None,
         toolchain: &folders,
         programs: &programs,
+        reach: &[],
     };
     let outcome = ShellRunner.run(&spec).unwrap();
     assert_eq!(outcome.output_tail, "storybook 7.6.20\na dependency");
@@ -182,6 +186,7 @@ fn adds_what_a_command_prints_to_its_log_as_it_prints_it() {
         system_root: None,
         toolchain: &[],
         programs: &[],
+        reach: &[],
     };
     std::thread::scope(|scope| {
         let running = scope.spawn(|| ShellRunner.run(&spec).unwrap());
@@ -218,6 +223,7 @@ fn runs_a_wrapper_in_its_place_but_names_the_command() {
         system_root: None,
         toolchain: &[],
         programs: &[],
+        reach: &[],
     };
     let outcome = ShellRunner.run(&spec).unwrap();
     assert_eq!(outcome.output_tail, "from the wrapper");

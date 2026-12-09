@@ -54,6 +54,8 @@ fn app(fixture: &Fixture, file: &str, source: &str, command: &str) -> (ProcessSp
     (spec, port)
 }
 
+/// Whether anything on the server takes connections on `port`: pasta does as soon as it has made an app's network,
+/// before the app listens inside, so a test waits for that with `Runtime::listening`, as the agent does.
 fn listening(port: u16) -> bool {
     TcpStream::connect((Ipv4Addr::LOCALHOST, port)).is_ok()
 }
@@ -78,7 +80,7 @@ fn takes_an_app_up_again_where_it_was() {
     assert_eq!(runtime.snapshots(), Ok(()), "CRIU cannot snapshot here");
     let (spec, port) = counter(&fixture);
     runtime.start(&spec).unwrap();
-    eventually(|| listening(port));
+    eventually(|| runtime.listening(&spec.id) == Some(true));
     assert_eq!((ask(port), ask(port)), ("1".to_owned(), "2".to_owned()));
 
     runtime.checkpoint(&spec.id, &image(&fixture)).unwrap();
@@ -90,6 +92,9 @@ fn takes_an_app_up_again_where_it_was() {
     let took = started.elapsed();
     assert_eq!(runtime.processes(), [(spec.id.clone(), ProcessStatus::Running)]);
     assert_eq!(ask(port), "3", "it lost what it had in memory");
+    let first = crate::network::first_pid(runtime, &spec.id).unwrap();
+    let network = |pid: &str| std::fs::read_link(format!("/proc/{pid}/ns/net")).unwrap();
+    assert_ne!(network(&first.to_string()), network("self"), "restored into a network of its own");
     assert!(took < Duration::from_secs(2), "restored in {took:?}, past the PRD's two seconds");
     let said = runtime.read_output(&spec.id, 0).0;
     assert_eq!(said.matches("\"GET / HTTP/1.0\" 200").count(), 3, "its output goes on in one file: {said}");
@@ -101,7 +106,7 @@ fn takes_a_node_app_up_again_where_it_was() {
     let runtime = fixture.runtime();
     let (spec, port) = app(&fixture, "count.js", NODE_COUNTER, "exec node count.js");
     runtime.start(&spec).unwrap();
-    eventually(|| listening(port));
+    eventually(|| runtime.listening(&spec.id) == Some(true));
     assert_eq!((ask(port), ask(port)), ("1".to_owned(), "2".to_owned()));
     runtime.checkpoint(&spec.id, &image(&fixture)).unwrap();
     runtime.restore(&spec, &image(&fixture)).unwrap();
@@ -114,7 +119,7 @@ fn holds_a_restored_app_to_its_limits_as_they_are_now() {
     let runtime = fixture.runtime();
     let (spec, port) = counter(&fixture);
     runtime.start(&spec).unwrap();
-    eventually(|| listening(port));
+    eventually(|| runtime.listening(&spec.id) == Some(true));
     assert_eq!(memory_limit(&fixture, &spec.id), Some(256 * 1024 * 1024));
     runtime.checkpoint(&spec.id, &image(&fixture)).unwrap();
     // Promoted to production while it was frozen.
@@ -130,7 +135,7 @@ fn restores_nothing_where_its_port_was_taken_meanwhile() {
     let runtime = fixture.runtime();
     let (spec, port) = counter(&fixture);
     runtime.start(&spec).unwrap();
-    eventually(|| listening(port));
+    eventually(|| runtime.listening(&spec.id) == Some(true));
     runtime.checkpoint(&spec.id, &image(&fixture)).unwrap();
     let taken = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).unwrap();
     let error = runtime.restore(&spec, &image(&fixture)).unwrap_err().to_string();
@@ -139,7 +144,7 @@ fn restores_nothing_where_its_port_was_taken_meanwhile() {
     drop(taken);
     // Started afresh instead, as the agent does.
     runtime.start(&spec).unwrap();
-    eventually(|| listening(port));
+    eventually(|| runtime.listening(&spec.id) == Some(true));
     assert_eq!(ask(port), "1");
 }
 
@@ -177,7 +182,7 @@ fn restores_an_app_without_taking_away_what_the_server_has_mounted() {
     assert!(cgroups_mounted(), "nothing is mounted at /sys/fs/cgroup to begin with");
     let (spec, port) = counter(&fixture);
     runtime.start(&spec).unwrap();
-    eventually(|| listening(port));
+    eventually(|| runtime.listening(&spec.id) == Some(true));
     assert_eq!(ask(port), "1");
     runtime.checkpoint(&spec.id, &image(&fixture)).unwrap();
     let restored = runtime.restore(&spec, &image(&fixture));

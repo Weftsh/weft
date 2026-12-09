@@ -48,6 +48,7 @@ struct Ran {
     image_root: Option<PathBuf>,
     env: Vec<(String, String)>,
     timeout: Duration,
+    reach: Vec<u16>,
 }
 
 /// Plays Chrome: `draw` leaves what it likes in the copy's root, then the run ends with `outcome`.
@@ -82,6 +83,7 @@ impl CommandRunner for Chrome {
             image_root: spec.image_root.map(Path::to_path_buf),
             env: spec.env.to_vec(),
             timeout: spec.timeout,
+            reach: spec.reach.to_vec(),
         });
         (self.draw)(spec.image_root.unwrap());
         Ok(self.outcome.clone())
@@ -126,6 +128,7 @@ fn draws_the_front_page_in_chrome_from_its_own_image_past_sign_in() {
     assert!(!ran.checkout.exists(), "the copy is removed");
     assert_eq!(ran.env, [("PATH".to_owned(), ImageConfig::PATH.to_owned())], "nothing of the agent's own");
     assert_eq!(ran.timeout, SHOT_LIMIT);
+    assert_eq!(ran.reach, [8080], "the router's port on the server's loopback, and nothing else there");
     assert!(ran.command.starts_with("exec '/headless-shell/headless-shell' '--headless' '--no-sandbox'"));
     for word in [
         "'--window-size=1280,800'",
@@ -159,7 +162,8 @@ fn runs_another_images_entrypoint_as_chrome_and_says_when_there_is_none() {
     let chrome = Chrome::drawing(draws_the_page);
     let on_80 = take_from(&data, Some(&images), &chrome, "http://127.0.0.1", HOST);
     assert!(on_80.is_ok(), "{on_80:?}");
-    let command = chrome.last().command;
+    let Ran { command, reach, .. } = chrome.last();
+    assert_eq!(reach, [80]);
     assert!(command.starts_with("exec 'chromium-browser' '--headless'"), "{command}");
     assert!(command.contains("'http://x--shop.preview.test/?weft-smoke="), "no port on 80: {command}");
     let other = TempDir::new("agent-screenshot-none");

@@ -40,6 +40,7 @@ fn made(given: &[(String, String)]) -> Value {
         passed: &passed,
         certificates: &certificates,
         toolchain: &[],
+        network: None,
     };
     let checkout = Path::new("/var/lib/weft/builds/prj_1/rev_1");
     let spec = CommandSpec {
@@ -55,6 +56,7 @@ fn made(given: &[(String, String)]) -> Value {
         system_root: Some(Path::new("/var/lib/weft/systems/ruby/1/rootfs")),
         toolchain: &[],
         programs: &[],
+        reach: &[],
     };
     let system = Path::new("/var/lib/weft/systems/ruby/1/rootfs");
     super::system(&common, &spec, json!(["sh", "-c", "jekyll build"]), system, Path::new("/tmp/scratch"))

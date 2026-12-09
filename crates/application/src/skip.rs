@@ -46,6 +46,7 @@ pub(crate) fn skipped_by(
         system_root: None,
         toolchain,
         programs: &[],
+        reach: &[],
     };
     // Anything but exit 0 builds it, as on Vercel: another code, a signal, its time limit, or a command that
     // could not start, which the build's own commands then meet.

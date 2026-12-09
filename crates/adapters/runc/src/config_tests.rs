@@ -48,6 +48,7 @@ fn made(root: bool, cgroup: Option<&str>) -> Value {
         certificates: &certificates,
         output: Path::new("/var/lib/weft/run/prj_1.rev_1.web.log"),
         criu: Path::new("/var/lib/weft/run/bundles/prj_1.rev_1.web/criu.conf"),
+        network: None,
     };
     config(&launch, Path::new("/var/lib/weft/run/bundles/prj_1.rev_1.web/rootfs"))
 }
@@ -80,6 +81,7 @@ fn shows_the_app_its_builds_toolchain_read_only_and_first_on_its_path() {
         certificates: &[],
         output: Path::new("/var/lib/weft/run/prj_1.rev_1.web.log"),
         criu: Path::new("/var/lib/weft/run/bundles/prj_1.rev_1.web/criu.conf"),
+        network: None,
     };
     let config = config(&launch, Path::new("/var/lib/weft/run/bundles/prj_1.rev_1.web/rootfs"));
     let found = mounts(&config);
@@ -127,6 +129,7 @@ fn sees_its_build_at_one_path_and_at_the_servers_for_a_revision_built_before() {
         certificates: &[],
         output: Path::new("/var/lib/weft/run/prj_1.rev_1.web.log"),
         criu: Path::new("/var/lib/weft/run/bundles/prj_1.rev_1.web/criu.conf"),
+        network: None,
     };
     let config = config(&launch, Path::new("/var/lib/weft/run/bundles/prj_1.rev_1.web/rootfs"));
     let shown = mounts(&config);
