@@ -148,6 +148,10 @@ The first release, 0.1.0, will hold everything below.
 - Measured on real binaries by `tools/load-test.sh`, which holds each release to these targets: the router adds
   under a millisecond to an app's answers at the 95th percentile, a frozen app's visitors wait under a second,
   and the agent peaked at 11 MB serving nine apps.
+- What a connected server costs the hosted control plane is measured on real binaries by `tools/cost-test.sh`, which
+  holds each release under the $0.25 a month we aim for: forty busy servers cost the control plane and its database
+  $0.17 a month each, priced on DigitalOcean. A server's routing table now takes the same few reads however many
+  projects its team has and however many teams there are.
 - Apps keep serving, and previews stay behind sign-in, while the control plane is down; a deploy waits until it is
   back.
 - Tested through outages by `tools/chaos-test.sh` before each release: the control plane down, the bucket out of

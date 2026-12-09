@@ -1,10 +1,9 @@
 //! Runs every scenario in `specs/features` that is not tagged `@pending` (or `@browser`: the dashboard's, which
-//! Playwright runs, decision 0042; or `@upgrade`, `@load`, `@chaos`, `@timed`, `@vms` and `@conformance`, which
-//! tools/upgrade-test.sh, tools/load-test.sh, tools/chaos-test.sh, tools/timed-test.sh, tools/vm-test.sh and
-//! tools/conformance-test.sh carry out, decisions 0116, 0118, 0121, 0123, 0124 and 0131), as one test that nextest runs
-//! with the rest (`cargo nextest run -p weft-features`; add
-//! `--no-capture` to watch the steps). A step with no definition fails the run, so a scenario cannot pass by being
-//! skipped.
+//! Playwright runs, decision 0042; or `@upgrade`, `@load`, `@cost`, `@chaos`, `@timed`, `@vms` and `@conformance`,
+//! which tools/upgrade-test.sh, tools/load-test.sh, tools/cost-test.sh, tools/chaos-test.sh, tools/timed-test.sh,
+//! tools/vm-test.sh and tools/conformance-test.sh carry out, decisions 0116, 0118, 0162, 0121, 0123, 0124 and 0131), as
+//! one test that nextest runs with the rest (`cargo nextest run -p weft-features`; add `--no-capture` to watch the
+//! steps). A step with no definition fails the run, so a scenario cannot pass by being skipped.
 //!
 //! Everything here is test code, so it compiles only under `cfg(test)`.
 // A broken promise must fail loudly, like a failing assertion. Cucumber hands each step its captures as
