@@ -1,7 +1,7 @@
 //! The adapter against an SSH server in this process (russh's own), which answers as the contract's server
 //! does: no test reaches a real machine. The server lets `deploy` in with a key its `authorized_keys` holds, in a
 //! home of its own, or with its password, and runs a key edit's script with a real `sh` in that home, so the
-//! contract holds the script itself.
+//! contract holds the script itself. The command that outlasts its wait says what it says and never ends.
 
 use std::path::PathBuf;
 
@@ -10,7 +10,7 @@ use russh::{Channel, ChannelId};
 use weft_domain::SshTarget;
 use weft_ports::KEY_EDIT_COMMAND;
 use weft_testkit::TempDir;
-use weft_testkit::remote_shell::{TestServer, answer};
+use weft_testkit::remote_shell::{OUTLASTS, TestServer, answer};
 
 use super::*;
 
@@ -114,6 +114,10 @@ impl server::Handler for Stand {
         }
         if !stderr.is_empty() {
             session.extended_data(channel, 1, stderr)?;
+        }
+        if self.command == OUTLASTS {
+            // It runs on: no status, and the channel stays open.
+            return Ok(());
         }
         session.exit_status_request(channel, status)?;
         session.eof(channel)?;

@@ -93,6 +93,7 @@ impl From<InstallError> for Failure {
             ) => ErrorCode::Conflict,
             InstallError::Remote(_)
             | InstallError::ScriptFailed { .. }
+            | InstallError::TimedOut { .. }
             | InstallError::Unsafe(_)
             | InstallError::KeyDoesNotOpen => ErrorCode::Unavailable,
         };

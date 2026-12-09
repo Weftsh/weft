@@ -61,6 +61,13 @@ Feature: Installing Weft on a connected server
     Then the command fails with exit code 6
     And it says "authorized_keys"
 
+  Scenario: An install that runs out of time says how far it got
+    Given the server at 203.0.113.10 runs Ubuntu 24.04 and has Weft's key, and its install outlasts Weft's wait
+    When I run `weft servers install srv_1`
+    Then the command fails with exit code 7
+    And it says "still running after 600 seconds"
+    And it says "the archive's indexes did not all download"
+
   Scenario: A server that presents another key later is sent nothing
     Given the server at 203.0.113.10 runs Ubuntu 24.04 and has Weft's key
     And I ran `weft servers install srv_1`

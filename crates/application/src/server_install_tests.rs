@@ -122,6 +122,17 @@ fn says_what_the_script_said_when_it_stops() {
 }
 
 #[test]
+fn says_how_far_the_script_got_when_it_runs_out_of_time() {
+    let world = world(UBUNTU, (0, "Reading package lists...\nFetched 31.2 MB in 4min 2s"));
+    world.servers.outlasting("203.0.113.10", "bash -s 2>&1");
+    let refused = install(&world);
+    let Err(InstallError::TimedOut { seconds, log }) = &refused else { panic!("{refused:?}") };
+    assert_eq!((*seconds, log.as_str()), (600, "Reading package lists...\nFetched 31.2 MB in 4min 2s"));
+    let said = refused.unwrap_err().to_string();
+    assert!(said.contains("still running after 600 seconds") && said.ends_with("in 4min 2s"), "{said}");
+}
+
+#[test]
 fn installs_nothing_on_a_server_another_team_connected() {
     let world = world(UBUNTU, (0, "done"));
     let install = Install { store: &world.store, sealer: &world.sealer, shell: &world.servers };

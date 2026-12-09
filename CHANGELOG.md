@@ -141,6 +141,8 @@ The first release, 0.1.0, will hold everything below.
 - An install, over SSH or by the self-hosting script, caught by an Ubuntu or Debian mirror part way through a sync
   fetches the archive's indexes again, for up to two minutes, rather than stopping at apt's first "Mirror sync in
   progress?".
+- An install over SSH that is still running after ten minutes says how far it got: the error carries what the install
+  script had printed by then, where it said only that it ran out of time.
 - A fresh Ubuntu server connected over SSH has its agent calling in under 2 minutes and a Next.js app live on it in
   under 5, built there from nothing, with a change to it live in under 3 more; and self-hosting reaches a first deploy
   in under 10. Timed on fresh machines by `tools/timed-test.sh` before each release.

@@ -1,7 +1,7 @@
 //! The `RemoteShell` contract: `weft_testkit::remote_shell_contract!(async make(), run)`, where `make` gives
 //! `(shell, server)`: a server reachable at `server.target` that accepts `server.key` and `server.own_key` for that
 //! user, and `server.password`, not `server.stranger` or `server.fresh_key`, whose `authorized_keys` changes as a
-//! key edit's script says, and which answers other commands as [`answer`] does.
+//! key edit's script says, and which answers other commands as [`answer`] does, running [`OUTLASTS`] on past any wait.
 
 use std::time::Duration;
 
@@ -27,10 +27,15 @@ pub struct TestServer {
     pub fresh_line: String,
 }
 
-/// How the server under test answers: what every adapter's stand-in server runs.
+/// A command that says `started` and then runs for longer than any case waits, as `sh` runs it.
+pub const OUTLASTS: &str = "echo started; exec sleep 30";
+
+/// How the server under test answers: what every adapter's stand-in server runs. For [`OUTLASTS`], what it says
+/// before it outlasts the wait.
 pub fn answer(command: &str, stdin: &[u8]) -> (u32, Vec<u8>, Vec<u8>) {
     match command {
         "echo hello" => (0, b"hello\n".to_vec(), Vec::new()),
+        OUTLASTS => (0, b"started\n".to_vec(), Vec::new()),
         "cat" => (0, stdin.to_vec(), Vec::new()),
         "fail" => (3, Vec::new(), b"oops\n".to_vec()),
         other => (127, Vec::new(), format!("{other}: not found\n").into_bytes()),
@@ -73,6 +78,16 @@ pub async fn feeds_standard_input_whole(shell: &impl RemoteShell, server: &TestS
 pub async fn returns_a_failing_status_and_what_it_said(shell: &impl RemoteShell, server: &TestServer) {
     let ran = shell.run(&remote(server), "fail", b"", LIMIT).await.unwrap();
     assert_eq!((ran.status, ran.stderr.as_slice()), (Some(3), b"oops\n".as_slice()));
+}
+
+pub async fn stops_waiting_at_its_limit_and_keeps_what_the_command_had_said(
+    shell: &impl RemoteShell,
+    server: &TestServer,
+) {
+    let started = std::time::Instant::now();
+    let ran = shell.run(&remote(server), OUTLASTS, b"", Duration::from_secs(2)).await;
+    assert_eq!(ran, Err(RemoteError::TimedOut { seconds: 2, said: b"started\n".to_vec() }));
+    assert!(started.elapsed() < Duration::from_secs(15), "waited {:?} for a limit of 2 s", started.elapsed());
 }
 
 pub async fn holds_to_the_host_key_it_saw_first(shell: &impl RemoteShell, server: &TestServer) {
@@ -141,6 +156,7 @@ macro_rules! remote_shell_contract {
                 runs_a_command_and_returns_its_output_and_status,
                 feeds_standard_input_whole,
                 returns_a_failing_status_and_what_it_said,
+                stops_waiting_at_its_limit_and_keeps_what_the_command_had_said,
                 holds_to_the_host_key_it_saw_first,
                 refuses_a_key_the_server_does_not_accept,
                 signs_in_with_a_password_and_refuses_a_wrong_one,

@@ -82,34 +82,41 @@ async fn write(writer: &ChannelWriteHalf<Msg>, stdin: &[u8]) -> Result<(), Remot
     writer.eof().await.map_err(failed)
 }
 
+/// What a command has said so far: kept outside the wait for it, so a wait cut short keeps what came before.
+#[derive(Default)]
+struct Said {
+    status: Option<u32>,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+}
+
 /// Everything the command says, until the server closes the channel.
-async fn read(mut reader: ChannelReadHalf) -> (Option<u32>, Vec<u8>, Vec<u8>) {
-    let (mut status, mut stdout, mut stderr) = (None, Vec::new(), Vec::new());
+async fn read(mut reader: ChannelReadHalf, said: &mut Said) {
     while let Some(message) = reader.wait().await {
         match message {
-            ChannelMsg::Data { data } => stdout.extend_from_slice(&data),
-            ChannelMsg::ExtendedData { data, ext: 1 } => stderr.extend_from_slice(&data),
-            ChannelMsg::ExitStatus { exit_status } => status = Some(exit_status),
+            ChannelMsg::Data { data } => said.stdout.extend_from_slice(&data),
+            ChannelMsg::ExtendedData { data, ext: 1 } => said.stderr.extend_from_slice(&data),
+            ChannelMsg::ExitStatus { exit_status } => said.status = Some(exit_status),
             _ => {}
         }
     }
-    (status, stdout, stderr)
 }
 
 async fn exec(
     session: &Handle<Trust>,
     command: &str,
     stdin: &[u8],
-) -> Result<(Option<u32>, Vec<u8>, Vec<u8>), RemoteError> {
+    said: &mut Said,
+) -> Result<(), RemoteError> {
     let channel = session.channel_open_session().await.map_err(failed)?;
     let (reader, writer) = channel.split();
     writer.exec(true, command).await.map_err(failed)?;
-    let (written, said) = tokio::join!(write(&writer, stdin), read(reader));
+    let (written, ()) = tokio::join!(write(&writer, stdin), read(reader, said));
     // A command that exits without reading all of its input has still run: what it said is the answer.
-    if said.0.is_none() {
+    if said.status.is_none() {
         written?;
     }
-    Ok(said)
+    Ok(())
 }
 
 /// The addresses `remote`'s name resolves to, keeping only those `allowed` accepts when there is a rule.
@@ -140,7 +147,10 @@ async fn connect(
     let target = remote.target;
     let seen = Arc::new(Mutex::new(None));
     let trust = Trust { expected: remote.host_key.map(str::to_owned), seen: Arc::clone(&seen) };
-    let config = Arc::new(client::Config { inactivity_timeout: Some(limit), ..client::Config::default() });
+    // A connection quiet for longer than the command may run is dead; the wait for the command itself ends first, at
+    // `limit`, so a command that said something and then ran out of time is told as that, with what it said.
+    let quiet = limit.saturating_add(CONNECT_LIMIT);
+    let config = Arc::new(client::Config { inactivity_timeout: Some(quiet), ..client::Config::default() });
     let reached = tokio::time::timeout(CONNECT_LIMIT, async {
         let addresses = addresses(remote, allowed).await?;
         Ok(client::connect(config, addresses.as_slice(), trust).await)
@@ -190,10 +200,15 @@ impl RemoteShell for SshShell {
         if let Some(refused) = refused {
             return Err(refused);
         }
-        let ran = tokio::time::timeout(limit, exec(&session, command, stdin)).await;
+        let mut said = Said::default();
+        let ran = tokio::time::timeout(limit, exec(&session, command, stdin, &mut said)).await;
         // The answer is already in hand; a server that drops the connection first loses nothing.
         let _closed = session.disconnect(Disconnect::ByApplication, "", "en").await;
-        let (status, stdout, stderr) = ran.map_err(|_| RemoteError::TimedOut(limit.as_secs()))??;
+        let Said { status, stdout, stderr } = said;
+        let Ok(ran) = ran else {
+            return Err(RemoteError::TimedOut { seconds: limit.as_secs(), said: [stdout, stderr].concat() });
+        };
+        ran?;
         Ok(Ran { host_key, status, stdout, stderr })
     }
 }

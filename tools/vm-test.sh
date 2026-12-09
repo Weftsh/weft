@@ -122,6 +122,16 @@ cleanup() {
     for unit in agent runtime router; do
       on_vm "journalctl -u weft-$unit --no-pager -o cat -n 40" 2>&1 | grep -iv token | sed "s/^/the $unit said: /" >&2
     done
+    # What the machine was busy with: a first boot goes on after it takes SSH (cloud-init, snapd, apt's own timers), and
+    # an install Weft stopped waiting for goes on too, so where it had got to shows among the busiest processes.
+    on_vm 'cloud-init status --long 2>/dev/null | head -n 3; systemctl list-jobs --no-pager 2>/dev/null | head -n 12
+      ps -eo pid,etime,time,args --sort=-time | head -n 15' 2>&1 | grep -iv token | sed 's/^/the server was busy with: /' >&2
+    # How a wake went is in the project's own log, where the agent notes a snapshot it could not restore; and a restore
+    # that has not ended shows on the server as CRIU still running, with its own log of how far it got.
+    weft logs hello --lines 30 2>&1 | grep -iv token | sed 's/^/the project logged: /' >&2
+    on_vm 'ps -eo pid,etime,args | grep -E "[c]riu|[r]unc .*(restore|checkpoint)"
+      find /var/lib -xdev -name restore.log -mmin -30 2>/dev/null | head -n 1 | xargs -r tail -n 15' 2>&1 |
+      grep -iv token | sed 's/^/the server showed: /' >&2
   fi
   [ ! -f "$R/qemu.pid" ] || kill "$(cat "$R/qemu.pid")" 2> /dev/null
   for pid in "${PIDS[@]}"; do kill "$pid" 2> /dev/null; done
@@ -168,15 +178,23 @@ PIDS+=($!)
 
 # The machine: the image under a disk of its own, so the image stays as its site published it.
 qemu-img create -q -f qcow2 -F qcow2 -b "$I/$file" "$R/disk.qcow2" 20G
+processors=2
 if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then accel=(-accel kvm -cpu host); else
   slow=4
   say "no KVM here: the machine is emulated, and each wait is $slow times as long"
   accel=(-accel tcg -cpu max)
-  # Debian 13's and Ubuntu's arm64 programs sign their return addresses (pointer authentication), and QEMU emulates
-  # each signature with the architected QARMA5 cipher unless told to use its own, which is far cheaper to emulate.
-  # Without it, Debian 13's install ran past the control plane's 10 minutes on GitHub's arm64 runner (9 December 2026).
-  [ "$ARCH" != aarch64 ] || accel=(-accel tcg -cpu max,pauth-impdef=on)
+  # Each of the machine's processors is a thread of QEMU's own, so an emulated machine has as many as this one, up to
+  # four: what a fresh system does as it first boots (cloud-init, snapd, apt's timers) then runs beside the install.
+  processors=$(nproc)
+  [ "$processors" -le 4 ] || processors=4
+  # An arm64 machine is a Neoverse N1, the processor of Hetzner's arm64 servers and AWS's Graviton2. QEMU's `max` has
+  # every feature QEMU emulates, pointer authentication and SVE among them, which Debian's and Ubuntu's programs use
+  # where they find them and which QEMU emulates at a cost; an N1 has neither. As `max`, even with QEMU's cheaper
+  # signatures (pauth-impdef), Ubuntu 24.04's install ran past the control plane's 10 minutes on GitHub's arm64 runner
+  # (9 December 2026); with the architected ones, Ubuntu 26.04 had not taken SSH after an hour.
+  [ "$ARCH" != aarch64 ] || accel=(-accel tcg -cpu neoverse-n1)
 fi
+say "the machine: ${accel[*]}, $processors processors, 4 GiB"
 machine=() nic=virtio-net-pci,netdev=net0
 # arm64's virt machine, with the interrupt controller the host has under KVM, and UEFI, which hands the machine its
 # SMBIOS serial for cloud-init. It boots from its disk, so its network card needs no option ROM: QEMU would otherwise
@@ -185,7 +203,7 @@ if [ "$ARCH" = aarch64 ]; then
   machine=(-machine virt,gic-version=max -bios /usr/share/qemu-efi-aarch64/QEMU_EFI.fd) nic=$nic,romfile=
 fi
 booted=$(now)
-"qemu-system-$ARCH" "${machine[@]}" "${accel[@]}" -m 4096 -smp 2 \
+"qemu-system-$ARCH" "${machine[@]}" "${accel[@]}" -m 4096 -smp "$processors" \
   -drive "file=$R/disk.qcow2,if=virtio,format=qcow2" \
   -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:$SSH-:22,hostfwd=tcp:127.0.0.1:$HTTP-:80" \
   -device "$nic" -smbios "type=1,serial=ds=nocloud;s=http://$HOST:$SEED/" \
