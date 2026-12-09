@@ -39,3 +39,25 @@ fn finds_a_target_for_every_fuzzer_in_the_shell() {
         "{found:?}"
     );
 }
+
+#[test]
+fn reads_the_host_the_nightly_builds_for() {
+    let verbose = "rustc 1.101.0-nightly (0123456789 2026-11-14)\nbinary: rustc\ncommit-hash: 0123456789\n\
+                   host: x86_64-unknown-linux-gnu\nrelease: 1.101.0-nightly\nLLVM version: 21.1.3\n";
+    assert_eq!(host_of(verbose), Some("x86_64-unknown-linux-gnu"));
+    assert_eq!(host_of("rustc 1.101.0-nightly\n"), None);
+}
+
+// cargo-fuzz otherwise builds for the target its own program was built for, which on GitHub's runner (a cargo-fuzz
+// built for musl) is one the sanitizer refuses and the nightly has no `core` for.
+#[test]
+fn builds_and_runs_each_target_for_the_nightlys_own_host() {
+    let host = "x86_64-unknown-linux-gnu";
+    let build = build_args("query", host);
+    assert_eq!(build, args(&["+nightly-2026-11-15", "fuzz", "build", "-O", "--target", host, "query"]));
+    let run = run_args("query", host, 60);
+    let dashes = run.iter().position(|word| word == "--").unwrap();
+    let target = run.iter().position(|word| word == "--target").unwrap();
+    assert!(target < dashes && run[target + 1] == host, "{run:?}");
+    assert!(run.contains(&"-max_total_time=60".to_owned()), "{run:?}");
+}

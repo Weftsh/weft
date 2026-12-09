@@ -7,6 +7,7 @@
 //! never on a push.
 
 use std::path::Path;
+use std::process::Command;
 
 use crate::Result;
 use crate::gates::{has_tool, run_with};
@@ -32,31 +33,23 @@ pub(crate) fn run(root: &Path, args: &[String]) -> Result {
     if !has_tool("cargo", &[&toolchain, "fuzz", "--version"]) {
         return Err("cargo-fuzz is not installed: cargo install --locked cargo-fuzz".into());
     }
+    let verbose = Command::new("rustup").args(["run", TOOLCHAIN, "rustc", "-vV"]).output()?;
+    let verbose = String::from_utf8_lossy(&verbose.stdout);
+    let host = host_of(&verbose).ok_or_else(|| format!("{TOOLCHAIN}'s rustc -vV names no host"))?;
     // The shell builds what the workspace ships, at the versions it ships: its lockfile is the workspace's, which
     // cargo then adds libFuzzer to.
     std::fs::copy(root.join("Cargo.lock"), root.join("fuzz/Cargo.lock"))?;
-    let time = format!("-max_total_time={seconds}");
     let mut failed = Vec::new();
     for target in &chosen {
-        let corpus = format!("fuzz/corpus/{target}");
-        let seeds = format!("crates/fuzz/seeds/{target}");
-        std::fs::create_dir_all(root.join(&corpus))?;
+        std::fs::create_dir_all(root.join(format!("fuzz/corpus/{target}")))?;
+        // Built first, so a fuzzer that does not build is never taken for one that found something.
+        let build = build_args(target, host);
+        run_with(root, "cargo", &build.iter().map(String::as_str).collect::<Vec<_>>(), &[])
+            .map_err(|error| format!("{target} did not build: {error}"))?;
         eprintln!("▶ fuzz {target} for {seconds} s");
-        // The first folder is where libFuzzer keeps what it finds new; the seeds are read, never written.
-        let args = [
-            &toolchain,
-            "fuzz",
-            "run",
-            "-O",
-            target,
-            &corpus,
-            &seeds,
-            "--",
-            &time,
-            "-rss_limit_mb=2048",
-            "-timeout=10",
-        ];
-        if let Err(error) = run_with(root, "cargo", &args, &[]) {
+        let args = run_args(target, host, seconds);
+        if let Err(error) = run_with(root, "cargo", &args.iter().map(String::as_str).collect::<Vec<_>>(), &[])
+        {
             eprintln!("✗ {target}: {error}");
             failed.push(target.clone());
         }
@@ -72,6 +65,45 @@ pub(crate) fn run(root: &Path, args: &[String]) -> Result {
         failed.join(", ")
     )
     .into())
+}
+
+/// The host the pinned nightly builds for, from `rustc -vV`. cargo-fuzz otherwise builds for the target its own
+/// program was built for: one built for musl, as the prebuilt cargo-fuzz on GitHub's runner is, asks for a target the
+/// sanitizer refuses and the nightly has no `core` for.
+fn host_of(verbose: &str) -> Option<&str> {
+    verbose.lines().find_map(|line| line.strip_prefix("host: ")).map(str::trim)
+}
+
+/// `cargo +nightly fuzz build` for `target`, optimised, for `host`.
+fn build_args(target: &str, host: &str) -> Vec<String> {
+    let toolchain = format!("+{TOOLCHAIN}");
+    [toolchain.as_str(), "fuzz", "build", "-O", "--target", host, target].map(str::to_owned).to_vec()
+}
+
+/// `cargo +nightly fuzz run` for `target` for `seconds`: the first folder is where libFuzzer keeps what it finds new;
+/// the seeds are read, never written.
+fn run_args(target: &str, host: &str, seconds: u64) -> Vec<String> {
+    let toolchain = format!("+{TOOLCHAIN}");
+    let corpus = format!("fuzz/corpus/{target}");
+    let seeds = format!("crates/fuzz/seeds/{target}");
+    let time = format!("-max_total_time={seconds}");
+    [
+        toolchain.as_str(),
+        "fuzz",
+        "run",
+        "-O",
+        "--target",
+        host,
+        target,
+        &corpus,
+        &seeds,
+        "--",
+        &time,
+        "-rss_limit_mb=2048",
+        "-timeout=10",
+    ]
+    .map(str::to_owned)
+    .to_vec()
 }
 
 /// The targets, by cargo-fuzz's binaries in the shell (a test in `crates/fuzz` holds them to its list).
