@@ -1,6 +1,7 @@
 //! SHA-256 of a file's bytes, as `sha256sum` prints it: how a release's archive is checked against the
 //! `SHA256SUMS` its signature covers (decision 0069); and of a page's own inline scripts and styles, which its
-//! Content-Security-Policy names (decision 0120).
+//! Content-Security-Policy names (decision 0120); and of a PKCE verifier, the challenge an MCP client's code carries
+//! (decision 0161).
 
 use sha2::{Digest, Sha256};
 
@@ -14,6 +15,12 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 #[must_use]
 pub fn csp_hash(text: &str) -> String {
     format!("sha256-{}", crate::ssh::base64(&Sha256::digest(text.as_bytes())))
+}
+
+/// The S256 challenge of a PKCE `verifier` (RFC 7636): its SHA-256, in base64url with no padding.
+#[must_use]
+pub fn pkce_challenge(verifier: &str) -> String {
+    weft_domain::base64url::encode(&Sha256::digest(verifier.as_bytes()))
 }
 
 #[cfg(test)]
@@ -31,5 +38,13 @@ mod tests {
         // As `printf %s 'alert(1)' | openssl dgst -sha256 -binary | base64` prints it.
         assert_eq!(csp_hash("alert(1)"), "sha256-bhHHL3z2vDgxUt0W3dWQOrprscmda2Y5pLsLg4GF+pI=");
         assert_eq!(csp_hash(""), "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=");
+    }
+
+    #[test]
+    fn makes_a_pkce_challenge_as_s256_does() {
+        // As Python's `base64.urlsafe_b64encode(hashlib.sha256(v).digest()).rstrip(b"=")` prints it.
+        let verifier = "a-verifier-of-forty-three-characters-0123456";
+        assert_eq!(pkce_challenge(verifier), "LSfGx-vGuxibVzLnGd6UH91seZXpJFuk4lLx0rHl4R8");
+        assert_ne!(pkce_challenge("another"), pkce_challenge(verifier));
     }
 }

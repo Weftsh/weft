@@ -1,6 +1,6 @@
 [package]
 name = "weft-adapter-crypto"
-description = "Sealer over XChaCha20-Poly1305, MessageAuth over HMAC-SHA256 and Signer over Ed25519 (RustCrypto): secrets encrypted and bound to what they belong to, webhook signatures checked in constant time, preview grants signed, and each server's own identity key, made once in its data directory, signing who opened an app; and SHA-256, which checks a release against the sums Weft signed"
+description = "Sealer over XChaCha20-Poly1305, MessageAuth over HMAC-SHA256 and Signer over Ed25519 (RustCrypto): secrets encrypted and bound to what they belong to, webhook signatures checked in constant time, preview grants signed, and each server's own identity key, made once in its data directory, signing who opened an app; and SHA-256, which checks a release against the sums Weft signed and an MCP client's PKCE verifier against its challenge"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
