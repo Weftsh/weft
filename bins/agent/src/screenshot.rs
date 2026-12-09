@@ -108,6 +108,7 @@ impl Camera<'_> {
             wrapper: None,
             home: None,
             image_root: Some(&copy),
+            system_root: None,
             toolchain: &[],
             programs: &[],
         };

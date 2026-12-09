@@ -29,6 +29,7 @@ pub mod bucket;
 pub mod bucket_policy;
 pub mod build_cache;
 pub mod build_output;
+pub mod build_system;
 pub mod bun;
 pub mod cloud;
 pub mod cloudflare;
@@ -165,6 +166,7 @@ pub use build_output::{
     BuildOutput, FileOverride, OutputOutcome, OutputResolution, OutputRoute, OutputRoutes, OutputStep,
     RouteEntry, Walk,
 };
+pub use build_system::BuildSystem;
 pub use bun::{BUN_MAJOR, bun_major};
 pub use cloud::{
     CloudAccount, CloudKind, CloudKindError, CloudServer, Headroom, LARGEST_LIMIT, ScalingMode, raised,

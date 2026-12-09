@@ -27,6 +27,7 @@ fn runs_a_program_the_dependencies_installed_by_its_name_alone() {
         wrapper: None,
         home: None,
         image_root: None,
+        system_root: None,
         toolchain: &[],
         programs: &programs,
     };
@@ -57,6 +58,7 @@ fn runs_a_command_against_an_image_with_its_filesystem_as_the_root_and_none_of_t
         wrapper: None,
         home: None,
         image_root: Some(&root),
+        system_root: None,
         toolchain: &[],
         programs: &[],
     };
@@ -90,6 +92,7 @@ fn refuses_an_image_root_outside_its_checkout() {
         wrapper: None,
         home: None,
         image_root: Some(&elsewhere),
+        system_root: None,
         toolchain: &[],
         programs: &[],
     };

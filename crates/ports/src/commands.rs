@@ -29,6 +29,11 @@ pub struct CommandSpec<'a> {
     /// system, `dir` being the working directory in it, and `env` all the variables it has. One that does not runs
     /// it in `dir` as any other command.
     pub image_root: Option<&'a Path>,
+    /// An image's filesystem a runner that holds a build apart shows as the command's whole system, read-only, in
+    /// place of the server's (decision 0158): Ruby's, for a Jekyll or Middleman site. The checkout, its home, the
+    /// toolchain and the programs are shown as for any build, and `env` carries the image's own variables. One that
+    /// does not hold a build apart runs the command on the server's own system.
+    pub system_root: Option<&'a Path>,
     /// The folders of the runtime Weft provided for the build (decision 0090), each `bin` first on the command's
     /// `PATH`, in order: a runner that holds a build apart shows them read-only, at the paths they have on the server.
     pub toolchain: &'a [PathBuf],

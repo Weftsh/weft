@@ -42,8 +42,8 @@ impl CacheKind {
 
 /// The folders, inside the project's directory, where a framework caches its work between builds: put back before
 /// the commands run and kept again once they succeed. `framework` is the preset's id (`nextjs`). They are those of
-/// each preset's `cachePattern` in Vercel's frameworks list (decision 0155); Jekyll's and Middleman's, Ruby's
-/// folders, wait for Weft to build either.
+/// each preset's `cachePattern` in Vercel's frameworks list (decision 0155), Jekyll's and Middleman's the gems Bundler
+/// installed in `vendor` (decision 0158).
 pub fn framework_caches(framework: Option<&str>) -> &'static [&'static str] {
     match framework {
         Some("nextjs") => &[".next/cache"],
@@ -51,6 +51,7 @@ pub fn framework_caches(framework: Option<&str>) -> &'static [&'static str] {
         Some("gatsby") => &[".cache", "public"],
         Some("eleventy") => &[".cache"],
         Some("nuxtjs") => &[".nuxt"],
+        Some("jekyll" | "middleman") => &["vendor/bin", "vendor/cache", "vendor/bundle"],
         _ => &[],
     }
 }
@@ -76,6 +77,8 @@ mod tests {
         assert_eq!(framework_caches(Some("gatsby")), [".cache", "public"]);
         assert_eq!(framework_caches(Some("eleventy")), [".cache"]);
         assert_eq!(framework_caches(Some("nuxtjs")), [".nuxt"]);
+        assert_eq!(framework_caches(Some("jekyll")), ["vendor/bin", "vendor/cache", "vendor/bundle"]);
+        assert_eq!(framework_caches(Some("middleman")), ["vendor/bin", "vendor/cache", "vendor/bundle"]);
         assert!(framework_caches(Some("astro")).is_empty());
         assert!(framework_caches(None).is_empty());
     }
