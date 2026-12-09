@@ -37,7 +37,7 @@ impl Check {
         pattern: Option<&str>,
     ) -> Result<Self, (String, String)> {
         let compile = |pattern: &str| {
-            fancy_regex::Regex::new(&format!("^(?:{pattern})$"))
+            crate::deploy_regex::compile(&format!("^(?:{pattern})$"))
                 .map_err(|error| (pattern.to_owned(), why(&error)))
         };
         let pattern = pattern.map(compile).transpose()?;
@@ -126,7 +126,7 @@ pub(crate) fn bind(bound: &mut Vec<(String, String)>, name: String, value: Strin
 
 /// Why a pattern could not be read, in the compiler's last line, without the position it names: that counts the
 /// anchoring the router adds, not the pattern as the deploy wrote it.
-pub(crate) fn why(error: &fancy_regex::Error) -> String {
+pub(crate) fn why(error: &crate::deploy_regex::Refused) -> String {
     let error = error.to_string();
     let last = error.lines().last().unwrap_or("not a pattern it reads").trim();
     last.split_once(": ")

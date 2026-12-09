@@ -139,3 +139,60 @@ fn packs_and_unpacks_a_folder_with_its_links_and_modes() {
     let tool = std::fs::metadata(elsewhere.join("home/node_modules/.bin/tool")).unwrap();
     assert_eq!(tool.permissions().mode() & 0o777, 0o755);
 }
+
+/// An archive of a folder, `app`, whose entry gives it `mode`, and a file in it.
+fn with_folder(dir: &Path, mode: u32) -> PathBuf {
+    let path = dir.join("folder.tar.gz");
+    let mut tar = tar::Builder::new(GzEncoder::new(File::create(&path).unwrap(), Compression::fast()));
+    let mut folder = tar::Header::new_gnu();
+    folder.set_entry_type(tar::EntryType::Directory);
+    folder.set_mode(mode);
+    folder.set_size(0);
+    tar.append_data(&mut folder, "build/app/", std::io::empty()).unwrap();
+    let mut file = tar::Header::new_gnu();
+    file.set_mode(0o644);
+    file.set_size(2);
+    tar.append_data(&mut file, "build/app/package.json", &b"{}"[..]).unwrap();
+    tar.into_inner().unwrap().finish().unwrap();
+    path
+}
+
+fn names_in(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn an_uploaded_folder_its_owner_may_not_list_comes_out_open_and_leaves_nothing_beside_it() {
+    let dir = TempDir::new("agent-archive-open");
+    let archive = with_folder(dir.path(), 0o377);
+    let into = dir.path().join("checkout");
+    unpack_upload(&archive, &into).unwrap();
+    let mode = std::fs::metadata(into.join("app")).unwrap().permissions().mode();
+    assert_eq!(mode & 0o7777, 0o755, "a folder as a checkout's are: its owner's to list, change and remove");
+    assert_eq!(std::fs::read_to_string(into.join("app/package.json")).unwrap(), "{}");
+    assert_eq!(names_in(dir.path()), ["checkout", "folder.tar.gz"], "nothing left beside it");
+}
+
+#[test]
+fn a_cache_with_a_read_only_folder_is_replaced_whole() {
+    // Go's module cache is read-only folders. Root changes any folder, so this proves itself where the tests run as a
+    // user, as an installed agent does and CI does.
+    let dir = TempDir::new("agent-archive-read-only");
+    let archive = with_folder(dir.path(), 0o555);
+    let into = dir.path().join("cache");
+    unpack_folder(&archive, &into).unwrap();
+    assert_eq!(
+        std::fs::metadata(into.join("app")).unwrap().permissions().mode() & 0o777,
+        0o555,
+        "as it was packed"
+    );
+    unpack_folder(&archive, &into).unwrap();
+    assert_eq!(std::fs::read_to_string(into.join("app/package.json")).unwrap(), "{}");
+    assert_eq!(names_in(dir.path()), ["cache", "folder.tar.gz"], "nothing left beside it");
+    crate::tree::remove(&into).unwrap();
+}

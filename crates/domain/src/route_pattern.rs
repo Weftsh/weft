@@ -76,7 +76,10 @@ impl PathPattern {
             }
         }
         body.push('$');
-        let regex = Regex::new(&body).map_err(|error| fail(&format!("not a valid pattern: {error}")))?;
+        let regex = crate::deploy_regex::compile(&body).map_err(|error| match error {
+            crate::deploy_regex::Refused::Unreadable(error) => fail(&format!("not a valid pattern: {error}")),
+            refused => fail(&refused.to_string()),
+        })?;
         if regex.captures_len() != keys.len() + 1 {
             return Err(fail("capturing groups are not allowed inside a parameter's pattern; use (?:...)"));
         }

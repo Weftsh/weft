@@ -50,6 +50,7 @@ mod socket;
 mod split_runtime;
 mod systems;
 mod toolchains;
+mod tree;
 mod vercel_vars;
 mod work;
 

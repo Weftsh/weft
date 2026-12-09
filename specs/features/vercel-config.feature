@@ -153,6 +153,20 @@ Feature: Vercel config compatibility
       | /logo.png                 | served as it is                           |
       | /.well-known/security.txt | served as it is                           |
 
+  Scenario Outline: A route the router could not serve stops the deploy, which says why
+    Given a repository whose vercel.json is
+      """
+      { "rewrites": [{ "source": "<source>", "destination": "/about.html" }] }
+      """
+    When Weft reads its deploy configuration
+    Then reading it fails with "vercel.json" and "<said>"
+
+    Examples:
+      | source        | said                                                                          |
+      | /((?(5)a)*/x) | it uses a conditional, which JavaScript's regular expressions do not have     |
+      | /(a(?P>1)?)   | it uses a subroutine call, which JavaScript's regular expressions do not have |
+      | /docs/{intro} | `{...}` groups are not supported                                              |
+
   Scenario: vercel.json crons are read as cron jobs
     Given a repository whose vercel.json is
       """

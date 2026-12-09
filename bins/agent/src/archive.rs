@@ -92,7 +92,8 @@ pub(crate) fn unpack_folder(archive: &Path, folder: &Path) -> std::io::Result<()
 }
 
 /// Unpacks a folder someone uploaded to deploy (decision 0096) into `folder`, which it replaces whole: as
-/// `unpack_folder`, but keeping only each file's read, write and execute bits, never a setuid, setgid or sticky one.
+/// `unpack_folder`, but keeping only each file's read, write and execute bits, never a setuid, setgid or sticky one,
+/// and every folder 0755, as git would check it out.
 pub fn unpack_upload(archive: &Path, folder: &Path) -> std::io::Result<()> {
     unpack_with(archive, folder, Modes::Plain, |_| Ok(()))
 }
@@ -111,7 +112,7 @@ fn unpack_with<T>(
     read: impl FnOnce(&Path) -> std::io::Result<T>,
 ) -> std::io::Result<T> {
     let staging = beside(workdir, "unpacking");
-    let _ = std::fs::remove_dir_all(&staging);
+    let _ = crate::tree::remove(&staging);
     std::fs::create_dir_all(&staging)?;
     let unpacked = unpack_into(archive, &staging, modes).and_then(|()| read(&staging)).and_then(|built| {
         // A real folder, never a link: `build` renamed into place as a link to `/etc` would serve `/etc`.
@@ -122,14 +123,14 @@ fn unpack_with<T>(
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => std::fs::create_dir_all(&build)?,
             Err(error) => return Err(error),
         }
-        match std::fs::remove_dir_all(workdir) {
+        match crate::tree::remove(workdir) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
             _ => {}
         }
         std::fs::rename(&build, workdir)?;
         Ok(built)
     });
-    let _ = std::fs::remove_dir_all(&staging);
+    let _ = crate::tree::remove(&staging);
     unpacked
 }
 
@@ -138,7 +139,13 @@ fn unpack_into(archive: &Path, staging: &Path, modes: Modes) -> std::io::Result<
     // Not kept, the mode is masked to its lowest nine bits.
     tar.set_preserve_permissions(modes == Modes::AsPacked);
     // Entries that would land outside `staging` (`../`, an absolute path, through a link) are not written.
-    tar.unpack(staging)
+    let unpacked = tar.unpack(staging);
+    if modes == Modes::Plain {
+        // Git keeps no folder's mode: an upload's folders are a checkout's, the agent's to list, change and remove
+        // and its build's to read, whatever their entries said (one its owner could not list was left behind).
+        crate::tree::set_folders(staging, 0o755);
+    }
+    unpacked
 }
 
 fn read_manifest(staging: &Path) -> std::io::Result<Built> {

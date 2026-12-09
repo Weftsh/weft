@@ -20,6 +20,10 @@ engine should read them, and what happens to a pattern none can read?
 - **A pattern that backtracks without end gives up**, after fancy-regex's million steps, rather than holding a
   request: a visitor chooses the path. A route that gives up on a path does not match it, except a middleware
   route, which does (below).
+- **Only what JavaScript's regular expressions have.** fancy-regex reads more, from Oniguruma and PCRE
+  (conditionals, subroutine calls and recursion, backtracking verbs, `\K`, `\G`, the absent operator), and on some
+  of those it panics as it matches or takes seconds to compile (found by fuzzing, decision 0117). A pattern that
+  uses one is refused, naming what it uses, as one that cannot be read is (`crates/domain/src/deploy_regex.rs`).
 - **A middleware route the router cannot read matches every path** instead of being left out: the middleware
   runs where its matcher may have meant to leave it off, rather than a page it guards being served without it.
   The deploy says so ("so its middleware runs on every path"). Any other route the router cannot read is still
