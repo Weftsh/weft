@@ -1,0 +1,50 @@
+//! The service answers only the agent's user: anyone else is told why, and only once what they sent has been read.
+
+use super::*;
+
+#[test]
+fn answers_only_the_agents_user() {
+    // This test runs as root: a service for another user refuses it, and one for root answers.
+    let fixture = Fixture::new(AGENT);
+    let socket = fixture.dir.path().join("runtime.sock");
+    let service = Arc::clone(fixture.service.as_ref().unwrap());
+    let path = socket.clone();
+    std::thread::spawn(move || service.serve(&path));
+    let started = std::time::Instant::now();
+    let said = loop {
+        match ServiceRuntime::connect(&socket) {
+            Ok(_) => panic!("answered root, not the agent's user"),
+            Err(e)
+                if e.kind() == std::io::ErrorKind::NotFound && started.elapsed() < Duration::from_secs(5) =>
+            {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(e) => break e.to_string(),
+        }
+    };
+    assert!(said.contains("answers only the agent's user"), "{said}");
+}
+
+/// A refusal sent with the request still unread closes the connection under an asker still writing it, who then sees
+/// a broken pipe in place of why (CI's run of `8d4cf37`): the service reads what it was sent before it refuses.
+#[test]
+fn reads_the_request_of_one_it_refuses_before_it_says_why() {
+    let fixture = Fixture::new(AGENT);
+    let (mut ours, theirs) = UnixStream::pair().unwrap();
+    service_wire::send(&mut ours, &Request::Processes).unwrap();
+    ours.shutdown(std::net::Shutdown::Write).unwrap();
+    fixture.service().answer(&theirs);
+    theirs.set_nonblocking(true).unwrap();
+    let mut left = Vec::new();
+    let unread = std::io::Read::read_to_end(&mut &theirs, &mut left);
+    assert!(
+        unread.is_ok() && left.is_empty(),
+        "the request was left unread: {unread:?}, {} bytes",
+        left.len()
+    );
+    let answer: Answer = service_wire::receive(BufReader::new(&ours)).unwrap();
+    assert!(
+        matches!(&answer, Answer::Failed(why) if why.contains("answers only the agent's user")),
+        "{answer:?}"
+    );
+}

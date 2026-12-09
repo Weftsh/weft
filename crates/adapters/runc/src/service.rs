@@ -117,6 +117,13 @@ impl RuntimeService {
                 Err(e) => Answer::Failed(format!("cannot read the request: {e}")),
             }
         } else {
+            // What was sent is read, and nothing done with it, before the refusal: one sent with it unread would close
+            // the connection under an asker still writing it, who would see a broken pipe in place of why.
+            drop(
+                stream
+                    .set_read_timeout(Some(READ_WAIT))
+                    .and_then(|()| service_wire::receive::<serde::de::IgnoredAny>(BufReader::new(stream))),
+            );
             Answer::Failed("the runtime service answers only the agent's user".to_owned())
         };
         drop(service_wire::send(&mut &*stream, &answer));
