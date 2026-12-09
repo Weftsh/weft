@@ -10,7 +10,7 @@ use weft_contracts::{
     RoutingTable,
 };
 use weft_domain::{EnvTarget, OurDomains, ServerId, TeamId, app_names};
-use weft_ports::{AbuseStore, BypassStore, DomainStore, ServerStore};
+use weft_ports::{AbuseStore, BypassStore, DeploymentStore, DomainStore, ServerStore};
 
 use super::agent::unavailable;
 use super::agent_caller::AgentCaller;
@@ -46,13 +46,15 @@ pub(super) fn tagged<S: Stores>(state: &AppState<S>, table: &RoutingTable) -> (V
 /// each branch as its preview. A server asking gets only the apps placed on it, those placed nowhere
 /// yet (deployed before placement, decision 0024), and those moving through it, each route saying its part in the
 /// move, or forwarded on from it once moved, on a custom domain on its address (decision 0071). Everything in it is
-/// the team's own (decision 0041).
+/// the team's own (decision 0041), and read in as many reads however many projects the team has and however many
+/// servers ask (decision 0162).
 pub(super) async fn table_for<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     asking: Option<&ServerId>,
 ) -> Result<RoutingTable, Failure> {
-    let placements = state.servers.placements().await.map_err(unavailable)?;
+    let (projects, ids) = routed_projects(state, team).await?;
+    let placements = state.servers.placements_of(&ids).await.map_err(unavailable)?;
     let parts = Parts::of(state, team, asking).await?;
     let edge = EdgeParts::of(state, team, asking).await?;
     // The hosts the asking server does not serve, with the app that does: an edge server passes them on.
@@ -67,16 +69,12 @@ pub(super) async fn table_for<S: Stores>(
     };
     let mut routes = Vec::new();
     let mut live_of = std::collections::BTreeMap::new();
-    let mut projects = state.projects().list(team).await?;
-    // A project taken down has no routes, so no server serves or runs it (decision 0089).
-    let down = state.reports.taken_down().await.map_err(unavailable)?;
-    projects.retain(|project| !down.iter().any(|t| t.project == project.id));
-    let domains = state.custom_domains.all().await.map_err(unavailable)?;
+    let domains = state.custom_domains.of_projects(&ids).await.map_err(unavailable)?;
     let (access, firewalls) = guards(&projects, &domains);
-    for project in &projects {
-        let list = state.deployments().list(&project.id).await?;
+    let routed = state.deployments.routed(&ids).await.map_err(unavailable)?;
+    for (project, list) in projects.iter().zip(&routed) {
         let ours = OurDomains { platform: &state.domains.platform, previews: &state.domains.previews };
-        for name in app_names(&project.name, list.production.as_ref(), &list.revisions, ours) {
+        for name in app_names(&project.name, list.production.as_ref(), &list.ready, ours) {
             // Where the process that serves it is: a build of the production branch is production's (decision 0051).
             if !serves(&project.id, name.runs_as) {
                 elsewhere.push((name.host, project.id.clone(), name.runs_as));
@@ -115,7 +113,7 @@ pub(super) async fn table_for<S: Stores>(
             routes.extend(parts.forwarded(&project.id, live, freeze_after_seconds));
         }
     }
-    let ours: std::collections::BTreeSet<_> = projects.iter().map(|p| &p.id).collect();
+    let ours: std::collections::BTreeSet<_> = ids.iter().collect();
     for (domain, project) in domains {
         // A project with nothing in production yet answers nowhere, on its domains as on its own host.
         if edge.passes() && ours.contains(&project) && !live_of.contains_key(&project) {
@@ -132,11 +130,24 @@ pub(super) async fn table_for<S: Stores>(
             });
         }
     }
-    let (bypass, sign_in) = openers(state, team, |project| ours.contains(project)).await?;
+    let (bypass, sign_in) = openers(state, team, &ids).await?;
     let key = Some(state.signer.public_key());
     let (edge, forwarders) = edge.role(&elsewhere, &placements, parts.forwarders);
     let wildcard = state.wildcard().offered_to(team, &state.domains.previews);
     Ok(RoutingTable { routes, bypass, sign_in, access, firewalls, key, forwarders, edge, wildcard })
+}
+
+/// The team's projects that have routes, with their ids: a project taken down has none, so no server serves or runs
+/// it (decision 0089).
+async fn routed_projects<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+) -> Result<(Vec<weft_domain::Project>, Vec<weft_domain::ProjectId>), Failure> {
+    let mut projects = state.projects().list(team).await?;
+    let down = state.reports.taken_down().await.map_err(unavailable)?;
+    projects.retain(|project| !down.iter().any(|t| t.project == project.id));
+    let ids = projects.iter().map(|project| project.id.clone()).collect();
+    Ok((projects, ids))
 }
 
 /// Each project's access policy and firewall, for those that set one, with the custom domains Cloudflare is in
@@ -174,15 +185,14 @@ fn guards(
 async fn openers<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
-    ours: impl Fn(&weft_domain::ProjectId) -> bool,
+    ours: &[weft_domain::ProjectId],
 ) -> Result<(Vec<BypassDigest>, Option<PreviewSignIn>), Failure> {
     let bypass = state
         .bypass_tokens
-        .all()
+        .of_projects(ours)
         .await
         .map_err(unavailable)?
         .into_iter()
-        .filter(|(project, _)| ours(project))
         .map(|(project, token)| BypassDigest {
             project: project.to_string(),
             digest: token.digest,
