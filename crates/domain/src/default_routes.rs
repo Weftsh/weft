@@ -85,7 +85,7 @@ fn matches(re: &Regex, path: &str) -> bool {
 fn pattern(src: &str) -> Result<Regex, PatternError> {
     let start = if src.starts_with('^') { "" } else { "^" };
     let end = if src.ends_with('$') { "" } else { "$" };
-    Regex::new(&format!("{start}{src}{end}"))
+    crate::deploy_regex::compile(&format!("{start}{src}{end}"))
         .map_err(|e| PatternError::Invalid { pattern: src.to_owned(), problem: e.to_string() })
 }
 

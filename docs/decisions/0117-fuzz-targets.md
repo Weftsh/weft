@@ -67,5 +67,14 @@ toolchain and the workspace forbids `unsafe`?
   folders, as Go's module cache has). The input is a seed (`found-a-folder-its-owner-cannot-list`); the target then
   ran five minutes as `nobody` (348,317 inputs) and found nothing. Run a finding that reads or removes files as a user,
   not root: `setpriv --reuid=65534 --regid=65534 --clear-groups` with a `TMPDIR` that user owns.
+- The same run found two patterns fancy-regex reads from Oniguruma and PCRE, which JavaScript's regular expressions
+  (decision 0049) do not have: in `route_pattern`, a conditional on a group that does not exist,
+  `/((?(5)LQp!\x16T)*/\x16l)`, which panicked in the engine as it matched; and in `config_files`, a build output
+  route whose source calls itself (`(?P>0)`), which took 19 seconds to compile here. Every pattern a deploy writes
+  (a route's source, a condition's value, a preset's default routes) now goes through one guard
+  (`crates/domain/src/deploy_regex.rs`) that reads it first and refuses conditionals, subroutine calls and
+  recursion, backtracking verbs, `\K`, `\G` and the absent operator, saying which, as the deploy's warnings say of
+  a pattern that cannot be read. Both inputs are seeds (`found-...`); the two targets then ran four minutes each here
+  (284,315 and 1,347,915 inputs) and found nothing.
 - Coverage-guided fuzzing finds what a fixed seed set cannot, but only when someone starts it: like the other heavy
   suites, it runs before a release until the maintainer agrees to a schedule.

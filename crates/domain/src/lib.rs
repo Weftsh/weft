@@ -39,6 +39,7 @@ pub mod connect;
 pub mod cron;
 pub mod custom_domain;
 pub mod default_routes;
+mod deploy_regex;
 pub mod deploy_spec;
 pub mod disk_writes;
 pub mod dns;

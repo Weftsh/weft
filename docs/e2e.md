@@ -72,7 +72,7 @@ it, as its ACME client would have.
 | 24 | Your own bucket, against moto: connect, show without the secret, a bucket that is not there, a bad endpoint, no secret, a piped secret with a prefix, disconnect twice, the probe gone after each check; without `WEFT_STORAGE_PRIVATE_ENDPOINTS`, private addresses refused; the key's policy; the same from the dashboard's Servers page | 2026-12-03 | Pass |
 | 25 | Builds kept in the team's bucket: a deploy leaves the build in a moto bucket; the server loses its data folder and the repository is gone, and it serves the app again from the bucket, with its variables, building nothing | 2026-12-03 | Pass |
 | 26 | Apps in containers: the shop app as `nobody`, seeing only its own build, held to production's memory, CPU and processes; a preview held to less, raised in place when promoted | 2026-12-03 | Pass, after two fixes (a root folder the app could not read under the agent's umask, Node installed outside `/usr` not found) |
-| 27 | A build output with middleware: a redirect, a 401 without a member's cookie, a page given the member's name with the middleware's cookie, a rewrite to a prerendered page, an edge function, a visitor's forged header and function name overruled; the matcher Next.js writes, with a look-ahead, calling the middleware on pages and not on assets; a single-page app's `/((?!api/).*)` | 2026-12-03 | Pass (decisions 0048, 0049), after a fix to the repo (an `overrides` entry, as Next.js writes, for `/about`) |
+| 27 | A build output with middleware: a redirect, a 401 without a member's cookie, a page given the member's name with the middleware's cookie, a rewrite to a prerendered page, an edge function, a visitor's forged header and function name overruled; the matcher Next.js writes, with a look-ahead, calling the middleware on pages and not on assets; a single-page app's `/((?!api/).*)`; a source that calls itself and a conditional left out and named | 2026-12-09 | Pass (decisions 0048, 0049, 0117) |
 | 28 | Where a server is reached: srv_a says the address it reaches the control plane from, a second agent the address it is given, a name given in its place refused; both in `weft servers list`, its JSON and Postgres | 2026-12-03 | Pass (decision 0050) |
 | 29 | App names in DNS: the control plane answers for its domains on :5353; every app's production and preview names resolve to srv_a, a new branch's 42 ms after its deploy is ready; a name nothing runs at is NXDOMAIN, example.com REFUSED; NS and SOA at each domain; bad settings stop it at start. Through a Cloudflare stand-in: every name a DNS-only record with Weft's comment, the owner's record untouched, a stale one removed, a refused token explained. Through Route 53 (moto): each name marked by a TXT record, a stale one removed, a name the owner holds left to them without holding back the rest | 2026-12-03 | Pass (decision 0050) |
 | 30 | When each project's apps freeze: `projects update --freeze-previews/--freeze-production` from the CLI and MCP, shown by `projects get`; production allowed to freeze after a minute froze in 75 s and a visitor woke it (200 in 0.17 s); a production with a cron each minute stays on; `never` and `default` reach the router's table; the dashboard's Settings tab says it and changes it, and routers follow in 0.21 s | 2026-12-03 | Pass (decision 0051), after one fix |
@@ -859,8 +859,18 @@ A request sent the instant `weft promote` returned was a 404, and the next one t
 heard of the new production host (flow 22 times that at 0.02 s).
 
 The first run's `/about` reached the Node function: the build wrote `about.html` with no `overrides` entry, which
-the Build Output API serves only at `/about.html`. The repository now has one, as Next.js writes. Last run
-3 December 2026.
+the Build Output API serves only at `/about.html`. The repository now has one, as Next.js writes.
+
+Again on 9 December 2026, with the agent and router rebuilt after the fuzzer found patterns fancy-regex reads from
+Oniguruma and PCRE (decision 0117): a folder holding only `.vercel/output` (`static/index.html`, and a `config.json`
+whose first route's source is the fuzzer's, calling itself with `(?P>0)`, and whose second has a header condition
+`(a)?(?(1)b|c)`), deployed with `weft deploy rxo225 --folder .`. The deploy went ready with two warnings, "left out,
+as the router cannot read the pattern `^/P~~...` (it uses a subroutine call, which JavaScript's regular expressions
+do not have)" and the same for the condition ("it uses a conditional"); `/`, `/h` with `x-a: ab`, `/Psourcespi` and
+`/anything` answered the page in 7 to 9 ms each. A `vercel.json` rewrite whose source holds the other finding,
+`/((?(5)LQp!T)*/x)`, was refused by the router ("this build cannot be served: ... it uses a conditional, which
+JavaScript's regular expressions do not have"), where before it compiled and the engine panicked as it matched. Last
+run 9 December 2026.
 
 ### 28. Where a server is reached
 

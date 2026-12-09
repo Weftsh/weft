@@ -53,7 +53,7 @@ pub(super) fn compiled(
     skipped: &mut Vec<String>,
 ) -> Option<Compiled> {
     let middleware = entry.middleware.is_some();
-    let pattern = fancy_regex::Regex::new(&anchored(&entry.src))
+    let pattern = crate::deploy_regex::compile(&anchored(&entry.src))
         .map_err(|error| {
             let runs = if middleware { ", so its middleware runs on every path" } else { "" };
             skipped.push(format!("`{}` ({}){runs}", entry.src, why(&error)));

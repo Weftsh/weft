@@ -198,3 +198,24 @@ fn a_middleware_route_runs_only_where_its_conditions_hold_and_reads_what_it_left
     let OutputStep::Done(resolution) = routes.resume(walk, "GET", None, |_| false) else { panic!("done") };
     assert_eq!(resolution.outcome, function("signed"));
 }
+
+#[test]
+fn a_pattern_that_calls_itself_or_asks_a_condition_is_left_out_and_named() {
+    // The fuzz target's source: it recursed into itself, past ten seconds on one path (decision 0117).
+    let calls_itself = concat!(
+        "^/P~~~~~~~~~~~~z~~|~~~=~~~~~?~~~~~|sourcespi?(?P>0)~~~~~~~v~~~~~~(?>pia?.)~~~~~~~v~~~~~~~~~~~~z~~|~~~=~~~~~?",
+        "~~~~~|sourcespi?(?P>0)~~~~~~~v~~~~~~~~%0e%="
+    );
+    let mut asks = entry(".*", "/never");
+    asks.has = vec![condition(ConditionField::Header, Some("x-a"), pattern("(a)?(?(1)b|c)"))];
+    let routes = vec![entry(calls_itself, "/never"), asks, entry(".*", "/page")];
+    let (routes, skipped) = compiled(routes, &["never", "page"]);
+    assert_eq!(skipped.len(), 2, "{skipped:?}");
+    assert!(skipped[0].contains("(it uses a subroutine call, which JavaScript's"), "{skipped:?}");
+    assert!(skipped[1].contains("(it uses a conditional, which JavaScript's"), "{skipped:?}");
+    let started = std::time::Instant::now();
+    for path in ["/", "/Psourcespi", "/sourcespisourcespi", "/%2e%2e/etc"] {
+        assert_eq!(walk(&routes, path, &[("x-a", "ab")]).outcome, function("page"), "{path}");
+    }
+    assert!(started.elapsed() < std::time::Duration::from_secs(1), "{:?}", started.elapsed());
+}

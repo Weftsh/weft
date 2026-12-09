@@ -99,3 +99,29 @@ proptest! {
         prop_assert!(pattern.captures(&longer).is_none());
     }
 }
+
+#[test]
+fn refuses_what_javascripts_regular_expressions_do_not_have() {
+    // The first is the fuzz target's: a conditional on a group that does not exist, which panicked in the engine
+    // as it matched (decision 0117). The rest are Oniguruma's and PCRE's, never JavaScript's.
+    for source in [
+        "/((?(5)LQp!\x16T)*/\x16l)",
+        "/(a(?P>1)?)",
+        "/(a\\g<1>?)",
+        "/(a\\Kb)",
+        "/(\\Ga)",
+        "/(a(*FAIL)|b)",
+        "/((?~abc))",
+    ] {
+        let error = PathPattern::parse(source).expect_err(source).to_string();
+        assert!(error.contains("which JavaScript's regular expressions do not have"), "{source}: {error}");
+    }
+}
+
+#[test]
+fn keeps_look_around_and_atomic_groups() {
+    assert!(matches("/((?!api/).*)", "/about").is_some());
+    assert!(matches("/((?!api/).*)", "/api/users").is_none());
+    assert!(matches("/:id((?<=/)\\d+)", "/42").is_some());
+    assert!(matches("/:once((?:a|b)(?>c))", "/ac").is_some());
+}
