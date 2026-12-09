@@ -102,6 +102,8 @@ fn agent(data: &TempDir, router: &str, control_plane: &str, clock: &Arc<ManualCl
         screenshot_image: None,
         node_dist: None,
         npm_registry: String::new(),
+        github_releases: String::new(),
+        github_api: String::new(),
         cert_file: None,
         runtime_socket: None,
     };

@@ -56,6 +56,7 @@ pub(crate) mod names;
 mod placement;
 pub(crate) mod pool;
 pub(crate) mod preview_sign_in;
+pub(crate) mod programs;
 pub(crate) mod projects;
 mod pull_requests;
 mod push;

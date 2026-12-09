@@ -49,7 +49,8 @@ impl Agent {
     /// The agent as it runs on a server: code from git, apps in containers where runc can make them (decision
     /// 0047), each build command in a container of its own beside them (decision 0062), Dockerfiles built with
     /// buildah where it is installed (decision 0077), and the runtime each repository asks for fetched from nodejs.org
-    /// and the npm registry, unless `WEFT_NODE_DIST` is set empty (decision 0090).
+    /// and the npm registry, and Hugo or Zola from GitHub's releases, unless `WEFT_NODE_DIST` is set empty (decisions
+    /// 0090, 0157).
     pub fn standard(mut config: Config) -> std::io::Result<Self> {
         let source = Box::new(GitSource::new(config.git_base.clone()));
         let (runtime, runner, contained) = runtimes::chosen(&config)?;
@@ -62,6 +63,7 @@ impl Agent {
                 let root = config.data_dir.join("toolchains");
                 let roots = config.cert_file.as_deref();
                 weft_adapter_toolchains::ServerToolchains::new(root, Some(dist), &config.npm_registry, roots)
+                    .map(|toolchains| toolchains.with_github(&config.github_releases, &config.github_api))
             })
             .transpose()
             .map_err(std::io::Error::other)?;

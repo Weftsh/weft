@@ -15,6 +15,9 @@ The first release, 0.1.0, will hold everything below.
   Angular, Ember, Preact, Svelte, Create React App, Gridsome, VitePress, VuePress, Parcel, Sanity, Storybook and the
   rest. It is found, built and served from its framework's folder as on Vercel, an Angular app from the `browser`
   folder its build leaves.
+- A Hugo or Zola site needs no config and no `package.json`: the server fetches the Hugo or Zola Vercel would use (the
+  release `HUGO_VERSION` or `ZOLA_VERSION` names, else Vercel's default), checks it against what its publisher
+  published, builds the site with it and serves `public`, or the `publishDir` Hugo's config names.
 - A build starts from what the project's last one kept, as on Vercel: its package managers' downloads and the folders
   its framework caches its work in (Next.js's `.next/cache`, Gatsby's `.cache` and `public`, Eleventy's `.cache`,
   Nuxt's `.nuxt`), unless the commit holds one of them, and up to 5 GB of it, as Vercel's limit is now.

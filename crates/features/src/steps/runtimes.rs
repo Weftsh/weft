@@ -1,5 +1,6 @@
 //! Runtimes from Weft (decision 0090): Node and package managers published in a mirror in a folder, as nodejs.org and
-//! the npm registry publish them, for a server's agent to fetch, check and keep.
+//! the npm registry publish them, for a server's agent to fetch, check and keep; Hugo and Zola, as GitHub publishes
+//! them, in `programs`.
 //!
 //! Each Node stands in for itself: `node --version` says its version, and anything else is run by the machine's own
 //! Node (every CI runner has one), so an app's server runs and `node --version` from inside it says which Node its
@@ -19,6 +20,8 @@ use crate::world::Weft;
 #[derive(Debug)]
 pub(crate) struct Published {
     pub(crate) mirror: Mutex<Mirror>,
+    /// The sums the scenario's agents pin, as Weft pins Zola's (`<sha256>  <archive>` lines).
+    pub(crate) pins: Mutex<String>,
     _folder: TempDir,
 }
 
@@ -39,19 +42,23 @@ fn machines_node() -> PathBuf {
         .expect("the features need Node 18 or later on PATH")
 }
 
-fn platform() -> &'static str {
-    let arch = match std::env::consts::ARCH {
+/// This machine's processor, as the agents the scenario starts read it.
+pub(super) fn arch() -> weft_domain::connect::Arch {
+    match std::env::consts::ARCH {
         "aarch64" => weft_domain::connect::Arch::Aarch64,
         _ => weft_domain::connect::Arch::X86_64,
-    };
-    node_platform(arch)
+    }
 }
 
-fn published(world: &mut Weft) -> Arc<Published> {
+fn platform() -> &'static str {
+    node_platform(arch())
+}
+
+pub(super) fn published(world: &mut Weft) -> Arc<Published> {
     Arc::clone(world.runtimes.get_or_insert_with(|| {
         let folder = TempDir::new("features-runtimes");
         let mirror = Mirror::new(folder.path()).unwrap();
-        Arc::new(Published { mirror: Mutex::new(mirror), _folder: folder })
+        Arc::new(Published { mirror: Mutex::new(mirror), pins: Mutex::default(), _folder: folder })
     }))
 }
 
@@ -189,6 +196,12 @@ fn keeps_no_node(world: &mut Weft, version: String) {
 /// The toolchains an agent fetches from what the scenario published, kept in its data folder.
 pub(super) fn toolchains(published: &Published, data: &Path) -> weft_adapter_toolchains::ServerToolchains {
     let (dist, registry) = published.addresses();
+    let (releases, api) = {
+        let mirror = published.mirror.lock().unwrap();
+        (mirror.github_releases(), mirror.github_api())
+    };
     weft_adapter_toolchains::ServerToolchains::new(data.join("toolchains"), Some(&dist), &registry, None)
         .unwrap()
+        .with_github(&releases, &api)
+        .pinning(&published.pins.lock().unwrap())
 }
