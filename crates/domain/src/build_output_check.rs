@@ -17,6 +17,10 @@ pub(super) struct Compiled {
     pub(super) has: Vec<Check>,
     pub(super) missing: Vec<Check>,
     pub(super) entry: RouteEntry,
+    /// The variables its destination and headers fill, longest name first (decision 0154).
+    pub(super) env: Vec<(String, String)>,
+    /// Those each of its transforms fills in its arguments, in the transforms' order.
+    pub(super) transform_env: Vec<Vec<(String, String)>>,
 }
 
 /// What a matching route captured: its source's groups, and what its conditions bound (decision 0152), a later
@@ -45,6 +49,7 @@ pub(super) fn anchored(src: &str) -> String {
 pub(super) fn compiled(
     (index, phase): (usize, Phase),
     entry: &RouteEntry,
+    env: &std::collections::BTreeMap<String, String>,
     skipped: &mut Vec<String>,
 ) -> Option<Compiled> {
     let middleware = entry.middleware.is_some();
@@ -74,7 +79,9 @@ pub(super) fn compiled(
         Some(checks)
     };
     let (has, missing) = (checks(&entry.has)?, checks(&entry.missing)?);
-    Some(Compiled { index, phase, pattern, has, missing, entry: entry.clone() })
+    let transform_env = entry.transforms.iter().map(|t| crate::route_env::listed(&t.env, env)).collect();
+    let env = crate::route_env::listed(&entry.env, env);
+    Some(Compiled { index, phase, pattern, has, missing, entry: entry.clone(), env, transform_env })
 }
 
 /// `condition` compiled, or the pattern that could not be read and why.

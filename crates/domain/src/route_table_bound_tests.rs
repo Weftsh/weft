@@ -43,11 +43,17 @@ fn a_key_given_no_value_fills_the_destination_by_its_name_over_a_segment_of_the_
     let mut spec = DeploySpec::empty(ConfigKind::Vercel);
     spec.rewrites = vec![
         Rewrite {
+            env: Vec::new(),
             source: "/u/:id".into(),
             destination: "/users/:id?via=:session".into(),
             when: when(vec![has("query", Some("id"), None), has("cookie", Some("session"), None)]),
         },
-        Rewrite { source: "/u/:id".into(), destination: "/users/:id".into(), when: Conditions::default() },
+        Rewrite {
+            env: Vec::new(),
+            source: "/u/:id".into(),
+            destination: "/users/:id".into(),
+            when: Conditions::default(),
+        },
     ];
     let table = RouteTable::compile(&spec).unwrap();
     let none: Pairs = &[];
@@ -60,6 +66,7 @@ fn a_key_given_no_value_fills_the_destination_by_its_name_over_a_segment_of_the_
 fn a_hosts_pattern_and_a_values_named_groups_fill_a_redirect() {
     let mut spec = DeploySpec::empty(ConfigKind::Vercel);
     spec.redirects = vec![Redirect {
+        env: Vec::new(),
         source: "/docs/:page".into(),
         destination: "https://:site.example.com/:page?from=:host&v=:major".into(),
         status: 307,
@@ -102,6 +109,7 @@ fn a_header_rule_fills_its_names_and_values_only_once_something_is_captured() {
 fn what_a_visitors_value_brings_in_is_never_filled_again_and_a_query_value_comes_escaped() {
     let mut spec = DeploySpec::empty(ConfigKind::Vercel);
     spec.redirects = vec![Redirect {
+        env: Vec::new(),
         source: "/go/:path*".into(),
         destination: "/to/:path*?next=:next&user=:user".into(),
         status: 302,
@@ -120,6 +128,7 @@ fn a_later_conditions_value_of_a_name_replaces_an_earlier_ones() {
     let mut spec = DeploySpec::empty(ConfigKind::Vercel);
     let tagged = |field: &str, key: &str| has(field, Some(key), Some("(?<tag>.+)"));
     spec.rewrites = vec![Rewrite {
+        env: Vec::new(),
         source: "/(.*)".into(),
         destination: "/tags/:tag".into(),
         when: when(vec![tagged("header", "x-tag"), tagged("cookie", "tag")]),

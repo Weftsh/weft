@@ -46,6 +46,7 @@ fn an_earlier_destinations_parameter_wins_over_a_later_ones() {
 /// SvelteKit's Vercel adapter's first route, which takes a visitor's own `__pathname` away.
 fn sveltekit_isr() -> OutputRoutes {
     let delete = Transform {
+        env: Vec::new(),
         scope: TransformScope::RequestQuery,
         op: TransformOp::Delete,
         key: Some(TransformKey::Named("__pathname".to_owned())),
@@ -86,7 +87,7 @@ fn a_visitors_own_pathname_is_taken_away_before_the_route_names_the_page() {
 fn transform(scope: TransformScope, op: TransformOp, key: Option<&str>, args: &[&str]) -> Transform {
     let key = key.map(|key| TransformKey::Named(key.to_owned()));
     let args = args.iter().map(|arg| (*arg).to_owned()).collect();
-    Transform { scope, op, key, args, fallback: false }
+    Transform { env: Vec::new(), scope, op, key, args, fallback: false }
 }
 
 fn entry(src: &str, dest: Option<&str>, transforms: Vec<Transform>) -> OutputRoute {

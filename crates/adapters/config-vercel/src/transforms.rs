@@ -17,7 +17,10 @@ pub(crate) fn transforms(spec: &mut DeploySpec, at: &str, value: &Value) -> Vec<
     for (i, item) in items.iter().enumerate() {
         let at = format!("{at}.transforms[{i}]");
         match transform(item) {
-            Ok(transform) => read.push(transform),
+            Ok(mut transform) => {
+                transform.env = crate::route_env::said(spec, FILE, &at, std::mem::take(&mut transform.env));
+                read.push(transform);
+            }
             Err(why) => spec.warn(FILE, &at, &format!("left out: {why}")),
         }
     }
@@ -44,9 +47,7 @@ fn transform(item: &Value) -> Result<Transform, String> {
         Some("delete") => TransformOp::Delete,
         _ => return Err("its op is not one of set, append or delete".into()),
     };
-    if item.contains_key("env") {
-        return Err("its args name environment variables, which the router does not fill in yet".into());
-    }
+    let env = crate::route_env::names(item.get("env")).map_err(|why| format!("its env is {why}"))?;
     let args = args(item.get("args"))?;
     if op != TransformOp::Delete && args.is_empty() {
         return Err("it sets or appends with no args".into());
@@ -56,11 +57,11 @@ fn transform(item: &Value) -> Result<Transform, String> {
         if op != TransformOp::Set {
             return Err("a request's path can only be set".into());
         }
-        return Ok(Transform { scope, op, key: None, args, fallback });
+        return Ok(Transform { env, scope, op, key: None, args, fallback });
     }
     let target = item.get("target").and_then(Value::as_object).ok_or("it has no target")?;
     let key = key(target.get("key"), scope != TransformScope::RequestQuery)?;
-    Ok(Transform { scope, op, key: Some(key), args, fallback })
+    Ok(Transform { env, scope, op, key: Some(key), args, fallback })
 }
 
 /// `args`: one string, or a list of them.

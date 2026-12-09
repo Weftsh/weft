@@ -77,12 +77,14 @@ fn leaves_create_react_apps_missing_static_files_not_found() {
 fn tries_the_deploys_redirects_and_rewrites_before_the_fallback() {
     let table = table(react_scripts(), |spec| {
         spec.redirects = vec![Redirect {
+            env: Vec::new(),
             source: "/old".into(),
             destination: "/new".into(),
             status: 308,
             when: Conditions::default(),
         }];
         spec.rewrites = vec![Rewrite {
+            env: Vec::new(),
             source: "/docs/(.*)".into(),
             destination: "/docs.html".into(),
             when: Conditions::default(),

@@ -26,7 +26,7 @@ enum Extra<'a> {
     Isr,
     /// Routes that match only some requests, by `has` and `missing`: Next.js's flight data for a request with its
     /// `rsc` header, a page named by the host, members' pages refused with no session, and a route whose condition's
-    /// pattern the router cannot read.
+    /// pattern the router cannot read; and a route that fills the project's variable it lists (decision 0154).
     Conditions,
 }
 
@@ -44,7 +44,8 @@ fn config(extra: Extra<'_>) -> String {
             r#"{"src": "^(/.*)$", "has": [{"type": "header", "key": "rsc"}], "dest": "/fn?flight=1"},
                {"src": "^/whose$", "has": [{"type": "host", "value": "(?<app>[a-z]+)\\.weft\\.test"}], "dest": "/fn?site=$app"},
                {"src": "^/members$", "missing": [{"type": "cookie", "key": "session", "value": "[a-z0-9]+"}], "status": 403},
-               {"src": "^/odd$", "has": [{"type": "header", "key": "x-odd", "value": "(unclosed"}], "dest": "/fn?odd=1"},"#
+               {"src": "^/odd$", "has": [{"type": "header", "key": "x-odd", "value": "(unclosed"}], "dest": "/fn?odd=1"},
+               {"src": "^/named$", "dest": "/fn?name=$SITE_NAME&other=$OTHER", "env": ["SITE_NAME"]},"#
                 .to_owned(),
             "",
         ),
@@ -231,7 +232,7 @@ fn a_sveltekit_app_with_isr(world: &mut Weft, repo: String) {
 }
 
 #[given(
-    regex = r"^the repository (\S+) is a SvelteKit app built with its Vercel adapter, with routes that ask for a header, a host and a cookie$"
+    regex = r"^the repository (\S+) is a SvelteKit app built with its Vercel adapter, with routes that ask for a header, a host and a cookie, and one that fills a variable$"
 )]
 fn a_sveltekit_app_with_conditions(world: &mut Weft, repo: String) {
     adapter_vercel(world, repo, Extra::Conditions);

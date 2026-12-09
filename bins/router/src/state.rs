@@ -346,9 +346,10 @@ impl RouterState {
         let bytes = std::fs::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
         let spec: DeploySpec =
             serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-        let table = RouteTable::compile(&spec).map_err(|e| e.to_string())?;
+        let env = crate::route_vars::read(&self.builds(route), &route.revision);
+        let table = RouteTable::compile_with(&spec, &env).map_err(|e| e.to_string())?;
         let output = spec.output.as_ref().map(|output| {
-            let (routes, skipped) = output.compile();
+            let (routes, skipped) = output.compile_with(&env);
             for route in skipped {
                 eprintln!("{key}: a route in .vercel/output/config.json is left out: {route}");
             }

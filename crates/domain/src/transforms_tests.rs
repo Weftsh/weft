@@ -2,7 +2,14 @@ use super::*;
 
 fn query(op: TransformOp, key: TransformKey, args: &[&str]) -> Transform {
     let args = args.iter().map(|arg| (*arg).to_owned()).collect();
-    Transform { scope: TransformScope::RequestQuery, op, key: Some(key), args, fallback: false }
+    Transform {
+        env: Vec::new(),
+        scope: TransformScope::RequestQuery,
+        op,
+        key: Some(key),
+        args,
+        fallback: false,
+    }
 }
 
 fn named(name: &str) -> TransformKey {
@@ -75,6 +82,7 @@ fn a_named_key_is_reached_whether_or_not_it_is_there_and_a_tested_one_once() {
 #[test]
 fn the_path_a_function_is_given_is_set_only_to_a_path_from_the_root() {
     let path = |args: &[&str], fallback| Transform {
+        env: Vec::new(),
         scope: TransformScope::RequestPath,
         op: TransformOp::Set,
         key: None,
@@ -104,6 +112,7 @@ fn a_header_transform_changes_what_the_later_routes_read_as_the_router_changes_t
         pairs.iter().map(|(n, v)| ((*n).to_owned(), (*v).to_owned())).collect()
     };
     let named = |op, key: &str, args: &[&str]| Transform {
+        env: Vec::new(),
         scope: TransformScope::RequestHeaders,
         op,
         key: Some(TransformKey::Named(key.to_owned())),

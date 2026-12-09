@@ -38,6 +38,7 @@ mod one_off;
 mod preload;
 mod release_check;
 pub mod releases;
+mod route_vars;
 mod runtime_service;
 mod runtime_update;
 mod runtimes;

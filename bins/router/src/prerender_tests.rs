@@ -103,6 +103,7 @@ fn server(upstream: &str, prerenders: &[(&str, Prerender)]) -> (TempDir, Arc<Man
 /// one of the request's headers and one of the response's.
 fn sveltekits_first_route() -> RouteEntry {
     let transform = |scope, op, key: &str, args: &[&str]| Transform {
+        env: Vec::new(),
         scope,
         op,
         key: Some(TransformKey::Named(key.to_owned())),

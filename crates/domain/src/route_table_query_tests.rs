@@ -7,6 +7,7 @@ use crate::deploy_spec::{Redirect, Rewrite};
 
 fn rewrite(source: &str, destination: &str, has: Vec<RouteCondition>) -> Rewrite {
     Rewrite {
+        env: Vec::new(),
         source: source.into(),
         destination: destination.into(),
         when: Conditions { has, missing: vec![] },
@@ -64,6 +65,7 @@ fn a_rewrite_whose_fragment_says_a_parameter_adds_none_and_asks_for_no_fragment(
 fn a_redirect_adds_nothing_to_its_query() {
     let mut spec = DeploySpec::empty(ConfigKind::Vercel);
     spec.redirects = vec![Redirect {
+        env: Vec::new(),
         source: "/blog/:slug".into(),
         destination: "/news/$1".into(),
         status: 308,

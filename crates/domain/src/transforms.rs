@@ -60,6 +60,9 @@ pub struct Transform {
     /// For the request's path: a path an earlier route set is kept.
     #[serde(default)]
     pub fallback: bool,
+    /// The variables `$NAME` in its arguments may name, filled from the project's (decision 0154).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env: Vec<String>,
 }
 
 impl KeyTest {

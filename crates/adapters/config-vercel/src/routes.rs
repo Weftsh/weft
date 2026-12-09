@@ -16,6 +16,7 @@ pub(crate) fn rewrites(value: &Value) -> Result<Vec<Rewrite>, ConfigError> {
             let key = format!("rewrites[{i}]");
             let rule = object(&key, item)?;
             Ok(Rewrite {
+                env: env(&key, rule.get("env"))?,
                 source: required_string(&format!("{key}.source"), rule.get("source"))?,
                 destination: required_string(&format!("{key}.destination"), rule.get("destination"))?,
                 when: conditions(&key, rule.get("has"), rule.get("missing"))?,
@@ -32,6 +33,7 @@ pub(crate) fn redirects(value: &Value) -> Result<Vec<Redirect>, ConfigError> {
             let key = format!("redirects[{i}]");
             let rule = object(&key, item)?;
             Ok(Redirect {
+                env: env(&key, rule.get("env"))?,
                 source: required_string(&format!("{key}.source"), rule.get("source"))?,
                 destination: required_string(&format!("{key}.destination"), rule.get("destination"))?,
                 status: status(&key, rule.get("permanent"), rule.get("statusCode"))?,
@@ -39,6 +41,12 @@ pub(crate) fn redirects(value: &Value) -> Result<Vec<Redirect>, ConfigError> {
             })
         })
         .collect()
+}
+
+/// The variables a rule's destination fills (decision 0154): a list of their names, as Vercel's schema says.
+fn env(key: &str, value: Option<&Value>) -> Result<Vec<String>, ConfigError> {
+    crate::route_env::names(value)
+        .map_err(|_| invalid(&format!("{key}.env"), "must be a list of variable names"))
 }
 
 /// `statusCode` wins; otherwise `permanent` (default true) means 308 and `false` means 307, as on Vercel.

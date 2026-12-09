@@ -60,7 +60,8 @@ fn route(spec: &mut DeploySpec, at: &str, value: &Value) -> Result<Option<Output
     // `check` is how every later phase runs here: the filesystem is looked at after each destination.
     // `middlewareRawSrc` (the matchers as written) and `override` (a hint for merging route lists) change
     // nothing the router does.
-    const READ: [&str; 13] = [
+    const READ: [&str; 14] = [
+        "env",
         "has",
         "missing",
         "src",
@@ -92,7 +93,13 @@ fn route(spec: &mut DeploySpec, at: &str, value: &Value) -> Result<Option<Output
         (unread.is_empty() || middleware.is_some()).then_some(read)
     };
     let (Some(has), Some(missing)) = (conditions("has"), conditions("missing")) else { return Ok(None) };
+    let env = crate::route_env::names(entry.get("env")).unwrap_or_else(|why| {
+        spec.warn(FILE, &format!("{at}.env"), &format!("{why}: the route fills no variables"));
+        Vec::new()
+    });
+    let env = crate::route_env::said(spec, FILE, at, env);
     Ok(Some(OutputRoute::Route(RouteEntry {
+        env,
         src,
         dest: text(entry, "dest"),
         headers,

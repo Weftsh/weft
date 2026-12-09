@@ -24,6 +24,7 @@ fn matches_branch_globs_the_way_people_write_them() {
 fn survives_a_round_trip_through_json_for_the_router() {
     let mut spec = DeploySpec::empty(ConfigKind::Vercel);
     spec.redirects.push(Redirect {
+        env: Vec::new(),
         source: "/a/:b".into(),
         destination: "/c/:b".into(),
         status: 308,

@@ -96,13 +96,15 @@ impl Agent {
                 spec
             }
         };
+        // What its routes fill goes first: the router compiles them once it finds the deploy spec (decision 0154).
+        let vercel = crate::vercel_vars::of_build(&job.work, &spec, &worked.built);
+        crate::route_vars::keep(&self.config.data_dir, project, revision, &spec, env, &vercel)?;
         let saved = serde_json::to_vec_pretty(&spec).map_err(|e| e.to_string()).and_then(|json| {
             std::fs::write(builds.join(format!("{revision}.deploy.json")), json).map_err(|e| e.to_string())
         });
         saved.map_err(|e| format!("built, but could not save its deploy spec: {e}"))?;
         worked.running = Some(weft_domain::Running::of(&spec));
         self.apps.save_env(project, revision, env)?;
-        let vercel = crate::vercel_vars::of_build(&job.work, &spec, &worked.built);
         crate::vercel_vars::keep(&self.config.data_dir, project, revision, &vercel)?;
         let table = self.last_routes();
         // An app moving here is built, not run, until it has arrived (decision 0071).

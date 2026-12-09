@@ -256,7 +256,10 @@ rest), and a condition Weft cannot read stops the deploy, as it does on Vercel. 
 the rule's destination and header values by name (decision 0152): a key given no value as `:key`, a value's named group
 as `:group`, and a host matched by a pattern as `:host`; a query parameter's value arrives escaped. A rewrite whose
 destination says none of its parameters hands them on in its query (`/blog/:slug` to `/post.html` asks for
-`/post.html?slug=hello`), and the visitor's query goes over the destination's (decision 0153).
+`/post.html?slug=hello`), and the visitor's query goes over the destination's (decision 0153). A rewrite's or redirect's
+`env` lists the project's variables its destination fills where it says `$NAME` (`"destination": "$API_ORIGIN/:path*"`,
+`"env": ["API_ORIGIN"]`), each environment's own value; a name it does not list is left as written, and the router is
+given only the variables some route lists (decision 0154).
 
 A build that leaves `.vercel/output` (Vercel's Build Output API v3, which SvelteKit's `adapter-vercel` and
 `adapter-auto` write, Astro's `@astrojs/vercel`, and Nitro and Nuxt when their config names Vercel's preset) is
@@ -279,7 +282,8 @@ kept by the page its route names. The headers that say who signed in and that fr
 route's `has` and `missing` match it only to the requests that hold a header, cookie, query parameter or host it asks
 for, or lack one it must not see, each value matched whole, its named groups filling the destination (decision 0150);
 a route whose condition cannot be read is left out and named on the deploy, but middleware runs without it. A route's
-`env`, and a transform that names environment variables, are named on the deploy as not run yet.
+`env` fills each `$NAME` it lists in its `dest` and headers, and a transform's in its `args`, from the project's
+variables (decision 0154).
 
 ### Functions in api/
 

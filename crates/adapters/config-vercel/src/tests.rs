@@ -48,6 +48,7 @@ fn keeps_rewrites_and_redirects_in_order_with_vercels_status_codes() {
     assert_eq!(
         s.rewrites,
         [Rewrite {
+            env: Vec::new(),
             source: "/blog/:slug".to_owned(),
             destination: "/news/:slug".to_owned(),
             when: Conditions::default()
@@ -204,6 +205,10 @@ fn stops_with_the_key_path_when_a_supported_key_is_malformed() {
     };
     assert_eq!(message(r#"{"cleanUrls": "yes"}"#), "`cleanUrls` must be true or false");
     assert_eq!(
+        message(r#"{"rewrites": [{"source": "/a", "destination": "/$A", "env": "A"}]}"#),
+        "`rewrites[0].env` must be a list of variable names"
+    );
+    assert_eq!(
         message(r#"{"rewrites": [{"source": "/a"}]}"#),
         "`rewrites[0].destination` is required and must be a string"
     );
@@ -231,4 +236,22 @@ fn stops_with_the_key_path_when_a_supported_key_is_malformed() {
          and Weft run"
     );
     assert_eq!(message(r#"{"bunVersion": 1}"#), "`bunVersion` must be a string");
+}
+
+#[test]
+fn keeps_the_variables_a_rewrite_or_redirect_fills_and_says_a_name_it_cannot_fill() {
+    let s = spec(
+        r#"{"rewrites": [{"source": "/docs/:p*", "destination": "$DOCS_ORIGIN/:p*", "env": ["DOCS_ORIGIN"]}],
+            "redirects": [{"source": "/old", "destination": "$SITE/new", "env": ["SITE", "2FAST", "a-b"]}]}"#,
+    );
+    assert_eq!(s.rewrites[0].env, ["DOCS_ORIGIN"]);
+    assert_eq!(s.redirects[0].env, ["SITE"]);
+    let said: Vec<(&str, &str)> = s.warnings.iter().map(|w| (w.key.as_str(), w.message.as_str())).collect();
+    assert_eq!(
+        said,
+        [
+            ("redirects[0].env", "`2FAST` is not a name `$` can say, so it is never filled"),
+            ("redirects[0].env", "`a-b` is not a name `$` can say, so it is never filled"),
+        ]
+    );
 }

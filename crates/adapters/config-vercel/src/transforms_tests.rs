@@ -93,7 +93,7 @@ fn reads_each_kind_of_key_and_args() {
 fn leaves_out_a_transform_it_cannot_read_and_says_why_keeping_the_route() {
     let (output, warnings) = output(
         r#"[{"src": "^/(.*)$", "dest": "/blog/[slug]", "transforms": [
-            {"type": "request.headers", "op": "set", "target": {"key": "x-key"}, "args": "$KEY", "env": ["KEY"]},
+            {"type": "request.headers", "op": "set", "target": {"key": "x-key"}, "args": "$KEY", "env": "KEY"},
             {"type": "request.headers", "op": "delete", "target": {"key": {"re": "^x-"}}},
             {"type": "request.headers", "op": "set", "target": {"key": "not a name"}, "args": "1"},
             {"type": "request.query", "op": "append", "target": {"key": "q"}},
@@ -109,7 +109,7 @@ fn leaves_out_a_transform_it_cannot_read_and_says_why_keeping_the_route() {
     let said: Vec<&str> = warnings.iter().map(|(key, _)| key.as_str()).collect();
     let expected: Vec<String> = (0..10).map(|i| format!("routes[0].transforms[{i}]")).collect();
     assert_eq!(said, expected.iter().map(String::as_str).collect::<Vec<_>>(), "{warnings:?}");
-    assert!(warnings[0].1.contains("environment variables"), "{}", warnings[0].1);
+    assert!(warnings[0].1.contains("its env is not a list of names"), "{}", warnings[0].1);
     assert!(warnings[1].1.contains("regular expression"), "{}", warnings[1].1);
     let Some(OutputRoute::Route(route)) = output.routes.first() else { panic!("the route is kept") };
     assert_eq!(route.dest.as_deref(), Some("/blog/[slug]"));
@@ -122,5 +122,23 @@ fn says_transforms_that_are_not_a_list() {
     assert_eq!(
         warnings,
         [("routes[0].transforms".to_owned(), "not a list: the route is followed without it".to_owned())]
+    );
+}
+
+#[test]
+fn reads_the_variables_a_transform_fills_and_says_a_name_it_cannot_fill() {
+    let (output, warnings) = output(
+        r#"[{"src": "^/(.*)$", "dest": "/blog/[slug]", "transforms": [
+            {"type": "request.headers", "op": "set", "target": {"key": "x-key"}, "args": "$KEY", "env": ["KEY", "MY-KEY"]}
+        ]}]"#,
+    );
+    let Some(OutputRoute::Route(route)) = output.routes.first() else { panic!("the route is kept") };
+    assert_eq!(route.transforms[0].env, ["KEY"]);
+    assert_eq!(
+        warnings,
+        [(
+            "routes[0].transforms[0].env".to_owned(),
+            "`MY-KEY` is not a name `$` can say, so it is never filled".to_owned()
+        )]
     );
 }

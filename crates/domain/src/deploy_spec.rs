@@ -138,6 +138,9 @@ pub struct Rewrite {
     pub source: String,
     pub destination: String,
     pub when: Conditions,
+    /// The variables `$NAME` in it may name, filled from the project's at the router (decision 0154).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env: Vec<String>,
 }
 
 /// Send the browser to `destination` with `status` (301, 302, 303, 307 or 308). Redirects apply before the
@@ -148,6 +151,9 @@ pub struct Redirect {
     pub destination: String,
     pub status: u16,
     pub when: Conditions,
+    /// The variables `$NAME` in it may name, filled from the project's at the router (decision 0154).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
