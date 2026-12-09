@@ -362,6 +362,14 @@ down gets paid for again.
   three, split scenario by scenario (116 s to 93 s here, on four processors as the runner has), and Next's own type
   pass is off where the gate's `tsc` checks the same files after the build (8.5 s on the runner). Before adding a gate
   that a full run takes, read the last full run's log for how near its limit it ended.
+- A run was cancelled at its ten-minute limit a sixth time (`f1bb24e`), as the dashboard's gate began: one push carried
+  a change to the domain, so every crate was checked and built again (clippy 135 s where it takes 28, the tests' build
+  150 s), a change to the contract, which starts the dashboard (160 s), and one to `docs/guide.md`, which starts the
+  marketing site (82 s): about 13 minutes with coverage. The cache was not at fault (a manifest's change misses
+  rust-cache's key, and its fallback restored the same 1 GB). A change to the domain goes to main in a push of its own,
+  apart from what starts the web gates (the contract, `web/`, the guides weft.sh renders): when a feature touches both,
+  push it a layer at a time, each push green before the next. To confirm a cancelled push's tree, start CI by hand on
+  main (`gh api -X POST repos/Weftsh/weft/actions/workflows/ci.yml/dispatches -f ref=main`, 20 minutes, every gate).
 - The marketing site's gate failed on CI with /pricing at LCP 1653 ms (753 on its first run, nothing changed): Chrome had
   painted the header before the page's content (a page that arrives in two pieces, as over 4G or to a busy machine's
   parser), and Lighthouse's simulation then counts every request that ended before the largest paint, all four fonts,
