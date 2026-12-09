@@ -165,15 +165,18 @@ if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then accel=(-accel kvm -cpu host); else
   say "no KVM here: the machine is emulated, and each wait is $slow times as long"
   accel=(-accel tcg -cpu max)
 fi
-machine=()
-# arm64's virt machine, with the interrupt controller the host has under KVM (GICv3 on GitHub's arm64 runners), and
-# UEFI, which hands the machine its SMBIOS serial for cloud-init.
-[ "$ARCH" != aarch64 ] || machine=(-machine virt,gic-version=max -bios /usr/share/qemu-efi-aarch64/QEMU_EFI.fd)
+machine=() nic=virtio-net-pci,netdev=net0
+# arm64's virt machine, with the interrupt controller the host has under KVM, and UEFI, which hands the machine its
+# SMBIOS serial for cloud-init. It boots from its disk, so its network card needs no option ROM: QEMU would otherwise
+# look for efi-virtio.rom, which a minimal install of QEMU leaves out (ipxe-qemu is only recommended).
+if [ "$ARCH" = aarch64 ]; then
+  machine=(-machine virt,gic-version=max -bios /usr/share/qemu-efi-aarch64/QEMU_EFI.fd) nic=$nic,romfile=
+fi
 booted=$(now)
 "qemu-system-$ARCH" "${machine[@]}" "${accel[@]}" -m 4096 -smp 2 \
   -drive "file=$R/disk.qcow2,if=virtio,format=qcow2" \
   -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:$SSH-:22,hostfwd=tcp:127.0.0.1:$HTTP-:80" \
-  -device virtio-net-pci,netdev=net0 -smbios "type=1,serial=ds=nocloud;s=http://$HOST:$SEED/" \
+  -device "$nic" -smbios "type=1,serial=ds=nocloud;s=http://$HOST:$SEED/" \
   -display none -serial "file:$LOG/console.log" -pidfile "$R/qemu.pid" -daemonize
 wait_for "the machine taking SSH" 900 on_vm true
 say "$(on_vm 'sed -n "s/^PRETTY_NAME=//p" /etc/os-release' | tr -d '"') took SSH $(since "$booted") s after it booted"
