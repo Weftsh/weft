@@ -71,6 +71,7 @@ pub mod moves;
 pub mod names;
 pub mod negotiation;
 pub mod never_served;
+pub mod oauth;
 pub mod output_conditions;
 pub mod output_within;
 pub mod placement;
