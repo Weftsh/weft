@@ -403,6 +403,82 @@ jobs:
           path: target/vm-test/log
           retention-days: 14
 
+  # The same machines on arm64 (PRD, "Testing strategy": x86-64 and arm64; decision 0124). The release is built for
+  # arm64 on an x86-64 runner, as the Release workflow builds it, and run on GitHub's arm64 runner beside each system's
+  # own arm64 image: under KVM where the runner opens /dev/kvm, emulated where it does not.
+  vms-arm64-release:
+    if: inputs.suites == 'all' || contains(inputs.suites, 'vms')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      WEFT_VM_TARGET: aarch64-unknown-linux-musl
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+      - name: Read the pinned toolchain
+        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      - name: The toolchain for the release's target
+        run: rustup target add "$WEFT_VM_TARGET"
+      - uses: taiki-e/setup-cross-toolchain-action@v1
+        with:
+          target: ${{ env.WEFT_VM_TARGET }}
+      - name: This commit, built as an arm64 release
+        run: tools/vm-test.sh build
+      # The release and the programs that run beside the machine, as one archive so their modes are kept; the key that
+      # signed the release stays here.
+      - name: The release, packed
+        run: tar -C target/vm-test -czf vm-release-arm64.tar.gz www weft weft-control-plane
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vm-release-arm64
+          path: vm-release-arm64.tar.gz
+          retention-days: 1
+
+  vms-arm64:
+    if: inputs.suites == 'all' || contains(inputs.suites, 'vms')
+    needs: vms-arm64-release
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [ubuntu-24.04, ubuntu-26.04, debian-13]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+      - uses: actions/download-artifact@v4
+        with:
+          name: vm-release-arm64
+      - name: The arm64 release, unpacked where the test reads it
+        run: mkdir -p target/vm-test && tar -C target/vm-test -xzf vm-release-arm64.tar.gz
+      - name: QEMU and its UEFI firmware, and KVM for this user where the runner has it
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends qemu-system-arm qemu-efi-aarch64 qemu-utils
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm-for-the-runner.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          if [ -e /dev/kvm ]; then echo "this runner has /dev/kvm"; else echo "this runner has no /dev/kvm"; fi
+      - name: A fresh arm64 ${{ matrix.system }}, from install to wake
+        run: tools/vm-test.sh ${{ matrix.system }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vm-${{ matrix.system }}-arm64
+          path: target/vm-test/log
+          retention-days: 14
+
   zap:
     if: inputs.suites == 'all' || contains(inputs.suites, 'zap')
     runs-on: ubuntu-latest

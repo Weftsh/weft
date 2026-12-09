@@ -11,11 +11,14 @@
 # (NoCloud): Weft's key for root, added as a server's owner adds it, and a key of the test's own, for reading the
 # machine's logs when a step fails. A control plane with its data in memory runs here on 127.0.0.1:4785, with the
 # release served on :4786 and the settings on :4787; the machine reaches them as 10.0.2.2 (QEMU's user network), and
-# its SSH and HTTP are forwarded to 127.0.0.1:2285 and :8085. KVM makes the machine quick where /dev/kvm opens; without
-# it the machine is emulated, and every step is slower. WEFT_VM_VENDOR_DATA names a cloud-config file handed to the
-# machine as a cloud's vendor data, for a network that needs settings of its own (a proxy for apt, say). Logs and each
-# step's time go to target/vm-test/log/<system>. Needs qemu-system and qemu-img, python3, openssl, curl, ssh,
-# ssh-keygen and ss; `build` needs cargo and the musl target.
+# its SSH and HTTP are forwarded to 127.0.0.1:2285 and :8085. The machine is of this one's architecture (x86-64 or
+# arm64). KVM makes it quick where /dev/kvm opens; without it the machine is emulated, and each wait is four times as
+# long. WEFT_VM_TARGET builds the release for another target than this machine's (the arm64 job builds on an x86-64
+# runner, as the Release workflow does), to run where that target is at home. WEFT_VM_VENDOR_DATA names a cloud-config
+# file handed to the machine as a cloud's vendor data, for a network that needs settings of its own (a proxy for apt,
+# say). Logs and each step's time go to target/vm-test/log/<system>. Needs qemu-system (and on arm64 its UEFI firmware,
+# qemu-efi-aarch64) and qemu-img, python3, openssl, curl, ssh, ssh-keygen and ss; `build` needs cargo and the musl
+# target.
 set -eEuo pipefail
 PART=${1:-}
 case "$PART" in build | ubuntu-24.04 | ubuntu-26.04 | debian-13) ;; *)
@@ -28,7 +31,8 @@ U=${WEFT_VM_DIR:-$ROOT/target/vm-test}
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$ROOT/target}
 VERSION=0.0.1 CP=4785 WWW=4786 SEED=4787 SSH=2285 HTTP=8085 HOST=10.0.2.2
 ARCH=$(uname -m)
-TARGET=$ARCH-unknown-linux-musl
+TARGET=${WEFT_VM_TARGET:-$ARCH-unknown-linux-musl}
+slow=1
 OUT=$U/www/v$VERSION
 LOG=$U/log/$PART
 mkdir -p "$LOG"
@@ -47,6 +51,8 @@ if [ "$PART" = build ]; then
   # The key's public half, raw and in hexadecimal, as the Release workflow builds it into the agent.
   PUB=$(openssl pkey -in "$U/release.pem" -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n')
   say "building this tree as release $VERSION for $TARGET"
+  # jemalloc (decision 0103) is built for one page size: on arm64, 64 KiB, as the Release workflow builds it.
+  if [ "$TARGET" = aarch64-unknown-linux-musl ]; then export JEMALLOC_SYS_WITH_LG_PAGE=16; fi
   # Static, as a release is, so it runs on every system whatever its C library.
   (cd "$ROOT" && WEFT_VERSION=$VERSION WEFT_RELEASE_PUBLIC_KEY=$PUB cargo build --locked -q --target "$TARGET" \
     -p weft-control-plane -p weft-agent -p weft-router -p weft-cli)
@@ -114,10 +120,10 @@ cleanup() {
   rm -rf "$R"
 }
 trap cleanup EXIT
-wait_for() { # <what> <seconds> <command...>: until the command succeeds
-  local what=$1 until=$(($(date +%s) + $2)); shift 2
+wait_for() { # <what> <seconds> <command...>: until the command succeeds (an emulated machine has longer)
+  local what=$1 limit=$(($2 * slow)); local until=$(($(date +%s) + limit)); shift 2
   while [ "$(date +%s)" -lt "$until" ]; do "$@" > /dev/null 2>&1 && return 0; sleep 0.5; done
-  fail "$what, not within $2 s"
+  fail "$what, not within $limit s"
 }
 stamped() { while IFS= read -r line; do echo "$(date +%s.%N | cut -c1-14) $line"; done; }
 
@@ -155,11 +161,14 @@ PIDS+=($!)
 # The machine: the image under a disk of its own, so the image stays as its site published it.
 qemu-img create -q -f qcow2 -F qcow2 -b "$I/$file" "$R/disk.qcow2" 20G
 if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then accel=(-accel kvm -cpu host); else
-  say "no KVM here: the machine is emulated, and every step is slower"
+  slow=4
+  say "no KVM here: the machine is emulated, and each wait is $slow times as long"
   accel=(-accel tcg -cpu max)
 fi
 machine=()
-[ "$ARCH" != aarch64 ] || machine=(-machine virt -bios /usr/share/qemu-efi-aarch64/QEMU_EFI.fd)
+# arm64's virt machine, with the interrupt controller the host has under KVM (GICv3 on GitHub's arm64 runners), and
+# UEFI, which hands the machine its SMBIOS serial for cloud-init.
+[ "$ARCH" != aarch64 ] || machine=(-machine virt,gic-version=max -bios /usr/share/qemu-efi-aarch64/QEMU_EFI.fd)
 booted=$(now)
 "qemu-system-$ARCH" "${machine[@]}" "${accel[@]}" -m 4096 -smp 2 \
   -drive "file=$R/disk.qcow2,if=virtio,format=qcow2" \
@@ -207,8 +216,10 @@ start=$(now)
 weft projects create hello --repo acme/hello > "$LOG/deploy.log"
 weft deploy hello --folder "$R/app" 2>&1 | stamped >> "$LOG/deploy.log"
 holds "When an app is deployed to it"
-answers() { curl -fsS --noproxy '*' --max-time "${1:-5}" -H "Host: hello.weft.localhost" "http://127.0.0.1:$HTTP/" |
-  grep -q "hello from $system"; }
+answers() {
+  curl -fsS --noproxy '*' --max-time "${1:-$((5 * slow))}" -H "Host: hello.weft.localhost" "http://127.0.0.1:$HTTP/" |
+    grep -q "hello from $system"
+}
 wait_for "the app answering through the router" 600 answers
 say "the app answered through the router $(since "$start") s after the deploy began"
 # Its process in a mount namespace of its own, in a cgroup with a memory limit: a container, held to its limits.
@@ -222,8 +233,10 @@ on_vm 'pid=$(pgrep -f "python3 [s]erver.py" | head -n 1); [ -n "$pid" ] || { ech
 on_vm 'journalctl -u weft-agent --no-pager -o cat | grep -q "^apps run in the runtime service at "' ||
   fail "the agent runs its apps in its own runtime, not in the runtime service the install set up"
 holds "Then the app answers through the server's router, from a container of its own held to its limits"
-mark() { curl -fsS --noproxy '*' --max-time "${1:-5}" -H "Host: hello.weft.localhost" "http://127.0.0.1:$HTTP/" |
-  sed -n 's/.*, started //p'; }
+mark() {
+  curl -fsS --noproxy '*' --max-time "${1:-$((5 * slow))}" -H "Host: hello.weft.localhost" "http://127.0.0.1:$HTTP/" |
+    sed -n 's/.*, started //p'
+}
 before=$(mark) || fail "the app stopped answering"
 
 weft projects update hello --freeze-production 1 > /dev/null
@@ -239,7 +252,7 @@ holds "Then the app is frozen"
 
 holds "When a visitor opens it"
 start=$(now)
-after=$(mark 60) || fail "the frozen app did not answer its visitor"
+after=$(mark $((60 * slow))) || fail "the frozen app did not answer its visitor"
 say "the frozen app woke and answered $(since "$start") s after its visitor asked"
 holds "Then the app wakes and answers them"
 if on_vm 'journalctl -u weft-agent --no-pager -o cat | grep -q "^frozen apps are snapshotted with CRIU"'; then

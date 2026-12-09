@@ -75,8 +75,15 @@ its cause in the run's own log.
 
 ## Consequences
 
-- arm64 is not in the matrix yet: GitHub's arm64 runners do not offer KVM, and an emulated arm64 machine on an x86-64
-  runner would take an hour a system. The install script and the release are built for arm64 as for x86-64.
+- arm64 is in the matrix too (`vms-arm64`), as the PRD's matrix names it. The release is built for arm64 on an x86-64
+  runner, as the Release workflow builds it (jemalloc for 64 KiB pages included), and packed with the control plane and
+  CLI for arm64; each system's own arm64 image then boots on GitHub's arm64 runner (`ubuntu-24.04-arm`), on QEMU's
+  `virt` machine with UEFI. GitHub documents no KVM on those runners, so the job says whether `/dev/kvm` is there, and
+  where it is not the machine is emulated on its own architecture, which is far quicker than arm64 emulated on
+  x86-64. An emulated machine is given four times as long for each wait (`slow` in `tools/vm-test.sh`); the install's
+  own limit, 600 s in the control plane, stays as a server is held to it. In this sandbox, which has no KVM, an
+  emulated x86-64 Ubuntu 24.04 ran the whole scenario that way: SSH 164 s after it booted, its agent calling in 399 s
+  after the install began, the app answering 3.5 s after its deploy and waking 3.4 s after its visitor asked.
 - Debian's images could not be fetched from this sandbox (cloud.debian.org is out of its reach), so Debian 13 is
   tried on GitHub's runners alone; a fix for it is tried here against the part of Debian's system it is about (as
   runc 1.1 was, unpacked from Ubuntu's archive) before the matrix runs again.
