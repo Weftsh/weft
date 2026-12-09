@@ -277,6 +277,11 @@ down gets paid for again.
   The install gives pasta the profile Ubuntu gives runc where none attaches to it (decision 0166). This sandbox has no
   AppArmor: a fix to it shows only in the VM test (`tools/vm-test.sh ubuntu-24.04`). Root's pasta cannot join a network
   namespace root made, even with `--runas 0`: pasta makes the namespaces, as the container's user.
+- An app in a network of its own that listens on `127.0.0.1` answered the router with a reset on CI (26.04) and was
+  reached here (24.04): pasta from 2024 on hands a connection from the server's loopback to the network's own address
+  unless given `--host-lo-to-ns-lo`, which 24.04's pasta does not know (it always hands it to the loopback). The agent
+  gives the option where `pasta --help` lists it (`crates/adapters/runc/src/network.rs`). What a newer pasta does was
+  read from its manual, `pasta.1` in Ubuntu 26.04's package from `archive.ubuntu.com`, unpacked and not run.
 - In the cloud sandbox, downloading a third-party server and running it (MinIO, workerd) is refused by the
   permission checker, twice each. Do not retry: use a stand-in (moto, `tools/e2e/*.mjs`) or ask the maintainer.
 - `cargo xtask check` refuses `std::net` in the domain, ports, application and contracts, even for a plain

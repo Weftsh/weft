@@ -10,6 +10,7 @@
 
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use crate::isolation::{ADDRESSES, DNS, Forwards, NETMASK};
@@ -37,6 +38,24 @@ pub(crate) const INSIDE: &str = "inside-port";
 /// coreutils, a link into `/usr/lib/cargo/bin/coreutils`; `sh` (dash) is a file in `/usr/bin`, which the profile
 /// runs unconfined, and so free to run `sleep`.
 const HOLDING: [&str; 3] = ["sh", "-c", "exec sleep infinity"];
+
+/// What asks pasta to hand a connection forwarded in from the server's loopback to the app on its own loopback.
+const TO_ITS_LOOPBACK: &str = "--host-lo-to-ns-lo";
+
+/// What pasta is asked so that the router's connection reaches an app on the app's own loopback, from its loopback, as
+/// it did on the server's network: an app that listens on `127.0.0.1` or `localhost` is reached as it always was.
+/// pasta did so by default until 2024 (Ubuntu 24.04's does); since then it hands such a connection to the network's
+/// own address unless asked (Ubuntu 26.04's), where an app on its loopback is never reached and the router
+/// sees the connection reset. Asked wherever pasta knows the option, as `pasta --help` says.
+fn to_its_loopback() -> &'static [&'static str] {
+    static KNOWN: OnceLock<bool> = OnceLock::new();
+    let known = *KNOWN.get_or_init(|| {
+        let help =
+            Command::new("pasta").env_clear().env("PATH", PATH).arg("--help").stdin(Stdio::null()).output();
+        help.is_ok_and(|help| String::from_utf8_lossy(&help.stdout).contains(TO_ITS_LOOPBACK))
+    });
+    if known { &[TO_ITS_LOOPBACK] } else { &[] }
+}
 
 /// Makes the namespaces a container joins, owned by `user` on the server, joined to the server's network: pasta
 /// forwards what `forwards` names between them and the server's loopback (an app's port in, a proxy's out), answers
@@ -68,6 +87,7 @@ pub(crate) fn connect(
         .env("PATH", PATH)
         .args(["--foreground", "--config-net", "--quiet", "--no-map-gw", "--dns-forward", DNS])
         .args(["--address", ADDRESSES[0], "--netmask", NETMASK, "--gateway", DNS, "--address", ADDRESSES[1]])
+        .args(to_its_loopback())
         .args(["--tcp-ports", &forwards.inward()])
         .args(["--udp-ports", "none", "--tcp-ns", &forwards.outward(), "--udp-ns", "none", "--"])
         .args(HOLDING)

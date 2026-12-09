@@ -22,6 +22,12 @@ kept to the router, from inside the server as well as from outside?
   on the app's port alone and forwards to the same port inside, so `PORT` is what it was. Inside, the app has a
   loopback of its own and still reaches itself on `127.0.0.1:$PORT`; nothing on the server's loopback is in its reach
   (`--no-map-gw`): not another app, not the router, not the agent, not whatever else the server runs.
+- **The router's connection reaches the app on its own loopback**, from its loopback, as on the server's network, so
+  an app that listens on `127.0.0.1` or `localhost` is reached as it always was. pasta did that by default until 2024
+  (Ubuntu 24.04's does); a newer pasta (Ubuntu 26.04's, 0.0~git20260120) hands such a connection to the network's own
+  address unless asked with `--host-lo-to-ns-lo`, so an app on its loopback was never reached and the router's
+  connection was reset: CI's first run on 26.04 found it, in the snapshot tests, whose app listens on `127.0.0.1`. The
+  agent asks for it wherever pasta knows the option, as `pasta --help` says, once.
 - **Its addresses are the network's own**, `169.254.1.2/16` and `fd77:6566:7400::2`, with pasta at `169.254.1.1` as
   its gateway and DNS server; pasta's default would copy the server's own public address in. Its outgoing connections
   leave as the server's own. Its DNS goes through pasta to the server's resolver: the container's `/etc/resolv.conf`
