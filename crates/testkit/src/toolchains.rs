@@ -48,7 +48,7 @@ pub enum ProgramCheck {
 impl Published {
     /// Node 20.18.1 (LTS, Iron), 22.11.0 (LTS, Jod) and 23.3.0; pnpm 8.15.9, 9.14.4 and 9.15.0; Yarn 1.22.22; Bun
     /// 1.2.23 and 1.3.4; Hugo 0.58.2 and 0.139.0 with their sums; Zola 0.13.0 and 0.19.1, which Weft pins, 0.21.0,
-    /// which GitHub keeps a digest of, and 0.15.0, which nothing checks.
+    /// which GitHub keeps a digest of, and 0.4.0, which nothing checks.
     pub fn usual() -> Self {
         let release = |version, lts: Option<&str>| NodeRelease { version, lts: lts.map(str::to_owned) };
         let manager = |tool, version| ManagerVersion { tool, version };
@@ -73,7 +73,7 @@ impl Published {
                 program(SiteProgram::Zola, Version::new(0, 13, 0), ProgramCheck::Pin),
                 program(SiteProgram::Zola, Version::new(0, 19, 1), ProgramCheck::Pin),
                 program(SiteProgram::Zola, Version::new(0, 21, 0), ProgramCheck::Digest),
-                program(SiteProgram::Zola, Version::new(0, 15, 0), ProgramCheck::Nothing),
+                program(SiteProgram::Zola, Version::new(0, 4, 0), ProgramCheck::Nothing),
             ],
         }
     }

@@ -45,7 +45,9 @@ Read from the published `@vercel/static-build` 34.0.0 and `@vercel/frameworks` 3
   assets uploaded since June 2025), against a sum Weft pins in the agent, which a release of the agent carries under
   Weft's signature (decision 0089). The pins were taken from GitHub's own assets on a GitHub runner by the `pins` heavy
   suite (`tools/program-pins.sh`), which reads every pinned asset again, and fails on any that changed, each time it
-  runs. A release with neither a digest nor a pin is refused, saying why. Only the
+  runs. Its first run (9 December 2026, run 48223298891) found 30 archives GitHub keeps no digest of, every Linux build
+  from 0.5.0 to 0.20.0 (for aarch64, only 0.20.0: the releases before it publish no `aarch64-unknown-linux-gnu` build),
+  and 20 it does, from 0.21.0 on. A release with neither a digest nor a pin is refused, saying why. Only the
   program itself is taken from the archive, never through a link, and nothing is kept of a download that does not
   match.
 - **The version variables are no secret.** Weft hides every value of a project's variables from build logs and from

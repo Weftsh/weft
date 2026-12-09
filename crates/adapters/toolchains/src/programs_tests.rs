@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
-use weft_domain::{ProgramAsk, ProgramVersion, SiteProgram, Version};
+use weft_domain::{Arch, ProgramAsk, ProgramVersion, SiteProgram, Version};
 use weft_ports::ToolchainError;
 use weft_testkit::TempDir;
 
@@ -101,6 +101,15 @@ fn reads_pins_skipping_comments_and_what_is_not_a_sum() {
     );
     let read = pins(&text);
     assert_eq!(read, [("zola-v0.13.0-x86_64-unknown-linux-gnu.tar.gz".to_owned(), "a".repeat(64))]);
+}
+
+#[test]
+fn reads_every_pin_weft_carries_and_pins_vercels_default_zola() {
+    let text = include_str!("zola.sums");
+    let lines = text.lines().filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'));
+    assert_eq!(pins(text).len(), lines.count());
+    let default = SiteProgram::Zola.archives(SiteProgram::Zola.vercel_default(), Arch::X86_64);
+    assert!(pins(text).iter().any(|(file, _)| default.contains(file)));
 }
 
 #[test]

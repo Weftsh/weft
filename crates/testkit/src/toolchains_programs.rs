@@ -47,11 +47,11 @@ pub fn refuses_a_program_release_never_published_or_that_nothing_checks(toolchai
     assert_eq!(never, ToolchainError::NoMatch("Zola 0.999.0 is not published".to_owned()));
     for _ in 0..2 {
         let unchecked =
-            toolchains.provide(&program(SiteProgram::Zola, Some(Version::new(0, 15, 0)))).unwrap_err();
+            toolchains.provide(&program(SiteProgram::Zola, Some(Version::new(0, 4, 0)))).unwrap_err();
         let said = unchecked.to_string();
         assert!(matches!(unchecked, ToolchainError::Unchecked(_)), "{unchecked:?}");
         assert!(
-            said.starts_with("Zola 0.15.0 cannot be checked: GitHub keeps no digest of zola-v0.15.0-"),
+            said.starts_with("Zola 0.4.0 cannot be checked: GitHub keeps no digest of zola-v0.4.0-"),
             "{said}"
         );
         assert!(said.ends_with("and Weft pins no sum of it"), "{said}");
