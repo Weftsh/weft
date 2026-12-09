@@ -235,11 +235,13 @@ first on their `PATH`, nearest first, so `"buildCommand": "storybook build"` run
 command runs without them, on the package manager the build was given.
 
 Each build starts from what the project's last one kept, as on Vercel (decision 0079): its package managers'
-downloads, in the home every command is given, and its framework's cache (`.next/cache` for Next.js), production's and
-previews' kept apart (a preview with nothing of its own starts from production's). Servers keep it under
+downloads, in the home every command is given, and the folders its framework caches its work in, as Vercel keeps them
+(`.next/cache` for Next.js, `.cache` and `public` for Gatsby, `.cache` for Eleventy, `.nuxt` for Nuxt; decision 0155),
+unless the commit holds one of them, production's and previews' kept apart (a preview with nothing of its own starts
+from production's). Servers keep it under
 `<data>/cache/<project>`, and in the team's bucket too when one is connected, so a server new to the project starts
 warm. The build's log says which it started from; `VERCEL_FORCE_NO_BUILD_CACHE=1` among the project's variables starts
-from nothing, and a cache grown past 1 GB is dropped.
+from nothing, and a cache grown past 5 GB, Vercel's limit, is dropped.
 
 ### platform.json, and Vercel's Build Output API
 

@@ -3,7 +3,7 @@
 //! ready the first time the build asks for it, so a Dockerfile's build, which never does, touches none: it starts from
 //! what this server kept, else what the bucket kept (`cache/<project>/<kind>.tar.gz`), else, for a preview, from a
 //! copy of production's, else from nothing; its log says which. After a build that succeeded, a cache grown past
-//! 1 GB is dropped; otherwise, with a bucket, it is packed here, after the build is reported, and sent on a thread of
+//! the limit (5 GB, as Vercel's) is dropped; otherwise, with a bucket, it is packed here, after the build is reported, and sent on a thread of
 //! its own, so the next build waits for the packing and never for the upload.
 
 use std::collections::BTreeMap;
@@ -151,13 +151,18 @@ impl ProjectCache {
 
     /// After the build succeeded: a cache grown past the limit is dropped, for the next build to start afresh.
     pub(crate) fn settle(&self) {
+        self.settle_within(BUILD_CACHE_LIMIT_BYTES);
+    }
+
+    fn settle_within(&self, limit: u64) {
         let Some(Ok(cache)) = self.ready.get() else { return };
-        if cache.size().is_ok_and(|size| size > BUILD_CACHE_LIMIT_BYTES) {
-            let dropped = cache.clear();
-            let note = dropped.map_or_else(
-                |e| format!("could not drop the build cache, grown past 1 GB: {e}"),
+        if cache.size().is_ok_and(|size| size > limit) {
+            let past =
+                if limit >= 1 << 30 { format!("{} GB", limit >> 30) } else { format!("{} MB", limit >> 20) };
+            let note = cache.clear().map_or_else(
+                |e| format!("could not drop the build cache, grown past {past}: {e}"),
                 |()| {
-                    "dropped the build cache, grown past 1 GB: the next build starts from nothing".to_owned()
+                    format!("dropped the build cache, grown past {past}: the next build starts from nothing")
                 },
             );
             say(&self.log, &note);
@@ -186,3 +191,7 @@ impl BuildCache for ProjectCache {
 fn key(project: &str, kind: CacheKind) -> Option<ObjectKey> {
     ObjectKey::new(BucketArea::Cache, &format!("{project}/{}.tar.gz", kind.name())).ok()
 }
+
+#[cfg(test)]
+#[path = "build_cache_tests.rs"]
+mod tests;

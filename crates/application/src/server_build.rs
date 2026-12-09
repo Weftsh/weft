@@ -207,7 +207,7 @@ fn build_fetched(
     if let Err(reason) = crate::build_hook::put(tools, &spec, &dir) {
         return failed(reason, Some(spec));
     }
-    let caches = crate::build_cache::restore(request, tools, &spec);
+    let caches = crate::build_cache::restore(request, tools, &spec, &*(tools.open)(&dir));
     let env = crate::build_env::for_commands(request, fetched, &spec.build, &env);
     if let Err(reason) = run_commands(request, tools, &commands, &dir, &env, &folders) {
         return failed(reason, Some(spec));
