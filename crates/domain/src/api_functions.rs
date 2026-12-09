@@ -20,6 +20,8 @@ pub const FUNCTION_HOST: &str = ".weft/function-host.mjs";
 pub const API_MANIFEST: &str = ".weft/api-functions.json";
 /// The web process of a deploy whose functions are in `api/`: the function host, given the manifest.
 pub const API_HOST_COMMAND: &str = "WEFT_API=.weft/api-functions.json exec node .weft/function-host.mjs";
+/// The same, on Bun, for functions that ask for it (`bunVersion`, or `engines.bun`), as Vercel runs them (decision 0159).
+pub const API_HOST_BUN_COMMAND: &str = "WEFT_API=.weft/api-functions.json exec bun .weft/function-host.mjs";
 
 /// The language a function in `api/` is written in, by its extension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

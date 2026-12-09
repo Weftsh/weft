@@ -139,10 +139,44 @@ fn says_what_still_runs_as_written_where_bun_is_asked_of_another_app() {
     let mut files = server(None, None, Some(1));
     files.services = Vec::new();
     files.build.output_directory = Some("dist".to_owned());
-    let spec = deployed(None, files);
+    let mut spec = deployed(None, files);
+    assert!(spec.warnings.is_empty(), "nothing is said before api/ is read: its functions may run on Bun");
+    spec.settle_bun();
     let warning = spec.warnings.first().unwrap();
     assert_eq!((warning.file.as_str(), warning.key.as_str()), ("package.json", "engines.bun"));
     assert!(warning.message.contains("serves its files"), "{}", warning.message);
+    assert_eq!((fetched_bun(&spec), spec.build.bun, spec.build.bun_from_engines), (None, None, false));
+}
+
+#[test]
+fn runs_the_functions_in_api_on_bun_once_they_are_found() {
+    let mut files = server(None, None, None);
+    files.services = Vec::new();
+    let mut spec = deployed(Some(1), files);
+    spec.services.push(web(crate::API_HOST_COMMAND));
+    spec.settle_bun();
+    assert_eq!(command(&spec), crate::API_HOST_BUN_COMMAND);
+    assert_eq!(fetched_bun(&spec), Some(ManagerAsk::latest(ManagerTool::Bun)));
+    assert_eq!(spec.build.bun, Some(1));
+    assert!(spec.warnings.is_empty(), "{:?}", spec.warnings);
+
+    let bun = ManagerAsk::from_package_manager("bun@1.3.4");
+    let mut files = server(None, bun, None);
+    files.services = Vec::new();
+    let mut spec = deployed(Some(1), files);
+    spec.services.push(web(crate::API_HOST_COMMAND));
+    spec.settle_bun();
+    assert_eq!(command(&spec), crate::API_HOST_BUN_COMMAND);
+    assert_eq!(fetched_bun(&spec), None, "Bun is its package manager: its program is already there");
+}
+
+#[test]
+fn leaves_a_server_it_runs_on_bun_as_it_is_once_api_is_read() {
+    let mut spec = deployed(Some(1), server(None, None, None));
+    spec.settle_bun();
+    assert_eq!(command(&spec), "bun .weft/server-host.mjs src/index.ts");
+    assert_eq!(fetched_bun(&spec), Some(ManagerAsk::latest(ManagerTool::Bun)));
+    assert!(spec.warnings.is_empty(), "{:?}", spec.warnings);
 }
 
 #[test]
