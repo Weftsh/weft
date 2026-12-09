@@ -17,6 +17,10 @@
 #   and the static site under 10 ms at the 95th percentile, a frozen app's wake under 2 s at the 95th percentile with
 #   fifty visitors at once, and the agent under 50 MB (tools/load-test.sh, decision 0118). Its numbers are kept as an
 #   artifact.
+# - Cost: this commit built as a release, its control plane on Postgres with forty servers connected, each an agent and a
+#   router serving an app asked once a second; what the control plane and Postgres used over ten minutes, priced on
+#   DigitalOcean, under $0.25 a month for each server (tools/cost-test.sh, decision 0162). Its numbers are kept as an
+#   artifact.
 # - ZAP: this commit run as a server runs it, with the dashboard built, and ZAP's API scan of every operation with the
 #   operator's token, then its spider and active scan of the dashboard and of what the router serves; any alert of
 #   medium risk or more that tools/zap/accepted.tsv does not accept fails it (tools/zap-scan.sh, decision 0120). ZAP's
@@ -50,7 +54,7 @@ on:
   workflow_dispatch:
     inputs:
       suites:
-        description: "The suites to run, space-separated (mutants fuzz upgrade load chaos timed vms zap advisories conformance pins), or all"
+        description: "The suites to run, space-separated (mutants fuzz upgrade load cost chaos timed vms zap advisories conformance pins), or all"
         required: false
         default: all
       from:
@@ -234,6 +238,35 @@ jobs:
         with:
           name: load-results
           path: target/load-test
+          retention-days: 14
+
+  cost:
+    if: inputs.suites == 'all' || contains(inputs.suites, 'cost')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+      - name: Read the pinned toolchain
+        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      # The crates.io downloads from main's cache; the release build itself is made here.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      - name: The control plane's cost for each server
+        run: tools/cost-test.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cost-results
+          path: target/cost-test
           retention-days: 14
 
   chaos:

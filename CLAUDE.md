@@ -26,6 +26,7 @@ cargo xtask fuzz           # every fuzz target under cargo-fuzz, 5 minutes each 
 cargo xtask semgrep        # Weft's Semgrep rules against their fixtures, then every file (decision 0119; the gates read only what changed)
 tools/upgrade-test.sh <ref>...   # older releases, oldest first, upgraded to this tree with every app serving (decision 0116)
 tools/load-test.sh         # the PRD's targets on release binaries: router overhead, a wake storm, agent memory (decision 0118)
+tools/cost-test.sh         # the control plane and its Postgres, priced for each of forty busy servers, under the PRD's $0.25 a month (decision 0162)
 tools/zap-scan.sh          # ZAP on the API, the dashboard and what the router serves; medium risk or more fails it (decision 0120)
 tools/chaos-test.sh        # the control plane down, the bucket out of reach, a partition and a reboot, every app serving (decision 0121)
 tools/timed-test.sh build && sudo tools/timed-test.sh ssh-install   # on a fresh server: installed over SSH in under 2 minutes, `self-host` a first deploy in under 10 (decision 0123)
@@ -654,7 +655,9 @@ affected run, in `weft-fuzz`'s own test), the upgrade test, which installs the t
 (`tools/upgrade-test.sh`, decision 0116; its scenario is `specs/features/upgrades.feature`, tagged `@upgrade`, which
 the features runner leaves to it), and the load suite, which holds the PRD's targets on release binaries (router
 overhead, a wake storm, the agent's memory; `tools/load-test.sh`, decision 0118, its scenario `@load` in
-`specs/features/targets.feature`), ZAP's scan of the API with the operator's token, the dashboard and what the router
+`specs/features/targets.feature`), the cost suite, which prices what forty busy servers cost the control plane and its
+Postgres, under the PRD's $0.25 a server a month (`tools/cost-test.sh`, decision 0162, its scenario `@cost` in
+`specs/features/cost.feature`), ZAP's scan of the API with the operator's token, the dashboard and what the router
 serves, failing on any alert of medium risk or more that `tools/zap/accepted.tsv` does not accept with a reason
 (`tools/zap-scan.sh`, decision 0120), the chaos suite, which stops the control plane, takes the bucket out of reach,
 cuts the server off and restarts it with every app serving (`tools/chaos-test.sh`, decision 0121, its scenario `@chaos`
