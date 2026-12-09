@@ -103,6 +103,13 @@ on_vm() { # <command>: run on the machine as root, with the test's own key
   ssh -i "$R/owner" -p "$SSH" -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=no \
     -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR root@127.0.0.1 "$@"
 }
+# How long each of apt's runs on the machine took, and when dpkg ran each package's triggers, as they recorded them: on
+# an emulated machine they are most of an install.
+apt_record() {
+  on_vm 'grep -hE "^(Start-Date|Commandline|End-Date)" /var/log/apt/history.log
+    grep -h " trigproc " /var/log/dpkg.log | cut -d" " -f2,4; sed -n "1p;\$p" /var/log/dpkg.log | cut -d" " -f1-4' 2>&1 |
+    grep -iv token | sed 's/^/apt recorded: /' >&2
+}
 cleanup() {
   local status=$?
   set +e
@@ -113,6 +120,7 @@ cleanup() {
   if [ "$status" != 0 ] && [ -n "$installing" ]; then
     say "the install had run $(since "$installing") s"
     grep -iv token "$LOG/install.log" | tail -n 20 | sed 's/^/the install said: /' >&2
+    [ ! -f "$R/owner" ] || apt_record
   fi
   if [ "$status" != 0 ] && [ -f "$R/owner" ]; then
     on_vm 'journalctl -u weft-agent -u weft-runtime -u weft-router --no-pager; tail -n 200 /var/log/cloud-init-output.log' \
@@ -221,6 +229,7 @@ import json, sys
 sys.exit(0 if any(s["id"] == sys.argv[1] and s["status"] == "online" for s in json.load(sys.stdin)) else 1)' "$server"; }
 wait_for "$server's agent calling in" 300 online
 say "installed, its agent calling in, $(since "$start") s after the install began"
+apt_record
 # How the agent runs apps and builds here, in its own words: in containers, held to limits, or why not.
 on_vm 'journalctl -u weft-agent --no-pager -o cat | grep -E "^(apps|builds|Dockerfiles|frozen) "' \
   | while read -r line; do say "the agent: $line"; done || true
