@@ -90,6 +90,6 @@ async fn cannot_reach(world: &mut Weft) {
 async fn comes_back(world: &mut Weft) {
     let Down(socket) = world.down.take().expect("the control plane is not down");
     let listener = socket.listen(1024).unwrap();
-    let state = world.control_plane.clone().expect("the control plane never ran");
+    let state = *world.control_plane.clone().expect("the control plane never ran");
     world.serving = Some(serve(listener, state));
 }

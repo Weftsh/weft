@@ -97,7 +97,7 @@ pub(crate) async fn start_control_plane(world: &mut Weft, sign_in: bool, open_si
     let state = with_hosted_parts(world, state);
     world.serving = Some(super::down::serve(listener, state.clone()));
     world.api = Some(format!("http://{address}"));
-    world.control_plane = Some(state);
+    world.control_plane = Some(Box::new(state));
 }
 
 /// What a scenario may hold of the control plane's outside world beyond the basics: Weft's GitHub App, Stripe, Web

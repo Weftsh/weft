@@ -26,7 +26,7 @@ pub(crate) struct Weft {
     /// The control plane's address, once it is running.
     pub(crate) api: Option<String>,
     /// The control plane's state, for what servers report (builds finishing) until agents exist.
-    pub(crate) control_plane: Option<weft_control_plane::AppState<weft_control_plane::InMemory>>,
+    pub(crate) control_plane: Option<Box<weft_control_plane::AppState<weft_control_plane::InMemory>>>,
     /// The control plane's HTTP server while it serves, and its port while it is down.
     pub(crate) serving: Option<crate::steps::down::Serving>,
     pub(crate) down: Option<crate::steps::down::Down>,
@@ -47,7 +47,7 @@ pub(crate) struct Weft {
     pub(crate) answers: Vec<serde_json::Value>,
     /// The repository a config scenario reads.
     pub(crate) files: Vec<(String, String)>,
-    pub(crate) config: Option<Result<Option<DeploySpec>, ConfigError>>,
+    pub(crate) config: Option<Box<Result<Option<DeploySpec>, ConfigError>>>,
     /// Files the build produced, for routing scenarios.
     pub(crate) built: Vec<String>,
     /// The project's variables, for routing scenarios whose routes fill them (decision 0154).
@@ -169,6 +169,8 @@ pub(crate) struct Weft {
     pub(crate) report_answer: Option<(u16, String)>,
     /// The mail the control plane sent, when it mails alerts (decision 0100), and the page a link in one opened.
     pub(crate) mail: Option<crate::steps::alerts::Mailbox>,
+    /// The scenario's MCP client, signing in to the control plane with OAuth (decision 0161).
+    pub(crate) mcp: Option<Box<crate::steps::mcp_http::McpClient>>,
 }
 
 impl Drop for Weft {
@@ -188,7 +190,7 @@ impl Weft {
     }
 
     pub(crate) fn spec(&self) -> &DeploySpec {
-        match &self.config {
+        match self.config.as_deref() {
             Some(Ok(Some(spec))) => spec,
             other => panic!("no deploy configuration was read: {other:?}"),
         }

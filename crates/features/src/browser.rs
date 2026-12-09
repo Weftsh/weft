@@ -1,6 +1,7 @@
-//! A browser, as far as signing in needs one: it keeps each host's cookies, follows redirects itself, and
-//! stands in for the person at GitHub (the scenario's fake GitHub hands out the code) and on the CLI's
-//! confirm page (it presses the button).
+//! A browser, as far as signing in needs one: it keeps each host's cookies, follows redirects itself, sends its
+//! forms with their page's `Origin`, and stands in for the person at GitHub (the scenario's fake GitHub hands out
+//! the code), on the CLI's confirm page (it presses the button) and on the page that lets an MCP client in (it
+//! allows it, or says no when told to).
 
 use std::collections::BTreeMap;
 
@@ -23,6 +24,8 @@ pub(crate) struct Browser {
     cookies: BTreeMap<String, BTreeMap<String, String>>,
     /// Hosts that are not in DNS, and the address that answers for them (as `curl --resolve`).
     resolve: BTreeMap<String, String>,
+    /// What the person answers a program that asks to be let in: `allow` or `deny` (decision 0161).
+    lets_programs_in: &'static str,
 }
 
 /// Who signs in when the browser reaches GitHub.
@@ -61,6 +64,22 @@ fn query(url: &str, name: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
+/// A page's hidden inputs as the form sends them.
+fn hidden_fields(body: &str) -> String {
+    let unescape = |text: &str| {
+        text.replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+    };
+    body.split("<input type=\"hidden\" name=\"")
+        .skip(1)
+        .filter_map(|input| {
+            let (name, rest) = input.split_once("\" value=\"")?;
+            let value = rest.split_once('"')?.0;
+            Some(format!("{name}={}", encode(&unescape(value))))
+        })
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
 fn encode(text: &str) -> String {
     text.bytes()
         .map(|b| match b {
@@ -73,7 +92,13 @@ fn encode(text: &str) -> String {
 impl Browser {
     pub(crate) fn new() -> Self {
         let http = ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0).build().into();
-        Self { http, cookies: BTreeMap::new(), resolve: BTreeMap::new() }
+        Self { http, cookies: BTreeMap::new(), resolve: BTreeMap::new(), lets_programs_in: "allow" }
+    }
+
+    /// The person says no to a program that asks to be let in.
+    pub(crate) fn saying_no(mut self) -> Self {
+        self.lets_programs_in = "deny";
+        self
     }
 
     /// Reaches every host ending in `suffix` at `address`, keeping the host in the `Host` header.
@@ -119,10 +144,15 @@ impl Browser {
     /// One request, without following a redirect: the status, the `Location`, the body.
     fn send(&mut self, method: &str, url: &str, form: Option<&str>) -> (u16, Option<String>, String) {
         let cookie = self.cookie_header(url);
+        // A browser names the page a form was sent from: each form here is its own site's.
+        let origin = url.split_once("://").map(|(scheme, rest)| format!("{scheme}://{}", host(rest)));
         let (address, host) = self.target(url);
         let mut response = if method == "POST" {
-            let mut request =
-                self.http.post(&address).header("content-type", "application/x-www-form-urlencoded");
+            let mut request = self
+                .http
+                .post(&address)
+                .header("content-type", "application/x-www-form-urlencoded")
+                .header("origin", origin.unwrap_or_default());
             if let Some(cookie) = &cookie {
                 request = request.header("cookie", cookie);
             }
@@ -203,6 +233,12 @@ impl Browser {
                 form = Some(format!("port={}&state={}", field("port").unwrap(), field("state").unwrap()));
                 method = "POST";
                 url = format!("{}/v1/auth/cli", url.split_once("/v1/").unwrap().0);
+                continue;
+            }
+            if status == 200 && body.contains("action=\"/oauth/authorize\"") {
+                form = Some(format!("{}&decision={}", hidden_fields(&body), self.lets_programs_in));
+                method = "POST";
+                url = format!("{}/oauth/authorize", url.split_once("/oauth/").unwrap().0);
                 continue;
             }
             return Page { url, status, body, via_github };

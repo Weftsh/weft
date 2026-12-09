@@ -35,8 +35,12 @@ fn its_procfile_is(world: &mut Weft, step: &Step) {
 #[when("Weft reads its deploy configuration")]
 fn weft_reads_its_configuration(world: &mut Weft) {
     let files: Vec<(&str, &str)> = world.files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
-    world.config =
-        Some(resolve_deploy(&SOURCES, &PackageJson, &MemoryFiles::new(&files), &Default::default()));
+    world.config = Some(Box::new(resolve_deploy(
+        &SOURCES,
+        &PackageJson,
+        &MemoryFiles::new(&files),
+        &Default::default(),
+    )));
 }
 
 /// As the agent reads an app in a folder of its repository (a monorepo's): from that folder, seeing the folders above.
@@ -44,7 +48,7 @@ fn weft_reads_its_configuration(world: &mut Weft) {
 fn weft_reads_the_configuration_of_a_folder(world: &mut Weft, folder: String) {
     let files: Vec<(&str, &str)> = world.files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
     let checkout = MemoryFiles::in_folder(&files, &folder);
-    world.config = Some(resolve_deploy(&SOURCES, &PackageJson, &checkout, &Default::default()));
+    world.config = Some(Box::new(resolve_deploy(&SOURCES, &PackageJson, &checkout, &Default::default())));
 }
 
 #[then(expr = "there is a permanent redirect from {string} to {string}")]
@@ -164,7 +168,7 @@ fn a_warning_about_vercel_json(world: &mut Weft, text: String) {
 
 #[then(expr = "reading it fails with {string} and {string}")]
 fn reading_it_fails(world: &mut Weft, file: String, text: String) {
-    match world.config.as_ref().expect("the configuration was not read") {
+    match world.config.as_deref().expect("the configuration was not read") {
         Err(ConfigError::Invalid { file: named, message }) => {
             assert_eq!(*named, file, "{message}");
             assert!(message.contains(&text), "{message:?} does not say {text:?}");

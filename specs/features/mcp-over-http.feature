@@ -1,0 +1,51 @@
+Feature: MCP from the control plane, signed in in the browser
+  An MCP client connects to the control plane by its address, `/v1/mcp`, with no `weft` binary (decision 0161). The
+  first time, it opens the person's browser: they sign in with GitHub, allow it on the control plane's own page, and
+  their browser hands the client a code on their own machine, which the client exchanges for a token of its own. A
+  client given a token by hand sends it as a bearer token.
+
+  Background:
+    Given the control plane is running with GitHub sign-in
+    And I ran `weft members add octocat`
+
+  Scenario: A member lets an MCP client in from the browser, and it calls tools as them
+    When an MCP client connects to the control plane with no token
+    Then it is told where to sign in
+    When octocat lets the MCP client in from the browser
+    And the MCP client exchanges its code
+    Then the MCP client is handed a token that works for 90 days
+    And the MCP client's "whoami" tool says "octocat"
+    When the MCP client calls its "create_project" tool for "shop" from "acme/shop"
+    Then `weft projects list` shows "shop"
+
+  Scenario: A code is exchanged once, only with its own verifier, and within a minute
+    When octocat lets the MCP client in from the browser
+    And the MCP client exchanges its code with another verifier
+    Then the exchange is refused as "invalid_grant"
+    When the MCP client exchanges its code
+    Then the MCP client is handed a token that works for 90 days
+    When the MCP client exchanges its code
+    Then the exchange is refused as "invalid_grant"
+    When octocat lets the MCP client in from the browser
+    And two minutes pass
+    And the MCP client exchanges its code
+    Then the exchange is refused as "invalid_grant"
+
+  Scenario: A code goes only to a program on the person's own machine
+    When an MCP client registers to be sent its code at "https://evil.example/callback"
+    Then the registration is refused as "invalid_redirect_uri"
+    When an MCP client asks octocat's browser to send its code to "http://evil.example:50123/callback"
+    Then the browser shows "This sign-in cannot go on" and goes nowhere else
+
+  Scenario: Someone who says no, or is not a member, lets no client in
+    When octocat says no to the MCP client in the browser
+    Then the MCP client is told "access_denied" and has no code
+    When monalisa lets the MCP client in from the browser
+    Then the MCP client is told "access_denied" and has no code
+
+  Scenario: A token works for MCP only while its member is on the team
+    When octocat lets the MCP client in from the browser
+    And the MCP client exchanges its code
+    Then the MCP client's "whoami" tool says "octocat"
+    When I run `weft members remove octocat`
+    Then the MCP client is told to sign in again
