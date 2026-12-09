@@ -48,7 +48,8 @@ impl Agent {
 
     /// The agent as it runs on a server: code from git, apps in containers where runc can make them (decision
     /// 0047), each build command in a container of its own beside them (decision 0062), Dockerfiles built with
-    /// buildah where it is installed (decision 0077), and the runtime each repository asks for fetched from nodejs.org
+    /// buildah where it is installed (decision 0077), as are the systems Jekyll and Middleman sites build on (decision
+    /// 0158), and the runtime each repository asks for fetched from nodejs.org
     /// and the npm registry, and Hugo or Zola from GitHub's releases, unless `WEFT_NODE_DIST` is set empty (decisions
     /// 0090, 0157).
     pub fn standard(mut config: Config) -> std::io::Result<Self> {
@@ -56,6 +57,7 @@ impl Agent {
         let (runtime, runner, contained) = runtimes::chosen(&config)?;
         let images = runtimes::images();
         config.screenshot_image = runtimes::screenshots(config.screenshot_image, contained, images.is_some());
+        config.ruby_image = runtimes::systems(config.ruby_image, contained, images.is_some());
         let toolchains = config
             .node_dist
             .as_deref()

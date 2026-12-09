@@ -10,6 +10,7 @@ use weft_adapter_config_procfile::Procfile;
 use weft_adapter_config_vercel::{BuildOutputApi, PlatformJson, VercelJson};
 use weft_adapter_frameworks::PackageJson;
 use weft_adapter_fs::FsRepo;
+use weft_application::build_system::PrepareSystem;
 use weft_application::{BuildRequest, BuildTools, redact, run_build, secrets};
 use weft_contracts::{AssignedJob, Work};
 use weft_domain::{BuildHook, ConfigKind, DeploySpec, RepoRef, RootDirectory};
@@ -166,6 +167,7 @@ impl Agent {
         let open = |dir: &Path| -> Box<dyn RepoFiles> { Box::new(FsRepo::within(workdir, dir)) };
         let cache = self.project_cache(project, *production, env, log);
         let hooks = |hook: BuildHook, dir: &Path| crate::build_hooks::put(hook, workdir, dir);
+        let systems = self.systems();
         let tools = BuildTools {
             source,
             runner: &*self.runner,
@@ -176,7 +178,7 @@ impl Agent {
             cache: Some(&cache),
             toolchains: self.apps.toolchains(),
             hooks: Some(&hooks),
-            systems: None,
+            systems: systems.as_ref().map(|prepare| prepare as &PrepareSystem<'_>),
             say: &said,
         };
         let request = BuildRequest {

@@ -41,6 +41,7 @@ fn built(data: &TempDir, spec: &DeploySpec) -> Agent {
         gvisor_platform: None,
         public_address: None,
         screenshot_image: None,
+        ruby_image: None,
         node_dist: None,
         npm_registry: String::new(),
         github_releases: String::new(),

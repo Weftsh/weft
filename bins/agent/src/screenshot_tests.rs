@@ -2,7 +2,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use weft_contracts::smoke_grant_holds;
-use weft_ports::{CommandError, CommandOutcome, ImageBuildError};
+use weft_ports::{CommandError, CommandOutcome, ImageBuild, ImageBuildError};
 use weft_testkit::TempDir;
 
 use super::*;

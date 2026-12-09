@@ -14,7 +14,9 @@ use weft_contracts::{
     SMOKE_GRANT_PARAM, SMOKE_GRANT_PURPOSE, SMOKE_GRANT_SECONDS, screenshot_file, smoke_grant,
 };
 use weft_domain::{ImageConfig, RevisionId, ScreenshotToken, Timestamp};
-use weft_ports::{CommandRunner, CommandSpec, ImageBuild, ImageBuilder, MessageAuth};
+use weft_ports::{CommandRunner, CommandSpec, ImageBuilder, MessageAuth};
+
+use crate::pinned::Pinned;
 
 /// The image Chrome comes from unless `WEFT_SCREENSHOT_IMAGE` names another: chromedp's headless shell, pinned by its
 /// digest (an index of amd64 and arm64 images).
@@ -130,34 +132,14 @@ impl Camera<'_> {
 
     /// Chrome's filesystem and how its image runs, built the first time it is needed.
     fn chrome(&self) -> Result<(PathBuf, ImageConfig), String> {
-        let digest = weft_adapter_crypto::sha256_hex(self.image.as_bytes());
-        let dir = self.data_dir.join("smoke-chrome").join(digest.get(..16).unwrap_or(&digest));
-        let (rootfs, made) = (dir.join("rootfs"), dir.join("image.json"));
-        if let Some(image) = std::fs::read(&made).ok().and_then(|json| serde_json::from_slice(&json).ok()) {
-            return Ok((rootfs, image));
-        }
-        let Some(images) = self.images else {
-            return Err(
-                "no screenshot: Chrome's image is built with buildah, which this server lacks".to_owned()
-            );
-        };
-        let _ = std::fs::remove_dir_all(&dir);
-        let prepared = std::fs::create_dir_all(dir.join("context"))
-            .and_then(|()| std::fs::create_dir_all(&rootfs))
-            .and_then(|()| std::fs::write(dir.join("context/Dockerfile"), format!("FROM {}\n", self.image)));
-        prepared.map_err(|e| format!("no screenshot: cannot prepare Chrome's image: {e}"))?;
-        let build = ImageBuild {
-            context: &dir.join("context"),
-            dockerfile: "Dockerfile",
+        let pinned = Pinned {
+            what: "Chrome's image",
+            image: self.image,
+            under: &self.data_dir.join("smoke-chrome"),
             tag: "localhost/weft-smoke-chrome",
-            args: &[],
-            rootfs: &rootfs,
-            timeout: BUILD_LIMIT,
-            output: Some(&dir.join("build.log")),
+            limit: BUILD_LIMIT,
         };
-        let image = images.build(&build).map_err(|e| format!("no screenshot: Chrome's image: {e}"))?;
-        let json = serde_json::to_vec(&image).map_err(|e| e.to_string())?;
-        std::fs::write(&made, json).map_err(|e| format!("no screenshot: cannot keep Chrome's image: {e}"))?;
+        let (rootfs, image, _) = pinned.had(self.images).map_err(|e| format!("no screenshot: {e}"))?;
         Ok((rootfs, image))
     }
 
