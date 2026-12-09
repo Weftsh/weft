@@ -19,6 +19,9 @@ The first release, 0.1.0, will hold everything below.
   release `HUGO_VERSION` or `ZOLA_VERSION` names, else Vercel's default), checks it against what its publisher
   published (a Zola release from before GitHub kept digests, 0.5.0 to 0.20.0, against a sum Weft pins), builds the site
   with it and serves `public`, or the `publishDir` Hugo's config names.
+- A Jekyll or Middleman site needs no config either, with or without a `package.json`: it builds on Ruby's official
+  image, pinned by its digest, which the server pulls once and keeps, with the gems its `Gemfile` names installed by
+  Bundler into the project as on Vercel, and serves `_site` (or the `destination` Jekyll's config names) or `build`.
 - A build starts from what the project's last one kept, as on Vercel: its package managers' downloads and the folders
   its framework caches its work in (Next.js's `.next/cache`, Gatsby's `.cache` and `public`, Eleventy's `.cache`,
   Nuxt's `.nuxt`), unless the commit holds one of them, and up to 5 GB of it, as Vercel's limit is now.

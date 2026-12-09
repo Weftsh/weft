@@ -178,6 +178,7 @@ it, as its ACME client would have.
 | 134 | A framework's cache folders and Vercel's 5 GB (decision 0155): acme/vgatsby's first build starts from nothing and keeps npm's downloads (991 MB) and Gatsby's `.cache` and `public` (201 MB), past the old 1 GB and within 5 GB; its second puts both folders back, its npm install takes 1 minute where the first took 4 and its queries are not run again; a commit that holds `public/robots.txt` is built as it is, its log saying "the commit holds public, so its framework's caches are neither put back nor kept", and serves that file | 2026-12-09 | Pass |
 | 135 | One build path (decision 0156): acme/vgatsby's revision built before it, its container stopped, comes back up seeing its build at `/weft/build` and at its server path and serves its pages, SSR, DSG and function (200); its first build at `/weft/build` keeps webpack packs naming `/weft/build`, and its second takes Gatsby's JavaScript bundles in 1.2 s (7.7 s), its HTML renderer in 0.9 s (10.6 s), its rendering engines in 4.0 s (22.8 s) and Gatsby's whole build in 12.7 s (50 s); acme/nxcache's second build compiles in 1.1 s (3.8 s); `weft run nxcache` runs in `/weft/build` and sees none of the agent's data | 2026-12-09 | Pass |
 | 136 | Hugo and Zola (decision 0157): acme/vhugo, a `hugo.toml` and content with no `package.json`, deployed with `HUGO_VERSION=0.139.0` builds with the Hugo fetched from a stand-in GitHub, checked against its release's sums, keeps it on the server and serves `public`; acme/vzola with `ZOLA_VERSION=0.15.0` (no digest, no pin) is refused saying why and keeps nothing, with `0.21.0` builds checked by GitHub's digest, with `latest` is refused as no version; Hugo 0.140.0 whose archive no longer matches its sums fails and production keeps 0.139.0 | 2026-12-09 | Pass |
+| 137 | Jekyll and Middleman (decision 0158): acme/vjekyll, a Jekyll 4 site with a Gemfile and no `package.json`, builds on Ruby's official image pulled once with buildah by its digest (`bundle install` compiling eventmachine and the rest, `jekyll build`) and serves the `out` its config names; a second deploy keeps the image and installs no gem; acme/vmiddle, a Middleman 4 site, builds into `build` and serves it; a probe branch's build runs as nobody on Ruby 3.3.14, reads the server's certificates at `/weft/certificates`, sees no `/etc/weft`, none of the server's home and of the agent's data only the folders to its own home, and cannot write the system | 2026-12-09 | Pass (fixed: certificates under a folder the image keeps to root) |
 
 ### 1. A static site
 
@@ -4424,3 +4425,36 @@ hugo_0.140.0_checksums.txt", nothing of it was kept, and production went on serv
 ran `zola build` and served "Hello from Zola on Weft", saying "with npm and Zola 0.21.0". With `latest` it failed with
 "ZOLA_VERSION is `latest`, which is not a version: Weft reads a release as three numbers, as 0.19.1", and production
 kept 0.21.0.
+
+### 137. Jekyll and Middleman
+
+A Jekyll or Middleman site builds on Ruby's official image, pinned by its digest (decision 0158). The agent pulls it
+once with buildah into its data directory and keeps its filesystem; each command of such a build runs in a container
+whose root is that filesystem, read-only. The image and the gems come from Docker Hub and rubygems.org through this
+sandbox's proxy, as a server reaches them.
+
+```sh
+# acme/vjekyll: Gemfile (gem "jekyll", "~> 4.3"), _config.yml (destination: out), _layouts/default.html, index.md
+# acme/vmiddle: Gemfile (gem "middleman", "~> 4.5"), config.rb, source/index.html.erb
+grep "Ruby's system" $WEFT_E2E/agent-a.log       # "Jekyll and Middleman sites build on Ruby's system, from docker.io/..."
+$W projects create vjekyll --repo acme/vjekyll && $W deploy vjekyll
+$W deployments list vjekyll && $W deployments logs vjekyll <rev> && r vjekyll.weft.localhost /
+$W deploy vjekyll                                # again: the image kept, no gem installed
+$W projects create vmiddle --repo acme/vmiddle && $W deploy vmiddle && r vmiddle.weft.localhost /
+$W deploy vjekyll --branch probe                 # a buildCommand that prints what the build sees
+```
+
+Last run 9 December 2026. The first deploy pulled the image ("Ruby's system, docker.io/library/ruby:3.3.14-bookworm,
+pulled") and ran `bundle install`, which failed: "Could not verify the SSL certificate for https://rubygems.org/...".
+The agent's settings name this sandbox's proxy certificates in `/root/.ccr`, and the image keeps `/root` to root alone
+(0700), so the build, run as nobody, could not reach the file shown to it at the server's path. A build on a system is
+now shown each certificate file at `/weft/certificates/<n>.pem`, and `SSL_CERT_FILE` and `NODE_EXTRA_CA_CERTS` name it
+there. Then: "kept on this server", `bundle install` installed 36 gems in 20 s, compiling bigdecimal, eventmachine,
+http_parser.rb and json, `jekyll build` wrote `/weft/build/out`, the deployment said "the router, serving the files in
+`out`", and the router answered "Hello from Jekyll on Weft" and "Built by Jekyll 4.4.1". A third deploy installed no gem
+("Bundle complete! ... 36 gems now installed" in 2 s). vmiddle installed 52 gems, compiling sassc (55 s), ran
+`bundle exec middleman build`, which wrote `build/index.html`, and the router answered "Hello from Middleman on Weft",
+"Middleman 4.6.3". The probe branch's build ran as `uid=65534(nobody)` on "ruby 3.3.14", read `SSL_CERT_FILE` at
+`/weft/certificates/0.pem`, found no `/etc/weft` and no `/home/user`, got "Read-only file system" for `/usr/bin`, and of
+`/tmp/weft-e2e` found only the folders leading to its own home in the project's cache, not the agent's token. Its `PATH`
+was `/weft/build/node_modules/.bin:/weft/build/vendor/bin:/weft/build/vendor/bundle/ruby/3.3.0/bin` then the standard one.

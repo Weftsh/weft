@@ -36,10 +36,18 @@ Read from the published `@vercel/frameworks` 3.35.1 and `@vercel/static-build` 3
   (decision 0084), and keeps its filesystem. Each command of such a build runs in a container whose whole system is that
   filesystem, read-only, in place of the server's: it sees Ruby, Bundler, a compiler and Debian's libraries, and of the
   server only its own checkout at `/weft/build`, its home, the build's Node toolchain when there is a `package.json`,
-  and the system's certificates and resolver, read-only, as every build does. The image's own variables (`LANG`,
-  `RUBY_VERSION`, Bundler's) reach the commands, with Vercel's `BUNDLE_*` settings over them and the gems' programs on
-  `PATH`. A server names another image with `WEFT_RUBY_IMAGE` (a mirror, or a newer Ruby), which it pulls as it would
-  Weft's.
+  and the resolver, read-only, as every build has it. The certificate files the agent's settings name are shown to it
+  read-only at `/weft/certificates`, and `SSL_CERT_FILE` and `NODE_EXTRA_CA_CERTS` name them there: the image's own
+  folders on the way to the server's path may shut out the build's user (Ruby's image keeps `/root` to root alone). The image's
+  own variables (`LANG`, `RUBY_VERSION`) reach the commands, with Vercel's `BUNDLE_*` settings and `GEM_HOME` over
+  them, and `BUNDLE_APP_CONFIG` the project's own `.bundle`, Bundler's default, which Ruby's image moves elsewhere. The
+  build command and the release command find the gems' programs, `vendor/bin` and the gems' own `bin`, after the
+  dependencies' `node_modules/.bin`, as Vercel's build finds them; the install finds neither, as on Vercel. `PATH` is
+  otherwise the standard one, which holds Ruby's. A server names another image with `WEFT_RUBY_IMAGE` (a mirror, or a
+  newer Ruby), which it pulls as it would Weft's, and builds no such site when it is set empty.
+- **The agent offers Ruby's system only where its builds run in containers and buildah is installed**, and says at its
+  start which image it builds such sites on, or why it cannot. The image is pulled once, into its data directory, kept
+  by the image's name, and a build says whether it was pulled or kept.
 - **What the install writes stays in the project**, in `vendor/`, and is kept between builds as Vercel keeps it
   (decision 0155), so a second build installs nothing new.
 - **A server that cannot have the image fails the build, saying why**, never building with something else.
@@ -58,3 +66,16 @@ A server that builds a Jekyll or Middleman site reaches Docker Hub (`registry-1.
 host it sends layers to) once, for about 390 MB, and keeps the image's filesystem (about 1 GB) in its data directory.
 Docker Hub limits anonymous pulls to 100 per six hours from one address; a server pulls the image once. A Ruby other
 than 3.3 is a different image, named with `WEFT_RUBY_IMAGE`; a `.ruby-version` in the repository is not read yet.
+
+## How it was checked
+
+The presets were held, case by case, to Vercel's (`crates/adapters/frameworks/src/ruby_tests.rs`): its order against
+Hugo, Brunch and Zola, the install with and without a `Gemfile` and a `package.json`, and the folders Jekyll's
+`destination` may and may not name. A runc test builds on a system's filesystem and finds, inside the container, its
+Ruby, the checkout at `/weft/build`, the gems' programs, the build's Node and Bundler's settings, and none of the server's
+own folders (`builds_image_tests.rs`). The scenarios in `specs/features/ruby-sites.feature` deploy a Jekyll site whose
+`jekyll` builds only with Vercel's settings for Bundler, pull the system once and keep it, and fail a build on a server
+that cannot build images, saying why. By hand (`docs/e2e.md`, flow 137), a real Jekyll 4 site and a real Middleman 4
+site built on the pinned image, their gems' native code compiled by its compiler, and were served; a second build
+installed no gem; and a build there saw none of the server but its own checkout and home. That run found the
+certificates a build could not reach under the image's `/root`, which `/weft/certificates` answers.
