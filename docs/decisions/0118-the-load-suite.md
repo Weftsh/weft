@@ -70,6 +70,17 @@ Then, in the cloud sandbox (a few processors shared with other work), with the d
 | Wake from frozen, 95th percentile of 150 visitors | < 2 s | 817 ms, every visitor answered by the app (a cold start: CRIU cannot run here) |
 | Agent's peak resident memory, serving nine apps and a site | < 50 MB | 11 MB (the router's: 16 MB) |
 
+On GitHub's runner (`ubuntu-latest`, four processors, the heavy workflow's `load` job, run 48289996055 on 9 December
+2026, the same defaults), as the runner's own user, so apps ran as plain processes and every wake was a cold start:
+
+| Target | PRD | Measured on the runner |
+| --- | --- | --- |
+| Router overhead, 95th percentile, one at a time | < 10 ms | 0.13 ms (direct 0.10 ms, routed 0.23 ms) |
+| Router overhead, 95th percentile, sixteen at a time | < 10 ms | 0.78 ms (direct 2.97 ms, routed 3.75 ms) |
+| Static site, 95th percentile | < 10 ms | 0.23 ms |
+| Wake from frozen, 95th percentile of 150 visitors | < 2 s | 658 ms, every visitor answered by the app |
+| Agent's peak resident memory, serving nine apps and a site | < 50 MB | 11 MB (the router's: 17 MB) |
+
 ## Consequences
 
 - A change that makes the router slower, a wake slower or the agent bigger fails the suite before a release, where

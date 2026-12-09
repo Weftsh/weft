@@ -58,7 +58,9 @@ did. Which static checks run, on what, and with which rules?
 - **cargo-audit is cargo-deny's advisories check.** Both read the RustSec advisory database; `cargo deny check`
   already denies a crate with an advisory or one yanked, on every run that changes a manifest, against the lockfile as
   it then is. An advisory published later against an unchanged lockfile is found on the next such change: finding it
-  sooner needs a schedule, which waits for the maintainer's agreement (decision 0114).
+  sooner needs a schedule, which waits for the maintainer's agreement (decision 0114). Until then the heavy suites'
+  `advisories` job reads the lockfile against the database as it is the day it is started (`-f suites=advisories`);
+  its first run on GitHub's runner (48291857752, 9 December 2026) found none.
 
 ## Why not
 
