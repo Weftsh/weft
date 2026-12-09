@@ -196,12 +196,15 @@ jobs:
           FROM: ${{ inputs.from }}
         run: |
           if [ -z "$FROM" ]; then FROM=$(git tag --list 'v*' --sort=-v:refname | grep -v -- - | head -2 | tac | xargs); fi
-          # With no release yet, main as it was a week and a day before, of the commits whose agent takes releases.
+          # With no release yet, main as it was a week and a day before; where a week back is from before the agent
+          # took releases itself (decision 0069), the first commit whose agent does.
           if [ -z "$FROM" ]; then
-            FROM=$(for age in "7 days" "1 day"; do git rev-list -1 --before="$age ago" HEAD; done | uniq |
-              while read -r commit; do git cat-file -e "$commit:bins/agent/src/releases.rs" 2>/dev/null && echo "$commit"; done | xargs)
+            takes() { git cat-file -e "$1:bins/agent/src/releases.rs" 2>/dev/null; }
+            week=$(git rev-list -1 --before="7 days ago" HEAD) day=$(git rev-list -1 --before="1 day ago" HEAD)
+            takes "$week" || week=$(git rev-list --reverse HEAD -- bins/agent/src/releases.rs | head -1)
+            if [ -n "$week" ] && [ "$week" != "$day" ] && takes "$day"; then FROM="$week $day"; fi
           fi
-          [ -n "$FROM" ] || { echo "no release before this commit to upgrade from: give refs as from"; exit 1; }
+          [ "$(echo $FROM | wc -w)" -ge 2 ] || { echo "two releases before this commit are needed (N-2, N-1): give refs as from"; exit 1; }
           echo "FROM=$FROM" >> "$GITHUB_ENV"
       # The cached dependencies are in target/, built as these are.
       - name: From ${{ env.FROM }} to this commit

@@ -24,7 +24,8 @@
 # pg_ctl), git, python3, openssl and ss. Apps run in runc's containers where it runs as root, as on a server, and as
 # plain processes otherwise.
 set -eEuo pipefail
-[ $# -ge 1 ] || { echo "usage: $0 <ref>... (the releases before this tree, oldest first)" >&2; exit 2; }
+# Two at least: the scenario installs N-2 and upgrades it to N-1, then to N, as the PRD's testing strategy asks.
+[ $# -ge 2 ] || { echo "usage: $0 <ref> <ref>... (two releases before this tree at least, oldest first)" >&2; exit 2; }
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 for ref in "$@"; do
   git -C "$ROOT" rev-parse --verify --quiet "$ref^{commit}" > /dev/null || { echo "no such commit: $ref" >&2; exit 2; }
