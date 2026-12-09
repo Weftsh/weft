@@ -35,6 +35,10 @@ restored, and what happens where CRIU cannot work?
   engine (`mntns-compat-mode`), which takes the bind mounts of a container with no image as they are where the
   newer one fails to remount them. Each container writes its output to a file inside it (`/run/weft/output`), so
   every file the app has open is one CRIU can find within the container.
+- **CRIU's pagemap cache is off** as it saves (`CRIU_PMC_OFF=1`): CRIU 4.2 lists the guard regions glibc from 2.42
+  puts on thread stacks out of address order, and the cache then stops on an assertion on arm64
+  (`docs/solutions/criu-and-runc.md`, 9). Off, CRIU reads each mapping's pages with a call of its own rather than
+  several small mappings' at once; a Python app's snapshot here still took under a second, test and all.
 - **Held to its limits as they are now.** A restore writes the container's config again from the spec, so an app
   promoted while it was frozen wakes held to production's limits, as one started afresh would.
 - **On the server's disk**, in `<data>/snapshots/<process>/`, readable by root alone, as the PRD's storage table

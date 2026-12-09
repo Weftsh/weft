@@ -481,6 +481,12 @@ down gets paid for again.
   each dropped one again on its retry timer. The router opens at most four new connections to an app at once
   (`bins/router/src/opening.rs`). Answers late by those whole steps point at a full accept queue; `weft-load storm`
   straight at the app shows whether the app alone overflows.
+- A frozen app on an arm64 Ubuntu 26.04 VM started afresh where it should have woken, now and then: CRIU said "BUG at
+  criu/pagemap-cache.c:143". 26.04's glibc marks thread stacks' guard pages with `MADV_GUARD_INSTALL`, CRIU 4.2 lists those
+  regions out of address order, and its pagemap cache asserts on them, on arm64 only (x86-64's `[vsyscall]` stops the walk
+  first). runc checkpoints with `CRIU_PMC_OFF=1`: see [`docs/solutions/criu-and-runc.md`](docs/solutions/criu-and-runc.md),
+  9. A CRIU assertion that only some runs hit points at an app's memory layout: read CRIU's source at the line it names
+  (Ubuntu's `.orig.tar.xz`, unpacked and read, never built).
 
 ## Map
 

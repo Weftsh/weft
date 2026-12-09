@@ -31,6 +31,14 @@ const SAVING: &str = "tcp-established\n";
 /// What it is told when it restores one: those connections closed, and the mounts taken as they are.
 const RESTORING: &str = "tcp-close\nmntns-compat-mode\n";
 
+/// Set for CRIU as it saves a container, to turn its pagemap cache off. CRIU from 4.2 lists an app's guard regions
+/// (`MADV_GUARD_INSTALL`, which glibc from 2.42 puts on every thread's stack) after its last mapping, out of address
+/// order, and the cache's walk over the mappings that follow a small one stops on an assertion when it meets them
+/// (`pagemap-cache.c:143`): on arm64, where the stack is the last mapping, whenever the stack happens to start less than
+/// 512 KB into its 2 MB, as one of an Ubuntu 26.04 VM's did. Off, CRIU reads each mapping's pages on its own. runc starts
+/// CRIU with its own environment.
+const NO_PAGEMAP_CACHE: (&str, &str) = ("CRIU_PMC_OFF", "1");
+
 /// The capabilities CRIU needs to save another user's process, by their bit in `/proc/<pid>/status`
 /// (`linux/capability.h`): the last is the one a sandbox's root most often lacks, and without it CRIU cannot
 /// read the app's resource limits.
@@ -97,6 +105,7 @@ impl RuncRuntime {
             .args(["checkpoint", "--image-path"])
             .arg(image)
             .arg(id)
+            .env(NO_PAGEMAP_CACHE.0, NO_PAGEMAP_CACHE.1)
             .output()
             .map_err(|e| format!("cannot run runc: {e}"))?;
         if !output.status.success() {

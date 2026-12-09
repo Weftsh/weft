@@ -20,6 +20,9 @@ Checkpointing an app's runc container (`runc checkpoint --image-path <dir> <id>`
 8. On fresh Debian 13 and Ubuntu 26.04 machines (the VM test, `tools/vm-test.sh`), the first wake of a snapshotted
    app failed, and so did everything runc started after it: `runc run failed: no cgroup mount found in mountinfo`.
    The server itself had lost its `/sys/fs/cgroup`. CI's runner, with the same runc and CRIU, never showed it.
+9. On an arm64 Ubuntu 26.04 VM (heavy run 48389814342), a frozen Python app was started afresh where it should have
+   woken from its snapshot: `Error (criu/pagemap-cache.c:143): pagemap-cache: BUG at criu/pagemap-cache.c:143`. The same
+   test had passed on that system twice before, and never failed on x86-64 or on Ubuntu 24.04 or Debian 13.
 
 ## Why
 
@@ -47,6 +50,15 @@ Checkpointing an app's runc container (`runc checkpoint --image-path <dir> <id>`
    copy's `/sys/fs/cgroup` is propagated to its peers, and the server's own goes too. Under systemd every mount is
    shared. On CI's runner the snapshot tests passed, so its jobs' mounts are not peers of the machine's (mounts that
    are its slaves would explain it); the test below makes them shared, as a server's are.
+9. glibc from 2.42 marks the guard page at the foot of each thread's stack with `madvise(MADV_GUARD_INSTALL)` rather
+   than a mapping of its own (Ubuntu 26.04 has 2.43; 24.04 has 2.39 and Debian 13 2.41). CRIU 4.2 saves such regions:
+   it asks the kernel for them (`collect_madv_guards`, `PAGEMAP_SCAN` with `PAGE_IS_GUARD`) and adds each to the end of
+   its list of the process's mappings, out of address order. Its pagemap cache, reading the pages of a mapping smaller
+   than 2 MB that starts less than 512 KB into its 2 MB window, walks on through the mappings after it while they end
+   inside the window, and asserts that none starts below it (`pagemap-cache.c:143`). A guard region does. On x86-64 the
+   last mapping is `[vsyscall]`, far above any window, so the walk always stops before the guard regions; on arm64 the
+   last mapping is the stack, and the walk reaches them whenever the stack's random start falls in the first quarter of
+   its window. Read in CRIU 4.2's source (Ubuntu's `criu_4.2.orig.tar.xz`) and glibc 2.43's (`nptl/allocatestack.c`).
 
 ## What fixed it
 
@@ -71,6 +83,9 @@ Checkpointing an app's runc container (`runc checkpoint --image-path <dir> <id>`
    mounts and takes away there reaches nothing of the server's. To see the propagation without CRIU, in a throwaway
    namespace: `unshare -m --propagation unchanged sh -c 'mount --make-rshared /; mkdir -p /tmp/x/sys; mount --rbind
    /sys /tmp/x/sys; umount -l /tmp/x/sys; findmnt /sys/fs/cgroup'` finds nothing.
+9. runc checkpoints with `CRIU_PMC_OFF=1` in its environment, which turns CRIU's pagemap cache off (it reads each
+   mapping's pages on its own; runc 1.1 to 1.4 start CRIU with their own environment). The guard regions are still saved
+   and restored. CRIU's dump log then says "The pagemap cache is disabled", and lists a guard region after `[vsyscall]`.
 
 ## How to check
 
@@ -80,3 +95,6 @@ Checkpointing an app's runc container (`runc checkpoint --image-path <dir> <id>`
 runs anywhere the container tests do. `restores_an_app_without_taking_away_what_the_server_has_mounted` runs itself
 again in a mount namespace cut off from the machine's and then shared throughout, as a server's under systemd are,
 and fails if a restore takes away its `/sys/fs/cgroup`; with the patch in 4, it runs in the sandbox too.
+`saves_an_app_whose_memory_holds_guard_regions` makes a guard region in a Python app, saves and restores it, and fails
+unless CRIU's dump log says its pagemap cache was off. It cannot show the assertion itself on x86-64 (see 9 under
+"Why"); the VM test on arm64 Ubuntu 26.04 (`tools/vm-test.sh`) is where it showed.

@@ -4648,3 +4648,9 @@ own check met pasta's forward. With the service asked, the same run passed: the 
 after its deploy, from a container held to its limits, froze after a quiet minute and woke 3.2 s after a visitor
 asked. Inside a network pasta made there, a DNS query to `169.254.1.1` got the 12 answers the server's own resolver
 (systemd-resolved's, on `127.0.0.53`) gives, though 24.04's pasta says "Couldn't get any nameserver address".
+
+Run again on 2026-12-09 with the stack's router restarted on `23f0801`, which opens new connections to an app no
+faster than it takes them: isoa and isob answered through it, and from inside isob, isoa's port, the router and the
+control plane were refused at once while its own port answered 200. isoa set to `--freeze-production 1` was frozen
+(`weft deployments list isoa` said so), and fifty visitors asking at once woke it: all fifty answered 200 by the app,
+p50 0.32 s, p95 0.36 s, the slowest 0.37 s. isoa was put back to `default` afterwards.

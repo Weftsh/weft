@@ -36,6 +36,17 @@ let count = 0;
 require('http').createServer((req, res) => res.end(String(++count))).listen(process.env.PORT, '127.0.0.1');
 ";
 
+/// Put before the counter: a guard region in the app's memory, as glibc from 2.42 puts at the foot of every thread's
+/// stack (`MADV_GUARD_INSTALL`, `linux/mman.h`), and a line saying whether the kernel made it.
+const GUARDED: &str = "\
+import ctypes, mmap
+libc = ctypes.CDLL(None, use_errno=True)
+libc.madvise.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int]
+area = mmap.mmap(-1, 4 * mmap.PAGESIZE)
+start = ctypes.addressof(ctypes.c_char.from_buffer(area))
+print('guard', libc.madvise(start + mmap.PAGESIZE, mmap.PAGESIZE, 102), ctypes.get_errno(), flush=True)
+";
+
 /// The counter, on a port nothing listens on, below the kernel's ephemeral range so no test's `bind(0)` takes it.
 fn counter(fixture: &Fixture) -> (ProcessSpec, u16) {
     app(fixture, "count.py", COUNTER, "exec python3 count.py")
@@ -111,6 +122,28 @@ fn takes_a_node_app_up_again_where_it_was() {
     runtime.checkpoint(&spec.id, &image(&fixture)).unwrap();
     runtime.restore(&spec, &image(&fixture)).unwrap();
     assert_eq!(ask(port), "3", "it lost what it had in memory");
+}
+
+/// CRIU 4.2 lists an app's guard regions after its last mapping, out of address order, and its pagemap cache's walk
+/// stops on an assertion (`pagemap-cache.c:143`) where that last mapping starts less than 512 KB into its 2 MB: on arm64,
+/// whose stack is the last mapping, by chance, for an app with a thread on Ubuntu 26.04. Here, on x86-64,
+/// `[vsyscall]` comes last and ends the walk first, so the test holds what keeps it from happening anywhere: the cache
+/// is off, and an app with a guard region is saved and taken up again.
+#[test]
+fn saves_an_app_whose_memory_holds_guard_regions() {
+    let fixture = fixture();
+    let runtime = fixture.runtime();
+    let (spec, port) = app(&fixture, "count.py", &format!("{GUARDED}{COUNTER}"), "exec python3 count.py");
+    runtime.start(&spec).unwrap();
+    eventually(|| runtime.listening(&spec.id) == Some(true));
+    assert_eq!(ask(port), "1");
+    let said = runtime.read_output(&spec.id, 0).0;
+    assert!(said.contains("guard 0 0"), "the kernel made no guard region for it to save: {said}");
+    runtime.checkpoint(&spec.id, &image(&fixture)).unwrap();
+    let log = std::fs::read_to_string(image(&fixture).join("dump.log")).unwrap();
+    assert!(log.contains("The pagemap cache is disabled"), "CRIU saved it with its pagemap cache on");
+    runtime.restore(&spec, &image(&fixture)).unwrap();
+    assert_eq!(ask(port), "2", "it lost what it had in memory");
 }
 
 #[test]
