@@ -5,7 +5,9 @@ Feature: Weft is quick to set up
   Next.js app at its first live URL within five minutes, and a later deploy of it is live within three (PRD, "Goals",
   and Phase 1's gate). Timed on a fresh machine with this tree built as a release, and everything else as a person's
   server meets it: apt's packages downloaded, Postgres installed, and an app's Node and npm packages fetched from the
-  internet and built on the server from nothing.
+  internet and built on the server from nothing. A self-hoster then moves to the next release, and back to the one
+  before, by running the same script again with the release named, while visitors keep asking for the site (decision
+  0175); that part is not timed.
 
   This is run by tools/timed-test.sh, in the heavy suites (decision 0123), not with the other features: it installs
   Weft on the machine it runs on, as systemd services, so it needs a fresh server of its own, as each of GitHub's
@@ -32,3 +34,11 @@ Feature: Weft is quick to set up
     When Weft is self-hosted on it in one command
     And a site is deployed to it from a folder
     Then the site answers on its address, under 10 minutes after self-hosting began
+
+  Scenario: A self-hosted Weft upgrades and goes back with one command each, every visitor answered
+    Given a self-hosted Weft serving a site, with visitors on it
+    When it is upgraded by running the self-host script again, naming the next release
+    Then its control plane, agent and router run the next release, and the site answers
+    When it is put back by running the self-host script again, naming the release before
+    Then its control plane, agent and router run the release before, and the site answers to the same token
+    And every visitor was answered, through the upgrade and going back

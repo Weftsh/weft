@@ -20,6 +20,22 @@ your own. Settings go after `sudo`: `... | sudo WEFT_DOMAIN=example.com bash`. R
 key, the data, the ports and any line of your own in `/etc/weft/control-plane.env`. The control plane answers over
 plain HTTP until it is put behind HTTPS and `WEFT_PUBLIC_URL` names that address (decision 0060).
 
+## Upgrading, and going back
+
+Run the same command again with `WEFT_VERSION` naming the release to move to, newer or older:
+
+```sh
+curl -fsSL https://github.com/Weftsh/weft/releases/latest/download/self-host.sh | sudo WEFT_VERSION=<release> bash
+```
+
+It installs that release's control plane and starts it on the same database, which it migrates as it starts. Going
+back works the same way: migrations only widen what the release before may do, so it reads and writes what a newer
+one wrote (decisions 0112 and 0175). It then installs this server's agent and router from that release, as on any
+server installed again: the agent restarts and its apps serve on, and the router hands its listening sockets to the
+new release's, so no visitor is refused. The control plane names its own release, so every other server's agent moves
+to it by itself, in stages, as below. This is not the kill switch: `weft agents halt` sends servers back to the
+release they ran before, with the control plane left where it is.
+
 ## From the source
 
 From the source, everything runs on one machine: the control plane, an agent that builds deploys, and the router that serves
