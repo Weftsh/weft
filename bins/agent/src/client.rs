@@ -26,6 +26,8 @@ pub(crate) struct Client {
     folder: Option<String>,
     /// Whether it can take a release itself (decision 0069).
     updates_itself: bool,
+    /// Whether it runs apps as plain processes, so no private network reaches them (decision 0167).
+    plain_processes: bool,
     /// The public half of its router's key, which the team's other routers pin (decision 0167).
     router_key: Option<String>,
     agent: ureq::Agent,
@@ -73,7 +75,7 @@ impl Client {
             .into();
         let (base, token, server) = (base.to_owned(), token.to_owned(), server.to_owned());
         let (folder, data_dir) = (crate::missing::folder_id(data_dir), data_dir.to_owned());
-        let router_key = router_key(&data_dir);
+        let router_key = crate::this_server::router_key(&data_dir);
         let started_ms = now_ms();
         Self {
             base,
@@ -86,6 +88,7 @@ impl Client {
             started_ms,
             folder,
             updates_itself: false,
+            plain_processes: false,
             router_key,
             agent,
         }
@@ -96,9 +99,14 @@ impl Client {
         self.updates_itself = can;
     }
 
+    /// Says in every call whether this agent runs apps as plain processes, in no network of their own.
+    pub(crate) fn plain_processes(&mut self, plain: bool) {
+        self.plain_processes = plain;
+    }
+
     /// Who is calling, with the memory placement weighs (decision 0024), and whether its server may hold its team's
     /// edge address (decision 0086); that it builds ahead for the team's other servers when labelled `build`
-    /// (decision 0094).
+    /// (decision 0094); and whether it runs apps as plain processes (decision 0167).
     fn hello(&self) -> AgentHello {
         AgentHello {
             server: self.server.clone(),
@@ -117,6 +125,7 @@ impl Client {
             moves: Vec::new(),
             runs: true,
             builds_ahead: true,
+            plain_processes: self.plain_processes,
             router_key: self.router_key.clone(),
         }
     }
@@ -335,34 +344,7 @@ impl Client {
     }
 }
 
-/// The server's memory from `/proc/meminfo`, in megabytes; `None` where there is none (a laptop that is not
-/// Linux), and the control plane then takes the server to have room.
-/// The processors the system gives this agent, and so its apps (they run in its cgroup): its CPU quota and the
-/// processors it may run on, where they are fewer than the server's.
-pub(crate) fn processors_on_this_server() -> Option<u32> {
-    std::thread::available_parallelism().ok().and_then(|n| u32::try_from(n.get()).ok())
-}
-
-pub(crate) fn memory_on_this_server() -> Option<u64> {
-    let info = std::fs::read_to_string("/proc/meminfo").ok()?;
-    let line = info.lines().find(|line| line.starts_with("MemTotal:"))?;
-    let kilobytes: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
-    Some(kilobytes / 1024)
-}
-
 /// The wall clock, in milliseconds since the Unix epoch.
-/// The public half of the server's router key, made in its data folder first if it has none (decision 0167); none,
-/// said once, when it cannot be kept there, and then no call from another of the team's servers reaches this one's apps.
-fn router_key(data_dir: &std::path::Path) -> Option<String> {
-    match weft_adapter_crypto::RouterKey::kept_at(&data_dir.join(weft_contracts::ROUTER_KEY_FILE)) {
-        Ok(key) => Some(key.public_key()),
-        Err(error) => {
-            eprintln!("the router's key could not be kept, so no other server's call reaches here: {error}");
-            None
-        }
-    }
-}
-
 fn now_ms() -> u64 {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
     u64::try_from(now.as_millis()).unwrap_or(u64::MAX)

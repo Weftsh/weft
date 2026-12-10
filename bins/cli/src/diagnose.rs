@@ -12,6 +12,13 @@ pub(crate) fn text(d: &ServerDiagnosis) -> String {
         Some(agent) => agent_line(agent),
         None => "Its agent has never called.".to_owned(),
     });
+    if d.agent.as_ref().is_some_and(|agent| agent.plain_processes) {
+        lines.push(
+            "It runs apps as plain processes, so its apps cannot reach a private network (`journalctl -u \
+             weft-agent` says why)."
+                .to_owned(),
+        );
+    }
     if let Some(took) = d.agent.as_ref().and_then(|a| a.took.as_ref().map(|t| (a, t))) {
         let (agent, t) = took;
         let health = match (&t.health, &t.detail) {

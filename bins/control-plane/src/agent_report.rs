@@ -13,6 +13,7 @@ pub(crate) fn report(hello: &AgentHello) -> AgentReport {
         router_down: hello.router_down,
         edge_ready: hello.edge_ready,
         builds_ahead: hello.builds_ahead,
+        plain_processes: hello.plain_processes,
         router_key: hello.router_key.clone(),
         ..AgentReport::new(hello.version.as_deref().unwrap_or("unknown"), hello.memory_mb)
     }
@@ -27,7 +28,7 @@ mod tests {
         let hello: AgentHello = serde_json::from_value(serde_json::json!({
             "server": "srv_a", "version": "0.3.0", "memory_mb": 2048, "cpus": 4, "address": "203.0.113.7",
             "updates_itself": true, "router_down": true, "edge_ready": true, "builds_ahead": true,
-            "router_key": "ed25519:0f0e",
+            "plain_processes": true, "router_key": "ed25519:0f0e",
         }))
         .unwrap();
         let report = report(&hello);
@@ -37,6 +38,7 @@ mod tests {
         );
         assert_eq!(report.address, Some("203.0.113.7".parse().unwrap()));
         assert!(report.updates_itself && report.router_down && report.edge_ready && report.builds_ahead);
+        assert!(report.plain_processes, "it runs apps as plain processes");
         assert_eq!(report.router_key.as_deref(), Some("ed25519:0f0e"));
     }
 

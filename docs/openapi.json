@@ -99,6 +99,10 @@
               "null"
             ]
           },
+          "plain_processes": {
+            "description": "Whether it runs apps as plain processes (decision 0167): in no network of their own, so its apps cannot reach\na private network.",
+            "type": "boolean"
+          },
           "quiet_seconds": {
             "description": "How long before the diagnosis that was, in seconds.",
             "format": "int64",

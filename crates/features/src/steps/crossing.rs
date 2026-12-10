@@ -56,6 +56,14 @@ async fn a_second_server(world: &mut Weft) {
     join_at(world, SECOND, 4096, address, Some(SocketAddr::new(address, port))).await;
 }
 
+/// Its agent's runtime gives no app a network of its own, as an agent with no runc does (decision 0167).
+#[given("a server whose apps run as plain processes is connected")]
+async fn a_server_of_plain_processes(world: &mut Weft) {
+    let networks = std::mem::replace(&mut world.apps_have_networks, false);
+    join_at(world, SECOND, 4096, IpAddr::V4(Ipv4Addr::new(127, 0, 0, 2)), None).await;
+    world.apps_have_networks = networks;
+}
+
 /// Booked as the autoscaler books a move off a busy server, and made known to the team's held claims as it makes one
 /// known (`autoscale_every_team`), then taken step by step as the agents report: the second server builds api's
 /// production from the same commit and starts it once the first has handed it over.

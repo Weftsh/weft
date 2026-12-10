@@ -73,6 +73,7 @@ async fn health<S: Stores>(
         last_called: record.last_seen.as_millis(),
         quiet_seconds: now.as_millis().saturating_sub(record.last_seen.as_millis()) / 1000,
         updates_itself: record.updates_itself,
+        plain_processes: record.plain_processes,
         offline_since: record.offline_since.map(Timestamp::as_millis),
         took,
     })
