@@ -21,7 +21,8 @@ it keep of what runc gives it?
   adapter. Where the two differ, the adapter says so in one place:
   - runsc has no `update`, so a preview promoted to production is raised to production's limits by writing its
     cgroup's own files (`memory.max`, `cpu.max`, `pids.max` on cgroup v2; v1's on v1), which runsc made from the
-    container's config. The same process carries on.
+    container's config (or, for an agent that is not root, the shell that started runsc made). The same process
+    carries on.
   - A detached `runsc run` hands the output file it is given to root, so the app cannot open it again inside the
     container as runc's wrapper does (`/run/weft/output`, which CRIU needs, decision 0052). Under gVisor the app
     keeps the output runsc hands it, and that path is not mounted.
@@ -31,9 +32,16 @@ it keep of what runc gives it?
     denied"), and inside pasta's it already holds the capabilities it needs, so it makes no user namespace of its
     own, to which Ubuntu from 24.04 would give none. `--preserve-credentials` because pasta's namespace refuses
     `setgroups`. The container runs as the root of that namespace, which is the agent's user on the server and owns
-    the build, as under runc. Only `run` is given `--rootless`, which has runsc leave out a cgroup it cannot make (an
-    agent handed none holds its containers to no limits, as under runc); `list`, `state`, `kill` and `delete` are the
-    agent's own calls, from outside those namespaces.
+    the build, as under runc. Only `run` is given `--rootless`; `list`, `state`, `kill` and `delete` are the agent's
+    own calls, from outside those namespaces.
+  - runsc run rootless makes no cgroup at all: it reads none of the config's, and its sandbox would stay in the
+    agent's own cgroup, held to nothing. So the shell that starts it, as the agent's user, makes the container's
+    cgroup beside the agent's in the one systemd hands its unit, writes its limits there and moves itself into it
+    before it starts runsc (`limits::entered`): runsc, its gofer and its sandbox, and the app in them, are held from
+    their first instruction, and the agent raises the limits in place as under root. Builds' cgroups are made under
+    `builds` there, which the agent makes with its controllers on as it starts (runc made it on its way, runsc does
+    not). Once the container is deleted, its cgroup is removed. An agent handed no cgroup holds its containers to no
+    limits, as under runc.
 - **The platform.** `WEFT_GVISOR_PLATFORM` names gVisor's platform (`systrap`, `ptrace`, `kvm`). Unset, the agent
   makes one container on runsc's default as it starts; if that says nothing in 5 s (a machine that cannot give
   systrap what it needs, as nested virtual machines often cannot) it uses `ptrace`, which runs wherever runsc does,
@@ -81,7 +89,10 @@ it keep of what runc gives it?
   namespace, and what it writes in its build is the agent's user's. With runsc started outside pasta's namespaces
   (`entering()` left empty) that test fails: the app is on the server's own network, where pasta already holds its
   port. One more, `delegation::on_systemd::with_runsc::`, holds the containers of an agent that is not root to their
-  limits in the cgroup systemd hands its unit, and raises them there. `cargo xtask` runs them where runsc (and, for
+  limits in the cgroup systemd hands its unit, and raises them there. It failed the first time it ran, on CI (run
+  48467101412): `memory.max` was empty where 268435456 was wanted, the unit's cgroups were `.control` and `agent`
+  alone, and runsc's sandbox, gofer and sentry were all in `agent`, as runsc run rootless makes no cgroup; the shell
+  that starts runsc now makes it and enters it first. `cargo xtask` runs them where runsc (and, for
   the last, systemd) is, and leaves them out and says so where it is not. Here, releases 20230807 and 20261207.2 pass
   every one but the last, which needs systemd and runs on CI.
 - On CI, Ubuntu 26.04's `runsc` package (release 20240729) crashed on GitHub's runner: its sentry panicked with

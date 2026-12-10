@@ -240,7 +240,16 @@ impl CommandRunner for BuildContainers {
             made.map_err(|e| error(format!("cannot prepare its container: {e}")))?;
         let to_run = self.oci.to_run().into_iter().map(|word| word.to_string_lossy().into_owned());
         let words: Vec<String> = entering.into_iter().chain(to_run).map(|word| quote(&word)).collect();
-        let line = format!("exec {} run --bundle {} {id}", words.join(" "), quote(&bundle.to_string_lossy()));
+        let group = self.cgroups.as_ref().ok().map(|parent| format!("{parent}/{id}"));
+        // runsc run rootless makes no cgroup: the shell makes the command's, holds it and enters it first.
+        let held = match &group {
+            Some(group) if self.oci.makes_no_cgroup() => {
+                format!("{} && ", crate::limits::entered(group, self.limits, self.host.swap))
+            }
+            _ => String::new(),
+        };
+        let line =
+            format!("{held}exec {} run --bundle {} {id}", words.join(" "), quote(&bundle.to_string_lossy()));
         let outer = CommandSpec {
             dir: &bundle,
             checkout: &bundle,
@@ -266,6 +275,9 @@ impl CommandRunner for BuildContainers {
         });
         drop(self.oci.call(&["delete", "--force", &id]));
         network::disconnect(&bundle);
+        if let Some(group) = group.filter(|_| self.oci.makes_no_cgroup()) {
+            crate::limits::remove(&group);
+        }
         drop(std::fs::remove_dir_all(&bundle));
         drop(std::fs::remove_dir_all(&scratch));
         let outcome = ran?;

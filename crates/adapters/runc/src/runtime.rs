@@ -149,6 +149,11 @@ impl RuncRuntime {
         drop(self.call(["kill", id, "KILL"]));
         let deleted = self.call(["delete", "--force", id]).map(|_| ());
         network::disconnect(&self.bundle(id));
+        if let Ok(parent) = &self.cgroups
+            && self.oci.makes_no_cgroup()
+        {
+            crate::limits::remove(&format!("{parent}/{id}"));
+        }
         deleted
     }
 }

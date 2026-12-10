@@ -11,7 +11,7 @@ use weft_ports::ProcessSpec;
 use crate::config::{self, Launch, NOBODY, fingerprint};
 use crate::isolation::{self, Joined};
 use crate::runtime::RuncRuntime;
-use crate::{held_to, log, network};
+use crate::{held_to, limits, log, network};
 
 impl RuncRuntime {
     /// Makes the container and starts it, detached.
@@ -79,10 +79,20 @@ impl RuncRuntime {
         // Under a umask of 022, whatever the agent's: the folders runc makes for mount points (`/etc`, the
         // build's parents) must be ones the app's user can pass through. An image app inherits its open files'.
         let raise = crate::image::open_files(&self.host, spec).map(|n| format!(" && ulimit -Sn {n}"));
+        // runsc run rootless makes no cgroup: the shell makes the container's, holds it and enters it first.
+        let held = match &self.cgroups {
+            Ok(parent) if self.oci.makes_no_cgroup() => {
+                format!(
+                    " && {}",
+                    limits::entered(&format!("{parent}/{}", spec.id), spec.limits, self.host.swap)
+                )
+            }
+            _ => String::new(),
+        };
         let mut command = Command::new("sh");
-        // nosemgrep: shell-script-built-from-values -- formats only a number, the open files' limit
+        // nosemgrep: shell-script-built-from-values -- formats a number, and words `limits::entered` quotes whole
         command
-            .args(["-c", &format!("umask 022{} && exec \"$0\" \"$@\"", raise.unwrap_or_default())])
+            .args(["-c", &format!("umask 022{}{held} && exec \"$0\" \"$@\"", raise.unwrap_or_default())])
             .args(isolation::entering(joined))
             .args(self.oci.to_run())
             .args(["run", "--detach", "--bundle"])

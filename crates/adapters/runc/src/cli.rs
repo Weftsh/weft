@@ -87,17 +87,24 @@ impl Oci {
         words
     }
 
-    /// Its words for `run`. runsc whose agent is not root is told so: it then goes on where it cannot make a
-    /// container's cgroup, as where the agent was handed none. It is started inside pasta's namespaces, where it
-    /// holds every capability it needs and makes no user namespace of its own. Every other call is made outside them,
-    /// as the agent's user, which needs no capability: told it is rootless there, runsc would make a user namespace to
-    /// get them, which Ubuntu (from 24.04) makes without capabilities.
+    /// Its words for `run`. runsc whose agent is not root is told so: it then makes no cgroup for the container
+    /// (`makes_no_cgroup`), which the shell that starts it makes, holds to its limits and enters first
+    /// (`limits::entered`). It is started inside pasta's namespaces, where it holds every capability it needs and makes
+    /// no user namespace of its own. Every other call is made outside them, as the agent's user, which needs no
+    /// capability: told it is rootless there, runsc would make a user namespace to get them, which Ubuntu (from 24.04)
+    /// makes without capabilities.
     pub(crate) fn to_run(&self) -> Vec<OsString> {
         let mut words = self.words();
-        if self.rootless && self.engine.gvisor() {
+        if self.makes_no_cgroup() {
             words.push("--rootless".into());
         }
         words
+    }
+
+    /// Whether its `run` leaves the container's cgroup to whoever starts it: runsc run rootless, which reads none of
+    /// the config's.
+    pub(crate) fn makes_no_cgroup(&self) -> bool {
+        self.rootless && self.engine.gvisor()
     }
 
     /// A call to it, ready for its subcommand.
