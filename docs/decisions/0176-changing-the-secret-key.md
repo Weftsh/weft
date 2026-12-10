@@ -1,0 +1,92 @@
+# 0176: Changing the secret key
+
+Date: 2026-12-10. Status: accepted. Changes decision 0041's "rotating every key means a new `WEFT_SECRET_KEY`, and
+every server installed again".
+
+## Question
+
+`WEFT_SECRET_KEY` is the one secret the control plane is started with. Everything else it guards is derived from it:
+
+- Every value it keeps sealed: variables, servers' SSH keys, cloud tokens, buckets' secrets and the answers kept under
+  idempotency keys. OAuth codes are sealed too, but live for minutes.
+- The key that signs servers' keys (decision 0041) and apps' keys (decision 0057).
+- The key that signs preview grants, share links and routers' links (decision 0014).
+
+A control plane started with another key opens none of the values, so they cannot be read. It lets no server or app
+in, so every server must be installed again, and every link is refused. The runbook for a leaked key
+(`docs/self-hosting.md`) could only say to treat it as a leak of every secret in the database. How does an operator
+change the key without losing a value, refusing a server, or taking an app down?
+
+## Decision
+
+- **Three restarts, each of every control plane, as Kubernetes rotates its encryption keys.** Each restart moves the
+  control planes one phase on:
+  1. **Accept.** The operator sets `WEFT_SECRET_KEY_NEXT` beside `WEFT_SECRET_KEY`. A control plane then opens values
+     and checks keys and grants under both, and still seals and signs under the old one. This makes every control
+     plane accept the new key before any uses it.
+  2. **Switch.** The new key goes in `WEFT_SECRET_KEY`, the old one in `WEFT_SECRET_KEY_BEFORE`. Each control plane
+     now seals and signs under the new key, and still opens and checks under both.
+  3. **End.** Once `weft secret-key status` says nothing is left under the old key, the operator removes
+     `WEFT_SECRET_KEY_BEFORE`.
+
+  A control plane that is alone on its database skips the first step: nothing else needs to accept the new key first.
+  `weft-self-host rotate-secret-key` does steps 2 and 3 for a self-hosted install, waiting for the status in between.
+- **A switched control plane seals every value again.** A pass every 30 seconds reads each kind of sealed value a
+  page at a time. It opens what is under the old key, seals it under the new one and writes it back. The write is a
+  compare-and-set on the bytes it read, so a value a person changed in between keeps their change.
+- **A server is handed its new key in the answer to a call.** When a switched control plane lets an agent in on a
+  key signed under the old key, its answer carries the server's key under the new one in `x-weft-server-key`. The
+  agent writes that key to `server-key` in its data folder (mode 0600), uses it from then on, and prefers it to
+  `WEFT_AGENT_TOKEN` when it starts. The install's `/etc/weft/agent.env` stays as it is: the agent cannot write it, and
+  `WEFT_AGENT_TOKEN` is only where it starts. Each server records the key it last called with as a short id, written
+  only when it changes. The status counts the servers still on the old key, offline ones too, by name.
+- **An app's key changes with its next deploy.**
+  - From the switch, every build is given its app's key under the new key, and the revision records which key that
+    was.
+  - Until the end, the control plane accepts an app's key under either key.
+  - A job's delivery carries the key the production revision was given, so an app built before the switch keeps
+    taking its jobs.
+  - The status lists the projects that have a deployment in service still keyed under the old key. A deploy, a
+    variable change (decision 0109) or a rollback to a revision built since the switch gives it the new key. Ending
+    the rotation before that cuts those apps off from Weft's API and their jobs.
+- **Routers accept a grant under either key until the end.** The routing table hands each router every public key
+  the control plane checks grants under. So a router accepts a share link made before the switch, and a sign-in
+  made after it, without waiting for its table. Once the rotation ends, grants signed under the old key stop at
+  every router as its table arrives. Preview sessions sign in again; share links are made again.
+- **A control plane refuses to start holding no key some sealed value is under.** Before it serves, it tries every
+  sealed value it keeps under the keys it holds. If any opens under none of them, it says how many there are and which
+  variable would open them, and stops. This stops an operator who ends too early, or who starts one control
+  plane with an old configuration in the middle of a rotation. Apps keep serving meanwhile, as they do whenever the
+  control plane is down.
+- **What the status says.** `weft secret-key status` (`secret_key.status`, for the operator alone) gives:
+  - this control plane's phase;
+  - the id of each key it holds;
+  - how many values of each kind are under the old key;
+  - the servers and deployments still keyed under it.
+
+  "Nothing left" is all of those at zero. It is in the contract like every operation, so the API, the CLI and MCP
+  all have it.
+- **What is modelled.** `specs/tla/SecretKey.tla` holds that no phase leaves a value some control plane cannot open
+  or a server some control plane refuses. It also holds that the pass loses no write, and that once every control
+  plane is switched everything comes under the new key. Three shortcuts must break:
+  - switching a control plane while another holds the old key alone;
+  - writing back without the compare-and-set;
+  - ending once every control plane is switched without asking what is left.
+
+## Why
+
+- A leak of `WEFT_SECRET_KEY` is the worst a self-hoster can have short of the database itself. Before this, the only
+  remedy was every secret replaced at its source and every server installed again. A key that changes in three
+  restarts can be changed when it is only suspected, and as a habit.
+- Each phase widens what is accepted before anything starts using the new key, and narrows it only once nothing needs
+  the old. This is how Kubernetes, Rails and most stores that encrypt at rest rotate, and the model holds it.
+- No table of control planes or heartbeats is added. The operator restarts the control planes anyway, and the start
+  check and the status catch the two mistakes that lose something.
+
+## What this leaves for later
+
+- Redeploying, by itself, every deployment still keyed under the old key. Today the status lists them for their
+  teams or the operator to deploy again.
+- A table of the control planes on a database and the keys each holds, so a control plane could refuse to switch
+  while another has not accepted the new key. Today the operator's order and the start check stand in for it.
+- Keeping the values in an outside key store (KMS, Vault) that seals them under its own key.
