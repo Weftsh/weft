@@ -6,9 +6,11 @@
 import type { Access, BypassMade, BypassToken, Firewall, ShareLinkMade } from "./access-types.ts";
 import type { AlertAddressAdded, AlertAddressRemoved, AlertAddressView } from "./alert-types.ts";
 import type { BillingView, CheckoutLink, PortalLink } from "./billing-types.ts";
+import type { Domain } from "./domain-types.ts";
 import type { EnvChanged, EnvVar } from "./env-types.ts";
 import type { Job, JobList } from "./job-types.ts";
 import type { MetricsView, UptimeView } from "./metrics-types.ts";
+import type { Network, NetworkDeleted } from "./network-types.ts";
 import type { RouterLink } from "./router-link.ts";
 import type {
   Cloud,
@@ -175,33 +177,6 @@ export interface AppView {
   readonly freezes_in_seconds?: number;
 }
 
-/** `DomainRecord`: one record to make at the DNS provider of a custom domain's zone (decision 0064). */
-export interface DomainRecord {
-  readonly type: "CNAME" | "A" | "AAAA";
-  /** Its name in its zone: `www`, or `@` for the zone itself. */
-  readonly name: string;
-  readonly zone: string;
-  readonly value: string;
-}
-
-/** `DomainView` */
-export interface Domain {
-  readonly domain: string;
-  readonly url: string;
-  /** Left out while the domain needs an address and production runs on no server yet. */
-  readonly records?: readonly DomainRecord[];
-  /** Where it stands as a visitor finds it (decision 0098); left out where the control plane does not check. */
-  readonly status?: DomainStatus;
-  /** For `elsewhere`, what it points at; for `certificate` and `unchecked`, why; for `cloudflare`, why production
-   * serves no certificate for it yet, left out once it does. */
-  readonly status_detail?: string;
-}
-
-/** Where a custom domain stands: no record yet, pointing somewhere else, pointing at production with no certificate
- * served for it yet, live, live over HTTP (a name no public authority issues for), DNS gave no answer, or resolving
- * to Cloudflare, which Weft cannot see past (decision 0102). */
-export type DomainStatus = "waiting" | "elsewhere" | "certificate" | "live" | "http" | "unchecked" | "cloudflare";
-
 /** `LogLineView` */
 export interface LogLine {
   readonly seq: number;
@@ -367,6 +342,7 @@ interface Known {
   "access.allow": Access;
   "access.deny": Access;
   "access.protect_production": Access;
+  "access.private": Access;
   "firewall.show": Firewall;
   "firewall.block": Firewall;
   "firewall.allow": Firewall;
@@ -385,6 +361,13 @@ interface Known {
   "billing.show": BillingView;
   "billing.checkout": CheckoutLink;
   "billing.portal": PortalLink;
+  "networks.list": readonly Network[];
+  "networks.show": Network;
+  "networks.create": Network;
+  "networks.delete": NetworkDeleted;
+  "networks.add": Network;
+  "networks.remove": Network;
+  "networks.previews_reach_production": Network;
 }
 
 /** What each operation answers. */

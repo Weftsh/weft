@@ -1,5 +1,8 @@
 /* The dashboard's look (decision 0042): shadcn/ui's tokens, in Weft's palette (the site's paper, ink and clay),
    with text colours dark enough to pass WCAG AA on every surface they sit on. Dark when the system is. */
+/* The UI SDK's own styles, adopted as constructed sheets under the page's CSP (decision 0120), come after the page's;
+   declared first here, its layer loses to Tailwind's, so a dialog's own classes place it, not the SDK's reset. */
+@layer ui-sdk;
 @import "tailwindcss";
 @source "../../ui/src";
 

@@ -8,7 +8,7 @@ import type { Project } from "@weft/sdk";
 import { Badge, Button, Card, Notice, Words } from "@weft/ui";
 import { useEffect, useState } from "react";
 
-import { projectHref } from "./links.ts";
+import { NETWORKS_HREF, projectHref } from "./links.ts";
 import { later } from "./later.tsx";
 import { Reveal } from "./reveal.tsx";
 import { Shell } from "./session.tsx";
@@ -149,6 +149,15 @@ function Projects() {
         <NewOrImported onMade={projects.reload} />
       </Reveal>
       <ProjectList read={projects} />
+      {/* A network needs two projects to mean anything. */}
+      {data && data.length > 1 ? (
+        <p className="text-sm text-muted-foreground">
+          Which of them reach each other at http://&lt;project&gt;.internal:{" "}
+          <a href={NETWORKS_HREF} className="font-medium text-accent underline-offset-4 hover:underline">
+            Networks
+          </a>
+        </p>
+      ) : null}
     </div>
   );
 }

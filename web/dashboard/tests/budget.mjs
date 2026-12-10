@@ -7,7 +7,13 @@ import { readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 
 const BUDGET_KB = 175;
-const PAGES = ["out/index.html", "out/project/index.html", "out/servers/index.html", "out/team/index.html"];
+const PAGES = [
+  "out/index.html",
+  "out/project/index.html",
+  "out/servers/index.html",
+  "out/networks/index.html",
+  "out/team/index.html",
+];
 
 let failed = false;
 for (const page of PAGES) {

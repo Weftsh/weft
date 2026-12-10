@@ -195,6 +195,7 @@ it, as its ACME client would have.
 | 150 | A private project is not checked from outside (decision 0167): on `up.sh`'s stack, `weft uptime shop` (private since flow 142) had read "up" for 383 checks, every one the router's 404 for a name it does not serve to visitors; with the control plane on this build from 10:21:40, shop's newest check stayed 10:21 while site's were made at 10:22, 10:23 and 10:24 (200). `weft uptime shop` still shows the checks made before, and says it is checked from outside, still to change | 2026-12-10 | Pass |
 | 151 | A private project shows the address its networks reach (decision 0167): on `up.sh`'s stack on this build, `weft projects list` and `weft projects get shop` gave shop's URL as `http://shop.internal` (every public project's stayed `https://<name>.weft.localhost`), `--json` with `"private": true`; `weft deployments list shop` gave each deployment `http://shop.internal`; `weft uptime shop` said "shop is private: it has no public address, so nothing checks it from outside" where flow 150 still listed its old checks, while `weft uptime site` read 396 of 396. In Chrome, signed in as octocat at 1280 and 390 wide: the list, shop's page and its deployments showed "Private" and `http://shop.internal` as words, no link to it on the page, and the Domains tab said why shop can have no domain, with no form to add one; no sideways scroll at either width | 2026-12-10 | Pass |
 | 152 | The Access tab makes a project private or public (decision 0167): on `up.sh`'s stack of flow 151, in Chrome signed in as octocat at 1280 and 390 wide, shop's Access tab began "Private: visitors are answered 404, and only the projects in its networks reach it, at http://shop.internal. The rows below hold once it is public again." with "Make public" marked for a person to confirm, while the router answered `Host: shop.weft.localhost` 404; "Make public" turned the row to "Public: visitors reach shop at its own address", the header linked `https://shop.weft.localhost` again and the router answered 200; "Make private" put the row, the Private mark and `http://shop.internal` back, and the router answered 404 again. storefront, which answers on `www.storefront.example`, was refused with "storefront answers on www.storefront.example: remove its custom domains first, as a private project has no public address"; no sideways scroll at either width | 2026-12-10 | Pass |
+| 153 | The Networks page (decision 0167): on `up.sh`'s stack, in Chrome signed in as octocat at 1280 and 390 wide, with front's `/call/shop/caller` asked through the router after each change made on the page: the card `shop` read "shop holds front, shop and site: each reaches the others at http://<project>.internal." and front's call reached shop (200, "called by team:team_default:project:front:environment:production, checked"); "Take out" on front made shop answer it 403 "front shares no network with shop."; "New network" made `pair` ("Made the network pair: put projects in it below."), "Put in" front and then shop, the select back at "Pick one" each time, and the call reached shop again; "Let previews reach production" turned pair's line to "Previews reach the same branch's previews, and production where a project has none."; deleting pair, its name typed in a dialog centred over the page, made shop answer 403 again, and putting front back in shop 200. Each answer had changed by the first call after the page showed the change (3 to 15 ms). front's Access tab read "In shop, with shop and site: each reaches the others at http://<project>.internal." with "See networks" leading to the page, and the list of projects linked `/networks/`; no sideways scroll at either width. The first screenshots showed every confirm dialog at the window's top left, its title above it: fixed here (see Known fixes) | 2026-12-10 | Pass |
 
 ### 1. A static site
 
@@ -4832,3 +4833,19 @@ private", read them again, ask the router (404). Then press "Make private" on st
 with why.
 
 Last run 10 December 2026: see row 152.
+
+### 153. The Networks page
+
+The stack of flow 152, on this build, front, shop and site in the network `shop`. In Chrome at 127.0.0.1:4700/networks/,
+signed in with the GitHub stand-in as octocat, at 1280 and 390 wide, change the networks on the page and, after each
+change, have front call shop through the router (acme/front's `/call/<project>/<path>`, flow 144):
+
+```sh
+curl -s -H 'Host: front.weft.localhost' http://127.0.0.1:8080/call/shop/caller   # "shop answered 200: called by ..." or 403
+```
+
+Take front out of `shop` (403); make `pair` with "New network", put front and shop in it (200); let its previews reach
+production; delete it, typing its name (403); put front back in `shop` (200). Then read front's Access tab, follow "See
+networks", and find the link to the page under the list of projects.
+
+Last run 10 December 2026: see row 153.

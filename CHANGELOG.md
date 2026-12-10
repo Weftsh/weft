@@ -210,6 +210,9 @@ The first release, 0.1.0, will hold everything below.
   its Domains tab says why it can have no domain.
   A project's Access tab says whether it is private, and a member makes it private or public again there, as
   `weft access private` does; a project with custom domains is refused, and told why.
+  A team's private networks have a page in the dashboard, reached from the list of projects and from each project's
+  Access tab, which says the networks it is in: a member makes a network, puts projects in it and takes them out, lets
+  its previews reach production, and deletes it, as `weft networks` does.
 
 ### Security
 
@@ -236,6 +239,9 @@ The first release, 0.1.0, will hold everything below.
   contract, and a skill that teaches coding agents to deploy and debug.
 - An agent that drives a browser of its own, as agent-browser does, can tell every control on every dashboard page
   apart by its role and name: each deployment's Promote, each server's Copy and each Save says what it acts on.
+- The dashboard's dialogs that ask for a thing's name before it goes (a variable, a domain, a token, a network) open in
+  the middle of the window over the page, with their title and what they will do in view; they had opened at its top
+  left, their title above the window.
 - Self-host the control plane on your own server in one command, or use the hosted service.
 - The HTTP API as an OpenAPI 3.1 document, served by every control plane at `/v1/openapi.json`, to generate a
   client from.
