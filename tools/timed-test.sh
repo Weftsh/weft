@@ -4,10 +4,11 @@
 # under 5 minutes, later deploys under 3; decision 0123), run by the heavy suites' workflow and by hand. It carries out
 # specs/features/timed.feature, saying each step as it holds.
 #
-#   tools/timed-test.sh build          this tree built and published as release 0.0.1, as a user who has cargo
+#   tools/timed-test.sh build          this tree built and published as releases 0.0.1 and 0.0.2, by a user with cargo
 #   sudo tools/timed-test.sh ssh-install   on a fresh server: a control plane installs Weft on it over SSH
 #   sudo tools/timed-test.sh first-live    the same, then a Next.js app (tools/timed/next-app) deployed and changed
-#   sudo tools/timed-test.sh self-host     on a fresh server: install/self-host.sh, then a first deploy
+#   sudo tools/timed-test.sh self-host     on a fresh server: install/self-host.sh, then a first deploy, then the
+#                                          script again to upgrade to 0.0.2 and to go back to 0.0.1
 #
 # Each timed part installs Weft on the machine it runs on, as root, as systemd services, so it needs a fresh Ubuntu or
 # Debian server: GitHub's runners are one, and each part runs on a runner of its own. It refuses a machine with Weft on
@@ -21,8 +22,10 @@
 # the server to the app answering through the router; then a change to its page is deployed, the clock running from
 # that deploy to the change answering.
 # self-host runs install/self-host.sh as its first line says, then deploys a folder with the weft command it
-# installed; the clock runs from the script's start to the site answering through the router. Logs and each step's
-# time go to target/timed-test/log. Needs git, python3, openssl, curl and ss, and sshd for ssh-install.
+# installed; the clock runs from the script's start to the site answering through the router. Then, untimed, it runs
+# the script again as a self-hoster upgrades, naming 0.0.2, and again naming 0.0.1 to go back (decision 0175), with a
+# visitor asking for the site throughout, every answer counted. Logs and each step's time go to target/timed-test/log.
+# Needs git, python3, openssl, curl and ss, and sshd for ssh-install.
 set -eEuo pipefail
 PART=${1:-}
 case "$PART" in build | ssh-install | first-live | self-host) ;; *)
@@ -33,7 +36,7 @@ esac
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 U=${WEFT_TIMED_DIR:-$ROOT/target/timed-test}
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$ROOT/target}
-VERSION=0.0.1 CP=4783 WWW=4784 SSH=2283
+VERSION=0.0.1 NEXT=0.0.2 CP=4783 WWW=4784 SSH=2283
 TARGET=$([ "$(uname -m)" = aarch64 ] && echo aarch64 || echo x86_64)-unknown-linux-musl
 OUT=$U/www/v$VERSION
 LOG=$U/log
@@ -54,28 +57,37 @@ if [ "$PART" = build ]; then
   [ -f "$U/release.pem" ] || (umask 077 && openssl genpkey -algorithm ed25519 -out "$U/release.pem" 2> /dev/null)
   # The key's public half, raw and in hexadecimal, as the Release workflow builds it into the agent.
   PUB=$(openssl pkey -in "$U/release.pem" -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n')
-  say "building this tree as release $VERSION"
-  (cd "$ROOT" && WEFT_VERSION=$VERSION WEFT_RELEASE_PUBLIC_KEY=$PUB \
-    cargo build --locked -q -p weft-control-plane -p weft-agent -p weft-router -p weft-cli)
   B=$CARGO_TARGET_DIR/debug pack=$U/pack
-  rm -rf "$U/www" "$pack" && mkdir -p "$OUT" "$pack/server" "$pack/control-plane"
-  cp "$B/weft-agent" "$B/weft-router" "$pack/server/"
-  cp "$B/weft-control-plane" "$B/weft" "$pack/control-plane/"
-  cp -R "$ROOT/web/dashboard/out" "$pack/control-plane/dashboard"
-  chmod -R a+rX "$pack" && chmod 0755 "$pack"/server/* "$pack"/control-plane/weft*
-  tar --sort=name --owner=0 --group=0 --numeric-owner -C "$pack/server" \
-    -czf "$OUT/weft-$VERSION-$TARGET.tar.gz" weft-agent weft-router
-  tar --sort=name --owner=0 --group=0 --numeric-owner -C "$pack/control-plane" \
-    -czf "$OUT/weft-control-plane-$VERSION-$TARGET.tar.gz" weft-control-plane weft dashboard
-  (cd "$OUT" && sha256sum -- weft-*.tar.gz > SHA256SUMS)
-  openssl pkeyutl -sign -inkey "$U/release.pem" -rawin -in "$OUT/SHA256SUMS" -out "$OUT/SHA256SUMS.sig"
-  cp "$B/weft" "$B/weft-control-plane" "$U/" && rm -rf "$pack" && chmod -R a+rX "$U/www" "$U/weft" "$U/weft-control-plane"
-  say "release $VERSION published in $OUT"
+  rm -rf "$U/www"
+  publish() { # <version>: this tree built as that release and published beside the others
+    local v=$1 out=$U/www/v$1
+    say "building this tree as release $v"
+    (cd "$ROOT" && WEFT_VERSION=$v WEFT_RELEASE_PUBLIC_KEY=$PUB \
+      cargo build --locked -q -p weft-control-plane -p weft-agent -p weft-router -p weft-cli)
+    rm -rf "$pack" && mkdir -p "$out" "$pack/server" "$pack/control-plane"
+    cp "$B/weft-agent" "$B/weft-router" "$pack/server/"
+    cp "$B/weft-control-plane" "$B/weft" "$pack/control-plane/"
+    cp -R "$ROOT/web/dashboard/out" "$pack/control-plane/dashboard"
+    chmod -R a+rX "$pack" && chmod 0755 "$pack"/server/* "$pack"/control-plane/weft*
+    tar --sort=name --owner=0 --group=0 --numeric-owner -C "$pack/server" \
+      -czf "$out/weft-$v-$TARGET.tar.gz" weft-agent weft-router
+    tar --sort=name --owner=0 --group=0 --numeric-owner -C "$pack/control-plane" \
+      -czf "$out/weft-control-plane-$v-$TARGET.tar.gz" weft-control-plane weft dashboard
+    (cd "$out" && sha256sum -- weft-*.tar.gz > SHA256SUMS)
+    openssl pkeyutl -sign -inkey "$U/release.pem" -rawin -in "$out/SHA256SUMS" -out "$out/SHA256SUMS.sig"
+    rm -rf "$pack"
+    say "release $v published in $out"
+  }
+  # The next release first, for self-host to upgrade to and go back from; this one last, as every part installs it
+  # and runs its control plane and weft command.
+  publish "$NEXT"
+  publish "$VERSION"
+  cp "$B/weft" "$B/weft-control-plane" "$U/" && chmod -R a+rX "$U/www" "$U/weft" "$U/weft-control-plane"
   exit 0
 fi
 
 [ "$(id -u)" = 0 ] || fail "run this as root (sudo), on a fresh server Weft may be installed on"
-[ -f "$OUT/SHA256SUMS" ] || fail "no release to install: run $0 build first"
+[ -f "$OUT/SHA256SUMS" ] && [ -f "$U/www/v$NEXT/SHA256SUMS" ] || fail "no releases to install: run $0 build first"
 for path in /etc/weft /var/lib/weft /etc/systemd/system/weft-agent.service; do
   [ -z "$(ls -A "$path" 2> /dev/null)" ] || fail "Weft is on this machine already ($path): this is for a fresh server"
 done
@@ -231,3 +243,71 @@ took=$(since "$start")
 say "the site answered $took s after self-hosting began"
 within "$took" 600 || fail "over 10 minutes"
 holds "Then the site answers on its address, under 10 minutes after self-hosting began"
+
+
+# Then the self-hoster's upgrade and going back (decision 0175): the script run again as its first line says, naming
+# the next release, then the one before, each one command, with visitors on the site throughout. Untimed: a person's
+# upgrade waits on nothing but apt and the download, which the first install timed.
+holds "Given a self-hosted Weft serving a site, with visitors on it"
+python3 - "$http_port" "hello.$domain" "$R/visitors-stop" "$LOG/visitors.json" << 'PY' &
+import json, os, sys, time, urllib.request
+port, host, stop, out = sys.argv[1:5]
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+answered, failed = 0, []
+while not os.path.exists(stop):
+    try:
+        with opener.open(urllib.request.Request(f"http://127.0.0.1:{port}/", headers={"Host": host}), timeout=5) as r:
+            if b"Hello from a self-hosted Weft" in r.read():
+                answered += 1
+            else:
+                failed.append([time.time(), "another answer"])
+    except Exception as error:
+        failed.append([time.time(), str(error)])
+    time.sleep(0.02)
+json.dump({"answered": answered, "failed": failed}, open(out, "w"))
+PY
+VISITORS=$!
+PIDS+=($VISITORS)
+token=$(cat /etc/weft/token)
+self_host_again() { # <version>: the script run again, naming it
+  WEFT_VERSION=$1 WEFT_RELEASES_URL=http://127.0.0.1:$WWW bash "$ROOT/install/self-host.sh" 2>&1 |
+    stamped > "$LOG/self-host-$1.log"
+}
+runs() { # <version>: the control plane names it, this server's agent runs it and calls in, and its router is its
+  local named pid
+  named=$(weft agents rollout --json | python3 -c 'import json, sys; print(json.load(sys.stdin)["release"])')
+  [ "$named" = "$1" ] || return 1
+  weft servers list --json | python3 -c '
+import json, sys
+servers = json.load(sys.stdin)
+sys.exit(0 if any(s["agent_version"] == sys.argv[1] and s["status"] == "online" for s in servers) else 1)' "$1" ||
+    return 1
+  [ "$(readlink /var/lib/weft/releases/current)" = "$1" ] || return 1
+  pid=$(systemctl show -p MainPID --value weft-router)
+  [ "$(readlink "/proc/$pid/exe")" = "/var/lib/weft/releases/$1/weft-router" ]
+}
+start=$(now)
+self_host_again "$NEXT"
+holds "When it is upgraded by running the self-host script again, naming the next release"
+wait_for "the control plane, this server's agent and its router on $NEXT" 120 runs "$NEXT"
+answers || fail "the site stopped answering on $NEXT"
+say "upgraded to $NEXT in $(since "$start") s"
+holds "Then its control plane, agent and router run the next release, and the site answers"
+start=$(now)
+self_host_again "$VERSION"
+holds "When it is put back by running the self-host script again, naming the release before"
+wait_for "the control plane, this server's agent and its router back on $VERSION" 120 runs "$VERSION"
+answers || fail "the site stopped answering on $VERSION"
+[ "$(cat /etc/weft/token)" = "$token" ] || fail "the operator's token changed"
+say "back on $VERSION in $(since "$start") s"
+holds "Then its control plane, agent and router run the release before, and the site answers to the same token"
+touch "$R/visitors-stop" && wait "$VISITORS"
+python3 - "$LOG/visitors.json" << 'PY' || fail "visitors went unanswered (log in $LOG/visitors.json)"
+import json, sys
+seen = json.load(open(sys.argv[1]))
+print("  visitors answered:", seen["answered"], "; not answered:", len(seen["failed"]))
+for when, what in seen["failed"][:20]:
+    print(f"    {when:.3f} {what}")
+sys.exit(1 if seen["failed"] or not seen["answered"] else 0)
+PY
+holds "And every visitor was answered, through the upgrade and going back"
