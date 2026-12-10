@@ -167,7 +167,8 @@ impl BuildContainers {
         user: (u32, u32),
     ) -> Result<(PathBuf, PathBuf), String> {
         let (bundle, rootfs, scratch) = self.folders(id, user).map_err(|e| e.to_string())?;
-        let forwards = Forwards { inward: None, outward: isolation::outward(&self.passed, spec.reach) };
+        let forwards =
+            Forwards { inward: None, outward: isolation::outward(&self.passed, spec.reach), caller: None };
         let on_server = crate::image::on_server(&self.host, user);
         // Under gVisor none yet: runsc runs it on the server's network (decision 0107).
         let gvisor = self.oci.engine.gvisor();
@@ -187,6 +188,7 @@ impl BuildContainers {
             toolchain: spec.toolchain,
             gvisor,
             network: joined.as_ref(),
+            hosts: None,
         };
         let written = serde_json::to_vec_pretty(&build_config(&common, spec, &rootfs, &scratch))
             .map_err(std::io::Error::from)

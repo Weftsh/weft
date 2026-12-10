@@ -33,6 +33,20 @@ pub struct ProcessSpec {
     /// The folders of the runtime its build ran on (decision 0090), each `bin` first on its `PATH`, in order: a
     /// runtime with containers shows them read-only, at the paths they have on the server.
     pub toolchain: Vec<PathBuf>,
+    /// How it calls the other apps of its team by name (decision 0167), where the runtime takes calls
+    /// (`Runtime::takes_calls`).
+    pub calls: Option<ProcessCalls>,
+}
+
+/// What lets an app call the other apps of its team by name, as `http://<project>.internal` (decision 0167).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProcessCalls {
+    /// The port on the server's loopback the router takes this revision's calls on: its own port 80, in a network of
+    /// its own, is forwarded there, so the router knows which app called.
+    pub port: u16,
+    /// The file it is shown as `/etc/hosts`: the server's, with each of the team's projects named `<name>.internal`
+    /// at its own loopback. Changed in place as the team's projects change, so a running app sees each new one.
+    pub hosts: PathBuf,
 }
 
 /// An app's image, as a runtime with containers runs it.
@@ -124,6 +138,13 @@ pub trait Runtime {
         None
     }
 
+    /// Whether this runtime gives an app's calls to its team's other apps a port of their own (`ProcessSpec::calls`):
+    /// one whose apps have networks of their own. One that does not leaves `calls` unused, and its apps reach no
+    /// other app by name.
+    fn takes_calls(&self) -> bool {
+        false
+    }
+
     /// Whether this runtime can snapshot processes on this server, and why not when it cannot: said once as
     /// the agent starts. A runtime that never can keeps this answer.
     fn snapshots(&self) -> Result<(), String> {
@@ -197,6 +218,10 @@ impl<R: Runtime + ?Sized> Runtime for Arc<R> {
 
     fn listening(&self, id: &str) -> Option<bool> {
         (**self).listening(id)
+    }
+
+    fn takes_calls(&self) -> bool {
+        (**self).takes_calls()
     }
 
     fn snapshots(&self) -> Result<(), String> {

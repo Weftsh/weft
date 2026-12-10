@@ -42,6 +42,7 @@ fn run(server: &Server, id: &str, cpu_ms: u64, memory_mb: u64) {
         limits: AppLimits::for_environment(EnvTarget::Preview),
         image: None,
         toolchain: Vec::new(),
+        calls: None,
     };
     server.runtime.start(&spec).unwrap();
     server.runtime.set_usage(id, Usage { cpu_ms, memory_mb });

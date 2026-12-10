@@ -40,11 +40,62 @@ fn forwards_out_only_the_proxies_and_what_it_is_handed_never_an_apps_port() {
 }
 
 #[test]
+fn never_sends_a_call_to_a_proxy() {
+    let proxied = passed(&[
+        ("HTTPS_PROXY", "http://127.0.0.1:3128"),
+        ("NO_PROXY", "localhost,.example.com"),
+        ("LANG", "C"),
+    ]);
+    assert_eq!(
+        not_proxying_calls(&proxied),
+        passed(&[
+            ("HTTPS_PROXY", "http://127.0.0.1:3128"),
+            ("NO_PROXY", "localhost,.example.com,.internal"),
+            ("LANG", "C"),
+            ("no_proxy", ".internal"),
+        ])
+    );
+    let kept = passed(&[("http_proxy", "http://p:8080"), ("no_proxy", ".internal"), ("NO_PROXY", "")]);
+    assert_eq!(
+        not_proxying_calls(&kept),
+        passed(&[("http_proxy", "http://p:8080"), ("no_proxy", ".internal"), ("NO_PROXY", ".internal")])
+    );
+    assert_eq!(
+        not_proxying_calls(&passed(&[("LANG", "C")])),
+        passed(&[("LANG", "C")]),
+        "no proxy, nothing to say"
+    );
+}
+
+#[test]
 fn says_what_pasta_forwards() {
     let none = Forwards::default();
     assert_eq!((none.inward(), none.outward()), ("none".to_owned(), "none".to_owned()));
-    let both = Forwards { inward: Some((21000, 80)), outward: vec![3128, 8080] };
+    let both = Forwards { inward: Some((21000, 80)), outward: vec![3128, 8080], caller: None };
     assert_eq!((both.inward(), both.outward()), ("127.0.0.1/21000:80".to_owned(), "3128,8080".to_owned()));
+    let calling = Forwards { caller: Some(21901), ..both };
+    assert_eq!(calling.outward(), "3128,8080,80:21901", "its own port 80 is its caller port on the server's");
+    assert_eq!(Forwards { caller: Some(21901), ..Forwards::default() }.outward(), "80:21901");
+}
+
+#[test]
+fn forwards_an_apps_calls_unless_its_image_listens_where_they_go() {
+    use weft_domain::ImageConfig;
+    use weft_ports::{ImageProcess, ProcessCalls};
+    let calls = ProcessCalls { port: 21901, hosts: PathBuf::from("/var/lib/weft/calls-hosts") };
+    let app = crate::runtime::tests::spec("prj_1.rev_1.web", "", Path::new("/b"));
+    assert_eq!(caller(&app), None, "no calls, nothing forwarded");
+    let calling = weft_ports::ProcessSpec { calls: Some(calls), ..app };
+    assert_eq!(caller(&calling), Some(21901));
+    let image = |port: u16| ImageProcess {
+        rootfs: PathBuf::from("/b/rootfs"),
+        config: ImageConfig { exposed_ports: vec![port], ..ImageConfig::default() },
+        port: 20001,
+    };
+    let on_3000 = weft_ports::ProcessSpec { image: Some(image(3000)), ..calling.clone() };
+    assert_eq!(caller(&on_3000), Some(21901));
+    let on_80 = weft_ports::ProcessSpec { image: Some(image(80)), ..calling };
+    assert_eq!(caller(&on_80), None, "nginx on 80 keeps it: pasta cannot listen there too");
 }
 
 #[test]

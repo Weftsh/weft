@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use weft_domain::AppLimits;
-use weft_ports::{ProcessSpec, ProcessStatus, Usage};
+use weft_ports::{ProcessCalls, ProcessSpec, ProcessStatus, Usage};
 
 /// The most a request or an answer may be: an app's variables, with room to spare.
 pub(crate) const MOST_BYTES: u64 = 4 * 1024 * 1024;
@@ -64,6 +64,16 @@ pub(crate) struct Spec {
     pub(crate) env: Vec<(String, String)>,
     pub(crate) limits: Limits,
     pub(crate) toolchain: Vec<PathBuf>,
+    /// How it calls its team's other apps (decision 0167): none from an agent of an earlier release.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) calls: Option<Calls>,
+}
+
+/// `ProcessCalls` on the wire.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub(crate) struct Calls {
+    pub(crate) port: u16,
+    pub(crate) hosts: PathBuf,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -94,6 +104,7 @@ impl Spec {
             env: spec.env.clone(),
             limits: Limits::of(spec.limits),
             toolchain: spec.toolchain.clone(),
+            calls: spec.calls.as_ref().map(|calls| Calls { port: calls.port, hosts: calls.hosts.clone() }),
         })
     }
 
@@ -107,6 +118,7 @@ impl Spec {
             limits: self.limits.app(),
             image: None,
             toolchain: self.toolchain,
+            calls: self.calls.map(|calls| ProcessCalls { port: calls.port, hosts: calls.hosts }),
         }
     }
 }

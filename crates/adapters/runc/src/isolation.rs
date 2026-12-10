@@ -34,6 +34,10 @@ pub(crate) const RESOLVER: &str = "resolv.conf";
 /// through the container's own.
 const PROXIES: [&str; 4] = ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"];
 
+/// The port an app calls another of its team's on, as `http://<project>.internal` (decision 0167): its own loopback's,
+/// which pasta forwards to the app's caller port on the server's, where the router takes the call as this app's.
+pub(crate) const CALLED_ON: u16 = 80;
+
 /// What pasta forwards between a container's network and the server's loopback.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Forwards {
@@ -41,6 +45,8 @@ pub(crate) struct Forwards {
     pub(crate) inward: Option<(u16, u16)>,
     /// Ports on the server's loopback the container reaches at the same port on its own.
     pub(crate) outward: Vec<u16>,
+    /// The app's caller port on the server's loopback, which its own `CALLED_ON` is forwarded to.
+    pub(crate) caller: Option<u16>,
 }
 
 impl Forwards {
@@ -51,10 +57,10 @@ impl Forwards {
 
     /// pasta's `--tcp-ns`.
     pub(crate) fn outward(&self) -> String {
-        if self.outward.is_empty() {
-            return "none".to_owned();
-        }
-        self.outward.iter().map(u16::to_string).collect::<Vec<_>>().join(",")
+        let same = self.outward.iter().map(u16::to_string);
+        let called = self.caller.map(|port| format!("{CALLED_ON}:{port}"));
+        let all: Vec<String> = same.chain(called).collect();
+        if all.is_empty() { "none".to_owned() } else { all.join(",") }
     }
 }
 
@@ -69,6 +75,35 @@ pub(crate) struct Joined {
     pub(crate) user: bool,
     /// The file it is shown as `/etc/resolv.conf` (`resolver`).
     pub(crate) resolver: PathBuf,
+}
+
+/// The settings that say where a proxy is not used.
+const NOT_PROXIED: [&str; 2] = ["NO_PROXY", "no_proxy"];
+
+/// The names an app calls its team's others by (decision 0167), as a proxy setting names them.
+const INTERNAL: &str = ".internal";
+
+/// `passed`, the agent's settings, with `INTERNAL` among the names no proxy is used for, wherever they name a proxy: an
+/// app's call to another of its team's goes to its own loopback, never to a proxy, which could not reach it.
+pub(crate) fn not_proxying_calls(passed: &[(String, String)]) -> Vec<(String, String)> {
+    let proxied = passed.iter().any(|(name, _)| PROXIES.contains(&name.as_str()));
+    let mut settings: Vec<(String, String)> = passed
+        .iter()
+        .map(|(name, value)| match NOT_PROXIED.contains(&name.as_str()) {
+            true if !value.split(',').any(|entry| entry.trim() == INTERNAL) => {
+                let joined =
+                    if value.trim().is_empty() { INTERNAL.to_owned() } else { format!("{value},{INTERNAL}") };
+                (name.clone(), joined)
+            }
+            _ => (name.clone(), value.clone()),
+        })
+        .collect();
+    for name in NOT_PROXIED {
+        if proxied && !passed.iter().any(|(given, _)| given == name) {
+            settings.push((name.to_owned(), INTERNAL.to_owned()));
+        }
+    }
+    settings
 }
 
 /// The ports on the server's loopback a container may reach: the proxies `passed` names there, then `reach`; never
@@ -169,19 +204,41 @@ pub(crate) fn connect(
 }
 
 /// The network an app's container joins: its `PORT` forwarded in (an image app's to the port its image listens on),
-/// and a proxy on the server's loopback forwarded out (never for an image app, which is given none of the agent's
-/// settings).
+/// a proxy on the server's loopback forwarded out (never for an image app, which is given none of the agent's
+/// settings), and its calls to its team's other apps (`caller`).
 pub(crate) fn for_app(runtime: &RuncRuntime, spec: &ProcessSpec) -> Result<Joined, String> {
     let bundle = runtime.bundle(&spec.id);
     let user = crate::image::on_server(&runtime.host, runtime.user_for(spec));
+    let caller = caller(spec);
+    if spec.calls.is_some() && caller.is_none() {
+        let said = format!(
+            "weft: its image listens on port {CALLED_ON}, where calls to the team's other apps go: it calls none of them by name\n"
+        );
+        let log = std::fs::OpenOptions::new().append(true).open(runtime.log(&spec.id));
+        drop(log.and_then(|mut log| std::io::Write::write_all(&mut log, said.as_bytes())));
+    }
     let forwards = match &spec.image {
-        Some(image) => Forwards { inward: Some((image.port, image.config.port())), outward: Vec::new() },
-        None => {
-            Forwards { inward: port(spec).map(|port| (port, port)), outward: outward(&runtime.passed, &[]) }
+        Some(image) => {
+            Forwards { inward: Some((image.port, image.config.port())), outward: Vec::new(), caller }
         }
+        None => Forwards {
+            inward: port(spec).map(|port| (port, port)),
+            outward: outward(&runtime.passed, &[]),
+            caller,
+        },
     };
     let joined = connect(&bundle, user, runtime.host.root, &forwards)?;
     Ok(Joined { user: joined.user || spec.image.is_some(), ..joined })
+}
+
+/// The caller port `spec`'s calls are forwarded to (decision 0167): none where it has none, or where its image listens
+/// on `CALLED_ON` itself, which pasta cannot take too; that app calls no other by name, and says so in its output.
+pub(crate) fn caller(spec: &ProcessSpec) -> Option<u16> {
+    let calls = spec.calls.as_ref()?;
+    if spec.image.as_ref().is_some_and(|image| image.config.port() == CALLED_ON) {
+        return None;
+    }
+    Some(calls.port)
 }
 
 /// The port an app's process is to listen on: its `PORT`; none for a worker.

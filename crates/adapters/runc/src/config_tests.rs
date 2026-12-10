@@ -1,4 +1,5 @@
 use weft_domain::EnvTarget;
+use weft_ports::ProcessCalls;
 
 use super::*;
 
@@ -15,6 +16,7 @@ fn spec() -> ProcessSpec {
         limits: AppLimits::for_environment(EnvTarget::Preview),
         image: None,
         toolchain: Vec::new(),
+        calls: None,
     }
 }
 
@@ -36,15 +38,19 @@ fn host(root: bool) -> Host {
 }
 
 fn made(root: bool, cgroup: Option<&str>) -> Value {
-    let (spec, host) = (spec(), host(root));
     let passed = [("LANG".to_owned(), "C.UTF-8".to_owned())];
+    made_from(&spec(), &host(root), &passed, cgroup)
+}
+
+fn made_from(spec: &ProcessSpec, host: &Host, passed: &[(String, String)], cgroup: Option<&str>) -> Value {
+    let root = host.root;
     let certificates = [PathBuf::from("/opt/corp/ca.pem")];
     let launch = Launch {
-        spec: &spec,
-        host: &host,
+        spec,
+        host,
         cgroup: cgroup.map(str::to_owned),
         user: if root { (998, 998) } else { (0, 0) },
-        passed: &passed,
+        passed,
         certificates: &certificates,
         output: Path::new("/var/lib/weft/run/prj_1.rev_1.web.log"),
         criu: Path::new("/var/lib/weft/run/bundles/prj_1.rev_1.web/criu.conf"),
@@ -222,6 +228,42 @@ fn runs_its_command_with_its_own_variables_and_none_of_the_agents() {
         "node server.js",
         "the command is an argument, never pasted into a script"
     );
+}
+
+/// An app calls its team's others as `http://<project>.internal` (decision 0167): never through a proxy the agent passes
+/// on, which could not reach them.
+#[test]
+fn never_sends_an_apps_calls_to_its_teams_others_through_a_proxy() {
+    let passed = [("HTTP_PROXY".to_owned(), "http://127.0.0.1:3128".to_owned())];
+    let config = made_from(&spec(), &host(true), &passed, None);
+    let env: Vec<&str> =
+        config["process"]["env"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+    for said in ["HTTP_PROXY=http://127.0.0.1:3128", "NO_PROXY=.internal", "no_proxy=.internal"] {
+        assert!(env.contains(&said), "{said} in {env:?}");
+    }
+}
+
+#[test]
+fn shows_an_app_that_calls_its_teams_others_the_agents_hosts_file_in_place_of_the_servers() {
+    let mut host = host(true);
+    host.etc.push(PathBuf::from("/etc/hosts"));
+    let mut caller = spec();
+    caller.calls = Some(ProcessCalls { port: 21901, hosts: PathBuf::from("/var/lib/weft/calls-hosts") });
+    let shown = |spec: &ProcessSpec| {
+        let mounts = mounts(&made_from(spec, &host, &[], None));
+        mounts.into_iter().filter(|(at, _, _)| at == "/etc/hosts").collect::<Vec<_>>()
+    };
+    let calls = shown(&caller);
+    assert_eq!(calls.len(), 1, "one file at /etc/hosts: {calls:?}");
+    assert_eq!(calls[0].1, "/var/lib/weft/calls-hosts");
+    assert!(calls[0].2.contains(&"ro".to_owned()), "read-only: {calls:?}");
+    let alone = shown(&spec());
+    assert_eq!(alone.len(), 1);
+    assert_eq!(alone[0].1, "/etc/hosts", "an app with no calls sees the server's");
+    assert_ne!(fingerprint(&caller), fingerprint(&spec()), "a snapshot is held to the file it was shown");
+    let mut elsewhere = caller.clone();
+    elsewhere.calls = Some(ProcessCalls { port: 21902, hosts: PathBuf::from("/var/lib/weft/calls-hosts") });
+    assert_eq!(fingerprint(&caller), fingerprint(&elsewhere), "its caller port is outside the container");
 }
 
 #[test]

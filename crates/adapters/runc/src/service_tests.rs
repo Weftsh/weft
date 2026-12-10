@@ -82,6 +82,7 @@ fn spec(id: &str, command: &str, build: &Path) -> Spec {
         limits: AppLimits::for_environment(EnvTarget::Preview),
         image: None,
         toolchain: Vec::new(),
+        calls: None,
     };
     Spec::of(&process).unwrap()
 }
@@ -361,3 +362,6 @@ mod listening;
 
 #[path = "service_answers_tests.rs"]
 mod answers;
+
+#[path = "service_calls_tests.rs"]
+mod calls;

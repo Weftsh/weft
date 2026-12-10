@@ -170,6 +170,12 @@ impl Runtime for ServiceRuntime {
         }
     }
 
+    /// The service's runc gives every app a network of its own (decision 0167); one of an earlier release reads no
+    /// calls, and its apps call no other by name until it is upgraded.
+    fn takes_calls(&self) -> bool {
+        true
+    }
+
     fn snapshots(&self) -> Result<(), String> {
         self.done(&Request::Snapshots)
     }

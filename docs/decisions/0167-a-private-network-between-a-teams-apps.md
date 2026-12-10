@@ -36,8 +36,10 @@ for previews what Vercel does, and at worst let no two apps talk unless they are
   the call. Each app container (decision 0166) gets one more forward out, from port 80 on its own loopback to a port
   on the server's loopback that the router listens on for that app alone (its caller port), and its `/etc/hosts`
   names every project of its team at `127.0.0.1`; the agent rewrites that file in place as projects come and go, so a
-  running app reaches a project added after it started. The router knows the caller by the port the call came in on,
-  which no other app can reach. A project not reachable is answered 403 with why.
+  running app reaches a project added after it started. `.internal` is among the names an app's `NO_PROXY` keeps from
+  any proxy the server passes on, which could not reach the router on the server's loopback. An image that listens on
+  port 80 inside gets neither the forward nor the file, and its log says why. The router knows the caller by the port
+  the call came in on, which no other app can reach. A project not reachable is answered 403 with why.
 - **Production calls production. A preview calls the target's preview of its own branch** (the newest ready build of
   that branch, as its preview name serves), as Vercel's Related Projects pairs them. Where the target has no preview of
   that branch, the call is refused (503, naming the branch), unless the network lets previews reach production

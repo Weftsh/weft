@@ -63,6 +63,7 @@ pub(crate) fn spec(id: &str, command: &str, build: &Path) -> ProcessSpec {
         limits: AppLimits::for_environment(EnvTarget::Preview),
         image: None,
         toolchain: Vec::new(),
+        calls: None,
     }
 }
 
