@@ -7,15 +7,17 @@ use weft_ports::{DeploymentStore, DeploymentStoreError};
 use crate::lock;
 
 #[derive(Debug, Default)]
-struct Data {
+pub(crate) struct Data {
     /// Per project, oldest first.
-    revisions: BTreeMap<ProjectId, Vec<Revision>>,
+    pub(crate) revisions: BTreeMap<ProjectId, Vec<Revision>>,
     aliases: BTreeMap<ProjectId, ProductionAlias>,
+    /// The key each revision's app was given (`crate::keyed`).
+    pub(crate) keys: BTreeMap<RevisionId, weft_ports::KeyId>,
 }
 
 /// Revisions and aliases in memory. The alias compare-and-set happens under one lock, as a transaction would.
 #[derive(Debug, Default)]
-pub struct MemoryDeployments(Mutex<Data>);
+pub struct MemoryDeployments(pub(crate) Mutex<Data>);
 
 impl DeploymentStore for MemoryDeployments {
     async fn add_revision(&self, revision: Revision) -> Result<(), DeploymentStoreError> {
@@ -113,4 +115,5 @@ mod tests {
     use super::*;
 
     weft_testkit::deployment_store_contract!((MemoryDeployments::default(), ()));
+    weft_testkit::keyed_revisions_contract!((MemoryDeployments::default(), ()));
 }

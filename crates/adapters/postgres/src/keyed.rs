@@ -1,0 +1,100 @@
+//! Which key each server and each revision's app holds (decision 0176), in `servers.keyed` and `revisions.app_key`.
+
+use weft_domain::{ProjectId, RevisionId, ServerId, TeamId};
+use weft_ports::{
+    DeploymentStoreError, InService, KeyId, KeyedRevisions, KeyedServers, ServerOnKey, ServerStoreError,
+};
+
+use crate::deployments::unavailable as revisions_away;
+use crate::servers::unavailable as servers_away;
+use crate::{PgStores, corrupt};
+
+fn key_id(table: &str, text: &str) -> Result<KeyId, String> {
+    KeyId::parse(text).ok_or_else(|| corrupt(table, format!("a key id that is not one: {text:?}")))
+}
+
+impl KeyedServers for PgStores {
+    async fn key_server(&self, server: &ServerId, key: &KeyId) -> Result<bool, ServerStoreError> {
+        let done = sqlx::query("UPDATE servers SET keyed = $2 WHERE id = $1")
+            .bind(server.as_str())
+            .bind(key.as_str())
+            .execute(&self.pool)
+            .await
+            .map_err(servers_away)?;
+        Ok(done.rows_affected() == 1)
+    }
+
+    async fn servers_off(&self, key: &KeyId) -> Result<Vec<ServerOnKey>, ServerStoreError> {
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT id, team FROM servers WHERE standing <> 'retired' AND keyed IS DISTINCT FROM $1 ORDER BY id",
+        )
+        .bind(key.as_str())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(servers_away)?;
+        let bad = |e: &dyn std::fmt::Display| servers_away(corrupt("servers", e));
+        rows.into_iter()
+            .map(|(server, team)| {
+                let server = ServerId::parse(&server).map_err(|e| bad(&e))?;
+                Ok(ServerOnKey { server, team: TeamId::parse(&team).map_err(|e| bad(&e))? })
+            })
+            .collect()
+    }
+}
+
+impl KeyedRevisions for PgStores {
+    async fn key_revision(
+        &self,
+        project: &ProjectId,
+        revision: &RevisionId,
+        key: &KeyId,
+    ) -> Result<(), DeploymentStoreError> {
+        let done = sqlx::query("UPDATE revisions SET app_key = $3 WHERE id = $2 AND project = $1")
+            .bind(project.as_str())
+            .bind(revision.as_str())
+            .bind(key.as_str())
+            .execute(&self.pool)
+            .await
+            .map_err(revisions_away)?;
+        if done.rows_affected() == 0 {
+            return Err(DeploymentStoreError::UnknownRevision(revision.clone()));
+        }
+        Ok(())
+    }
+
+    async fn revision_key(
+        &self,
+        project: &ProjectId,
+        revision: &RevisionId,
+    ) -> Result<Option<KeyId>, DeploymentStoreError> {
+        let row: Option<(Option<String>,)> =
+            sqlx::query_as("SELECT app_key FROM revisions WHERE id = $2 AND project = $1")
+                .bind(project.as_str())
+                .bind(revision.as_str())
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(revisions_away)?;
+        let text = row.and_then(|(key,)| key);
+        text.map(|text| key_id("revisions", &text).map_err(revisions_away)).transpose()
+    }
+
+    async fn in_service_off(&self, key: &KeyId) -> Result<Vec<InService>, DeploymentStoreError> {
+        let rows: Vec<(String, String)> = sqlx::query_as(concat!(
+            "SELECT project, id FROM revisions WHERE app_key IS DISTINCT FROM $1 AND (",
+            " id IN (SELECT current FROM aliases WHERE current IS NOT NULL)",
+            " OR id IN (SELECT DISTINCT ON (project, branch) id FROM revisions WHERE status = 'ready'",
+            " ORDER BY project, branch, seq DESC)) ORDER BY project, id"
+        ))
+        .bind(key.as_str())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(revisions_away)?;
+        let bad = |e: &dyn std::fmt::Display| revisions_away(corrupt("revisions", e));
+        rows.into_iter()
+            .map(|(project, revision)| {
+                let project = ProjectId::parse(&project).map_err(|e| bad(&e))?;
+                Ok(InService { project, revision: RevisionId::parse(&revision).map_err(|e| bad(&e))? })
+            })
+            .collect()
+    }
+}

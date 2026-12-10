@@ -36,7 +36,7 @@ macro_rules! joined_columns {
     };
 }
 
-fn unavailable(error: impl std::fmt::Display) -> DeploymentStoreError {
+pub(crate) fn unavailable(error: impl std::fmt::Display) -> DeploymentStoreError {
     DeploymentStoreError::Unavailable(error.to_string())
 }
 

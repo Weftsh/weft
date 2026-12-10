@@ -6,11 +6,11 @@ use weft_domain::{
 };
 use weft_ports::{DeploymentStore, DeploymentStoreError};
 
-fn project(id: &str) -> ProjectId {
+pub(crate) fn project(id: &str) -> ProjectId {
     ProjectId::parse(id).unwrap()
 }
 
-fn rev(id: &str) -> RevisionId {
+pub(crate) fn rev(id: &str) -> RevisionId {
     RevisionId::parse(id).unwrap()
 }
 

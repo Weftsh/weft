@@ -38,6 +38,7 @@ pub mod image_optimizer;
 pub mod importer;
 pub mod installation_store;
 pub mod job_queue;
+pub mod keyed;
 mod local_ports;
 pub mod log_store;
 pub mod mailer;

@@ -19,6 +19,8 @@ pub struct MemoryServers(
     pub(crate) Mutex<BTreeMap<MoveId, Move>>,
     pub(crate) crate::edges::Edges,
     pub(crate) crate::challenges::Held,
+    /// The key each server last called in with (`crate::keyed`).
+    pub(crate) Mutex<BTreeMap<ServerId, weft_ports::KeyId>>,
 );
 
 /// A placement's key, in the order `placements` lists them: by project, then environment by name.
@@ -269,4 +271,5 @@ mod tests {
 
     weft_testkit::server_store_contract!((MemoryServers::default(), ()));
     weft_testkit::move_store_contract!((MemoryServers::default(), ()));
+    weft_testkit::keyed_servers_contract!((MemoryServers::default(), ()));
 }

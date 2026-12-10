@@ -40,6 +40,7 @@ pub mod image_builds;
 pub mod images;
 pub mod import;
 pub mod jobs;
+pub mod keyed;
 pub mod logs;
 pub mod mailer;
 pub mod metrics;
@@ -100,6 +101,7 @@ pub use image_builds::{ImageBuild, ImageBuildError, ImageBuilder};
 pub use images::{FetchError, ImageError, ImageFetcher, ImageOptimizer};
 pub use import::{ImportError, ImportedProject, ImportedVariable, Importer};
 pub use jobs::{JobQueue, JobQueueError};
+pub use keyed::{InService, KeyedRevisions, KeyedServers, ServerOnKey};
 pub use logs::{
     BUILD_PROCESS, KEPT_BUILD_LINES, KEPT_BUILDS, KEPT_LOG_LINES, LogLine, LogStore, LogStoreError,
     NewLogLine,
