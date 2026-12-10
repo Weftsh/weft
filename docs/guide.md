@@ -95,10 +95,15 @@ points all three at a stand-in (`tools/e2e/cloud.mjs`).
 
 Scaling works at two levels. First, an app gets more replicas on its own server as traffic grows (decision
 0035). The router sends each request to the replica with the fewest in flight, and the agent runs enough
-replicas that none has more than eight at the busiest moment of the last ten seconds. It adds them at once, up
-to eight or what the server's memory fits, and removes them one a minute once traffic is calm. A deploy starts
-as many replicas as production runs, and the old ones leave only once the router has let go of them, so no
-request is dropped. Workers run once, and crons fire once, however many replicas there are.
+replicas that none has more than eight at the busiest moment of the last ten seconds, or fewer where the app's
+answers say a replica takes fewer (decision 0170). Once the app has answered ten requests one at a time, the
+agent keeps the middle one's time as its calm speed; when requests wait at a replica and the middle answer takes
+twice as long as that, and at least 50 ms, a replica counts as full at one fewer than the most it held. So an
+app that answers one request at a time gets a second replica with four waiting. What the agent learnt lasts
+until the app answers one at a time on a single replica again, or is deployed again. It adds replicas at once,
+up to eight or what the server's memory fits, and removes them one a minute once traffic is calm. A deploy
+starts as many replicas as production runs, and the old ones leave only once the router has let go of them, so
+no request is dropped. Workers run once, and crons fire once, however many replicas there are.
 
 A server that comes back with a new data folder (a disk replaced, the server reinstalled) builds its apps
 again by itself (decision 0036). It tells the control plane which routed revisions it has no build for, and
