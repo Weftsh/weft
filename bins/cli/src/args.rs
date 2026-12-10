@@ -135,6 +135,8 @@ pub enum Command {
     /// The operator's: move every server's agent to the control plane's release in stages, or halt it
     #[command(subcommand)]
     Agents(AgentsCommand),
+    /// The operator's: where a change of the control plane's secret key stands, and when the key before may go
+    SecretKey(crate::secret_key::SecretKeyArgs),
     /// The operator's: reports of abuse from anyone, and taking a project down or putting it back
     Abuse(crate::abuse::AbuseArgs),
     /// Serve every operation as an MCP tool over stdin and stdout, for coding agents

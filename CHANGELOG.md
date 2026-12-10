@@ -265,6 +265,10 @@ The first release, 0.1.0, will hold everything below.
   says how many values it cannot open and which setting would; `WEFT_SECRET_KEY_LOST=1` starts it anyway, those values
   left as they are, unread. While the secret key changes, it holds the next key beside it (`WEFT_SECRET_KEY_NEXT`, then
   `WEFT_SECRET_KEY_BEFORE`) and seals every value again under the new one.
+- `weft secret-key status` (and the API and MCP tool beside it), for the control plane's operator alone, says where a
+  change of the secret key stands: the keys it holds, the values still under the key before, the servers that have not
+  called in on the new key and the deployments to deploy again, and once nothing is left, that
+  `WEFT_SECRET_KEY_BEFORE` may go.
 
 ### Ways in
 

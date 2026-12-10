@@ -150,6 +150,8 @@ pub(crate) struct Weft {
     pub(crate) release: Option<String>,
     /// Servers played through the agent API as the rollout moves them, and what it told them.
     pub(crate) fleet: Option<crate::steps::agent_updates::Fleet>,
+    /// The keys the servers a scenario plays call in with, as their agents keep them (decision 0176).
+    pub(crate) secret_key: Option<Box<crate::steps::secret_key::Held>>,
     /// Where the scenario's releases are published, once its control plane names one.
     pub(crate) published: Option<crate::steps::taking::Published>,
     /// The Node releases and package managers the scenario publishes for its servers to fetch (decision 0090).

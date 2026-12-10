@@ -32,6 +32,7 @@ export interface Inputs {
   "share.create": { name: string; branch?: string; days?: string };
   "agents.rollout": Record<string, never>;
   "agents.halt": Record<string, never>;
+  "secret_key.status": Record<string, never>;
   "blobs.upload": { name: string; path: string };
   "blobs.url": { name: string; path: string; expires?: string };
   "blobs.list": { name: string; prefix?: string };
@@ -124,7 +125,7 @@ export interface Inputs {
 export type OperationId = keyof Inputs;
 
 /** What only the operator's token may do: no browser's session is ever allowed it. */
-export type OperatorOperationId = "abuse.list" | "abuse.takedown" | "abuse.restore" | "abuse.dismiss" | "agents.rollout" | "agents.halt";
+export type OperatorOperationId = "abuse.list" | "abuse.takedown" | "abuse.restore" | "abuse.dismiss" | "agents.rollout" | "agents.halt" | "secret_key.status";
 
 /** What a browser's session may be allowed, as a member of a team. */
 export type SessionOperationId = Exclude<OperationId, OperatorOperationId>;
@@ -239,6 +240,7 @@ export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
   "share.create": { id: "share.create", method: "POST", path: "/v1/projects/{name}/share", summary: "A link that opens a branch's preview for someone without GitHub, until it runs out", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "branch", summary: "The branch whose preview it opens [default: the project's production branch]", required: false, flag: false }, { name: "days", summary: "How many days it lasts, up to 30 [default: 7]", required: false, flag: false }] },
   "agents.rollout": { id: "agents.rollout", method: "GET", path: "/v1/agents/rollout", summary: "Show the agent release servers are moving to: its stage, each server that took it and how it went, and the servers that must be installed again to move", inputs: [] },
   "agents.halt": { id: "agents.halt", method: "POST", path: "/v1/agents/rollout/halt", summary: "The kill switch: no server takes the agent release from now on, and those that did go back to the version they ran before", inputs: [] },
+  "secret_key.status": { id: "secret_key.status", method: "GET", path: "/v1/secret-key", summary: "Show where a change of the control plane's secret key stands: the keys it holds, and the values, servers and deployments still under the key before, until it may be removed", inputs: [] },
   "blobs.upload": { id: "blobs.upload", method: "POST", path: "/v1/projects/{name}/blobs", summary: "A URL to PUT a file to, in the team's own bucket, for 15 minutes: the file goes straight there, never through Weft, and replaces any file at that path", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "path", summary: "Where the file is within the project: letters, digits, `.`, `_`, `-` and `=`, in parts separated by `/`, such as avatars/ada.png", required: true, flag: false }] },
   "blobs.url": { id: "blobs.url", method: "GET", path: "/v1/projects/{name}/blobs/url", summary: "A URL anyone holding it can GET a file from, straight from the team's own bucket, until it expires", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "path", summary: "Where the file is within the project: letters, digits, `.`, `_`, `-` and `=`, in parts separated by `/`, such as avatars/ada.png", required: true, flag: false }, { name: "expires", summary: "Seconds the URL lasts, 1 to 604800 (7 days) [default: 3600]", required: false, flag: false }] },
   "blobs.list": { id: "blobs.list", method: "GET", path: "/v1/projects/{name}/blobs", summary: "A project's files, by path, with their sizes and when each was written: the first thousand", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "prefix", summary: "List only the paths that start with this, such as avatars/ [default: every path]", required: false, flag: false }] },

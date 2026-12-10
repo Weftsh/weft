@@ -11,4 +11,5 @@ export const OPERATOR_ROUTES: { readonly [Id in OperatorOperationId]: readonly [
   "abuse.dismiss": ["POST", "/v1/abuse/reports/{report}/dismiss"],
   "agents.rollout": ["GET", "/v1/agents/rollout"],
   "agents.halt": ["POST", "/v1/agents/rollout/halt"],
+  "secret_key.status": ["GET", "/v1/secret-key"],
 };

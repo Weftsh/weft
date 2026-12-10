@@ -34,6 +34,7 @@ mod catalog_members;
 mod catalog_networks;
 mod catalog_projects;
 mod catalog_runs;
+mod catalog_secret_key;
 mod catalog_servers;
 mod catalog_storage;
 mod catalog_tokens;
@@ -69,6 +70,7 @@ pub mod projects;
 pub mod router_grant;
 pub mod runs;
 mod schemas;
+pub mod secret_key;
 pub mod share;
 pub mod smoke;
 pub mod storage;
@@ -152,6 +154,7 @@ pub use projects::{
 };
 pub use router_grant::{Kept, ROUTER_GRANT_MS, RouterGrant, RouterLink, RouterLinks};
 pub use runs::{RunLine, RunOutput, RunView, StartRun, run_process};
+pub use secret_key::{DeploymentOnKeyBefore, SealedValues, SecretKeyView, ServerOnKeyBefore};
 pub use share::{CreateShareLink, LONGEST_SHARE_DAYS, SHARE_COOKIE, SHARE_PATH, ShareLink, ShareLinkView};
 pub use smoke::{
     SCREENSHOTS_DIR, SMOKE_COOKIE, SMOKE_GRANT_PARAM, SMOKE_GRANT_PURPOSE, SMOKE_GRANT_SECONDS, SmokeReport,

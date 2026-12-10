@@ -44,6 +44,7 @@ mod reference;
 mod running;
 mod runs;
 mod secret;
+mod secret_key;
 mod servers;
 mod storage;
 mod tables;
@@ -264,6 +265,7 @@ fn execute(
         Command::Github(GithubCommand::Repos) => client.get("/v1/github/repositories").map(Done::GitHubRepos),
         Command::Servers(command) => servers::execute(&client, command, env, input),
         Command::Agents(command) => agents::execute(&client, command),
+        Command::SecretKey(args) => secret_key::execute(&client, args.command),
         Command::Abuse(args) => abuse::execute(&client, args.command),
         Command::Share { project, branch, days } => access::share(&client, &project, branch, days),
         Command::Members(command) => execute_members(&client, command),

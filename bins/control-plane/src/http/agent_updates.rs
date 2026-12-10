@@ -65,7 +65,8 @@ async fn halt<S: Stores>(
     Ok(Json(view(state.agent_updates().halt().await.map_err(|e| unavailable(&e))?)))
 }
 
-fn operator(caller: &Caller) -> Result<(), Failure> {
+/// Only the control plane's operator, whatever the scope check in front of the route let through.
+pub(super) fn operator(caller: &Caller) -> Result<(), Failure> {
     match caller {
         Caller::Operator => Ok(()),
         _ => Err(Failure::new(ErrorCode::Forbidden, ONLY_THE_OPERATOR)),
