@@ -109,7 +109,7 @@ impl<S: StorageStore + ?Sized, X: Sealer + ?Sized, C: Clock + ?Sized> Storage<'_
 
 /// What a secret is sealed to: its team, and the bucket and key it opens, so a sealed secret moved onto another
 /// team's row, or another bucket's, does not open.
-fn secret_context(team: &TeamId, place: &BucketPlace, access_key: &str) -> String {
+pub(crate) fn secret_context(team: &TeamId, place: &BucketPlace, access_key: &str) -> String {
     format!("bucket-secret/{}/{}/{}/{access_key}", team.as_str(), place.endpoint, place.bucket)
 }
 

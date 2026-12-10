@@ -49,7 +49,7 @@ pub struct EnvVars<'a, S, X: ?Sized, C: ?Sized> {
 }
 
 /// What a sealed value is bound to: opening it for any other project or name fails.
-fn context(project: &ProjectId, name: &EnvName) -> String {
+pub(crate) fn context(project: &ProjectId, name: &EnvName) -> String {
     format!("{project}/{name}")
 }
 

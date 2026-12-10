@@ -73,12 +73,12 @@ impl From<CloudStoreError> for CloudError {
 }
 
 /// What a sealed token is bound to: it opens for this team's account with this provider alone.
-fn token_context(team: &TeamId, kind: CloudKind) -> String {
+pub(crate) fn token_context(team: &TeamId, kind: CloudKind) -> String {
     format!("cloud-token/{}/{}", team.as_str(), kind.as_str())
 }
 
 /// What tokens were bound to before accounts were a team's: every such account is the first team's.
-fn first_teams_old_context(team: &TeamId, kind: CloudKind) -> Option<String> {
+pub(crate) fn first_teams_old_context(team: &TeamId, kind: CloudKind) -> Option<String> {
     (team == &TeamId::first()).then(|| format!("cloud-token/{}", kind.as_str()))
 }
 
