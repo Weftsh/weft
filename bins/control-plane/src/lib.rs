@@ -21,6 +21,7 @@ mod http;
 mod idempotency;
 mod importer;
 pub mod job_upkeep;
+pub mod loops;
 pub mod mail_settings;
 pub mod moving;
 pub mod names;

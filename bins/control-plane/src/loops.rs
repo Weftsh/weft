@@ -1,0 +1,126 @@
+//! The control plane's loops beside its API: the autoscaler, the moves, each server's standing, alerts, uptime and
+//! the rest. Each runs for the life of the process, so one that ends has failed, by a panic most likely, and the
+//! control plane then stops, for what runs it (systemd, a container's restart policy) to start it again. Before, each
+//! was a `tokio::spawn` nobody held: one that panicked ended alone, and the API served on with, say, no server ever
+//! looked at again. An agent whose disk filled showed it (its `eprintln!` panics then): its own loops are threads,
+//! held the same way (`weft-agent`'s `held.rs`).
+
+use std::any::Any;
+use std::collections::HashMap;
+use std::future::Future;
+
+use tokio::task::{Id, JoinError, JoinSet};
+use weft_adapter_fetch::HttpProbe;
+
+use crate::{AppState, Stores};
+
+/// The loops the control plane started, each by its name.
+#[derive(Debug, Default)]
+pub struct Loops {
+    running: JoinSet<()>,
+    names: HashMap<Id, &'static str>,
+}
+
+impl Loops {
+    /// Every loop the control plane runs beside its API, as its settings call for, started; each server's
+    /// production checked from outside through `probe`. DNS's loop is started where its publisher is chosen.
+    pub fn of<S: Stores>(state: &AppState<S>, probe: HttpProbe) -> Self {
+        let mut loops = Self::default();
+        loops.start("autoscaler", crate::autoscaler::run(state.clone()));
+        if state.plan().is_some() {
+            loops.start("billing", crate::billing::run(state.clone()));
+        }
+        loops.start("edge", crate::edge::run(state.clone()));
+        loops.start("background jobs' upkeep", crate::job_upkeep::run(state.clone()));
+        loops.start("uploads' sweep", crate::upload_sweep::run(state.clone()));
+        loops.start("moves", crate::moving::run(state.clone()));
+        loops.start("servers' standing", crate::offline::run(state.clone()));
+        if state.mails() {
+            loops.start("alerts", crate::alerts::run(state.clone()));
+        }
+        loops.start("uptime", crate::uptime::run(state.clone(), probe));
+        if state.reputation.is_some() {
+            loops.start("reputation", crate::reputation::run(state.clone()));
+        }
+        loops
+    }
+
+    /// Starts `work` on the runtime as the loop called `name`.
+    pub fn start(&mut self, name: &'static str, work: impl Future<Output = ()> + Send + 'static) {
+        let started = self.running.spawn(work);
+        self.names.insert(started.id(), name);
+    }
+
+    /// Waits for the first loop to end, and says which and how; while none was started, waits for ever.
+    pub async fn first_ended(&mut self) -> String {
+        let Some(ended) = self.running.join_next_with_id().await else {
+            return std::future::pending().await;
+        };
+        let (id, how) = match ended {
+            Ok((id, ())) => (id, "ended".to_owned()),
+            Err(error) => (error.id(), failed(error)),
+        };
+        let name = self.names.get(&id).copied().unwrap_or("unnamed");
+        format!("the {name} loop {how}")
+    }
+}
+
+fn failed(error: JoinError) -> String {
+    match error.try_into_panic() {
+        Ok(panic) => format!("panicked: {}", said(panic.as_ref())),
+        Err(_) => "was cancelled".to_owned(),
+    }
+}
+
+/// What a panic said, when it said it in words.
+fn said(panic: &(dyn Any + Send)) -> String {
+    let words = panic.downcast_ref::<&str>().map(|said| (*said).to_owned());
+    words.or_else(|| panic.downcast_ref::<String>().cloned()).unwrap_or_else(|| "(no message)".to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::Loops;
+
+    async fn steady() {
+        std::future::pending::<()>().await;
+    }
+
+    #[tokio::test]
+    async fn a_loop_that_panics_ends_the_wait_and_is_named() {
+        let mut loops = Loops::default();
+        loops.start("autoscaler", steady());
+        // What `eprintln!` does once the disk its output goes to is full.
+        loops.start("offline", async {
+            panic!("failed printing to stderr: No space left on device (os error 28)")
+        });
+        loops.start("moves", steady());
+        let ended = tokio::time::timeout(Duration::from_secs(10), loops.first_ended()).await;
+        assert_eq!(
+            ended.as_deref(),
+            Ok("the offline loop panicked: failed printing to stderr: No space left on device (os error 28)")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_loop_that_returns_ends_the_wait_too() {
+        let mut loops = Loops::default();
+        loops.start("uptime", steady());
+        loops.start("edge", async {});
+        let ended = tokio::time::timeout(Duration::from_secs(10), loops.first_ended()).await;
+        assert_eq!(ended.as_deref(), Ok("the edge loop ended"));
+    }
+
+    #[tokio::test]
+    async fn while_every_loop_runs_the_wait_goes_on() {
+        let mut loops = Loops::default();
+        loops.start("autoscaler", steady());
+        loops.start("offline", steady());
+        let ended = tokio::time::timeout(Duration::from_millis(100), loops.first_ended()).await;
+        assert!(ended.is_err(), "{ended:?}");
+        let mut none = Loops::default();
+        assert!(tokio::time::timeout(Duration::from_millis(50), none.first_ended()).await.is_err());
+    }
+}

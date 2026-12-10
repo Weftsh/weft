@@ -14,6 +14,7 @@ use weft_adapter_system::{RandomIds, SystemClock};
 use weft_adapter_vercel::VercelApi;
 use weft_adapter_webrisk::WebRisk;
 use weft_control_plane::changes::Changes;
+use weft_control_plane::loops::Loops;
 use weft_control_plane::names::{self, Publisher, Settings};
 use weft_control_plane::{AppState, Config, InMemory, Postgres, StoreSet, Stores, router};
 
@@ -291,32 +292,25 @@ async fn serve<S: Stores>(state: AppState<S>, config: &Config) -> anyhow::Result
     if config.agent_token.is_none() {
         eprintln!("servers' agents call in with their own keys; set WEFT_AGENT_TOKEN to start one by hand");
     }
-    tokio::spawn(weft_control_plane::autoscaler::run(state.clone()));
-    if state.plan().is_some() {
-        tokio::spawn(weft_control_plane::billing::run(state.clone()));
-    }
-    tokio::spawn(weft_control_plane::edge::run(state.clone()));
-    tokio::spawn(weft_control_plane::job_upkeep::run(state.clone()));
-    tokio::spawn(weft_control_plane::upload_sweep::run(state.clone()));
-    tokio::spawn(weft_control_plane::moving::run(state.clone()));
-    tokio::spawn(weft_control_plane::offline::run(state.clone()));
-    if state.mails() {
-        tokio::spawn(weft_control_plane::alerts::run(state.clone()));
-    }
     let probe = weft_control_plane::uptime::probe(std::env::var("WEFT_UPTIME_VIA").ok().as_deref())
         .map_err(anyhow::Error::msg)?;
-    tokio::spawn(weft_control_plane::uptime::run(state.clone(), probe));
-    if state.reputation.is_some() {
-        tokio::spawn(weft_control_plane::reputation::run(state.clone()));
-    }
+    let mut loops = Loops::of(&state, probe);
     // Answers until the control plane stops.
-    let _names = publish_names(&state, config).await?;
+    let _names = publish_names(&state, config, &mut loops).await?;
     let changes = state.changes.clone();
+    let (failed, failure) = tokio::sync::oneshot::channel();
     let stopping = async move {
-        shutdown().await;
+        tokio::select! {
+            () = shutdown() => {}
+            ended = loops.first_ended() => drop(failed.send(ended)),
+        }
         changes.close();
     };
     axum::serve(listener, router(state)).with_graceful_shutdown(stopping).await?;
+    if let Ok(ended) = failure.await {
+        // What runs the control plane starts it again once it ends: one that served on without the loop never was.
+        anyhow::bail!("{ended}, so the control plane stops, to be started again");
+    }
     Ok(())
 }
 
@@ -327,6 +321,7 @@ async fn serve<S: Stores>(state: AppState<S>, config: &Config) -> anyhow::Result
 async fn publish_names<S: Stores>(
     state: &AppState<S>,
     config: &Config,
+    loops: &mut Loops,
 ) -> anyhow::Result<Option<weft_adapter_nameserver::Serving>> {
     let settings =
         Settings::from_env(|key| std::env::var(key).ok(), &config.public_url).map_err(anyhow::Error::msg)?;
@@ -356,7 +351,7 @@ async fn publish_names<S: Stores>(
                 serving.address,
                 nameservers.join(", ")
             );
-            tokio::spawn(names::run(state.clone(), server, private, settle));
+            loops.start("names", names::run(state.clone(), server, private, settle));
             Ok(Some(serving))
         }
         Publisher::Route53 { credentials, api } => {
@@ -364,12 +359,10 @@ async fn publish_names<S: Stores>(
                 "app names under {} and {} are published in their Route 53 hosted zones{also}",
                 domains[0], domains[1]
             );
-            tokio::spawn(names::run(
-                state.clone(),
-                Route53::at(&api, credentials, &domains),
-                private,
-                settle,
-            ));
+            loops.start(
+                "names",
+                names::run(state.clone(), Route53::at(&api, credentials, &domains), private, settle),
+            );
             Ok(None)
         }
         Publisher::Cloudflare { token, api } => {
@@ -377,7 +370,10 @@ async fn publish_names<S: Stores>(
                 "app names under {} and {} are published in their Cloudflare zones{also}",
                 domains[0], domains[1]
             );
-            tokio::spawn(names::run(state.clone(), Cloudflare::at(&api, &token, &domains), private, settle));
+            loops.start(
+                "names",
+                names::run(state.clone(), Cloudflare::at(&api, &token, &domains), private, settle),
+            );
             Ok(None)
         }
     }
