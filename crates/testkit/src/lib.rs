@@ -38,6 +38,7 @@ pub mod image_optimizer;
 pub mod importer;
 pub mod installation_store;
 pub mod job_queue;
+mod local_ports;
 pub mod log_store;
 pub mod mailer;
 pub mod message_auth;
@@ -66,4 +67,5 @@ pub mod uptime_probe;
 pub mod uptime_store;
 pub mod url_reputation;
 
+pub use local_ports::{free_port, free_ports};
 pub use run::{TempDir, all_at_once, block_on};

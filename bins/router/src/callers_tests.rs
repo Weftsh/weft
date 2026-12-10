@@ -8,16 +8,11 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use weft_adapter_fakes::ManualClock;
 use weft_contracts::{CALLERS_FILE, CALLERS_HELD_FILE, CallerPort, CallerPorts};
-use weft_testkit::TempDir;
+use weft_testkit::{TempDir, free_port, free_ports};
 
 use crate::RouterState;
 use crate::calls::tests::{NOW, data};
 use crate::stopping::{Stop, Stopper};
-
-/// A port nothing listens on now.
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
-}
 
 fn ask_for(dir: &TempDir, ports: &[(u16, &str)]) {
     let ports =
@@ -69,7 +64,7 @@ async fn keeping(dir: &TempDir) -> Stopper {
 #[tokio::test]
 async fn listens_on_each_port_the_agent_lists_and_takes_its_calls_as_that_apps() {
     let dir = data(false).await;
-    let (web, admin) = (free_port(), free_port());
+    let [web, admin] = free_ports();
     ask_for(&dir, &[(web, "rev_web_1"), (admin, "rev_admin_1")]);
     let _stopper = keeping(&dir).await;
     held(&dir, &[(web, "rev_web_1"), (admin, "rev_admin_1")]).await;
@@ -82,7 +77,7 @@ async fn listens_on_each_port_the_agent_lists_and_takes_its_calls_as_that_apps()
 #[tokio::test]
 async fn lets_a_port_go_when_the_agent_no_longer_lists_it_or_lists_it_for_another_revision() {
     let dir = data(false).await;
-    let (web, other) = (free_port(), free_port());
+    let [web, other] = free_ports();
     ask_for(&dir, &[(web, "rev_web_1"), (other, "rev_web_2")]);
     let _stopper = keeping(&dir).await;
     held(&dir, &[(web, "rev_web_1"), (other, "rev_web_2")]).await;

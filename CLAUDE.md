@@ -321,6 +321,12 @@ down gets paid for again.
   and read `git status` before `git add -A`. In `cd dir && (exec cmd) & echo $!`, `$!` is that subshell's pid, not
   the program's, so a kill by it leaves the program running (two agents once shared a data directory that way): run
   `cd dir` on its own first, then `(exec cmd) &`, and check `ps -o comm= -p $pid` names the program.
+- A router test failed once in a full run, "the router never said it listens on [(34083, ..)]" after "Address already in use":
+  it took its port with `bind(0)`, let it go and had the router bind it, and another test's `bind(0)` (which the kernel
+  hands odd ports of its ephemeral range) took it between the two and held it. 8 runs of 25 failed beside 10,000
+  listeners on kernel-picked ports, each held 10 s; two such ports asked for one after the other could even be the same.
+  A test's own listener takes its port from `weft_testkit::free_port` or `free_ports`, below the ephemeral range, as the
+  agent picks an app's.
 - A router sent SIGTERM seemed to take 1 to 2 s to go (`while kill -0 $pid`), with or without requests to finish: in
   this cloud sandbox an exited process stays a zombie until it is reaped, and `kill -0` still finds it. Time an exit by
   `/proc/<pid>/stat`'s state reaching `Z` (18 ms for the router).
