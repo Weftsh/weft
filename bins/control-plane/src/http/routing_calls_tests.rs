@@ -69,11 +69,33 @@ fn placed(project: &Project, environment: EnvTarget, server: &str) -> Placement 
     }
 }
 
+/// One of the team's servers, at `address` with its router's `key` as its agent last said.
+fn server(id: &str, address: Option<&str>, key: Option<&str>) -> ServerRecord {
+    ServerRecord {
+        id: ServerId::parse(id).unwrap(),
+        team: TeamId::parse("team_a").unwrap(),
+        agent_version: "0.3.0".to_owned(),
+        first_seen: Timestamp::from_millis(0),
+        last_seen: Timestamp::from_millis(0),
+        memory_mb: Some(2048),
+        cpus: Some(2),
+        address: address.map(|a| a.parse().unwrap()),
+        standing: weft_domain::Standing::Active,
+        labels: BTreeSet::new(),
+        updates_itself: false,
+        router_down: false,
+        edge_ready: false,
+        builds_ahead: false,
+        router_key: key.map(str::to_owned),
+        offline_since: None,
+    }
+}
+
 #[test]
 fn says_nothing_of_calls_for_a_team_without_networks() {
     let web = project("web");
     assert_eq!(
-        calls(std::slice::from_ref(&web), &[routed(&web, &["main"], Some("rev_web_0"))], &[], &[], OURS),
+        calls(std::slice::from_ref(&web), &[routed(&web, &["main"], Some("rev_web_0"))], &[], &[], &[], OURS),
         None
     );
 }
@@ -90,7 +112,7 @@ fn lists_each_app_of_the_projects_a_network_holds_once_with_where_it_runs_and_is
     let placements =
         [placed(&web, EnvTarget::Production, "srv_a"), placed(&web, EnvTarget::Preview, "srv_b")];
     let shop = network("shop", &[&web, &api], true);
-    let calls = calls(&projects, &lists, &placements, &[shop], OURS).unwrap();
+    let calls = calls(&projects, &lists, &placements, &[shop], &[], OURS).unwrap();
     assert_eq!(calls.team, "team_a", "what a caller's claims name the team by");
     let names: Vec<_> = calls.projects.iter().map(|p| (p.id.as_str(), p.name.as_str())).collect();
     assert_eq!(names, [("prj_web", "web"), ("prj_api", "api"), ("prj_admin", "admin")], "for the hosts file");
@@ -127,9 +149,42 @@ fn a_build_of_the_production_branch_production_does_not_serve_calls_as_productio
     // Production rolled back to an older build of main: the newest runs as production too, at main's preview name.
     let list = routed(&web, &["main"], Some("rev_web_old"));
     let calls =
-        calls(std::slice::from_ref(&web), &[list], &[], &[network("solo", &[&web], false)], OURS).unwrap();
+        calls(std::slice::from_ref(&web), &[list], &[], &[network("solo", &[&web], false)], &[], OURS)
+            .unwrap();
     let newer = calls.apps.iter().find(|app| app.revision == "rev_web_0").unwrap();
     assert_eq!((newer.environment, newer.host.as_deref()), (RouteEnvironment::Production, None));
     let live = calls.apps.iter().find(|app| app.revision == "rev_web_old").unwrap();
     assert_eq!(live.host.as_deref(), Some("web.weft.app"));
+}
+
+#[test]
+fn lists_the_servers_its_apps_run_on_that_said_where_their_router_is_and_its_key() {
+    let (web, api, admin) = (project("web"), project("api"), project("admin"));
+    let projects = [web.clone(), api.clone(), admin.clone()];
+    let lists = [
+        routed(&web, &["main"], Some("rev_web_0")),
+        routed(&api, &["main"], Some("rev_api_0")),
+        routed(&admin, &["main"], Some("rev_admin_0")),
+    ];
+    let placements = [
+        placed(&web, EnvTarget::Production, "srv_a"),
+        placed(&api, EnvTarget::Production, "srv_b"),
+        placed(&admin, EnvTarget::Production, "srv_c"),
+    ];
+    let key = |n: u8| format!("ed25519:{}", format!("{n:02x}").repeat(32));
+    let servers = [
+        server("srv_a", Some("203.0.113.1"), Some(&key(1))),
+        server("srv_b", Some("203.0.113.2"), None),
+        server("srv_c", Some("203.0.113.3"), Some(&key(3))),
+        server("srv_d", Some("203.0.113.4"), Some(&key(4))),
+    ];
+    let shop = network("shop", &[&web, &api], false);
+    let calls = calls(&projects, &lists, &placements, &[shop], &servers, OURS).unwrap();
+    let listed: Vec<_> =
+        calls.servers.iter().map(|s| (s.id.as_str(), s.address.to_string(), s.router_key.clone())).collect();
+    assert_eq!(
+        listed,
+        [("srv_a", "203.0.113.1".to_owned(), key(1))],
+        "srv_b's agent never said its key, srv_c runs only admin, in no network, and srv_d runs nothing"
+    );
 }

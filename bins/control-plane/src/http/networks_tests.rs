@@ -168,3 +168,29 @@ async fn hands_routers_a_private_projects_routes_apart_with_the_networks_that_re
     assert_eq!(apps.len(), 2, "production's one process each: {calls}");
     assert!(apps.contains(&("api", "api.weft.test")) && apps.contains(&("web", "web.weft.test")), "{apps:?}");
 }
+
+/// A server whose agent said where it is and its router's key is listed for calls from the team's other servers,
+/// once an app in a network runs there.
+#[tokio::test]
+async fn lists_the_server_an_app_in_a_network_runs_on_with_its_routers_key() {
+    let state = state();
+    let app = router(state.clone());
+    let key = format!("ed25519:{}", "0f".repeat(32));
+    let hello = json!({"server": "srv_1", "memory_mb": 4096, "address": "203.0.113.7", "router_key": key});
+    authed(&app, Method::POST, "/v1/projects", Some(json!({"name": "web", "repo": "acme/web"}))).await;
+    let deploy = json!({"branch": "main"});
+    let (_, started) = authed(&app, Method::POST, "/v1/projects/web/deployments", Some(deploy)).await;
+    // The server that claims the build is where the app is placed.
+    let (status, claimed) = call(&app, Method::POST, "/v1/agent/claim", Some(hello), Some(AGENT_TOKEN)).await;
+    assert_eq!(status, StatusCode::OK, "{claimed}");
+    let project = state.projects().get(&TeamId::first(), "web").await.unwrap();
+    let id = weft_domain::RevisionId::parse(started["id"].as_str().unwrap()).unwrap();
+    let ready = weft_domain::BuildEnd::Ready;
+    state.deployments().finish(&project.id, &id, ready, Vec::new(), None).await.unwrap();
+    authed(&app, Method::POST, "/v1/networks", Some(json!({"name": "shop"}))).await;
+    authed(&app, Method::POST, "/v1/networks/shop/projects", Some(json!({"project": "web"}))).await;
+    let asked = "/v1/agent/routes?server=srv_1";
+    let (_, table) = call(&app, Method::GET, asked, None, Some(AGENT_TOKEN)).await;
+    let servers = &table["calls"]["servers"];
+    assert_eq!(servers, &json!([{"id": "srv_1", "address": "203.0.113.7", "router_key": key}]), "{table}");
+}
