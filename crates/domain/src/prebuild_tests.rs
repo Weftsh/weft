@@ -29,6 +29,7 @@ fn record(id: &str, labelled: &str, builds_ahead: bool) -> ServerRecord {
         router_down: false,
         edge_ready: false,
         builds_ahead,
+        plain_processes: false,
         router_key: None,
         offline_since: None,
     }

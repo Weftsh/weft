@@ -54,6 +54,7 @@ mod tests {
             router_down: false,
             edge_ready: false,
             builds_ahead: false,
+            plain_processes: false,
             router_key: key.map(|key| format!("ed25519:{}", key.repeat(32))),
             offline_since: None,
         }

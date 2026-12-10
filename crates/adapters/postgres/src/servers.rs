@@ -7,6 +7,7 @@ use weft_domain::{
 use weft_ports::{ServerStore, ServerStoreError};
 
 use crate::pool::megabytes;
+use crate::server_rows::{ServerRow, record, server_columns};
 use crate::{PgStores, corrupt, millis, timestamp};
 
 pub(crate) fn unavailable(error: impl std::fmt::Display) -> ServerStoreError {
@@ -18,84 +19,6 @@ macro_rules! connection_columns {
     () => {
         "id, team, host, ssh_user, port, public_key, sealed_key, host_key, created_at"
     };
-}
-
-/// The columns a server is read from, in `ServerRow`'s order.
-macro_rules! server_columns {
-    () => {
-        "id, team, agent_version, first_seen, last_seen, memory_mb, standing, labels, address, updates_itself, \
-         router_down, edge_ready, offline_since, cpus, builds_ahead, router_key"
-    };
-}
-
-/// A server as `list` reads it: id, team, agent version, first and last call, memory, standing, labels,
-/// address, whether its agent updates itself, whether its router is down, whether it can add an edge address,
-/// when its team was told it went offline, its processors, whether it builds for other servers, and its router's
-/// key (decision 0167).
-type ServerRow = (
-    String,
-    String,
-    String,
-    i64,
-    i64,
-    Option<i64>,
-    String,
-    Option<String>,
-    Option<String>,
-    bool,
-    bool,
-    bool,
-    Option<i64>,
-    Option<i32>,
-    bool,
-    Option<String>,
-);
-
-fn record(
-    (
-        id,
-        team,
-        agent_version,
-        first_seen,
-        last_seen,
-        memory_mb,
-        standing,
-        labels,
-        address,
-        updates_itself,
-        router_down,
-        edge_ready,
-        offline,
-        cpus,
-        builds_ahead,
-        router_key,
-    ): ServerRow,
-) -> Result<ServerRecord, ServerStoreError> {
-    let labels = match labels {
-        None => ServerLabel::every(),
-        Some(text) => ServerLabel::parse_set(&text)
-            .map_err(|e| unavailable(corrupt("servers", format!("labels: {e}"))))?,
-    };
-    let standing = Standing::parse(&standing)
-        .ok_or_else(|| unavailable(corrupt("servers", format!("standing {standing}"))))?;
-    Ok(ServerRecord {
-        id: ServerId::parse(&id).map_err(|e| unavailable(corrupt("servers", e)))?,
-        team: TeamId::parse(&team).map_err(|e| unavailable(corrupt("servers", e)))?,
-        agent_version,
-        first_seen: timestamp(first_seen),
-        last_seen: timestamp(last_seen),
-        memory_mb: memory_mb.and_then(|mb| u64::try_from(mb).ok()),
-        cpus: cpus.and_then(|cpus| u32::try_from(cpus).ok()),
-        address: address.and_then(|a| a.parse().ok()),
-        standing,
-        labels,
-        updates_itself,
-        router_down,
-        edge_ready,
-        builds_ahead,
-        router_key,
-        offline_since: offline.map(timestamp),
-    })
 }
 
 type ConnectionRow =
@@ -132,14 +55,14 @@ impl ServerStore for PgStores {
     ) -> Result<bool, ServerStoreError> {
         let done = sqlx::query(
             "INSERT INTO servers (id, team, agent_version, first_seen, last_seen, memory_mb, address, updates_itself, \
-             router_down, edge_ready, cpus, builds_ahead, router_key) \
-             VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $10, $11, $12) \
+             router_down, edge_ready, cpus, builds_ahead, router_key, plain_processes) \
+             VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) \
              ON CONFLICT (id) DO UPDATE SET agent_version = EXCLUDED.agent_version, \
              last_seen = EXCLUDED.last_seen, memory_mb = EXCLUDED.memory_mb, cpus = EXCLUDED.cpus, \
              address = EXCLUDED.address, \
              updates_itself = EXCLUDED.updates_itself, router_down = EXCLUDED.router_down, \
              edge_ready = EXCLUDED.edge_ready, builds_ahead = EXCLUDED.builds_ahead, \
-             router_key = EXCLUDED.router_key \
+             router_key = EXCLUDED.router_key, plain_processes = EXCLUDED.plain_processes \
              WHERE servers.team = EXCLUDED.team",
         )
         .bind(server.as_str())
@@ -154,6 +77,7 @@ impl ServerStore for PgStores {
         .bind(report.cpus.map(|cpus| i32::try_from(cpus).unwrap_or(i32::MAX)))
         .bind(report.builds_ahead)
         .bind(&report.router_key)
+        .bind(report.plain_processes)
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;

@@ -86,6 +86,7 @@ fn server(id: &str, address: Option<&str>, key: Option<&str>) -> ServerRecord {
         router_down: false,
         edge_ready: false,
         builds_ahead: false,
+        plain_processes: false,
         router_key: key.map(str::to_owned),
         offline_since: None,
     }

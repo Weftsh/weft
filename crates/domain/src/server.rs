@@ -45,6 +45,10 @@ pub struct ServerRecord {
     /// Whether its agent said, when it last called, that it builds for other servers (decision 0094): it takes a
     /// prebuild, keeps the build in the team's bucket and runs nothing of it.
     pub builds_ahead: bool,
+    /// Whether its agent said, when it last called, that it runs apps as plain processes (decision 0167): in no
+    /// container and no network of their own, so no private network reaches them and they reach every port on the
+    /// server.
+    pub plain_processes: bool,
     /// The public half of its router's own key (`ed25519:<hex>`), as its agent last said (decision 0167): the team's
     /// other routers pin it in the channel that carries calls between their apps. `None` from an agent that does not
     /// say, whose server no call reaches from another.
@@ -74,6 +78,9 @@ pub struct AgentReport {
     pub edge_ready: bool,
     /// Whether the agent builds for other servers (decision 0094).
     pub builds_ahead: bool,
+    /// Whether the agent runs apps as plain processes (decision 0167). An agent that does not say is taken to run
+    /// them in containers.
+    pub plain_processes: bool,
     /// The public half of its router's key (decision 0167); `None` from an agent that does not say.
     pub router_key: Option<String>,
 }
@@ -91,6 +98,7 @@ impl AgentReport {
             router_down: false,
             edge_ready: false,
             builds_ahead: false,
+            plain_processes: false,
             router_key: None,
         }
     }
@@ -192,6 +200,7 @@ mod tests {
             router_down: false,
             edge_ready: false,
             builds_ahead: false,
+            plain_processes: false,
             router_key: None,
             offline_since: None,
         };
@@ -217,6 +226,7 @@ mod tests {
             router_down: false,
             edge_ready: false,
             builds_ahead: false,
+            plain_processes: false,
             router_key: None,
             offline_since: None,
         };
