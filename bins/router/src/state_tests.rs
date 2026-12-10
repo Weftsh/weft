@@ -58,3 +58,31 @@ fn a_request_let_go_as_the_app_wakes_finds_the_replica_another_is_reading() {
         });
     }
 }
+
+/// A name a change to routes.json adds is found by a request that looks while another reads the change. The
+/// contents before it lack the name, and told the visitors who arrived together just after a first deploy "No app
+/// is deployed" (2 of 20 in a features run), while the rest of them reached the app.
+#[test]
+fn a_request_finds_the_name_a_change_another_is_reading_adds() {
+    let dir = weft_testkit::TempDir::new("router-state");
+    let state = RouterState::new(dir.path());
+    let routes = dir.path().join("routes.json");
+    std::fs::write(&routes, r#"{"routes": []}"#).unwrap();
+    assert!(state.match_route("shop.weft.test", false).is_none(), "nothing is deployed yet");
+
+    std::fs::write(&routes, serde_json::json!({ "routes": [route()] }).to_string()).unwrap();
+    let reading = state.routes.hold_reading();
+    let (sent, answer) = mpsc::channel();
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let found = state.match_route("shop.weft.test", false).map(|(route, ..)| route.host);
+            sent.send(found).unwrap();
+        });
+        let early = answer.recv_timeout(Duration::from_millis(200));
+        drop(reading);
+        let found = early.unwrap_or_else(|_| answer.recv().unwrap());
+        assert_eq!(found.as_deref(), Some("shop.weft.test"), "the name the change adds");
+    });
+    let unknown = state.match_route("elsewhere.weft.test", false);
+    assert!(unknown.is_none(), "a name the newest table lacks is still unknown");
+}
