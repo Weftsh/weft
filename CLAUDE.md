@@ -358,7 +358,8 @@ down gets paid for again.
   runsc (20240729) panicked "running on goroutine 824633732608 (task goroutine for kernel.Task ... is 0)" as a shell
   waited for a command it started. It reads goroutine ids at the wrong place in Go's runtime (that "id" is a heap
   address); 20230807, here, does not. The agent's check runs eight child commands before its word and refuses such a
-  runsc (decision 0107); CI needs gVisor's own repository's. The tests print what runsc said before its first goroutine.
+  runsc (decision 0107); CI installs gVisor's own release (20261207.2 passes here), pinned by its sum in `ci.yml`. The tests
+  print what runsc said before its first goroutine.
 - After the cloud sandbox restarted, `weft-adapter-runc`'s image tests failed with pasta's "Failed to open() /dev/net/tun:
   Permission denied": the restored machine's `/dev/net/tun` is `0600`, where Ubuntu and Debian leave it `0666` for the
   app's user (decision 0077). `chmod 0666 /dev/net/tun` makes it a server's again; `uptime` says whether it restarted.
