@@ -519,6 +519,10 @@ down gets paid for again.
   Your current pnpm is v12.28.0"): corepack takes the pnpm the nearest `package.json` with a `packageManager` names, and
   `pnpm --dir web ...` run from the repo's root, which has no `package.json`, got corepack's own default. Run pnpm from
   `web/` or below (`working-directory: web`), as CI and `heavy.yml` do. `corepack pnpm --version` from each folder shows it.
+- A dashboard scenario failed once with "Deploy a branch" still `aria-expanded="false"` 5 s after `reveal` clicked it: the
+  form opens by itself once its list loads empty (`openAtFirst`), and the list landed between the step reading the button
+  and clicking it, so the click closed it. `reveal` clicks again until the form stays open. Found by holding the list's
+  answer a second (`page.route`) with 1.5 s between the read and the click: it failed every time, and passes with the fix.
 - A features step that sends 20 requests at once to an app just deployed waited 10 s now and then (1 run in 8) and saw
   fewer than 20 in flight: 1 or 2 of them were answered "No app is deployed at shop.weft.test." while the rest reached
   the app. The router reads a changed routes.json in one request at a time, and the others meanwhile use the table
