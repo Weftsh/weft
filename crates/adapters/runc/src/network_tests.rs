@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use weft_ports::Runtime;
 
-use crate::runtime::tests::{build, eventually, fixture, spec};
+use crate::runtime::tests::{Fixture, build, eventually, fixture, spec};
 
 /// Serves its build folder on every address its network has, on `PORT`, as Node's `listen(port)` does; then tries
 /// each `host:port` it is given, and says, a line each, whether it reached it; then `done`.
@@ -46,7 +46,7 @@ fn own_address() -> IpAddr {
 }
 
 /// Whether what listens at `address` answers an HTTP request with a build's page.
-fn answers(address: SocketAddr) -> bool {
+pub(crate) fn answers(address: SocketAddr) -> bool {
     let Ok(mut stream) = TcpStream::connect_timeout(&address, Duration::from_secs(2)) else { return false };
     stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
     let mut answer = String::new();
@@ -62,9 +62,14 @@ pub(crate) fn came_to(output: &str, target: &str) -> Option<String> {
 
 #[test]
 fn an_app_reaches_neither_another_app_nor_anything_else_on_the_servers_loopback() {
-    let fixture = fixture();
+    reaches_only_its_own_port(&fixture());
+}
+
+/// Two apps under `fixture`'s runtime: the second reaches neither the first's port, at the loopback or the server's own
+/// address, nor what else the server keeps on its loopback; it reaches its own port, and the router reaches it there.
+pub(crate) fn reaches_only_its_own_port(fixture: &Fixture) {
     let runtime = fixture.runtime();
-    let other = build(&fixture, "rev_1");
+    let other = build(fixture, "rev_1");
     std::fs::write(other.join("probe.py"), PROBE).unwrap();
     let other_port = free_app_port();
     let mut first = spec("prj_1.rev_1.web", "exec python3 probe.py", &other);
@@ -75,7 +80,7 @@ fn an_app_reaches_neither_another_app_nor_anything_else_on_the_servers_loopback(
     let private = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let private = private.local_addr().unwrap().port();
 
-    let app = build(&fixture, "rev_2");
+    let app = build(fixture, "rev_2");
     std::fs::write(app.join("probe.py"), PROBE).unwrap();
     let port = free_app_port();
     let targets = [

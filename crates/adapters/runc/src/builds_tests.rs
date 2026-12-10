@@ -11,7 +11,7 @@ use super::*;
 
 /// Runs a shell line and waits for it: what the agent's own runner (`weft-adapter-process`) does, short of the log
 /// and its own time limit, since an adapter's tests may not use another adapter.
-struct Sh;
+pub(crate) struct Sh;
 
 impl CommandRunner for Sh {
     fn run(&self, spec: &CommandSpec<'_>) -> Result<CommandOutcome, CommandError> {
@@ -34,7 +34,7 @@ impl CommandRunner for Sh {
     }
 }
 
-pub(super) struct Fixture {
+pub(crate) struct Fixture {
     pub(super) runner: BuildContainers,
     cgroups: String,
     pub(super) dir: TempDir,
@@ -53,15 +53,19 @@ impl Drop for Fixture {
 }
 
 pub(super) fn fixture() -> Fixture {
+    fixture_on(Engine::Runc)
+}
+
+/// The same, its commands run by `engine`.
+pub(crate) fn fixture_on(engine: Engine) -> Fixture {
     static COUNT: AtomicU32 = AtomicU32::new(0);
-    assert!(
-        Host::probe(Path::new("/var/lib/weft")).root,
-        "these tests make containers and run as root: `cargo xtask gates` runs them under sudo"
-    );
+    let root = Host::probe(Path::new("/var/lib/weft")).root;
+    assert!(root, "these tests make containers and run as root: `cargo xtask gates` runs them under sudo");
     let cgroups =
         format!("/weft-tests/builds-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::SeqCst));
     let dir = TempDir::new("runc-builds");
-    let runner = BuildContainers::new(dir.path().join("containers"), &cgroups, Box::new(Sh)).unwrap();
+    let runner =
+        BuildContainers::with_engine(dir.path().join("containers"), &cgroups, Box::new(Sh), engine).unwrap();
     Fixture { runner, cgroups, dir }
 }
 
@@ -100,7 +104,7 @@ impl Fixture {
 
     /// Nothing of any command is left: no container, bundle or `/tmp`.
     pub(super) fn left(&self) -> Vec<String> {
-        let containers = cli::list(&self.runner.state()).unwrap().into_keys();
+        let containers = self.runner.oci.list().unwrap().into_keys();
         let folders = ["bundles", "scratch"].into_iter().flat_map(|folder| {
             std::fs::read_dir(self.runner.dir.join(folder))
                 .unwrap()
@@ -176,7 +180,7 @@ fn a_build_cannot_read_the_agents_token_another_build_or_the_agents_data() {
     let other = fixture.dir.path().join("builds/prj_2/rev_9");
     std::fs::create_dir_all(&other).unwrap();
     std::fs::write(other.join(".env"), "SECRET=another-projects").unwrap();
-    let state = fixture.runner.state();
+    let state = &fixture.runner.oci.state;
     let outcome = fixture.run(&format!(
         "cat {} {}/.env; ls /etc/weft {}; echo done",
         token.display(),
@@ -364,16 +368,15 @@ fn removes_a_build_an_agent_that_stopped_mid_build_left_running() {
         programs: &[],
         reach: &[],
     };
-    let (bundle, _) = fixture.runner.prepare("build-left", &spec, NOBODY).unwrap();
+    let (bundle, ..) = fixture.runner.prepare("build-left", &spec, NOBODY).unwrap();
     let pasta =
         crate::procs::Proc::read(&std::fs::read_to_string(bundle.join("pasta.pid")).unwrap()).unwrap();
-    let state = fixture.runner.state();
-    let started =
-        cli::runc(&state).args(["run", "--detach", "--bundle"]).arg(&bundle).arg("build-left").status();
+    let oci = &fixture.runner.oci;
+    let started = oci.command().args(["run", "--detach", "--bundle"]).arg(&bundle).arg("build-left").status();
     assert!(started.unwrap().success());
-    assert_eq!(cli::list(&state).unwrap().get("build-left").map(String::as_str), Some("running"));
+    assert_eq!(oci.list().unwrap().get("build-left").map(String::as_str), Some("running"));
     let again = BuildContainers::new(&fixture.runner.dir, &fixture.cgroups, Box::new(Sh)).unwrap();
-    assert_eq!(cli::list(&again.state()).unwrap().len(), 0);
+    assert_eq!(again.oci.list().unwrap().len(), 0);
     assert_eq!(fixture.left(), Vec::<String>::new());
     assert!(!pasta.runs_as(&crate::network::PASTAS), "its network goes with it, never left running unowned");
 }

@@ -152,6 +152,8 @@ The first release, 0.1.0, will hold everything below.
   arm64, before each release: installed over SSH, an app deployed, frozen and woken (`tools/vm-test.sh`).
 - Every app and build in a container of its own, held to its memory, CPU and process limits; a build serves, and is
   configured by, its own files and nothing else on the server, whatever links it leaves.
+- `WEFT_RUNTIME=gvisor` runs each app and build under gVisor's own kernel instead, with the same limits and the same
+  network of its own, whether the agent runs as root or as its own user.
 - Idle apps freeze and wake on the next request, so one server holds many. Fifty visitors arriving at once at a
   frozen app are all answered by it once it wakes.
 - On a server Weft installs, a frozen app keeps what it had in memory and wakes where it was, where the system has

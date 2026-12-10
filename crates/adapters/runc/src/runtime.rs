@@ -5,7 +5,6 @@
 //! same way again, and replaces the rest. Dropping the runtime stops them, unless it handed them over.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,7 +14,7 @@ use std::time::{Duration, Instant};
 use weft_domain::AppLimits;
 use weft_ports::{ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
 
-use crate::cli;
+use crate::cli::{self, Engine, Oci};
 use crate::config::fingerprint;
 use crate::delegation;
 use crate::held_to;
@@ -43,6 +42,8 @@ pub struct RuncRuntime {
     handed_over: AtomicBool,
     /// Whether CRIU can snapshot containers here, and why not (`snapshot::probe`).
     pub(crate) snapshots: Result<(), String>,
+    /// Its engine, runc or gVisor's runsc (decision 0107), and where it keeps what that knows of its containers.
+    pub(crate) oci: Oci,
 }
 
 impl RuncRuntime {
@@ -50,14 +51,20 @@ impl RuncRuntime {
     /// cgroups under `cgroups` (`/weft`) when the agent is root, and in the cgroup systemd handed it otherwise.
     /// Fails when runc cannot be run here.
     pub fn new(dir: impl Into<PathBuf>, cgroups: &str) -> std::io::Result<Self> {
+        Self::with_engine(dir, cgroups, Engine::Runc)
+    }
+
+    /// The same, its containers made by `engine` (decision 0107). Fails when that cannot be run here.
+    pub fn with_engine(dir: impl Into<PathBuf>, cgroups: &str, engine: Engine) -> std::io::Result<Self> {
         let dir = dir.into();
-        cli::usable(cgroups)?;
+        cli::usable(&engine, cgroups)?;
         std::fs::create_dir_all(dir.join("state"))?;
         std::fs::create_dir_all(dir.join("bundles"))?;
         let host = Host::probe(&dir);
         let (passed, certificates) = host::passed();
         let runtime = Self {
-            snapshots: crate::snapshot::probe(host.root),
+            snapshots: crate::snapshot::probe(host.root, &engine),
+            oci: Oci { engine, state: cli::state(&dir), rootless: !host.root },
             cgroups: delegation::parent(&host, cgroups.trim_end_matches('/'), ""),
             host,
             passed,
@@ -77,50 +84,22 @@ impl RuncRuntime {
         self.cgroups.as_ref().map(drop).map_err(Clone::clone)
     }
 
-    /// Makes one container that says a word and ends, and removes it: whether runc can make containers on this
-    /// server at all, which an installed runc does not promise (a kernel or security policy that refuses user
-    /// namespaces refuses rootless ones). Answers why not when it cannot.
-    pub fn check(&self) -> Result<(), String> {
-        const ID: &str = "weft-check";
-        let build = self.dir.join("check");
-        std::fs::create_dir_all(&build)
-            .and_then(|()| std::fs::set_permissions(&build, std::fs::Permissions::from_mode(0o755)))
-            .map_err(|e| format!("cannot make its folder: {e}"))?;
-        let spec = ProcessSpec {
-            id: ID.to_owned(),
-            command: "echo weft-check".to_owned(),
-            build: build.clone(),
-            dir: build,
-            env: Vec::new(),
-            limits: AppLimits::for_environment(weft_domain::EnvTarget::Preview),
-            image: None,
-            toolchain: Vec::new(),
-            calls: None,
-        };
-        let ran = self.start(&spec).map_err(|e| e.to_string()).and_then(|()| {
-            let started = Instant::now();
-            while self.status(ID).is_some_and(|s| s == "running") && started.elapsed() < GRACE {
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            let said = log::tail(&self.log(ID));
-            if said.trim() == "weft-check" { Ok(()) } else { Err(format!("a test container said {said:?}")) }
-        });
-        drop(self.stop(ID));
-        drop(std::fs::remove_file(self.log(ID)));
-        ran
-    }
-
     pub(crate) fn known(&self) -> MutexGuard<'_, BTreeSet<String>> {
         self.known.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(crate) fn runc(&self) -> Command {
-        cli::runc(&self.dir.join("state"))
+    /// What its containers are made with.
+    pub fn engine(&self) -> &Engine {
+        &self.oci.engine
     }
 
-    /// Runs runc, answering what it printed, or what it said went wrong.
+    pub(crate) fn runc(&self) -> Command {
+        self.oci.command()
+    }
+
+    /// Runs its engine, answering what it printed, or what it said went wrong.
     pub(crate) fn call<const N: usize>(&self, args: [&str; N]) -> Result<String, String> {
-        cli::call(&self.dir.join("state"), &args)
+        self.oci.call(&args)
     }
 
     pub(crate) fn bundle(&self, id: &str) -> PathBuf {
@@ -137,7 +116,7 @@ impl RuncRuntime {
 
     /// Every container runc knows here, with its status (`running`, `stopped`, `created`, `paused`).
     fn list(&self) -> Result<BTreeMap<String, String>, String> {
-        cli::list(&self.dir.join("state"))
+        self.oci.list()
     }
 
     pub(crate) fn status(&self, id: &str) -> Option<String> {
@@ -170,6 +149,11 @@ impl RuncRuntime {
         drop(self.call(["kill", id, "KILL"]));
         let deleted = self.call(["delete", "--force", id]).map(|_| ());
         network::disconnect(&self.bundle(id));
+        if let Ok(parent) = &self.cgroups
+            && self.oci.makes_no_cgroup()
+        {
+            crate::limits::remove(&format!("{parent}/{id}"));
+        }
         deleted
     }
 }
@@ -219,6 +203,14 @@ impl Runtime for RuncRuntime {
                     Ok(_) => ProcessStatus::Exited { code: None, output_tail: log::tail(&self.log(&id)) },
                     Err(reason) => ProcessStatus::Exited { code: None, output_tail: reason.clone() },
                 };
+                // For a test that fails under gVisor (decision 0107): what the listing said when this read as exited.
+                #[cfg(test)]
+                if matches!(status, ProcessStatus::Exited { .. }) {
+                    eprintln!(
+                        "{id} reads as exited: the listing said {:?}",
+                        listed.as_ref().map(|all| all.get(&id))
+                    );
+                }
                 (id, status)
             })
             .collect()
@@ -258,7 +250,8 @@ impl Runtime for RuncRuntime {
         crate::network::listening_in(self, id)
     }
 
-    /// Every app has a network of its own, whose port 80 pasta forwards to its caller port (decision 0167).
+    /// Every app has a network of its own, under runc or gVisor, whose port 80 pasta forwards to its caller port
+    /// (decision 0167).
     fn takes_calls(&self) -> bool {
         true
     }

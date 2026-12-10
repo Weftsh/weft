@@ -27,7 +27,7 @@ CRIU for its unprivileged mode ("the setup of rootless containers might make thi
     `<data>/toolchains`'s the same way; the folder it runs in one of its build's;
   - what the container is given is that folder as it was found, bind-mounted into the service's own folder first,
     which only root may change: the agent cannot swap a link in between the check and the mount;
-  - an image app (decision 0077) stays with the agent's own runtime, as now.
+  - an image app (decision 0077) and gVisor's (decision 0107) stay with the agent's own runtime, as now.
 - **Snapshots are the service's**, under `/var/lib/weft-runtime/snapshots`, readable by root alone: a CRIU image is a
   process's whole state, its user ids among it, and restored as root, one the agent could write would run as anyone.
   The agent names the process; the service chooses where its image goes. A snapshot is forgotten when the process is

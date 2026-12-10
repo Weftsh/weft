@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 use weft_domain::AppLimits;
 use weft_ports::{CommandError, CommandOutcome, CommandRunner, CommandSpec, ProcessSpec};
 
-use crate::cli::{self, quote};
+use crate::cli::{self, Engine, Oci, quote};
 use crate::config::{self, Common, NOBODY};
 use crate::delegation;
 use crate::host::{self, Host};
@@ -60,6 +60,8 @@ pub struct BuildContainers {
     pub(crate) limits: AppLimits,
     inner: Box<dyn CommandRunner + Send + Sync>,
     next: AtomicU64,
+    /// Its engine, runc or gVisor's runsc (decision 0107).
+    pub(crate) oci: Oci,
 }
 
 impl std::fmt::Debug for BuildContainers {
@@ -78,13 +80,24 @@ impl BuildContainers {
         cgroups: &str,
         inner: Box<dyn CommandRunner + Send + Sync>,
     ) -> std::io::Result<Self> {
+        Self::with_engine(dir, cgroups, inner, Engine::Runc)
+    }
+
+    /// The same, each container made by `engine` (decision 0107). Fails when that cannot be run here.
+    pub fn with_engine(
+        dir: impl Into<PathBuf>,
+        cgroups: &str,
+        inner: Box<dyn CommandRunner + Send + Sync>,
+        engine: Engine,
+    ) -> std::io::Result<Self> {
         let dir = dir.into();
-        cli::usable(cgroups)?;
+        cli::usable(&engine, cgroups)?;
         for folder in ["state", "bundles", "scratch"] {
             std::fs::create_dir_all(dir.join(folder))?;
         }
         let host = Host::probe(&dir);
         let (passed, certificates) = host::passed();
+        let oci = Oci { engine, state: cli::state(&dir), rootless: !host.root };
         let runner = Self {
             cgroups: delegation::parent(&host, cgroups.trim_end_matches('/'), "/builds"),
             host,
@@ -93,10 +106,11 @@ impl BuildContainers {
             limits: AppLimits::BUILD,
             inner,
             next: AtomicU64::new(0),
+            oci,
             dir,
         };
-        for id in cli::list(&runner.state()).unwrap_or_default().into_keys() {
-            drop(cli::call(&runner.state(), &["delete", "--force", &id]));
+        for id in runner.oci.list().unwrap_or_default().into_keys() {
+            drop(runner.oci.call(&["delete", "--force", &id]));
         }
         for folder in ["bundles", "scratch"] {
             for left in std::fs::read_dir(runner.dir.join(folder))?.flatten() {
@@ -122,7 +136,7 @@ impl BuildContainers {
             .and_then(|()| std::fs::set_permissions(&checkout, std::fs::Permissions::from_mode(0o755)))
             .map_err(|e| format!("cannot make its folder: {e}"))?;
         let spec = CommandSpec {
-            command: "echo weft-check",
+            command: crate::check::CHECK,
             dir: &checkout,
             checkout: &checkout,
             env: &[],
@@ -140,27 +154,27 @@ impl BuildContainers {
         drop(std::fs::remove_dir_all(&checkout));
         match ran {
             Ok(outcome) if outcome.succeeded && outcome.output_tail == "weft-check" => Ok(()),
-            Ok(outcome) => Err(format!("a test build said {:?}", outcome.output_tail)),
+            Ok(outcome) => Err(crate::check::unheard(&self.oci.engine, "build", &outcome.output_tail)),
             Err(error) => Err(error.reason),
         }
     }
 
-    fn state(&self) -> PathBuf {
-        self.dir.join("state")
-    }
-
-    /// Its bundle (an empty root, and a `config.json` joining the network made for it) and its `/tmp`, made for `user`.
+    /// Its bundle (an empty root, and a `config.json` joining the network made for it) and its `/tmp`, made for `user`,
+    /// and what starts its engine inside that network, where it is started there (`isolation::entering`).
     fn prepare(
         &self,
         id: &str,
         spec: &CommandSpec<'_>,
         user: (u32, u32),
-    ) -> Result<(PathBuf, PathBuf), String> {
+    ) -> Result<(PathBuf, PathBuf, Vec<String>), String> {
         let (bundle, rootfs, scratch) = self.folders(id, user).map_err(|e| e.to_string())?;
         let forwards =
             Forwards { inward: None, outward: isolation::outward(&self.passed, spec.reach), caller: None };
         let on_server = crate::image::on_server(&self.host, user);
-        let joined = isolation::connect(&bundle, on_server, self.host.root, &forwards)?;
+        let gvisor = self.oci.engine.gvisor();
+        let joined = isolation::connect(&bundle, on_server, (self.host.root, gvisor), &forwards)?;
+        let entering = isolation::entering(Some(&joined));
+        let joined = Some(joined);
         let cgroup = self.cgroups.as_ref().ok().map(|parent| format!("{parent}/{id}"));
         let common = Common {
             host: &self.host,
@@ -170,7 +184,8 @@ impl BuildContainers {
             passed: &self.passed,
             certificates: &self.certificates,
             toolchain: spec.toolchain,
-            network: Some(&joined),
+            gvisor,
+            network: joined.as_ref(),
             hosts: None,
         };
         let written = serde_json::to_vec_pretty(&build_config(&common, spec, &rootfs, &scratch))
@@ -180,7 +195,7 @@ impl BuildContainers {
             network::disconnect(&bundle);
             return Err(error.to_string());
         }
-        Ok((bundle, scratch))
+        Ok((bundle, scratch, entering))
     }
 
     /// Its bundle, its empty root and its `/tmp`, made for `user`.
@@ -211,7 +226,7 @@ impl CommandRunner for BuildContainers {
         }
         let id = format!("build-{}-{}", std::process::id(), self.next.fetch_add(1, Ordering::SeqCst));
         // As root: the build is nobody's, and so is the checkout it changes (git made it the agent's). Not root:
-        // the namespace's root, which is the agent's own user.
+        // the root of pasta's user namespace, which is the agent's own user, under runc and gVisor alike.
         let user = if self.host.root { NOBODY } else { (0, 0) };
         if self.host.root {
             own(spec.checkout, user)
@@ -221,12 +236,20 @@ impl CommandRunner for BuildContainers {
             }
         }
         let made = self.prepare(&id, spec, user);
-        let (bundle, scratch) = made.map_err(|e| error(format!("cannot prepare its container: {e}")))?;
-        let line = format!(
-            "exec runc --root {} run --bundle {} {id}",
-            quote(&self.state().to_string_lossy()),
-            quote(&bundle.to_string_lossy())
-        );
+        let (bundle, scratch, entering) =
+            made.map_err(|e| error(format!("cannot prepare its container: {e}")))?;
+        let to_run = self.oci.to_run().into_iter().map(|word| word.to_string_lossy().into_owned());
+        let words: Vec<String> = entering.into_iter().chain(to_run).map(|word| quote(&word)).collect();
+        let group = self.cgroups.as_ref().ok().map(|parent| format!("{parent}/{id}"));
+        // runsc run rootless makes no cgroup: the shell makes the command's, holds it and enters it first.
+        let held = match &group {
+            Some(group) if self.oci.makes_no_cgroup() => {
+                format!("{} && ", crate::limits::entered(group, self.limits, self.host.swap))
+            }
+            _ => String::new(),
+        };
+        let line =
+            format!("{held}exec {} run --bundle {} {id}", words.join(" "), quote(&bundle.to_string_lossy()));
         let outer = CommandSpec {
             dir: &bundle,
             checkout: &bundle,
@@ -238,20 +261,23 @@ impl CommandRunner for BuildContainers {
             system_root: None,
             ..*spec
         };
-        let (state, named) = (self.state(), id.as_str());
+        let (oci, named) = (&self.oci, id.as_str());
         let (ran, timed_out) = std::thread::scope(|scope| {
             let (finished, done) = mpsc::channel::<()>();
             let watchdog = scope.spawn(move || match done.recv_timeout(spec.timeout) {
                 // Stopping its first process stops every process in its namespace with it.
-                Err(RecvTimeoutError::Timeout) => cli::call(&state, &["kill", named, "KILL"]).is_ok(),
+                Err(RecvTimeoutError::Timeout) => oci.call(&["kill", named, "KILL"]).is_ok(),
                 _ => false,
             });
             let ran = self.inner.run(&outer);
             drop(finished);
             (ran, watchdog.join().unwrap_or(false))
         });
-        drop(cli::call(&self.state(), &["delete", "--force", &id]));
+        drop(self.oci.call(&["delete", "--force", &id]));
         network::disconnect(&bundle);
+        if let Some(group) = group.filter(|_| self.oci.makes_no_cgroup()) {
+            crate::limits::remove(&group);
+        }
         drop(std::fs::remove_dir_all(&bundle));
         drop(std::fs::remove_dir_all(&scratch));
         let outcome = ran?;
@@ -345,7 +371,7 @@ fn give(path: &Path, user: (u32, u32)) -> std::io::Result<()> {
 
 #[cfg(test)]
 #[path = "builds_tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 #[path = "builds_image_tests.rs"]
@@ -353,4 +379,4 @@ mod image_tests;
 
 #[cfg(test)]
 #[path = "builds_network_tests.rs"]
-mod network_tests;
+pub(crate) mod network_tests;

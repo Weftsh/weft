@@ -335,8 +335,13 @@ the agent's token, not another app), as `nobody` or the build's owner, held to i
 256 MB for a preview), a core (half for a preview) and 1024 processes (256): in a cgroup of its own, under `/weft`
 when the agent is root, and beside the agent in the cgroup systemd hands its unit when it is not (decision 0078;
 systemd 254 or later: Ubuntu 24.04, Debian 13). A preview
-promoted to production is raised to production's limits without a restart. `WEFT_RUNTIME=processes` runs plain
-processes of the agent's user instead, as an agent with no runc does, and says so as it starts. An app's `PORT` is
+promoted to production is raised to production's limits without a restart. `WEFT_RUNTIME=gvisor` puts each process
+and build command under gVisor instead (`runsc` from gVisor's own repository, decision 0107: Ubuntu 26.04's own package
+crashes, and the agent refuses it as it starts): the same limits and the same network of its own, with gVisor's own
+kernel between the app and the server's; `WEFT_GVISOR_PLATFORM` picks its platform, which is otherwise found as the agent
+starts. Under gVisor idle apps are stopped rather than snapshotted, and an app from a Dockerfile runs only in runc for
+now. `WEFT_RUNTIME=processes` runs plain processes of the agent's user instead, as an agent with no runc does, and says
+so as it starts. An app's `PORT` is
 in 20000-29999, which the install closes to everyone but the server itself (nftables, decision 0076): an app that
 listens on every address is still reached only through the router, with its sign-in, firewall and rate limits.
 

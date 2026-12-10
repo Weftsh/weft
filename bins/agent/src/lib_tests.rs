@@ -36,6 +36,7 @@ pub(crate) fn stranded<R: Runtime + Send + Sync + 'static>(data: &TempDir, runti
         memory_mb: None,
         cpus: None,
         runtime: config::RuntimeChoice::Processes,
+        gvisor_platform: None,
         public_address: None,
         screenshot_image: None,
         ruby_image: None,

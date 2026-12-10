@@ -59,7 +59,7 @@ pub(crate) fn apply(config: &mut Value, spec: &ProcessSpec, sources: &Sources) {
         // The build is shown at the server's path and at the one every container sees it at (decision 0156).
         let pin = if destination == spec.build || destination == Path::new(seen::BUILD) {
             Some(&sources.build)
-        } else if destination == Path::new(crate::config::HOSTS) {
+        } else if destination == Path::new(crate::names::HOSTS) {
             sources.hosts.as_ref()
         } else {
             spec.toolchain

@@ -4,7 +4,7 @@
 use std::net::{Ipv4Addr, TcpListener};
 use std::time::Duration;
 
-use super::tests::fixture;
+use super::tests::{Fixture, fixture};
 use crate::network::attacks::{came_to, free_app_port};
 
 /// Tries each `host:port` it is given and says, a line each, whether it reached it.
@@ -21,7 +21,12 @@ for target in sys.argv[1:]:
 
 #[test]
 fn a_build_reaches_no_app_and_only_the_proxy_the_server_names() {
-    let mut fixture = fixture();
+    reaches_only_the_proxy(fixture());
+}
+
+/// A command `fixture` runs reaches neither an app's port nor what else the server keeps on its loopback, and reaches
+/// the proxy the server names.
+pub(crate) fn reaches_only_the_proxy(mut fixture: Fixture) {
     let app = TcpListener::bind((Ipv4Addr::LOCALHOST, free_app_port())).unwrap();
     let app = app.local_addr().unwrap().port();
     let proxy = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();

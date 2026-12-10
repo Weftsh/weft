@@ -97,6 +97,7 @@ fn agent(data: &TempDir, router: &str, control_plane: &str, clock: &Arc<ManualCl
         memory_mb: None,
         cpus: None,
         runtime: RuntimeChoice::Processes,
+        gvisor_platform: None,
         public_address: None,
         screenshot_image: None,
         ruby_image: None,

@@ -40,6 +40,7 @@ fn made(given: &[(String, String)]) -> Value {
         passed: &passed,
         certificates: &certificates,
         toolchain: &[],
+        gvisor: false,
         network: None,
         hosts: None,
     };

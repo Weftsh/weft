@@ -45,8 +45,16 @@ const NO_PAGEMAP_CACHE: (&str, &str) = ("CRIU_PMC_OFF", "1");
 const NEEDED: [(u32, &str); 4] =
     [(12, "CAP_NET_ADMIN"), (19, "CAP_SYS_PTRACE"), (21, "CAP_SYS_ADMIN"), (24, "CAP_SYS_RESOURCE")];
 
-/// Whether containers can be snapshotted here, and why not.
-pub(crate) fn probe(root: bool) -> Result<(), String> {
+/// Why gVisor's containers are not snapshotted (decision 0107): its kernel uses the network pasta makes for each as its
+/// own (`--network=host`), and its checkpoint refuses a sandbox on a network it was handed.
+pub(crate) const UNDER_GVISOR: &str =
+    "gVisor cannot checkpoint an app on a network it was handed, as each app's own network is";
+
+/// Whether `engine`'s containers can be snapshotted here, and why not.
+pub(crate) fn probe(root: bool, engine: &crate::Engine) -> Result<(), String> {
+    if engine.gvisor() {
+        return Err(UNDER_GVISOR.to_owned());
+    }
     if !root {
         return Err("runc runs here as a user other than root, and CRIU needs root".to_owned());
     }
@@ -150,7 +158,7 @@ impl RuncRuntime {
     ) -> Result<(), String> {
         let id = &spec.id;
         let log = self
-            .write_config(spec, joined)
+            .write_config(spec, Some(joined))
             .and_then(|()| std::fs::write(self.bundle(id).join(OPTIONS), RESTORING))
             .and_then(|()| File::options().append(true).open(self.log(id)))
             .map_err(|e| format!("cannot prepare its restore: {e}"))?;
@@ -161,13 +169,8 @@ impl RuncRuntime {
         // mounts are shared, as systemd makes them, taking away its copy of the server's `/sys` takes the server's
         // own `/sys/fs/cgroup` with it.
         let ran = Command::new("sh")
-            .args([
-                "-c",
-                "umask 022 && exec unshare --mount --propagation private -- runc \"$@\"",
-                "runc",
-                "--root",
-            ])
-            .arg(self.dir.join("state"))
+            .args(["-c", "umask 022 && exec unshare --mount --propagation private -- \"$0\" \"$@\""])
+            .args(self.oci.words())
             .args(["restore", "--detach", "--image-path"])
             .arg(image)
             .arg("--bundle")

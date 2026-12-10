@@ -91,7 +91,21 @@ pub(crate) fn parent(host: &Host, as_root: &str, below: &str) -> Result<String, 
     }
     let base = host.delegated.clone()?;
     claim(Path::new(ROOT), &base)?;
-    Ok(format!("{base}{below}"))
+    let parent = format!("{base}{below}");
+    if !below.is_empty() {
+        open(Path::new(ROOT), &parent)?;
+    }
+    Ok(parent)
+}
+
+/// Makes `group`, a cgroup that holds no process, below the one handed the agent, and turns its controllers on for
+/// its children: what runc does on its way to a container's cgroup, and runsc run rootless does not.
+pub(crate) fn open(root: &Path, group: &str) -> Result<(), String> {
+    let dir = folder(root, group);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("it cannot make {}: {e}", dir.display()))?;
+    let wanted: Vec<String> = CONTROLLERS.iter().map(|c| format!("+{c}")).collect();
+    std::fs::write(dir.join("cgroup.subtree_control"), wanted.join(" "))
+        .map_err(|e| format!("it cannot give the cgroups made in {group} their controllers: {e}"))
 }
 
 /// Whether the container `id` of `runtime` is in its own cgroup, as every one is but one an agent made before it was
@@ -191,6 +205,15 @@ mod tests {
             std::fs::read_to_string(dir.join("cgroup.subtree_control")).unwrap(),
             "+cpu +memory +pids"
         );
+    }
+
+    #[test]
+    fn makes_the_cgroup_builds_are_made_in_and_turns_on_its_childrens_controllers() {
+        let root = tree(UNIT_CGROUP, "cpu memory pids\n");
+        let builds = format!("{UNIT_CGROUP}/builds");
+        open(root.path(), &builds).unwrap();
+        let control = folder(root.path(), &builds).join("cgroup.subtree_control");
+        assert_eq!(std::fs::read_to_string(control).unwrap(), "+cpu +memory +pids");
     }
 }
 

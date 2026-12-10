@@ -8,6 +8,7 @@
 //! use, and nothing a container needs.
 
 mod builds;
+mod check;
 mod cli;
 mod config;
 mod delegation;
@@ -16,7 +17,9 @@ mod host;
 mod image;
 mod isolation;
 mod launch;
+mod limits;
 mod log;
+mod names;
 mod network;
 mod procs;
 mod roots;
@@ -32,15 +35,19 @@ mod usage;
 
 #[cfg(test)]
 #[path = "calls_tests.rs"]
-mod calls_tests;
+pub(crate) mod calls_tests;
 #[cfg(test)]
 #[path = "firewall_tests.rs"]
 mod firewall_tests;
 #[cfg(test)]
 #[path = "lockdown_tests.rs"]
 mod lockdown_tests;
+#[cfg(test)]
+#[path = "gvisor_tests.rs"]
+mod with_runsc;
 
 pub use builds::BuildContainers;
+pub use cli::Engine;
 pub use runtime::RuncRuntime;
 pub use service::RuntimeService;
 pub use service_client::ServiceRuntime;

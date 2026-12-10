@@ -108,6 +108,7 @@ pub(super) async fn start(world: &Weft, kit: Kit) -> Started {
         memory_mb: kit.memory_mb,
         cpus: None,
         runtime: weft_agent::config::RuntimeChoice::Processes,
+        gvisor_platform: None,
         public_address: kit.address,
         screenshot_image: Some(super::smoke::IMAGE.to_owned()),
         ruby_image: Some(weft_domain::BuildSystem::Ruby.image().to_owned()),

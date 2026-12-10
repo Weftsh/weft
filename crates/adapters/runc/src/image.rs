@@ -27,6 +27,10 @@ const PATH: &str = ImageConfig::PATH;
 /// The file in an image app's bundle that marks its container as one, which is never snapshotted.
 pub(crate) const IMAGE: &str = "image";
 
+/// Why an app from a Dockerfile is not started under gVisor (decision 0107): runsc cannot join the namespaces pasta
+/// makes for its network of its own.
+pub(crate) const UNDER_GVISOR: &str = "an app from a Dockerfile does not run under gVisor yet: WEFT_RUNTIME=containers runs it in runc (decision 0107)";
+
 /// The container's `config.json`, joining the namespaces made for it (`launch.network`).
 pub(crate) fn config(launch: &Launch<'_>, image: &ImageProcess) -> Value {
     let common = Common { user: (0, 0), ..launch.common() };
@@ -38,7 +42,7 @@ pub(crate) fn config(launch: &Launch<'_>, image: &ImageProcess) -> Value {
     // Its calls to its team's other apps name them in a file of the agent's (decision 0167), over the image's own;
     // not where its own port 80 is the image's, where they would reach the app itself.
     if crate::isolation::caller(launch.spec).is_some() {
-        mounts.extend(config::hosts(&common));
+        mounts.extend(crate::names::hosts(&common));
     }
     if let Some(sys) = mounts.iter_mut().find(|m| m.get("destination") == Some(&json!("/sys"))) {
         set(sys, "options", json!(["rbind", "nosuid", "noexec", "nodev", "ro"]));
@@ -78,6 +82,9 @@ pub(crate) fn open_files(host: &Host, spec: &ProcessSpec) -> Option<u64> {
 /// other app.
 pub(crate) fn ready(runtime: &RuncRuntime, spec: &ProcessSpec) -> std::io::Result<()> {
     let Some(image) = &spec.image else { return Ok(()) };
+    if runtime.oci.engine.gvisor() {
+        return Err(std::io::Error::other(UNDER_GVISOR));
+    }
     prepare(&image.rootfs, on_server(&runtime.host, runtime.user_for(spec)), runtime.host.root)?;
     std::fs::write(runtime.bundle(&spec.id).join(IMAGE), "")
 }

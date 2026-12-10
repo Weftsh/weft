@@ -114,18 +114,19 @@ fn moves_what_runs_in_the_cgroup_into_the_agents_subgroup_and_gives_its_children
     std::fs::remove_dir(&dir).unwrap();
 }
 
-/// The unit, its files and its container, gone when the test ends however it ends.
+/// The unit, its files and its container (removed by `delete`, a program and its arguments), gone when the test ends
+/// however it ends.
 struct Unit {
     name: String,
     file: PathBuf,
-    state: PathBuf,
-    id: String,
+    delete: Vec<String>,
 }
 
 impl Drop for Unit {
     fn drop(&mut self) {
-        let state = self.state.to_string_lossy().into_owned();
-        drop(Command::new("runc").args(["--root", &state, "delete", "--force", &self.id]).output());
+        if let Some((program, args)) = self.delete.split_first() {
+            drop(Command::new(program).args(args).output());
+        }
         drop(Command::new("systemctl").args(["stop", &self.name]).output());
         drop(Command::new("systemctl").args(["kill", "--signal=KILL", &self.name]).output());
         drop(std::fs::remove_file(&self.file));
@@ -157,28 +158,35 @@ fn main_pid(unit: &str) -> u32 {
     run("systemctl", &["show", "--property=MainPID", "--value", unit]).parse().unwrap()
 }
 
+/// `words` as one line of `sh`, each quoted.
+fn shell<S: AsRef<str>>(words: &[S]) -> String {
+    words
+        .iter()
+        .map(|word| format!("'{}'", word.as_ref().replace('\'', "'\\''")))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// Starts a unit made as the install makes the agent's, whose main process, as the agent does once it is handed
-/// its cgroup (`claim`), turns on the controllers for the cgroups made in it, then has runc run the container `id`
-/// from `bundle`, as the agent's `nobody`.
-fn start(name: &str, base: &str, state: &Path, bundle: &Path, id: &str, log: &Path) -> Unit {
-    let unit = Unit {
-        file: Path::new("/run/systemd/system").join(name),
-        name: name.to_owned(),
-        state: state.to_path_buf(),
-        id: id.to_owned(),
-    };
+/// its cgroup (`claim`), turns on the controllers for the cgroups made in it, then runs `started` (a program and its
+/// arguments: the engine running a container) as the agent's `nobody`, from a script beside `log` (systemd would read
+/// the command's quotes and `$` itself).
+fn start(name: &str, base: &str, started: &[String], log: &Path, delete: Vec<String>) -> Unit {
+    let unit = Unit { file: Path::new("/run/systemd/system").join(name), name: name.to_owned(), delete };
     let controls = folder(Path::new(ROOT), base).join("cgroup.subtree_control");
-    let start = format!(
-        "echo +cpu +memory +pids >{controls} 2>>{log}; runc --root {state} run --detach --bundle {bundle} {id} \
-         >>{log} 2>&1; exec sleep infinity",
-        controls = controls.display(),
-        log = log.display(),
-        state = state.display(),
-        bundle = bundle.display(),
+    let log_word = shell(&[log.to_string_lossy()]);
+    let script = log.with_file_name("unit.sh");
+    let text = format!(
+        "echo +cpu +memory +pids >{controls} 2>>{log_word}\n{started} >>{log_word} 2>&1\nexec sleep infinity\n",
+        controls = shell(&[controls.to_string_lossy()]),
+        started = shell(started),
     );
+    std::fs::write(&script, text).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
     let text = format!(
         "[Service]\nUser=nobody\nDelegate=cpu memory pids\nDelegateSubgroup={SUBGROUP}\nKillMode=process\n\
-         ExecStartPre=/bin/true\nExecStart=/bin/sh -c '{start}'\n"
+         ExecStartPre=/bin/true\nExecStart=/bin/sh {}\n",
+        script.display()
     );
     std::fs::write(&unit.file, text).unwrap();
     run("systemctl", &["daemon-reload"]);
@@ -195,27 +203,41 @@ impl Drop for Network {
     }
 }
 
+/// A preview that sleeps, its build in `dir`.
+fn sleeping(dir: &Path) -> ProcessSpec {
+    let build = dir.join("build");
+    std::fs::create_dir_all(&build).unwrap();
+    std::fs::write(build.join("index.html"), "<h1>held</h1>\n").unwrap();
+    ProcessSpec {
+        id: "prj_1.rev_1.web".to_owned(),
+        command: "exec sleep 600".to_owned(),
+        build: build.clone(),
+        dir: build,
+        env: Vec::new(),
+        limits: AppLimits::for_environment(EnvTarget::Preview),
+        image: None,
+        toolchain: Vec::new(),
+        calls: None,
+    }
+}
+
+/// What a cgroup holding the container to `limits` has in its files.
+fn held_by(limits: AppLimits) -> [(&'static str, String); 3] {
+    let quota = u64::from(limits.cpu_millis) * crate::config::PERIOD / 1000;
+    [
+        ("memory.max", (limits.memory_mb * 1024 * 1024).to_string()),
+        ("pids.max", limits.pids.to_string()),
+        ("cpu.max", format!("{quota} {}", crate::config::PERIOD)),
+    ]
+}
+
 #[test]
 fn holds_the_containers_of_an_agent_that_is_not_root_to_their_limits_in_the_cgroup_systemd_hands_it() {
     let name = format!("weft-test-delegation-{}.service", std::process::id());
     let base = format!("/system.slice/{name}");
     let dir = TempDir::new("delegation");
-    let build = dir.path().join("build");
-    std::fs::create_dir_all(&build).unwrap();
-    std::fs::write(build.join("index.html"), "<h1>held</h1>\n").unwrap();
-    let limits = AppLimits::for_environment(EnvTarget::Preview);
-    let id = "prj_1.rev_1.web".to_owned();
-    let spec = ProcessSpec {
-        id: id.clone(),
-        command: "exec sleep 600".to_owned(),
-        build: build.clone(),
-        dir: build.clone(),
-        env: Vec::new(),
-        limits,
-        image: None,
-        toolchain: Vec::new(),
-        calls: None,
-    };
+    let spec = sleeping(dir.path());
+    let (id, build, limits) = (spec.id.clone(), spec.build.clone(), spec.limits);
 
     // The bundle as an agent running as `nobody`, handed the unit's cgroup, writes it.
     let mut runtime = RuncRuntime::new(dir.path().join("run"), "/weft-tests/delegation").unwrap();
@@ -225,9 +247,10 @@ fn holds_the_containers_of_an_agent_that_is_not_root_to_their_limits_in_the_cgro
     runtime.cgroups = Ok(base.clone());
     runtime.prepare(&spec).unwrap();
     // Its network, made as the agent makes one: pasta as the agent's `nobody`, whose user namespace it joins.
-    let joined = crate::isolation::connect(&runtime.bundle(&id), NOBODY, true, &Default::default()).unwrap();
+    let made = crate::isolation::connect(&runtime.bundle(&id), NOBODY, (true, false), &Default::default());
     let _network = Network(runtime.bundle(&id));
-    runtime.write_config(&spec, &crate::isolation::Joined { user: true, ..joined }).unwrap();
+    let joined = crate::isolation::Joined { joins: crate::isolation::Joins::WithUser, ..made.unwrap() };
+    runtime.write_config(&spec, Some(&joined)).unwrap();
     for folder in [dir.path(), build.as_path()] {
         std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
@@ -236,20 +259,19 @@ fn holds_the_containers_of_an_agent_that_is_not_root_to_their_limits_in_the_cgro
 
     let state = run_dir.join("state");
     let log = run_dir.join("unit.log");
-    let unit = start(&name, &base, &state, &runtime.bundle(&id), &id, &log);
+    let runc = |args: &[&str]| -> Vec<String> {
+        ["runc", "--root", &state.to_string_lossy()].iter().chain(args).map(|w| (*w).to_owned()).collect()
+    };
+    let bundle = runtime.bundle(&id).to_string_lossy().into_owned();
+    let started = runc(&["run", "--detach", "--bundle", &bundle, &id]);
+    let unit = start(&name, &base, &started, &log, runc(&["delete", "--force", &id]));
 
     let group = folder(Path::new(ROOT), &format!("{base}/{id}"));
     let diagnose = || diagnosis(&name, &base, &id, &state, &log);
     let running = || run_state(&state, &id).contains("\"running\"");
     eventually_or("the container runs", &mut || running(), diagnose);
     let held = |limits: AppLimits| {
-        let quota = u64::from(limits.cpu_millis) * crate::config::PERIOD / 1000;
-        let wanted = [
-            ("memory.max", (limits.memory_mb * 1024 * 1024).to_string()),
-            ("pids.max", limits.pids.to_string()),
-            ("cpu.max", format!("{quota} {}", crate::config::PERIOD)),
-        ];
-        for (file, value) in wanted {
+        for (file, value) in held_by(limits) {
             assert_eq!(read(&group.join(file)), value, "{file}\n{}", diagnose());
         }
     };
@@ -278,3 +300,6 @@ fn holds_the_containers_of_an_agent_that_is_not_root_to_their_limits_in_the_cgro
     held(raised);
     drop(unit);
 }
+
+#[path = "delegation_gvisor_tests.rs"]
+mod with_runsc;

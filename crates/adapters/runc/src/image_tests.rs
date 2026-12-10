@@ -14,7 +14,8 @@ const HOLDER: u32 = 4242;
 
 /// The network made for it: joined with pasta's user namespace, as an image app's always is.
 fn joined() -> crate::isolation::Joined {
-    crate::isolation::Joined { holder: HOLDER, user: true, resolver: PathBuf::from("/b/resolv.conf") }
+    let joins = crate::isolation::Joins::WithUser;
+    crate::isolation::Joined { holder: HOLDER, joins, resolver: PathBuf::from("/b/resolv.conf") }
 }
 
 fn image() -> ImageProcess {
@@ -78,6 +79,7 @@ fn made(root: bool) -> Value {
         certificates: &certificates,
         output: Path::new("/var/lib/weft/run/prj_1.rev_1.web.log"),
         criu: Path::new("/var/lib/weft/run/bundles/prj_1.rev_1.web/criu.conf"),
+        gvisor: false,
         network: Some(&joined),
     };
     config(&launch, &image())

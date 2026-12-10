@@ -1,5 +1,5 @@
 //! Making a container: its bundle (an empty root, its output file, an image app's filesystem), the network made for
-//! it (`isolation`), its `config.json`, and runc run on it, detached.
+//! it (`isolation`), its `config.json`, and its engine run on it, detached.
 
 use std::fs::File;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -11,7 +11,7 @@ use weft_ports::ProcessSpec;
 use crate::config::{self, Launch, NOBODY, fingerprint};
 use crate::isolation::{self, Joined};
 use crate::runtime::RuncRuntime;
-use crate::{held_to, log, network};
+use crate::{held_to, limits, log, network};
 
 impl RuncRuntime {
     /// Makes the container and starts it, detached.
@@ -20,8 +20,8 @@ impl RuncRuntime {
         self.prepare(spec)?;
         // Its network, joined to the server's before its container is made to join it, and ended if the container
         // was not started.
-        let joined = isolation::for_app(self, spec).inspect_err(|_| network::disconnect(&bundle))?;
-        let ran = self.run(spec, &joined);
+        let joined = Some(isolation::for_app(self, spec).inspect_err(|_| network::disconnect(&bundle))?);
+        let ran = self.run(spec, joined.as_ref());
         if ran.is_err() {
             network::disconnect(&bundle);
         }
@@ -48,52 +48,70 @@ impl RuncRuntime {
             .map_err(|e| format!("cannot prepare its container: {e}"))
     }
 
-    /// Writes its `config.json`, joining the network made for it, and has runc run it.
-    fn run(&self, spec: &ProcessSpec, joined: &Joined) -> Result<(), String> {
+    /// Writes its `config.json`, joining the network made for it, and has its engine run it.
+    fn run(&self, spec: &ProcessSpec, joined: Option<&Joined>) -> Result<(), String> {
         let log = self
             .write_config(spec, joined)
             // runc gives the container's user its output file (it hands a process its own stdio), which is what
-            // lets the wrapper open it again inside, at `OUTPUT`.
+            // lets the wrapper open it again inside, at `OUTPUT`. runsc gives it to root, and the app keeps the output
+            // it is handed.
             .and_then(|()| File::options().append(true).open(self.log(&spec.id)))
             .map_err(|e| format!("cannot prepare its container: {e}"))?;
         let errors = log.try_clone().map_err(|e| e.to_string())?;
-        // Under a umask of 022, whatever the agent's: the folders runc makes for mount points (`/etc`, the
-        // build's parents) must be ones the app's user can pass through. An image app inherits its open files'.
-        let raise = crate::image::open_files(&self.host, spec).map(|n| format!(" && ulimit -Sn {n}"));
-        // nosemgrep: shell-script-built-from-values -- formats only a number, the open files' limit
-        let ran = Command::new("sh")
-            .args([
-                "-c",
-                &format!("umask 022{} && exec runc \"$@\"", raise.unwrap_or_default()),
-                "runc",
-                "--root",
-            ])
-            .arg(self.dir.join("state"))
-            .args(["run", "--detach", "--bundle"])
-            .arg(self.bundle(&spec.id))
-            .arg(&spec.id)
-            .stdin(Stdio::null())
+        let program = self.oci.engine.program();
+        let ran = self
+            .run_command(spec, joined)
             .stdout(log)
             .stderr(errors)
             .status()
-            .map_err(|e| format!("cannot run runc: {e}"))?;
+            .map_err(|e| format!("cannot run {program}: {e}"))?;
         if !ran.success() {
             drop(self.call(["delete", "--force", &spec.id]));
             let said = log::tail(&self.log(&spec.id));
-            return Err(if said.is_empty() { format!("runc exited with {ran}") } else { said });
+            return Err(if said.is_empty() { format!("{program} exited with {ran}") } else { said });
         }
         Ok(())
     }
 
+    /// What has its engine run the container, detached, from its bundle: started inside the network made for it,
+    /// where it joins that by being started there.
+    pub(crate) fn run_command(&self, spec: &ProcessSpec, joined: Option<&Joined>) -> Command {
+        // Under a umask of 022, whatever the agent's: the folders runc makes for mount points (`/etc`, the
+        // build's parents) must be ones the app's user can pass through. An image app inherits its open files'.
+        let raise = crate::image::open_files(&self.host, spec).map(|n| format!(" && ulimit -Sn {n}"));
+        // runsc run rootless makes no cgroup: the shell makes the container's, holds it and enters it first.
+        let held = match &self.cgroups {
+            Ok(parent) if self.oci.makes_no_cgroup() => {
+                format!(
+                    " && {}",
+                    limits::entered(&format!("{parent}/{}", spec.id), spec.limits, self.host.swap)
+                )
+            }
+            _ => String::new(),
+        };
+        let mut command = Command::new("sh");
+        // nosemgrep: shell-script-built-from-values -- formats a number, and words `limits::entered` quotes whole
+        command
+            .args(["-c", &format!("umask 022{}{held} && exec \"$0\" \"$@\"", raise.unwrap_or_default())])
+            .args(isolation::entering(joined))
+            .args(self.oci.to_run())
+            .args(["run", "--detach", "--bundle"])
+            .arg(self.bundle(&spec.id))
+            .arg(&spec.id)
+            .stdin(Stdio::null());
+        command
+    }
+
     /// Who the container's process runs as inside: for a rootful container the build's owner (never root), for a
-    /// rootless one the namespace's root, which is the agent's own user.
+    /// rootless one the root of pasta's user namespace, which is the agent's own user, and so owns its build: under
+    /// runc and gVisor alike, whose kernel sees the build's files as that root's, as runsc started there does.
     pub(crate) fn user_for(&self, spec: &ProcessSpec) -> (u32, u32) {
         if self.host.root { owner(&self.build_of(spec)) } else { (0, 0) }
     }
 
     /// Writes the container's `config.json` into its bundle, as `spec` says it runs now, joining the network made for
     /// it.
-    pub(crate) fn write_config(&self, spec: &ProcessSpec, joined: &Joined) -> std::io::Result<()> {
+    pub(crate) fn write_config(&self, spec: &ProcessSpec, joined: Option<&Joined>) -> std::io::Result<()> {
         let bundle = self.bundle(&spec.id);
         let user = self.user_for(spec);
         let launch = Launch {
@@ -105,7 +123,8 @@ impl RuncRuntime {
             certificates: &self.certificates,
             output: &self.log(&spec.id),
             criu: &bundle.join(crate::snapshot::OPTIONS),
-            network: Some(joined),
+            gvisor: self.oci.engine.gvisor(),
+            network: joined,
         };
         let config = match &spec.image {
             Some(image) => crate::image::config(&launch, image),

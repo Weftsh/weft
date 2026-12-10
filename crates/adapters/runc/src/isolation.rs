@@ -64,17 +64,30 @@ impl Forwards {
     }
 }
 
-/// A network made for a container, which its `config.json` joins.
+/// A network made for a container, which it joins.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Joined {
     /// The process that holds the network as long as the container runs (`network::connect`).
     pub(crate) holder: u32,
-    /// Whether the container joins pasta's user namespace too: an image app's (whose root inside is the app's user
-    /// on the server), and every container an agent that is not root makes. A container the agent makes as root
-    /// joins the network alone, as the user it runs as on the server, which CRIU can snapshot.
-    pub(crate) user: bool,
+    /// How the container joins it.
+    pub(crate) joins: Joins,
     /// The file it is shown as `/etc/resolv.conf` (`resolver`).
     pub(crate) resolver: PathBuf,
+}
+
+/// How a container joins the namespaces pasta made for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Joins {
+    /// The network alone, named in its `config.json`, as the user it runs as on the server: a container the agent
+    /// makes as root, which CRIU can snapshot.
+    Network,
+    /// The network and pasta's user namespace, both named in its `config.json`, from which runc reads the user map:
+    /// an image app's (whose root inside is the app's user on the server), and runc's for an agent that is not root.
+    WithUser,
+    /// Both, by being started in them (`entering`): runsc's for an agent that is not root, which cannot open pasta's
+    /// user namespace from the one it would make of its own ("permission denied") and is not handed one in a
+    /// config. Its `config.json` names neither, so the container shares the namespaces runsc starts in.
+    StartedInside,
 }
 
 /// The settings that say where a proxy is not used.
@@ -175,32 +188,57 @@ fn write_resolver(bundle: &Path) -> std::io::Result<PathBuf> {
 }
 
 /// Joins `joined` in a container's `linux` section: its network, and pasta's user namespace where it joins that too
-/// (whose user map runc then reads from it).
+/// (whose user map runc then reads from it); or neither, for a container started inside them, which shares both.
 pub(crate) fn join(linux: &mut Map<String, Value>, joined: &Joined) {
     let mut namespaces: Vec<Value> =
         linux.get("namespaces").and_then(Value::as_array).cloned().unwrap_or_default();
-    let replaced: &[&str] = if joined.user { &["user", "network"] } else { &["network"] };
+    let replaced: &[&str] = if joined.joins == Joins::Network { &["network"] } else { &["user", "network"] };
     namespaces
         .retain(|ns| !ns.get("type").and_then(Value::as_str).is_some_and(|kind| replaced.contains(&kind)));
-    if joined.user {
-        namespaces.push(json!({"type": "user", "path": format!("/proc/{}/ns/user", joined.holder)}));
+    if joined.joins != Joins::Network {
         linux.remove("uidMappings");
         linux.remove("gidMappings");
     }
-    namespaces.push(json!({"type": "network", "path": format!("/proc/{}/ns/net", joined.holder)}));
+    if joined.joins != Joins::StartedInside {
+        if joined.joins == Joins::WithUser {
+            namespaces.push(json!({"type": "user", "path": format!("/proc/{}/ns/user", joined.holder)}));
+        }
+        namespaces.push(json!({"type": "network", "path": format!("/proc/{}/ns/net", joined.holder)}));
+    }
     linux.insert("namespaces".to_owned(), Value::Array(namespaces));
 }
 
+/// What starts a container's engine inside the namespaces it joins by being started in them (`StartedInside`), as
+/// the agent's user (whose credentials are kept: pasta's namespace refuses `setgroups`, and maps that user to its
+/// root): nothing for any other container.
+pub(crate) fn entering(joined: Option<&Joined>) -> Vec<String> {
+    match joined {
+        Some(joined) if joined.joins == Joins::StartedInside => {
+            let target = joined.holder.to_string();
+            ["nsenter", "--target", &target, "--user", "--net", "--preserve-credentials", "--"]
+                .map(str::to_owned)
+                .to_vec()
+        }
+        _ => Vec::new(),
+    }
+}
+
 /// Makes the network a container joins, in `bundle`, owned by `user` on the server: its resolver, then pasta.
+/// `root`: whether the agent is; `gvisor`: whether runsc makes the container.
 pub(crate) fn connect(
     bundle: &Path,
     user: (u32, u32),
-    root: bool,
+    (root, gvisor): (bool, bool),
     forwards: &Forwards,
 ) -> Result<Joined, String> {
     let resolver = write_resolver(bundle).map_err(|e| format!("cannot write its resolver: {e}"))?;
     let holder = crate::network::connect(bundle, user, root, forwards)?;
-    Ok(Joined { holder, user: !root, resolver })
+    let joins = match (root, gvisor) {
+        (true, _) => Joins::Network,
+        (false, false) => Joins::WithUser,
+        (false, true) => Joins::StartedInside,
+    };
+    Ok(Joined { holder, joins, resolver })
 }
 
 /// The network an app's container joins: its `PORT` forwarded in (an image app's to the port its image listens on),
@@ -227,8 +265,9 @@ pub(crate) fn for_app(runtime: &RuncRuntime, spec: &ProcessSpec) -> Result<Joine
             caller,
         },
     };
-    let joined = connect(&bundle, user, runtime.host.root, &forwards)?;
-    Ok(Joined { user: joined.user || spec.image.is_some(), ..joined })
+    let joined = connect(&bundle, user, (runtime.host.root, runtime.oci.engine.gvisor()), &forwards)?;
+    let image = spec.image.is_some() && joined.joins == Joins::Network;
+    Ok(Joined { joins: if image { Joins::WithUser } else { joined.joins }, ..joined })
 }
 
 /// The caller port `spec`'s calls are forwarded to (decision 0167): none where it has none, or where its image listens

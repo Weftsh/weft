@@ -1,17 +1,18 @@
 //! What a server's apps run in (decision 0047): containers where runc can make them (one is made and removed
 //! as the agent starts, to be sure), each held to its limits when the agent is root, or plain processes of the
-//! agent's user (`WEFT_RUNTIME` chooses). Builds run where apps do (decision 0062): each command in a container of
-//! its own beside them, or as a plain process when apps are. The agent says which as it starts, and why when it is
-//! not containers with limits; and whether a frozen app is snapshotted (decision 0052), and why not.
+//! agent's user, or containers gVisor's runsc makes, each app on a kernel of its own (decision 0107)
+//! (`WEFT_RUNTIME` chooses). Builds run where apps do (decision 0062): each command in a container of its own
+//! beside them, made the same way, or as a plain process when apps are. The agent says which as it starts, and why
+//! when it is not containers with limits; and whether a frozen app is snapshotted (decision 0052), and why not.
 //!
-//! A server moved from one to the other has its apps started again, once, in the new one: what the other left
+//! A server moved from one to another has its apps started again, once, in the new one: what the others left
 //! running is stopped, so no app runs twice.
 
 use std::path::Path;
 
 use weft_adapter_buildah::Buildah;
 use weft_adapter_process::{ProcessRuntime, ShellRunner};
-use weft_adapter_runc::{BuildContainers, RuncRuntime};
+use weft_adapter_runc::{BuildContainers, Engine, RuncRuntime};
 use weft_ports::{CommandRunner, ImageBuilder, Runtime};
 
 use crate::config::{Config, RuntimeChoice};
@@ -30,7 +31,7 @@ pub(crate) fn chosen(config: &Config) -> std::io::Result<(Box<dyn Runtime + Send
         Err(why) => eprintln!("frozen apps are stopped, and started afresh when woken: {why}"),
     }
     let contained = runtime.contained();
-    let runner = if contained { builds(config)? } else { plain(&runtime.why_plain) };
+    let runner = if contained { builds(config, &runtime.engine)? } else { plain(&runtime.why_plain) };
     Ok((runtime.chosen, runner, contained))
 }
 
@@ -66,25 +67,44 @@ pub(crate) fn systems(image: Option<String>, contained: bool, buildah: bool) -> 
     None
 }
 
-/// Builds in containers beside the apps', or as plain processes where runc cannot run one: refused under
-/// `WEFT_RUNTIME=containers`, which promises both.
-fn builds(config: &Config) -> std::io::Result<Runner> {
-    let made = BuildContainers::new(config.data_dir.join("build-containers"), CGROUPS, Box::new(ShellRunner))
+/// Builds in containers beside the apps', made the same way, or as plain processes where runc cannot run one:
+/// refused under `WEFT_RUNTIME=containers` or `gvisor`, which promise both.
+fn builds(config: &Config, engine: &Engine) -> std::io::Result<Runner> {
+    let dir = |engine: &Engine| {
+        config.data_dir.join(if engine.gvisor() { "gvisor-builds" } else { "build-containers" })
+    };
+    let other = if engine.gvisor() { Engine::Runc } else { Engine::Gvisor { platform: None } };
+    if dir(&other).exists() {
+        drop(BuildContainers::with_engine(dir(&other), CGROUPS, Box::new(ShellRunner), other));
+    }
+    let made = BuildContainers::with_engine(dir(engine), CGROUPS, Box::new(ShellRunner), engine.clone())
         .and_then(|runner| match runner.check() {
             Ok(()) => Ok(runner),
-            Err(why) => Err(std::io::Error::other(format!("runc cannot run a build here: {why}"))),
+            Err(why) => {
+                Err(std::io::Error::other(format!("{} cannot run a build here: {why}", engine.program())))
+            }
         });
     match made {
         Ok(runner) => {
             match runner.limits() {
-                Ok(()) => eprintln!("builds run in containers, each command held to its limits"),
-                Err(why) => unlimited("builds", &why),
+                Ok(()) => eprintln!("builds run in {}, each command held to its limits", containers(engine)),
+                Err(why) => eprintln!("{}", unlimited("builds", engine, &why)),
             }
             Ok(Box::new(runner))
         }
         Err(error) if config.runtime == RuntimeChoice::Either => Ok(plain(&error.to_string())),
-        Err(error) => Err(std::io::Error::new(error.kind(), format!("WEFT_RUNTIME=containers: {error}"))),
+        Err(error) => Err(std::io::Error::new(error.kind(), format!("{}: {error}", setting(config)))),
     }
+}
+
+/// What a person is told apps and builds run in.
+fn containers(engine: &Engine) -> String {
+    if engine.gvisor() { format!("containers under {}", engine.describe()) } else { "containers".to_owned() }
+}
+
+/// The setting that promised containers, for an error that says it cannot keep the promise.
+fn setting(config: &Config) -> &'static str {
+    if config.runtime == RuntimeChoice::Gvisor { "WEFT_RUNTIME=gvisor" } else { "WEFT_RUNTIME=containers" }
 }
 
 /// What builds an app from its Dockerfile (decision 0077): buildah, where it is installed. The agent says which as
@@ -100,10 +120,13 @@ pub(crate) fn images() -> Option<Box<dyn ImageBuilder>> {
     }
 }
 
-/// Says that `what` run in containers held to no limits, and why: the agent is not root, and was handed no cgroup
-/// to hold them in (decision 0078).
-fn unlimited(what: &str, why: &str) {
-    eprintln!("{what} run in containers, isolated but held to no limits: the agent is not root, and {why}");
+/// What says that `what` run in containers held to no limits, and why: the agent is not root, and was handed no
+/// cgroup to hold them in (decision 0078).
+fn unlimited(what: &str, engine: &Engine, why: &str) -> String {
+    format!(
+        "{what} run in {}, isolated but held to no limits: the agent is not root, and {why}",
+        containers(engine)
+    )
 }
 
 fn plain(why: &str) -> Runner {
@@ -115,6 +138,8 @@ fn plain(why: &str) -> Runner {
 struct Picked {
     chosen: Box<dyn Runtime + Send + Sync>,
     why_plain: String,
+    /// What makes its containers, which makes builds' too.
+    engine: Engine,
 }
 
 impl Picked {
@@ -129,33 +154,55 @@ impl Picked {
 
 fn pick(config: &Config) -> std::io::Result<Picked> {
     let processes = config.data_dir.join("run");
-    let containers = config.data_dir.join("containers");
+    let runc = config.data_dir.join("containers");
+    let gvisor = config.data_dir.join("gvisor");
+    let gvisor_engine = Engine::Gvisor { platform: config.gvisor_platform.clone() };
     if config.runtime == RuntimeChoice::Processes {
         eprintln!("apps run as plain processes of the agent's user (WEFT_RUNTIME=processes)");
-        if containers.exists() {
-            RuncRuntime::new(&containers, CGROUPS).map(drop).ok();
-        }
+        retire_containers(&runc, Engine::Runc);
+        retire_containers(&gvisor, gvisor_engine);
         let chosen = Box::new(ProcessRuntime::new(processes)?);
-        return Ok(Picked { chosen, why_plain: "WEFT_RUNTIME=processes".to_owned() });
+        return Ok(Picked { chosen, why_plain: "WEFT_RUNTIME=processes".to_owned(), engine: Engine::Runc });
     }
-    let made = RuncRuntime::new(&containers, CGROUPS).and_then(|runtime| match runtime.check() {
+    let made = match config.runtime {
+        RuntimeChoice::Gvisor => RuncRuntime::gvisor(&gvisor, CGROUPS, config.gvisor_platform.clone()),
+        _ => RuncRuntime::new(&runc, CGROUPS),
+    };
+    let made = made.and_then(|runtime| match runtime.check() {
         Ok(()) => Ok(runtime),
-        Err(why) => Err(std::io::Error::other(format!("runc cannot make a container here: {why}"))),
+        Err(why) => Err(std::io::Error::other(format!(
+            "{} cannot make a container here: {why}",
+            runtime.engine().program()
+        ))),
     });
     match made {
         Ok(runtime) => {
+            let engine = runtime.engine().clone();
             match runtime.limits() {
-                Ok(()) => eprintln!("apps run in containers, each held to its limits"),
-                Err(why) => unlimited("apps", &why),
+                Ok(()) => eprintln!("apps run in {}, each held to its limits", containers(&engine)),
+                Err(why) => eprintln!("{}", unlimited("apps", &engine, &why)),
             }
             retire(&processes)?;
-            Ok(Picked { chosen: Box::new(runtime), why_plain: String::new() })
+            match engine.gvisor() {
+                true => retire_containers(&runc, Engine::Runc),
+                false => retire_containers(&gvisor, gvisor_engine),
+            }
+            Ok(Picked { chosen: Box::new(runtime), why_plain: String::new(), engine })
         }
         Err(error) if config.runtime == RuntimeChoice::Either => {
             eprintln!("apps run as plain processes of the agent's user, isolated from nothing: {error}");
-            Ok(Picked { chosen: Box::new(ProcessRuntime::new(processes)?), why_plain: error.to_string() })
+            let chosen = Box::new(ProcessRuntime::new(processes)?);
+            Ok(Picked { chosen, why_plain: error.to_string(), engine: Engine::Runc })
         }
-        Err(error) => Err(std::io::Error::new(error.kind(), format!("WEFT_RUNTIME=containers: {error}"))),
+        Err(error) => Err(std::io::Error::new(error.kind(), format!("{}: {error}", setting(config)))),
+    }
+}
+
+/// Stops the containers a runtime of another kind left in `dir`: taking them over and dropping the runtime stops
+/// them.
+fn retire_containers(dir: &Path, engine: Engine) {
+    if dir.exists() {
+        RuncRuntime::with_engine(dir, CGROUPS, engine).map(drop).ok();
     }
 }
 
@@ -166,4 +213,17 @@ fn retire(dir: &Path) -> std::io::Result<()> {
         drop(ProcessRuntime::new(dir)?);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn says_gvisor_runs_the_containers_it_cannot_hold_to_limits() {
+        let said = unlimited("apps", &Engine::Gvisor { platform: None }, "it was handed no cgroup");
+        assert!(said.starts_with("apps run in containers under gVisor"), "{said}");
+        let said = unlimited("builds", &Engine::Runc, "it was handed no cgroup");
+        assert!(said.starts_with("builds run in containers, isolated"), "{said}");
+    }
 }

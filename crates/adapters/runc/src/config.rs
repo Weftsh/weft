@@ -20,6 +20,7 @@ use weft_ports::ProcessSpec;
 
 use crate::host::{Host, Layout};
 use crate::isolation::Joined;
+use crate::names;
 use crate::seen;
 
 /// Set in every container's environment, as the process runtime does.
@@ -30,16 +31,18 @@ pub(crate) const OUTPUT: &str = "/run/weft/output";
 
 /// The container's first process: runs the app's command (`$1`) and passes `TERM` on to it, which a first
 /// process in a namespace would otherwise not get (the kernel ignores signals it has no handler for). Errors
-/// join the output in one stream, in order, written to the output file as the container sees it, so a
-/// checkpoint finds every file the app has open inside the container.
-const WRAPPER: &str = "exec >>/run/weft/output 2>&1
-trap 'kill -TERM \"$app\" 2>/dev/null' TERM INT
+/// join the output in one stream, in order: under runc, written to the output file as the container sees it
+/// (`REOPEN`), so a checkpoint finds every file the app has open inside the container; under gVisor, which takes
+/// no checkpoint of an app on the server's network and gives that file to root as it starts, on the output runsc
+/// hands it.
+const WRAPPER: &str = "trap 'kill -TERM \"$app\" 2>/dev/null' TERM INT
 sh -c \"$1\" &
 app=$!
 wait \"$app\"
 status=$?
 while kill -0 \"$app\" 2>/dev/null; do wait \"$app\"; status=$?; done
 exit \"$status\"";
+const REOPEN: &str = "exec >>/run/weft/output 2>&1\n";
 
 pub(crate) const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 /// A CPU limit's accounting period, in microseconds.
@@ -66,6 +69,9 @@ pub(crate) struct Launch<'a> {
     pub(crate) output: &'a Path,
     /// The file CRIU reads its options from when the container is snapshotted or restored (`snapshot`).
     pub(crate) criu: &'a Path,
+    /// Made by gVisor's runsc (decision 0107), which, for an agent that is not root, is started inside pasta's user
+    /// namespace rather than told of it (`isolation::Joins::StartedInside`).
+    pub(crate) gvisor: bool,
     /// The network made for it, which it joins (`isolation`).
     pub(crate) network: Option<&'a Joined>,
 }
@@ -80,6 +86,7 @@ impl Launch<'_> {
             passed: self.passed,
             certificates: self.certificates,
             toolchain: &self.spec.toolchain,
+            gvisor: self.gvisor,
             network: self.network,
             hosts: self.spec.calls.as_ref().map(|calls| calls.hosts.as_path()),
         }
@@ -97,6 +104,8 @@ pub(crate) struct Common<'a> {
     pub(crate) certificates: &'a [PathBuf],
     /// The runtime Weft provided (decision 0090): its folders read-only, their `bin`s first on its `PATH`.
     pub(crate) toolchain: &'a [PathBuf],
+    /// Made by gVisor's runsc (decision 0107).
+    pub(crate) gvisor: bool,
     /// The network made for it, which it joins (`isolation`): none only where a test leaves it out.
     pub(crate) network: Option<&'a Joined>,
     /// The file it is shown as `/etc/hosts` in place of the server's: an app's that calls its team's others by name
@@ -111,9 +120,12 @@ pub(crate) fn config(launch: &Launch<'_>, rootfs: &Path) -> Value {
         spec.env.iter().map(|(name, value)| (name.clone(), seen::named(&spec.build, value))).collect();
     let mut env = env(&common, &given);
     env.push(format!("{MARK}={}", spec.id));
-    let args = json!(["sh", "-c", WRAPPER, "weft-app", spec.command]);
+    let wrapper = if launch.gvisor { WRAPPER.to_owned() } else { format!("{REOPEN}{WRAPPER}") };
+    let args = json!(["sh", "-c", wrapper, "weft-app", spec.command]);
     let mut mounts = mounts(&common, None);
-    mounts.push(json!({"destination": OUTPUT, "type": "bind", "source": launch.output, "options": ["bind", "rw", "nosuid", "nodev", "noexec"]}));
+    if !launch.gvisor {
+        mounts.push(json!({"destination": OUTPUT, "type": "bind", "source": launch.output, "options": ["bind", "rw", "nosuid", "nodev", "noexec"]}));
+    }
     // Last, so they sit over a `/tmp` it may be in.
     mounts.push(writable(&spec.build));
     mounts.push(at_build(&spec.build));
@@ -167,7 +179,9 @@ fn linux(common: &Common<'_>) -> Map<String, Value> {
         "readonlyPaths".to_owned(),
         json!(["/proc/bus", "/proc/fs", "/proc/irq", "/proc/sys", "/proc/sysrq-trigger"]),
     );
-    if !host.root {
+    // runsc for an agent that is not root is started inside pasta's user namespace, and cannot start in one a config
+    // names.
+    if !host.root && !common.gvisor {
         let map = |id: u32| json!([{"containerID": 0, "hostID": id, "size": 1}]);
         namespaces.push(json!({"type": "user"}));
         linux.insert("uidMappings".to_owned(), map(host.uid));
@@ -262,7 +276,7 @@ pub(crate) fn update_flags(limits: AppLimits, swap: bool) -> Vec<String> {
     flags
 }
 
-fn quota(limits: AppLimits) -> u64 {
+pub(crate) fn quota(limits: AppLimits) -> u64 {
     u64::from(limits.cpu_millis) * PERIOD / 1000
 }
 
@@ -330,37 +344,16 @@ pub(crate) fn mounts(common: &Common<'_>, tmp: Option<&Path>) -> Vec<Value> {
             all.push(programs(path));
         }
     }
-    let shown_instead =
-        |path: &Path| path == Path::new(RESOLVER) || (path == Path::new(HOSTS) && common.hosts.is_some());
+    let shown_instead = |path: &Path| {
+        path == Path::new(names::RESOLVER) || (path == Path::new(names::HOSTS) && common.hosts.is_some())
+    };
     all.extend(host.etc.iter().filter(|path| !shown_instead(path)).map(|path| read_only(path)));
-    all.extend(resolver(common));
-    all.extend(hosts(common));
+    all.extend(names::resolver(common));
+    all.extend(names::hosts(common));
     all.extend(host.tools.iter().map(|path| programs(path)));
     all.extend(common.toolchain.iter().map(|path| programs(path)));
     all.extend(common.certificates.iter().map(|path| read_only(path)));
     all
-}
-
-/// Where a container reads which name servers to ask.
-const RESOLVER: &str = "/etc/resolv.conf";
-
-/// Where a container reads the names it knows without asking a name server.
-pub(crate) const HOSTS: &str = "/etc/hosts";
-
-/// What a container that calls its team's other apps by name is shown at `/etc/hosts`, read-only: the agent's file,
-/// which it changes in place as the team's projects change (decision 0167).
-pub(crate) fn hosts(common: &Common<'_>) -> Option<Value> {
-    common.hosts.map(|hosts| read_only_at(hosts, Path::new(HOSTS)))
-}
-
-/// What a container is shown at `/etc/resolv.conf`, read-only: the one made for its network, which asks pasta
-/// (`isolation::resolver`); the server's own, where it has one, only for a container a test makes without a network.
-pub(crate) fn resolver(common: &Common<'_>) -> Option<Value> {
-    let server = Path::new(RESOLVER);
-    match common.network {
-        Some(joined) => Some(read_only_at(&joined.resolver, server)),
-        None => server.exists().then(|| read_only(server)),
-    }
 }
 
 /// What a container has of its own: its `/proc` and `/dev`, the server's `/sys` read-only, and a `/tmp`: a fresh
