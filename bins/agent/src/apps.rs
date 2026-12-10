@@ -29,6 +29,9 @@ pub(crate) mod build_logs;
 mod caller_ports;
 #[path = "calling.rs"]
 mod calling;
+#[path = "down.rs"]
+mod down;
+pub(crate) use down::leave_out_the_unanswered;
 #[path = "freezing.rs"]
 mod freezing;
 #[path = "limits.rs"]
@@ -65,6 +68,8 @@ pub(crate) struct Apps {
     start_timeout: Duration,
     /// Each running web process: its `<project>/<revision>` and its port.
     listening: Mutex<BTreeMap<String, (String, u16)>>,
+    /// Those of them the runtime does not list as running, left out of what the router is sent (`down`).
+    down: Mutex<BTreeSet<String>>,
     /// How far each process's output has been sent to the control plane.
     sent: Mutex<BTreeMap<String, u64>>,
     clock: Box<dyn Clock + Send + Sync>,
@@ -125,6 +130,7 @@ impl Apps {
             runtime,
             start_timeout,
             listening: Mutex::new(remembered.listening),
+            down: Mutex::default(),
             sent: Mutex::new(remembered.sent),
             replicas: Mutex::new(remembered.replicas),
             retiring: Mutex::default(),
@@ -245,6 +251,12 @@ impl Apps {
         let wanted =
             wanted_processes(specs.iter().map(|(p, r, spec)| (*p, *r, spec)), |p, r| self.replicas_of(p, r));
         let actual = self.runtime.processes();
+        // What went is no longer sent to, while it starts again below.
+        if self.follow_running(&actual)
+            && let Err(reason) = self.write_upstreams()
+        {
+            problems.push(reason);
+        }
         let plan = plan_processes(&wanted, &actual);
         let raised = self.held.follow(table, &keys);
         for process in wanted.iter().filter(|w| !plan.start.contains(&w.id)) {
@@ -335,22 +347,25 @@ impl Apps {
 
     fn stop(&self, id: &str) {
         self.listening().remove(id);
+        self.down().remove(id);
         self.retiring_now().remove(id);
         if let Err(error) = self.runtime.stop(id) {
             eprintln!("{error}");
         }
     }
 
-    /// Tells the router where each app listens, atomically, so it never reads half a file.
-    /// Tells the router where each app's healthy replicas listen; the generation written, which grows with
-    /// every write so the agent can tell when the router has loaded it.
+    /// Tells the router where each app's healthy replicas listen, none the runtime has not listed running (`down`);
+    /// the generation written, which grows with every write so the
+    /// agent can tell when the router has loaded it.
     fn write_upstreams(&self) -> Result<u64, String> {
         let generation = {
             let mut last = self.generation.lock().unwrap_or_else(PoisonError::into_inner);
             *last = (*last + 1).max(self.clock.now().as_millis());
             *last
         };
-        let listening = self.listening().clone();
+        let down = self.down().clone();
+        let mut listening = self.listening().clone();
+        listening.retain(|id, _| !down.contains(id));
         let mut upstreams: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for (key, port) in listening.values() {
             upstreams.entry(key.clone()).or_default().push(format!("127.0.0.1:{port}"));
@@ -362,14 +377,7 @@ impl Apps {
                 published.entry(id.clone()).or_insert(generation);
             }
         }
-        let upstreams = Upstreams { upstreams, generation };
-        let written = serde_json::to_vec_pretty(&upstreams).map_err(std::io::Error::other).and_then(|json| {
-            std::fs::create_dir_all(&self.data_dir)?;
-            let temp = self.data_dir.join(".upstreams.json.tmp");
-            std::fs::write(&temp, json)?;
-            std::fs::rename(&temp, self.data_dir.join("upstreams.json"))
-        });
-        written.map_err(|e| format!("cannot write upstreams.json: {e}"))?;
+        down::send(&self.data_dir, &Upstreams { upstreams, generation })?;
         Ok(generation)
     }
 }
