@@ -1,5 +1,6 @@
 export { SIGN_OUT_URL, signInUrl } from "./auth.ts";
 export { ApiError, call, request, type CallOptions } from "./client.ts";
+export { TOKEN_NEEDS } from "./clouds.ts";
 export {
   OPERATIONS,
   ROUTES,

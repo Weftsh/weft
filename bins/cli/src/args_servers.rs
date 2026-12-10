@@ -1,5 +1,7 @@
 //! `weft servers` and `weft clouds`: the servers apps run on, and the cloud accounts Weft makes them in.
 
+use std::fmt::Write as _;
+
 use clap::{Args, Subcommand};
 
 /// `weft agents`: the operator's alone.
@@ -95,14 +97,24 @@ pub enum ServersCommand {
     },
 }
 
+/// What token to make for each provider's account, the narrowest it allows (decision 0171), under `--help`.
+fn tokens_to_make() -> String {
+    let mut help = String::from("The token to make, the narrowest each provider allows:");
+    for kind in weft_domain::CloudKind::ALL {
+        let _ = write!(help, "\n  {}: {}", kind.as_str(), kind.token_needs());
+    }
+    help
+}
+
 #[derive(Debug, Subcommand)]
 pub enum CloudsCommand {
     /// Connect an account: the token comes from the provider's own variable (DIGITALOCEAN_TOKEN, HCLOUD_TOKEN,
     /// VULTR_API_KEY) or is piped in, never a flag
+    #[command(after_help = tokens_to_make())]
     Connect {
         /// digitalocean, hetzner or vultr
         provider: String,
-        /// Where to create servers, as the provider names it (fra1, nbg1, ams)
+        /// Where to create servers, as the provider names it (fra1, nbg1, ams), checked with the provider
         #[arg(long)]
         region: String,
         /// The most servers Weft may run in the account

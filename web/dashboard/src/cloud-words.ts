@@ -1,12 +1,24 @@
 // What the CLI says of a cloud account's changes (`weft clouds`), so the page and the terminal say the same.
 
-import type { Cloud, CloudServerMade } from "@weft/sdk";
+import { TOKEN_NEEDS, type Cloud, type CloudServerMade } from "@weft/sdk";
 
 export const PROVIDERS = [
   { value: "hetzner", label: "Hetzner" },
   { value: "digitalocean", label: "DigitalOcean" },
   { value: "vultr", label: "Vultr" },
 ] as const;
+
+/** A region each provider makes Weft's servers in, named as it names them, for the form's placeholder. */
+const A_REGION: Record<string, string> = { hetzner: "fsn1", digitalocean: "fra1", vultr: "ewr" };
+
+export function aRegion(provider: string): string {
+  return A_REGION[provider] ?? "";
+}
+
+/** The token to make for the provider's account, the narrowest it allows, as `weft clouds connect` says it. */
+export function tokenNeeds(provider: string): string {
+  return (TOKEN_NEEDS as Record<string, string>)[provider] ?? "";
+}
 
 export const SCALING = [
   { value: "on", label: "On" },

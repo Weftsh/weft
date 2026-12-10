@@ -16,3 +16,4 @@ app-sdk/LICENSE.md
 # -p weft-contracts typescript` writes them again.
 sdk/src/operations.ts
 sdk/src/operator-routes.ts
+sdk/src/clouds.ts

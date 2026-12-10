@@ -1,7 +1,7 @@
 //! The contract as TypeScript, for `web/sdk` (decision 0042): every operation's method, path and inputs, and the
 //! type of what each takes, so the dashboard can call only what the API, CLI and MCP also offer. A test holds
-//! `web/sdk/src/operations.ts` and `web/sdk/src/operator-routes.ts` to it; `WEFT_WRITE=1 cargo nextest run -p
-//! weft-contracts typescript` rewrites them.
+//! `web/sdk/src/operations.ts`, `web/sdk/src/operator-routes.ts` and `web/sdk/src/clouds.ts` (what token each cloud
+//! takes, decision 0171) to it; `WEFT_WRITE=1 cargo nextest run -p weft-contracts typescript` rewrites them.
 //!
 //! Three tables: `ROUTES`, only what a request needs (method, path, and the names of the inputs its path does not
 //! hold, since each `{name}` in a path is an input that is always given), which the SDK's client reads and so every
@@ -12,6 +12,8 @@
 //! of a page that does not.
 
 use std::fmt::Write as _;
+
+use weft_domain::CloudKind;
 
 use crate::OPERATIONS;
 use crate::operations::{Guard, Input, Operation};
@@ -137,6 +139,22 @@ fn spec(op: &Operation) -> String {
     )
 }
 
+/// `web/sdk/src/clouds.ts`: the token each provider's account takes, the narrowest it allows (decision 0171), for
+/// the form that asks for one, as `weft clouds connect` and the guide say it.
+pub fn clouds_typescript() -> String {
+    let mut out = String::from(
+        "// Generated from weft_domain::CloudKind: do not edit. After changing what a token needs, run\n\
+         // `WEFT_WRITE=1 cargo nextest run -p weft-contracts typescript` (a test fails until you do).\n\n\
+         /** The token to give Weft for each provider's account: the narrowest that provider allows. */\n\
+         export const TOKEN_NEEDS = {\n",
+    );
+    for kind in CloudKind::ALL {
+        let _ = writeln!(out, "  {}: {},", kind.as_str(), quoted(kind.token_needs()));
+    }
+    out.push_str("} as const;\n");
+    out
+}
+
 /// A TypeScript string literal: JSON's escaping is TypeScript's.
 fn quoted(text: &str) -> String {
     serde_json::Value::String(text.to_owned()).to_string()
@@ -149,9 +167,11 @@ mod tests {
     #[test]
     fn web_sdk_has_every_operation_of_the_contract() {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../web/sdk/src/");
-        for (file, wanted) in
-            [("operations.ts", typescript()), ("operator-routes.ts", operator_routes_typescript())]
-        {
+        for (file, wanted) in [
+            ("operations.ts", typescript()),
+            ("operator-routes.ts", operator_routes_typescript()),
+            ("clouds.ts", clouds_typescript()),
+        ] {
             let path = format!("{dir}{file}");
             if std::env::var_os("WEFT_WRITE").is_some() {
                 std::fs::write(&path, &wanted).unwrap();
