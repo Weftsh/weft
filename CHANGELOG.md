@@ -224,6 +224,10 @@ The first release, 0.1.0, will hold everything below.
 - The control plane follows no redirect from a vendor's API, so no key or token it sends there reaches another host.
 - Servers are reached over SSH only at public addresses, unless a self-hosted control plane is told otherwise
   (`WEFT_SSH_PRIVATE_ADDRESSES=1`).
+- Every SSH session Weft opens on a server (to install it, rotate or revoke its key, or take itself off) is in the
+  team's activity log under whoever asked, as it begins and as it ends: the server, the user and address it signed in
+  as, with Weft's key or a one-time password, what it was for and how it went. What Weft hands the server is never
+  written down, and a session the log cannot take is never opened.
 - A self-hosted control plane logs, as it starts, every host it will reach, so a firewall can let out only those.
 - The dashboard runs only the code it was built with: each page's policy names its own inline scripts, so a script
   slipped into a page does not run, and no other site can frame it.

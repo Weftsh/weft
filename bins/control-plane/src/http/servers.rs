@@ -1,17 +1,17 @@
 //! `servers.connect`, `servers.install_script` and `servers.install` (decision 0016, with a one-time password since
 //! decision 0070), `servers.remove` (decision 0063) and `servers.label`. `servers.list` is `server_list`.
 
-use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use axum::{Extension, Json};
 use weft_application::{CloudError, LabelServerError, Release, RemoveError, TakenOff, UNINSTALL_BY_HAND};
 use weft_contracts::{
     ConnectServer, ErrorCode, InstallScript, InstallServer, LabelServer, ServerConnected, ServerInstalled,
     ServerRemoved, ServerView,
 };
 use weft_domain::allowance::Added;
-use weft_domain::{ServerConnection, SshTarget, TeamId};
+use weft_domain::{Caller, ServerConnection, SshTarget, TeamId};
 
 use super::Team;
 use super::failure::Failure;
@@ -84,11 +84,14 @@ pub(super) async fn install_script_of<S: Stores>(
 pub(super) async fn install<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
+    Extension(caller): Extension<Caller>,
     Path(id): Path<String>,
     body: Result<Option<Json<InstallServer>>, JsonRejection>,
 ) -> Result<Json<ServerInstalled>, Failure> {
     let password = body?.and_then(|Json(input)| input.password);
-    let installed = state.install().install(&id, &release(&state, &team), password.as_deref()).await?;
+    let by = caller.named();
+    let ssh = state.ssh(&team, &id, &by, "installing Weft");
+    let installed = state.install(&ssh).install(&id, &release(&state, &team), password.as_deref()).await?;
     Ok(Json(ServerInstalled {
         id: installed.server.to_string(),
         system: installed.check.system,
@@ -102,6 +105,7 @@ pub(super) async fn install<S: Stores>(
 pub(super) async fn remove<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
+    Extension(caller): Extension<Caller>,
     Path(id): Path<String>,
 ) -> Result<Json<ServerRemoved>, Failure> {
     match state.clouds(&team).server(&id).await {
@@ -113,7 +117,9 @@ pub(super) async fn remove<S: Stores>(
         Err(other) => return Err(other.into()),
     }
     let repoint = super::drain::forwarded_by(&state, &team, &id).await?;
-    let taken_off = state.removal().remove(&team, &id, state.clock.now()).await?;
+    let by = caller.named();
+    let ssh = state.ssh(&team, &id, &by, "removing the server");
+    let taken_off = state.removal(&ssh).remove(&team, &id, state.clock.now()).await?;
     let done = matches!(taken_off, TakenOff::Done | TakenOff::KeyLeft { .. });
     let left = match taken_off {
         TakenOff::Done | TakenOff::NeverInstalled => None,

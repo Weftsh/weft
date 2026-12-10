@@ -110,3 +110,18 @@ async fn password_kept_nowhere(world: &mut Weft) {
     shown.extend(ran.into_iter().flat_map(|r| [r.command, String::from_utf8_lossy(&r.stdin).into_owned()]));
     assert!(shown.iter().all(|said| !said.contains(PASSWORD) && !said.contains("battery staple")));
 }
+
+/// `ssh-sessions.feature`: the agent's token the install script carried, the one secret an install hands a server,
+/// is in no entry of the activity log.
+#[then("nothing the install script was handed is in the activity log")]
+async fn install_handed_nothing_to_the_log(world: &mut Weft) {
+    let ran = world.ssh.as_ref().expect("the control plane is not running").ran();
+    let scripts: Vec<String> =
+        ran.into_iter().map(|r| String::from_utf8_lossy(&r.stdin).into_owned()).collect();
+    let tokens: Vec<&str> =
+        scripts.iter().flat_map(|s| s.lines()).filter_map(|l| l.strip_prefix("WEFT_AGENT_TOKEN=")).collect();
+    assert!(!tokens.is_empty(), "no install script handed the server a token");
+    let activity = weft(world, "weft activity --json", TOKEN).await;
+    assert!(activity.stdout.contains("began an SSH session"), "{}", activity.stdout);
+    assert!(tokens.iter().all(|token| token.len() > 16 && !activity.stdout.contains(token)));
+}

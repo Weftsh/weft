@@ -11,6 +11,9 @@ use weft_ports::{Credential, KeyEdit, Remote, RemoteError, RemoteShell, Sealer, 
 
 use crate::connect::{ConnectError, ssh_key_context};
 
+/// What a rotation runs with the new key, to see the server lets it in before the old one is taken off.
+pub const SIGN_IN_CHECK: &str = "true";
+
 /// How long one SSH step may take.
 const STEP_LIMIT: Duration = Duration::from_secs(60);
 
@@ -122,7 +125,7 @@ impl<S: ServerStore, K: SshKeys + ?Sized, X: Sealer + ?Sized, R: RemoteShell + ?
         }
         let with_old = Remote { host_key: Some(&seen), ..with_old };
         let with_new = Remote { credential: Credential::Key(&private), ..with_old };
-        let signed_in = match self.shell.run(&with_new, "true", b"", STEP_LIMIT).await {
+        let signed_in = match self.shell.run(&with_new, SIGN_IN_CHECK, b"", STEP_LIMIT).await {
             Ok(ran) if ran.status == Some(0) => Ok(()),
             Ok(ran) => Err(RemoteError::Failed(format!("`true` ended with {:?}", ran.status))),
             Err(why) => Err(why),
