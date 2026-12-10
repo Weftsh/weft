@@ -32,11 +32,13 @@ fn apps_that_call(world: &mut Weft, repos: String) {
     world.repositories = Some(repositories);
 }
 
+/// Its router serves HTTPS too, where it takes the channel from the team's other routers (decision 0167).
 #[given("a server whose apps have networks of their own is connected")]
 async fn a_server_with_networks(world: &mut Weft) {
     world.apps_have_networks = true;
     world.server_address = Some(ADDRESS.parse().unwrap());
-    super::builds::connect(world).await;
+    let authority = Arc::new(weft_adapter_fakes::TestCa::new().unwrap());
+    super::builds::connect_a_server(world, Some(authority)).await;
 }
 
 /// Runs a command as `I ran` does: it must succeed.
@@ -69,7 +71,7 @@ async fn deployed_each(world: &mut Weft, said: String) {
 }
 
 /// The revision `project`'s `side` serves: its production, or the newest of a branch's previews.
-async fn revision(world: &Weft, project: &str, side: &str) -> (weft_domain::ProjectId, String) {
+pub(super) async fn revision(world: &Weft, project: &str, side: &str) -> (weft_domain::ProjectId, String) {
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     let found = state.projects().get(&TeamId::first(), project).await.unwrap();
     let listed = state.deployments().list(&found.id).await.unwrap();

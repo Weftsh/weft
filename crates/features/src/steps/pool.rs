@@ -49,7 +49,7 @@ pub(super) struct Server {
     _running: Running,
     pub(super) router: Arc<weft_router::RouterState>,
     pub(super) fetched: Fetches,
-    _data: super::server_data::ServerData,
+    pub(super) data: super::server_data::ServerData,
 }
 
 /// One fetch: the commit it asked for (none for its branch's newest) and the one it got.
@@ -65,10 +65,9 @@ impl Fetches {
     }
 }
 
-/// The scenario's repository as one server reads it, each fetch written down.
-#[derive(Debug)]
+/// The scenario's repositories as one server reads them, each fetch written down.
 struct Recorded {
-    source: weft_adapter_fakes::FixtureSource,
+    source: Box<dyn Source + Send + Sync>,
     fetched: Fetches,
 }
 
@@ -97,23 +96,40 @@ pub(super) fn server<'a>(world: &'a Weft, id: &str) -> &'a Server {
 
 /// A server of `memory_mb` joins the pool, at the next address on the loopback, and has called in once it returns.
 pub(super) async fn join(world: &mut Weft, id: &str, memory_mb: u64) {
-    let (count, port) = world.pool.as_ref().map_or((0, None), |p| (p.servers.len(), p.port));
+    let count = world.pool.as_ref().map_or(0, |p| p.servers.len());
     let address = IpAddr::V4(Ipv4Addr::new(127, 0, 0, u8::try_from(count + 1).unwrap()));
+    join_at(world, id, memory_mb, address, None).await;
+}
+
+/// A server of `memory_mb` joins the pool at `address`, its router serving HTTPS and taking the channel from the
+/// team's other routers at `channel` when given (decision 0167), and has called in once it returns.
+pub(super) async fn join_at(
+    world: &mut Weft,
+    id: &str,
+    memory_mb: u64,
+    address: IpAddr,
+    channel: Option<std::net::SocketAddr>,
+) {
+    let port = world.pool.as_ref().and_then(|p| p.port);
     let listener = tokio::net::TcpListener::bind((address, port.unwrap_or(0)))
         .await
         .unwrap_or_else(|e| panic!("{id}'s router cannot listen at {address}: {e}"));
     let port = listener.local_addr().unwrap().port();
     let fetched = Fetches::default();
-    let source = Recorded { source: repository(world), fetched: fetched.clone() };
+    let source: Box<dyn Source + Send + Sync> = match world.repositories.clone() {
+        Some(repositories) => Box::new(repositories),
+        None => Box::new(repository(world)),
+    };
     let kit = Kit {
         id: id.to_owned(),
         memory_mb: Some(memory_mb),
         address: Some(address),
         listener: Some(listener),
         forwarder: Some(weft_router::Forwarder::plain(port)),
-        authority: None,
-        source: Box::new(source),
+        authority: channel.map(|_| Arc::new(weft_adapter_fakes::TestCa::new().unwrap())),
+        source: Box::new(Recorded { source, fetched: fetched.clone() }),
         calls: world.apps_have_networks,
+        channel,
     };
     let started = start(world, kit).await;
     let loop_ = running(world, Arc::new(started.agent));
@@ -126,7 +142,7 @@ pub(super) async fn join(world: &mut Weft, id: &str, memory_mb: u64) {
         _running: loop_,
         router: started.router_state,
         fetched,
-        _data: started.data,
+        data: started.data,
     });
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     let deadline = Instant::now() + WITHIN;
