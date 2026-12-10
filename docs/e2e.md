@@ -202,6 +202,7 @@ it, as its ACME client would have.
 | 157 | A bucket that stops answering reads as degraded (decision 0169): on `up.sh`'s stack on this build, with moto as the team's bucket (`e2e-weft`) and `weft storage show --json` answering `"degraded": []`, a deploy of site left its build and cache in the bucket. moto stopped (13:48:06.37), the next deploy went live from srv_a's own disk, and within a second `weft storage show` read "Degraded: the bucket stopped answering one of the team's servers. Builds made there wait on its disk and are sent once it answers." with `srv_a  0s ago` and why, and `weft servers diagnose srv_a` "The bucket stopped answering it 0s ago: ...". The reason first said the same cause four times, once per kind of call; after a fix it reads "the store could not write, read, delete or list: io: Connection refused (os error 111)", and the agent started again on it still said so, the control plane keeping "1m ago" from the first word. moto back with the bucket made again (13:49:44): the agent's next try sent the waiting build at 13:50:34 ("kept this build in the team's bucket now that it takes it"), and the notice went with its next claim, 70 s after the bucket came back. A second outage read the same through `weft mcp`'s `show_storage`; `weft storage disconnect` cleared it | 2026-12-10 | Pass, after a fix |
 | 158 | The Servers page says a bucket stopped answering (decision 0169): on `up.sh`'s stack on this build, with moto as the team's bucket (`e2e-weft`) and the dashboard built from this tree, moto stopped (14:10:57) and site deployed: `weft storage show` read Degraded 4 s later, and the Servers page, signed in as octocat, showed above the bucket "Degraded: the bucket stopped answering one of the team's servers. Builds made there wait on its disk and are sent once it answers." and "srv_a 20 seconds ago: the store could not write, read, delete or list: io: Connection refused (os error 111)", its time titled with the clock time, at 1280 and 390 px, nothing scrolling sideways. moto back with the bucket made again (14:11:34): `weft storage show` cleared at 14:12:18, and the page then showed no notice. With the forms that add a server and a bucket open together, the browser features had found two buttons named "Connect" and, with a cloud account's form, two fields named "Region"; after a fix the page shows "Connect the account", "Connect the bucket", "Region" and "Bucket region" | 2026-12-10 | Pass, after a fix |
 | 159 | Replicas follow how an app answers (decision 0170): on `up.sh`'s stack on this build (`WEFT_E2E_MEMORY_MB=16384`, where srv_a had no memory left for another replica), queue (acme/queue, Python's single-threaded `http.server`, 0.1 s an answer) on srv_a: 12 requests one after another, each 0.102 s at curl, and the agent kept its calm speed, 13 answers, the middle one 100.35 ms. Four clients for five seconds (15:13:39.8): each one's first four or five answers took about 394 ms, then about 190 ms, once the agent had learnt 3 in flight a replica (the router's middle answer 192.5 ms over 70, more than twice calm, its busiest replica 4) and run `web-2` beside `web`, `/who` answered by two pids in turn and `pgrep -fc 'python3 server.py'` 3, then 6; 70 answered, all 200. One replica again at 15:14:58, 74 s after the last request, the target still kept; 12 more one after another and it was forgotten. front (Node, answering several at once) given the same: 1,705 answers four at a time, the middle 0.5 ms against a calm 0.75 ms, nothing learnt, one replica | 2026-12-10 | Pass |
+| 160 | A cloud's region and token checked with the provider on connect (decision 0171): on `up.sh`'s stack on this build, against the cloud stand-in (`tools/e2e/cloud.mjs`), with a token it takes: `weft clouds connect hetzner --region fra1` exited 3 with "`fra1` is not a region where hetzner makes Weft's servers (cx22): it has ash, fsn1, hel1, hil, nbg1 and sin", digitalocean in fsn1 with its ten regions and vultr in fra1 with its thirteen; with a token starting `bad`, each provider's refusal in its own words and then the token to make (DigitalOcean's custom scopes, a Hetzner project of Weft's own, a Vultr user's policy), exit 3. Vultr's answered "Invalid API token.. An API key": after a fix the provider's full stop is said once. Nothing was kept; then hetzner in " NBG1 " (kept as nbg1), digitalocean in fra1 and vultr in ewr connected. `weft mcp`'s `connect_cloud` in fra1 answered the same refusal (`isError`). `weft clouds connect --help` lists each provider's token. In Chrome as octocat at 1280 and 390 px: the form's API token field is described by the chosen provider's token, changing with Hetzner, DigitalOcean and Vultr, and Region suggests fsn1, fra1 and ewr; Hetzner in fra1 was refused in the form with the regions it has, the token left in its field, no page error and nothing scrolling sideways | 2026-12-10 | Pass, after a fix |
 
 ### 1. A static site
 
@@ -4975,3 +4976,25 @@ until calm answers on one replica forget it. The same burst at an app that answe
 nothing and stays on one replica.
 
 Last run 10 December 2026: see row 159.
+
+### 160. A cloud's region and token checked on connect
+
+Connecting a cloud account asks the provider where it makes Weft's size and whether it takes the token, before
+anything is kept (decision 0171). On `up.sh`'s stack, whose control plane reaches the cloud stand-in for all three
+providers:
+
+```sh
+GOOD=$(openssl rand -hex 16)   # the stand-in takes any token but one starting `bad`
+HCLOUD_TOKEN=$GOOD weft clouds connect hetzner --region fra1 --max-servers 2         # 3: the regions it has
+DIGITALOCEAN_TOKEN=$GOOD weft clouds connect digitalocean --region fsn1 --max-servers 2
+VULTR_API_KEY=bad-token weft clouds connect vultr --region ewr --max-servers 2      # 3: the key to make
+HCLOUD_TOKEN=$GOOD weft clouds connect hetzner --region " NBG1 " --max-servers 2      # connected in nbg1
+weft clouds connect --help | tail -4; weft clouds list
+```
+
+Read each refusal: a region the provider lacks names those it has; a refused token gives the provider's words, then
+the token to make for that provider; nothing is listed after either. Then, signed in to the dashboard, open "Add a
+server", "Servers Weft makes in your cloud", and pick each provider: the API token field's description and the
+Region's placeholder follow it. Connect Hetzner in fra1 there and read the refusal in the form.
+
+Last run 10 December 2026: see row 160.

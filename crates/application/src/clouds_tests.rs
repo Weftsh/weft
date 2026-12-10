@@ -314,3 +314,17 @@ fn says_how_to_raise_a_limit_it_is_at() {
     let held = held.map(|_| ()).unwrap_err().to_string();
     assert!(held.ends_with("raise it with `weft clouds limit hetzner 3`"), "{held}");
 }
+
+/// A provider's own words that end a sentence ("Invalid API token.", as Vultr says it) end it once.
+#[test]
+fn ends_the_providers_words_once_before_saying_what_token_to_make() {
+    let refusal =
+        refused(CloudKind::Vultr, ProviderError::Refused("Invalid API token.".to_owned())).to_string();
+    assert!(refusal.starts_with("vultr refused the token: Invalid API token. An API key"), "{refusal}");
+    let refusal =
+        refused(CloudKind::Hetzner, ProviderError::Refused("unable to authenticate".to_owned())).to_string();
+    assert!(
+        refusal.starts_with("hetzner refused the token: unable to authenticate. A Read & Write"),
+        "{refusal}"
+    );
+}

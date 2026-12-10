@@ -56,3 +56,12 @@ provider's token be, and how does Weft catch a region the provider does not have
 - Each adapter reads the regions from the list it prices from: DigitalOcean's sizes, leaving out a size it no longer
   makes (`available: false`), Hetzner's pricing by location, Vultr's plans; a size none of them offers has none.
 - The fake offers a size only where a test says (`offers_a_size_only_where_a_test_says`).
+- Connecting refuses a region the provider lacks with those it has, keeps nothing, and takes a region as typed with
+  space and capitals (`refuses_a_region_the_provider_lacks_and_names_those_it_has`); a refused token says what token to
+  make, the provider's own full stop said once (`a_refused_token_says_what_token_to_make`,
+  `ends_the_providers_words_once_before_saying_what_token_to_make`); `clouds.feature` holds both through the CLI.
+- `weft clouds connect --help` lists each provider's token (`says_under_connects_help_what_token_each_provider_takes`),
+  and the dashboard's form describes its token field with the chosen provider's (`specs/features/dashboard/clouds.feature`,
+  from `web/sdk/src/clouds.ts`, which the contract's TypeScript test holds to the domain).
+- By hand, on the e2e stack against the cloud stand-in: every provider's wrong region and refused token, through the
+  CLI, `weft mcp` and the dashboard at 1280 and 390 px ([docs/e2e.md](../e2e.md), flow 160).
