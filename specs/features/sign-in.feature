@@ -51,10 +51,10 @@ Feature: Signing in with GitHub
     And it prints "203.0.113.7"
 
   Scenario: A member of another team never sees this team's cloud accounts, nor its activity
-    Given I ran `weft clouds connect hetzner --region fra1 --max-servers 2` with the hetzner token "provider-token"
+    Given I ran `weft clouds connect hetzner --region fsn1 --max-servers 2` with the hetzner token "provider-token"
     And octocat is a member of another team
     And octocat ran `weft login` and signed in with GitHub in the browser
-    Then `weft clouds list` with their saved token does not say "fra1"
+    Then `weft clouds list` with their saved token does not say "fsn1"
     And `weft activity` with their saved token does not say "clouds.connect"
     And `weft servers create hetzner` with their saved token fails with exit code 5
     When I run `weft activity`

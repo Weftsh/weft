@@ -138,6 +138,8 @@ The first release, 0.1.0, will hold everything below.
 
 - Connect an Ubuntu or Debian server over SSH, or have Weft create one in a connected DigitalOcean, Hetzner or Vultr
   account, locked down from its first boot.
+- Connecting a cloud account checks its region with the provider first and, for a region it does not have, names those
+  it does; a token the provider refuses says what token to make instead, as narrow as that provider allows.
 - An install, over SSH or by the self-hosting script, caught by an Ubuntu or Debian mirror part way through a sync
   fetches the archive's indexes again, for up to two minutes, rather than stopping at apt's first "Mirror sync in
   progress?".

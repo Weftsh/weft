@@ -19,10 +19,11 @@ Feature: The dashboard: a team's cloud accounts
     And the page does not show the cloud's token
     And the token field is marked secret for a browser agent
 
-  Scenario: A token the provider refuses is refused, in the provider's words
+  Scenario: A token the provider refuses is refused, in the provider's words, saying what token to make
     When I open the servers signed in as "octocat"
     And I connect Hetzner in "fsn1" with a token the provider refuses
-    Then I see "the provider refused the token: unable to authenticate"
+    Then I see "hetzner refused the token: unable to authenticate"
+    And I see "A Read & Write token of a project kept for Weft's servers alone"
     And the API lists no cloud accounts
 
   Scenario: An account says the most it costs a month, and near its limit is raised in one click

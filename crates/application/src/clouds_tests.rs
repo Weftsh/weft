@@ -46,12 +46,46 @@ impl World {
 fn checks_the_token_before_keeping_it_sealed() {
     let world = world();
     let refused = block_on(world.clouds().connect(&world.cloud, CloudKind::Hetzner, "fra1", "3", "wrong"));
-    assert!(matches!(refused, Err(CloudError::Provider(ProviderError::Refused(_)))), "{refused:?}");
+    assert!(matches!(refused, Err(CloudError::TokenRefused { kind: "hetzner", .. })), "{refused:?}");
     let account = world.connect("3").unwrap();
     assert_eq!((account.region.as_str(), account.max_servers), ("fra1", 3));
     let opened = world.sealer.open(&account.sealed_token, "cloud-token/team_default/hetzner").unwrap();
     assert_eq!(opened, "provider-token");
     assert!(world.connect("0").is_err() && world.connect("lots").is_err());
+}
+
+#[test]
+fn refuses_a_region_the_provider_lacks_and_names_those_it_has() {
+    let world = world();
+    let cloud = FakeCloud::for_token("provider-token").offering("cx22", &["nbg1", "fsn1", "hel1"]);
+    let connect =
+        |region| block_on(world.clouds().connect(&cloud, CloudKind::Hetzner, region, "3", "provider-token"));
+    let elsewhere = connect("fra1").unwrap_err();
+    assert_eq!(
+        elsewhere.to_string(),
+        "`fra1` is not a region where hetzner makes Weft's servers (cx22): it has fsn1, hel1 and nbg1"
+    );
+    assert!(block_on(world.store.accounts(&world.team)).unwrap().is_empty(), "nothing is kept");
+    assert_eq!(connect(" NBG1 ").unwrap().region, "nbg1", "as the provider names it");
+    let nowhere = FakeCloud::for_token("provider-token").offering("cx22", &[]);
+    let none = block_on(world.clouds().connect(&nowhere, CloudKind::Hetzner, "nbg1", "3", "provider-token"));
+    assert!(none.unwrap_err().to_string().ends_with("it offers that size in no region just now"));
+    let one = FakeCloud::for_token("provider-token").offering("cx22", &["fsn1"]);
+    let only = block_on(world.clouds().connect(&one, CloudKind::Hetzner, "nbg1", "3", "provider-token"));
+    assert!(only.unwrap_err().to_string().ends_with("(cx22): it has fsn1"));
+}
+
+#[test]
+fn a_refused_token_says_what_token_to_make() {
+    let world = world();
+    let refused =
+        block_on(world.clouds().connect(&world.cloud, CloudKind::DigitalOcean, "fra1", "3", "expired"));
+    let said = refused.unwrap_err().to_string();
+    assert!(
+        said.starts_with("digitalocean refused the token: unauthorized. A personal access token"),
+        "{said}"
+    );
+    assert!(said.contains("droplet:create"), "{said}");
 }
 
 #[test]
@@ -104,7 +138,7 @@ fn gives_back_its_place_under_the_limit_when_the_provider_refuses() {
     // A provider that no longer takes the account's token: the create fails after the server was reserved.
     let revoked = FakeCloud::for_token("another-token");
     let refused = block_on(world.clouds().create_server(&revoked, CloudKind::Hetzner, &test_release()));
-    assert!(matches!(refused, Err(CloudError::Provider(ProviderError::Refused(_)))), "{refused:?}");
+    assert!(matches!(refused, Err(CloudError::TokenRefused { kind: "hetzner", .. })), "{refused:?}");
     assert!(block_on(world.store.servers(&world.team)).unwrap().is_empty(), "nothing is kept of it");
     block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &test_release())).unwrap();
 }

@@ -73,7 +73,7 @@ Feature: Moving apps between servers
 
   Scenario: When load drops, apps move off the extra server and it is destroyed with no failed requests
     Given srv_1 with 4096 MB is connected
-    And I ran `weft clouds connect hetzner --region fra1 --max-servers 2` with the hetzner token "provider-token"
+    And I ran `weft clouds connect hetzner --region fsn1 --max-servers 2` with the hetzner token "provider-token"
     And a server Weft made runs shop's production
     And requests for shop keep arriving at the server Weft made
     When 6 minutes pass

@@ -7,7 +7,7 @@ Feature: Edge mode: one address for every app of a team, which survives a server
   Background:
     Given the control plane is running
     And the control plane answers DNS for its domains
-    And I ran `weft clouds connect hetzner --region fra1 --max-servers 4` with the hetzner token "provider-token"
+    And I ran `weft clouds connect hetzner --region fsn1 --max-servers 4` with the hetzner token "provider-token"
     And I ran `weft projects create shop --repo acme/shop`
     And the repository acme/shop builds with "mkdir -p out && echo built > out/index.html" into "out"
 
