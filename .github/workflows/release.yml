@@ -169,8 +169,12 @@ jobs:
           node-version-file: web/.node-version
       - name: pnpm, at the pinned version
         run: corepack enable
-      - run: pnpm --dir web install --frozen-lockfile
-      - run: pnpm --dir web/dashboard run build
+      # pnpm runs from web/, whose package.json pins its version: from the repo's root, which has none, corepack
+      # takes its own default pnpm, which refuses the pin (ERR_PNPM_BAD_PM_VERSION).
+      - run: pnpm install --frozen-lockfile
+        working-directory: web
+      - run: pnpm --dir dashboard run build
+        working-directory: web
       - uses: actions/upload-artifact@v4
         with:
           name: dashboard
@@ -321,7 +325,8 @@ jobs:
           registry-url: https://registry.npmjs.org
       - name: pnpm, at the pinned version
         run: corepack enable
-      - run: pnpm --dir web install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
+        working-directory: web
       - name: The release's version, and the package's tests and types once more
         working-directory: web/app-sdk
         run: |

@@ -515,6 +515,10 @@ down gets paid for again.
   left; to try a full disk, give a program its output on a 64 KB tmpfs (`mount -t tmpfs -o size=64k`), padded to a whole
   page (tmpfs fills a page it has already handed out, and pads the log again once start-up has written to it), then fill
   the rest.
+- The Release rehearsal's dashboard job failed at once with `ERR_PNPM_BAD_PM_VERSION` ("configured to use 10.28.0 of pnpm.
+  Your current pnpm is v12.28.0"): corepack takes the pnpm the nearest `package.json` with a `packageManager` names, and
+  `pnpm --dir web ...` run from the repo's root, which has no `package.json`, got corepack's own default. Run pnpm from
+  `web/` or below (`working-directory: web`), as CI and `heavy.yml` do. `corepack pnpm --version` from each folder shows it.
 - A features step that sends 20 requests at once to an app just deployed waited 10 s now and then (1 run in 8) and saw
   fewer than 20 in flight: 1 or 2 of them were answered "No app is deployed at shop.weft.test." while the rest reached
   the app. The router reads a changed routes.json in one request at a time, and the others meanwhile use the table
