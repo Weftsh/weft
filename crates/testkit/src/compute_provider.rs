@@ -142,6 +142,18 @@ pub async fn refuses_a_wrong_token(account: &Account<impl ComputeProvider>) {
     assert!(matches!(priced, Err(ProviderError::Refused(_))), "{priced:?}");
     let address = provider.create_address(wrong, &account.region, &account.tag).await;
     assert!(matches!(address, Err(ProviderError::Refused(_))), "{address:?}");
+    let regions = provider.regions(wrong, &account.size).await;
+    assert!(matches!(regions, Err(ProviderError::Refused(_))), "{regions:?}");
+}
+
+pub async fn names_the_regions_that_offer_its_size(account: &Account<impl ComputeProvider>) {
+    let regions = account.provider.regions(&account.token, &account.size).await.unwrap();
+    assert!(regions.contains(&account.region), "the account's own region: {regions:?}");
+    let named = |r: &String| {
+        !r.is_empty() && r.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    };
+    assert!(regions.iter().all(named), "as the provider names them, in lower case: {regions:?}");
+    assert!(regions.windows(2).all(|w| w[0] < w[1]), "sorted, each once: {regions:?}");
 }
 
 pub async fn makes_an_address_and_routes_it_to_one_server_then_another(
@@ -228,6 +240,7 @@ macro_rules! compute_provider_contract {
                 rejects_a_region_it_does_not_have,
                 says_what_a_server_costs_a_month,
                 has_no_price_in_a_region_it_does_not_have,
+                names_the_regions_that_offer_its_size,
                 makes_an_address_and_routes_it_to_one_server_then_another,
                 gives_an_address_back_routed_or_not,
                 routes_no_address_to_a_server_it_does_not_have);

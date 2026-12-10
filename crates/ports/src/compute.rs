@@ -72,6 +72,8 @@ pub enum ProviderError {
 ///   `destroy` removes one, and is `NotFound` for one that is not there.
 /// - `monthly_price` says what one server of `size` costs a month in `region`, in the provider's currency
 ///   (decision 0073); `NotFound` for a size or region the provider does not offer.
+/// - `regions` names every region where the provider offers `size`, sorted, each once, as the provider names them
+///   (decision 0171); none for a size it does not offer.
 /// - `create_address` makes an IPv4 address in `region` that the provider can route to any of the account's servers
 ///   there, routed to none yet, named `label` where the provider names them; `address` reads one, with the server
 ///   it is routed to; `route_address` routes it to the server `machine`, from wherever it was routed; and
@@ -99,6 +101,12 @@ pub trait ComputeProvider: Send + Sync {
         region: &str,
         size: &str,
     ) -> impl Future<Output = Result<MonthlyPrice, ProviderError>> + Send;
+
+    fn regions(
+        &self,
+        token: &str,
+        size: &str,
+    ) -> impl Future<Output = Result<Vec<String>, ProviderError>> + Send;
 
     fn create_address(
         &self,
@@ -153,6 +161,14 @@ impl<T: ComputeProvider + ?Sized> ComputeProvider for std::sync::Arc<T> {
         size: &str,
     ) -> impl Future<Output = Result<MonthlyPrice, ProviderError>> + Send {
         (**self).monthly_price(token, region, size)
+    }
+
+    fn regions(
+        &self,
+        token: &str,
+        size: &str,
+    ) -> impl Future<Output = Result<Vec<String>, ProviderError>> + Send {
+        (**self).regions(token, size)
     }
 
     fn create_address(

@@ -1,5 +1,5 @@
-//! A cloud account in memory: one token, one region (`fra1`), any size, at €4.51 a month unless a test says
-//! otherwise, and the servers made in it, with the user data each was given, so a test can say what a server
+//! A cloud account in memory: one token, any size in one region (`fra1`) unless a test names the regions that
+//! offer a size ([`FakeCloud::offering`]), at €4.51 a month unless a test says otherwise, and the servers made in it, with the user data each was given, so a test can say what a server
 //! would run on first boot; and the floating addresses made in it, from 95.217.0.50 up (public, as a
 //! provider's are, so Weft's names publish them), with where each is routed.
 
@@ -25,6 +25,8 @@ pub struct FakeCloud {
     addresses: Mutex<(BTreeMap<String, FloatingAddress>, u8)>,
     /// Routing an address fails, as when the provider cannot be reached, until a test says otherwise.
     routing_down: Mutex<bool>,
+    /// The regions that offer a size, by size; any other size is offered in `fra1` alone.
+    offered: BTreeMap<String, Vec<String>>,
 }
 
 impl FakeCloud {
@@ -38,6 +40,29 @@ impl FakeCloud {
             price: Mutex::new(MonthlyPrice::from_decimal("4.51", "EUR")),
             addresses: Mutex::default(),
             routing_down: Mutex::new(false),
+            offered: BTreeMap::new(),
+        }
+    }
+
+    /// The account offers `size` in `regions` alone, as a provider offers each size where it has it.
+    #[must_use]
+    pub fn offering(mut self, size: &str, regions: &[&str]) -> Self {
+        let mut regions: Vec<String> = regions.iter().map(|r| (*r).to_owned()).collect();
+        regions.sort();
+        regions.dedup();
+        self.offered.insert(size.to_owned(), regions);
+        self
+    }
+
+    fn regions_for(&self, size: &str) -> Vec<String> {
+        self.offered.get(size).cloned().unwrap_or_else(|| vec!["fra1".to_owned()])
+    }
+
+    /// Whether `region` has `size`, or, for an address, any size at all.
+    fn offers(&self, region: &str, size: Option<&str>) -> bool {
+        match size {
+            Some(size) => self.regions_for(size).iter().any(|r| r == region),
+            None => region == "fra1" || self.offered.values().flatten().any(|r| r == region),
         }
     }
 
@@ -76,7 +101,7 @@ impl FakeCloud {
 impl ComputeProvider for FakeCloud {
     async fn create(&self, token: &str, machine: &NewMachine<'_>) -> Result<Machine, ProviderError> {
         self.check(token)?;
-        if machine.region != "fra1" {
+        if !self.offers(machine.region, Some(machine.size)) {
             return Err(ProviderError::Rejected(format!("no region {}", machine.region)));
         }
         let mut made = lock(&self.made);
@@ -118,13 +143,18 @@ impl ComputeProvider for FakeCloud {
         &self,
         token: &str,
         region: &str,
-        _size: &str,
+        size: &str,
     ) -> Result<MonthlyPrice, ProviderError> {
         self.check(token)?;
-        if region != "fra1" {
+        if !self.offers(region, Some(size)) {
             return Err(ProviderError::NotFound(format!("no region {region}")));
         }
         lock(&self.price).clone().ok_or_else(|| ProviderError::Unavailable("no prices just now".to_owned()))
+    }
+
+    async fn regions(&self, token: &str, size: &str) -> Result<Vec<String>, ProviderError> {
+        self.check(token)?;
+        Ok(self.regions_for(size))
     }
 
     async fn create_address(
@@ -134,7 +164,7 @@ impl ComputeProvider for FakeCloud {
         _label: &str,
     ) -> Result<FloatingAddress, ProviderError> {
         self.check(token)?;
-        if region != "fra1" {
+        if !self.offers(region, None) {
             return Err(ProviderError::Rejected(format!("no region {region}")));
         }
         let mut addresses = lock(&self.addresses);
@@ -183,4 +213,26 @@ mod tests {
     }
 
     weft_testkit::compute_provider_contract!(async make(), weft_testkit::block_on);
+
+    #[test]
+    fn offers_a_size_only_where_a_test_says() {
+        let cloud = FakeCloud::for_token("t").offering("cx22", &["nbg1", "fsn1", "nbg1"]);
+        weft_testkit::block_on(async {
+            assert_eq!(cloud.regions("t", "cx22").await.unwrap(), ["fsn1", "nbg1"]);
+            assert_eq!(
+                cloud.regions("t", "other").await.unwrap(),
+                ["fra1"],
+                "any other size where it always was"
+            );
+            let machine = |region| NewMachine { name: "n", region, size: "cx22", user_data: "", tag: "weft" };
+            let refused = cloud.create("t", &machine("fra1")).await;
+            assert!(matches!(refused, Err(ProviderError::Rejected(_))), "{refused:?}");
+            assert_eq!(cloud.create("t", &machine("fsn1")).await.unwrap().region, "fsn1");
+            let unpriced = cloud.monthly_price("t", "fra1", "cx22").await;
+            assert!(matches!(unpriced, Err(ProviderError::NotFound(_))), "{unpriced:?}");
+            assert!(cloud.create_address("t", "nbg1", "edge").await.is_ok(), "an address where any size is");
+            let nowhere = cloud.create_address("t", "ams3", "edge").await;
+            assert!(matches!(nowhere, Err(ProviderError::Rejected(_))), "{nowhere:?}");
+        });
+    }
 }

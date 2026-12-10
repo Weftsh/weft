@@ -1,5 +1,6 @@
 //! Each provider's prices, as its documentation shows them, for the stand-ins in `tests.rs`: the size `small` is
-//! offered in `fra1` and priced in each provider's own shape; `large` is offered elsewhere only.
+//! offered in `fra1` and priced in each provider's own shape; `large` is offered elsewhere only, and DigitalOcean's
+//! `withdrawn` is listed with its regions but made nowhere.
 
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::get;
@@ -26,6 +27,7 @@ pub(super) fn digitalocean() -> Router {
                 json!({"sizes": [
                     {"slug": "large", "price_monthly": 96.0, "regions": ["nyc1"], "available": true},
                     {"slug": "small", "price_monthly": 24.0, "regions": ["nyc1", "fra1"], "available": true},
+                    {"slug": "withdrawn", "price_monthly": 12.0, "regions": ["nyc1"], "available": false},
                 ]}),
             )
         }),

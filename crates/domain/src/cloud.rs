@@ -53,6 +53,29 @@ impl CloudKind {
             Self::Vultr => "VULTR_API_KEY",
         }
     }
+
+    /// The token to give Weft: the least the provider lets one hold that still makes, lists and removes Weft's
+    /// servers and, for an edge address, its floating one, as each provider's own docs name it (decision 0171).
+    pub const fn token_needs(self) -> &'static str {
+        match self {
+            Self::DigitalOcean => {
+                "A personal access token with custom scopes: droplet:create, droplet:read, droplet:delete, \
+                 image:read, tag:create, sizes:read and regions:read, and for an edge address reserved_ip:create, \
+                 reserved_ip:read, reserved_ip:update and reserved_ip:delete. Give it an expiration, and connect \
+                 again with a new token before it runs out."
+            }
+            Self::Hetzner => {
+                "A Read & Write token of a project kept for Weft's servers alone: a Hetzner token opens its \
+                 whole project, so one of its own keeps Weft out of everything else."
+            }
+            Self::Vultr => {
+                "An API key of an organization user kept for Weft, whose policy allows compute.instance.Create, \
+                 compute.instance.Read, compute.instance.List, compute.instance.Delete and account.plan.List, and \
+                 for an edge address network.reservedip.Create, Read, Update and Delete. Give it an expiration \
+                 date, and connect again with a new key before it runs out."
+            }
+        }
+    }
 }
 
 /// A connected account: where to create servers, the most Weft may run there, and the token, sealed.
@@ -218,6 +241,19 @@ mod tests {
         assert!(CloudKind::parse("aws").is_err());
         for kind in CloudKind::ALL {
             assert_eq!(CloudKind::parse(kind.as_str()), Ok(kind));
+        }
+    }
+
+    #[test]
+    fn says_what_each_providers_token_may_do_in_its_own_words() {
+        let needs = |kind: CloudKind| kind.token_needs();
+        for scope in ["droplet:create", "droplet:delete", "sizes:read", "regions:read", "reserved_ip:update"]
+        {
+            assert!(needs(CloudKind::DigitalOcean).contains(scope), "{scope}");
+        }
+        assert!(needs(CloudKind::Hetzner).contains("Read & Write token of a project kept for Weft"));
+        for action in ["compute.instance.Create", "compute.instance.Delete", "account.plan.List"] {
+            assert!(needs(CloudKind::Vultr).contains(action), "{action}");
         }
     }
 

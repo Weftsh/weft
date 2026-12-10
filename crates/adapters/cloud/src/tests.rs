@@ -160,7 +160,7 @@ mod on_digitalocean {
     }
 
     #[test]
-    fn prices_a_size_in_dollars_only_where_it_is_offered() {
+    fn prices_a_size_in_dollars_and_names_its_regions_only_where_it_is_offered() {
         run(async {
             let (provider, _) = make().await;
             assert_eq!(
@@ -169,6 +169,11 @@ mod on_digitalocean {
             );
             let elsewhere = provider.monthly_price("provider-token", "fra1", "large").await;
             assert!(matches!(elsewhere, Err(ProviderError::NotFound(_))), "{elsewhere:?}");
+            let regions = |size| provider.regions("provider-token", size);
+            assert_eq!(regions("small").await.unwrap(), ["fra1", "nyc1"]);
+            assert_eq!(regions("large").await.unwrap(), ["nyc1"]);
+            assert!(regions("withdrawn").await.unwrap().is_empty(), "a size DigitalOcean no longer makes");
+            assert!(regions("none").await.unwrap().is_empty());
         });
     }
 }
@@ -185,13 +190,17 @@ mod on_hetzner {
     weft_testkit::compute_provider_contract!(async stand_in(make()), run);
 
     #[test]
-    fn prices_a_server_type_where_it_is_with_tax_in_the_accounts_currency() {
+    fn prices_a_server_type_where_it_is_with_tax_and_names_where_it_is() {
         run(async {
             let (provider, _) = make().await;
             let price = provider.monthly_price("provider-token", "fra1", "small").await.unwrap();
             assert_eq!(price.words(), "€4.51");
             let elsewhere = provider.monthly_price("provider-token", "fra1", "large").await;
             assert!(matches!(elsewhere, Err(ProviderError::NotFound(_))), "{elsewhere:?}");
+            let regions = |size| provider.regions("provider-token", size);
+            assert_eq!(regions("small").await.unwrap(), ["fra1", "nbg1"]);
+            assert_eq!(regions("large").await.unwrap(), ["nbg1"]);
+            assert!(regions("none").await.unwrap().is_empty());
         });
     }
 }
@@ -225,7 +234,7 @@ mod on_vultr {
     }
 
     #[test]
-    fn prices_a_plan_in_dollars_only_where_it_is_offered() {
+    fn prices_a_plan_in_dollars_and_names_its_regions_only_where_it_is_offered() {
         run(async {
             let (provider, _) = make().await;
             assert_eq!(
@@ -234,6 +243,10 @@ mod on_vultr {
             );
             let elsewhere = provider.monthly_price("provider-token", "fra1", "large").await;
             assert!(matches!(elsewhere, Err(ProviderError::NotFound(_))), "{elsewhere:?}");
+            let regions = |size| provider.regions("provider-token", size);
+            assert_eq!(regions("small").await.unwrap(), ["ewr", "fra1"]);
+            assert_eq!(regions("large").await.unwrap(), ["ewr"]);
+            assert!(regions("none").await.unwrap().is_empty());
         });
     }
 }

@@ -6,7 +6,7 @@ use serde_json::json;
 use weft_domain::MonthlyPrice;
 use weft_ports::{ComputeProvider, Machine, NewMachine, ProviderError};
 
-use crate::{Api, blocking, hetzner_ips, price, read};
+use crate::{Api, blocking, hetzner_ips, named, price, read};
 
 /// The image every server starts from.
 const IMAGE: &str = "ubuntu-24.04";
@@ -89,6 +89,12 @@ struct Pricing {
     server_types: Vec<TypePrices>,
 }
 
+/// `GET /v1/pricing`.
+fn pricing(api: &Api, token: &str) -> Result<Pricing, ProviderError> {
+    let body = api.ok(api.call("GET", token, "/v1/pricing", None)?, "pricing", message)?;
+    read(body.get("pricing").cloned().unwrap_or_default(), api.name)
+}
+
 impl Hetzner {
     /// Hetzner's API at another address: a stand-in in tests.
     pub fn at(base: &str) -> Self {
@@ -137,8 +143,7 @@ impl ComputeProvider for Hetzner {
         let (api, token, region, size) =
             (self.api.clone(), token.to_owned(), region.to_owned(), size.to_owned());
         blocking(move || {
-            let body = api.ok(api.call("GET", &token, "/v1/pricing", None)?, "pricing", message)?;
-            let pricing: Pricing = read(body.get("pricing").cloned().unwrap_or_default(), api.name)?;
+            let pricing = pricing(&api, &token)?;
             let here = pricing
                 .server_types
                 .into_iter()
@@ -146,6 +151,16 @@ impl ComputeProvider for Hetzner {
                 .and_then(|t| t.prices.into_iter().find(|p| p.location == region))
                 .ok_or_else(|| ProviderError::NotFound(format!("{size} in {region}")))?;
             price(&here.price_monthly.gross, &pricing.currency, api.name)
+        })
+        .await
+    }
+
+    /// The locations Hetzner prices the server type in: where it makes one.
+    async fn regions(&self, token: &str, size: &str) -> Result<Vec<String>, ProviderError> {
+        let (api, token, size) = (self.api.clone(), token.to_owned(), size.to_owned());
+        blocking(move || {
+            let types = pricing(&api, &token)?.server_types.into_iter().filter(|t| t.name == size);
+            Ok(named(types.flat_map(|t| t.prices).map(|p| p.location)))
         })
         .await
     }

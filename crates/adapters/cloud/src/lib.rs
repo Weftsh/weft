@@ -153,6 +153,14 @@ fn price(amount: &serde_json::Value, currency: &str, name: &str) -> Result<Month
         .ok_or_else(|| ProviderError::Unavailable(format!("{name} gave a price Weft cannot read: {amount}")))
 }
 
+/// Region names as `regions` answers them: sorted, each once.
+fn named(regions: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut regions: Vec<String> = regions.into_iter().collect();
+    regions.sort();
+    regions.dedup();
+    regions
+}
+
 /// Runs a blocking call off the async executor.
 async fn blocking<T: Send + 'static>(
     call: impl FnOnce() -> Result<T, ProviderError> + Send + 'static,

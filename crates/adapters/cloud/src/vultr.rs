@@ -6,7 +6,7 @@ use serde_json::json;
 use weft_domain::MonthlyPrice;
 use weft_ports::{ComputeProvider, Machine, NewMachine, ProviderError};
 
-use crate::{Api, blocking, price, read, vultr_ips};
+use crate::{Api, blocking, named, price, read, vultr_ips};
 
 /// Ubuntu 24.04 LTS x64, as Vultr numbers its images.
 const OS_ID: u32 = 2284;
@@ -77,6 +77,12 @@ struct Plan {
     locations: Vec<String>,
 }
 
+/// `GET /v2/plans`: every plan, with its locations and price.
+fn plans(api: &Api, token: &str) -> Result<Vec<Plan>, ProviderError> {
+    let body = api.ok(api.call("GET", token, "/v2/plans?per_page=500", None)?, "plans", message)?;
+    read(body.get("plans").cloned().unwrap_or_default(), api.name)
+}
+
 impl Vultr {
     /// Vultr's API at another address: a stand-in in tests.
     pub fn at(base: &str) -> Self {
@@ -126,11 +132,18 @@ impl ComputeProvider for Vultr {
         let (api, token, region, size) =
             (self.api.clone(), token.to_owned(), region.to_owned(), size.to_owned());
         blocking(move || {
-            let body = api.ok(api.call("GET", &token, "/v2/plans?per_page=500", None)?, "plans", message)?;
-            let plans: Vec<Plan> = read(body.get("plans").cloned().unwrap_or_default(), api.name)?;
-            let offered = plans.into_iter().find(|p| p.id == size && p.locations.contains(&region));
+            let offered =
+                plans(&api, &token)?.into_iter().find(|p| p.id == size && p.locations.contains(&region));
             let offered = offered.ok_or_else(|| ProviderError::NotFound(format!("{size} in {region}")))?;
             price(&offered.monthly_cost, "USD", api.name)
+        })
+        .await
+    }
+
+    async fn regions(&self, token: &str, size: &str) -> Result<Vec<String>, ProviderError> {
+        let (api, token, size) = (self.api.clone(), token.to_owned(), size.to_owned());
+        blocking(move || {
+            Ok(named(plans(&api, &token)?.into_iter().filter(|p| p.id == size).flat_map(|p| p.locations)))
         })
         .await
     }
