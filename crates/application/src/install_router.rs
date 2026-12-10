@@ -4,7 +4,8 @@
 //! sockets to the new release's router, which tells systemd it is the service's main process now (decision 0115), so
 //! nobody is refused. Restarting it would refuse every visitor until the new one listens. It is restarted only when it
 //! is not running (a first install), its unit as systemd loaded it does not let it hand over (installed before
-//! `NotifyAccess=all`), or it has not moved within a minute (a release before 0115, which never looks).
+//! `NotifyAccess=all`), or it has not moved within 200 s: longer than a new router waits for an agent restarting
+//! beside it (150 s, decision 0115), so only a release before 0115, which never looks, or one that cannot serve.
 
 /// Run after the other services are restarted, with `releases` the releases folder, `current` already moved, and
 /// `router_follows` the router unit's `NotifyAccess` as systemd had it loaded before this install.
@@ -19,11 +20,11 @@ router_on() {
 router_moves() {
   local _
   systemctl is-active --quiet weft-router && [ "$router_follows" = all ] || return 1
-  for _ in $(seq 60); do
+  for _ in $(seq 200); do
     if router_on "$1"; then return 0; fi
     sleep 1
   done
-  echo "the router did not move to $1 by itself within a minute, so it is restarted" >&2
+  echo "the router did not move to $1 by itself within 200 s, so it is restarted" >&2
   return 1
 }
 router_moves "$(readlink "$releases/current")" || systemctl restart weft-router

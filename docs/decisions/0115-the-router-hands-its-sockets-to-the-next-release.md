@@ -34,9 +34,11 @@ could not hold for the router. How does a router move to a new release with nobo
   The new router starts writing its own reports, freezing idle apps, asking for certificates and following
   `current` itself only once it hears that (or the old one has gone), carrying its counts on from the old one's last report: never two
   routers writing the agent's report at once, and every request counted once.
-- **A new router that cannot serve changes nothing.** One that exits, or does not say it serves within 30 seconds
-  (it waits up to 20 for the agent to answer its hello), is stopped, and the old one carries on and tries again a
-  minute later. Under a unit installed before this release, which lacks `NotifyAccess=all`, the router does not try:
+- **A new router that cannot serve changes nothing.** One that exits, or does not say it serves within three minutes
+  (it waits up to 150 seconds for the agent to answer its hello), is stopped, and the old one carries on and tries
+  again a minute later. The hello waits that long because `current` often moves as the agent restarts beside it (an
+  install, decision 0175), and a restarting agent first finishes the job under way, which systemd allows 90 seconds,
+  then starts: waiting 20 seconds, as it first did, a router on a slow server gave up, and the move came a minute late. Under a unit installed before this release, which lacks `NotifyAccess=all`, the router does not try:
   systemd would refuse the new main process and restart the service. It says so, once; installing again fixes it.
 - `specs/tla/RouterHandover.tla` checks it: visitors connecting at any moment, the new router free to die before it
   serves. Nobody is refused, one router reports at a time, every answered request is counted once, and every visitor

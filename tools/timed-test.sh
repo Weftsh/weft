@@ -107,6 +107,15 @@ cleanup() {
   trap - ERR
   [ "$status" = 0 ] || journalctl -u weft-agent -u weft-router -u weft-control-plane --no-pager > "$LOG/journal.log" 2>&1
   [ "$status" = 0 ] || cp /var/log/weft-*.log "$LOG/" 2> /dev/null
+  if [ "$status" != 0 ]; then
+    # In the job's own log too, where the artifact cannot be fetched: what the routers, the agent and the installs said.
+    echo "--- the router's last lines"
+    journalctl -u weft-router --no-pager -o short-precise 2> /dev/null | tail -n 60
+    echo "--- the agent's last lines"
+    journalctl -u weft-agent --no-pager -o short-precise 2> /dev/null | tail -n 30
+    echo "--- what the installs said of the router"
+    grep -h "router" "$LOG"/install.log "$LOG"/self-host*.log 2> /dev/null | tail -n 20
+  fi
   # What the install left, taken off as a person would (decision 0063), and the control plane self-host started.
   [ ! -x /usr/local/bin/weft-uninstall ] || /usr/local/bin/weft-uninstall > "$LOG/uninstall.log" 2>&1
   [ ! -f /etc/systemd/system/weft-control-plane.service ] || systemctl stop weft-control-plane 2> /dev/null

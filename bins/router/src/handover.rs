@@ -25,15 +25,17 @@ use crate::stopping::DRAIN;
 
 /// Where a new router finds the one it takes over from.
 pub const TAKE_OVER: &str = "WEFT_ROUTER_TAKE_OVER";
-/// How long a new router waits for the agent to answer its hello before giving up the handover.
-pub const HELLO_WITHIN: Duration = Duration::from_secs(20);
+/// How long a new router waits for the agent to answer its hello before giving up the handover. The old router serves
+/// meanwhile. An install moves `current` and restarts the agent together, as an agent taking a release does, and the
+/// next agent answers only once the one before has finished its job (systemd allows it 90 s) and it has started.
+pub const HELLO_WITHIN: Duration = Duration::from_secs(150);
 const SOCKET: &str = "router-handover.sock";
 const BINARY: &str = "weft-router";
 /// The handover's first words, then the names of the sockets it carries, in their order. A new release reads what
 /// the release before it sends, so this only ever grows.
 const GREETING: &str = "weft-router-handover 1";
 const LOOK_EVERY: Duration = Duration::from_secs(2);
-const SERVE_WITHIN: Duration = Duration::from_secs(30);
+const SERVE_WITHIN: Duration = Duration::from_secs(HELLO_WITHIN.as_secs() + 30);
 const TRY_AGAIN_AFTER: Duration = Duration::from_secs(60);
 /// How long a new router waits for the old one's last report: its drain, and some.
 const DONE_WITHIN: Duration = Duration::from_secs(DRAIN.as_secs() + 10);

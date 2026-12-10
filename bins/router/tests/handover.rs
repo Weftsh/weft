@@ -138,9 +138,9 @@ fn exe(pid: u32) -> PathBuf {
     std::fs::read_link(format!("/proc/{pid}/exe")).unwrap()
 }
 
-#[test]
-fn moves_to_the_next_release_with_nobody_refused_and_stays_on_one_that_cannot_serve() {
-    let dir = TempDir::new("router-handover");
+/// A data folder and a releases folder in `dir`: this router as 1.4.0, which `current` leads to, and as 1.5.0, and
+/// 1.6.0, a release whose router cannot serve.
+fn folders(dir: &TempDir) -> (PathBuf, PathBuf) {
     let (data, releases) = (dir.path().join("data"), dir.path().join("releases"));
     std::fs::create_dir_all(&data).unwrap();
     for version in ["1.4.0", "1.5.0", "1.6.0"] {
@@ -149,15 +149,17 @@ fn moves_to_the_next_release_with_nobody_refused_and_stays_on_one_that_cannot_se
     for version in ["1.4.0", "1.5.0"] {
         std::fs::copy(env!("CARGO_BIN_EXE_weft-router"), releases.join(version).join("weft-router")).unwrap();
     }
-    // A release whose router cannot serve.
     let broken = releases.join("1.6.0").join("weft-router");
     std::fs::write(&broken, "#!/bin/sh\necho 'this release is broken' >&2\nexit 1\n").unwrap();
     std::fs::set_permissions(&broken, std::fs::Permissions::from_mode(0o755)).unwrap();
     switch(&releases, "1.4.0");
-    agent(&data);
+    (data, releases)
+}
 
-    let mut first = Command::new(releases.join("current").join("weft-router"))
-        .env("WEFT_DATA_DIR", &data)
+/// The router `current` leads to, started as systemd would start it: the process, its lines and where it serves.
+fn start(data: &Path, releases: &Path) -> (Child, mpsc::Receiver<String>, SocketAddr) {
+    let mut router = Command::new(releases.join("current").join("weft-router"))
+        .env("WEFT_DATA_DIR", data)
         .env("WEFT_ROUTER_LISTEN", "127.0.0.1:0")
         .env_remove("INVOCATION_ID")
         .env_remove("NOTIFY_SOCKET")
@@ -166,21 +168,33 @@ fn moves_to_the_next_release_with_nobody_refused_and_stays_on_one_that_cannot_se
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let mut stops = Stops(vec![first.id()]);
-    let said = lines(&mut first);
+    let said = lines(&mut router);
     let on = wait_for(&said, "weft router on http://");
     let address: SocketAddr =
         on.split("http://").nth(1).and_then(|s| s.split_whitespace().next()).unwrap().parse().unwrap();
     assert!(ask(address), "the first router answers");
+    (router, said, address)
+}
+
+/// The process a router's "handed over to process <pid>: ..." names.
+fn handed_to(line: &str) -> u32 {
+    line.split("process ").nth(1).and_then(|s| s.split(':').next()).unwrap().parse().unwrap()
+}
+
+#[test]
+fn moves_to_the_next_release_with_nobody_refused_and_stays_on_one_that_cannot_serve() {
+    let dir = TempDir::new("router-handover");
+    let (data, releases) = folders(&dir);
+    agent(&data);
+    let (mut first, said, address) = start(&data, &releases);
+    let mut stops = Stops(vec![first.id()]);
 
     let load = Load::on(address);
     while load.answered() < 50 {
         std::thread::sleep(Duration::from_millis(10));
     }
     switch(&releases, "1.5.0");
-    let handed = wait_for(&said, "handed over to process");
-    let pid: u32 =
-        handed.split("process ").nth(1).and_then(|s| s.split(':').next()).unwrap().parse().unwrap();
+    let pid = handed_to(&wait_for(&said, "handed over to process"));
     stops.0.push(pid);
     let deadline = Instant::now() + Duration::from_secs(30);
     let status = loop {
@@ -208,5 +222,37 @@ fn moves_to_the_next_release_with_nobody_refused_and_stays_on_one_that_cannot_se
     switch(&releases, "1.6.0");
     wait_for(&said, "did not take over");
     assert!(ask(address), "the router serves on");
+    assert_eq!(exe(pid), releases.join("1.5.0").join("weft-router").canonicalize().unwrap());
+}
+
+#[test]
+fn moves_as_soon_as_an_agent_restarting_beside_it_answers_again() {
+    // An install moves `current` and restarts the agent together (decision 0175), as an agent taking a release does:
+    // the new router hears no hello until the next agent listens, which can take longer than a first try lasts (an
+    // agent finishing its job, then starting up; on GitHub's arm64 runner, longer than the 20 s a new router once
+    // waited, so the old one tried again a minute later, after the install had restarted it).
+    let dir = TempDir::new("router-handover-agent-restart");
+    let (data, releases) = folders(&dir);
+    agent(&data);
+    let (first, said, address) = start(&data, &releases);
+    let mut stops = Stops(vec![first.id()]);
+    let load = Load::on(address);
+    while load.answered() < 50 {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::fs::remove_file(data.join(weft_contracts::AGENT_SOCKET)).unwrap();
+    switch(&releases, "1.5.0");
+    std::thread::sleep(Duration::from_secs(25));
+    agent(&data);
+    let back = Instant::now();
+    let pid = handed_to(&wait_for(&said, "handed over to process"));
+    stops.0.push(pid);
+    let waited = back.elapsed();
+    assert!(
+        waited < Duration::from_secs(10),
+        "the router handed over {waited:?} after the agent answered again"
+    );
+    let (answered, failed) = load.end();
+    assert!(failed.is_empty(), "{} of {} requests were not answered", failed.len(), answered + failed.len());
     assert_eq!(exe(pid), releases.join("1.5.0").join("weft-router").canonicalize().unwrap());
 }

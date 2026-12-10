@@ -103,7 +103,7 @@ fn reinstall_over(was: &str, follows: &str, active: bool, moves_at: u32) -> Rein
     std::fs::set_permissions(bin.join("systemctl"), std::fs::Permissions::from_mode(0o755)).unwrap();
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
     let out = Command::new("bash")
-        // A minute's wait takes no time here.
+        // The wait takes no time here.
         .args(["-c", &format!("set -euo pipefail\nsleep() {{ :; }}\n{section}")])
         .env("PATH", path)
         .env("WEFT_TEST", test)
@@ -144,12 +144,12 @@ fn waits_for_a_router_whose_release_was_installed_again_over_it() {
 }
 
 #[test]
-fn restarts_a_router_that_has_not_moved_within_a_minute() {
+fn restarts_a_router_that_has_not_moved_within_200_seconds() {
     let reinstalled = reinstall("all", true, 1000);
     assert!(reinstalled.restarted_the_router(), "{:?}", reinstalled.calls);
-    assert_eq!(reinstalled.asked_for_its_process(), 60);
+    assert_eq!(reinstalled.asked_for_its_process(), 200);
     assert!(
-        reinstalled.said.contains("did not move to 0.2.0 by itself within a minute"),
+        reinstalled.said.contains("did not move to 0.2.0 by itself within 200 s"),
         "{}",
         reinstalled.said
     );
