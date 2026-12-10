@@ -260,16 +260,6 @@ pub(crate) fn image_of(program: &str, rootfs: &Path) -> String {
     format!("/bin/{name}")
 }
 
-/// A port of Weft's range no one listens on now.
-fn free_port() -> u16 {
-    use std::hash::BuildHasher;
-    let random = std::collections::hash_map::RandomState::new();
-    (0..100)
-        .map(|n| 20_000 + u16::try_from(random.hash_one(n) % 10_000).unwrap())
-        .find(|port| std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, *port)).is_ok())
-        .unwrap()
-}
-
 #[test]
 fn runs_an_image_in_a_network_of_its_own_reached_on_the_servers_loopback() {
     use std::io::Write;
@@ -285,7 +275,7 @@ fn runs_an_image_in_a_network_of_its_own_reached_on_the_servers_loopback() {
         exposed_ports: vec![3000],
         ..ImageConfig::default()
     };
-    let port = free_port();
+    let port = weft_testkit::free_port();
     let id = "prj_1.rev_1.web";
     let spec = ProcessSpec {
         image: Some(ImageProcess { rootfs: rootfs.clone(), config, port }),
