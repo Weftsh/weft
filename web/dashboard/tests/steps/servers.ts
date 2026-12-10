@@ -59,6 +59,15 @@ When("I open the servers signed in as {string}", async ({ page }, login: string)
   await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
 });
 
+When("I open the form that adds a server", async ({ page }) => {
+  await reveal(page, "Add a server");
+});
+
+When("I choose servers Weft makes in my cloud", async ({ page }) => {
+  await page.getByRole("radio", { name: "Servers Weft makes in your cloud" }).click();
+  await expect(page.getByRole("form", { name: "Connect a cloud account" })).toBeVisible();
+});
+
 When(
   "I connect the server {string} as {string} on port {string}",
   async ({ page }, host: string, user: string, port: string) => {
@@ -68,7 +77,7 @@ When(
     await advanced(form);
     await form.getByRole("textbox", { name: "User" }).fill(user);
     await form.getByRole("textbox", { name: "Port" }).fill(port);
-    await form.getByRole("button", { name: "Connect" }).click();
+    await form.getByRole("button", { name: "Connect the server" }).click();
   },
 );
 

@@ -21,3 +21,9 @@ export function kept(bucket: StorageView | null | undefined): string {
 
 export const DISCONNECTED =
   "Disconnected the bucket: servers keep new builds on their own disk. What is in it stays there.";
+
+/** What the CLI says above the servers the bucket has stopped answering (decision 0169). */
+export function degraded(count: number): string {
+  const servers = count === 1 ? "one of the team's servers" : `${count} of the team's servers`;
+  return `Degraded: the bucket stopped answering ${servers}. Builds made there wait on its disk and are sent once it answers.`;
+}

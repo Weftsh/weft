@@ -78,7 +78,7 @@ export function ConnectCloud({ onConnected }: { onConnected: (said: string) => v
       </Advanced>
       <div>
         <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>
-          {pending ? "Connecting…" : "Connect"}
+          {pending ? "Connecting…" : "Connect the account"}
         </Button>
       </div>
       {error ? <Notice tone="error">{error}</Notice> : null}

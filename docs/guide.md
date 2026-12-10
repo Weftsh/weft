@@ -689,6 +689,12 @@ move is the page served after it (decision 0106). A control plane checks
 only buckets at public addresses unless `WEFT_STORAGE_PRIVATE_ENDPOINTS=1` (a self-hosted one whose MinIO is on its
 own network).
 
+Each server watches its own calls to the bucket. When one stops answering it (a permission the key lacks, a network
+that cannot reach it), the server keeps serving from its own disk, holds its builds there to send later, and says so:
+`weft storage show`, the Servers page and `weft servers diagnose` read "Degraded" and name each server, since when and
+why (decision 0169). The server tries the bucket again once a minute, so the notice goes within about 80 seconds of
+it answering again.
+
 ## Tokens, the API and coding agents
 
 A browser signed in with GitHub uses the API with its session, as the dashboard does (decision 0042): a member's

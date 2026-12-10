@@ -66,7 +66,7 @@ export function ConnectServer({ onConnected }: { onConnected: (said: string) => 
       </Advanced>
       <div>
         <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>
-          {pending ? "Connecting…" : "Connect"}
+          {pending ? "Connecting…" : "Connect the server"}
         </Button>
       </div>
       {error ? <Refused text={error} /> : null}

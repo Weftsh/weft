@@ -34,6 +34,14 @@ Feature: The dashboard: the team's own bucket
     And axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
 
+  Scenario: With the forms that add a server and a bucket open together, each button says what it connects
+    When I open the servers signed in as "octocat"
+    And I open the form that adds a server
+    And I start connecting the bucket "acme-weft" under "weft"
+    Then axe finds nothing wrong at desktop and phone widths
+    When I choose servers Weft makes in my cloud
+    Then axe finds nothing wrong at desktop and phone widths
+
   Scenario: Disconnecting asks for the bucket's name to be typed, and then the API has none
     Given the team's bucket is "acme-weft"
     When I open the servers signed in as "octocat"
@@ -48,3 +56,16 @@ Feature: The dashboard: the team's own bucket
     When I open the servers signed in as "octocat"
     Then axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
+
+  Scenario: A bucket that stops answering a server says so above it, until the server finds it answering again
+    Given the team's bucket is "acme-weft"
+    And the server says the bucket does not answer it: "the store refused to write: the credentials lack that permission"
+    When I open the servers signed in as "octocat"
+    Then the bucket's notice says "Degraded: the bucket stopped answering one of the team's servers."
+    And the bucket's notice names the server and "the store refused to write: the credentials lack that permission"
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+    When the server says the bucket answers it again
+    And I reload the page
+    Then I see "Servers keep their builds in acme-weft/weft/"
+    And I do not see "Degraded"
