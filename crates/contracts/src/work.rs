@@ -67,6 +67,11 @@ pub enum Work {
         /// before it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         github: Option<Box<weft_domain::GitHubIds>>,
+        /// The team's projects its deploy file may name among its related projects (decision 0167), and where each is
+        /// reached now; which it names is the file's to say, read on the server. Absent from a control plane from
+        /// before it: the build and the app are told nothing of them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        related: Option<Vec<weft_domain::RelatedProject>>,
     },
     /// A command to run once against a deployment this server has the build of (decision 0083), in a copy of the
     /// build, with the variables the server kept for it when it was built. Handed only to an agent that says it
@@ -115,6 +120,7 @@ impl AssignedJob {
                 urls: None,
                 previous: None,
                 github: None,
+                related: None,
             },
             JobKind::Run { project, revision, command, .. } => Work::Run {
                 project: project.to_string(),
@@ -167,6 +173,15 @@ impl AssignedJob {
     pub fn with_github(mut self, said: Option<weft_domain::GitHubIds>) -> Self {
         if let Work::Build { github, .. } = &mut self.work {
             *github = said.map(Box::new);
+        }
+        self
+    }
+
+    /// The job, with the projects its deploy file may name as related, when it is a build.
+    #[must_use]
+    pub fn with_related(mut self, known: Vec<weft_domain::RelatedProject>) -> Self {
+        if let Work::Build { related, .. } = &mut self.work {
+            *related = Some(known);
         }
         self
     }

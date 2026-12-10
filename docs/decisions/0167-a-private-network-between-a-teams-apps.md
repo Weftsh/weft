@@ -19,9 +19,9 @@ for previews what Vercel does, and at worst let no two apps talk unless they are
   team, project and environment (`sub` is `owner:<team>:project:<name>:environment:<env>`); a backend checks it and
   refuses anyone else, ideally holding each environment to its own (production only, say).
 - **Previews pair by branch: Related Projects.** `vercel.json`'s `relatedProjects` (at most three, one repository)
-  fills `VERCEL_RELATED_PROJECTS`; `@vercel/related-projects` 1.1.1 (its code read, not run) gives a preview the related
-  project's preview of the same branch (`preview.branch`), production its production (`production.alias`, else
-  `.url`), and otherwise the `defaultHost` the app passes: Vercel itself chooses no fallback.
+  fills `VERCEL_RELATED_PROJECTS`; `@vercel/related-projects` 1.1.1 (its code read, and run in `docs/e2e.md` flow
+  147) gives a preview the related project's preview of the same branch (`preview.branch`), production its production
+  (`production.alias`, else `.url`), and otherwise the `defaultHost` the app passes: Vercel itself chooses no fallback.
 
 ## Decision
 

@@ -122,8 +122,13 @@ async fn claim_one<S: Stores>(
         Some(found) => told(state, found, branch, revision).await?,
         None => Told::default(),
     };
+    // And the team's projects its deploy file may name as related, as Vercel tells a deploy of them (decision 0167).
+    let related = match projects.get(project) {
+        Some(found) => super::related::related(state, found, &projects, branch).await?,
+        None => Vec::new(),
+    };
     let assigned = AssignedJob::of(&job, lease_seconds, env).with_token(token).on_toolchain(ran);
-    let assigned = assigned.of_folder(folder).with_build(settings);
+    let assigned = assigned.of_folder(folder).with_build(settings).with_related(related);
     Ok(Some(assigned.reached_at(told.urls, told.previous).with_github(told.github)))
 }
 

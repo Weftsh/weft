@@ -189,6 +189,7 @@ it, as its ACME client would have.
 | 144 | A team's apps call each other by name (decision 0167), the agent's part included: acme/front deployed beside acme/shop and acme/site; the agent gave front's and shop's revisions a caller port each in `callers.json`, the router held both, and front's container read the team's three projects as `<project>.internal` in its `/etc/hosts`; front, in no network, got shop's 403 "This app is in none of its team's networks."; added to the network `shop`, within 1 s shop answered 200 "called by team:team_default:project:front:environment:production, checked", its `x-weft-caller` checked against its own `WEFT_IDENTITY_KEY`; `billing.internal` did not resolve (ENOTFOUND) and `site.internal` served site; with shop private, visitors got 404 at shop.weft.localhost and as `shop.internal` at :8080, and front's call 200; front taken out, 403 within 1 s; front's preview of `feature` got its own port, and its call 503 "shop has no preview of feature, and shop keeps previews from production."; the stack restarted, `callers.json` came back unchanged and the call answered at once; shop's access log read "allowed a call from front's production (a private network) from 127.0.0.1 at shop.weft.localhost"; with a router that counts refusals, front taken out of every network and then put in `edge` alone, shop's log read "refused a call from front's production (front is in none of the team's networks)" and "... (front shares no network with shop) from 127.0.0.1 at shop.weft.localhost: 2 requests", and front's call to `billing.internal` counted nowhere | 2026-12-10 | Pass |
 | 145 | A call to an app on another of the team's servers (decision 0167): `up.sh`'s stack with srv_a's router serving HTTPS on 127.0.0.1:8443, and a second root agent, srv_b (8192 MB, `WEFT_PUBLIC_ADDRESS=127.0.0.2`), with its router on 127.0.0.2:8080 and :8443; `billing` (acme/shop) placed on srv_b, and the routing table's `calls.servers` naming both servers with their routers' keys; front, on srv_a, calling `billing.internal` got 403 "front shares no network with billing.", decided on srv_a; within 2 s of `weft networks add shop billing`, 200 "called by team:team_default:project:front:environment:production, checked", signed by srv_b's router and checked with srv_b's `WEFT_IDENTITY_KEY`; billing's access log on srv_b read "allowed a call from front's production (a private network) from 127.0.0.1 at billing.weft.localhost: 22 requests"; srv_b's channel refused a TLS client with no certificate ("certificate required"), one with an Ed25519 key its table does not list ("access denied") and TLS 1.2 ("protocol version"); a visitor at srv_b sending `x-weft-hop-caller` and `x-weft-caller` got "called by no app"; with srv_b's router stopped, front's call answered 503 "billing runs on another of the team's servers, which cannot be reached right now." in 13 ms, and 200 once it started again; a call across took 8 ms through front, as one to shop on srv_a did; billing taken out of the network, 403 within 2 s | 2026-12-10 | Pass |
 | 146 | A server whose apps run as plain processes is called out (decision 0167): a control plane in memory on 127.0.0.1:4790 with two real agents, srv_plain (`WEFT_RUNTIME=processes`, "apps run as plain processes of the agent's user") and srv_boxed (root, runc: "apps run in containers"); `weft servers diagnose srv_plain` printed "It runs apps as plain processes, so its apps cannot reach a private network (`journalctl -u weft-agent` says why)." under its agent's line, and srv_boxed's diagnosis said nothing of it; `--json` gave srv_plain's agent `plain_processes: true` and left the key out of srv_boxed's | 2026-12-10 | Pass |
+| 147 | Related projects (decision 0167): acme/relweb, whose vercel.json names `front` and `prj_nowhere` and whose build and server ask `@vercel/related-projects` 1.1.1 (installed by its build from npm) where `front` is; its production deploy warned "names prj_nowhere, which is no other public project of this team", and the package answered `https://front.weft.localhost` at build and run time; its preview of `feature` answered front's preview of `feature`, `https://feature--front.preview.weft.localhost` (front's preview frozen); a preview of `other`, of which front has none, the app's own default (`"preview":{}`); with front private, the deploy warned again and the variable was `[]`; `weft import vercel storefront` kept `prj_storefront` (Postgres's `imported_from`), and relweb's vercel.json naming `prj_storefront` gave the package `https://www.storefront.example`, the imported custom domain, as storefront's production | 2026-12-10 | Pass |
 
 ### 1. A static site
 
@@ -4726,3 +4727,29 @@ $W logs billing | grep 'a call from'                 # srv_b's access log: "allo
 ```
 
 Last run 10 December 2026: see row 145.
+
+### 147. Related projects
+
+A project's `vercel.json` names up to three of its team's projects in `relatedProjects`, by name, Weft id or the id an
+imported project had on Vercel, and its build and app are given `VERCEL_RELATED_PROJECTS` as Vercel gives it (decision
+0167): each one's production address, and the same branch's preview where one is ready. A private project has no
+public address, so it is left out.
+
+acme/relweb (`/tmp/weft-e2e/work/relweb`, made by hand for this run) depends on `@vercel/related-projects` 1.1.1; its
+`build.js` writes what `withRelatedProject({ projectName: "front" })` says, and its `server.js` answers with what it says
+then and now, and the variable itself. Its `feature` and `other` branches are its `main`.
+
+```sh
+$W projects create relweb --repo acme/relweb && $W deploy relweb && ready relweb   # warns of prj_nowhere
+r relweb.weft.localhost /                       # front at https://front.weft.localhost, at build and run time
+$W deploy relweb --branch feature && ready relweb   # front has a preview of feature
+curl -H 'Host: feature--relweb.preview.weft.localhost' -H "x-weft-protection-bypass: $T" 127.0.0.1:8080/
+                                                # front at https://feature--front.preview.weft.localhost
+$W deploy relweb --branch other && ...          # front has none: the app's default, "preview":{}
+$W access private front on && $W deploy relweb && ready relweb && r relweb.weft.localhost /   # []
+VERCEL_TOKEN=$(cat $E/vercel-token) $W import vercel storefront   # keeps prj_storefront
+# vercel.json: ["front", "prj_storefront"], committed and deployed
+r relweb.weft.localhost /                       # storefront at https://www.storefront.example
+```
+
+`$T` is a token from `weft bypass create relweb`. Last run 10 December 2026: see row 147.

@@ -1,7 +1,7 @@
 //! `import-vercel.feature`: `weft import vercel` against the real control plane, with Vercel in memory.
 
 use cucumber::gherkin::Step;
-use cucumber::{given, when};
+use cucumber::{given, then, when};
 use weft_ports::{ImportedProject, ImportedVariable};
 
 use crate::world::{TOKEN, Weft};
@@ -66,4 +66,13 @@ async fn import_with_token(world: &mut Weft, command: String, token: String) {
     let outcome = super::projects::weft_with(world, &command, TOKEN, &[("VERCEL_TOKEN", &token)]).await;
     world.history.push((command, outcome.clone()));
     world.last = Some(outcome);
+}
+
+#[then(
+    regex = r#"^(\S+) keeps its id on Vercel, "([^"]+)", which a vercel.json names it by among related projects$"#
+)]
+async fn keeps_its_vercel_id(world: &mut Weft, project: String, id: String) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let found = state.projects().get(&weft_domain::TeamId::first(), &project).await.unwrap();
+    assert_eq!(found.imported_from.as_deref(), Some(id.as_str()));
 }

@@ -85,12 +85,19 @@ pub(super) fn runtime(processes: ProcessRuntime, calls: bool) -> Box<dyn Runtime
 
 /// Several repositories, one per project, as GitHub holds them: a fetch reads the one it names.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Repositories(Vec<FixtureSource>);
+pub(crate) struct Repositories(Vec<(String, FixtureSource)>);
 
 impl Repositories {
     pub(crate) fn add(&mut self, repo: &str, files: &[(String, String)]) {
         let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
-        self.0.push(FixtureSource::new(repo, &files));
+        self.0.push((repo.to_owned(), FixtureSource::new(repo, &files)));
+    }
+
+    /// Replaces `repo`'s files, as a new commit on its one branch would: every clone of these repositories sees it.
+    pub(crate) fn commit(&self, repo: &str, files: &[(String, String)]) {
+        let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+        let (_, source) = self.0.iter().find(|(name, _)| name == repo).unwrap_or_else(|| panic!("no {repo}"));
+        source.commit(&files);
     }
 }
 
@@ -103,7 +110,7 @@ impl Source for Repositories {
         token: Option<&RepoToken>,
         into: &Path,
     ) -> Result<Fetched, SourceError> {
-        for source in &self.0 {
+        for (_, source) in &self.0 {
             match source.fetch(repo, branch, commit, token, into) {
                 Err(SourceError::NotFound(_)) => {}
                 fetched => return fetched,

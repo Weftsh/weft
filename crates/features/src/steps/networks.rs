@@ -60,6 +60,7 @@ async fn ran_both(world: &mut Weft, first: String, second: String) {
 }
 
 #[given(regex = r"^I ran ((?:`[^`]+`(?:, | and )?)+), and the server took (?:each job|the job)$")]
+#[when(regex = r"^I run ((?:`[^`]+`(?:, | and )?)+), and the server takes (?:each job|the job)$")]
 async fn deployed_each(world: &mut Weft, said: String) {
     for command in commands(&said) {
         ran(world, command).await;

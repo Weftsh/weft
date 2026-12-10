@@ -109,7 +109,6 @@ Feature: Private networks between a team's apps
     When I run `weft servers diagnose srv_1`
     Then it does not print "plain processes"
 
-  @pending
   Scenario: Related projects in vercel.json name the same branch's preview, as on Vercel
     Given the repository acme/web has a vercel.json whose relatedProjects names api
     And I ran `weft deploy api --branch feature/cart`, and the server took the job

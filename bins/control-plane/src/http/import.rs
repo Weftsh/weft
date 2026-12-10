@@ -66,6 +66,7 @@ pub(super) async fn vercel<S: Stores>(
         Err(error) => return Err(error.into()),
     };
     let mut warnings = plan.warnings;
+    let project = keep_imported_from(&state, &team, project, &plan.imported_from, &mut warnings).await;
     let (project, build) = carry_build(&state, &team, project, plan.build, &mut warnings).await;
     let mut variables = Vec::new();
     for variable in plan.variables {
@@ -94,6 +95,24 @@ pub(super) async fn vercel<S: Stores>(
     let fallback = ProjectView::of(&project, &state.domains.platform, state.freeze_previews_after);
     let project = super::projects::one(&state, project).await.unwrap_or(fallback);
     Ok(Json(ImportReport { project, created, variables, domains, build, not_carried_over: warnings, switch }))
+}
+
+/// Keeps the id the project had on Vercel, by which a `vercel.json` written there names it among its related
+/// projects (decision 0167): the project as it is then, or as it was and a line saying why.
+async fn keep_imported_from<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    project: Project,
+    vercel: &str,
+    warnings: &mut Vec<String>,
+) -> Project {
+    match state.projects().set_imported_from(team, project.name.as_str(), vercel).await {
+        Ok(project) => project,
+        Err(error) => {
+            warnings.push(format!("its id on Vercel, which related projects name it by: not kept: {error}"));
+            project
+        }
+    }
 }
 
 /// Makes the build settings made on Vercel's dashboard the project's own (decision 0098): the project as it is
