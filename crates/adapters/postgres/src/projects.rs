@@ -12,7 +12,7 @@ macro_rules! columns {
     () => {
         "id, team, name, repo, created_at, root_directory, access_grantees, protect_production, \
          freeze_previews_minutes, freeze_production_minutes, firewall_rules, rate_limit_requests, \
-         rate_limit_seconds, production_branch, build_settings"
+         rate_limit_seconds, production_branch, build_settings, private"
     };
 }
 
@@ -32,19 +32,20 @@ type Row = (
     Option<i32>,
     String,
     Option<String>,
+    bool,
 );
 
 /// A policy as kept: who it lets in, as people name them, space-separated; `None` for the default.
-fn access(grantees: Option<&str>, protect_production: bool) -> Result<AccessPolicy, String> {
+fn access(grantees: Option<&str>, protect_production: bool, private: bool) -> Result<AccessPolicy, String> {
     let Some(grantees) = grantees else {
-        return Ok(AccessPolicy { protect_production, ..AccessPolicy::default() });
+        return Ok(AccessPolicy { protect_production, private, ..AccessPolicy::default() });
     };
     let grantees: Vec<Grantee> = grantees
         .split_whitespace()
         .map(Grantee::parse)
         .collect::<Result<_, _>>()
         .map_err(|e| e.to_string())?;
-    Ok(AccessPolicy::from_grantees(&grantees, protect_production))
+    Ok(AccessPolicy { private, ..AccessPolicy::from_grantees(&grantees, protect_production) })
 }
 
 fn project(
@@ -64,6 +65,7 @@ fn project(
         seconds,
         production_branch,
         build,
+        private,
     ): Row,
 ) -> Result<Project, ProjectStoreError> {
     let bad = |e: &dyn std::fmt::Display| ProjectStoreError::Unavailable(corrupt("projects", e));
@@ -77,7 +79,7 @@ fn project(
         name: ProjectSlug::parse(&name).map_err(|e| bad(&e))?,
         repo: RepoRef::parse(&repo).map_err(|e| bad(&e))?,
         root: RootDirectory::parse(&root.unwrap_or_default()).map_err(|e| bad(&e))?,
-        access: access(grantees.as_deref(), protect_production).map_err(|e| bad(&e))?,
+        access: access(grantees.as_deref(), protect_production, private).map_err(|e| bad(&e))?,
         freeze: FreezePolicy { previews: after(previews)?, production: after(production)? },
         firewall: crate::firewall::read(&rules, requests, seconds).map_err(|e| bad(&e))?,
         production_branch,
@@ -100,8 +102,8 @@ impl ProjectStore for PgStores {
         let inserted = sqlx::query(
             "INSERT INTO projects (id, team, name, repo, created_at, root_directory, access_grantees, \
              protect_production, freeze_previews_minutes, freeze_production_minutes, firewall_rules, \
-             rate_limit_requests, rate_limit_seconds, production_branch, build_settings) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
+             rate_limit_requests, rate_limit_seconds, production_branch, build_settings, private) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
         )
         .bind(project.id.as_str())
         .bind(project.team.as_str())
@@ -118,6 +120,7 @@ impl ProjectStore for PgStores {
         .bind(crate::firewall::limit(&project.firewall).1)
         .bind(&project.production_branch)
         .bind(build_settings(&project.build))
+        .bind(project.access.private)
         .execute(&self.pool)
         .await;
         match inserted {
@@ -221,14 +224,16 @@ impl ProjectStore for PgStores {
         project: &ProjectId,
         access: &AccessPolicy,
     ) -> Result<bool, ProjectStoreError> {
-        let updated =
-            sqlx::query("UPDATE projects SET access_grantees = $2, protect_production = $3 WHERE id = $1")
-                .bind(project.as_str())
-                .bind(grantees(access))
-                .bind(access.protect_production)
-                .execute(&self.pool)
-                .await
-                .map_err(unavailable)?;
+        let updated = sqlx::query(
+            "UPDATE projects SET access_grantees = $2, protect_production = $3, private = $4 WHERE id = $1",
+        )
+        .bind(project.as_str())
+        .bind(grantees(access))
+        .bind(access.protect_production)
+        .bind(access.private)
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
         Ok(updated.rows_affected() > 0)
     }
 

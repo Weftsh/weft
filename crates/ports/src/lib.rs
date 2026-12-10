@@ -44,6 +44,7 @@ pub mod logs;
 pub mod mailer;
 pub mod metrics;
 pub mod moves;
+pub mod networks;
 pub mod object_store;
 pub mod projects;
 pub mod pull_requests;
@@ -105,6 +106,7 @@ pub use logs::{
 pub use mailer::{Mailer, MailerError};
 pub use metrics::{KEPT_METRIC_MINUTES, MINUTE_MS, MetricRow, MetricStore, MetricStoreError};
 pub use moves::MoveStore;
+pub use networks::{NetworkStore, NetworkStoreError};
 pub use object_store::{ObjectStore, StoreError, StoreOperation};
 pub use projects::{FirewallChanged, ProjectStore, ProjectStoreError};
 pub use pull_requests::{PullRequestError, PullRequests};

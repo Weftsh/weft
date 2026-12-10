@@ -138,6 +138,11 @@ pub async fn keeps_who_may_open_a_project(store: &impl ProjectStore) {
     let found = store.find(&team("team_a"), &slug("shop")).await.unwrap().unwrap();
     assert_eq!(found.access, policy, "team members out, three in, production protected");
     assert!(!store.set_access(&ProjectId::parse("prj_9").unwrap(), &policy).await.unwrap());
+    let private = AccessPolicy { private: true, ..policy };
+    assert!(store.set_access(&shop.id, &private).await.unwrap());
+    let found = store.find(&team("team_a"), &slug("shop")).await.unwrap().unwrap();
+    assert_eq!(found.access, private, "kept private");
+    assert!(store.list(&team("team_a")).await.unwrap()[0].access.private, "listed private too");
 }
 
 pub async fn keeps_when_a_projects_apps_freeze(store: &impl ProjectStore) {

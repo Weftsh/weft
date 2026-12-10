@@ -30,6 +30,9 @@ mod abuse;
 #[path = "tests_uploads.rs"]
 mod uploads;
 
+#[path = "tests_networks.rs"]
+mod networks;
+
 #[path = "tests_contracts.rs"]
 mod contracts;
 
