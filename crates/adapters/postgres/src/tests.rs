@@ -91,6 +91,20 @@ fn migrates_once_however_often_it_connects() {
     });
 }
 
+/// The table of cloud accounts from before they were a team's held a copy of each token, sealed under the secret key;
+/// once accounts moved, nothing read it, and a change of the key would have left those copies under the old one.
+#[test]
+fn keeps_no_copy_of_a_cloud_token_from_before_accounts_were_a_teams() {
+    run(async {
+        let (stores, ()) = fresh().await;
+        let (found,): (Option<String>,) = sqlx::query_as("SELECT to_regclass('cloud_accounts')::text")
+            .fetch_one(&stores.pool)
+            .await
+            .unwrap();
+        assert_eq!(found, None);
+    });
+}
+
 /// What a restarted control plane finds: everything the last one wrote.
 #[test]
 fn keeps_projects_deployments_and_jobs_across_a_restart() {
