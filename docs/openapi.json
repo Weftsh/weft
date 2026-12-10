@@ -433,6 +433,37 @@
         ],
         "type": "object"
       },
+      "BucketUnanswered": {
+        "description": "A server the team's bucket has stopped answering (decision 0169).",
+        "properties": {
+          "for_seconds": {
+            "description": "How long ago that was, by the same clock, as it answered.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "server": {
+            "type": "string"
+          },
+          "since": {
+            "description": "When it first said so, in milliseconds since the epoch, by the control plane's clock.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "why": {
+            "description": "Why, as its last call to the bucket failed.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "server",
+          "since",
+          "for_seconds",
+          "why"
+        ],
+        "type": "object"
+      },
       "BypassCreated": {
         "description": "A new token: shown this once, never again.",
         "properties": {
@@ -3167,6 +3198,17 @@
                 "type": "null"
               }
             ]
+          },
+          "unanswered": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BucketUnanswered",
+                "description": "Since when, and why, the bucket has not answered this server (decision 0169); absent while it answers."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object"
@@ -3212,6 +3254,13 @@
                 "type": "null"
               }
             ]
+          },
+          "degraded": {
+            "description": "The team's servers the bucket does not answer (decision 0169), each online: the bucket is degraded while any\nis listed, and builds made there wait on its disk until it answers. Empty with no bucket.",
+            "items": {
+              "$ref": "#/components/schemas/BucketUnanswered"
+            },
+            "type": "array"
           }
         },
         "type": "object"
@@ -9163,7 +9212,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Show the team's connected bucket, never its secret, or say that servers keep everything on disk",
+        "summary": "Show the team's connected bucket, never its secret, and any server it has stopped answering; or say that servers keep everything on disk",
         "tags": [
           "storage"
         ],

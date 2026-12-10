@@ -2,7 +2,7 @@
 
 use std::io::BufRead;
 
-use weft_contracts::{ApiError, ConnectStorage, StoragePolicy, StorageStatus};
+use weft_contracts::{ApiError, BucketUnanswered, ConnectStorage, StoragePolicy, StorageStatus};
 
 use crate::Done;
 use crate::args::StorageCommand;
@@ -84,9 +84,31 @@ pub(crate) fn text(said: Said, status: &StorageStatus) -> String {
                 _ => format!("Servers keep their builds in {place}."),
             };
             format!(
-                "{first}\n  endpoint     {}\n  region       {}\n  access key   {}",
-                bucket.endpoint, bucket.region, bucket.access_key_id
+                "{first}\n  endpoint     {}\n  region       {}\n  access key   {}{}",
+                bucket.endpoint,
+                bucket.region,
+                bucket.access_key_id,
+                degraded(&status.degraded)
             )
         }
     }
+}
+
+/// The servers the bucket has stopped answering (decision 0169), if any: what that means, then one line each.
+fn degraded(servers: &[BucketUnanswered]) -> String {
+    if servers.is_empty() {
+        return String::new();
+    }
+    let lines: String = servers
+        .iter()
+        .map(|s| format!("\n  {}  {}  {}", s.server, crate::agents::ago(s.for_seconds), s.why))
+        .collect();
+    let count = match servers.len() {
+        1 => "one of the team's servers".to_owned(),
+        n => format!("{n} of the team's servers"),
+    };
+    format!(
+        "\nDegraded: the bucket stopped answering {count}. Builds made there wait on its disk and are sent once \
+         it answers.{lines}"
+    )
 }

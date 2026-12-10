@@ -194,6 +194,10 @@ The first release, 0.1.0, will hold everything below.
 - A firewall and rate limits per project, and a signed header that tells your app who opened it.
 - Builds kept in your bucket, with their dependency, image and page caches; a build made while the bucket is away
   reaches it once it is back.
+- A bucket that stops answering a server reads as degraded: `weft storage show` names each server it does not answer,
+  since when and why (a permission it lacks, or that it cannot be reached), and `weft servers diagnose` says it of
+  the one, until it answers again: the server tries it once a minute, so the notice goes within about 80 seconds of
+  the bucket coming back.
 - Import a project, its variables and domains from Vercel.
 - Private networks: put a team's projects in a network (`weft networks`) and their apps call each other at
   `http://<project>.internal` through the router, with no secret in their code, on one server or across the team's;

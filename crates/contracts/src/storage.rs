@@ -37,6 +37,22 @@ pub struct StorageView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct StorageStatus {
     pub bucket: Option<StorageView>,
+    /// The team's servers the bucket does not answer (decision 0169), each online: the bucket is degraded while any
+    /// is listed, and builds made there wait on its disk until it answers. Empty with no bucket.
+    #[serde(default)]
+    pub degraded: Vec<BucketUnanswered>,
+}
+
+/// A server the team's bucket has stopped answering (decision 0169).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct BucketUnanswered {
+    pub server: String,
+    /// When it first said so, in milliseconds since the epoch, by the control plane's clock.
+    pub since: u64,
+    /// How long ago that was, by the same clock, as it answered.
+    pub for_seconds: u64,
+    /// Why, as its last call to the bucket failed.
+    pub why: String,
 }
 
 /// `storage.policy`: what the key Weft is given needs, and nothing more.

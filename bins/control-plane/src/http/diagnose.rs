@@ -6,8 +6,8 @@
 use axum::Json;
 use axum::extract::{Path, State};
 use weft_contracts::{
-    ActivityView, AgentHealth, BucketNamed, DIAGNOSIS_ACTIVITY, ErrorCode, PlacedApp, ServerDiagnosis,
-    StorageKept, TookView, VERSION,
+    ActivityView, AgentHealth, BucketNamed, BucketUnanswered, DIAGNOSIS_ACTIVITY, ErrorCode, PlacedApp,
+    ServerDiagnosis, StorageKept, TookView, VERSION,
 };
 use weft_domain::{Health, ServerRecord, TeamId, Timestamp};
 use weft_ports::{ActivityStore, ProjectStore, RolloutStore, ServerStore};
@@ -32,6 +32,7 @@ pub(super) async fn diagnose<S: Stores>(
     let now = state.clock.now();
     let records = state.servers().list(&team).await.map_err(unavailable)?;
     let record = records.into_iter().map(|(record, _)| record).find(|r| r.id.as_str() == id);
+    let unanswered = record.as_ref().and_then(|r| super::storage::unanswered(r, now));
     let agent = match record {
         Some(record) if !record.agent_version.is_empty() => Some(health(&state, &record, now).await?),
         _ => None,
@@ -42,7 +43,7 @@ pub(super) async fn diagnose<S: Stores>(
         server,
         agent,
         apps: placed(&state, &team, &id).await?,
-        storage: storage(&state, &team).await?,
+        storage: storage(&state, &team, unanswered).await?,
         activity: activity(&state, &team, &id).await?,
     }))
 }
@@ -99,10 +100,16 @@ async fn placed<S: Stores>(state: &AppState<S>, team: &TeamId, id: &str) -> Resu
         .collect())
 }
 
-/// Where the team's builds are kept: its bucket by where it is, never by the key that opens it.
-async fn storage<S: Stores>(state: &AppState<S>, team: &TeamId) -> Result<StorageKept, Failure> {
+/// Where the team's builds are kept: its bucket by where it is, never by the key that opens it, and whether it
+/// answers the server (`unanswered`, what its agent last said).
+async fn storage<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    unanswered: Option<BucketUnanswered>,
+) -> Result<StorageKept, Failure> {
     let connection = state.storage(team).connection().await?;
     Ok(StorageKept {
+        unanswered: unanswered.filter(|_| connection.is_some()),
         bucket: connection.map(|c| BucketNamed {
             endpoint: c.place.endpoint,
             region: c.place.region,

@@ -68,6 +68,7 @@ async fn claim(world: &Weft) -> Claimed {
         builds_ahead: false,
         plain_processes: false,
         router_key: None,
+        bucket_away: None,
     };
     let body = super::placement::agent_call(
         world,

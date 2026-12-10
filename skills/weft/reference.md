@@ -582,7 +582,7 @@ Connect the team's own S3-compatible bucket: a write, read and delete test runs 
 
 ## `weft storage show`
 
-Show the team's connected bucket, never its secret, or say that servers keep everything on disk.
+Show the team's connected bucket, never its secret, and any server it has stopped answering; or say that servers keep everything on disk.
 
 - HTTP: `GET /v1/storage`
 - MCP tool: `show_storage`

@@ -54,7 +54,8 @@ pub(crate) const SHOW: Operation = Operation {
     path: "/v1/storage",
     cli: &["storage", "show"],
     mcp_tool: "show_storage",
-    summary: "Show the team's connected bucket, never its secret, or say that servers keep everything on disk",
+    summary: "Show the team's connected bucket, never its secret, and any server it has stopped answering; or say \
+              that servers keep everything on disk",
     inputs: &[],
 };
 

@@ -182,6 +182,7 @@ async fn the_server_claims(world: &mut Weft, name: String) {
         builds_ahead: false,
         plain_processes: false,
         router_key: None,
+        bucket_away: None,
     };
     let url = format!("{}/v1/agent/claim", world.api.clone().unwrap());
     let body = tokio::task::spawn_blocking(move || {

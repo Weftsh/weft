@@ -68,3 +68,30 @@ async fn comes_to_hold_the_build(world: &mut Weft, _name: String, project: Strin
     }
     panic!("no build of {project} reached the bucket under {prefix}");
 }
+
+#[when("the bucket's policy allows everything again")]
+fn the_policy_allows_everything(world: &mut Weft) {
+    let bucket = world.bucket.as_ref().expect("no bucket in this scenario");
+    for operation in StoreOperation::ALL {
+        bucket.allow(operation);
+    }
+}
+
+/// The agent says how the bucket answers it on each call (decision 0169), and notes it from calls made on threads of
+/// their own: take turns, a while at most, until what the control plane keeps of the server says so.
+#[then(regex = r"^the server comes to say the team's bucket (does not answer|answers) it$")]
+async fn the_server_comes_to_say(world: &mut Weft, answers: String) {
+    let away = answers == "does not answer";
+    let state = world.control_plane.as_deref().expect("the control plane is not running");
+    let agent = std::sync::Arc::clone(world.agent.as_ref().expect("no server is connected"));
+    for _ in 0..250 {
+        let servers = state.servers().list(&weft_domain::TeamId::first()).await.unwrap();
+        if servers.iter().any(|(server, _)| server.bucket_away.is_some() == away) {
+            return;
+        }
+        let agent = std::sync::Arc::clone(&agent);
+        tokio::task::spawn_blocking(move || agent.run_once()).await.unwrap().unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("the server never came to say the team's bucket {answers} it");
+}

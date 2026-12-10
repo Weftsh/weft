@@ -13,6 +13,7 @@ mod app_ports;
 mod app_states;
 mod apps;
 mod archive;
+mod bucket_watch;
 mod build_cache;
 mod build_hooks;
 mod caches;
@@ -306,6 +307,7 @@ impl Agent {
         self.ship_states();
         self.ship_caches();
         self.keep_waiting();
+        self.watch_bucket();
         Ok(())
     }
 

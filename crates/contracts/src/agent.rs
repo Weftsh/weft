@@ -94,6 +94,10 @@ pub struct AgentHello {
     /// (`ed25519:<hex>`, decision 0167); absent from an agent before them, whose server no call from another reaches.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub router_key: Option<String>,
+    /// Why the team's bucket does not answer this server (decision 0169): the last call of some kind (writing,
+    /// reading, deleting, listing) failed, and none of that kind has been answered since. Absent while it answers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bucket_away: Option<String>,
 }
 
 /// A release a server tried and went back from, with why.

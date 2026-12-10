@@ -15,6 +15,7 @@ use weft_domain::{BucketArea, DeploySpec, ObjectKey};
 use weft_ports::ObjectStore;
 
 use crate::archive::{self, Built, Made};
+use crate::bucket_watch::Watched;
 use crate::{Agent, keeping};
 
 /// A bucket as the agent's threads use it: whole files in and out, blocking.
@@ -79,13 +80,17 @@ impl Agent {
     }
 
     /// The team's bucket, or none where the team has none; `Err` where the control plane could not be asked which,
-    /// or the bucket it names could not be opened.
+    /// or the bucket it names could not be opened. Every call made to it is noted in the bucket's watch, which every
+    /// call to the control plane says (decision 0169).
     pub(crate) fn bucket_now(&self) -> Result<Option<Arc<dyn Shelf>>, String> {
         let storage = self
             .client
             .storage()
             .map_err(|e| format!("the control plane could not say which: {}", e.message))?;
-        storage.bucket.map(|bucket| (self.buckets)(&bucket)).transpose()
+        let watch = self.client.bucket_watch();
+        watch.names(storage.bucket.as_ref());
+        let opened = storage.bucket.map(|bucket| (self.buckets)(&bucket)).transpose()?;
+        Ok(opened.map(|shelf| Arc::new(Watched { shelf, watch }) as Arc<dyn Shelf>))
     }
 
     /// The revision's build, unpacked into `workdir` from the team's bucket, when it is kept there.

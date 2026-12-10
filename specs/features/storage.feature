@@ -94,3 +94,27 @@ Feature: Bring your own S3
     Then the router on that server answers "shop.weft.test/" with "v1 at /"
     When I run `weft logs shop`
     Then it prints "could not take the build from the team's bucket"
+
+  Scenario: A bucket that stops answering a server reads as degraded, until it answers again
+    Given a bucket "acme-weft" that the key "AKIAACME" opens with the secret "s3cr3t-acme"
+    And I ran `weft storage connect --endpoint https://s3.eu-central-1.amazonaws.com --region eu-central-1 --bucket acme-weft --access-key-id AKIAACME` with the secret "s3cr3t-acme"
+    And I ran `weft projects create shop --repo acme/shop`
+    And the repository acme/shop is an app that answers "v1"
+    And a server is connected
+    When the bucket's policy refuses to write
+    And I run `weft deploy shop`
+    And the server takes its next job
+    Then the router on that server answers "shop.weft.test/" with "v1 at /"
+    And the server comes to say the team's bucket does not answer it
+    When I run `weft storage show`
+    Then it prints "Degraded: the bucket stopped answering one of the team's servers."
+    And it prints "srv_1"
+    And it prints "the store refused to write: the credentials lack that permission"
+    When I run `weft servers diagnose srv_1`
+    Then it prints "The bucket stopped answering it"
+    When the bucket's policy allows everything again
+    And a minute later the server takes its next turn
+    Then the server comes to say the team's bucket answers it
+    And the bucket "acme-weft" comes to hold shop's build
+    When I run `weft storage show`
+    Then it does not print "Degraded"
