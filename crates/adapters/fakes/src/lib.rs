@@ -50,6 +50,7 @@ mod remote_shell;
 mod repo_files;
 mod rollouts;
 mod runtime;
+mod sealed;
 mod sealer;
 mod servers;
 mod signatures;

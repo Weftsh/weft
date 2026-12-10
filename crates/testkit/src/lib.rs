@@ -54,6 +54,8 @@ pub mod remote_shell;
 pub mod rollout_store;
 mod run;
 pub mod runtime;
+pub mod sealed_kinds;
+pub mod sealed_values;
 pub mod sealer;
 pub mod server_store;
 pub mod signatures;

@@ -32,6 +32,7 @@ mod networks;
 mod pool;
 mod projects;
 mod rollouts;
+mod sealed;
 mod server_rows;
 mod servers;
 mod storage;

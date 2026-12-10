@@ -9,14 +9,14 @@ use weft_ports::{IdempotencyStore, IdempotencyStoreError, Taken};
 use crate::lock;
 
 #[derive(Debug, Clone)]
-struct Record {
+pub(crate) struct Record {
     fingerprint: String,
     taken_at: Timestamp,
-    answer: Option<(u16, Vec<u8>)>,
+    pub(crate) answer: Option<(u16, Vec<u8>)>,
 }
 
 #[derive(Debug, Default)]
-pub struct MemoryIdempotency(Mutex<BTreeMap<(String, String), Record>>);
+pub struct MemoryIdempotency(pub(crate) Mutex<BTreeMap<(String, String), Record>>);
 
 impl IdempotencyStore for MemoryIdempotency {
     async fn take(

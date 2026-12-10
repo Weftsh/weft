@@ -11,7 +11,7 @@ use crate::{MemoryStore, lock};
 
 #[derive(Debug, Default)]
 pub struct MemoryStorage {
-    connections: Mutex<BTreeMap<TeamId, StorageConnection>>,
+    pub(crate) connections: Mutex<BTreeMap<TeamId, StorageConnection>>,
 }
 
 impl StorageStore for MemoryStorage {

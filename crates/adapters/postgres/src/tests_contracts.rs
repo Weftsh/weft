@@ -31,3 +31,8 @@ weft_testkit::installation_store_contract!(async fresh(), run);
 weft_testkit::storage_store_contract!(async fresh(), run);
 weft_testkit::rollout_store_contract!(async fresh(), run);
 weft_testkit::change_feed_contract!(async two_feeds(), run);
+weft_testkit::sealed_values_contract!(Variables; async fresh(), run);
+weft_testkit::sealed_values_contract!(SshKeys; async fresh(), run);
+weft_testkit::sealed_values_contract!(CloudTokens; async fresh(), run);
+weft_testkit::sealed_values_contract!(BucketSecrets; async fresh(), run);
+weft_testkit::sealed_values_contract!(Answers; async fresh(), run);
