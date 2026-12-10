@@ -29,3 +29,11 @@ Feature: A pull request says where its preview is
   Scenario: A pull request from a fork gets no comment
     When pull request #9 from a fork's "feature/login" is opened on acme/shop
     Then pull request #9 has no comment from Weft
+
+  Scenario: A private project's pull request names the address its networks reach, and no public one
+    Given I ran `weft access private shop on`
+    And pull request #7 from "feature/login" is open on acme/shop
+    When GitHub delivers a push of "feature/login" at commit "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d" to acme/shop
+    Then pull request #7 has one comment from Weft saying "| Building | Private: `http://shop.internal` |"
+    And pull request #7 has one comment from Weft saying "shop is private: it has no public address"
+    And pull request #7's comment from Weft does not say "https://feature-login--shop.preview.test"

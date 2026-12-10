@@ -201,6 +201,8 @@ The first release, 0.1.0, will hold everything below.
   id, or the id a project imported from Vercel had there) gives the build and the app `VERCEL_RELATED_PROJECTS`, as
   Vercel does: each project's production address, and the same branch's preview where one is ready.
   A private project's crons run and its background jobs are delivered, as any production's are.
+  A private project's pull requests name the address its networks reach its preview at, `http://<project>.internal`,
+  and say it has no public address, in place of a link nobody could open.
 
 ### Security
 

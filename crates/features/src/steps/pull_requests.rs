@@ -57,6 +57,12 @@ async fn one_comment_saying(world: &mut Weft, number: u64, text: String) {
     assert!(comments.len() == 1 && comments[0].contains(&text), "#{number} has {comments:#?}");
 }
 
+#[then(regex = r#"^pull request #(\d+)'s comment from Weft does not say "([^"]+)"$"#)]
+async fn comment_does_not_say(world: &mut Weft, number: u64, text: String) {
+    let comments = comments_once(world, number, |c| c.len() == 1).await;
+    assert!(comments.len() == 1 && !comments[0].contains(&text), "#{number} has {comments:#?}");
+}
+
 #[then(regex = r"^pull request #(\d+) has no comment from Weft$")]
 async fn no_comment(world: &mut Weft, number: u64) {
     // Nothing is waited for to appear: the delivery was answered, and it said what it commented on.

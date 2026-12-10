@@ -30,7 +30,12 @@ fn revision(status: RevisionStatus, failure: Option<&str>) -> Revision {
 }
 
 fn note<'a>(project: &'a ProjectSlug, latest: Option<&'a Revision>) -> PreviewNote<'a> {
-    PreviewNote { project, branch: "feature/login", url: "https://feature-login--shop.preview.test", latest }
+    PreviewNote {
+        project,
+        branch: "feature/login",
+        url: Some("https://feature-login--shop.preview.test"),
+        latest,
+    }
 }
 
 #[test]
@@ -108,6 +113,35 @@ fn shows_how_the_preview_answered_its_smoke_test_and_what_it_showed() {
     assert!(
         !comment_body(&note(&project, Some(&revision(RevisionStatus::Ready, None)))).contains("Smoke test")
     );
+}
+
+#[test]
+fn a_private_projects_comment_names_the_address_its_networks_reach_and_no_public_one() {
+    let project = shop();
+    let tested = Revision {
+        smoke: Some(weft_domain::SmokeTest {
+            status: Some(200),
+            millis: 9,
+            note: None,
+            screenshot: Some(
+                weft_domain::ScreenshotToken::parse("0123456789abcdef0123456789abcdef").unwrap(),
+            ),
+        }),
+        ..revision(RevisionStatus::Ready, None)
+    };
+    let body = comment_body(&PreviewNote { url: None, ..note(&project, Some(&tested)) });
+    for part in [
+        "| Ready | Private: `http://shop.internal` | `rev_7` at `1a2b3c4` |",
+        "Smoke test: `GET /` answered 200 in 9 ms",
+        "shop is private: it has no public address, and only this branch's previews of the projects in its networks \
+         reach it, at `http://shop.internal`. Its logs: `weft logs shop`.",
+    ] {
+        assert!(body.contains(part), "{part} is not in {body}");
+    }
+    // No link a reader could follow: the preview's names answer no visitor, its screenshot's among them.
+    for absent in ["https://", "_weft/screenshots", "signed in with GitHub"] {
+        assert!(!body.contains(absent), "{absent} is in {body}");
+    }
 }
 
 #[test]
