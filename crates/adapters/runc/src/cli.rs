@@ -12,9 +12,9 @@ pub enum Engine {
     /// runc: each container shares the server's kernel, held apart by its namespaces.
     #[default]
     Runc,
-    /// gVisor's runsc: each container is given a kernel of its own in user space, on the server's network, so a
-    /// way into the server's kernel has to get through gVisor's first. On `platform` (`systrap`, `ptrace`, `kvm`)
-    /// or runsc's own default.
+    /// gVisor's runsc: each container is given a kernel of its own in user space, which uses the network made for
+    /// the container as its own, so a way into the server's kernel has to get through gVisor's first. On `platform`
+    /// (`systrap`, `ptrace`, `kvm`) or runsc's own default.
     Gvisor { platform: Option<String> },
 }
 
@@ -61,7 +61,8 @@ pub(crate) fn usable(engine: &Engine, cgroups: &str) -> std::io::Result<()> {
 pub(crate) struct Oci {
     pub(crate) engine: Engine,
     pub(crate) state: PathBuf,
-    /// The agent is not root: runsc then makes the user namespace itself (runc is given one in each config).
+    /// The agent is not root. runc is given a user namespace in each config; runsc's `run` is told (`to_run`), and
+    /// runs where it is started, inside pasta's namespaces (`isolation::entering`).
     pub(crate) rootless: bool,
 }
 
@@ -70,13 +71,11 @@ impl Oci {
     pub(crate) fn words(&self) -> Vec<OsString> {
         let mut words = vec![self.engine.program().into(), "--root".into(), self.state.clone().into()];
         if let Engine::Gvisor { platform } = &self.engine {
-            // On the server's network, as runc's containers are: the router reaches each app on the loopback.
+            // gVisor's kernel uses the network it is started in as its own, the one pasta made for the container
+            // (`isolation`), as runc's containers join theirs: the router reaches each app at the port forwarded in.
             words.push("--network=host".into());
             if let Some(platform) = platform {
                 words.push(format!("--platform={platform}").into());
-            }
-            if self.rootless {
-                words.push("--rootless".into());
             }
             // In tests, what runsc itself says goes beside its state, for a test that fails to say why.
             #[cfg(test)]
@@ -84,6 +83,19 @@ impl Oci {
                 "--debug".into(),
                 format!("--debug-log={}/", tests::debug_log(&self.state).display()).into(),
             ]);
+        }
+        words
+    }
+
+    /// Its words for `run`. runsc whose agent is not root is told so: it then goes on where it cannot make a
+    /// container's cgroup, as where the agent was handed none. It is started inside pasta's namespaces, where it
+    /// holds every capability it needs and makes no user namespace of its own. Every other call is made outside them,
+    /// as the agent's user, which needs no capability: told it is rootless there, runsc would make a user namespace to
+    /// get them, which Ubuntu (from 24.04) makes without capabilities.
+    pub(crate) fn to_run(&self) -> Vec<OsString> {
+        let mut words = self.words();
+        if self.rootless && self.engine.gvisor() {
+            words.push("--rootless".into());
         }
         words
     }
@@ -151,21 +163,20 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn calls_runsc_on_the_servers_network_rootless_where_the_agent_is_not_root() {
+    fn calls_runsc_on_the_network_it_is_started_in_and_rootless_only_to_run_where_the_agent_is_not_root() {
         let oci = |engine, rootless| Oci { engine, state: PathBuf::from("/data/state"), rootless };
         // Tests have runsc say what it does beside its state; that is no part of what a server runs.
-        let words = |oci: Oci| {
-            let words = oci.words().iter().map(|w| w.to_string_lossy().into_owned()).collect::<Vec<_>>();
+        let words = |words: Vec<OsString>| {
+            let words = words.iter().map(|w| w.to_string_lossy().into_owned()).collect::<Vec<_>>();
             words.into_iter().filter(|w| !w.starts_with("--debug")).collect::<Vec<_>>()
         };
-        assert_eq!(words(oci(Engine::Runc, true)), ["runc", "--root", "/data/state"]);
-        let gvisor = Engine::Gvisor { platform: Some("ptrace".to_owned()) };
-        assert_eq!(
-            words(oci(gvisor, true)),
-            ["runsc", "--root", "/data/state", "--network=host", "--platform=ptrace", "--rootless"]
-        );
-        let default = Engine::Gvisor { platform: None };
-        assert_eq!(words(oci(default, false)), ["runsc", "--root", "/data/state", "--network=host"]);
+        assert_eq!(words(oci(Engine::Runc, true).to_run()), ["runc", "--root", "/data/state"]);
+        let gvisor = oci(Engine::Gvisor { platform: Some("ptrace".to_owned()) }, true);
+        let every = ["runsc", "--root", "/data/state", "--network=host", "--platform=ptrace"];
+        assert_eq!(words(gvisor.words()), every);
+        assert_eq!(words(gvisor.to_run()), [&every[..], &["--rootless"]].concat());
+        let default = oci(Engine::Gvisor { platform: None }, false);
+        assert_eq!(words(default.to_run()), ["runsc", "--root", "/data/state", "--network=host"]);
     }
 
     #[test]

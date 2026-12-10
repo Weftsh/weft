@@ -14,7 +14,8 @@ const HOLDER: u32 = 4242;
 
 /// The network made for it: joined with pasta's user namespace, as an image app's always is.
 fn joined() -> crate::isolation::Joined {
-    crate::isolation::Joined { holder: HOLDER, user: true, resolver: PathBuf::from("/b/resolv.conf") }
+    let joins = crate::isolation::Joins::WithUser;
+    crate::isolation::Joined { holder: HOLDER, joins, resolver: PathBuf::from("/b/resolv.conf") }
 }
 
 fn image() -> ImageProcess {

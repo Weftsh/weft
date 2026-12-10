@@ -88,7 +88,7 @@ fn builds(config: &Config, engine: &Engine) -> std::io::Result<Runner> {
         Ok(runner) => {
             match runner.limits() {
                 Ok(()) => eprintln!("builds run in {}, each command held to its limits", containers(engine)),
-                Err(why) => unlimited("builds", &why),
+                Err(why) => eprintln!("{}", unlimited("builds", engine, &why)),
             }
             Ok(Box::new(runner))
         }
@@ -120,10 +120,13 @@ pub(crate) fn images() -> Option<Box<dyn ImageBuilder>> {
     }
 }
 
-/// Says that `what` run in containers held to no limits, and why: the agent is not root, and was handed no cgroup
-/// to hold them in (decision 0078).
-fn unlimited(what: &str, why: &str) {
-    eprintln!("{what} run in containers, isolated but held to no limits: the agent is not root, and {why}");
+/// What says that `what` run in containers held to no limits, and why: the agent is not root, and was handed no
+/// cgroup to hold them in (decision 0078).
+fn unlimited(what: &str, engine: &Engine, why: &str) -> String {
+    format!(
+        "{what} run in {}, isolated but held to no limits: the agent is not root, and {why}",
+        containers(engine)
+    )
 }
 
 fn plain(why: &str) -> Runner {
@@ -177,7 +180,7 @@ fn pick(config: &Config) -> std::io::Result<Picked> {
             let engine = runtime.engine().clone();
             match runtime.limits() {
                 Ok(()) => eprintln!("apps run in {}, each held to its limits", containers(&engine)),
-                Err(why) => unlimited("apps", &why),
+                Err(why) => eprintln!("{}", unlimited("apps", &engine, &why)),
             }
             retire(&processes)?;
             match engine.gvisor() {
@@ -210,4 +213,17 @@ fn retire(dir: &Path) -> std::io::Result<()> {
         drop(ProcessRuntime::new(dir)?);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn says_gvisor_runs_the_containers_it_cannot_hold_to_limits() {
+        let said = unlimited("apps", &Engine::Gvisor { platform: None }, "it was handed no cgroup");
+        assert!(said.starts_with("apps run in containers under gVisor"), "{said}");
+        let said = unlimited("builds", &Engine::Runc, "it was handed no cgroup");
+        assert!(said.starts_with("builds run in containers, isolated"), "{said}");
+    }
 }

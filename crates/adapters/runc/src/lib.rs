@@ -35,7 +35,7 @@ mod usage;
 
 #[cfg(test)]
 #[path = "calls_tests.rs"]
-mod calls_tests;
+pub(crate) mod calls_tests;
 #[cfg(test)]
 #[path = "firewall_tests.rs"]
 mod firewall_tests;

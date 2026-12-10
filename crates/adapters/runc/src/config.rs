@@ -69,7 +69,8 @@ pub(crate) struct Launch<'a> {
     pub(crate) output: &'a Path,
     /// The file CRIU reads its options from when the container is snapshotted or restored (`snapshot`).
     pub(crate) criu: &'a Path,
-    /// Made by gVisor's runsc (decision 0107), which makes the user namespace of a rootless container itself.
+    /// Made by gVisor's runsc (decision 0107), which, for an agent that is not root, is started inside pasta's user
+    /// namespace rather than told of it (`isolation::Joins::StartedInside`).
     pub(crate) gvisor: bool,
     /// The network made for it, which it joins (`isolation`).
     pub(crate) network: Option<&'a Joined>,
@@ -178,7 +179,8 @@ fn linux(common: &Common<'_>) -> Map<String, Value> {
         "readonlyPaths".to_owned(),
         json!(["/proc/bus", "/proc/fs", "/proc/irq", "/proc/sys", "/proc/sysrq-trigger"]),
     );
-    // runsc, rootless, makes a user namespace of its own, and cannot start in one a config names.
+    // runsc for an agent that is not root is started inside pasta's user namespace, and cannot start in one a config
+    // names.
     if !host.root && !common.gvisor {
         let map = |id: u32| json!([{"containerID": 0, "hostID": id, "size": 1}]);
         namespaces.push(json!({"type": "user"}));

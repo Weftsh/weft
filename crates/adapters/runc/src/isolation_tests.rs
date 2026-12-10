@@ -106,13 +106,13 @@ fn resolves_through_pasta_with_the_servers_search_domains() {
 }
 
 #[test]
-fn joins_the_network_alone_or_with_pastas_user_namespace() {
+fn joins_the_network_alone_with_pastas_user_namespace_or_by_being_started_in_both() {
     let linux = json!({
         "namespaces": [{"type": "pid"}, {"type": "network"}, {"type": "user"}],
         "uidMappings": [{"containerID": 0, "hostID": 1000, "size": 1}],
         "gidMappings": [{"containerID": 0, "hostID": 1000, "size": 1}],
     });
-    let joined = Joined { holder: 42, user: false, resolver: PathBuf::from("/b/resolv.conf") };
+    let joined = Joined { holder: 42, joins: Joins::Network, resolver: PathBuf::from("/b/resolv.conf") };
     let mut alone = linux.as_object().unwrap().clone();
     join(&mut alone, &joined);
     assert_eq!(
@@ -122,7 +122,7 @@ fn joins_the_network_alone_or_with_pastas_user_namespace() {
     assert!(alone.contains_key("uidMappings"), "its own user namespace, mapped as it was");
 
     let mut with_user = linux.as_object().unwrap().clone();
-    join(&mut with_user, &Joined { user: true, ..joined });
+    join(&mut with_user, &Joined { joins: Joins::WithUser, ..joined.clone() });
     assert_eq!(
         with_user["namespaces"],
         json!([
@@ -132,4 +132,17 @@ fn joins_the_network_alone_or_with_pastas_user_namespace() {
         ])
     );
     assert!(!with_user.contains_key("uidMappings") && !with_user.contains_key("gidMappings"));
+    assert_eq!(entering(Some(&joined)), Vec::<String>::new());
+
+    // runsc for an agent that is not root, started inside both: it names neither, and so shares them.
+    let inside = Joined { joins: Joins::StartedInside, ..joined };
+    let mut started_inside = linux.as_object().unwrap().clone();
+    join(&mut started_inside, &inside);
+    assert_eq!(started_inside["namespaces"], json!([{"type": "pid"}]));
+    assert!(!started_inside.contains_key("uidMappings") && !started_inside.contains_key("gidMappings"));
+    assert_eq!(
+        entering(Some(&inside)),
+        ["nsenter", "--target", "42", "--user", "--net", "--preserve-credentials", "--"]
+    );
+    assert_eq!(entering(None), Vec::<String>::new());
 }

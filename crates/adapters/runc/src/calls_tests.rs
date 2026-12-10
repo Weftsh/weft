@@ -10,7 +10,7 @@ use std::path::Path;
 use weft_ports::{ProcessCalls, Runtime};
 
 use crate::network::attacks::free_app_port;
-use crate::runtime::tests::{build, eventually, fixture, spec};
+use crate::runtime::tests::{Fixture, build, eventually, fixture, spec};
 
 /// Calls `api.internal`, says what it answered, then calls `web.internal` until the hosts file names it, and says
 /// that too; then `done`.
@@ -61,7 +61,12 @@ fn name_in_place(path: &Path, names: &[&str]) {
 
 #[test]
 fn an_app_calls_its_teams_others_by_name_through_its_caller_port() {
-    let fixture = fixture();
+    calls_by_name(&fixture());
+}
+
+/// An app under `fixture`'s runtime calls its team's others by name, through its caller port, and sees a name the
+/// agent adds at once.
+pub(crate) fn calls_by_name(fixture: &Fixture) {
     let runtime = fixture.runtime();
     let port = free_app_port();
     router_on(port);
@@ -70,7 +75,7 @@ fn an_app_calls_its_teams_others_by_name_through_its_caller_port() {
     name_in_place(&hosts, &["api"]);
     std::fs::set_permissions(&hosts, std::os::unix::fs::PermissionsExt::from_mode(0o644)).unwrap();
 
-    let app = build(&fixture, "rev_1");
+    let app = build(fixture, "rev_1");
     std::fs::write(app.join("caller.py"), CALLER).unwrap();
     let mut caller = spec("prj_1.rev_1.web", "exec python3 caller.py", &app);
     caller.env.push(("PORT".to_owned(), free_app_port().to_string()));

@@ -19,12 +19,8 @@ impl RuncRuntime {
         let bundle = self.bundle(&spec.id);
         self.prepare(spec)?;
         // Its network, joined to the server's before its container is made to join it, and ended if the container
-        // was not started. Under gVisor none yet: runsc runs it on the server's network (decision 0107).
-        let joined = if self.oci.engine.gvisor() {
-            None
-        } else {
-            Some(isolation::for_app(self, spec).inspect_err(|_| network::disconnect(&bundle))?)
-        };
+        // was not started.
+        let joined = Some(isolation::for_app(self, spec).inspect_err(|_| network::disconnect(&bundle))?);
         let ran = self.run(spec, joined.as_ref());
         if ran.is_err() {
             network::disconnect(&bundle);
@@ -62,18 +58,9 @@ impl RuncRuntime {
             .and_then(|()| File::options().append(true).open(self.log(&spec.id)))
             .map_err(|e| format!("cannot prepare its container: {e}"))?;
         let errors = log.try_clone().map_err(|e| e.to_string())?;
-        // Under a umask of 022, whatever the agent's: the folders runc makes for mount points (`/etc`, the
-        // build's parents) must be ones the app's user can pass through. An image app inherits its open files'.
-        let raise = crate::image::open_files(&self.host, spec).map(|n| format!(" && ulimit -Sn {n}"));
         let program = self.oci.engine.program();
-        // nosemgrep: shell-script-built-from-values -- formats only a number, the open files' limit
-        let ran = Command::new("sh")
-            .args(["-c", &format!("umask 022{} && exec \"$0\" \"$@\"", raise.unwrap_or_default())])
-            .args(self.oci.words())
-            .args(["run", "--detach", "--bundle"])
-            .arg(self.bundle(&spec.id))
-            .arg(&spec.id)
-            .stdin(Stdio::null())
+        let ran = self
+            .run_command(spec, joined)
             .stdout(log)
             .stderr(errors)
             .status()
@@ -86,14 +73,30 @@ impl RuncRuntime {
         Ok(())
     }
 
+    /// What has its engine run the container, detached, from its bundle: started inside the network made for it,
+    /// where it joins that by being started there.
+    pub(crate) fn run_command(&self, spec: &ProcessSpec, joined: Option<&Joined>) -> Command {
+        // Under a umask of 022, whatever the agent's: the folders runc makes for mount points (`/etc`, the
+        // build's parents) must be ones the app's user can pass through. An image app inherits its open files'.
+        let raise = crate::image::open_files(&self.host, spec).map(|n| format!(" && ulimit -Sn {n}"));
+        let mut command = Command::new("sh");
+        // nosemgrep: shell-script-built-from-values -- formats only a number, the open files' limit
+        command
+            .args(["-c", &format!("umask 022{} && exec \"$0\" \"$@\"", raise.unwrap_or_default())])
+            .args(isolation::entering(joined))
+            .args(self.oci.to_run())
+            .args(["run", "--detach", "--bundle"])
+            .arg(self.bundle(&spec.id))
+            .arg(&spec.id)
+            .stdin(Stdio::null());
+        command
+    }
+
     /// Who the container's process runs as inside: for a rootful container the build's owner (never root), for a
-    /// rootless one the namespace's root, which is the agent's own user; under gVisor rootless, that user itself.
+    /// rootless one the root of pasta's user namespace, which is the agent's own user, and so owns its build: under
+    /// runc and gVisor alike, whose kernel sees the build's files as that root's, as runsc started there does.
     pub(crate) fn user_for(&self, spec: &ProcessSpec) -> (u32, u32) {
-        match (self.host.root, self.oci.engine.gvisor()) {
-            (true, _) => owner(&self.build_of(spec)),
-            (false, true) => (self.host.uid, self.host.gid),
-            (false, false) => (0, 0),
-        }
+        if self.host.root { owner(&self.build_of(spec)) } else { (0, 0) }
     }
 
     /// Writes the container's `config.json` into its bundle, as `spec` says it runs now, joining the network made for

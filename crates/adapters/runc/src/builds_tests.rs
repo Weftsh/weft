@@ -34,7 +34,7 @@ impl CommandRunner for Sh {
     }
 }
 
-pub(super) struct Fixture {
+pub(crate) struct Fixture {
     pub(super) runner: BuildContainers,
     cgroups: String,
     pub(super) dir: TempDir,
@@ -53,15 +53,19 @@ impl Drop for Fixture {
 }
 
 pub(super) fn fixture() -> Fixture {
+    fixture_on(Engine::Runc)
+}
+
+/// The same, its commands run by `engine`.
+pub(crate) fn fixture_on(engine: Engine) -> Fixture {
     static COUNT: AtomicU32 = AtomicU32::new(0);
-    assert!(
-        Host::probe(Path::new("/var/lib/weft")).root,
-        "these tests make containers and run as root: `cargo xtask gates` runs them under sudo"
-    );
+    let root = Host::probe(Path::new("/var/lib/weft")).root;
+    assert!(root, "these tests make containers and run as root: `cargo xtask gates` runs them under sudo");
     let cgroups =
         format!("/weft-tests/builds-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::SeqCst));
     let dir = TempDir::new("runc-builds");
-    let runner = BuildContainers::new(dir.path().join("containers"), &cgroups, Box::new(Sh)).unwrap();
+    let runner =
+        BuildContainers::with_engine(dir.path().join("containers"), &cgroups, Box::new(Sh), engine).unwrap();
     Fixture { runner, cgroups, dir }
 }
 
@@ -364,7 +368,7 @@ fn removes_a_build_an_agent_that_stopped_mid_build_left_running() {
         programs: &[],
         reach: &[],
     };
-    let (bundle, _) = fixture.runner.prepare("build-left", &spec, NOBODY).unwrap();
+    let (bundle, ..) = fixture.runner.prepare("build-left", &spec, NOBODY).unwrap();
     let pasta =
         crate::procs::Proc::read(&std::fs::read_to_string(bundle.join("pasta.pid")).unwrap()).unwrap();
     let oci = &fixture.runner.oci;

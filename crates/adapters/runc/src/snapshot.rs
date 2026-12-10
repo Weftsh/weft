@@ -45,10 +45,10 @@ const NO_PAGEMAP_CACHE: (&str, &str) = ("CRIU_PMC_OFF", "1");
 const NEEDED: [(u32, &str); 4] =
     [(12, "CAP_NET_ADMIN"), (19, "CAP_SYS_PTRACE"), (21, "CAP_SYS_ADMIN"), (24, "CAP_SYS_RESOURCE")];
 
-/// Why gVisor's containers are not snapshotted (decision 0107): on the server's network, as apps here are, its
-/// checkpoint refuses them.
+/// Why gVisor's containers are not snapshotted (decision 0107): its kernel uses the network pasta makes for each as its
+/// own (`--network=host`), and its checkpoint refuses a sandbox on a network it was handed.
 pub(crate) const UNDER_GVISOR: &str =
-    "gVisor cannot checkpoint an app on the server's network, which is how the router reaches it";
+    "gVisor cannot checkpoint an app on a network it was handed, as each app's own network is";
 
 /// Whether `engine`'s containers can be snapshotted here, and why not.
 pub(crate) fn probe(root: bool, engine: &crate::Engine) -> Result<(), String> {

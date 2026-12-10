@@ -19,7 +19,7 @@ use crate::runtime::tests::{Fixture, build, eventually, memory_limit, output_of,
 use crate::{BuildContainers, Engine, RuncRuntime};
 
 /// The platform gVisor runs on here, found once: runsc's default where it runs a container, `ptrace` where not.
-fn engine() -> Engine {
+pub(crate) fn engine() -> Engine {
     static CHOSEN: OnceLock<Engine> = OnceLock::new();
     CHOSEN
         .get_or_init(|| {
@@ -131,6 +131,25 @@ fn answers_on_the_loopback_where_the_router_reaches_it() {
             && answer.contains("<h1>rev_1</h1>")
     });
     assert!(answer.starts_with("HTTP/1.0 200"), "{answer}");
+}
+
+/// Under gVisor too, an app is in a network of its own (decisions 0107, 0166), not on the server's.
+#[test]
+fn an_app_reaches_neither_another_app_nor_anything_else_on_the_servers_loopback() {
+    crate::network::attacks::reaches_only_its_own_port(&fixture());
+}
+
+/// So it calls its team's other apps by name, as under runc (decision 0167).
+#[test]
+fn an_app_calls_its_teams_others_by_name_through_its_caller_port() {
+    assert!(fixture().runtime().takes_calls());
+    crate::calls_tests::calls_by_name(&fixture());
+}
+
+/// And each build command, in one of its own.
+#[test]
+fn a_build_reaches_no_app_and_only_the_proxy_the_server_names() {
+    crate::builds::network_tests::reaches_only_the_proxy(crate::builds::tests::fixture_on(engine()));
 }
 
 #[test]
@@ -313,3 +332,6 @@ fn the_server_now() -> Vec<String> {
     }
     said
 }
+
+#[path = "gvisor_not_root_tests.rs"]
+pub(crate) mod not_root;

@@ -245,10 +245,10 @@ impl Runtime for RuncRuntime {
         crate::network::listening_in(self, id)
     }
 
-    /// Every app has a network of its own, whose port 80 pasta forwards to its caller port (decision 0167); none under
-    /// gVisor yet, whose apps run on the server's network (decision 0107).
+    /// Every app has a network of its own, under runc or gVisor, whose port 80 pasta forwards to its caller port
+    /// (decision 0167).
     fn takes_calls(&self) -> bool {
-        !self.oci.engine.gvisor()
+        true
     }
 
     fn snapshots(&self) -> Result<(), String> {

@@ -141,7 +141,7 @@ it, as its ACME client would have.
 | 93 | weft.sh's docs (decision 0104): the site built, /docs, /docs/guide and /docs/self-hosting in Chrome at 1280 and 390 px with nothing scrolling sideways and nothing failing to load; a reader's walk on a phone from the home page's Docs through the guide, a section from its list, self-hosting from its first paragraph and on to /docs#quick-start; each guide as Markdown with its links sent to the site, both listed in llms.txt; Lighthouse 100 on all three pages | 2026-12-07 | Pass (decision 0104) |
 | 94 | The app SDK, `@weft/app` (decision 0105): an app installed from the package as `pnpm pack` makes it (its types built, its licence beside it), deployed with a moto bucket; a file kept, read back, listed under a prefix with its size, opened by a link the SDK made and removed, each through the router in 10 to 54 ms, the file in the bucket under the project's id with its content type; another project's blobs refused with the API's reason; a job the app queued, and one delayed 5 s, delivered "by Weft"; a POST with a made-up key and one with none answered 401 by `jobs.isFromWeft`; with the bucket disconnected, a `WeftError` naming `weft storage connect`; no log holding a signed URL or an app key; the same under Bun | 2026-12-07 | Pass (decision 0105) |
 | 95 | Image and page caches in the team's bucket (decision 0106): with a moto bucket, a Next.js 15 app's optimised image and a page it rendered again, and the router's optimised image of a static site, in the bucket a minute later, none of the build's prerendered pages with them; the server's disk wiped and the stack started again: both builds and their caches taken from the bucket before the apps started, the router's image on disk before any request, Next.js serving its image from the restored cache and, first, the page as it was last rendered before the wipe; the images Next.js then replaced gone from the bucket at the next pass, after a fix; no log holding a signed URL or an app key | 2026-12-07 | Pass, after a fix |
-| 96 | Apps and builds under gVisor (decision 0107): the agent restarted with `WEFT_RUNTIME=gvisor` picking `ptrace` where systrap never ran, taking the runc apps over and serving `appsdk` and the Next.js `nxcache` (200); inside one gVisor's kernel (4.4.0, the server's 6.18), uid 65534, no `/etc/weft/agent.env`, its cgroup at 512 MB, a core and 1024 processes; `weft deploy appsdk` built under gVisor and served 200, no build container left; restarted without the setting, the apps back in runc (200), no runsc process left | 2026-12-07 | Pass (decision 0107) |
+| 96 | Apps and builds under gVisor (decision 0107), each in a network of its own: as root on `up.sh`'s stack, the agent restarted with `WEFT_RUNTIME=gvisor` (runsc 20261207.2, systrap) took the runc apps over and served `front` and `site` (200); inside `shop`, gVisor's kernel (4.19.0), uid 65534, its own port reached and `front`'s, the router's, the control plane's and Postgres's refused, `front.internal` and `site.internal` 200 (and `shop.internal` from `front`); `weft deploy shop` built under gVisor and ran, no build container left. As an agent not root (`wefttry`, held to no limits on cgroup v1, as it said): `shop` and `front` in one network, each 200 through its router, each reaching only its own port and the other by name, uid 0 with no capabilities, its files `wefttry`'s on the server | 2026-12-10 | Pass (decision 0107) |
 | 97 | A server Weft makes is locked down (decision 0108): `weft servers create hetzner` through a stand-in that keeps the user data; its first boot's firewall and lockdown run in a network namespace standing in for the new server: the app ports' table and `weft_lockdown` loaded, 22, 80 and 443 answering from outside and an app port, Postgres's and 9100 not, the app port answering on the server's own loopback; sshd taking the drop-in over the host's real file (no passwords, root by key, three tries), apt reading daily upgrades and no restart, the first updates started; a connected server's script with none of it but `weft-uninstall`'s line | 2026-12-07 | Pass (decision 0108) |
 | 98 | A change to a variable deploys again what runs (decision 0109): `env set` on shop with production and the preview of feature/login live deployed both again at their commits, each serving the new value 6.9 s later; a preview-only change rebuilt the preview alone; `--no-redeploy` and a dry run made no deployment, the dry run listing both; `env unset` rebuilt both, which then read the variable as unset; a folder's deploy kept, with why; `--json` naming the new deployment; the dashboard's Variables tab saying what it deployed again at 1280 and 390 px, nothing scrolling sideways, and the badge gone once production's new deploy was live; MCP's `set_env` dry run and `unset_env` with `no_redeploy` | 2026-12-07 | Pass, after a fix |
 | 99 | The API answers as its OpenAPI document says (decision 0110): the document served at `/v1/openapi.json` the same bytes as `docs/openapi.json` and valid OpenAPI 3.1, and 31 calls' answers, two refusals among them, each fitting its operation's schema under Python's `jsonschema` | 2026-12-07 | Pass |
@@ -3310,26 +3310,46 @@ made, beside the three page files. No log of the stack, nor `weft logs` of eithe
 
 ### 96. Apps and builds under gVisor
 
-With `up.sh`'s stack running `appsdk` and `nxcache` in runc, and `runsc` installed (Ubuntu's package):
+With `up.sh`'s stack running `front`, `shop` and `site` in runc, all three in one private network (flow 144), and
+gVisor's own `runsc` release on the agent's `PATH` (Ubuntu 26.04's package crashes, decision 0107):
 
 ```sh
-pid=$(pgrep -x weft-agent); kill -TERM $pid    # wait for it to go
+pid=$(pgrep -x weft-agent); kill -TERM $pid    # wait for its state to reach Z
 # the agent's own environment, with WEFT_RUNTIME=gvisor added, started again
-r appsdk.weft.localhost / ; r nxcache.weft.localhost /                  # 200, 200
-runsc --root /tmp/weft-e2e/data-a/gvisor exec <id> uname -r             # 4.4.0
-$W deploy appsdk && ready appsdk && r appsdk.weft.localhost /           # built under gVisor, 200
-# stopped, and started again without WEFT_RUNTIME
+r front.weft.localhost / ; r site.weft.localhost /                      # 200, 200
+runsc --root /tmp/weft-e2e/data-a/gvisor/state list                     # shop's and front's productions running
+runsc --root /tmp/weft-e2e/data-a/gvisor/state exec <shop> node -e '...'   # what it reaches: below
+$W deploy shop && ready shop                                            # built under gVisor
 ```
 
-Its first lines said "apps run in containers under gVisor (runsc, on its ptrace platform), each held to its limits",
-"frozen apps are stopped, and started afresh when woken: gVisor cannot checkpoint an app on the server's network,
-which is how the router reaches it", and "builds run in containers under gVisor (runsc, on its ptrace platform)": this machine's systrap never ran
-a process, so the 5 s check moved to ptrace. It took the runc apps over and both answered 200. Inside `appsdk`'s
-container the kernel was gVisor's 4.4.0 (the server's 6.18.44), `id -u` 65534, and `/etc/weft/agent.env` absent; its
-cgroup held `memory.limit_in_bytes` 536870912, `cpu.cfs_quota_us` 100000 and `pids.max` 1024. The deploy's log showed
-`npm install` and the build in containers under gVisor; the new revision served 200, and `runsc list` on
-`gvisor-builds` was empty afterwards. Started again with the default runtime, the agent retired the gVisor apps to runc
-(both 200), and `pgrep -c runsc` found none. Last run 7 December 2026.
+Its first lines said "apps run in containers under gVisor (runsc), each held to its limits", "frozen apps are stopped,
+and started afresh when woken: gVisor cannot checkpoint an app on a network it was handed, as each app's own network
+is", and "builds run in containers under gVisor (runsc), each command held to its limits": on runsc 20261207.2 its
+default platform, systrap, ran here. It took the runc apps over (`runc list` was empty afterwards). Inside `shop`'s
+container the kernel was gVisor's 4.19.0 and the uid 65534; its own port answered, and `front`'s port, the router
+(8080), the control plane (4700) and Postgres (55432) were refused; `/etc/hosts` named `front.internal`,
+`shop.internal` and `site.internal`, and `front.internal` and `site.internal` answered 200 from `shop`, as
+`shop.internal` and `site.internal` did from `front`. The deploy ran `npm install` under gVisor (834 ms), the new
+revision ran and the old one was gone, `runsc list` on `gvisor-builds` was empty, and `front` reached the new `shop`.
+
+An agent that is not root, on a control plane in memory (:4790), as a user of its own with its router (:8090):
+
+```sh
+useradd -m wefttry       # the agent, its router and the data in /tmp/wg are its; the binaries are copied where it reads them
+setpriv --reuid wefttry --regid wefttry --init-groups env WEFT_DATA_DIR=/tmp/wg WEFT_RUNTIME=gvisor ... weft-agent
+$W projects create shop --repo acme/shop && $W projects create front --repo acme/front
+$W networks create shopnet && $W networks add shopnet shop front
+$W deploy shop && $W deploy front
+curl -H 'Host: shop.weft.localhost' 127.0.0.1:8090/ ; curl -H 'Host: front.weft.localhost' 127.0.0.1:8090/   # 200, 200
+setpriv --reuid wefttry ... runsc --root /tmp/wg/gvisor/state exec <app> node -e '...'   # what it reaches
+```
+
+It said "apps run in containers under gVisor (runsc), isolated but held to no limits: the agent is not root, and the
+server's cgroups are not cgroup v2, where a cgroup can be handed to a user". Inside each app its own port answered,
+and the other app's port, the control plane, the router, the git stand-in (4701) and Postgres were refused;
+`shop.internal` and `front.internal` answered 200 from both. The app ran as uid 0 of its namespace with no
+capabilities and `/etc` read-only, and a file it wrote in its build was `wefttry`'s on the server; pasta and runsc
+ran as `wefttry`. Last run 10 December 2026.
 
 ### 97. A server Weft makes is locked down
 

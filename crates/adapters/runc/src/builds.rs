@@ -159,24 +159,22 @@ impl BuildContainers {
         }
     }
 
-    /// Its bundle (an empty root, and a `config.json` joining the network made for it) and its `/tmp`, made for `user`.
+    /// Its bundle (an empty root, and a `config.json` joining the network made for it) and its `/tmp`, made for `user`,
+    /// and what starts its engine inside that network, where it is started there (`isolation::entering`).
     fn prepare(
         &self,
         id: &str,
         spec: &CommandSpec<'_>,
         user: (u32, u32),
-    ) -> Result<(PathBuf, PathBuf), String> {
+    ) -> Result<(PathBuf, PathBuf, Vec<String>), String> {
         let (bundle, rootfs, scratch) = self.folders(id, user).map_err(|e| e.to_string())?;
         let forwards =
             Forwards { inward: None, outward: isolation::outward(&self.passed, spec.reach), caller: None };
         let on_server = crate::image::on_server(&self.host, user);
-        // Under gVisor none yet: runsc runs it on the server's network (decision 0107).
         let gvisor = self.oci.engine.gvisor();
-        let joined = if gvisor {
-            None
-        } else {
-            Some(isolation::connect(&bundle, on_server, self.host.root, &forwards)?)
-        };
+        let joined = isolation::connect(&bundle, on_server, (self.host.root, gvisor), &forwards)?;
+        let entering = isolation::entering(Some(&joined));
+        let joined = Some(joined);
         let cgroup = self.cgroups.as_ref().ok().map(|parent| format!("{parent}/{id}"));
         let common = Common {
             host: &self.host,
@@ -197,7 +195,7 @@ impl BuildContainers {
             network::disconnect(&bundle);
             return Err(error.to_string());
         }
-        Ok((bundle, scratch))
+        Ok((bundle, scratch, entering))
     }
 
     /// Its bundle, its empty root and its `/tmp`, made for `user`.
@@ -228,13 +226,8 @@ impl CommandRunner for BuildContainers {
         }
         let id = format!("build-{}-{}", std::process::id(), self.next.fetch_add(1, Ordering::SeqCst));
         // As root: the build is nobody's, and so is the checkout it changes (git made it the agent's). Not root:
-        // the namespace's root, which is the agent's own user.
-        // Under gVisor rootless, the agent's own user, in the namespace runsc makes.
-        let user = match (self.host.root, self.oci.engine.gvisor()) {
-            (true, _) => NOBODY,
-            (false, true) => (self.host.uid, self.host.gid),
-            (false, false) => (0, 0),
-        };
+        // the root of pasta's user namespace, which is the agent's own user, under runc and gVisor alike.
+        let user = if self.host.root { NOBODY } else { (0, 0) };
         if self.host.root {
             own(spec.checkout, user)
                 .map_err(|e| error(format!("cannot give the build its checkout: {e}")))?;
@@ -243,8 +236,10 @@ impl CommandRunner for BuildContainers {
             }
         }
         let made = self.prepare(&id, spec, user);
-        let (bundle, scratch) = made.map_err(|e| error(format!("cannot prepare its container: {e}")))?;
-        let words: Vec<String> = self.oci.words().iter().map(|word| quote(&word.to_string_lossy())).collect();
+        let (bundle, scratch, entering) =
+            made.map_err(|e| error(format!("cannot prepare its container: {e}")))?;
+        let to_run = self.oci.to_run().into_iter().map(|word| word.to_string_lossy().into_owned());
+        let words: Vec<String> = entering.into_iter().chain(to_run).map(|word| quote(&word)).collect();
         let line = format!("exec {} run --bundle {} {id}", words.join(" "), quote(&bundle.to_string_lossy()));
         let outer = CommandSpec {
             dir: &bundle,
@@ -372,4 +367,4 @@ mod image_tests;
 
 #[cfg(test)]
 #[path = "builds_network_tests.rs"]
-mod network_tests;
+pub(crate) mod network_tests;
