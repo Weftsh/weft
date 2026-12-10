@@ -44,7 +44,9 @@ did. Which static checks run, on what, and with which rules?
   file Semgrep reads, named as `--include`s of a scan of the whole tree, since Semgrep reads a file named as a target
   even where `.semgrepignore` leaves it out. A change to the rules, `.semgrepignore` or the pinned release tests the
   rules against their fixtures and reads every file; so do `cargo xtask gates` and `cargo xtask semgrep`. Any finding
-  fails the gate. On a developer's machine without Semgrep the gate is skipped, loudly, as other gates are.
+  fails the gate. On a developer's machine the gate takes Semgrep from `PATH` or else from `~/.cache/weft-semgrep`,
+  where CI keeps it (a shell without that folder on `PATH` once skipped the gate and left CI to find what it would
+  have); with neither, it is skipped, loudly, as other gates are.
 - **Beside clippy and the tests.** The gate starts before clippy and is waited for after the tests: a few seconds of
   one processor, against minutes of compiling and testing. In CI it first installs itself there, into
   `~/.cache/weft-semgrep`, a virtualenv cached by `.semgrep/requirements.txt` and the runner's Python. A run that

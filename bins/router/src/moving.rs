@@ -1,6 +1,7 @@
 //! Requests for an app moving between servers (decision 0071), as this server's part in the move says. One leaving is
 //! held, as during a wake, until it has moved; then, as for one that has moved, each request is sent on to the router
-//! at its new server, which decides who may open it. One arriving is held too: the server it leaves sends its
+//! at its new server, which decides who may open it, over the channel between routers where both have keys (decision
+//! 0167, `hopped`), so the visitor it names is believed from this router alone. One arriving is held too: the server it leaves sends its
 //! requests here from the switch, a claim before this server's own table says it arrived. What waits past the wait
 //! a wake has gets a retryable 503, never nothing.
 
@@ -55,14 +56,16 @@ pub(crate) async fn answer(
     let mut moving = route.moving;
     loop {
         match moving {
-            Some(RouteMove::Forwarding { to, .. }) => match state.forwarder.connect(to, host, false).await {
-                Ok(sender) => return (send_on(Via::Router(sender), host, request).await, false),
-                Err(why) if tokio::time::Instant::now() >= deadline => {
-                    eprintln!("{host}: the server it moved to did not answer: {why}");
-                    break;
+            Some(RouteMove::Forwarding { to, .. }) => {
+                match crate::hopped::connect(state, to, host, false).await {
+                    Ok(connected) => return (crate::hopped::send_on(connected, host, request).await, false),
+                    Err(why) if tokio::time::Instant::now() >= deadline => {
+                        eprintln!("{host}: the server it moved to did not answer: {why}");
+                        break;
+                    }
+                    Err(_) => {}
                 }
-                Err(_) => {}
-            },
+            }
             Some(RouteMove::Leaving { .. } | RouteMove::Arriving { .. }) => {}
             _ => return (not_here(host), false),
         }

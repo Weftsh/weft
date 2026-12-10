@@ -187,6 +187,7 @@ it, as its ACME client would have.
 | 142 | A private project (decision 0167): acme/site and acme/shop deployed, `weft networks create shop`, `weft networks add shop site shop`, then `weft access private shop on`; the router answered shop and its preview "No app is deployed at ..." (404), as a name it does not serve, the name server `ENOTFOUND` for both, and site resolved and served as before; the agent's `routes.json` held shop's two names under `private`, and under `calls` the team's two projects, the network, and both production apps on srv_a at their names; shop's container, made before it went private, ran on unchanged; `off` served shop again within 2 s (its preview 401) and its name resolved within 1 s | 2026-12-10 | Pass |
 | 143 | A call between a team's apps through the router (decision 0167), with the agent's part (layer 6) stood in by hand: on the stack with acme/site and acme/shop in the network `shop`, `callers.json` listing port 21901 for site's production revision; the router wrote it back in `callers-held.json` within 0.4 s; `curl -H 'Host: shop.internal' 127.0.0.1:21901` answered shop's own 200 ("shop v1 greeting=hello"), `billing.internal` a 404 "billing is no project of this team." and `shop.weft.localhost` a 404 that says how an app names another; with shop private, visitors got 404 for shop.weft.localhost and shop.internal at :8080 while the caller port still answered 200; with site taken out of the network, 403 "This app is in none of its team's networks.", and 200 again once it was back; shop's access log read "allowed a call from site's production (a private network) from 127.0.0.1"; the port left out of `callers.json` was let go within a second (connection refused) | 2026-12-10 | Pass |
 | 144 | A team's apps call each other by name (decision 0167), the agent's part included: acme/front deployed beside acme/shop and acme/site; the agent gave front's and shop's revisions a caller port each in `callers.json`, the router held both, and front's container read the team's three projects as `<project>.internal` in its `/etc/hosts`; front, in no network, got shop's 403 "This app is in none of its team's networks."; added to the network `shop`, within 1 s shop answered 200 "called by team:team_default:project:front:environment:production, checked", its `x-weft-caller` checked against its own `WEFT_IDENTITY_KEY`; `billing.internal` did not resolve (ENOTFOUND) and `site.internal` served site; with shop private, visitors got 404 at shop.weft.localhost and as `shop.internal` at :8080, and front's call 200; front taken out, 403 within 1 s; front's preview of `feature` got its own port, and its call 503 "shop has no preview of feature, and shop keeps previews from production."; the stack restarted, `callers.json` came back unchanged and the call answered at once; shop's access log read "allowed a call from front's production (a private network) from 127.0.0.1 at shop.weft.localhost"; with a router that counts refusals, front taken out of every network and then put in `edge` alone, shop's log read "refused a call from front's production (front is in none of the team's networks)" and "... (front shares no network with shop) from 127.0.0.1 at shop.weft.localhost: 2 requests", and front's call to `billing.internal` counted nowhere | 2026-12-10 | Pass |
+| 145 | A call to an app on another of the team's servers (decision 0167): `up.sh`'s stack with srv_a's router serving HTTPS on 127.0.0.1:8443, and a second root agent, srv_b (8192 MB, `WEFT_PUBLIC_ADDRESS=127.0.0.2`), with its router on 127.0.0.2:8080 and :8443; `billing` (acme/shop) placed on srv_b, and the routing table's `calls.servers` naming both servers with their routers' keys; front, on srv_a, calling `billing.internal` got 403 "front shares no network with billing.", decided on srv_a; within 2 s of `weft networks add shop billing`, 200 "called by team:team_default:project:front:environment:production, checked", signed by srv_b's router and checked with srv_b's `WEFT_IDENTITY_KEY`; billing's access log on srv_b read "allowed a call from front's production (a private network) from 127.0.0.1 at billing.weft.localhost: 22 requests"; srv_b's channel refused a TLS client with no certificate ("certificate required"), one with an Ed25519 key its table does not list ("access denied") and TLS 1.2 ("protocol version"); a visitor at srv_b sending `x-weft-hop-caller` and `x-weft-caller` got "called by no app"; with srv_b's router stopped, front's call answered 503 "billing runs on another of the team's servers, which cannot be reached right now." in 13 ms, and 200 once it started again; a call across took 8 ms through front, as one to shop on srv_a did; billing taken out of the network, 403 within 2 s | 2026-12-10 | Pass |
 
 ### 1. A static site
 
@@ -4699,3 +4700,28 @@ $W logs shop | grep 'refused a call'             # "refused a call from front's 
 
 acme/shop answers `/caller` with whom the router's `x-weft-caller` names, checked with the key the agent gave it, as
 `/who` checks `x-weft-identity` (`tools/e2e/repos.sh`). Last run 10 December 2026: see row 144.
+
+### 145. A call to an app on another of the team's servers
+
+A call between a team's apps on two servers goes from the caller's router to the router of the server the called app
+runs on, over TLS 1.3 at that router's HTTPS port, each router proving itself with its own key, which the routing
+table names (decision 0167). The router that takes the call decides it again from its own table.
+
+On `up.sh`'s stack, srv_a's router restarted with `WEFT_E2E_HTTPS=1`'s settings (HTTPS on 127.0.0.1:8443), and a
+second agent, srv_b, started as `up.sh` starts srv_a but with its own data folder (`/tmp/wb-d`), `WEFT_MEMORY_MB=8192`
+(so a new project lands on it), `WEFT_PUBLIC_ADDRESS=127.0.0.2` and `WEFT_ROUTER_URL=http://127.0.0.2:8080`, beside its
+router on 127.0.0.2:8080 and 127.0.0.2:8443 with the same HTTPS settings.
+
+```sh
+$W projects create billing --repo acme/shop && $W deploy billing && ready billing   # placed on srv_b
+r front.weft.localhost /call/billing/caller          # 403: front shares no network with billing (decided on srv_a)
+$W networks add shop billing && r front.weft.localhost /call/billing/caller   # 200, crossed to srv_b
+openssl s_client -connect 127.0.0.2:8443 -servername hop.weft.internal -tls1_3   # no certificate: refused
+curl -H 'Host: billing.weft.localhost' -H 'x-weft-hop-caller: <front's revision>' http://127.0.0.2:8080/caller
+                                                     # "called by no app": a visitor's header never reaches it
+kill <srv_b's router> && r front.weft.localhost /call/billing/caller   # 503, at once; 200 once it is back
+$W networks remove shop billing && r front.weft.localhost /call/billing/caller   # 403 within 2 s
+$W logs billing | grep 'a call from'                 # srv_b's access log: "allowed a call from front's production ..."
+```
+
+Last run 10 December 2026: see row 145.

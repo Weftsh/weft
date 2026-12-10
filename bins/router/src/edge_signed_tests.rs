@@ -1,0 +1,118 @@
+//! An edge server's word for its visitors (decision 0167): a router whose table lists the edge server's key believes
+//! a PROXY header from it only when that key signed it, for this router, lately; each forgery an app on the edge
+//! server could send from its address is tried as that app would send it. Its plain requests go over the channel.
+
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use axum::http::StatusCode;
+use serde_json::json;
+use weft_adapter_crypto::RouterKey;
+use weft_adapter_fakes::TestCa;
+use weft_testkit::TempDir;
+
+use super::tests::{HOST, app, from, get, https, on, passes_shop, server, shop, visit};
+use crate::crossing::tests::{HERE, THERE, key as kept, router_at, serve_there};
+use crate::hop::HopKey;
+use crate::{Forwarder, RouterState, proxy_v2, signed_pass};
+
+/// A router's key, made in a folder of its own.
+fn key() -> RouterKey {
+    kept(&TempDir::new("router-edge-keys")).0
+}
+
+fn hop(key: &RouterKey) -> HopKey {
+    HopKey::of(key).unwrap()
+}
+
+/// The second it is now, by the wall clock the routers here keep.
+fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs()
+}
+
+/// The router shop runs behind, holding `own`, whose table names 127.0.0.1 an edge server whose router proves itself
+/// with `edge`: its port, and its data.
+async fn target(authority: &Arc<TestCa>, own: &RouterKey, edge: &RouterKey) -> (u16, TempDir) {
+    let routers = [json!({"id": "srv_edge", "address": "127.0.0.1", "router_key": edge.public_key()})];
+    let table = json!({"routes": [shop()], "forwarders": ["127.0.0.1"], "routers": routers});
+    let dir = server(&table, Some(&app("srv_2").await));
+    let own = hop(own);
+    let port = https(&dir, authority, |_| Forwarder::plain(1).with_hop(own)).await;
+    (port, dir)
+}
+
+#[tokio::test]
+async fn believes_a_proxy_header_the_edge_servers_router_signed_for_this_one_and_closes_any_other() {
+    let authority = Arc::new(TestCa::new().unwrap());
+    let (own, edge, stranger) = (key(), key(), key());
+    let (port, _dir) = target(&authority, &own, &edge).await;
+    let header = proxy_v2::header("198.51.100.7:50000".parse().unwrap(), "203.0.113.10:443".parse().unwrap());
+    let signed = |by: &RouterKey, second: u64, to: &RouterKey| {
+        signed_pass::sign(header.clone(), &hop(by), second, &to.public_key())
+    };
+    let now = now();
+    let answer = get(from([127, 0, 0, 1], port).await, &authority, &signed(&edge, now, &own)).await;
+    assert_eq!(answer.as_deref(), Ok("srv_2 | / | 198.51.100.7"), "signed by its router, for this one");
+    let forgeries = [
+        (header.clone(), "unsigned, as an app on the edge server sends it from the server's address"),
+        (signed(&stranger, now, &own), "signed with another key"),
+        (signed(&edge, now, &stranger), "signed for another router"),
+        (signed(&edge, now - 301, &own), "said over five minutes ago"),
+        (signed(&edge, now + 301, &own), "said over five minutes ahead"),
+    ];
+    for (forged, what) in forgeries {
+        let answer = get(from([127, 0, 0, 1], port).await, &authority, &forged).await;
+        assert!(answer.is_err(), "{what}: the connection is closed, not {answer:?}");
+    }
+}
+
+#[tokio::test]
+async fn an_edge_servers_router_signs_each_connection_it_passes_for_the_router_it_passes_it_to() {
+    let authority = Arc::new(TestCa::new().unwrap());
+    let (own, edge) = (key(), key());
+    let (port, _target) = target(&authority, &own, &edge).await;
+    let routers = [json!({"id": "srv_2", "address": "127.0.0.1", "router_key": own.public_key()})];
+    let edge_dir = server(&json!({"routes": [], "edge": passes_shop(), "routers": routers}), None);
+    let edge_port =
+        https(&edge_dir, &Arc::new(TestCa::new().unwrap()), |_| on(port).with_hop(hop(&edge))).await;
+    let answer = get(from([127, 0, 0, 2], edge_port).await, &authority, b"").await;
+    // The visitor at 127.0.0.2 is the edge server's loopback: believed as the edge server itself.
+    assert_eq!(answer.as_deref(), Ok("srv_2 | / | 127.0.0.1"), "signed for the router there, which took it");
+    let unkeyed = server(&json!({"routes": [], "edge": passes_shop()}), None);
+    let unkeyed = https(&unkeyed, &Arc::new(TestCa::new().unwrap()), |_| on(port).with_hop(hop(&edge))).await;
+    let answer = get(from([127, 0, 0, 2], unkeyed).await, &authority, b"").await;
+    assert!(answer.is_err(), "one its table lists no key for goes unsigned, and is closed there: {answer:?}");
+}
+
+#[test]
+fn the_header_an_edge_server_writes_names_the_visitor_it_saw_signed_for_the_router_it_passes_to() {
+    let (own, edge) = (key(), key());
+    let routers = [json!({"id": "srv_2", "address": "127.0.0.1", "router_key": own.public_key()})];
+    let dir = server(&json!({"routes": [], "edge": passes_shop(), "routers": routers}), None);
+    let state = RouterState::new(dir.path()).with_forwarder(on(1).with_hop(hop(&edge)));
+    let (visitor, reached) = ("198.51.100.7:50000".parse().unwrap(), "203.0.113.10:443".parse().unwrap());
+    let header = super::said(&state, (visitor, reached), "127.0.0.1".parse().unwrap());
+    assert_eq!(proxy_v2::read(&header), Ok(Some((header.len(), Some(visitor)))));
+    assert_eq!(signed_pass::check(&header, &edge.public_key(), &own.public_key(), now()), Ok(()));
+    let unlisted = super::said(&state, (visitor, reached), "127.0.0.9".parse().unwrap());
+    assert_eq!(
+        unlisted,
+        proxy_v2::header(visitor, reached),
+        "unsigned for a server its table lists no key for"
+    );
+}
+
+#[tokio::test]
+async fn sends_a_plain_request_on_over_the_channel_with_who_sent_it() {
+    let (own, edge) = (key(), key());
+    let routers = [json!({"id": "srv_edge", "address": HERE, "router_key": edge.public_key()})];
+    let table = json!({"routes": [shop()], "forwarders": [HERE], "routers": routers});
+    let target = server(&table, Some(&app("srv_2").await));
+    let port = serve_there(&target, router_at(&target, 1, Some(&own))).await;
+    let passes = json!({"address": "203.0.113.10", "passes": [{"host": HOST, "to": THERE}]});
+    let routers = [json!({"id": "srv_2", "address": THERE, "router_key": own.public_key()})];
+    let edge_dir = server(&json!({"routes": [], "edge": passes, "routers": routers}), None);
+    let edge = router_at(&edge_dir, port, Some(&edge));
+    let (status, body) = visit(&edge, "/cart", [198, 51, 100, 7]).await;
+    assert_eq!((status, body.as_str()), (StatusCode::OK, "srv_2 | /cart | 198.51.100.7"));
+}

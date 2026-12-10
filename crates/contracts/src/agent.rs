@@ -203,6 +203,13 @@ pub struct RoutingTable {
     /// Also the team's edge servers, which pass on every request for the team (decision 0086).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub forwarders: Vec<core::net::IpAddr>,
+    /// The team's other servers this one forwards visitors to or takes them from (decision 0167): those among
+    /// `forwarders`, those its moves forward to and those its edge passes to, each with its router's address and the
+    /// key it proves itself with, where its agent said one. A visitor such a server forwards here is believed only
+    /// over the channel between routers, and only signed with its key when an edge server passes a connection on; one
+    /// it has no key for here (an agent from before keys) is believed by its address, as before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub routers: Vec<crate::CallServer>,
     /// This server's part in its team's edge, while the edge names it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edge: Option<crate::EdgeRole>,

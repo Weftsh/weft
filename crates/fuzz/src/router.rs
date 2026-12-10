@@ -8,14 +8,21 @@ use std::sync::OnceLock;
 use axum::http::Uri;
 use weft_domain::{ApiRuntime, never_served, platform_file};
 use weft_router::parsers::{
-    Served, decode_segment, file_for, image_parameter, preview_query, read_proxy_header, write_proxy_header,
+    Served, decode_segment, file_for, image_parameter, preview_query, proxy_extension, proxy_said,
+    read_proxy_header, write_proxy_header,
 };
 
-/// Whatever the bytes, the header is read or refused, never past the bytes it was given; and a header the router
-/// writes is read back as the visitor it names, whatever follows it, and as "more to come" while it is cut short.
+/// Whatever the bytes, the header is read or refused, never past the bytes it was given, and what it says and the
+/// extension an edge server signs it with are found within it or not at all; and a header the router writes is read
+/// back as the visitor it names, whatever follows it, and as "more to come" while it is cut short.
 pub fn proxy_header(data: &[u8]) {
     if let Ok(Some((taken, _))) = read_proxy_header(data) {
         assert!((16..=data.len()).contains(&taken), "took {taken} of {}", data.len());
+        let header = &data[..taken];
+        if let Some(value) = proxy_extension(header, 0xE0) {
+            assert!(value.len() + 3 <= taken - 16, "an extension of {} in {taken}", value.len());
+        }
+        assert!(proxy_said(header).is_none_or(|said| said.len() <= taken - 14));
     }
     let Some((visitor, local)) = addresses(data) else { return };
     let header = write_proxy_header(visitor, local);

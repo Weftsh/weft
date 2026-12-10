@@ -20,6 +20,7 @@ use super::failure::Failure;
 use super::routing_calls::calls;
 use super::routing_edge::EdgeParts;
 use super::routing_moves::Parts;
+use super::routing_routers::routers;
 use crate::state::{AppState, Stores};
 
 pub(super) async fn routes<S: Stores>(
@@ -86,9 +87,11 @@ pub(super) async fn table_for<S: Stores>(
     let calls = calls(&projects, &routed, &placements, &networks, &servers, ours);
     let (bypass, sign_in) = openers(state, team, &ids).await?;
     let key = Some(state.signer.public_key());
+    // The team's servers, as the moves or the edge read them: none were read while neither touches this server.
+    let records = if parts.records.is_empty() { edge.records.clone() } else { parts.records };
     let (edge, forwarders) = edge.role(&elsewhere, &placements, parts.forwarders);
     let wildcard = state.wildcard().offered_to(team, &state.domains.previews);
-    let table = RoutingTable {
+    let mut table = RoutingTable {
         routes,
         bypass,
         sign_in,
@@ -100,7 +103,9 @@ pub(super) async fn table_for<S: Stores>(
         wildcard,
         private,
         calls,
+        routers: Vec::new(),
     };
+    table.routers = routers(&table, &records);
     Ok(table)
 }
 

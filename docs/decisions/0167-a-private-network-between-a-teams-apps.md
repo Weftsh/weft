@@ -60,11 +60,18 @@ for previews what Vercel does, and at worst let no two apps talk unless they are
   receiving router believes the caller only on such a connection and checks it against its own table. Never by the
   connection's address: an app's own connections leave its server from the server's address (decision 0166). Phase 4's
   WireGuard mesh can carry the same calls later; nothing here waits for it.
-- **The same channel carries what the router believes from the team's other servers.** Today the router believes a
-  moved app's forwarded visitor, and an edge server's PROXY header, by the sending server's address, which an app on
-  that server shares. A moving app's requests go over the channel instead, and an edge server signs each PROXY header
-  with its router key (a PROXY v2 TLV). Until both land, one of a team's apps on its edge server or a move's source
-  could name any visitor address to another of its projects: same team only (decision 0041), and fixed in this work.
+- **The same channel carries what the router believes from the team's other servers.** A router believed a moved
+  app's forwarded visitor, and an edge server's PROXY header, by the sending server's address, which an app on that
+  server shares, so an app on an edge server or a move's source could name any visitor address to another of its team's
+  projects. Each routing table now names, with their keys, the servers it trades visitors with (`routers`: those
+  forwarding to it, the one a move forwards to, those an edge server passes to). A moved app's requests, and an edge
+  server's plain ones, go over the channel, the visitor in `x-weft-hop-visitor`, believed only from a server the table
+  calls a forwarder, by the key it proved; an app's own call has the header taken off. An edge server's router signs
+  each PROXY header in an extension of the header (kind `0xE0`): the header's addresses, the second, and the receiving
+  router's key, under its own, believed for five minutes either way of that router's clock; a header from an edge server
+  the table lists a key for is closed unless it carries that. A server whose agent has reported no key yet (one from
+  before keys) is believed by its address, as before, until it does; and a loopback or empty address another server
+  names is that server's own, so nothing from another server passes for this one's own requests.
 - **`relatedProjects` in `vercel.json` works**: each entry names a project of the team (by Weft's id, its name, or the
   Vercel id it was imported from), and builds and apps get `VERCEL_RELATED_PROJECTS` as Vercel fills it, with Weft's
   names: production's, and the same branch's preview only where one is ready, so Vercel's helper falls back to the
@@ -97,8 +104,26 @@ listens on and for which revision. The agent forwards an app's calls to its port
 app's, and gives the port to another app only once the app before it is gone and the router has let it go, as
 `CallerPorts.tla` holds. A router taking over from another (decision 0115) binds each port as soon as the one before it
 lets go, within a quarter of a second, where visitors' sockets are handed over whole: a call made in that moment
-finds nothing listening and fails as a call to a peer that is restarting does. A call whose target runs on another of the team's servers is answered 503,
-saying so, until the channel between routers carries it.
+finds nothing listening and fails as a call to a peer that is restarting does.
+
+## How a call crosses to another server
+
+A call whose target runs on another of the team's servers goes to that server's router over the channel
+(`bins/router/src/crossing.rs`, `hop.rs`): a TLS 1.3 connection to its HTTPS port asking for `hop.weft.internal`, each
+end showing a certificate it signed itself with its router key and pinning the other's to the key the routing table
+lists for that server (`calls.servers`), so no authority is trusted and no name or date is read. The sending router
+writes the revision that called in `x-weft-hop-caller`, replacing whatever the app wrote there. The receiving router
+takes the channel only from a key its own table lists, knows the sending server by that key, believes the revision only
+when its table says that server runs it, takes the header off, and decides the call again from its own table, as if the
+app had called it there: the same reach, the same signed `x-weft-caller` (with its own server's key, which is the one
+the target checks), the target's access log naming the caller, from the sending server's address. A call that came
+over the channel and does not find its target on this server either goes no further (503): a call crosses once. A
+visitor's `x-weft-hop-caller` is never read as a caller, and is taken off before an app sees it.
+
+A router with no key, or serving no HTTPS, answers a call for another server 503 ("cannot be reached right now"). A
+router whose key the other's table does not list is refused in the handshake; TLS 1.3 tells a client its certificate
+was refused only once it sends, so that call is answered 502, "The server this app runs on did not take the call". For
+now each call opens a connection of its own.
 
 Every revision the agent runs gets a caller port, in a network or not, so a project added to one can call at once
 (the router answers 403 until it is in one); the agent names the team's projects in `calls-hosts` as the routing table

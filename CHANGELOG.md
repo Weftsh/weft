@@ -211,6 +211,9 @@ The first release, 0.1.0, will hold everything below.
 - Every app, build and `weft run` on a server has a network of its own: it reaches the internet and its own port, and
   the router reaches it, but nothing else on the server's loopback is in its reach, not another app (a preview cannot
   reach production around the router), not the router, not a self-hosted control plane or its database.
+- Who a visitor is, when another of the team's servers forwards them (the server an app moved from, an edge server),
+  is believed only from that server's router, proven by its own key: an app on that server cannot name a visitor to
+  another project's firewall, rate limit or access log.
 
 ### Ways in
 

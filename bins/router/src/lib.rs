@@ -29,7 +29,9 @@ pub mod callers;
 mod calls;
 mod challenges;
 pub mod config;
+mod crossing;
 mod dns01;
+pub mod duties;
 mod edge;
 mod files;
 mod firewall;
@@ -37,6 +39,8 @@ pub mod forward;
 mod full_metrics;
 mod gzip;
 pub mod handover;
+mod hop;
+mod hopped;
 pub mod https;
 mod identity;
 mod images;
@@ -52,6 +56,7 @@ mod opening;
 mod output;
 mod page_body;
 mod page_cache;
+mod peers;
 mod percent;
 mod prefixed;
 mod prerender;
@@ -64,6 +69,7 @@ mod routed;
 mod screenshots;
 mod serve;
 pub mod serving;
+mod signed_pass;
 mod smoke;
 mod state;
 pub mod stopping;
@@ -83,11 +89,15 @@ pub mod parsers {
     pub use crate::files::{Served, decode as decode_segment, resolve as file_for};
     pub use crate::images::parameter as image_parameter;
     pub use crate::preview::query as preview_query;
-    pub use crate::proxy_v2::{NotAHeader, header as write_proxy_header, read as read_proxy_header};
+    pub use crate::proxy_v2::{
+        NotAHeader, extension as proxy_extension, header as write_proxy_header, read as read_proxy_header,
+        said as proxy_said,
+    };
 }
 
 pub use config::Config;
 pub use forward::Forwarder;
+pub use hop::HopKey;
 pub use lifecycle::{AgentLink, Lifecycle, UnixAgent};
 pub use state::RouterState;
 pub use stopping::{Stop, Stopper};

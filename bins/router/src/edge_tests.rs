@@ -1,6 +1,7 @@
 //! An edge server's router (decision 0086) against a second real router, the one the app runs behind: what it passes
 //! on, how the visitor's address gets there, and what it refuses. Visitors connect from 127.0.0.2, servers from
-//! 127.0.0.1, so an address that arrives was carried, not seen.
+//! 127.0.0.1; a loopback address another server names is that server's own (`peers::named_by`), so a visitor a header
+//! carries is one the test writes in it.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -20,10 +21,10 @@ use weft_testkit::TempDir;
 
 use crate::{Certificates, Forwarder, RouterState, router};
 
-const HOST: &str = "shop.example.com";
+pub(super) const HOST: &str = "shop.example.com";
 
 /// shop's app on one server: it says which, what it was asked, and who it was told asked.
-async fn app(server: &'static str) -> String {
+pub(super) async fn app(server: &'static str) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap().to_string();
     let app = axum::Router::new().fallback(any(move |request: Request| async move {
@@ -35,7 +36,7 @@ async fn app(server: &'static str) -> String {
 }
 
 /// A server's data directory with `table` as its routing table, and shop's production running at `upstream`.
-fn server(table: &Value, upstream: Option<&str>) -> TempDir {
+pub(super) fn server(table: &Value, upstream: Option<&str>) -> TempDir {
     let dir = TempDir::new("router-edge");
     std::fs::write(dir.path().join("routes.json"), table.to_string()).unwrap();
     std::fs::create_dir_all(dir.path().join("builds/prj_1/rev_1")).unwrap();
@@ -55,18 +56,22 @@ fn server(table: &Value, upstream: Option<&str>) -> TempDir {
 }
 
 /// shop's route, on the server that runs it.
-fn shop() -> Value {
+pub(super) fn shop() -> Value {
     json!({"host": HOST, "project": "prj_1", "revision": "rev_1", "environment": "production"})
 }
 
 /// The edge role of a server that passes shop on to 127.0.0.1.
-fn passes_shop() -> Value {
+pub(super) fn passes_shop() -> Value {
     json!({"address": "203.0.113.10", "passes": [{"host": HOST, "to": "127.0.0.1"}]})
 }
 
 /// A router serving HTTPS for real at `dir`, with certificates from `authority`, reaching the others with
 /// `forwarder` (its port given, so a router can be told its own): its port.
-async fn https(dir: &TempDir, authority: &Arc<TestCa>, forwarder: impl FnOnce(u16) -> Forwarder) -> u16 {
+pub(super) async fn https(
+    dir: &TempDir,
+    authority: &Arc<TestCa>,
+    forwarder: impl FnOnce(u16) -> Forwarder,
+) -> u16 {
     let certificates = Arc::new(Certificates::load(dir.path().join("certs"), Arc::clone(authority)));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -79,12 +84,12 @@ async fn https(dir: &TempDir, authority: &Arc<TestCa>, forwarder: impl FnOnce(u1
 }
 
 /// Routers that take HTTPS on `port`, as every router of a team takes it on the same one.
-fn on(port: u16) -> Forwarder {
+pub(super) fn on(port: u16) -> Forwarder {
     Forwarder::tls(1, port, rustls::RootCertStore::empty())
 }
 
 /// `GET /` for shop over HTTPS on `stream`, trusting only `authority`, after `first` (a PROXY header).
-async fn get(mut stream: TcpStream, authority: &TestCa, first: &[u8]) -> Result<String, String> {
+pub(super) async fn get(mut stream: TcpStream, authority: &TestCa, first: &[u8]) -> Result<String, String> {
     stream.write_all(first).await.unwrap();
     let mut roots = rustls::RootCertStore::empty();
     let pem = authority.root_pem();
@@ -108,14 +113,14 @@ async fn get(mut stream: TcpStream, authority: &TestCa, first: &[u8]) -> Result<
 }
 
 /// A connection to `port` from `from`, as a visitor at that address makes it.
-async fn from(from: [u8; 4], port: u16) -> TcpStream {
+pub(super) async fn from(from: [u8; 4], port: u16) -> TcpStream {
     let socket = TcpSocket::new_v4().unwrap();
     socket.bind(SocketAddr::from((from, 0))).unwrap();
     socket.connect(SocketAddr::from(([127, 0, 0, 1], port))).await.unwrap()
 }
 
 #[tokio::test]
-async fn passes_a_connection_for_an_app_on_another_server_whole_and_its_visitor_with_it() {
+async fn passes_a_connection_for_an_app_on_another_server_whole() {
     let authority = Arc::new(TestCa::new().unwrap());
     let upstream = app("srv_2").await;
     let target_dir = server(&json!({"routes": [shop()], "forwarders": ["127.0.0.1"]}), Some(&upstream));
@@ -124,7 +129,12 @@ async fn passes_a_connection_for_an_app_on_another_server_whole_and_its_visitor_
     let edge_authority = Arc::new(TestCa::new().unwrap());
     let edge = https(&edge_dir, &edge_authority, |_| on(target)).await;
     let answer = get(from([127, 0, 0, 2], edge).await, &authority, b"").await;
-    assert_eq!(answer.as_deref(), Ok("srv_2 | / | 127.0.0.2"), "answered there, with its certificate");
+    let answer = answer.as_deref();
+    assert_eq!(
+        answer,
+        Ok("srv_2 | / | 127.0.0.1"),
+        "answered there, with its certificate, as from the edge server"
+    );
     assert!(edge_authority.issued().is_empty(), "the edge server holds no certificate for it");
 }
 
@@ -172,7 +182,7 @@ async fn never_passes_on_a_connection_passed_to_it() {
 }
 
 /// A visitor's plain request to `state`'s router, from `from`.
-async fn visit(state: &Arc<RouterState>, path: &str, from: [u8; 4]) -> (StatusCode, String) {
+pub(super) async fn visit(state: &Arc<RouterState>, path: &str, from: [u8; 4]) -> (StatusCode, String) {
     let mut request = Request::builder().uri(path).header("host", HOST).body(Body::empty()).unwrap();
     request.extensions_mut().insert(ConnectInfo(SocketAddr::from((from, 50_000))));
     let response = router(Arc::clone(state)).oneshot(request).await.unwrap();

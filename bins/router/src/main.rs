@@ -6,10 +6,12 @@ use std::time::Duration;
 
 use tokio::net::TcpListener;
 use tokio::sync::watch;
+use tokio::task::JoinHandle;
 use weft_adapter_acme::AcmeAuthority;
-use weft_router::handover::{self, Predecessor, Sockets};
+use weft_router::duties::Duties;
+use weft_router::handover::{self, Handed, Predecessor, Sockets};
 use weft_router::stopping::DRAIN;
-use weft_router::{Certificates, Config, Forwarder, RouterState, Stop, UnixAgent};
+use weft_router::{Certificates, Config, Forwarder, HopKey, RouterState, Stop, UnixAgent};
 
 /// jemalloc in place of the C library's allocator (decision 0103).
 #[global_allocator]
@@ -40,14 +42,14 @@ async fn main() -> anyhow::Result<()> {
     let sockets = Arc::new(Sockets::of(&listener, tls.as_ref())?);
     eprintln!("weft router on http://{} serving {}", listener.local_addr()?, config.data_dir.display());
     // Its duties beside answering: on at once, or once the router it took over from is done.
-    let duties = Arc::new(watch::channel(predecessor.is_none()).0);
+    let duties_on = Arc::new(watch::channel(predecessor.is_none()).0);
     let reports = Arc::new(Mutex::new(()));
-    start_duties(&state, certificates.as_ref(), &duties, &reports);
+    let mut duties = start_duties(&state, certificates.as_ref(), &duties_on, &reports);
     hello(&state, predecessor.is_some()).await?;
     let (stopper, stop) = Stop::new();
     // Each app's calls inside its team's networks (decision 0167), on its port, from now until the router stops: one
     // taking over binds each port as the router before it lets go.
-    tokio::spawn(weft_router::callers::keep(Arc::clone(&state), stop.clone()));
+    duties.start("callers", weft_router::callers::keep(Arc::clone(&state), stop.clone()));
     let mut https = None;
     if let (Some(tls), Some(certificates)) = (tls, certificates) {
         eprintln!("weft router on https://{}", tls.local_addr()?);
@@ -59,52 +61,105 @@ async fn main() -> anyhow::Result<()> {
     if let Some(mut predecessor) = predecessor {
         predecessor.serving().map_err(anyhow::Error::msg)?;
         eprintln!("weft router serving in place of the router before it");
-        let (state, duties) = (Arc::clone(&state), Arc::clone(&duties));
+        let (state, duties_on) = (Arc::clone(&state), Arc::clone(&duties_on));
         tokio::spawn(async move {
             predecessor.done().await;
             state.carry_on();
-            duties.send_replace(true);
+            duties_on.send_replace(true);
         });
     }
     // The next release is followed once the router before is done: never two last reports at once.
-    let (exe, mut on) = (std::env::current_exe()?, duties.subscribe());
+    let (exe, mut on) = (std::env::current_exe()?, duties_on.subscribe());
     let following = async move {
         let _on = on.wait_for(|on| *on).await;
         handover::follow(config.data_dir.clone(), exe, sockets).await
     };
-    let handed = tokio::select! {
+    let why = tokio::select! {
         served = &mut plain => return Ok(served?),
-        () = signalled() => None,
-        handed = following => Some(handed),
+        () = signalled() => Why::Asked,
+        handed = following => Why::Handed(handed),
+        ended = duties.first_ended() => Why::Failed(ended),
+        () = ended(&mut https) => Why::Failed("its HTTPS listener ended".to_owned()),
     };
     // systemd stops the router with SIGTERM on every restart, and a router hands over to the next release: what is
-    // in flight finishes, then what it counted is left for the next router to carry on from.
-    match &handed {
-        Some(handed) => {
-            eprintln!("weft router handed over to process {}: answering what is in flight", handed.pid);
-        }
-        None => eprintln!("weft router stopping: answering what is in flight"),
-    }
-    duties.send_replace(false);
+    // in flight finishes, then what it counted is left for the next router to carry on from. A router whose duty or
+    // listener ended stops the same way, for systemd to start it again.
+    why.say();
+    duties_on.send_replace(false);
     stopper.stop();
     let drained = async move {
         let _plain = plain.await;
-        if let Some(https) = https {
+        // One that ended has been waited for already.
+        if let Some(https) = https.filter(|https| !https.is_finished()) {
             let _https = https.await;
         }
     };
     if tokio::time::timeout(DRAIN, drained).await.is_err() {
-        eprintln!("weft router stopping with requests still in flight after {} s", DRAIN.as_secs());
+        say(format_args!("weft router stopping with requests still in flight after {} s", DRAIN.as_secs()));
     }
     {
         // A report under way is written first: one writer at a time.
         let _reporting = reports.lock().unwrap_or_else(PoisonError::into_inner);
         state.stopped(now_ms())?;
     }
-    if let Some(handed) = handed {
-        handed.done().await;
+    why.end().await
+}
+
+/// Why the router stops serving.
+enum Why {
+    /// systemd or a person asked it to (SIGTERM or SIGINT).
+    Asked,
+    /// The next release's router serves in its place.
+    Handed(Handed),
+    /// One of its duties or its HTTPS listener ended, which each does only once the router stops: before, it failed.
+    Failed(String),
+}
+
+impl Why {
+    /// Says why the router is stopping.
+    fn say(&self) {
+        match self {
+            Self::Asked => say(format_args!("weft router stopping: answering what is in flight")),
+            Self::Handed(handed) => {
+                say(format_args!(
+                    "weft router handed over to process {}: answering what is in flight",
+                    handed.pid
+                ));
+            }
+            Self::Failed(ended) => {
+                say(format_args!("weft router stopping, as {ended}: answering what is in flight"));
+            }
+        }
     }
-    Ok(())
+
+    /// How the router leaves once it has stopped: once the next release has all it needs, or with why it failed.
+    async fn end(self) -> anyhow::Result<()> {
+        match self {
+            Self::Asked => Ok(()),
+            Self::Handed(handed) => {
+                handed.done().await;
+                Ok(())
+            }
+            Self::Failed(ended) => Err(anyhow::anyhow!("{ended}, so the router stops, to be started again")),
+        }
+    }
+}
+
+/// Waits for the HTTPS listener to end; without one, for ever.
+async fn ended(https: &mut Option<JoinHandle<()>>) {
+    match https {
+        Some(https) => {
+            let _ended = https.await;
+        }
+        None => std::future::pending().await,
+    }
+}
+
+/// Says `words` on the router's output, or nothing if it cannot be written: on a full disk, where `eprintln!` panics,
+/// a router stopping because a duty panicked so stops all the same.
+fn say(words: std::fmt::Arguments<'_>) {
+    use std::io::Write as _;
+    let _unsaid = writeln!(std::io::stderr(), "{words}");
 }
 
 /// The router's state, and its certificates when it serves HTTPS.
@@ -174,9 +229,10 @@ fn start_duties(
     certificates: Option<&Arc<Certificates>>,
     on: &Arc<watch::Sender<bool>>,
     reports: &Arc<Mutex<()>>,
-) {
+) -> Duties {
+    let mut duties = Duties::default();
     let (sweep, mut sweeping) = (Arc::clone(state), on.subscribe());
-    tokio::spawn(async move {
+    duties.start("freeze sweep", async move {
         loop {
             tokio::time::sleep(FREEZE_SWEEP).await;
             if sweeping.wait_for(|on| *on).await.is_err() {
@@ -188,7 +244,7 @@ fn start_duties(
     // What it saw each second, for the agent, which scales each app's replicas from it (decision 0035). The report
     // writes files, so it is written on a thread of its own, never one that answers requests.
     let (reporting, mut reporting_on, reports) = (Arc::clone(state), on.subscribe(), Arc::clone(reports));
-    tokio::spawn(async move {
+    duties.start("load report", async move {
         loop {
             tokio::time::sleep(LOAD_REPORT).await;
             if reporting_on.wait_for(|on| *on).await.is_err() {
@@ -208,7 +264,7 @@ fn start_duties(
     });
     if certificates.is_some() {
         let (issuing, mut issuing_on) = (Arc::clone(state), on.subscribe());
-        tokio::spawn(async move {
+        duties.start("certificates", async move {
             loop {
                 if issuing_on.wait_for(|on| *on).await.is_err() {
                     return;
@@ -218,6 +274,7 @@ fn start_duties(
             }
         });
     }
+    duties
 }
 
 /// Now, in milliseconds since the Unix epoch.
@@ -248,7 +305,21 @@ fn forwarder(config: &Config) -> Forwarder {
             Err(error) => eprintln!("cannot read WEFT_ACME_ROOT {}: {error}", root.display()),
         }
     }
-    Forwarder::tls(plain, tls.port(), roots)
+    with_hop(Forwarder::tls(plain, tls.port(), roots), config)
+}
+
+/// `forwarder`, proving this router to the team's other routers with its own key (decision 0167), made once in the
+/// data directory; without one, calls reach no app on another of the team's servers.
+fn with_hop(forwarder: Forwarder, config: &Config) -> Forwarder {
+    let path = config.data_dir.join(weft_contracts::ROUTER_KEY_FILE);
+    let key = weft_adapter_crypto::RouterKey::kept_at(&path).map_err(|error| error.to_string());
+    match key.and_then(|key| HopKey::of(&key)) {
+        Ok(hop) => forwarder.with_hop(hop),
+        Err(error) => {
+            eprintln!("the router's key could not be kept, so calls reach no app on another server: {error}");
+            forwarder
+        }
+    }
 }
 
 /// The ACME authority certificates come from, with its account kept beside the builds.

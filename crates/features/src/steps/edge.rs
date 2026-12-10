@@ -41,7 +41,7 @@ async fn call_in(world: &Weft, server: &str, memory_mb: u64, says: Says) {
         moves: Vec::new(),
         runs: false,
         builds_ahead: false,
-        router_key: None,
+        router_key: Some(router_key(memory_mb)),
     };
     agent_call(world, "POST", "/v1/agent/claim".to_owned(), Some(serde_json::to_value(hello).unwrap())).await;
 }
@@ -90,6 +90,24 @@ async fn believes_from(world: &mut Weft, memory_mb: u64, one: u64, two: u64) {
         .collect();
     assert!(from.iter().all(|a| table.forwarders.contains(a)), "{from:?} in {:?}", table.forwarders);
     assert_eq!(table.edge, None, "the {memory_mb} MB server is not an edge server");
+}
+
+#[then(
+    regex = r"^the (\d+) MB server's routing table knows the (\d+) and (\d+) MB servers' routers by their keys$"
+)]
+async fn knows_routers(world: &mut Weft, memory_mb: u64, one: u64, two: u64) {
+    let table = table_of(world, memory_mb).await;
+    for mb in [one, two] {
+        let id = of(world, mb);
+        let router = table.routers.iter().find(|router| router.id == id);
+        let router = router.unwrap_or_else(|| panic!("{id} not in {:?}", table.routers));
+        assert_eq!(router.router_key, router_key(mb), "{id}'s key");
+    }
+}
+
+/// The key the server that calls in with `memory_mb` says its router proves itself with.
+fn router_key(memory_mb: u64) -> String {
+    format!("ed25519:{:064x}", memory_mb)
 }
 
 /// `text` with each "the N MB server" written as that server's id.

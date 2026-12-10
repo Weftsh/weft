@@ -20,6 +20,7 @@ const PKCS8_PREFIX: [u8; 16] =
 /// An Ed25519 public key as X.509's SubjectPublicKeyInfo (RFC 8410), the key following this prefix.
 const SPKI_PREFIX: [u8; 12] = [0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00];
 
+#[derive(Clone)]
 pub struct RouterKey {
     signer: Ed25519Signer,
 }
@@ -56,6 +57,19 @@ impl RouterKey {
         self.signer.public_key()
     }
 
+    /// `message` signed with this key, which `RouterKey::signed` checks against its public half: what a router says
+    /// to another outside the channel, such as the visitor a PROXY header names.
+    #[must_use]
+    pub fn sign(&self, message: &[u8]) -> Vec<u8> {
+        self.signer.sign(message)
+    }
+
+    /// Whether `signature` is `message` signed with the router key whose public half is `public_key` (`ed25519:<hex>`).
+    #[must_use]
+    pub fn signed(public_key: &str, message: &[u8], signature: &[u8]) -> bool {
+        weft_ports::SignatureCheck::verify(&crate::Ed25519Check, public_key, message, signature)
+    }
+
     /// A certificate for `name` holding this key, signed with it.
     pub fn certificate(&self, name: &str) -> Result<ChannelCertificate, String> {
         let private_key = [PKCS8_PREFIX.as_slice(), &self.signer.seed_bytes()].concat();
@@ -90,6 +104,21 @@ mod tests {
         assert!(made.certificate.windows(spki.len()).any(|w| w == spki), "the certificate holds the key");
         assert!(made.certificate.windows(17).any(|w| w == b"hop.weft.internal"), "and the name");
         assert_eq!(made.private_key.len(), 48);
+    }
+
+    #[test]
+    fn signs_what_only_its_own_public_half_checks() {
+        let dir = weft_testkit::TempDir::new("router-key-signs");
+        let key = RouterKey::kept_at(&dir.path().join("a")).unwrap();
+        let other = RouterKey::kept_at(&dir.path().join("b")).unwrap();
+        let signature = key.sign(b"visitor 198.51.100.7");
+        assert!(RouterKey::signed(&key.public_key(), b"visitor 198.51.100.7", &signature));
+        assert!(
+            !RouterKey::signed(&key.public_key(), b"visitor 198.51.100.8", &signature),
+            "another message"
+        );
+        assert!(!RouterKey::signed(&other.public_key(), b"visitor 198.51.100.7", &signature), "another key");
+        assert!(!RouterKey::signed("ed25519:abcd", b"visitor 198.51.100.7", &signature), "no key at all");
     }
 
     #[test]

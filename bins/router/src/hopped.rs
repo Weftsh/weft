@@ -1,0 +1,102 @@
+//! A visitor's request sent on to another of the team's routers, and taken from one (decision 0167): the router at an
+//! app's old server sends its requests to the server it moved to, and an edge server sends a plain request on to the
+//! server its app runs on. Where this router has a key and its table lists one for that server, the request goes over
+//! the channel between routers, with the visitor in `HOP_VISITOR`, and the router there believes the visitor only from
+//! a server its table says forwards to it, by the key it proved itself with: never from an address, which that server's
+//! apps share. Where either has no key (an agent from before keys, or routers that serve no TLS), it goes as before.
+
+use std::net::{IpAddr, SocketAddr};
+
+use axum::extract::Request;
+use axum::http::HeaderValue;
+use axum::response::Response;
+use weft_adapter_crypto::ed25519_spki;
+
+use crate::crossing::Hopped;
+use crate::firewall::Visitor;
+use crate::forward::Sender;
+use crate::hop::{HOP_CALLER, HOP_PROTO, HOP_VISITOR};
+use crate::https::Secure;
+use crate::peers;
+use crate::proxy::Via;
+use crate::state::RouterState;
+
+/// A connection to another of the team's routers, for visitors' requests.
+pub(crate) struct Connected {
+    sender: Sender,
+    /// Whether it is the channel between routers, where the visitor is said in `HOP_VISITOR`.
+    channel: bool,
+}
+
+/// A connection to the router at `to` for a visitor's request to `host`: over the channel when this router has a key
+/// and its table lists one for that server; else as before, over HTTPS checked for `host`, or plain HTTP where routers
+/// serve no TLS or when `plain` (an authority's challenge).
+pub(crate) async fn connect(
+    state: &RouterState,
+    to: IpAddr,
+    host: &str,
+    plain: bool,
+) -> Result<Connected, String> {
+    let pinned = peers::key_at(state, to).and_then(|key| ed25519_spki(&key));
+    let channel = state.forwarder.hop().is_some() && state.forwarder.tls_port().is_some();
+    if let Some(pinned) = pinned.filter(|_| channel) {
+        let sender = state.forwarder.connect_hop(to, pinned).await?;
+        return Ok(Connected { sender, channel: true });
+    }
+    let sender = state.forwarder.connect(to, host, plain).await?;
+    Ok(Connected { sender, channel: false })
+}
+
+/// `request` for `host` sent on `connected` whole, with who sent it: in `HOP_VISITOR` and `HOP_PROTO` over the
+/// channel. Whatever the visitor wrote in those, or as a caller, is taken off first.
+pub(crate) async fn send_on(connected: Connected, host: &str, mut request: Request) -> Response {
+    for name in [HOP_VISITOR, HOP_PROTO, HOP_CALLER] {
+        request.headers_mut().remove(name);
+    }
+    if connected.channel {
+        let visitor = request.extensions().get::<Visitor>().map(|visitor| visitor.0.to_string());
+        let secure = request.extensions().get::<Secure>().is_some();
+        if let Some(Ok(visitor)) = visitor.map(HeaderValue::try_from) {
+            request.headers_mut().insert(HOP_VISITOR, visitor);
+        }
+        let proto = HeaderValue::from_static(if secure { "https" } else { "http" });
+        request.headers_mut().insert(HOP_PROTO, proto);
+    }
+    crate::moving::send_on(Via::Router(connected.sender), host, request).await
+}
+
+/// A visitor's request another of the team's routers sent over the channel, as this router takes it.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Forwarded {
+    pub(crate) visitor: SocketAddr,
+    pub(crate) secure: bool,
+}
+
+/// The visitor `request`, brought over the channel by `from`, was sent on for: none for a call. The visitor is
+/// believed only from a server this router's table says forwards to it; from any other, the header is dropped and the
+/// request is taken as a call, which its own header decides. Either way no app is sent the headers.
+pub(crate) fn taken(
+    state: &RouterState,
+    request: &mut hyper::Request<hyper::body::Incoming>,
+    from: &Hopped,
+) -> Option<Forwarded> {
+    let named = request.headers_mut().remove(HOP_VISITOR);
+    let proto = request.headers_mut().remove(HOP_PROTO);
+    let named = named?;
+    if !peers::forwards_here(state, &from.server) {
+        eprintln!(
+            "{} named a visitor over the channel, but forwards none here: taken as a call",
+            from.server
+        );
+        return None;
+    }
+    let visitor = named.to_str().ok().and_then(|named| named.parse::<IpAddr>().ok());
+    let by = SocketAddr::new(from.address, 0);
+    let visitor = visitor.map_or(by, |visitor| peers::named_by(SocketAddr::new(visitor, 0), by));
+    request.headers_mut().remove(HOP_CALLER);
+    Some(Forwarded { visitor, secure: proto.is_some_and(|proto| proto == "https") })
+}
+
+#[cfg(test)]
+#[path = "hopped_tests.rs"]
+mod tests;

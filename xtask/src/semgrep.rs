@@ -88,18 +88,19 @@ pub(crate) fn start(root: &Path, mode: Mode, lint: &Lint) -> Result<Option<Backg
             format!("{home}/{VENV}")
         }
         Mode::Local => {
-            let Some(found) = installed() else {
+            let home = std::env::var("HOME").unwrap_or_default();
+            let Some(Found { release, venv }) = found("semgrep", &home) else {
                 gates::missing("semgrep", mode)?;
                 return Ok(None);
             };
             let pinned = pinned(root)?;
-            if found != pinned {
+            if release != pinned {
                 eprintln!(
-                    "  NOTE: semgrep {found} is installed and the rules are written for {pinned} ({REQUIREMENTS}): \
+                    "  NOTE: semgrep {release} is installed and the rules are written for {pinned} ({REQUIREMENTS}): \
                      what it finds may differ from CI"
                 );
             }
-            String::new()
+            venv
         }
     };
     let everything = if *lint == Lint::Everything { "yes" } else { "no" };
@@ -125,10 +126,32 @@ pub(crate) fn standalone(root: &Path) -> Result {
     finish(start(root, Mode::Local, &Lint::Everything)?)
 }
 
-/// The release installed here, if any.
-fn installed() -> Option<String> {
+/// Semgrep as a developer's machine has it: its release, and the virtualenv to put first on `PATH` (none for one
+/// already on it).
+#[derive(Debug, PartialEq, Eq)]
+struct Found {
+    release: String,
+    venv: String,
+}
+
+/// `program` (Semgrep on `PATH`), or else Semgrep in the virtualenv under `home` that CLAUDE.md has a developer
+/// install it in, as CI does: a shell that never put that folder on `PATH` once skipped the gate, and CI was the
+/// first to run it.
+fn found(program: &str, home: &str) -> Option<Found> {
+    if let Some(release) = release(program) {
+        return Some(Found { release, venv: String::new() });
+    }
+    if home.is_empty() {
+        return None;
+    }
+    let venv = format!("{home}/{VENV}");
+    release(&format!("{venv}/bin/semgrep")).map(|release| Found { release, venv })
+}
+
+/// The release `program` says it is, if it runs.
+fn release(program: &str) -> Option<String> {
     let output =
-        std::process::Command::new("semgrep").args(["--version", "--disable-version-check"]).output().ok()?;
+        std::process::Command::new(program).args(["--version", "--disable-version-check"]).output().ok()?;
     output.status.success().then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
@@ -194,6 +217,26 @@ mod tests {
         let found = pinned(&root);
         std::fs::remove_dir_all(&root)?;
         assert_eq!(found?, "1.188.0");
+        Ok(())
+    }
+
+    #[test]
+    fn finds_semgrep_in_its_virtualenv_when_it_is_not_on_the_path() -> Result {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let home = std::env::temp_dir().join(format!("weft-xtask-semgrep-home-{}", std::process::id()));
+        let bin = home.join(VENV).join("bin");
+        std::fs::create_dir_all(&bin)?;
+        let mut program =
+            std::fs::OpenOptions::new().write(true).create_new(true).mode(0o755).open(bin.join("semgrep"))?;
+        program.write_all(b"#!/bin/sh\necho 1.188.0\n")?;
+        drop(program);
+        let home = home.display().to_string();
+        let in_venv = found("a-program-no-path-holds", &home);
+        let nowhere = found("a-program-no-path-holds", "/a/home/with/no/virtualenv");
+        std::fs::remove_dir_all(&home)?;
+        assert_eq!(in_venv, Some(Found { release: "1.188.0".to_owned(), venv: format!("{home}/{VENV}") }));
+        assert_eq!(nowhere, None);
         Ok(())
     }
 }

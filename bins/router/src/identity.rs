@@ -41,6 +41,7 @@ impl Identities {
 pub(crate) fn tell_app(state: &RouterState, host: &str, person: Option<&str>, headers: &mut HeaderMap) {
     headers.remove(IDENTITY_HEADER);
     headers.remove(CALLER_HEADER);
+    headers.remove(crate::hop::HOP_CALLER);
     let Some(login) = person else { return };
     let Some(key) = state.identities.key(state.data_dir()) else { return };
     let claims = VisitorClaims::github(login, host, state.clock.now().as_millis());

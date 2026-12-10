@@ -48,6 +48,9 @@ pub(crate) enum Via<'a> {
     /// Another of the team's routers, the one the app moved to (decision 0071), connected. It is sent the
     /// request whole, sign-in cookies and all: who may open the app is for that router to decide.
     Router(crate::forward::Sender),
+    /// The router of another of the team's servers, over the channel between them, for a call to an app it runs
+    /// (decision 0167), connected.
+    Crossing(crate::forward::Sender),
 }
 
 /// Sends `request` on `via` for `path_and_query`, keeping the visitor's `Host` and saying who asked, and whether
@@ -62,9 +65,20 @@ pub(crate) async fn forward<H: Send + 'static>(
     held: H,
 ) -> Response {
     let to_app = matches!(via, Via::App(..));
+    let (whom, said) = match &via {
+        Via::App(..) => ("its app", "This app is not answering. It may be restarting: try again."),
+        Via::Router(_) => (
+            "the router it moved to",
+            "The server this app moved to is not answering: try again in a moment.",
+        ),
+        Via::Crossing(_) => (
+            "the router of the server it runs on",
+            "The server this app runs on did not take the call: try again.",
+        ),
+    };
     let uri = match &via {
         Via::App(_, upstream) => format!("http://{upstream}{path_and_query}").parse::<Uri>(),
-        Via::Router(_) => path_and_query.parse::<Uri>(),
+        Via::Router(_) | Via::Crossing(_) => path_and_query.parse::<Uri>(),
     };
     let (Ok(uri), Ok(host_header)) = (uri, HeaderValue::from_str(host)) else {
         return plain(StatusCode::BAD_REQUEST, "That path cannot be passed on.");
@@ -101,11 +115,13 @@ pub(crate) async fn forward<H: Send + 'static>(
     let request = Request::from_parts(parts, body);
     let answered = match via {
         Via::App(client, _) => client.request(request).await.map_err(|error| why(&error)),
-        Via::Router(mut sender) => sender.send_request(request).await.map_err(|error| why(&error)),
+        Via::Router(mut sender) | Via::Crossing(mut sender) => {
+            sender.send_request(request).await.map_err(|error| why(&error))
+        }
     };
     let mut answer = match answered {
         Ok(answer) => answer,
-        Err(error) => return not_answering(host, to_app, &error),
+        Err(error) => return not_answering(host, whom, said, &error),
     };
     if answer.status() == StatusCode::SWITCHING_PROTOCOLS
         && let (Some(visitor_side), Some(protocol)) = (visitor_side, switch)
@@ -155,12 +171,7 @@ fn why(error: &dyn std::error::Error) -> String {
 }
 
 /// A 502 for a visitor whose request the app, or the router it moved to, did not answer, and why in the router's log.
-fn not_answering(host: &str, to_app: bool, error: &str) -> Response {
-    let (whom, said) = if to_app {
-        ("its app", "This app is not answering. It may be restarting: try again.")
-    } else {
-        ("the router it moved to", "The server this app moved to is not answering: try again in a moment.")
-    };
+fn not_answering(host: &str, whom: &str, said: &str, error: &str) -> Response {
     eprintln!("weft router: {host} not answered by {whom}: {error}");
     plain(StatusCode::BAD_GATEWAY, said)
 }
