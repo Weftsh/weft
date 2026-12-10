@@ -56,3 +56,10 @@ Feature: Uptime checks
     When a minute later Weft checks production
     And a minute later Weft checks production
     Then `weft uptime shop` shows "answered 1 of 1 checks in the last 24 hours"
+
+  Scenario: A private project is not checked from outside, so its team is not told its production is down
+    Given Weft checked production
+    And I ran `weft access private shop on`
+    When a minute later Weft checks production
+    And a minute later Weft checks production
+    Then `weft uptime shop` shows "answered 1 of 1 checks in the last 24 hours"

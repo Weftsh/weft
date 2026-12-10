@@ -66,7 +66,9 @@ pub async fn check_every_production<S: Stores, B: UptimeProbe + 'static>(
             return Vec::new();
         }
     };
-    let due = due.into_iter().filter(|project| !taken_down.contains(&project.id));
+    // A private project (decision 0167) has no public address: outside, its names are not in DNS and the router answers
+    // them 404, so a check from there would say nothing true of it, and could tell its team it is down.
+    let due = due.into_iter().filter(|project| !taken_down.contains(&project.id) && !project.access.private);
     let mut checks = tokio::task::JoinSet::new();
     for project in due {
         let (state, probe) = (state.clone(), Arc::clone(probe));
