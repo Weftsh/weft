@@ -65,6 +65,7 @@ pub mod processes;
 pub mod projects;
 pub mod rebuilds;
 pub mod redeploys;
+pub mod rekey;
 pub mod runs;
 pub mod server_build;
 pub mod server_install;

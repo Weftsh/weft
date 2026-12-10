@@ -36,7 +36,7 @@ pub struct Idempotency<'a, S, X: ?Sized, C: ?Sized> {
 }
 
 /// What a kept answer is sealed to: opening it for another key or caller fails.
-fn context(scope: &str, key: &str) -> String {
+pub(crate) fn context(scope: &str, key: &str) -> String {
     format!("idempotency/{scope}/{key}")
 }
 

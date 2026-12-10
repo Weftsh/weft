@@ -38,27 +38,6 @@ fn an_unrelated_key_opens_nothing_a_ring_sealed_and_a_ring_opens_nothing_it_seal
     let stranger = TestSealer::under("stranger");
     assert_eq!(stranger.open(&ring.seal("secret", "prj_1/KEY"), "prj_1/KEY"), Err(OpenError));
     assert_eq!(ring.open(&stranger.seal("secret", "prj_1/KEY"), "prj_1/KEY"), Err(OpenError));
-    assert_eq!(ring.reseal(&stranger.seal("secret", "prj_1/KEY"), "prj_1/KEY"), Err(OpenError));
-}
-
-#[test]
-fn seals_again_only_what_is_under_the_key_before_and_only_once_switched() {
-    let old = TestSealer::under("old");
-    let before = old.seal("secret", "prj_1/KEY");
-    let switched = KeyRing::switched(sealer("new"), sealer("old"));
-    let again = switched.reseal(&before, "prj_1/KEY").unwrap().unwrap();
-    assert_eq!(switched.open_keyed(&again, "prj_1/KEY").unwrap(), ("secret".to_owned(), &id("new")));
-    assert_eq!(switched.reseal(&again, "prj_1/KEY"), Ok(None), "already under the new key");
-    assert_eq!(switched.reseal(&before, "prj_1/OTHER"), Err(OpenError), "sealed for something else");
-
-    let accepting = KeyRing::accepting(sealer("old"), sealer("new"));
-    assert_eq!(
-        accepting.reseal(&again, "prj_1/KEY"),
-        Ok(None),
-        "never moved back under the key that is going"
-    );
-    assert_eq!(accepting.reseal(&before, "prj_1/KEY"), Ok(None));
-    assert_eq!(KeyRing::settled(sealer("old")).reseal(&before, "prj_1/KEY"), Ok(None));
 }
 
 #[test]

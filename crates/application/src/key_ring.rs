@@ -120,15 +120,6 @@ impl<S: Sealer + ?Sized> KeyRing<S> {
             .find_map(|keyed| keyed.key.open(sealed, context).ok().map(|value| (value, &keyed.id)))
             .ok_or(OpenError)
     }
-
-    /// `sealed`, sealed again under the new key, if it is under the key before and this control plane has switched;
-    /// `None` for a value that stays as it is. Only a switched control plane seals again: one still accepting would
-    /// move values back under the key that is going.
-    pub fn reseal(&self, sealed: &[u8], context: &str) -> Result<Option<Vec<u8>>, OpenError> {
-        let (value, under) = self.open_keyed(sealed, context)?;
-        let again = self.phase == KeyPhase::Switched && *under != self.using.id;
-        Ok(again.then(|| self.using.key.seal(&value, context)))
-    }
 }
 
 impl<S: Sealer + ?Sized> Sealer for KeyRing<S> {
