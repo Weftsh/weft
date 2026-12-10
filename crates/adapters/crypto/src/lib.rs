@@ -1,6 +1,7 @@
 //! Secrets and signatures: `XChaChaSealer` seals values, `HmacSha256` checks webhook signatures,
 //! `Ed25519Signer` signs preview grants and `Ed25519Check` checks them, and `IdentityKey` is a server's own key, which
-//! signs who opened an app (decision 0059); `sha256_hex` checks a release's archive against its signed sums
+//! signs who opened an app (decision 0059), and `RouterKey` the one its router proves itself with to the team's other
+//! routers (decision 0167); `sha256_hex` checks a release's archive against its signed sums
 //! (decision 0069).
 //!
 //! Sealing with XChaCha20-Poly1305: authenticated encryption with a random 192-bit nonce per seal (safe to
@@ -14,6 +15,7 @@ mod digest;
 mod ed25519;
 mod hmac;
 mod identity;
+mod router_key;
 mod ssh;
 mod tokens;
 
@@ -21,6 +23,7 @@ pub use crate::digest::{csp_hash, pkce_challenge, sha256_hex};
 pub use crate::ed25519::{Ed25519Check, Ed25519Signer};
 pub use crate::hmac::HmacSha256;
 pub use crate::identity::IdentityKey;
+pub use crate::router_key::{ChannelCertificate, RouterKey, ed25519_spki};
 pub use crate::ssh::Ed25519SshKeys;
 pub use crate::tokens::RandomTokens;
 

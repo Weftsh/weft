@@ -77,6 +77,7 @@ pub async fn keeps_the_first_contact_and_updates_the_rest(store: &impl ServerSto
         router_down: true,
         edge_ready: true,
         builds_ahead: true,
+        router_key: Some(ROUTER_KEY.to_owned()),
         ..AgentReport::new("0.2.0", None)
     };
     store.seen(&server("srv_1"), &ours(), &updating, Timestamp::from_millis(9)).await.unwrap();
@@ -85,16 +86,20 @@ pub async fn keeps_the_first_contact_and_updates_the_rest(store: &impl ServerSto
     assert_eq!((record.agent_version.as_str(), record.memory_mb, record.cpus), ("0.2.0", None, None));
     assert!(record.updates_itself, "as its agent said last");
     assert!(record.router_down && record.edge_ready && record.builds_ahead, "as its agent said last");
+    assert_eq!(record.router_key.as_deref(), Some(ROUTER_KEY), "its router's key, as its agent said last");
     store
         .seen(&server("srv_1"), &ours(), &AgentReport::new("0.2.0", None), Timestamp::from_millis(12))
         .await
         .unwrap();
     let record = store.list(&ours()).await.unwrap().remove(0);
     assert!(
-        !record.router_down && !record.edge_ready && !record.builds_ahead,
+        !record.router_down && !record.edge_ready && !record.builds_ahead && record.router_key.is_none(),
         "an agent that stops saying so takes it back"
     );
 }
+
+/// A router key as an agent reports it (decision 0167).
+const ROUTER_KEY: &str = "ed25519:0f0e0d0c0b0a09080706050403020100f0e0d0c0b0a090807060504030201000";
 
 /// Where a server is reached is what its agent said last: an agent that moved says so, and one that cannot
 /// tell any more leaves none (DNS then points nothing at it, decision 0050).

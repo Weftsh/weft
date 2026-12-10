@@ -34,6 +34,7 @@ fn record(standing: Standing) -> ServerRecord {
         router_down: false,
         edge_ready: false,
         builds_ahead: false,
+        router_key: None,
         offline_since: None,
     }
 }
