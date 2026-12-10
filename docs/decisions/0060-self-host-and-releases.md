@@ -26,6 +26,12 @@ does the one command do?
   `weft_contracts::VERSION`): `weft --version`, the agent's hello, and the release a control plane tells its servers
   to download unless `WEFT_RELEASE_VERSION` says otherwise. A build without it says the workspace's own version.
   The workspace's version stays where it is, so `Cargo.lock` and `--locked` hold.
+- **Rehearsed before the first release** (amended 10 December 2026). The workflow had never run: its macOS builds,
+  packing, SBOM, signing and npm publish would first have run on a real release. With `rehearse` ticked it does all
+  of that and publishes nothing (no tag, release, attestation or npm publish, which it runs with `--dry-run`),
+  installs the CLI from what it packed with `install.sh` as a person would, and keeps every file as the run's
+  artifact for a week. It needs no secret: it signs with Weft's key, checked as a release checks it, when the key is
+  set, and otherwise with a key made for the run, which no agent trusts; its notes are `## Unreleased`.
 - **Signed and accounted for.** Every file of a release gets a build provenance attestation, signed through
   GitHub's Sigstore integration with the workflow's own identity, so `gh attestation verify <file> --repo
   Weftsh/weft` says which commit and workflow run made it; the SBOM is attested the same way. The installers check
