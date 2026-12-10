@@ -231,4 +231,27 @@ cat > vercel.json <<'J'
 { "installCommand": "pnpm install", "buildCommand": "pnpm run build", "outputDirectory": "out" }
 J
 commit $W v1; git clone -q --bare $W $E/git/acme/monoapp.git
-echo "repos: acme/site, acme/shop, acme/front, acme/edge, acme/counter, acme/probe, acme/runtime, acme/pnpm12, acme/monoapp"
+# Python's single-threaded server, each answer after a tenth of a second: requests to it wait their turn, so its
+# answers grow slower with each one in flight, as an app that answers one at a time does (decision 0170, flow 159).
+W=$E/work/queue; mkdir -p $W; cd $W; git init -q -b main
+echo 'web: python3 server.py' > Procfile
+cat > server.py <<'P'
+import http.server, os, time
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        time.sleep(0.1)
+        body = ("queue %d at %s\n" % (os.getpid(), self.path)).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+http.server.HTTPServer(("127.0.0.1", int(os.environ["PORT"])), Handler).serve_forever()
+P
+commit $W v1; git clone -q --bare $W $E/git/acme/queue.git
+echo "repos: acme/site, acme/shop, acme/front, acme/edge, acme/counter, acme/probe, acme/runtime, acme/pnpm12, acme/monoapp, acme/queue"

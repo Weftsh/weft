@@ -530,6 +530,12 @@ down gets paid for again.
   in the change, waited for (`match_route`, `bins/router/src/matching.rs`). A step that times out on a count: print what
   each early-finished request was answered before suspecting the count.
 
+- A features scenario that judges latency (replicas.feature, decision 0170) passed alone, and beside six CPU burners,
+  and failed every full run: a full run adds a quarter to half a second to every answer on the router's side (its
+  scenarios share one runtime), which does not grow with an app's queue, so four waiting on a 0.1 s app never read as
+  twice its calm speed. Hold such a scenario to a queue that outweighs it (0.25 s an answer, six waiting); the step that
+  counts an app's processes says what the agent remembered and the router reported when it fails, which found it.
+
 ## Map
 
 <!-- weft:crates:start -->
