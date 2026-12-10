@@ -15,7 +15,7 @@ use weft_adapter_vercel::VercelApi;
 use weft_adapter_webrisk::WebRisk;
 use weft_control_plane::changes::Changes;
 use weft_control_plane::names::{self, Publisher, Settings};
-use weft_control_plane::{AppState, Config, InMemory, Postgres, Stores, router};
+use weft_control_plane::{AppState, Config, InMemory, Postgres, StoreSet, Stores, router};
 
 /// jemalloc in place of the C library's allocator (decision 0103).
 #[global_allocator]
@@ -38,33 +38,7 @@ async fn main() -> anyhow::Result<()> {
             let stores =
                 PgStores::connect(url).await.map_err(|e| anyhow::anyhow!("WEFT_DATABASE_URL: {e}"))?;
             eprintln!("projects, deployments, jobs and variables are kept in Postgres");
-            // One pool serves every store.
-            let s = stores;
-            let stores = (
-                s.clone(),
-                s.clone(),
-                s.clone(),
-                s.clone(),
-                s.clone(),
-                s.clone(),
-                s.clone(),
-                s.clone(),
-                s.clone(),
-                s.clone(),
-                s.clone(),
-                s.clone(),
-                s.clone(),
-                s.clone(),
-                s.clone(),
-                s.clone(),
-                s.clone(),
-                s.clone(),
-                s.clone(),
-                s.clone(),
-                s.clone(),
-                s.clone(),
-                s,
-            );
+            let stores = every_store(&stores);
             // Claims held here hear of changes made on the other control planes on this database (decision 0043).
             let changes = Changes::shared(stores.0.change_feed())
                 .await
@@ -104,6 +78,7 @@ async fn main() -> anyhow::Result<()> {
                 weft_adapter_fakes::MemoryAbuse::default(),
                 weft_adapter_fakes::MemoryUploads::default(),
                 weft_adapter_fakes::MemoryAppStates::default(),
+                weft_adapter_fakes::MemoryNetworks::default(),
             );
             let state = AppState::<InMemory>::new(stores, RandomIds, SystemClock, sealer, &config);
             let state = with_weft_app(state, &config, weft_adapter_fakes::MemoryInstallations::default())?;
@@ -113,6 +88,36 @@ async fn main() -> anyhow::Result<()> {
 }
 
 /// Weft's GitHub App, when it is configured, its key read from its file once (decision 0045).
+/// One pool serves every store.
+fn every_store(s: &PgStores) -> StoreSet<Postgres> {
+    (
+        s.clone(),
+        s.clone(),
+        s.clone(),
+        s.clone(),
+        s.clone(),
+        s.clone(),
+        s.clone(),
+        s.clone(),
+        s.clone(),
+        s.clone(),
+        s.clone(),
+        s.clone(),
+        s.clone(),
+        s.clone(),
+        s.clone(),
+        s.clone(),
+        s.clone(),
+        s.clone(),
+        s.clone(),
+        s.clone(),
+        s.clone(),
+        s.clone(),
+        s.clone(),
+        s.clone(),
+    )
+}
+
 fn with_weft_app<S: Stores>(
     state: AppState<S>,
     config: &Config,

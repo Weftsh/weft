@@ -50,6 +50,7 @@ mod moving_relief;
 mod moving_undrain;
 mod moving_words;
 pub mod names;
+pub mod networks;
 pub mod offline;
 pub mod pinned;
 pub mod placing;
@@ -112,6 +113,7 @@ pub use metrics::{DEFAULT_MINUTES, MAX_ROWS_PER_BATCH, Metrics, MetricsError, Mi
 pub use moving::{Drained, MoveError, MoveStep, Moving};
 pub use moving_undrain::Undrained;
 pub use names::{Names, NamesError, Pass};
+pub use networks::{Networks, NetworksError};
 pub use offline::{Offline, OfflineError, Told, WATCHER};
 pub use pinned::pinned_productions;
 pub use placing::{Placing, app_of};

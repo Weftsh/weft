@@ -41,5 +41,5 @@ mod web_risk_settings;
 
 pub use config::{CloudApis, Config};
 pub use http::router;
-pub use state::{AppState, InMemory, Postgres, Stores};
+pub use state::{AppState, InMemory, Postgres, StoreSet, Stores};
 pub use web_risk_settings::WebRiskSettings;

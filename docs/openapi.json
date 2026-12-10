@@ -29,6 +29,10 @@
             },
             "type": "array"
           },
+          "private": {
+            "description": "Whether it has no public address: no visitor reaches it, only the projects in a network with it (decision 0167).",
+            "type": "boolean"
+          },
           "project": {
             "type": "string"
           },
@@ -1915,6 +1919,48 @@
           "from",
           "to",
           "phase"
+        ],
+        "type": "object"
+      },
+      "NetworkDeleted": {
+        "description": "What `networks.delete` did.",
+        "properties": {
+          "deleted": {
+            "description": "Whether the team had it.",
+            "type": "boolean"
+          },
+          "network": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "network",
+          "deleted"
+        ],
+        "type": "object"
+      },
+      "NetworkView": {
+        "description": "A network, as shown.",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "previews_reach_production": {
+            "description": "Whether a preview with no partner of its own branch reaches the other project's production.",
+            "type": "boolean"
+          },
+          "projects": {
+            "description": "The projects it holds, by name, in order; each reaches every other at `http://<project>.internal`.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "projects",
+          "previews_reach_production"
         ],
         "type": "object"
       },
@@ -5045,6 +5091,415 @@
         "x-weft-token": "a person's or the operator's; never an agent token"
       }
     },
+    "/v1/networks": {
+      "get": {
+        "operationId": "networks.list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/NetworkView"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "List the team's private networks and the projects each holds",
+        "tags": [
+          "networks"
+        ],
+        "x-weft-cli": "weft networks list",
+        "x-weft-mcp-tool": "list_networks",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      },
+      "post": {
+        "operationId": "networks.create",
+        "parameters": [
+          {
+            "description": "The same key on a retry gets the first answer back, and the write happens once",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "description": "Lowercase letters, digits and hyphens, up to 30",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkView"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Make a private network: the projects it holds reach each other at http://<project>.internal, and no other app reaches them that way",
+        "tags": [
+          "networks"
+        ],
+        "x-weft-cli": "weft networks create",
+        "x-weft-mcp-tool": "create_network",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      }
+    },
+    "/v1/networks/{network}": {
+      "delete": {
+        "operationId": "networks.delete",
+        "parameters": [
+          {
+            "description": "The network's name",
+            "in": "path",
+            "name": "network",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The same key on a retry gets the first answer back, and the write happens once",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkDeleted"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Delete a private network: its projects no longer reach each other through it",
+        "tags": [
+          "networks"
+        ],
+        "x-weft-cli": "weft networks delete",
+        "x-weft-mcp-tool": "delete_network",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      },
+      "get": {
+        "operationId": "networks.show",
+        "parameters": [
+          {
+            "description": "The network's name",
+            "in": "path",
+            "name": "network",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkView"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "The projects a private network holds, and what a preview with no partner of its branch reaches",
+        "tags": [
+          "networks"
+        ],
+        "x-weft-cli": "weft networks show",
+        "x-weft-mcp-tool": "get_network",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      }
+    },
+    "/v1/networks/{network}/previews-reach-production": {
+      "put": {
+        "operationId": "networks.previews_reach_production",
+        "parameters": [
+          {
+            "description": "The network's name",
+            "in": "path",
+            "name": "network",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The same key on a retry gets the first answer back, and the write happens once",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "state": {
+                    "description": "on or off",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "state"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkView"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Let a preview whose branch another project lacks call that project's production (on), or refuse it (off)",
+        "tags": [
+          "networks"
+        ],
+        "x-weft-cli": "weft networks previews-reach-production",
+        "x-weft-mcp-tool": "let_previews_reach_production",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      }
+    },
+    "/v1/networks/{network}/projects": {
+      "post": {
+        "operationId": "networks.add",
+        "parameters": [
+          {
+            "description": "The network's name",
+            "in": "path",
+            "name": "network",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The same key on a retry gets the first answer back, and the write happens once",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "project": {
+                    "description": "A project's name",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkView"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Put a project in a private network: it reaches the others there, and they reach it",
+        "tags": [
+          "networks"
+        ],
+        "x-weft-cli": "weft networks add",
+        "x-weft-mcp-tool": "add_to_network",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      }
+    },
+    "/v1/networks/{network}/projects/{project}": {
+      "delete": {
+        "operationId": "networks.remove",
+        "parameters": [
+          {
+            "description": "The network's name",
+            "in": "path",
+            "name": "network",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "A project's name",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The same key on a retry gets the first answer back, and the write happens once",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkView"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Take a project out of a private network: it and the others there no longer reach each other",
+        "tags": [
+          "networks"
+        ],
+        "x-weft-cli": "weft networks remove",
+        "x-weft-mcp-tool": "remove_from_network",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      }
+    },
     "/v1/projects": {
       "get": {
         "operationId": "projects.list",
@@ -5492,6 +5947,80 @@
         ],
         "x-weft-cli": "weft access deny",
         "x-weft-mcp-tool": "deny_access",
+        "x-weft-token": "one that reaches the project's production"
+      }
+    },
+    "/v1/projects/{name}/access/private": {
+      "put": {
+        "operationId": "access.private",
+        "parameters": [
+          {
+            "description": "The project's name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The same key on a retry gets the first answer back, and the write happens once",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "private": {
+                    "description": "on or off",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "private"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessView"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Give a project no public address (on): no visitor reaches it, only the projects in a private network with it, at http://<project>.internal; or give it its address back (off)",
+        "tags": [
+          "access"
+        ],
+        "x-weft-cli": "weft access private",
+        "x-weft-mcp-tool": "make_private",
         "x-weft-token": "one that reaches the project's production"
       }
     },

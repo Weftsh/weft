@@ -41,7 +41,7 @@ for previews what Vercel does, and at worst let no two apps talk unless they are
 - **Production calls production. A preview calls the target's preview of its own branch** (the newest ready build of
   that branch, as its preview name serves), as Vercel's Related Projects pairs them. Where the target has no preview of
   that branch, the call is refused (503, naming the branch), unless the network lets previews reach production
-  (`weft networks update shop --previews-reach-production`), Vercel's `defaultHost` made a setting. A preview never
+  (`weft networks previews-reach-production shop on`), Vercel's `defaultHost` made a setting. A preview never
   reaches production by default: it runs a branch's code.
 - **The router tells the target who called** in `x-weft-caller`, a JWT signed with the server's identity key that apps
   already hold (`WEFT_IDENTITY_KEY`, decision 0059): `sub` is `team:<team>:project:<name>:environment:<env>`, Vercel's
@@ -75,8 +75,8 @@ for previews what Vercel does, and at worst let no two apps talk unless they are
 A TLA+ model of caller ports (`specs/tla/CallerPorts.tla`): a port is handed to a new app only once the router has let
 it go and the app that had it can no longer send to it, so a call is never taken for another app's. The domain's rules
 (networks, which projects reach which, which deployment a call reaches, the caller's claims); the network store and its
-migration; the operations (`networks.list`, `networks.get`, `networks.create`, `networks.delete`, `networks.add`,
-`networks.remove`, `networks.update`, and `private` on `projects.update`) with the CLI, MCP and the dashboard's Networks
+migration; the operations (`networks.list`, `networks.show`, `networks.create`, `networks.delete`, `networks.add`,
+`networks.remove`, `networks.previews_reach_production`, and `access.private`) with the CLI, MCP and the dashboard's Networks
 page; the routing table's callers, targets and the team's servers' keys; the agent's caller ports, hosts file and
 forward; the router's caller listeners, its check and the caller header; the channel between routers; scenarios in
 `specs/features/private-networks.feature`, and a security test for each attack: a visitor asking for a private name, an

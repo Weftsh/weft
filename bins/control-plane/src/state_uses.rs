@@ -108,6 +108,11 @@ impl<S: Stores> AppState<S> {
         }
     }
 
+    /// The team's private networks (decision 0167).
+    pub fn networks(&self) -> weft_application::Networks<'_, S::Networks, S::Projects> {
+        weft_application::Networks { networks: &self.networks, projects: &self.projects }
+    }
+
     pub fn bypass(&self) -> Bypass<'_, S::Bypass, dyn Tokens, dyn Ids, dyn Clock> {
         Bypass { store: &self.bypass_tokens, tokens: &*self.tokens, ids: &*self.ids, clock: &*self.clock }
     }

@@ -7,6 +7,7 @@ pub use crate::args_blobs::BlobsCommand;
 pub use crate::args_deployments::{DeployArgs, DeploymentsCommand, UploadsCommand};
 pub use crate::args_firewall::FirewallCommand;
 pub use crate::args_jobs::JobsCommand;
+pub use crate::args_networks::NetworksCommand;
 pub use crate::args_project::{BypassCommand, DomainsCommand, EnvCommand};
 pub use crate::args_servers::{
     AgentsCommand, CloudsCommand, EdgeArgs, EdgeCommand, ServersCommand, StorageCommand,
@@ -172,6 +173,9 @@ pub enum Command {
     /// The addresses a project refuses or lets in alone, and how many requests each may send
     #[command(subcommand)]
     Firewall(FirewallCommand),
+    /// The team's private networks: the projects one holds reach each other at http://<project>.internal
+    #[command(subcommand)]
+    Networks(NetworksCommand),
     /// Queue and list a project's background jobs, POSTed to its production app once due
     #[command(subcommand)]
     Jobs(JobsCommand),
@@ -285,6 +289,13 @@ pub enum AccessCommand {
         project: String,
         /// on or off
         protect: String,
+    },
+    /// Give a project no public address (on): only its networks reach it. Or give it back (off)
+    Private {
+        /// The project's name
+        project: String,
+        /// on or off
+        private: String,
     },
 }
 

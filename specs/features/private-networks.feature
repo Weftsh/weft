@@ -34,7 +34,7 @@ Feature: Private networks between a team's apps
 
   Scenario: A private project has no public address, and its network still reaches it
     Given I ran `weft networks create shop` and `weft networks add shop web api`
-    When I run `weft projects update api --private`
+    When I run `weft access private api on`
     Then it prints "api is private: only its networks reach it, at http://api.internal."
     When the server refreshes its routes
     Then a visitor gets status 404 from "api.weft.test/"
@@ -66,7 +66,7 @@ Feature: Private networks between a team's apps
     And I ran `weft deploy web --branch feature/cart`, and the server took the job
     When the server refreshes its routes
     Then web's preview of feature/cart gets status 503 from "http://api.internal/", told "api has no preview of feature/cart, and shop keeps previews from production."
-    When I run `weft networks update shop --previews-reach-production`
+    When I run `weft networks previews-reach-production shop on`
     And the server refreshes its routes
     Then web's preview of feature/cart gets "api's production, called by web's preview of feature/cart" from "http://api.internal/"
 

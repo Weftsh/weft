@@ -37,6 +37,7 @@ mod logs;
 mod mcp_http;
 mod members;
 mod metrics;
+mod networks;
 mod oauth;
 mod oauth_consent;
 mod openapi;
@@ -69,10 +70,12 @@ pub(crate) use self::failure::Failure;
 pub(crate) use self::team::Team;
 use crate::state::{AppState, Stores};
 
-/// A project's firewall, background jobs, one-off commands and blobs, each module's own routes.
+/// A project's firewall, background jobs, one-off commands, blobs and uploads, and the team's private networks, each
+/// module's own routes.
 fn project_parts<S: Stores>() -> Router<AppState<S>> {
     let parts = firewall::routes::<S>().merge(jobs::routes::<S>()).merge(runs::routes::<S>());
-    parts.merge(blobs::routes::<S>()).merge(uploads::routes::<S>())
+    let parts = parts.merge(blobs::routes::<S>()).merge(uploads::routes::<S>());
+    parts.merge(networks::routes::<S>())
 }
 
 /// What agents call (`weft_contracts::AGENT_ROUTES`), each with a server's key or the agents' token.
@@ -101,11 +104,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
     let api = Router::new()
         .route("/v1/projects", post(projects::create::<S>).get(projects::list::<S>))
         .route("/v1/projects/{name}", get(projects::show::<S>).put(projects::update::<S>))
-        .route("/v1/projects/{name}/access", get(access::show::<S>))
-        .route("/v1/projects/{name}/access/allow", post(access::allow::<S>))
-        .route("/v1/projects/{name}/access/deny", post(access::deny::<S>))
-        .route("/v1/projects/{name}/access/production", put(access::protect_production::<S>))
-        .route("/v1/projects/{name}/share", post(access::share::<S>))
+        .merge(access::routes::<S>())
         .merge(project_parts::<S>())
         .merge(agent_updates::routes::<S>())
         .merge(abuse::routes::<S>())
@@ -268,6 +267,9 @@ mod freeze_tests;
 #[cfg(test)]
 #[path = "jobs_tests.rs"]
 mod jobs_tests;
+#[cfg(test)]
+#[path = "networks_tests.rs"]
+mod networks_tests;
 #[cfg(test)]
 #[path = "production_branch_tests.rs"]
 mod production_branch_tests;

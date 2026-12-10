@@ -55,6 +55,18 @@ pub(crate) const PROTECT_PRODUCTION: Operation = Operation {
     inputs: &[PROJECT, Input { name: "protect", summary: "on or off", required: true, flag: false }],
 };
 
+pub(crate) const PRIVATE: Operation = Operation {
+    id: "access.private",
+    guard: Guard::Production,
+    method: Method::Put,
+    path: "/v1/projects/{name}/access/private",
+    cli: &["access", "private"],
+    mcp_tool: "make_private",
+    summary: "Give a project no public address (on): no visitor reaches it, only the projects in a private network \
+              with it, at http://<project>.internal; or give it its address back (off)",
+    inputs: &[PROJECT, Input { name: "private", summary: "on or off", required: true, flag: false }],
+};
+
 pub(crate) const SHARE: Operation = Operation {
     id: "share.create",
     guard: Guard::Production,
