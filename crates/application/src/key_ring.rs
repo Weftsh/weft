@@ -108,6 +108,28 @@ impl<K: ?Sized> KeyRing<K> {
         self.keys().map(|keyed| &keyed.id).collect()
     }
 
+    /// The key it holds under `id`, if it holds one.
+    pub fn held(&self, id: &KeyId) -> Option<&Keyed<K>> {
+        self.keys().find(|keyed| &keyed.id == id)
+    }
+
+    /// The key a build of a revision gives its app: the one recorded for the revision while it is held, so a revision
+    /// built again keeps its app's key, and the one now used for anything else.
+    pub fn for_build(&self, recorded: Option<&KeyId>) -> &Keyed<K> {
+        recorded.and_then(|id| self.held(id)).unwrap_or(&self.using)
+    }
+
+    /// The key a revision's app holds, for what is sent to it: the one recorded for it while it is held. One with
+    /// none recorded was built before keys were, under the key a switched control plane moves away from, or under
+    /// the one used before any switch.
+    pub fn given(&self, recorded: Option<&KeyId>) -> &Keyed<K> {
+        match (recorded, self.phase) {
+            (Some(id), _) => self.held(id).unwrap_or(&self.using),
+            (None, KeyPhase::Switched) => self.other.as_ref().unwrap_or(&self.using),
+            (None, _) => &self.using,
+        }
+    }
+
     fn keys(&self) -> impl Iterator<Item = &Keyed<K>> {
         std::iter::once(&self.using).chain(&self.other)
     }
