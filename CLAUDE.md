@@ -472,6 +472,11 @@ down gets paid for again.
   hands them over as constructed style sheets, which a policy allows. The dashboard's layout carries it (decision 0120);
   a library that adds styles or scripts at run time is found with a `securitypolicyviolation` listener that logs each
   event's `sourceFile`, `lineNumber` and `columnNumber`.
+- Every confirm dialog in the dashboard opened at the window's top left, its title above it, and nothing failed: the UI
+  SDK resets a popover dialog's place in `@layer ui-sdk`, and under the page's CSP its styles are adopted sheets, which
+  come after the page's, so that layer was declared after Tailwind's and beat `left-1/2`. `globals.css` declares `@layer
+  ui-sdk;` before Tailwind, as the SDK's `writeStyle` says to; `startConfirming` holds each dialog wholly on screen. A
+  utility that does nothing: list the rules that match the element, sheet by sheet with their layers, adopted ones too.
 - CI's coverage gate read `weft-adapter-runc` at 0.00% while all 96 of its tests passed: GitHub's runners are Ubuntu
   26.04, whose `sudo` is sudo-rs, which ignores `-E` from 0.2.8 (it prints a warning, which nextest hides) and runs
   the command with a reset environment, so the tests run as root never saw `LLVM_PROFILE_FILE` and wrote their counts

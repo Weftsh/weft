@@ -14,6 +14,16 @@ const dialog = (page: Page) => page.getByRole("alertdialog");
 export async function startConfirming(page: Page, verb: string, subject: string): Promise<void> {
   await page.getByRole("button", { name: `${verb} ${subject}` }).click();
   await expect(dialog(page)).toBeVisible();
+  await expect.poll(() => onScreen(page), { message: "the dialog lies wholly on screen" }).toBe(true);
+}
+
+// A person reads what they confirm: the dialog lies wholly inside the window. The UI SDK's `@layer ui-sdk`, declared
+// after Tailwind's layers, once undid its centring and left it at the top left with its title above the page.
+async function onScreen(page: Page): Promise<boolean> {
+  const box = await dialog(page).boundingBox();
+  const window = page.viewportSize();
+  if (!box || !window) return false;
+  return box.x >= 0 && box.y >= 0 && box.x + box.width <= window.width && box.y + box.height <= window.height;
 }
 
 export async function typeAndConfirm(page: Page, verb: string, subject: string): Promise<void> {
