@@ -85,3 +85,14 @@ forward; the router's caller listeners, its check and the caller header; the cha
 app outside the network calling in, a preview calling production, a forged `x-weft-caller` from the internet, a call
 on a caller port the router has given to another app, and a server outside the team, or an app on one of its servers,
 claiming to be its router.
+
+## How the router and the agent meet
+
+The agent lists each app's caller port, with the revision that calls through it, in `callers.json` in the router's
+data directory; the router listens on each on the server's loopback, and writes back in `callers-held.json` which it
+listens on and for which revision. The agent forwards an app's calls to its port only once the router says it is that
+app's, and gives the port to another app only once the app before it is gone and the router has let it go, as
+`CallerPorts.tla` holds. A router taking over from another (decision 0115) binds each port as soon as the one before it
+lets go, within a quarter of a second, where visitors' sockets are handed over whole: a call made in that moment
+finds nothing listening and fails as a call to a peer that is restarting does. A call whose target runs on another of the team's servers is answered 503,
+saying so, until the channel between routers carries it.

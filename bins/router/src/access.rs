@@ -31,6 +31,8 @@ pub(crate) enum Seen {
     BypassToken,
     /// The server's own request: a cron, a background job or a smoke test, made with the key its agent keeps.
     ThisServer,
+    /// A call from another of the team's apps, which a network the two share let in (decision 0167).
+    Network(String),
     SentToSignIn,
     NoCredential,
     BadShareLink,
@@ -48,6 +50,7 @@ impl Seen {
             Self::ThisServer => {
                 "allowed this server's own request (a cron, a background job or a smoke test)".to_owned()
             }
+            Self::Network(caller) => format!("allowed a call from {caller} (a private network)"),
             Self::SentToSignIn => "sent a browser to sign in".to_owned(),
             Self::NoCredential => "refused a request with no session or token".to_owned(),
             Self::BadShareLink => "refused a share link that does not work".to_owned(),

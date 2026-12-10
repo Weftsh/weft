@@ -11,12 +11,22 @@ use crate::RouteEnvironment;
 /// What a server needs to serve calls inside its team's networks; absent while the team has none.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Calls {
-    /// Every project of the team, by name: each app's `/etc/hosts` names them all, so a call to one its networks
-    /// do not reach is answered with why rather than not found.
-    pub projects: Vec<String>,
+    /// The team's id, which a caller's claims name it by.
+    #[serde(default)]
+    pub team: String,
+    /// Every project of the team: each app's `/etc/hosts` names them all, so a call to one its networks do not
+    /// reach is answered with why rather than not found.
+    pub projects: Vec<CallProject>,
     pub networks: Vec<CallNetwork>,
     /// Every app of the projects in a network, wherever it runs.
     pub apps: Vec<InternalApp>,
+}
+
+/// One of the team's projects, as a call names it and as its networks hold it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CallProject {
+    pub id: String,
+    pub name: String,
 }
 
 /// One of the team's networks: the projects it holds, by id.
@@ -48,4 +58,26 @@ pub struct InternalApp {
     /// production branch that production does not serve, which calls but is never called.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host: Option<String>,
+}
+
+/// The file in the router's data directory where the agent lists the caller ports it wants listened on.
+pub const CALLERS_FILE: &str = "callers.json";
+
+/// The file the router writes back once it listens on each port it lists, for the agent to wait on before it forwards
+/// an app's calls there (`specs/tla/CallerPorts.tla`: a port is forwarded only once its listener is the app's).
+pub const CALLERS_HELD_FILE: &str = "callers-held.json";
+
+/// The ports on the server's loopback, one per app in a network, that its calls to `<project>.internal` reach the
+/// router on; the port is how the router knows which app called, since nothing an app sends can say so.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CallerPorts {
+    pub ports: Vec<CallerPort>,
+}
+
+/// One app's caller port.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CallerPort {
+    pub port: u16,
+    /// The revision whose processes call through it.
+    pub revision: String,
 }

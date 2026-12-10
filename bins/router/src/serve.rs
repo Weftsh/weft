@@ -28,6 +28,10 @@ use crate::state::RouterState;
 use crate::waking;
 
 pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Request) -> Response {
+    // An app's call inside its team's networks (decision 0167), which came in on its caller port.
+    if let Some(caller) = request.extensions().get::<crate::calls::Caller>().cloned() {
+        return crate::calls::answer(&state, &caller, request).await;
+    }
     let host = request
         .headers()
         .get(header::HOST)
@@ -91,13 +95,19 @@ pub(crate) async fn for_route(
     let (method, uri) = (request.method().clone(), request.uri().clone());
     let address = request.extensions().get::<Visitor>().map(|visitor| visitor.0);
     let this_server = request.extensions().get::<firewall::ThisServer>().is_some();
-    let asked = preview::Asked { method: &method, uri: &uri, headers: request.headers(), this_server };
+    let call = request.extensions_mut().remove::<crate::calls::Internal>();
+    let internal = call.as_ref().map(|call| call.label.as_str());
+    let asked =
+        preview::Asked { method: &method, uri: &uri, headers: request.headers(), this_server, internal };
     let passed = match preview::gate(state, &route, &asked, address) {
         Ok(passed) => passed,
         Err(answered) => return answered,
     };
     // Before the build's middleware, routes or app see it: the identity the app reads is the server's or none.
     identity::tell_app(state, host, passed.person.as_deref(), request.headers_mut());
+    if let Some(call) = call {
+        call.tell(request.headers_mut());
+    }
     let compiled = match state.compiled(&route) {
         Ok(compiled) => compiled,
         // The reason (a path on this server) is for the operator's log, never for a visitor.

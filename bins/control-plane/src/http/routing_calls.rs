@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use weft_contracts::{CallNetwork, Calls, InternalApp, RouteEnvironment};
+use weft_contracts::{CallNetwork, CallProject, Calls, InternalApp, RouteEnvironment};
 use weft_domain::network::Network;
 use weft_domain::{EnvTarget, OurDomains, Placement, Project, ProjectId, app_names};
 use weft_ports::Routed;
@@ -28,6 +28,7 @@ pub(super) fn calls(
         .filter(|(project, _)| joined.contains(&project.id))
         .flat_map(|(project, list)| apps_of(project, list, placements, ours))
         .collect();
+    let team = networks.first().map(|network| network.team.to_string()).unwrap_or_default();
     let networks = networks
         .iter()
         .map(|network| CallNetwork {
@@ -37,7 +38,11 @@ pub(super) fn calls(
         })
         .collect();
     Some(Calls {
-        projects: projects.iter().map(|project| project.name.to_string()).collect(),
+        team,
+        projects: projects
+            .iter()
+            .map(|project| CallProject { id: project.id.to_string(), name: project.name.to_string() })
+            .collect(),
         networks,
         apps,
     })

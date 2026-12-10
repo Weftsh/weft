@@ -16,6 +16,7 @@ pub mod app_states;
 pub mod billing;
 mod blobs;
 pub mod bypass;
+pub mod caller;
 pub mod catalog;
 mod catalog_abuse;
 mod catalog_access;
@@ -54,6 +55,7 @@ pub mod idempotency;
 pub mod identity;
 pub mod import;
 pub mod jobs;
+mod jwt;
 pub mod logs;
 pub mod mcp;
 pub mod members;
@@ -86,7 +88,9 @@ pub use agent::{
     AGENT_ROUTES, AgentHello, AssignedJob, Claimed, HostRoute, MAX_HOLD_SECONDS, MissingBuild, Report,
     RouteEnvironment, RouterLoad, RoutesFor, RoutingTable, Upstreams, WEBHOOK_ROUTES, WentBack, Work,
 };
-pub use agent_calls::{CallNetwork, Calls, InternalApp};
+pub use agent_calls::{
+    CALLERS_FILE, CALLERS_HELD_FILE, CallNetwork, CallProject, CallerPort, CallerPorts, Calls, InternalApp,
+};
 pub use agent_jobs::{AssignedDelivery, Deliveries, DeliveryClaim, DeliveryReport, MOST_DELIVERING};
 pub use agent_moves::{MoveReached, MoveReport, RouteMove};
 pub use agents::{RolloutView, StuckView, TookView, Update};
@@ -100,6 +104,7 @@ pub use bypass::{
     BYPASS_COOKIE, BYPASS_HEADER, BypassCreated, BypassDigest, BypassList, BypassRevoked, BypassView,
     CreateBypass, SET_BYPASS_COOKIE_HEADER,
 };
+pub use caller::{CALLER_HEADER, CallerClaims};
 pub use catalog::OPERATIONS;
 pub use clouds::{
     CloudDisconnected, CloudServerCreated, CloudServerDestroyed, CloudView, ConnectCloud, SetLimit,
