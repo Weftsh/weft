@@ -41,7 +41,9 @@ curl -H "Host: hello.weft.localhost" http://127.0.0.1:8080/        # the build, 
 
 ## Releases and agent updates
 
-Releases are made by the Release workflow, started by hand. Every file in one has a provenance attestation
+Releases are made by the Release workflow, started by hand, on a commit the heavy suites have passed: the vercel.json
+corpus deployed as well as before, an upgrade from the two releases before it, and the PRD's load targets met
+(decision 0174). Every file in one has a provenance attestation
 (`gh attestation verify <file> --repo Weftsh/weft` names the commit and the workflow run that built it), and the
 release's SBOM lists every dependency, Rust and JavaScript. Its `SHA256SUMS` is signed with Weft's release key, which
 every agent checks before it takes the release (decision 0069): the workflow needs the `WEFT_RELEASE_SIGNING_KEY`

@@ -347,3 +347,20 @@ fn self_host_keeps_previews_on_a_domain_of_their_own() {
     let settings = function(&script, "write_settings");
     in_self_host(settings, "echo \"WEFT_PREVIEWS_DOMAIN=$previews_domain\"");
 }
+
+const HEAVY_WORKFLOW: &str = include_str!("../../../.github/workflows/heavy.yml");
+
+/// A release waits on the suites the PRD holds it to (decision 0174), each a job of the heavy workflow by that name, so
+/// a job renamed there cannot leave a release waiting on nothing.
+#[test]
+fn a_release_waits_on_the_conformance_upgrade_and_load_suites() {
+    let waits = RELEASE_WORKFLOW
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("WAITS_ON: "))
+        .expect("the Release workflow names the suites it waits on");
+    let waits: Vec<&str> = waits.split_whitespace().collect();
+    assert_eq!(waits, ["conformance-judge", "upgrade", "load"]);
+    for job in waits {
+        assert!(HEAVY_WORKFLOW.contains(&format!("\n  {job}:\n")), "heavy.yml has no job {job}");
+    }
+}

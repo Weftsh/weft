@@ -10,12 +10,14 @@
 # to npm at the same version with npm's provenance (decision 0105), from the NPM_TOKEN secret: without it that job
 # fails, saying so, and the release stands. A version needs its own section in CHANGELOG.md, which becomes the
 # release's notes (decision 0110): rename `## Unreleased` to `## <version> (<date>)` in a commit before starting.
+# And the commit must have passed the heavy suites a release waits on (decision 0174): run Heavy suites on it first
+# with `-f suites="conformance upgrade load"`.
 #
 # With `rehearse` ticked it makes, packs, sums and signs everything as a release would, installs the CLI from what it
 # packed, and keeps it all as the run's artifact, publishing nothing: no tag, no release, no attestation, nothing on
 # npm (whose publish it runs with --dry-run). It needs none of the secrets: it signs with Weft's key when it is set,
 # checking it as a release does, and otherwise with a key made for the run; its notes are `## Unreleased`, and the
-# conformance corpus is not asked for. So the first release is not the first time this workflow runs:
+# heavy suites a release waits on are not asked for. So the first release is not the first time this workflow runs:
 #   gh api -X POST repos/Weftsh/weft/actions/workflows/release.yml/dispatches -f ref=main \
 #     -f 'inputs[version]=0.0.0-rehearsal' -f 'inputs[rehearse]=true'
 name: Release
@@ -86,18 +88,25 @@ jobs:
             echo "::error::the WEFT_RELEASE_PUBLIC_KEY variable is not a raw Ed25519 public key in hex (64 digits)"
             exit 1
           }
-      # Any drop in the corpus's pass rate blocks a release (PRD, "Host config compatibility"; decision 0131): the heavy
-      # suites' conformance judge must have passed on this very commit (`-f suites=conformance`).
-      - name: The vercel.json corpus deployed on this commit at least as well as it did before
+      # What the PRD holds a release to, each passed by the heavy suites on this very commit (decision 0174): any drop
+      # in the vercel.json corpus's pass rate blocks a release (conformance-judge, decision 0131), every release
+      # candidate is upgraded to from the two releases before it (upgrade, decision 0116), and the load targets are
+      # met before release (load, decision 0118). They may pass in one run or in several.
+      - name: The heavy suites a release waits on passed on this commit
         if: ${{ !inputs.rehearse }}
         env:
           GH_TOKEN: ${{ github.token }}
+          WAITS_ON: conformance-judge upgrade load
         run: |
-          for run in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/heavy.yml/runs?head_sha=$GITHUB_SHA&per_page=100" --jq '.workflow_runs[].id'); do
-            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" \
-              --jq '.jobs[] | select(.name == "conformance-judge" and .conclusion == "success") | .id' | grep -q . && exit 0
+          passed=$(for run in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/heavy.yml/runs?head_sha=$GITHUB_SHA&per_page=100" --jq '.workflow_runs[].id'); do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "success") | .name'
+          done)
+          missing=""
+          for job in $WAITS_ON; do
+            grep -qxF "$job" <<< "$passed" || missing="$missing ${job%-judge}"
           done
-          echo "::error::the conformance corpus has not passed on $GITHUB_SHA: run Heavy suites on it with suites=conformance first"
+          [ -z "$missing" ] && exit 0
+          echo "::error::not yet passed on $GITHUB_SHA:$missing. Run them on it first: gh api -X POST repos/$GITHUB_REPOSITORY/actions/workflows/heavy.yml/dispatches -f ref=$GITHUB_REF_NAME -f 'inputs[suites]=${missing# }'"
           exit 1
 
   build:
