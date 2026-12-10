@@ -50,6 +50,7 @@ impl ServerStore for MemoryServers {
             router_down: report.router_down,
             edge_ready: report.edge_ready,
             builds_ahead: report.builds_ahead,
+            plain_processes: report.plain_processes,
             router_key: report.router_key.clone(),
             offline_since: None,
         });
@@ -66,6 +67,7 @@ impl ServerStore for MemoryServers {
         record.router_down = report.router_down;
         record.edge_ready = report.edge_ready;
         record.builds_ahead = report.builds_ahead;
+        record.plain_processes = report.plain_processes;
         Ok(true)
     }
 
@@ -244,6 +246,7 @@ impl ServerStore for MemoryServers {
             router_down: false,
             edge_ready: false,
             builds_ahead: false,
+            plain_processes: false,
             router_key: None,
             offline_since: None,
         };
