@@ -42,8 +42,9 @@ CRIU for its unprivileged mode ("the setup of rootless containers might make thi
   Where releases come from is its unit's (`WEFT_RELEASES`), never the agent's. About to exit, it waits for the calls
   under way to be answered, and the agent's calls wait for it to answer again (15 s at most), so a restart is never
   taken for its apps stopping.
-- **CRIU is installed** where the system's own archive has it (Ubuntu from 26.04); where it does not, the
-  service says so as it starts, and freeze stays a cold stop there.
+- **CRIU is installed** where the system's own archive has it (Ubuntu from 26.04), and on Ubuntu 24.04, whose archive
+  has none, from CRIU's own PPA (decision 0168); where neither can, the service says so as it starts, and freeze stays
+  a cold stop there.
 
 ## Consequences
 

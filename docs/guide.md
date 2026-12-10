@@ -486,7 +486,8 @@ each deployment's row in the dashboard.
 A frozen app keeps what it had in memory where its container can be snapshotted (decisions 0052 and 0132), which
 takes root with the capabilities CRIU needs, and CRIU (`apt install criu` from Ubuntu 26.04; CRIU's PPA on 24.04).
 On a server Weft installs, the agent is not root: its apps run in Weft's runtime service, a service of root's beside
-it that only the agent's user may ask, and the install puts CRIU in where the system's archive has it. An agent run
+it that only the agent's user may ask, and the install puts CRIU in: from the system's archive, or on Ubuntu 24.04,
+whose archive has none, from CRIU's own PPA, trusted by its key alone and for CRIU alone (decision 0168). An agent run
 as root snapshots its apps itself. Freezing then checkpoints each process a wake would start, into
 `/var/lib/weft-runtime/snapshots/` (or `<data>/snapshots/` for an agent that is root), readable by root alone, and
 the request that wakes it is answered by the same process, restored where it was (0.14 s for a Node
