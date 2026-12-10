@@ -49,6 +49,7 @@ impl HopKey {
         let provider = provider();
         let verifier =
             Pinned { allowed: vec![pinned], algorithms: provider.signature_verification_algorithms };
+        // nosemgrep: tls-verification-off -- not off: `Pinned` takes only the key the table lists for that server
         let mut config = rustls::ClientConfig::builder_with_provider(provider)
             .with_protocol_versions(&[&rustls::version::TLS13])?
             .dangerous()
@@ -117,6 +118,7 @@ fn no_tls12() -> Error {
     Error::General("the channel between routers speaks TLS 1.3 alone".to_owned())
 }
 
+// nosemgrep: tls-verification-off -- a pin, stricter than an authority: the table's key alone, proven by the handshake
 impl ServerCertVerifier for Pinned {
     fn verify_server_cert(
         &self,
