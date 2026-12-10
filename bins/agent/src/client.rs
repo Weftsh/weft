@@ -10,7 +10,8 @@ use weft_contracts::{
 #[derive(Clone)]
 pub(crate) struct Client {
     base: String,
-    token: String,
+    /// The server's key, shared by every clone, so a key one call is handed serves the next (decision 0176).
+    key: std::sync::Arc<crate::server_key::ServerKey>,
     server: String,
     /// What it tells the control plane its server has, for placement.
     memory_mb: Option<u64>,
@@ -75,13 +76,14 @@ impl Client {
             .timeout_global(Some(limit))
             .build()
             .into();
-        let (base, token, server) = (base.to_owned(), token.to_owned(), server.to_owned());
+        let key = std::sync::Arc::new(crate::server_key::ServerKey::at_start(data_dir, token));
+        let (base, server) = (base.to_owned(), server.to_owned());
         let (folder, data_dir) = (crate::missing::folder_id(data_dir), data_dir.to_owned());
         let router_key = crate::this_server::router_key(&data_dir);
         let started_ms = now_ms();
         Self {
             base,
-            token,
+            key,
             server,
             memory_mb,
             cpus,
@@ -275,6 +277,7 @@ impl Client {
         let answer = request.config().timeout_global(Some(crate::folder::FETCH_WITHIN)).build().call();
         let mut answer =
             answer.map_err(|e| format!("cannot reach the control plane at {}: {e}", self.base))?;
+        self.key.heard(answer.headers());
         let status = answer.status().as_u16();
         if !(200..300).contains(&status) {
             let text = answer.body_mut().read_to_string().unwrap_or_default();
@@ -285,7 +288,7 @@ impl Client {
     }
 
     fn bearer(&self) -> String {
-        format!("Bearer {}", self.token)
+        self.key.bearer()
     }
 
     /// Has the control plane publish a DNS-01 value the router beside it proves the previews wildcard with
@@ -311,6 +314,7 @@ impl Client {
                 format!("cannot reach the control plane at {}: {e}", self.base),
             )
         })?;
+        self.key.heard(response.headers());
         let status = response.status().as_u16();
         if (200..300).contains(&status) {
             return Ok(());
@@ -340,6 +344,7 @@ impl Client {
                 format!("cannot reach the control plane at {}: {e}", self.base),
             )
         })?;
+        self.key.heard(response.headers());
         let status = response.status().as_u16();
         let text = response
             .body_mut()

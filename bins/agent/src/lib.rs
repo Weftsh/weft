@@ -47,6 +47,7 @@ mod runtime_service;
 mod runtime_update;
 mod runtimes;
 mod screenshot;
+mod server_key;
 mod shelf;
 mod smoke;
 mod socket;
