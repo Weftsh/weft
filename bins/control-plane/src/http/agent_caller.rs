@@ -4,7 +4,6 @@
 use axum::extract::{Request, State};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use weft_application::ServerKeys;
 use weft_contracts::ErrorCode;
 use weft_domain::{ServerId, TeamId};
 
@@ -12,6 +11,7 @@ use super::agent::unavailable;
 use super::auth::bearer;
 use super::failure::Failure;
 use super::same;
+use super::server_key;
 use crate::state::{AppState, Stores};
 use weft_ports::ServerStore;
 
@@ -54,22 +54,28 @@ pub(super) async fn require_agent<S: Stores>(
 ) -> Response {
     let Some(token) = bearer(request.headers()) else { return refused() };
     let operators = state.agent_token.as_deref().is_some_and(|ours| same(token.as_bytes(), ours.as_bytes()));
-    let caller = if operators {
-        AgentCaller { team: TeamId::first(), server: None }
-    } else if let Some(key) = (ServerKeys { auth: state.server_keys.as_ref() }).check(token) {
+    let (caller, called) = if operators {
+        (AgentCaller { team: TeamId::first(), server: None }, None)
+    } else if let Some(called) = server_key::checked(&state, token) {
         // A key is never revoked by itself: its server is, when it is removed, destroyed or buried, and is asked
         // after on every call, so a removed server's key stops at once on every control plane.
-        match state.servers.retired(&key.server).await {
+        match state.servers.retired(&called.key.server).await {
             Ok(false) => {}
-            Ok(true) => return removed(&key.server),
+            Ok(true) => return removed(&called.key.server),
             Err(error) => return unavailable(error).into_response(),
         }
-        AgentCaller { team: key.team, server: Some(key.server) }
+        server_key::record(&state, &called).await;
+        let caller = AgentCaller { team: called.key.team.clone(), server: Some(called.key.server.clone()) };
+        (caller, Some(called))
     } else {
         return refused();
     };
     request.extensions_mut().insert(caller);
-    next.run(request).await
+    let mut response = next.run(request).await;
+    if let Some(called) = &called {
+        server_key::hand_over(called, &mut response);
+    }
+    response
 }
 
 fn removed(server: &ServerId) -> Response {

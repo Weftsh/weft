@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use weft_application::key_ring::KeyPhase;
-use weft_ports::{MessageAuth, Sealer, Signer};
+use weft_ports::{KeyId, MessageAuth, Sealer, Signer};
 
 use super::{BEFORE, LOST, NEXT, SecretKeyError, SecretKeys};
 
@@ -94,4 +94,24 @@ fn values_under_a_lost_key_are_let_go_only_when_the_operator_says() {
     assert!(held(OLD, &[(LOST, "1")]).lost);
     assert!(!held(OLD, &[(LOST, "0")]).lost);
     assert_eq!(keys(Some(OLD), &[(LOST, "maybe")]).unwrap_err(), SecretKeyError::BadLost("maybe".to_owned()));
+}
+
+#[test]
+fn a_servers_record_is_written_when_its_key_changes_and_once_a_minute_otherwise() {
+    use std::time::{Duration, Instant};
+
+    use crate::secret_keys::{RECORD_AGAIN, Recorded};
+
+    let recorded = Recorded::default();
+    let (server, old, new) = (
+        weft_domain::ServerId::parse("srv_1").unwrap(),
+        KeyId::parse("old").unwrap(),
+        KeyId::parse("new").unwrap(),
+    );
+    let now = Instant::now();
+    assert!(recorded.due(&server, &old, now), "nothing written yet");
+    recorded.wrote(&server, &old, now);
+    assert!(!recorded.due(&server, &old, now + Duration::from_secs(1)), "written a second ago");
+    assert!(recorded.due(&server, &new, now + Duration::from_secs(1)), "another key");
+    assert!(recorded.due(&server, &old, now + RECORD_AGAIN), "another control plane may have written since");
 }

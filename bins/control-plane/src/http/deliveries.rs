@@ -4,6 +4,7 @@
 //! (a change of the team's) or the next one comes due.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Json;
@@ -17,7 +18,7 @@ use weft_domain::{
     AppKey, BackgroundJob, BackgroundJobId, DELIVERY_LEASE, EnvTarget, Outcome, ProjectId, ProjectSlug,
     ServerId, TeamId, production_host,
 };
-use weft_ports::{BackgroundJobStore, ServerStore};
+use weft_ports::{BackgroundJobStore, MessageAuth, ServerStore};
 
 use super::agent::unavailable;
 use super::agent_caller::AgentCaller;
@@ -58,8 +59,11 @@ async fn claim<S: Stores>(
             _ => state.background_jobs.claim(&projects, &server, now, most).await.map_err(JobsError::from)?,
         };
         if !claimed.is_empty() || hold.is_none() || most == 0 || state.changes.closing() {
+            let under =
+                super::app_key::delivered_under(&state, claimed.iter().map(|job| &job.project).collect());
+            let under = under.await?;
             let deliveries =
-                claimed.iter().filter_map(|job| assigned(&state, &agent.team, &here, job)).collect();
+                claimed.iter().filter_map(|job| assigned(&state, &agent.team, &here, &under, job)).collect();
             return Ok(Json(Deliveries { deliveries }));
         }
         let next = state.background_jobs.next_due(&projects).await.map_err(JobsError::from)?;
@@ -125,15 +129,18 @@ async fn production_here<S: Stores>(
         .collect())
 }
 
-/// A claimed job as the agent delivers it: to production's host, with the app's own key.
+/// A claimed job as the agent delivers it: to production's host, with the app's own key, under the key its
+/// production was given while the secret key changes (`under`).
 fn assigned<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     here: &BTreeMap<ProjectId, ProjectSlug>,
+    under: &BTreeMap<ProjectId, Arc<dyn MessageAuth>>,
     job: &BackgroundJob,
 ) -> Option<AssignedDelivery> {
     let name = here.get(&job.project)?;
     let key = AppKey { team: team.clone(), project: name.clone(), environment: EnvTarget::Production };
+    let auth = under.get(&job.project).unwrap_or(&state.app_keys);
     Some(AssignedDelivery {
         job: job.id.to_string(),
         project: name.to_string(),
@@ -141,7 +148,7 @@ fn assigned<S: Stores>(
         path: job.path.as_str().to_owned(),
         payload: job.payload.clone(),
         attempt: job.delivery.attempts,
-        key: AppKeys { auth: state.app_keys.as_ref() }.issue(&key),
+        key: AppKeys { auth: auth.as_ref() }.issue(&key),
         lease_seconds: DELIVERY_LEASE.as_secs(),
     })
 }

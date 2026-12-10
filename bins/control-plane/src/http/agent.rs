@@ -5,7 +5,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, Path, State};
 use std::time::Duration;
 
-use weft_application::{AppKeys, MoveStep};
+use weft_application::MoveStep;
 use weft_contracts::{AgentHello, AssignedJob, Claimed, ErrorCode, MAX_HOLD_SECONDS, MoveReached, Report};
 use weft_domain::{
     AppKey, BuildEnd, DeployUrls, EnvTarget, JobId, JobKind, OurDomains, Project, RevisionId, RevisionStatus,
@@ -103,7 +103,7 @@ async fn claim_one<S: Stores>(
     // And the app's own key, where the API is and its project's name (decision 0057).
     if let Some(found) = projects.get(project) {
         let key = AppKey { team: team.clone(), project: found.name.clone(), environment: target };
-        AppKeys { auth: state.app_keys.as_ref() }.give(&mut env, &key, &state.public_url);
+        super::app_key::give(state, (project, revision), &mut env, &key).await?;
     }
     // A private repository is read with a token for it alone, from the team's own installation (decision 0045).
     let token = super::github_app::token_for_build(state, team, project, revision.as_str(), repo).await;

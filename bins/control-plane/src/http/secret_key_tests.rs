@@ -1,18 +1,25 @@
 //! A change of the secret key through the control plane's own stores (decision 0176): what one control plane sealed,
 //! another switched to the next key reads, seals again, and leaves for a control plane holding the new key alone.
 
-use axum::http::{Method, StatusCode};
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode, header};
 use serde_json::{Value, json};
+use tower::ServiceExt;
+use weft_adapter_crypto::key_id;
 use weft_application::rekey::Tally;
-use weft_ports::SealedKind;
+use weft_application::{AppKeys, ServerKeys};
+use weft_contracts::SERVER_KEY_HEADER;
+use weft_domain::{ServerId, TeamId};
+use weft_ports::{KeyedServers, SealedKind};
 
 use super::router;
-use super::tests::{State, authed, state};
+use super::tests::{State, TOKEN, authed, call, state};
 use crate::rekeying;
-use crate::secret_keys::{BEFORE, SecretKeys};
+use crate::secret_keys::{BEFORE, NEXT, SecretKeys};
 
 const OLD: &str = "1111111111111111111111111111111111111111111111111111111111111111";
 const NEW: &str = "2222222222222222222222222222222222222222222222222222222222222222";
+const NEXT_ONE: &str = "3333333333333333333333333333333333333333333333333333333333333333";
 
 fn keys(key: &str, beside: &[(&str, &str)]) -> SecretKeys {
     let found =
@@ -75,9 +82,137 @@ async fn a_control_plane_holding_no_key_a_value_is_under_does_not_start() {
     let refused = rekeying::said(&keys_held, &standing).unwrap_err();
     assert!(refused.starts_with("2 variables are sealed under no key this control plane holds"), "{refused}");
 
-    let accepting_the_wrong_key = old.with_secret_keys(keys(NEW, &[(crate::secret_keys::NEXT, OLD)]));
+    let accepting_the_wrong_key = old.with_secret_keys(keys(NEW, &[(NEXT, OLD)]));
     assert_eq!(
         tally(&accepting_the_wrong_key, SealedKind::Variables).await,
         Tally { kept: 2, ..Tally::default() }
     );
+}
+
+/// srv_1's key, as a control plane on `key` alone signs it.
+fn server_key(key: &str) -> String {
+    let ring = keys(key, &[]);
+    ServerKeys { auth: ring.server_keys.as_ref() }.issue(&TeamId::first(), &ServerId::parse("srv_1").unwrap())
+}
+
+/// srv_1 asks for a build with `key`: how it was answered, the build it was handed, and the key handed back to it.
+async fn claimed(app: &axum::Router, key: &str) -> (StatusCode, Value, Option<String>) {
+    let request = Request::post("/v1/agent/claim")
+        .header(header::AUTHORIZATION, format!("Bearer {key}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(json!({"server": "srv_1"}).to_string()))
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let handed = response.headers().get(SERVER_KEY_HEADER).map(|value| value.to_str().unwrap().to_owned());
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    (status, serde_json::from_slice(&body).unwrap_or(Value::Null), handed)
+}
+
+#[tokio::test]
+async fn a_switched_control_plane_hands_a_server_calling_with_its_old_key_its_new_one() {
+    let (old, new) = (server_key(OLD), server_key(NEW));
+    let switched = router(state().with_secret_keys(keys(NEW, &[(BEFORE, OLD)])));
+    let (status, _, handed) = claimed(&switched, &old).await;
+    assert_eq!(
+        (status, handed.as_deref()),
+        (StatusCode::OK, Some(new.as_str())),
+        "its key under the new key"
+    );
+    assert_eq!(claimed(&switched, &new).await.2, None, "a server on the new key is handed nothing");
+    let forged = ServerKeys { auth: keys(NEXT_ONE, &[]).server_keys.as_ref() }
+        .issue(&TeamId::first(), &ServerId::parse("srv_1").unwrap());
+    let (status, _, handed) = claimed(&switched, &forged).await;
+    assert_eq!((status, handed), (StatusCode::UNAUTHORIZED, None), "a key it never signed gets nothing");
+
+    let accepting = router(state().with_secret_keys(keys(OLD, &[(NEXT, NEW)])));
+    for key in [&old, &new] {
+        let (status, _, handed) = claimed(&accepting, key).await;
+        assert_eq!(
+            (status, handed),
+            (StatusCode::OK, None),
+            "accepted, and nothing handed before the switch"
+        );
+    }
+}
+
+#[tokio::test]
+async fn each_server_is_counted_by_the_key_it_last_called_with() {
+    let state = state().with_secret_keys(keys(NEW, &[(BEFORE, OLD)]));
+    let app = router(state.clone());
+    let new_key = key_id(NEW).unwrap();
+    let off = || async { state.servers.servers_off(&new_key).await.unwrap().len() };
+    let (old, new) = (server_key(OLD), server_key(NEW));
+    claimed(&app, &new).await;
+    assert_eq!(
+        off().await,
+        1,
+        "srv_1's first call made its record, before which there was nothing to write on"
+    );
+    claimed(&app, &new).await;
+    assert_eq!(off().await, 0, "srv_1 called with its key under the new key");
+    claimed(&app, &old).await;
+    assert_eq!(off().await, 1, "and then with its old one again, which a record written once would miss");
+    claimed(&app, &new).await;
+    assert_eq!(off().await, 0);
+}
+
+/// srv_1 builds `branch` of `shop` and reports it built: the app's key the build was given.
+async fn built(app: &axum::Router, server: &str, branch: &str) -> String {
+    let deploy = json!({"branch": branch});
+    let (status, made) =
+        call(app, Method::POST, "/v1/projects/shop/deployments", Some(deploy), Some(TOKEN)).await;
+    assert!(status.is_success(), "{made}");
+    let (status, claimed, _) = claimed(app, server).await;
+    assert_eq!(status, StatusCode::OK, "{claimed}");
+    let job = claimed["job"]["id"].as_str().unwrap();
+    let done = json!({"server": "srv_1", "succeeded": true});
+    let (status, _) =
+        call(app, Method::POST, &format!("/v1/agent/jobs/{job}/report"), Some(done), Some(server)).await;
+    assert_eq!(status, StatusCode::OK);
+    claimed["job"]["work"]["env"]["WEFT_TOKEN"].as_str().unwrap().to_owned()
+}
+
+/// The app's key a delivery of a job queued for `shop` now carries.
+async fn delivered(app: &axum::Router, server: &str) -> String {
+    let job = json!({"path": "/api/email"});
+    assert_eq!(
+        call(app, Method::POST, "/v1/projects/shop/jobs", Some(job), Some(TOKEN)).await.0,
+        StatusCode::OK
+    );
+    let claim = json!({"server": "srv_1", "most": 8});
+    let (_, claimed) = call(app, Method::POST, "/v1/agent/deliveries/claim", Some(claim), Some(server)).await;
+    let delivery = &claimed["deliveries"][0];
+    let done = json!({"server": "srv_1", "attempt": 1, "status": 200});
+    let report = format!("/v1/agent/deliveries/{}/report", delivery["job"].as_str().unwrap());
+    call(app, Method::POST, &report, Some(done), Some(server)).await;
+    delivery["key"].as_str().unwrap().to_owned()
+}
+
+fn signed_under(key: &str, app_key: &str) -> bool {
+    AppKeys { auth: keys(key, &[]).app_keys.as_ref() }.check(app_key).is_some()
+}
+
+#[tokio::test]
+async fn an_app_keeps_its_key_and_its_jobs_until_it_is_deployed_again_under_the_new_key() {
+    let old = state().with_secret_keys(keys(OLD, &[]));
+    let before = router(old.clone());
+    let shop = json!({"name": "shop", "repo": "acme/shop"});
+    assert_eq!(authed(&before, Method::POST, "/v1/projects", Some(shop)).await.0, StatusCode::CREATED);
+    let first = built(&before, &server_key(OLD), "main").await;
+    assert!(signed_under(OLD, &first));
+
+    let switched = router(old.clone().with_secret_keys(keys(NEW, &[(BEFORE, OLD)])));
+    let server = server_key(NEW);
+    assert_eq!(
+        delivered(&switched, &server).await,
+        first,
+        "production built before the switch keeps its jobs"
+    );
+    let second = built(&switched, &server, "main").await;
+    assert!(
+        signed_under(NEW, &second) && !signed_under(OLD, &second),
+        "a build since the switch, under the new key"
+    );
+    assert_eq!(delivered(&switched, &server).await, second, "and production's jobs go with it");
 }

@@ -86,7 +86,8 @@ pub use access::{AccessView, ChangeAccess, ProjectAccess, ProtectProduction, Set
 pub use activity::ActivityView;
 pub use agent::{
     AGENT_ROUTES, AgentHello, AssignedJob, Claimed, HostRoute, MAX_HOLD_SECONDS, MissingBuild, Report,
-    RouteEnvironment, RouterLoad, RoutesFor, RoutingTable, Upstreams, WEBHOOK_ROUTES, WentBack, Work,
+    RouteEnvironment, RouterLoad, RoutesFor, RoutingTable, SERVER_KEY_HEADER, Upstreams, WEBHOOK_ROUTES,
+    WentBack, Work,
 };
 pub use agent_calls::{
     CALLERS_FILE, CALLERS_HELD_FILE, CallNetwork, CallProject, CallServer, CallerPort, CallerPorts, Calls,
