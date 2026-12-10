@@ -52,12 +52,14 @@ impl Agent {
     /// 0158), and the runtime each repository asks for fetched from nodejs.org
     /// and the npm registry, and Hugo or Zola from GitHub's releases, unless `WEFT_NODE_DIST` is set empty (decisions
     /// 0090, 0157).
-    pub fn standard(mut config: Config) -> std::io::Result<Self> {
+    pub fn standard(config: Config) -> std::io::Result<Self> {
+        // Before anything that takes time: the agent before this one may have sent the router apps that went with it
+        // (decision 0034), and until this one can ask its runtime what runs, the router holds their requests.
+        if let Err(reason) = crate::apps::leave_out_the_unanswered(&config.data_dir) {
+            eprintln!("could not tell the router what answers: {reason}");
+        }
         let source = Box::new(GitSource::new(config.git_base.clone()));
         let (runtime, runner, contained) = runtimes::chosen(&config)?;
-        let images = runtimes::images();
-        config.screenshot_image = runtimes::screenshots(config.screenshot_image, contained, images.is_some());
-        config.ruby_image = runtimes::systems(config.ruby_image, contained, images.is_some());
         let toolchains = config
             .node_dist
             .as_deref()
@@ -70,7 +72,16 @@ impl Agent {
             .transpose()
             .map_err(std::io::Error::other)?;
         let mut agent = Self::new(config, source, runner, runtime);
-        agent.images = images;
+        // Before the slower checks below: the agent before this one may have remembered apps that went with it,
+        // whose requests the router would send where nothing listens (decision 0034).
+        if let Err(reason) = agent.apps.publish_what_runs() {
+            eprintln!("could not tell the router what runs: {reason}");
+        }
+        agent.images = runtimes::images();
+        let buildah = agent.images.is_some();
+        let config = &mut agent.config;
+        config.screenshot_image = runtimes::screenshots(config.screenshot_image.take(), contained, buildah);
+        config.ruby_image = runtimes::systems(config.ruby_image.take(), contained, buildah);
         Ok(match toolchains {
             Some(toolchains) => agent.with_toolchains(toolchains),
             None => agent,

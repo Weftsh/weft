@@ -22,6 +22,16 @@ while the agent restarts?
   process's output reached the control plane, so no log line is sent twice or lost.
 - **systemd signals the agent alone** (`KillMode=process` in its unit): the default would kill every process
   the agent started, whatever the agent did.
+- **The router is sent only what runs** (amended 10 December 2026). A port remembered in `apps.json` is sent to
+  the router only while the runtime lists its process running: a hand run found that after a restart of the
+  whole stack, whose apps went with it, the router sent requests to ports nothing listened on and answered 502 until
+  the agent had started each again. As it starts, before its runtime exists, the agent leaves out every address
+  it sent that refuses a connection within 200 ms (6 ms after the agent was started, in the hand run), then
+  sends what its runtime lists running once that runtime is up (0.6 s); afterwards it leaves out a
+  process that exits until it runs again, and keeps its port, so one the runtime could not list for a moment comes
+  back as it was. A request for an app with no replica waits for one as it would for a wake (two seconds for a
+  browser, then a page that reloads itself; thirty for anything else, then a retryable 503); an uptime check is
+  answered at once. A request the router sends on before the agent's first step is still answered 502.
 
 ## Why
 

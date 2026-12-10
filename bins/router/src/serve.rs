@@ -8,7 +8,7 @@ use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use weft_contracts::{HostRoute, RouteMove, Upstreams};
+use weft_contracts::{HostRoute, Upstreams};
 
 use crate::challenges::First;
 use crate::files::{self, Site};
@@ -272,15 +272,10 @@ impl<'a> Target<'a> {
             }
         };
         // The replica with the fewest requests in flight, held as busy until the answer has been sent.
-        let found = moving::replica(self.state, self.route, self.matched, wants_a_page(&request)).await;
+        let wait = moving::replica_wait(self.state, &request);
+        let found = moving::replica(self.state, self.route, self.matched, wait).await;
         let Some((upstream, at_replica)) = found else {
-            if matches!(self.route.moving, Some(RouteMove::Arrived { .. })) && wants_a_page(&request) {
-                return waking::moving_page(self.host);
-            }
-            let mut starting =
-                text(StatusCode::SERVICE_UNAVAILABLE, "This app is starting: try again in a moment.");
-            starting.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from_static("2"));
-            return starting;
+            return moving::not_started(self.host, self.route, wants_a_page(&request));
         };
         let visitor = request.extensions().get::<Visitor>().map(|visitor| visitor.0);
         let path_and_query = query.map_or_else(|| path.to_owned(), |query| format!("{path}?{query}"));
@@ -297,7 +292,7 @@ impl<'a> Target<'a> {
 }
 
 /// An uptime check, which never wakes an app (decision 0055).
-fn is_uptime_check(request: &Request) -> bool {
+pub(crate) fn is_uptime_check(request: &Request) -> bool {
     request.headers().get(header::USER_AGENT).is_some_and(|agent| agent == weft_domain::UPTIME_USER_AGENT)
 }
 

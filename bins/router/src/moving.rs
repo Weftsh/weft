@@ -1,9 +1,10 @@
 //! Requests for an app moving between servers (decision 0071), as this server's part in the move says. One leaving is
 //! held, as during a wake, until it has moved; then, as for one that has moved, each request is sent on to the router
 //! at its new server, which decides who may open it, over the channel between routers where both have keys (decision
-//! 0167, `hopped`), so the visitor it names is believed from this router alone. One arriving is held too: the server it leaves sends its
-//! requests here from the switch, a claim before this server's own table says it arrived. What waits past the wait
-//! a wake has gets a retryable 503, never nothing.
+//! 0167, `hopped`), so the visitor it names is believed from this router alone. One arriving is held too: the server
+//! it leaves sends its requests here from the switch, a claim before this server's own table says it arrived. So is
+//! one its agent is starting again after the server restarted (decision 0034, `replica`). What waits past the wait a
+//! wake has gets a retryable 503, never nothing.
 
 use std::net::IpAddr;
 use std::sync::Arc;
@@ -88,23 +89,46 @@ pub(crate) async fn answer(
     (response, false)
 }
 
-/// The replica of `route`'s app to send a request to, as `RouterState::send_to_replica` chooses it; for an app that
-/// has just moved here, waited for as during a wake while it starts.
+/// The replica of `route`'s app to send a request to, as `RouterState::send_to_replica` chooses it; for an app that has
+/// none yet (one that has just moved here, or one its agent is starting again after the server restarted, which it
+/// sends the router only once it listens), waited for as during a wake. An uptime check is never held: it says how
+/// the app is now.
 pub(crate) async fn replica(
     state: &RouterState,
     route: &HostRoute,
     matched: &Matched,
-    browser: bool,
+    wait: Duration,
 ) -> Option<(String, InFlight)> {
-    let arrived = matches!(route.moving, Some(RouteMove::Arrived { .. }));
-    let (page_after, hard_limit) = state.wake_waits;
-    let deadline = tokio::time::Instant::now() + if browser { page_after } else { hard_limit };
+    let deadline = tokio::time::Instant::now() + wait;
     loop {
         let found = state.send_to_replica(route, matched);
-        if found.is_some() || !arrived || tokio::time::Instant::now() >= deadline {
+        if found.is_some() || tokio::time::Instant::now() >= deadline {
             return found;
         }
         tokio::time::sleep(LOOK_AGAIN).await;
+    }
+}
+
+/// How long `request` waits for a replica its app does not have yet: a browser until it is shown a page, an uptime
+/// check not at all, anything else up to the hard limit.
+pub(crate) fn replica_wait(state: &RouterState, request: &Request) -> Duration {
+    let (page_after, hard_limit) = state.wake_waits;
+    if serve::is_uptime_check(request) {
+        Duration::ZERO
+    } else if serve::wants_a_page(request) {
+        page_after
+    } else {
+        hard_limit
+    }
+}
+
+/// What a request for `route`'s app on `host` gets when it has no replica after its wait: a browser a page that
+/// reloads itself, anything else a retryable 503.
+pub(crate) fn not_started(host: &str, route: &HostRoute, browser: bool) -> Response {
+    match route.moving {
+        Some(RouteMove::Arrived { .. }) if browser => waking::moving_page(host),
+        _ if browser => waking::starting_page(host),
+        _ => waking::still_starting(),
     }
 }
 

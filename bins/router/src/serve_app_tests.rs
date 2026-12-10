@@ -1,6 +1,8 @@
 //! A build that is an app: the router passes what its files do not answer to the app, where the agent
 //! says it listens.
 
+use std::time::Duration;
+
 use axum::extract::Request;
 use axum::http::{HeaderMap, StatusCode, Version};
 use axum::routing::any;
@@ -73,7 +75,12 @@ fn data(upstream: Option<&str>, output_directory: Option<&str>) -> TempDir {
 }
 
 async fn send(dir: &TempDir, request: Request) -> (StatusCode, HeaderMap, String) {
-    let response = router(std::sync::Arc::new(RouterState::new(dir.path()))).oneshot(request).await.unwrap();
+    answer(RouterState::new(dir.path()), request).await
+}
+
+/// What `state`'s router answers `request`.
+async fn answer(state: RouterState, request: Request) -> (StatusCode, HeaderMap, String) {
+    let response = router(std::sync::Arc::new(state)).oneshot(request).await.unwrap();
     let (status, headers) = (response.status(), response.headers().clone());
     let body = response.into_body().collect().await.unwrap().to_bytes();
     (status, headers, String::from_utf8_lossy(&body).into_owned())
@@ -147,13 +154,49 @@ async fn serves_an_apps_built_files_and_passes_the_rest_on() {
     assert!(send(&dir, request("GET", "/api", "")).await.2.starts_with("GET | /api |"));
 }
 
+/// Waits short enough for a test: a browser's page after 100 ms, anything else told to try again after 300 ms.
+fn short_waits(dir: &TempDir) -> RouterState {
+    RouterState::new(dir.path()).with_wake_waits(Duration::from_millis(100), Duration::from_millis(300))
+}
+
 #[tokio::test]
-async fn says_an_app_is_starting_until_it_listens() {
+async fn says_an_app_is_starting_when_it_does_not_listen_in_time() {
     let dir = data(None, None);
-    let (status, headers, body) = send(&dir, request("GET", "/", "")).await;
+    let (status, headers, body) = answer(short_waits(&dir), request("GET", "/", "")).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(headers["retry-after"], "2");
     assert!(body.contains("starting"));
+    let mut page = request("GET", "/", "");
+    page.headers_mut().insert("accept", "text/html".parse().unwrap());
+    let (status, headers, body) = answer(short_waits(&dir), page).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(headers["content-type"].to_str().unwrap().starts_with("text/html"));
+    assert!(body.contains("Starting api.weft.test") && body.contains("http-equiv=\"refresh\""), "{body}");
+}
+
+/// The server restarted and its apps with it: the agent sends the router none of them until each listens again, and
+/// a request meanwhile waits for its app rather than being refused.
+#[tokio::test]
+async fn holds_a_request_until_its_app_listens() {
+    let dir = data(None, None);
+    let held = tokio::spawn(answer(RouterState::new(dir.path()), request("GET", "/orders", "")));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!held.is_finished(), "answered before the app listened");
+    let upstreams = json!({"upstreams": {"prj_1/rev_1": echo_app().await}});
+    std::fs::write(dir.path().join("upstreams.json"), upstreams.to_string()).unwrap();
+    let (status, _, body) = held.await.unwrap();
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.starts_with("GET | /orders |"), "{body}");
+}
+
+/// An uptime check says how the app is now (decision 0055): it is never held for an app that is not running.
+#[tokio::test]
+async fn tells_an_uptime_check_at_once_that_the_app_is_not_running() {
+    let dir = data(None, None);
+    let mut check = request("GET", "/", "");
+    check.headers_mut().insert("user-agent", weft_domain::UPTIME_USER_AGENT.parse().unwrap());
+    let answered = tokio::time::timeout(Duration::from_secs(5), send(&dir, check)).await;
+    assert_eq!(answered.expect("held an uptime check").0, StatusCode::SERVICE_UNAVAILABLE);
 }
 
 #[tokio::test]

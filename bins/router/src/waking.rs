@@ -1,6 +1,6 @@
-//! What a visitor sees while a frozen app wakes (decision 0017), or moves between servers (decision 0071): after two
-//! seconds a browser gets a page that says so and reloads itself; anything else waits up to the hard limit, then
-//! gets a retryable 503.
+//! What a visitor sees while a frozen app wakes (decision 0017), moves between servers (decision 0071) or is started
+//! again on its server (decision 0034): after two seconds a browser gets a page that says so and reloads itself;
+//! anything else waits up to the hard limit, then gets a retryable 503.
 
 use std::time::Duration;
 
@@ -43,6 +43,17 @@ pub(crate) fn moving_page(host: &str) -> Response {
     let said =
         "This app is moving to another server, and starts there in a moment; this page reloads by itself.";
     reloading(&format!("Moving {host}"), said)
+}
+
+/// The page a browser sees while its server starts the app again (after the server or its agent restarted): it
+/// reloads itself too.
+pub(crate) fn starting_page(host: &str) -> Response {
+    reloading(&format!("Starting {host}"), "This app is starting on its server; this page reloads by itself.")
+}
+
+/// For a program that waited the whole hard limit on an app its server is starting.
+pub(crate) fn still_starting() -> Response {
+    retry_after(plain(StatusCode::SERVICE_UNAVAILABLE, "This app is starting: try again in a moment."), "2")
 }
 
 /// For a program that waited the whole hard limit on an app moving between servers.

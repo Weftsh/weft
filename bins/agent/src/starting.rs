@@ -149,6 +149,7 @@ impl Apps {
         }
         let key = Upstreams::key(&process.project, &process.revision);
         self.listening().insert(process.id.clone(), (key, port));
+        self.down().remove(&process.id);
         self.remember();
         Ok(())
     }

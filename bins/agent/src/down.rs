@@ -1,0 +1,94 @@
+//! A web process that is not running is left out of what the router is sent (`upstreams.json`): one that exited, or
+//! one the agent before this one remembered but which went while no agent ran (a restart of the server or of its
+//! runtime). The router then holds its requests until it listens again, where it had sent them to a port nothing
+//! listened on and answered 502. It stays remembered, so a process the runtime could not list for a moment is sent
+//! again, on the port it has, as soon as it is listed running.
+//!
+//! Until the agent has a runtime to ask, which takes it half a second of checks, or seconds more for a runtime service
+//! still starting after the server booted, it leaves out each address nothing answers on
+//! (`leave_out_the_unanswered`): after a reboot, every one.
+
+use std::collections::BTreeSet;
+use std::net::{SocketAddr, TcpStream};
+use std::path::Path;
+use std::sync::{MutexGuard, PoisonError};
+use std::time::Duration;
+
+use weft_contracts::Upstreams;
+use weft_ports::ProcessStatus;
+
+use super::Apps;
+
+/// How long an address on this server may take to take a connection before it counts as answering nothing.
+const ANSWERS_WITHIN: Duration = Duration::from_millis(200);
+
+/// The first thing an agent does: of what the agent before it sent the router, leaves out each address that refuses
+/// a connection, keeping the generation it had (this agent's own first write comes after it).
+pub(crate) fn leave_out_the_unanswered(data_dir: &Path) -> Result<(), String> {
+    let Ok(bytes) = std::fs::read(data_dir.join("upstreams.json")) else { return Ok(()) };
+    let mut upstreams: Upstreams =
+        serde_json::from_slice(&bytes).map_err(|e| format!("cannot read upstreams.json: {e}"))?;
+    let before: usize = upstreams.upstreams.values().map(Vec::len).sum();
+    for addresses in upstreams.upstreams.values_mut() {
+        addresses.retain(|address| answers(address));
+    }
+    upstreams.upstreams.retain(|_, addresses| !addresses.is_empty());
+    let after: usize = upstreams.upstreams.values().map(Vec::len).sum();
+    if after == before {
+        return Ok(());
+    }
+    eprintln!(
+        "{} of the {before} apps' addresses the router was sent answer nothing: it holds their requests",
+        before - after
+    );
+    send(data_dir, &upstreams)
+}
+
+fn answers(address: &str) -> bool {
+    address.parse::<SocketAddr>().is_ok_and(|at| TcpStream::connect_timeout(&at, ANSWERS_WITHIN).is_ok())
+}
+
+/// Writes what the router is sent, atomically, so it never reads half a file.
+pub(super) fn send(data_dir: &Path, upstreams: &Upstreams) -> Result<(), String> {
+    let written = serde_json::to_vec_pretty(upstreams).map_err(std::io::Error::other).and_then(|json| {
+        std::fs::create_dir_all(data_dir)?;
+        let temp = data_dir.join(".upstreams.json.tmp");
+        std::fs::write(&temp, json)?;
+        std::fs::rename(&temp, data_dir.join("upstreams.json"))
+    });
+    written.map_err(|e| format!("cannot write upstreams.json: {e}"))
+}
+
+impl Apps {
+    pub(super) fn down(&self) -> MutexGuard<'_, BTreeSet<String>> {
+        self.down.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Leaves out each remembered web process `actual` does not list as running, and sends again each that runs
+    /// again; whether what is sent changed.
+    pub(super) fn follow_running(&self, actual: &[(String, weft_ports::ProcessStatus)]) -> bool {
+        let running: BTreeSet<&str> = actual
+            .iter()
+            .filter(|(_, status)| matches!(status, ProcessStatus::Running))
+            .map(|(id, _)| id.as_str())
+            .collect();
+        let gone: BTreeSet<String> =
+            self.listening().keys().filter(|id| !running.contains(id.as_str())).cloned().collect();
+        let mut down = self.down();
+        let changed = *down != gone;
+        *down = gone;
+        changed
+    }
+
+    /// Sends the router only what runs, before anything else this agent does: the agent before it may have
+    /// remembered apps that went with it.
+    pub(crate) fn publish_what_runs(&self) -> Result<(), String> {
+        let _turn = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
+        self.follow_running(&self.runtime.processes());
+        self.write_upstreams().map(|_| ())
+    }
+}
+
+#[cfg(test)]
+#[path = "down_tests.rs"]
+mod tests;
