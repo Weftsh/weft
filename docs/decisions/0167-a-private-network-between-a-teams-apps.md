@@ -1,67 +1,85 @@
 # 0167: A private network between a team's apps
 
-Date: 2026-12-09. Status: proposed; waiting on the maintainer's answers below before any of it is built.
+Date: 2026-12-09, settled 2026-12-10. Status: accepted.
 
 ## Question
 
 The maintainer asked, on 9 December 2026, whether Weft has what Vercel's rivals call a private network: of ten apps on
-a server, a backend that only its frontend may reach, and nothing else able to talk to either. Vercel has nothing of
-the kind between projects; Render (private services), Railway (`<service>.railway.internal`) and Fly.io (`.internal`
-names on its WireGuard network) do. What does Weft offer, and how would it work across a team's servers?
+a server, a backend that only its frontend may reach, and nothing else able to talk to either. On 10 December they
+answered the questions this decision first asked: build it now ("we need to get the network part figured out"), do
+for previews what Vercel does, and at worst let no two apps talk unless they are in the same private network.
 
-## What holds today
+## What Vercel does
 
-- **No app reaches another around the router** (decision 0166): every app process, build and one-off command runs in a
-  network of its own, and nothing on the server's loopback is in its reach: not another app's port, not the router,
-  not the agent. So "nothing else on the server can talk to either app" already holds, except through the front door.
-- **The front door is the router**, and every project has one: its production and previews have public names. A
-  backend's production can be kept to the people and programs it lets in (protect production, decision 0019's access
-  policy): its frontend then calls it over HTTPS with a bypass token in a variable (decision 0009), and anyone without
-  one is refused. That is today's answer, and it works on one server or across several, but the backend still has a
-  public address, its frontend holds a secret, and every call leaves the server and comes back.
+- **No private network between projects.** Every Vercel project is reached over public HTTPS. Secure Compute
+  (Enterprise) puts a project's environments (production, preview, custom), each on its own choice of network, into a
+  private network with fixed IPs that peers with the customer's own cloud: a way out to their VPC, not between Vercel
+  projects.
+- **"Only the frontend may call the backend" is a token, not a network.** Each function holds an OIDC token naming its
+  team, project and environment (`sub` is `owner:<team>:project:<name>:environment:<env>`); a backend checks it and
+  refuses anyone else, ideally holding each environment to its own (production only, say).
+- **Previews pair by branch: Related Projects.** `vercel.json`'s `relatedProjects` (at most three, one repository)
+  fills `VERCEL_RELATED_PROJECTS`; `@vercel/related-projects` 1.1.1 (its code read, not run) gives a preview the related
+  project's preview of the same branch (`preview.branch`), production its production (`production.alias`, else
+  `.url`), and otherwise the `defaultHost` the app passes: Vercel itself chooses no fallback.
 
-## Proposal
+## Decision
 
-- **A project can be private**: it has no public address. Its names are not published in DNS, the router answers
-  "No app is deployed" to any visitor who asks for them, and it can have no custom domain. Its previews are private too.
-- **A private project names the projects of its team that may reach it** (`weft network allow backend --from
-  frontend`); none may until it says so. A project that is not private keeps its public address and may name callers
-  as well, so that they reach it without leaving the server.
-- **An allowed caller reaches it at `http://<project>.internal`**, plain HTTP inside the team's servers, with no
-  secret in the caller's code: the name is in its container's `/etc/hosts`, and the caller's network (decision 0166)
-  has one more forward out, to a port the router listens on for that caller alone on the server's loopback. The router
-  knows who is calling by the port the call arrived on, which no other app can reach, checks that the target allows
-  it, and serves the request as it serves any other: the target's replicas, woken if it is frozen, in its access log
-  with the caller named. A caller also gets `WEFT_INTERNAL_URL_<PROJECT>` with the same address.
-- **Production reaches production; a preview reaches the target's preview of the same branch where there is one, and
-  its production otherwise.** A preview runs a branch's code, so a target may also say that previews do not reach its
-  production at all.
-- **Across servers, on the team's mesh.** The PRD's Phase 4 joins a team's servers in an encrypted WireGuard mesh so
-  that every router can forward to a replica on any of them ("Cross-server routing"). A call for a target on another
-  server goes from the caller's router to the target's router over that mesh, named with the caller, and the target's
-  router believes the name only from the mesh. The mesh is held to routers: an app's outgoing connections leave as
-  the server's own (decision 0166), so the server's firewall keeps every process but the router off the mesh's
-  addresses, or the routers sign each call with a key apps never see. Until the mesh exists, a private project's
-  callers are placed on its server, or a call across servers goes over the public routers' HTTPS with a signed caller
-  header (the question below).
+- **A network is a team's, and holds projects.** `weft networks create shop`, `weft networks add shop frontend
+  backend`. Two apps reach each other only when one network holds both their projects; a project may be in several
+  (`admin` and `backend` in one, `frontend` and `backend` in another, and `frontend` never reaches `admin`). With no
+  network, no app reaches another except through its public address, as today.
+- **A project can be private**: it has no public address. Its names are not published in DNS, it can have no custom
+  domain, and the router answers any visitor who asks for one of its names as it answers a name it does not serve.
+  Only its networks reach it. Its previews are private too.
+- **An app calls a peer at `http://<project>.internal`**, plain HTTP, with no secret in its code: the router serves
+  the call. Each app container (decision 0166) gets one more forward out, from port 80 on its own loopback to a port
+  on the server's loopback that the router listens on for that app alone (its caller port), and its `/etc/hosts`
+  names every project of its team at `127.0.0.1`; the agent rewrites that file in place as projects come and go, so a
+  running app reaches a project added after it started. The router knows the caller by the port the call came in on,
+  which no other app can reach. A project not reachable is answered 403 with why.
+- **Production calls production. A preview calls the target's preview of its own branch** (the newest ready build of
+  that branch, as its preview name serves), as Vercel's Related Projects pairs them. Where the target has no preview of
+  that branch, the call is refused (503, naming the branch), unless the network lets previews reach production
+  (`weft networks update shop --previews-reach-production`), Vercel's `defaultHost` made a setting. A preview never
+  reaches production by default: it runs a branch's code.
+- **The router tells the target who called** in `x-weft-caller`, a JWT signed with the server's identity key that apps
+  already hold (`WEFT_IDENTITY_KEY`, decision 0059): `sub` is `team:<team>:project:<name>:environment:<env>`, Vercel's
+  OIDC shape, with the caller's project, environment and branch, for the target's host, good for 60 seconds. A
+  visitor's `x-weft-caller` is dropped, as their `x-weft-identity` is.
+- **A call inside a network is let in by the network.** It does not meet the target's firewall, rate limit or preview
+  sign-in (those judge the internet's visitors); it wakes a frozen target, and the target's access log names the
+  caller.
+- **Across a team's servers, router to router**, over the router's own HTTPS port. Each server has a router key of its
+  own, made beside its identity key in its data directory and never shown to an app; its agent reports the public half,
+  and each routing table names the team's servers with theirs. A call for a target on another server goes there in a
+  TLS connection whose certificate both ends pin to those keys (`hop.weft.internal`, with a client certificate), and the
+  receiving router believes the caller only on such a connection and checks it against its own table. Never by the
+  connection's address: an app's own connections leave its server from the server's address (decision 0166). Phase 4's
+  WireGuard mesh can carry the same calls later; nothing here waits for it.
+- **The same channel carries what the router believes from the team's other servers.** Today the router believes a
+  moved app's forwarded visitor, and an edge server's PROXY header, by the sending server's address, which an app on
+  that server shares. A moving app's requests go over the channel instead, and an edge server signs each PROXY header
+  with its router key (a PROXY v2 TLV). Until both land, one of a team's apps on its edge server or a move's source
+  could name any visitor address to another of its projects: same team only (decision 0041), and fixed in this work.
+- **`relatedProjects` in `vercel.json` works**: each entry names a project of the team (by Weft's id, its name, or the
+  Vercel id it was imported from), and builds and apps get `VERCEL_RELATED_PROJECTS` as Vercel fills it, with Weft's
+  names: production's, and the same branch's preview only where one is ready, so Vercel's helper falls back to the
+  app's own `defaultHost` where Vercel's would. A private related project is left out: it has no HTTPS name to give.
+- **Only where apps have networks of their own.** A server that runs apps as plain processes (no runc or pasta, or a
+  laptop) gives no app a network of its own, so nothing there can tell one caller from another: its apps get no caller
+  port, and `weft diagnose` says why.
 
-## Questions for the maintainer
+## What it builds, in order
 
-1. **When:** before 0.1.0 (the hosted beta), or with Phase 4 (GA) and the mesh it builds anyway?
-2. **Across servers before the mesh:** keep a private project and its callers on one server (placement and moves
-   follow it), or carry calls between servers over the routers' public HTTPS, signed with a key the team's routers
-   share? The first is simplest and holds nothing new; the second needs every router to have a certificate for a name
-   a private project does not publish.
-3. **Previews:** may a preview reach a target's production when the target has no preview of its branch, or only when
-   the target says so?
-
-## What it would build, in order
-
-A TLA+ model of a caller removed while its calls are in flight (no router serves a call the target no longer allows
-once it holds the table that says so); the domain's rules (private, callers, which deployment a call reaches); the
-project store and its migration; the operations (`network.get`, `network.set`, `network.allow`, `network.deny`) in
-the contract, with the CLI, MCP and the dashboard's Network section; the routing table's callers and ports; the
-agent's forward and hosts entry; the router's per-caller listeners and the check; scenarios in
-`specs/features/private_network.feature`, and a security test for each attack: a visitor asking for a private name, an
-app that is not a caller asking for it, a caller asking for a target that dropped it, and a forged caller header from
-the internet.
+A TLA+ model of caller ports (`specs/tla/CallerPorts.tla`): a port is handed to a new app only once the router has let
+it go and the app that had it can no longer send to it, so a call is never taken for another app's. The domain's rules
+(networks, which projects reach which, which deployment a call reaches, the caller's claims); the network store and its
+migration; the operations (`networks.list`, `networks.get`, `networks.create`, `networks.delete`, `networks.add`,
+`networks.remove`, `networks.update`, and `private` on `projects.update`) with the CLI, MCP and the dashboard's Networks
+page; the routing table's callers, targets and the team's servers' keys; the agent's caller ports, hosts file and
+forward; the router's caller listeners, its check and the caller header; the channel between routers; scenarios in
+`specs/features/private-networks.feature`, and a security test for each attack: a visitor asking for a private name, an
+app outside the network calling in, a preview calling production, a forged `x-weft-caller` from the internet, a call
+on a caller port the router has given to another app, and a server outside the team, or an app on one of its servers,
+claiming to be its router.

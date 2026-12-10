@@ -186,6 +186,11 @@ The first release, 0.1.0, will hold everything below.
 - Builds kept in your bucket, with their dependency, image and page caches; a build made while the bucket is away
   reaches it once it is back.
 - Import a project, its variables and domains from Vercel.
+- Private networks: put a team's projects in a network (`weft networks`) and their apps call each other at
+  `http://<project>.internal` through the router, with no secret in their code, on one server or across the team's;
+  apps no network joins never reach each other but through their public addresses, and a private project has none.
+  Production calls production and a preview the same branch's preview, as Vercel's Related Projects pairs them; the app
+  is told who called in a header the server signs.
 
 ### Security
 
