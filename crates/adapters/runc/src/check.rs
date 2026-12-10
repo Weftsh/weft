@@ -11,10 +11,10 @@ use crate::log;
 use crate::{Engine, RuncRuntime};
 
 /// gVisor's platform that runs wherever runsc does, if slowly: each system call is caught with `ptrace`.
-const ANYWHERE: &str = "ptrace";
+pub(crate) const ANYWHERE: &str = "ptrace";
 
 /// How long the container gets to say its word.
-const GRACE: Duration = Duration::from_secs(5);
+pub(crate) const GRACE: Duration = Duration::from_secs(5);
 
 /// What a check runs: eight commands, each started by the shell and waited for, then a word. A command that waits
 /// for another it started is where a runsc built wrong dies (Ubuntu 26.04's sentry panics as the shell waits, decision

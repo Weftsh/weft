@@ -353,7 +353,9 @@ down gets paid for again.
   `WEFT_GVISOR_PLATFORM`. A runsc `delete` without `--force` left such sandboxes running (114 after one test run): runsc
   has `delete --force` and `list --format json` as runc does, so pass them through unchanged. Rootless runsc cannot
   start in a user namespace the config names: under gVisor rootless, the config names none. Find leftover sandboxes
-  with `pgrep -a runsc` and kill those whose `--root` folder is gone.
+  with `pgrep -a runsc` and kill those whose `--root` folder is gone. 20261207.2's systrap runs here as root but never
+  runs a rootless sandbox's app (its output stays empty, its sandbox up): a test of an agent that is not root chooses
+  its platform as that agent does, by a check started rootless as `nobody` (`with_runsc::not_root::engine`).
 - gVisor's tests passed here and failed now and then on CI, an app's output empty and its sandbox gone: Ubuntu 26.04's
   runsc (20240729) panicked "running on goroutine 824633732608 (task goroutine for kernel.Task ... is 0)" as a shell
   waited for a command it started. It reads goroutine ids at the wrong place in Go's runtime (that "id" is a heap
@@ -493,6 +495,12 @@ down gets paid for again.
   first). runc checkpoints with `CRIU_PMC_OFF=1`: see [`docs/solutions/criu-and-runc.md`](docs/solutions/criu-and-runc.md),
   9. A CRIU assertion that only some runs hit points at an app's memory layout: read CRIU's source at the line it names
   (Ubuntu's `.orig.tar.xz`, unpacked and read, never built).
+- A server read offline for good while its agent ran: the session's disk had filled, `eprintln!` panicked in the agent's
+  loops that print (jobs, crons, house-keeping) and each ended alone, while two that print nothing while idle kept the
+  process up, so systemd (`Restart=always`) never started it again. A loop meant to last as long as its process ends the
+  process when it ends (`together` in `bins/agent/src/held.rs`). `gdb -batch -p <pid> -ex 'thread apply all bt 3'` shows
+  which loops a process has left; to try a full disk, give a program its output on a 64 KB tmpfs (`mount -t tmpfs -o
+  size=64k`), padded to a whole page (tmpfs fills a page it has already handed out), then fill the rest.
 
 ## Map
 
@@ -510,7 +518,7 @@ down gets paid for again.
 | `crates/adapters/config-dockerfile` (`weft-adapter-config-dockerfile`) | adapter | ConfigSource for a Dockerfile: the app is the image it builds, checked line by line for instructions Docker knows, with a warning for those Weft does not apply | `weft-domain`, `weft-ports` |
 | `crates/adapters/config-procfile` (`weft-adapter-config-procfile`) | adapter | ConfigSource for a Procfile: web and worker processes, the release phase, and cron jobs, a `cron` process whose command starts with its schedule | `weft-domain`, `weft-ports` |
 | `crates/adapters/config-vercel` (`weft-adapter-config-vercel`) | adapter | ConfigSource for vercel.json, honoured key by key (every key not applied listed as a warning); for platform.json, Weft's own file (vercel.json's keys that Weft applies, said the same way, crons that run a command, and a Procfile's processes), every key checked against its published schema; and for the Build Output API v3 a build leaves in .vercel/output (routes, static files, Node functions) | `weft-domain`, `weft-ports` |
-| `crates/adapters/crypto` (`weft-adapter-crypto`) | adapter | Sealer over XChaCha20-Poly1305, MessageAuth over HMAC-SHA256 and Signer over Ed25519 (RustCrypto): secrets encrypted and bound to what they belong to, webhook signatures checked in constant time, preview grants signed, and each server's own identity key, made once in its data directory, signing who opened an app; and SHA-256, which checks a release against the sums Weft signed and an MCP client's PKCE verifier against its challenge | `weft-domain`, `weft-ports` |
+| `crates/adapters/crypto` (`weft-adapter-crypto`) | adapter | Sealer over XChaCha20-Poly1305, MessageAuth over HMAC-SHA256 and Signer over Ed25519 (RustCrypto): secrets encrypted and bound to what they belong to, webhook signatures checked in constant time, preview grants signed, and each server's own identity key, made once in its data directory, signing who opened an app, and its router's key, made beside it, which proves it to the team's other routers in a certificate of its own; and SHA-256, which checks a release against the sums Weft signed and an MCP client's PKCE verifier against its challenge | `weft-domain`, `weft-ports` |
 | `crates/adapters/fakes` (`weft-adapter-fakes`) | fake | In-memory fakes for every port: what tests and local runs use in place of the outside world | `weft-domain`, `weft-ports` |
 | `crates/adapters/fetch` (`weft-adapter-fetch`) | adapter | ImageFetcher over hyper and rustls: remote images from the hosts a deployment allows, each name resolved once and fetched only from public addresses, within a size and a time limit, following no redirects; and UptimeProbe: production checked from outside once a minute the same way, by its head alone, within ten seconds; and CertificateProbe: a custom domain's certificate checked by a TLS handshake with production's own address, as a browser checks it | `weft-domain`, `weft-ports` |
 | `crates/adapters/frameworks` (`weft-adapter-frameworks`) | adapter | FrameworkDetector over package.json and the lockfile: the package manager, and Vercel's presets for Next.js, Astro, SvelteKit, React Router, Nuxt, Remix (with a Hydrogen storefront's Oxygen worker), Vite and Node servers, for Hugo and Zola sites, found by their config with or without a package.json, their program asked of the server, for Jekyll and Middleman sites the same way, built on Ruby's system with their gems installed by Bundler, and for the servers Vercel runs from the file that imports their framework (Express, Hono, Fastify, Koa, H3, Elysia, NestJS), run through a host of Weft's that serves whatever that file exports, with the project's functions in `api/` beside it in the same process, and what loads those functions into the Node server of Next.js, Nuxt, Nitro, SvelteKit or Astro before it starts; and a Gatsby site's build hooked as Vercel's builder plugin hooks it, its pages rendered on request and its Gatsby Functions written as a build output, and its redirects read back as routes | `weft-domain`, `weft-ports` |

@@ -86,6 +86,10 @@ pub struct AgentHello {
     /// handed a prebuild.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub builds_ahead: bool,
+    /// The public half of the key the server's router proves itself with to the team's other routers
+    /// (`ed25519:<hex>`, decision 0167); absent from an agent before them, whose server no call from another reaches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub router_key: Option<String>,
 }
 
 /// A release a server tried and went back from, with why.

@@ -1,28 +1,31 @@
 //! The routing table's part in calls inside a team's private networks (decision 0167): the team's networks, and every
 //! app of the projects they hold, with where it runs and the name a call to it is served at. Each router works out a
-//! call from these with `weft_domain::network::reach`, the caller's own and the answering one's alike.
+//! call from these with `weft_domain::network::reach`, the caller's own and the answering one's alike, and carries one
+//! to another of the team's servers by the address and router key listed for it.
 
 use std::collections::BTreeSet;
 
-use weft_contracts::{CallNetwork, CallProject, Calls, InternalApp, RouteEnvironment};
+use weft_contracts::{CallNetwork, CallProject, CallServer, Calls, InternalApp, RouteEnvironment};
 use weft_domain::network::Network;
-use weft_domain::{EnvTarget, OurDomains, Placement, Project, ProjectId, app_names};
+use weft_domain::{EnvTarget, OurDomains, Placement, Project, ProjectId, ServerRecord, app_names};
 use weft_ports::Routed;
 
 /// The calls section of a team's table, from its projects (with what each routes, in the same order), where their
-/// apps are placed, and its networks; absent while the team has no network, so nothing in a team without one changes.
+/// apps are placed, its networks and its servers; absent while the team has no network, so nothing in a team without
+/// one changes.
 pub(super) fn calls(
     projects: &[Project],
     routed: &[Routed],
     placements: &[Placement],
     networks: &[Network],
+    servers: &[ServerRecord],
     ours: OurDomains<'_>,
 ) -> Option<Calls> {
     if networks.is_empty() {
         return None;
     }
     let joined: BTreeSet<&ProjectId> = networks.iter().flat_map(|network| &network.projects).collect();
-    let apps = projects
+    let apps: Vec<InternalApp> = projects
         .iter()
         .zip(routed)
         .filter(|(project, _)| joined.contains(&project.id))
@@ -44,8 +47,26 @@ pub(super) fn calls(
             .map(|project| CallProject { id: project.id.to_string(), name: project.name.to_string() })
             .collect(),
         networks,
+        servers: reached(servers, &apps),
         apps,
     })
+}
+
+/// The servers `apps` run on whose agents have said where their router is and the key it proves itself with: a call
+/// from another of the team's servers reaches those alone.
+fn reached(servers: &[ServerRecord], apps: &[InternalApp]) -> Vec<CallServer> {
+    let running: BTreeSet<&str> = apps.iter().filter_map(|app| app.server.as_deref()).collect();
+    servers
+        .iter()
+        .filter(|server| running.contains(server.id.as_str()))
+        .filter_map(|server| {
+            Some(CallServer {
+                id: server.id.to_string(),
+                address: server.address?,
+                router_key: server.router_key.clone()?,
+            })
+        })
+        .collect()
 }
 
 /// A project's apps: production's, and each branch's newest ready build, once each. Production's build also answers

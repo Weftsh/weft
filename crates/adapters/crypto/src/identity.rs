@@ -32,14 +32,7 @@ impl IdentityKey {
     /// The key kept at `path`, made there first if there is none. Two processes that both find none keep the
     /// same one: each writes its own beside it and links it into place, and whoever comes second reads the first.
     pub fn kept_at(path: &Path) -> std::io::Result<Self> {
-        let secret = match std::fs::read_to_string(path) {
-            Ok(secret) => secret,
-            Err(error) if error.kind() == ErrorKind::NotFound => make(path)?,
-            Err(error) => return Err(error),
-        };
-        let signer = Ed25519Signer::derived_for(&secret, PURPOSE).map_err(|_| {
-            std::io::Error::new(ErrorKind::InvalidData, format!("{} does not hold a key", path.display()))
-        })?;
+        let signer = kept_signer(path, PURPOSE)?;
         let digest = Sha256::digest(signer.public_bytes());
         let kid = hex(digest.get(..8).unwrap_or_default());
         Ok(Self { signer, kid })
@@ -67,6 +60,18 @@ impl Signer for IdentityKey {
     fn public_key(&self) -> String {
         self.signer.public_key()
     }
+}
+
+/// The signer for `purpose` from the secret kept at `path`, made there first if there is none.
+pub(crate) fn kept_signer(path: &Path, purpose: &[u8]) -> std::io::Result<Ed25519Signer> {
+    let secret = match std::fs::read_to_string(path) {
+        Ok(secret) => secret,
+        Err(error) if error.kind() == ErrorKind::NotFound => make(path)?,
+        Err(error) => return Err(error),
+    };
+    Ed25519Signer::derived_for(&secret, purpose).map_err(|_| {
+        std::io::Error::new(ErrorKind::InvalidData, format!("{} does not hold a key", path.display()))
+    })
 }
 
 fn random_hex(bytes: usize) -> String {

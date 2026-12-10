@@ -20,7 +20,25 @@ pub struct Calls {
     pub networks: Vec<CallNetwork>,
     /// Every app of the projects in a network, wherever it runs.
     pub apps: Vec<InternalApp>,
+    /// The team's servers those apps run on, each with the address a call from another server reaches its router at
+    /// and the key that router must prove itself with; a server whose agent has said neither is left out, and a call
+    /// from another server reaches none of its apps.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub servers: Vec<CallServer>,
 }
+
+/// One of the team's servers, as a router on another carries a call to it (decision 0167).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CallServer {
+    pub id: String,
+    pub address: core::net::IpAddr,
+    /// The public half of its router's key, `ed25519:<hex>`: the certificate it answers with must hold it.
+    pub router_key: String,
+}
+
+/// The file in the server's data directory its router's key is kept in, beside the identity key: made by whichever of
+/// the agent and the router needs it first, never shown to an app (decision 0167).
+pub const ROUTER_KEY_FILE: &str = "router-key";
 
 /// One of the team's projects, as a call names it and as its networks hold it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

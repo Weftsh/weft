@@ -45,6 +45,10 @@ pub struct ServerRecord {
     /// Whether its agent said, when it last called, that it builds for other servers (decision 0094): it takes a
     /// prebuild, keeps the build in the team's bucket and runs nothing of it.
     pub builds_ahead: bool,
+    /// The public half of its router's own key (`ed25519:<hex>`), as its agent last said (decision 0167): the team's
+    /// other routers pin it in the channel that carries calls between their apps. `None` from an agent that does not
+    /// say, whose server no call reaches from another.
+    pub router_key: Option<String>,
     /// Its team was last told it went offline (decision 0074), its agent having last called then; `None` while the
     /// team was last told it is online, or told nothing. Only the store's compare-and-sets change it.
     pub offline_since: Option<Timestamp>,
@@ -70,6 +74,8 @@ pub struct AgentReport {
     pub edge_ready: bool,
     /// Whether the agent builds for other servers (decision 0094).
     pub builds_ahead: bool,
+    /// The public half of its router's key (decision 0167); `None` from an agent that does not say.
+    pub router_key: Option<String>,
 }
 
 impl AgentReport {
@@ -85,6 +91,7 @@ impl AgentReport {
             router_down: false,
             edge_ready: false,
             builds_ahead: false,
+            router_key: None,
         }
     }
 }
@@ -185,6 +192,7 @@ mod tests {
             router_down: false,
             edge_ready: false,
             builds_ahead: false,
+            router_key: None,
             offline_since: None,
         };
         assert_eq!(record.connection(Timestamp::from_millis(69_999)), Connection::Online);
@@ -209,6 +217,7 @@ mod tests {
             router_down: false,
             edge_ready: false,
             builds_ahead: false,
+            router_key: None,
             offline_since: None,
         };
         assert_eq!(record.to_tell(at(69_999)), None, "still online");

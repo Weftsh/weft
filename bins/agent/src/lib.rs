@@ -66,6 +66,7 @@ use crate::apps::Apps;
 use crate::client::Client;
 pub use crate::config::Config;
 use crate::crons::Crons;
+pub use crate::held::LoopDied;
 pub use crate::releases::{Moved, Releases};
 pub use crate::runtime_service::serve_runtime;
 

@@ -26,6 +26,8 @@ pub(crate) struct Client {
     folder: Option<String>,
     /// Whether it can take a release itself (decision 0069).
     updates_itself: bool,
+    /// The public half of its router's key, which the team's other routers pin (decision 0167).
+    router_key: Option<String>,
     agent: ureq::Agent,
 }
 
@@ -71,6 +73,7 @@ impl Client {
             .into();
         let (base, token, server) = (base.to_owned(), token.to_owned(), server.to_owned());
         let (folder, data_dir) = (crate::missing::folder_id(data_dir), data_dir.to_owned());
+        let router_key = router_key(&data_dir);
         let started_ms = now_ms();
         Self {
             base,
@@ -83,6 +86,7 @@ impl Client {
             started_ms,
             folder,
             updates_itself: false,
+            router_key,
             agent,
         }
     }
@@ -113,6 +117,7 @@ impl Client {
             moves: Vec::new(),
             runs: true,
             builds_ahead: true,
+            router_key: self.router_key.clone(),
         }
     }
 
@@ -346,7 +351,44 @@ pub(crate) fn memory_on_this_server() -> Option<u64> {
 }
 
 /// The wall clock, in milliseconds since the Unix epoch.
+/// The public half of the server's router key, made in its data folder first if it has none (decision 0167); none,
+/// said once, when it cannot be kept there, and then no call from another of the team's servers reaches this one's apps.
+fn router_key(data_dir: &std::path::Path) -> Option<String> {
+    match weft_adapter_crypto::RouterKey::kept_at(&data_dir.join(weft_contracts::ROUTER_KEY_FILE)) {
+        Ok(key) => Some(key.public_key()),
+        Err(error) => {
+            eprintln!("the router's key could not be kept, so no other server's call reaches here: {error}");
+            None
+        }
+    }
+}
+
 fn now_ms() -> u64 {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
     u64::try_from(now.as_millis()).unwrap_or(u64::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn says_its_routers_key_made_once_in_its_data_folder() {
+        let dir = weft_testkit::TempDir::new("agent-router-key");
+        let client = Client::new("http://127.0.0.1:1", "token", "srv_1", (None, None), None, dir.path());
+        let said = client.hello().router_key.unwrap();
+        assert!(said.starts_with("ed25519:") && said.len() == 8 + 64, "{said}");
+        assert!(dir.path().join(weft_contracts::ROUTER_KEY_FILE).exists());
+        let again = Client::new("http://127.0.0.1:1", "token", "srv_1", (None, None), None, dir.path());
+        assert_eq!(again.hello().router_key, Some(said), "the same key after a restart");
+    }
+
+    #[test]
+    fn says_no_key_where_it_cannot_keep_one() {
+        let dir = weft_testkit::TempDir::new("agent-router-key-none");
+        let not_a_folder = dir.path().join("file");
+        std::fs::write(&not_a_folder, "").unwrap();
+        let client = Client::new("http://127.0.0.1:1", "token", "srv_1", (None, None), None, &not_a_folder);
+        assert_eq!(client.hello().router_key, None);
+    }
 }

@@ -80,7 +80,10 @@ pub(super) async fn table_for<S: Stores>(
     let Sorted { mut routes, private, mut elsewhere, live_of } = sorted;
     on_domains(domains, &projects, &live_of, edge.passes(), &mut routes, &mut elsewhere);
     let networks = state.networks.of_team(team).await.map_err(unavailable)?;
-    let calls = calls(&projects, &routed, &placements, &networks, ours);
+    // The team's servers are read only for a team with a network, which alone carries calls between them.
+    let servers =
+        if networks.is_empty() { Vec::new() } else { state.servers.list(team).await.map_err(unavailable)? };
+    let calls = calls(&projects, &routed, &placements, &networks, &servers, ours);
     let (bypass, sign_in) = openers(state, team, &ids).await?;
     let key = Some(state.signer.public_key());
     let (edge, forwarders) = edge.role(&elsewhere, &placements, parts.forwarders);

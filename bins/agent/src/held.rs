@@ -1,8 +1,10 @@
 //! The agent as it runs on a server (decision 0043): claims held by the control plane until there is work or the
 //! routing table moves, crons checked every second, the apps reconciled and their log lines sent every second,
 //! background jobs claimed and delivered as they come due, and new previews smoke-tested once routed here, each on
-//! a thread of its own, so a held claim delays none of them.
+//! a thread of its own, so a held claim delays none of them. A loop that panics stops the others, so the agent
+//! leaves and systemd starts it again, rather than running on with no loop left to call the control plane.
 
+use std::panic::AssertUnwindSafe;
 use std::sync::TryLockError;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -37,31 +39,24 @@ impl Pace {
     }
 }
 
+/// One of the agent's loops panicked, and the others were stopped with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LoopDied;
+
 impl Agent {
-    /// Runs until `stop` is set. A job under way is finished first.
-    pub fn run_until(&self, stop: &AtomicBool) {
-        std::thread::scope(|scope| {
-            scope.spawn(|| {
-                while !stop.load(Ordering::SeqCst) {
-                    drop(self.run_crons());
-                    pause(EVERY, stop);
-                }
+    /// Runs until `stop` is set, or until one of its loops panics, which stops the others and says so. A job under
+    /// way is finished first.
+    pub fn run_until(&self, stop: &AtomicBool) -> Result<(), LoopDied> {
+        let jobs = || self.run_jobs_until(stop);
+        let crons = || every_second(stop, || drop(self.run_crons()));
+        let house = || every_second(stop, || self.keep_house());
+        let previews = || {
+            every_second(stop, || {
+                self.smoke_test_previews();
             });
-            scope.spawn(|| {
-                while !stop.load(Ordering::SeqCst) {
-                    self.keep_house();
-                    pause(EVERY, stop);
-                }
-            });
-            scope.spawn(|| {
-                while !stop.load(Ordering::SeqCst) {
-                    self.smoke_test_previews();
-                    pause(EVERY, stop);
-                }
-            });
-            scope.spawn(|| self.deliver_jobs_until(stop));
-            self.run_jobs_until(stop);
-        });
+        };
+        let deliveries = || self.deliver_jobs_until(stop);
+        together(stop, &[&jobs, &crons, &house, &previews, &deliveries])
     }
 
     fn run_jobs_until(&self, stop: &AtomicBool) {
@@ -138,6 +133,46 @@ impl Agent {
     }
 }
 
+/// Runs `loops` side by side, the first on this thread and each other on one of its own, until `stop` is set or one
+/// of them panics, which sets it. Before, a loop that panicked ended alone: once the disk filled, `eprintln!` panicked
+/// in the loops that call in, the ones that never print stayed, and the agent ran on calling nobody, so its server
+/// read offline and systemd, which starts it again only once it ends, never did.
+fn together(stop: &AtomicBool, loops: &[&(dyn Fn() + Sync)]) -> Result<(), LoopDied> {
+    let Some((first, rest)) = loops.split_first() else { return Ok(()) };
+    let ran = std::panic::catch_unwind(AssertUnwindSafe(|| {
+        std::thread::scope(|scope| {
+            for each in rest {
+                scope.spawn(move || {
+                    let _stops = StopsOnPanic(stop);
+                    each();
+                });
+            }
+            let _stops = StopsOnPanic(stop);
+            first();
+        });
+    }));
+    ran.map_err(|_| LoopDied)
+}
+
+/// Sets `stop` when the thread holding it unwinds from a panic.
+struct StopsOnPanic<'a>(&'a AtomicBool);
+
+impl Drop for StopsOnPanic<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+}
+
+/// `work`, then a second's pause, until `stop` is set.
+fn every_second(stop: &AtomicBool, work: impl Fn()) {
+    while !stop.load(Ordering::SeqCst) {
+        work();
+        pause(EVERY, stop);
+    }
+}
+
 /// Waits `length`, or less if `stop` is set meanwhile.
 fn pause(length: Duration, stop: &AtomicBool) {
     let started = std::time::Instant::now();
@@ -184,6 +219,56 @@ mod tests {
         let later = start + Duration::from_secs(3);
         let waits: Vec<Duration> = (0..4).map(|_| pace.wait(later)).collect();
         assert!(waits.iter().all(Duration::is_zero), "{waits:?}");
+    }
+
+    /// What `together` returned for `loops`, or the wait's error if it had not returned within ten seconds; `stop` is
+    /// set after, so a test that fails still ends.
+    fn ended(
+        stop: &AtomicBool,
+        loops: &[&(dyn Fn() + Sync)],
+    ) -> Result<Result<(), LoopDied>, std::sync::mpsc::RecvTimeoutError> {
+        let (tell, told) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                let _sent = tell.send(together(stop, loops));
+            });
+            let ended = told.recv_timeout(Duration::from_secs(10));
+            stop.store(true, Ordering::SeqCst);
+            ended
+        })
+    }
+
+    #[test]
+    fn a_loop_that_panics_stops_the_others_so_the_agent_leaves_for_systemd_to_start_again() {
+        let stop = &AtomicBool::new(false);
+        let waits = || {
+            while !stop.load(Ordering::SeqCst) {
+                pause(Duration::from_millis(5), stop);
+            }
+        };
+        // What `eprintln!` does once the disk its output goes to is full.
+        let dies = || panic!("failed printing to stderr: No space left on device (os error 28)");
+        assert_eq!(ended(stop, &[&waits, &dies, &waits]), Ok(Err(LoopDied)));
+        // The first loop is the one on the calling thread: it dying stops the others too.
+        let stop = &AtomicBool::new(false);
+        let waits = || {
+            while !stop.load(Ordering::SeqCst) {
+                pause(Duration::from_millis(5), stop);
+            }
+        };
+        assert_eq!(ended(stop, &[&dies, &waits]), Ok(Err(LoopDied)));
+    }
+
+    #[test]
+    fn every_loop_ends_once_stop_is_set() {
+        let stop = &AtomicBool::new(false);
+        let waits = || {
+            while !stop.load(Ordering::SeqCst) {
+                pause(Duration::from_millis(5), stop);
+            }
+        };
+        let stops = || stop.store(true, Ordering::SeqCst);
+        assert_eq!(ended(stop, &[&waits, &stops, &waits]), Ok(Ok(())));
     }
 
     #[test]

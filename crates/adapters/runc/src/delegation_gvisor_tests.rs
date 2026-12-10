@@ -25,7 +25,7 @@ fn holds_the_containers_of_an_agent_that_is_not_root_to_their_limits_under_gviso
     let id = spec.id.clone();
 
     // The bundle and the command an agent running as `nobody`, handed the unit's cgroup, writes and runs under gVisor.
-    let engine = crate::with_runsc::engine();
+    let engine = crate::with_runsc::not_root::engine();
     let mut runtime =
         RuncRuntime::with_engine(dir.path().join("run"), "/weft-tests/delegation-gvisor", engine).unwrap();
     runtime.host.root = false;

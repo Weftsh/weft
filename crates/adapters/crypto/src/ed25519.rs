@@ -26,7 +26,7 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn unhex<const N: usize>(text: &str) -> Option<[u8; N]> {
+pub(crate) fn unhex<const N: usize>(text: &str) -> Option<[u8; N]> {
     let mut bytes = [0u8; N];
     if text.len() != N * 2 {
         return None;
@@ -53,6 +53,11 @@ impl Ed25519Signer {
     /// The public key's 32 bytes.
     pub(crate) fn public_bytes(&self) -> [u8; 32] {
         self.key.verifying_key().to_bytes()
+    }
+
+    /// The private key's 32 bytes, its seed.
+    pub(crate) fn seed_bytes(&self) -> [u8; 32] {
+        self.key.to_bytes()
     }
 
     /// A signer under a fresh random key, for a control plane that keeps nothing past its own life.

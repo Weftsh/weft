@@ -180,6 +180,7 @@ async fn the_server_claims(world: &mut Weft, name: String) {
         moves: Vec::new(),
         runs: false,
         builds_ahead: false,
+        router_key: None,
     };
     let url = format!("{}/v1/agent/claim", world.api.clone().unwrap());
     let body = tokio::task::spawn_blocking(move || {

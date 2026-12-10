@@ -1,20 +1,96 @@
 //! gVisor under an agent that is not root, as an installed server's agent is (decisions 0047, 0107): runsc is started
 //! inside the namespaces pasta made for the container, as the agent's own user. These tests run as root, so, as the
 //! delegation tests do, the adapter writes the bundle and the command that runs its engine, and the test runs that
-//! command as `nobody`, the agent's user here, whose pasta made the network.
+//! command as `nobody`, the agent's user here, whose pasta made the network. gVisor's platform is chosen as such an
+//! agent chooses it, by a check started the same way (`engine`).
 
 use std::fs::File;
 use std::net::{Ipv4Addr, SocketAddr, TcpListener};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 use std::process::Command;
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
-use super::{Explained, engine, fixture_with};
-use crate::RuncRuntime;
+use weft_ports::ProcessSpec;
+
+use super::{Explained, fixture_with};
+use crate::check::{ANYWHERE, CHECK, GRACE};
 use crate::config::NOBODY;
 use crate::isolation::{Forwards, Joined, Joins, connect};
 use crate::network::attacks::{PROBE, answers, came_to, free_app_port};
 use crate::runtime::tests::{build, eventually, spec};
+use crate::{Engine, RuncRuntime};
+
+/// gVisor's platform for an agent that is not root, chosen as `RuncRuntime::gvisor` chooses one for it: runsc's own
+/// default where a check started as that agent starts its containers (rootless, as `nobody`, inside the network its
+/// pasta made) says its word, and else `ptrace`. One chosen as root may run only as root: runsc 20261207.2's default,
+/// systrap, does in this cloud sandbox's nested virtual machine, where it never runs a rootless sandbox's app.
+pub(crate) fn engine() -> Engine {
+    static CHOSEN: OnceLock<Engine> = OnceLock::new();
+    CHOSEN
+        .get_or_init(|| {
+            let default = Engine::Gvisor { platform: None };
+            if says_its_word(&default) {
+                default
+            } else {
+                Engine::Gvisor { platform: Some(ANYWHERE.to_owned()) }
+            }
+        })
+        .clone()
+}
+
+/// Whether a check started on `engine` as an agent that is not root starts it says its word within an agent's grace.
+fn says_its_word(engine: &Engine) -> bool {
+    let fixture = as_agent_not_root(engine.clone());
+    let check = spec("weft-check", CHECK, &build(&fixture, "check"));
+    let Ok(_removed) = start_as_nobody(&fixture, &check, None) else { return false };
+    let said = || crate::log::read(&fixture.runtime().log(&check.id), 0).0.contains("weft-check");
+    let started = Instant::now();
+    while !said() && started.elapsed() < GRACE {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    said()
+}
+
+/// A runtime as an agent that is not root has, on `engine`.
+fn as_agent_not_root(engine: Engine) -> Explained {
+    Explained(fixture_with(|dir, cgroups| {
+        let mut runtime = RuncRuntime::with_engine(dir, cgroups, engine)?;
+        runtime.host.root = false;
+        (runtime.host.uid, runtime.host.gid) = NOBODY;
+        runtime.oci.rootless = true;
+        // As an agent that systemd handed no cgroup: its containers are held to no limits (the delegation tests hold
+        // them where it is handed one).
+        runtime.cgroups = Err("handed no cgroup".to_owned());
+        as_its_own_user(&mut runtime);
+        Ok(runtime)
+    }))
+}
+
+/// Starts `process` as an agent that is not root does: its network made by pasta as the agent's user, forwarding
+/// `inward`, runsc started inside it as that user, and everything the agent keeps its user's, as an installed agent's
+/// is. Answers what removes it, or what its command said when it failed.
+fn start_as_nobody<'a>(
+    fixture: &'a Explained,
+    process: &'a ProcessSpec,
+    inward: Option<(u16, u16)>,
+) -> Result<Removed<'a>, String> {
+    let runtime = fixture.runtime();
+    runtime.prepare(process).unwrap();
+    let forwards = Forwards { inward, outward: Vec::new(), caller: None };
+    let made = connect(&runtime.bundle(&process.id), NOBODY, (true, true), &forwards).unwrap();
+    let removed = Removed { runtime, id: &process.id };
+    let joined = Joined { joins: Joins::StartedInside, ..made };
+    runtime.write_config(process, Some(&joined)).unwrap();
+    std::fs::set_permissions(fixture.dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let chown = Command::new("chown").arg("-R").arg("65534:65534").arg(fixture.dir.path()).status().unwrap();
+    assert!(chown.success());
+    let log = File::options().append(true).open(runtime.log(&process.id)).unwrap();
+    let mut run = as_nobody(&runtime.run_command(process, Some(&joined)));
+    let ran = run.stdout(log.try_clone().unwrap()).stderr(log).status().unwrap();
+    if ran.success() { Ok(removed) } else { Err(crate::log::tail(&runtime.log(&process.id))) }
+}
 
 /// `command`, run as `nobody`: as an agent that is not root runs it.
 fn as_nobody(command: &Command) -> Command {
@@ -58,18 +134,7 @@ impl Drop for Removed<'_> {
 
 #[test]
 fn runs_the_app_inside_the_network_pasta_made_for_it_as_the_root_of_its_namespace_which_owns_its_build() {
-    let engine = engine();
-    let fixture = Explained(fixture_with(|dir, cgroups| {
-        let mut runtime = RuncRuntime::with_engine(dir, cgroups, engine)?;
-        runtime.host.root = false;
-        (runtime.host.uid, runtime.host.gid) = NOBODY;
-        runtime.oci.rootless = true;
-        // As an agent that systemd handed no cgroup: its containers are held to no limits (the delegation tests hold
-        // them where it is handed one).
-        runtime.cgroups = Err("handed no cgroup".to_owned());
-        as_its_own_user(&mut runtime);
-        Ok(runtime)
-    }));
+    let fixture = as_agent_not_root(engine());
     let runtime = fixture.runtime();
     let build = build(&fixture, "rev_1");
     std::fs::write(build.join("probe.py"), PROBE).unwrap();
@@ -81,22 +146,7 @@ fn runs_the_app_inside_the_network_pasta_made_for_it_as_the_root_of_its_namespac
     let command = format!("echo \"uid $(id -u)\" > written && exec python3 probe.py {elsewhere} {own}");
     let mut app = spec("prj_1.rev_1.web", &command, &build);
     app.env.push(("PORT".to_owned(), port.to_string()));
-    runtime.prepare(&app).unwrap();
-    // Its network, as such an agent makes one: pasta as the agent's user, runsc started inside it.
-    let forwards = Forwards { inward: Some((port, port)), outward: Vec::new(), caller: None };
-    let made = connect(&runtime.bundle(&app.id), NOBODY, (true, true), &forwards).unwrap();
-    let _removed = Removed { runtime, id: &app.id };
-    let joined = Joined { joins: Joins::StartedInside, ..made };
-    runtime.write_config(&app, Some(&joined)).unwrap();
-    // Everything the agent keeps is its user's, as an installed agent's is.
-    std::fs::set_permissions(fixture.dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
-    let chown = Command::new("chown").arg("-R").arg("65534:65534").arg(fixture.dir.path()).status().unwrap();
-    assert!(chown.success());
-
-    let log = File::options().append(true).open(runtime.log(&app.id)).unwrap();
-    let mut run = as_nobody(&runtime.run_command(&app, Some(&joined)));
-    let ran = run.stdout(log.try_clone().unwrap()).stderr(log).status().unwrap();
-    assert!(ran.success(), "{}", crate::log::tail(&runtime.log(&app.id)));
+    let _removed = start_as_nobody(&fixture, &app, Some((port, port))).unwrap();
     // Started by its command, not by `start`, so read from its log as the runtime would.
     let output = || crate::log::read(&runtime.log(&app.id), 0).0;
     eventually(|| output().contains("done"));
