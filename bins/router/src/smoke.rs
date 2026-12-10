@@ -14,6 +14,7 @@ use weft_contracts::{
 };
 use weft_ports::MessageAuth;
 
+use crate::cookies::{either, own};
 use crate::state::RouterState;
 
 /// What a request's smoke grant makes of it.
@@ -28,7 +29,7 @@ pub(crate) enum Smoke {
 
 /// Takes the grant's cookie off the request, so no app sees it; then what its grant, if any, makes of it.
 pub(crate) fn admit(state: &RouterState, host: &str, from_this_server: bool, request: &mut Request) -> Smoke {
-    let kept = take_cookie(request);
+    let kept = take_cookie(state, request);
     if !from_this_server {
         return Smoke::Not;
     }
@@ -71,7 +72,8 @@ fn keep(state: &RouterState, request: &Request, grant: &str) -> Response {
         if rest.is_empty() { uri.path().to_owned() } else { format!("{}?{}", uri.path(), rest.join("&")) };
     let secure = if state.scheme == "https" { "; Secure" } else { "" };
     let cookie = format!(
-        "{SMOKE_COOKIE}={grant}; Path=/; Max-Age={SMOKE_GRANT_SECONDS}; HttpOnly; SameSite=Lax{secure}"
+        "{}={grant}; Path=/; Max-Age={SMOKE_GRANT_SECONDS}; HttpOnly; SameSite=Lax{secure}",
+        own(state, SMOKE_COOKIE)
     );
     let mut response = (StatusCode::SEE_OTHER, [(header::LOCATION, to)]).into_response();
     if let Ok(cookie) = HeaderValue::try_from(cookie) {
@@ -84,28 +86,38 @@ fn keep(state: &RouterState, request: &Request, grant: &str) -> Response {
 /// the caller asks only of a request from this server).
 pub(crate) fn brought(state: &RouterState, host: &str, request: &Request) -> bool {
     let good = |grant: String| holds(state, host, &grant);
-    asked(request).is_some_and(good) || cookies(request).0.is_some_and(good)
+    asked(request).is_some_and(good) || cookies(state, request).kept.is_some_and(good)
 }
 
-/// The grant's cookie, if the request sends one, and its other cookies.
-fn cookies(request: &Request) -> (Option<String>, Vec<String>) {
-    let mut kept = None;
-    let mut others = Vec::new();
+/// The request's cookies, sorted: the grant's, if it sends one by the name this router gives it (decision 0173);
+/// the others; and whether it sent the grant's cookie by either name.
+struct Sorted {
+    kept: Option<String>,
+    others: Vec<String>,
+    sent: bool,
+}
+
+fn cookies(state: &RouterState, request: &Request) -> Sorted {
+    let ours = own(state, SMOKE_COOKIE);
+    let mut sorted = Sorted { kept: None, others: Vec::new(), sent: false };
     for value in request.headers().get_all(header::COOKIE) {
         for pair in value.to_str().unwrap_or("").split(';').map(str::trim).filter(|pair| !pair.is_empty()) {
-            match pair.strip_prefix(SMOKE_COOKIE).and_then(|rest| rest.strip_prefix('=')) {
-                Some(grant) => kept = Some(grant.to_owned()),
-                None => others.push(pair.to_owned()),
+            let (name, grant) = pair.split_once('=').unwrap_or((pair, ""));
+            if either(name, SMOKE_COOKIE) {
+                sorted.sent = true;
+                sorted.kept = (name == ours).then(|| grant.to_owned()).or(sorted.kept);
+            } else {
+                sorted.others.push(pair.to_owned());
             }
         }
     }
-    (kept, others)
+    sorted
 }
 
-/// Takes the grant's cookie out of the request's cookies, and returns it.
-fn take_cookie(request: &mut Request) -> Option<String> {
-    let (kept, others) = cookies(request);
-    if kept.is_some() {
+/// Takes the grant's cookie, by either name, out of the request's cookies, and returns it.
+fn take_cookie(state: &RouterState, request: &mut Request) -> Option<String> {
+    let Sorted { kept, others, sent } = cookies(state, request);
+    if sent {
         request.headers_mut().remove(header::COOKIE);
         let rest = Some(others.join("; ")).filter(|rest| !rest.is_empty());
         if let Some(value) = rest.and_then(|rest| HeaderValue::try_from(rest).ok()) {

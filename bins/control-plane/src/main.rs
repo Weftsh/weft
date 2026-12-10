@@ -288,6 +288,7 @@ async fn serve<S: Stores>(state: AppState<S>, config: &Config, telemetry: Events
     let (state, relay) = mail(check_domains(check_reputation(bill(state, config).await?, config))?)?;
     let env = |key: &str| std::env::var(key).ok();
     eprintln!("{}", weft_control_plane::egress::said(config, relay.as_deref(), &env));
+    eprintln!("{}", weft_control_plane::cookie_reach::said(config));
     if let Some(said) = config.abuse.said() {
         eprintln!("{said}");
     }

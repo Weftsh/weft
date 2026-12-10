@@ -29,6 +29,7 @@ pub mod callers;
 mod calls;
 mod challenges;
 pub mod config;
+mod cookies;
 mod crossing;
 mod dns01;
 pub mod duties;

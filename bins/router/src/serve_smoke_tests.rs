@@ -160,10 +160,11 @@ async fn an_app_never_sees_the_grants_cookie_whoever_sends_it() {
         (status, String::from_utf8_lossy(&body).as_ref()),
         (StatusCode::OK, "the app, sent cookies theme=dark")
     );
-    let only = "weft_smoke=1.00";
-    let (_, _, body) =
-        send(&dir, (Method::GET, "shop.weft.test", "/"), "203.0.113.7", &[("cookie", only)]).await;
-    assert_eq!(String::from_utf8_lossy(&body), "the app, sent cookies -");
+    for only in ["weft_smoke=1.00", "__Host-weft_smoke=1.00"] {
+        let (_, _, body) =
+            send(&dir, (Method::GET, "shop.weft.test", "/"), "203.0.113.7", &[("cookie", only)]).await;
+        assert_eq!(String::from_utf8_lossy(&body), "the app, sent cookies -", "{only}");
+    }
 }
 
 #[tokio::test]

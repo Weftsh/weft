@@ -58,3 +58,14 @@ keeps these apart where the domains cannot be?
   - names under sslip.io, self-hosting's default, all one site: sslip.io is not on the list;
   - which domains are on the list;
   - each of the three standings, and the line it gives.
+- The router's `cookies_tests.rs`, each over HTTPS: a real session, verifier, share link or bypass token under the
+  plain name, as a script on a sibling host would set it for the whole domain, opens nothing, and the same under the
+  `__Host-` name does; what the router sets is `Secure`, `Path=/` and has no `Domain`; an app is sent neither name.
+  With the router back on the plain names, the three that try the attack fail.
+- The smoke test's grant cookie by either name never reaches an app (`serve_smoke_tests.rs`), and a bypass cookie set
+  over HTTPS opens the preview over HTTPS (`serve_bypass_tests.rs`).
+- The control plane's `cookies.rs` and `sign_in_tests.rs`: over HTTPS, a session of an attacker's own under the plain
+  name sends the browser to sign in, and under the `__Host-` name signs it in; the OAuth cookie is `__Host-weft_oauth`
+  at `Path=/`. Both fail with the plain names back.
+- `cookie_reach.rs`: the line the control plane says for previews under the apps' domain, beside its own host on
+  another port, on a domain of their own and on a public suffix.

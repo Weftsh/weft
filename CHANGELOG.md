@@ -253,6 +253,11 @@ The first release, 0.1.0, will hold everything below.
 - Who a visitor is, when another of the team's servers forwards them (the server an app moved from, an edge server),
   is believed only from that server's router, proven by its own key: an app on that server cannot name a visitor to
   another project's firewall, rate limit or access log.
+- Weft's own cookies (a preview's sign-in, share link and bypass token, and the dashboard's session) are kept to the
+  host that set them over HTTPS, so no app or preview, even one under the same domain, can set one to open a preview
+  or sign someone in as another person. Whoever is signed in to a preview or the dashboard over HTTPS signs in again,
+  once. A self-hosted control plane says as it starts whether previews share a site with its apps or with itself, so
+  that an app's cookies reach between them, and how to give previews a domain of their own.
 
 ### Ways in
 

@@ -104,6 +104,9 @@ async fn keeps_access_in_a_cookie_when_asked() {
     let plain = headers["set-cookie"].to_str().unwrap().to_owned();
     assert!(plain.contains("HttpOnly") && !plain.contains("Secure"), "{plain}");
     let pair = cookie.split(';').next().unwrap().to_owned();
+    let (status, _, body) = open_on("https", &dir, "/", &[("cookie", &pair)]).await;
+    assert_eq!((status, body.as_str()), (StatusCode::OK, "<h1>Preview</h1>"));
+    let pair = plain.split(';').next().unwrap().to_owned();
     let (status, _, body) = open(&dir, "/", &[("cookie", &pair)]).await;
     assert_eq!((status, body.as_str()), (StatusCode::OK, "<h1>Preview</h1>"));
     let (status, _, _) = open(&dir, "/", &[("cookie", "weft_bypass=wbt_guess")]).await;
