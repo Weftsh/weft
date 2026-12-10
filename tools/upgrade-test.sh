@@ -15,8 +15,10 @@
 #   - it takes over, naming its own release; the agent takes that release itself, checked against the test's key, and
 #     stops, to be started again from it (decision 0069); the router moves to it, handing its sockets over, when the
 #     router running can (decision 0115), and otherwise stays, as on a server until it next restarts.
-# On this tree's release the app is deployed again and its new answer served. Any visitor not answered by the app
-# they asked for fails the test.
+# On this tree's release the app is deployed again and its new answer served. Then the release before it is put back
+# (decision 0175): its control plane takes over on the database this tree's migrated, the agent takes that release
+# back, the router hands back to it where both releases can, the apps keep serving what this tree deployed, and the app
+# is deployed once more. Any visitor not answered by the app they asked for fails the test.
 #
 # Its ports (control planes :4760 and :4761, releases :4762, router :8160, Postgres :55460) and folders are its own, so
 # the e2e stack can stay up beside it. Builds go to target/upgrade (or CARGO_TARGET_DIR), with the dependencies from
@@ -267,8 +269,8 @@ wait_for "the shop answering from its second deploy" 30 answers shop.weft.localh
 answers site.weft.localhost site || fail "the site stopped answering"
 holds "And an app deployed again on N serves its new answer"
 
-touch "$R/load-stop" && wait "$LOAD"
-python3 - "$LOG/visitors.json" << 'PY' || fail "visitors went unanswered (log in $LOG)"
+answered() { # every visitor so far answered by the app they asked for, and each app asked for at least once
+  python3 - "$LOG/visitors.json" << 'PY' || fail "visitors went unanswered (log in $LOG)"
 import json, sys
 seen = json.load(open(sys.argv[1]))
 print("  visitors answered:", ", ".join(f"{host} {n}" for host, n in seen["answered"].items()), "; not answered:", len(seen["failed"]))
@@ -276,5 +278,38 @@ for when, host, what in seen["failed"][:20]:
     print(f"    {when} {host}: {what}")
 sys.exit(1 if seen["failed"] or not all(seen["answered"].values()) else 0)
 PY
+}
+sleep 1.5 && answered
 holds "And every visitor was answered by the app they asked for"
-say "upgrade test passed: $(for i in "${!VERSIONS[@]}"; do printf '%s (%s) ' "${VERSIONS[$i]}" "${REFS[$i]}"; done)"
+
+# Back to N-1, as an operator puts back a release that went wrong: its control plane takes over on N's database,
+# naming its own release (decision 0175). The agent takes it as it took each release before, and keeps serving what N
+# deployed; the router hands back where both can.
+P=${VERSIONS[-2]}
+say "rolling $N (${REFS[-1]}) back to $P (${REFS[-2]})"
+holds "Given Weft upgraded to release N, with an app deployed again on N"
+stop_control_plane $CP && control_plane "$P" $CP
+weft "$P" $CP deployments list shop > /dev/null || fail "control plane $P did not start on $N's database"
+holds "When its control plane is put back to N-1 on N's database"
+wait_for "the agent taking $P back and calling in from it" 180 agent_runs "$P"
+answers shop.weft.localhost "shop v2" || fail "the shop stopped serving what $N deployed"
+answers site.weft.localhost site || fail "the site stopped answering"
+holds "Then the agent takes N-1 back itself and starts again from it, its apps serving what N deployed"
+if [ -e "$U/bin/$ROUTER_AT/hands-over" ] && [ -e "$U/bin/$P/hands-over" ]; then
+  wait_for "the router at $ROUTER_AT handing back to $P" 60 router_on "$P"
+  ROUTER_AT=$P
+else
+  say "the router stays at $ROUTER_AT: $ROUTER_AT or $P cannot hand over, so it moves to $P when it next starts"
+fi
+holds "And the router moves back to N-1 where both releases can hand over"
+shop "shop v3" && commit "$R/work/shop" v3 && git -C "$R/work/shop" push -q "$R/git/acme/shop.git" main
+weft "$P" $CP deploy shop > /dev/null
+wait_for "the shop's deploy on $P ready" 180 ready "$P" shop
+wait_for "the shop answering from its deploy on $P" 30 answers shop.weft.localhost "shop v3"
+answers site.weft.localhost site || fail "the site stopped answering"
+holds "And an app deployed again on N-1 serves its new answer"
+
+touch "$R/load-stop" && wait "$LOAD"
+answered
+holds "And every visitor was answered by the app they asked for, before and after the rollback"
+say "upgrade test passed: $(for i in "${!VERSIONS[@]}"; do printf '%s (%s) ' "${VERSIONS[$i]}" "${REFS[$i]}"; done)and back to $P"
