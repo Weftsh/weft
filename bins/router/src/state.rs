@@ -14,15 +14,16 @@ use weft_domain::{AccessPolicy, DeploySpec, Grantee, OutputRoutes, RouteTable, T
 use weft_ports::{Clock, ImageFetcher, ImageOptimizer, Tokens};
 
 use crate::files::{Served, Site};
-use crate::firewall::{Guard, Loaded};
+use crate::firewall::Loaded;
 use crate::lifecycle::{AgentLink, Lifecycle};
-use crate::load::{InFlight, Matched};
 use crate::proxy::{AppClient, client};
 use crate::tls::Certificates;
 use crate::watched::Watched;
 
 #[path = "issuing.rs"]
 mod issuing;
+#[path = "matching.rs"]
+mod matching;
 
 /// The wall clock.
 #[derive(Debug, Clone, Copy)]
@@ -278,33 +279,6 @@ impl RouterState {
             |_| AccessPolicy { protect_production: access.protect_production, ..AccessPolicy::default() },
             |grantees| AccessPolicy::from_grantees(&grantees, access.protect_production),
         )
-    }
-
-    /// The route for `host` from the newest routes.json, with its project's firewall if it has one, and, when this
-    /// server serves it (decision 0071), the request counted as matched to its app until it is sent on (decision
-    /// 0035): read under the table's lock, so a load report sees one or the other.
-    pub(crate) fn match_route(&self, host: &str) -> Option<(HostRoute, Option<Matched>, Option<Arc<Guard>>)> {
-        self.table(|table| {
-            let route = table.routes.iter().find(|r| r.host.eq_ignore_ascii_case(host)).cloned()?;
-            let guard = table.guard(&route.project);
-            let matched = crate::moving::served_here(&route)
-                .then(|| self.load.matching(&Upstreams::key(&route.project, &route.revision)));
-            Some((route, matched, guard))
-        })
-    }
-
-    /// The healthy replica of the app serving `route` with the fewest requests in flight, from the newest
-    /// upstreams.json, held as busy until the guard is dropped; none while it starts. Chosen and counted while
-    /// `choosing` is held, from the upstreams as last read (a change is read before, outside it), so a load report
-    /// sees the request in flight or upstreams read after it. A change another request is reading is waited for
-    /// (a small file's read): the contents before it can name a replica already stopped, as when an app froze, and
-    /// the requests a wake lets go together look at the change at once.
-    pub(crate) fn send_to_replica(&self, route: &HostRoute, matched: &Matched) -> Option<(String, InFlight)> {
-        self.upstreams.fresh(&self.data_dir.join("upstreams.json"));
-        let _choosing = self.choosing.lock().unwrap_or_else(PoisonError::into_inner);
-        let known = self.upstreams.held();
-        let addresses = known.upstreams.get(&Upstreams::key(&route.project, &route.revision));
-        self.load.send(matched, addresses.map_or(&[][..], Vec::as_slice))
     }
 
     /// Writes what the router saw since the last report, for the agent (`<data>/load.json`): the newest routing

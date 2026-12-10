@@ -116,9 +116,9 @@ impl Crons {
     /// answers on (its platform host comes before its custom domains).
     fn production_here(&self, table: &RoutingTable) -> Vec<(String, String, String, DeploySpec)> {
         let mut seen = BTreeSet::new();
+        // A private project's production too (decision 0167): its router answers this server's own calls to it.
         table
-            .routes
-            .iter()
+            .every_route()
             .filter(|route| route.environment == RouteEnvironment::Production)
             .filter(|route| seen.insert(route.project.clone()))
             .filter_map(|route| {

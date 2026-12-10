@@ -218,3 +218,25 @@ async fn behind_cloudflare_only_cloudflare_reaches_the_domain_and_the_app_is_tol
     let unnamed = send(&state, Some("2606:4700::1"), &[]).await;
     assert_eq!(unnamed, (StatusCode::OK, "for 2606:4700::1 key -".to_owned()), "Cloudflare itself, then");
 }
+
+#[tokio::test]
+async fn a_private_projects_name_answers_this_servers_own_requests_alone() {
+    let dir = data(Value::Null).await;
+    let path = dir.path().join("routes.json");
+    let mut table: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    table["private"] = table["routes"].take();
+    table["routes"] = json!([]);
+    std::fs::write(&path, table.to_string()).unwrap();
+    let state = Arc::new(RouterState::new(dir.path()));
+    let key = (weft_contracts::LOCAL_KEY_HEADER, KEY);
+    // Its crons and its jobs (decision 0167): from this server, with its key, which the app is never shown.
+    let ours = send(&state, Some("127.0.0.1"), &[key]).await;
+    assert_eq!(ours, (StatusCode::OK, "for 127.0.0.1 key -".to_owned()));
+    let unknown = (StatusCode::NOT_FOUND, "No app is deployed at api.weft.test.\n".to_owned());
+    assert_eq!(send(&state, Some("203.0.113.7"), &[]).await, unknown, "a visitor");
+    assert_eq!(send(&state, Some("203.0.113.7"), &[key]).await, unknown, "the key from elsewhere");
+    assert_eq!(send(&state, Some("127.0.0.1"), &[]).await, unknown, "this server, no key");
+    let wrong = "0".repeat(KEY.len());
+    assert_eq!(send(&state, Some("127.0.0.1"), &[(key.0, &wrong)]).await, unknown, "a wrong key");
+    assert_eq!(send(&state, None, &[key]).await, unknown, "a connection whose address is unknown");
+}

@@ -47,6 +47,15 @@ Feature: Background jobs
     When the server delivers its jobs
     Then the app was sent a job at "/api/email" 1 time
 
+  Scenario: Jobs reach a private production, though no visitor reaches it
+    Given I ran `weft access private shop on`
+    And the server refreshes its routes
+    And I ran `weft jobs enqueue shop --path /api/email`
+    Then a visitor gets status 404 from "shop.weft.test/"
+    When the server delivers its jobs
+    Then the app was sent a job at "/api/email" 1 time
+    And `weft jobs list shop` shows "done"
+
   Scenario: Jobs reach a production that asks people to sign in
     Given I ran `weft access protect-production shop on`
     And the server refreshes its routes

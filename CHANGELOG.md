@@ -200,6 +200,7 @@ The first release, 0.1.0, will hold everything below.
   A `vercel.json` or `platform.json` whose `relatedProjects` names up to three of the team's projects (by name, Weft
   id, or the id a project imported from Vercel had there) gives the build and the app `VERCEL_RELATED_PROJECTS`, as
   Vercel does: each project's production address, and the same branch's preview where one is ready.
+  A private project's crons run and its background jobs are delivered, as any production's are.
 
 ### Security
 

@@ -112,7 +112,7 @@ impl Agent {
             .into_iter()
             .map(|delivery| {
                 // The production build it reaches, for its logs.
-                let route = table.routes.iter().find(|route| {
+                let route = table.every_route().find(|route| {
                     route.host == delivery.host && route.environment == RouteEnvironment::Production
                 });
                 let logged = route.map(|route| (route.project.clone(), route.revision.clone()));

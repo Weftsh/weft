@@ -51,6 +51,8 @@ pub(crate) async fn answer(
     request: Request,
 ) -> (Response, bool) {
     let browser = serve::wants_a_page(&request);
+    // This server's own request (a cron or a job) may be for a private project, which it alone matches.
+    let ours = request.extensions().get::<crate::firewall::ThisServer>().is_some();
     let (page_after, hard_limit) = state.wake_waits;
     let deadline = tokio::time::Instant::now() + if browser { page_after } else { hard_limit };
     let mut moving = route.moving;
@@ -73,7 +75,7 @@ pub(crate) async fn answer(
             break;
         }
         tokio::time::sleep(LOOK_AGAIN).await;
-        match state.match_route(host) {
+        match state.match_route(host, ours) {
             None => return (not_here(host), false),
             // The move was cancelled while the request waited: the app runs here again.
             Some((route, Some(matched), _)) => {
