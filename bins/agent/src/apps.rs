@@ -25,6 +25,10 @@ use weft_ports::{Clock, ProcessStatus, Runtime};
 
 #[path = "build_logs.rs"]
 pub(crate) mod build_logs;
+#[path = "caller_ports.rs"]
+mod caller_ports;
+#[path = "calling.rs"]
+mod calling;
 #[path = "freezing.rs"]
 mod freezing;
 #[path = "limits.rs"]
@@ -96,6 +100,8 @@ pub(crate) struct Apps {
     held_back: Mutex<BTreeSet<String>>,
     /// What provides the runtime each app's build ran on (decision 0090); none: apps use the server's own.
     toolchains: Option<Arc<dyn weft_ports::Toolchains>>,
+    /// The ports each revision's calls to its team's other apps reach the router on (decision 0167).
+    callers: caller_ports::Callers,
 }
 
 /// Lines the agent writes into a project's logs, from any thread.
@@ -112,6 +118,7 @@ impl Apps {
         let remembered = remembered::load(&data_dir);
         Self {
             frozen: FrozenApps::load(&data_dir),
+            callers: caller_ports::Callers::load(&data_dir),
             snapshots: Snapshots::new(&data_dir),
             changes: Mutex::new(()),
             data_dir,
@@ -254,6 +261,8 @@ impl Apps {
             self.crashes.lock().unwrap_or_else(PoisonError::into_inner).remove(id);
         }
         self.finish_retiring(load.as_ref());
+        let starting = wanted.iter().filter(|w| plan.start.contains(&w.id));
+        problems.extend(self.follow_calls(table, &keys, starting.map(|w| w.revision.as_str())));
         for process in wanted.iter().filter(|w| plan.start.contains(&w.id)) {
             let exited =
                 actual.iter().any(|(id, s)| *id == process.id && matches!(s, ProcessStatus::Exited { .. }));

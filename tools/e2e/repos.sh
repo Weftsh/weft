@@ -39,6 +39,7 @@ const server = http.createServer((req, res) => {
   const answer = () => res.end(`shop ${process.env.VERSION || "v1"} greeting=${process.env.GREETING} path=${req.url}\n`);
   if (req.url === "/whoami") return res.end(`${process.pid}\n`);
   if (req.url === "/who") return res.end(`${who(req.headers["x-weft-identity"], req.headers.host)}\n`);
+  if (req.url === "/caller") return res.end(`${caller(req.headers["x-weft-caller"], req.headers.host)}\n`);
   if (req.url.startsWith("/slow")) return setTimeout(answer, 2000);
   answer();
 });
@@ -56,6 +57,20 @@ function who(token, host) {
     if (good && holds) return `${said.login}, checked, for ${said.exp - said.iat} s`;
   } catch {}
   return "a header that does not check";
+}
+// Which of the team's apps called (decision 0167), checked with the same key.
+function caller(token, host) {
+  if (!token) return "called by no app";
+  try {
+    const [header, claims, signature] = token.split(".");
+    const key = crypto.createPublicKey({ key: JSON.parse(process.env.WEFT_IDENTITY_KEY), format: "jwk" });
+    const good = crypto.verify(null, Buffer.from(`${header}.${claims}`), key, Buffer.from(signature, "base64url"));
+    const said = JSON.parse(Buffer.from(claims, "base64url"));
+    const now = Date.now() / 1000;
+    const holds = said.iss === "weft" && said.aud === host && said.iat <= now && now < said.exp;
+    if (good && holds) return `called by ${said.sub}, checked, at ${host}`;
+  } catch {}
+  return "a caller header that does not check";
 }
 // A WebSocket that answers each short text message with what it heard (RFC 6455, frames under 126 bytes).
 server.on("upgrade", (req, socket) => {
@@ -77,6 +92,28 @@ cat > vercel.json <<'J'
 { "crons": [{ "path": "/api/tick", "schedule": "* * * * *" }] }
 J
 commit $W v1; git clone -q --bare $W $E/git/acme/shop.git
+# A Node server that calls the team's other apps by name (decision 0167): /call/<project>/<path> asks
+# http://<project>.internal/<path> and says what came back.
+W=$E/work/front; mkdir -p $W; cd $W; git init -q -b main
+cat > package.json <<'J'
+{ "name": "front", "private": true, "scripts": { "start": "node server.js" } }
+J
+cat > server.js <<'J'
+const http = require("http");
+const fs = require("fs");
+http.createServer((req, res) => {
+  res.setHeader("content-type", "text/plain");
+  if (req.url === "/hosts") return res.end(fs.readFileSync("/etc/hosts"));
+  const [, project, ...path] = req.url.split("/").slice(1);
+  if (req.url.split("/")[1] !== "call" || !project) return res.end("front v1\n");
+  http.get(`http://${project}.internal/${path.join("/")}`, (answer) => {
+    let body = "";
+    answer.on("data", (chunk) => (body += chunk));
+    answer.on("end", () => res.end(`${project} answered ${answer.statusCode}: ${body}`));
+  }).on("error", (error) => res.end(`${project} could not be called: ${error.message}\n`));
+}).listen(process.env.PORT);
+J
+commit $W v1; git clone -q --bare $W $E/git/acme/front.git
 # A build that leaves the Build Output API's .vercel/output, as Next.js and SvelteKit's adapters do: pages, a Node
 # function, an edge function, and middleware that redirects, refuses, rewrites, or lets a request on with a header
 # and a cookie. Written by a shell script, so the build fetches nothing from npm.
@@ -194,4 +231,4 @@ cat > vercel.json <<'J'
 { "installCommand": "pnpm install", "buildCommand": "pnpm run build", "outputDirectory": "out" }
 J
 commit $W v1; git clone -q --bare $W $E/git/acme/monoapp.git
-echo "repos: acme/site, acme/shop, acme/edge, acme/counter, acme/probe, acme/runtime, acme/pnpm12, acme/monoapp"
+echo "repos: acme/site, acme/shop, acme/front, acme/edge, acme/counter, acme/probe, acme/runtime, acme/pnpm12, acme/monoapp"

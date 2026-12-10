@@ -1,7 +1,6 @@
 //! Starting an app's process, or bringing it back from its snapshot, and waiting for a web process to listen
 //! on its `PORT` before the router is told where it is.
 
-use std::collections::BTreeSet;
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::sync::PoisonError;
 use std::time::{Duration, Instant};
@@ -46,9 +45,8 @@ impl Apps {
         if !process.is_web() {
             return self.spawn(process, None);
         }
-        // Never a port a frozen app will wake on.
-        let mut taken: BTreeSet<u16> = self.listening().values().map(|(_, port)| *port).collect();
-        taken.extend(self.snapshots.ports());
+        // Never a port a frozen app will wake on, or one a revision's calls reach the router on.
+        let mut taken = self.ports_in_use();
         for _ in 0..PORTS_TO_TRY {
             let port = crate::app_ports::pick(&taken)?;
             let started = self.spawn(process, Some(port));
@@ -138,7 +136,7 @@ impl Apps {
             limits: self.held.limits(&Upstreams::key(&process.project, &process.revision)),
             image,
             toolchain,
-            calls: None,
+            calls: self.calls_for(process),
         })
     }
 

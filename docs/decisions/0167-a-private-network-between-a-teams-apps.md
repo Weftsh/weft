@@ -98,3 +98,10 @@ app's, and gives the port to another app only once the app before it is gone and
 lets go, within a quarter of a second, where visitors' sockets are handed over whole: a call made in that moment
 finds nothing listening and fails as a call to a peer that is restarting does. A call whose target runs on another of the team's servers is answered 503,
 saying so, until the channel between routers carries it.
+
+Every revision the agent runs gets a caller port, in a network or not, so a project added to one can call at once
+(the router answers 403 until it is in one); the agent names the team's projects in `calls-hosts` as the routing table
+lists them, rewritten in place so containers that mount it see the change. A revision keeps its port while it runs or
+the routing table routes it (a frozen app wakes on the same one), and gives it up after. An app the router has not
+taken the port for within three seconds starts without calls, its log saying why, and gets them when it next starts;
+so does one that was running before its agent knew of calls.
