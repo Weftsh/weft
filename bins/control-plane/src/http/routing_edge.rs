@@ -19,7 +19,7 @@ pub(super) struct EdgeParts {
     /// The edge address, while the edge names the asking server.
     address: Option<IpAddr>,
     /// The team's servers, for the address of each that runs an app passed on.
-    records: Vec<ServerRecord>,
+    pub(super) records: Vec<ServerRecord>,
     /// The edge servers other than the asking one.
     forwarders: Vec<IpAddr>,
 }

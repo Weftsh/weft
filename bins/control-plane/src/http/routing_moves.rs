@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::net::IpAddr;
 
 use weft_contracts::{HostRoute, RouteEnvironment, RouteMove};
-use weft_domain::{EnvTarget, MovePart, ProjectId, RevisionId, ServerId, TeamId};
+use weft_domain::{EnvTarget, MovePart, ProjectId, RevisionId, ServerId, ServerRecord, TeamId};
 use weft_ports::{MoveStore, ServerStore};
 
 use super::agent::unavailable;
@@ -22,6 +22,8 @@ pub(super) struct Parts {
     /// The addresses of the servers that forward to the asking one, each through a move's forwarding window or for a
     /// custom domain on its address.
     pub(super) forwarders: Vec<IpAddr>,
+    /// The team's servers, as read for the moves; none while no move touches the asking server.
+    pub(super) records: Vec<ServerRecord>,
 }
 
 impl Parts {
@@ -76,7 +78,7 @@ impl Parts {
         }
         forwarders.sort();
         forwarders.dedup();
-        Ok(Self { parts, lingering: forwarded, forwarders })
+        Ok(Self { parts, lingering: forwarded, forwarders, records })
     }
 
     /// The routes the asking server forwards on for `project`'s production, `live`, once it has moved off it: one per
