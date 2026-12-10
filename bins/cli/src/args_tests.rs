@@ -43,3 +43,15 @@ fn never_shows_the_token_in_debug_output() {
     assert!(!shown.contains("a-token-given-as-a-flag"), "{shown}");
     assert!(shown.contains("Projects"), "{shown}");
 }
+
+/// Asked for a cloud account's token, a person is told first which token to make, each provider's narrowest
+/// (decision 0171).
+#[test]
+fn says_under_connects_help_what_token_each_provider_takes() {
+    let root = Cli::command();
+    let connect = command_for(&root, &["clouds", "connect"]).unwrap();
+    let help = connect.get_after_help().map(ToString::to_string).unwrap_or_default();
+    for kind in weft_domain::CloudKind::ALL {
+        assert!(help.contains(&format!("{}: {}", kind.as_str(), kind.token_needs())), "{help}");
+    }
+}

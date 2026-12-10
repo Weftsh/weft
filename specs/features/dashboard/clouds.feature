@@ -4,7 +4,9 @@ Feature: The dashboard: a team's cloud accounts
   limit on how many Weft may run there, as `weft clouds connect` does. On the Servers page a member connects one,
   sees the most its limit costs a month, raises the limit in one click near it (decision 0073), sets how the
   autoscaler treats it (on, a dry run that only says what it would do, or off), makes a server in it, destroys one
-  after typing its id, and disconnects it once Weft runs nothing there. The browser tests' control
+  after typing its id, and disconnects it once Weft runs nothing there. The form says what token to make for the
+  provider chosen, and the control plane checks the token and the region with the provider before it connects
+  anything (decision 0171). The browser tests' control
   plane reaches a stand-in for Hetzner's API (tools/e2e/cloud.mjs).
 
   Background:
@@ -22,9 +24,17 @@ Feature: The dashboard: a team's cloud accounts
   Scenario: A token the provider refuses is refused, in the provider's words, saying what token to make
     When I open the servers signed in as "octocat"
     And I connect Hetzner in "fsn1" with a token the provider refuses
-    Then I see "hetzner refused the token: unable to authenticate"
-    And I see "A Read & Write token of a project kept for Weft's servers alone"
+    Then the cloud form refuses, saying "hetzner refused the token: unable to authenticate. A Read & Write token of a project kept for Weft's servers alone"
     And the API lists no cloud accounts
+
+  Scenario: The form says what token to make for the provider chosen, as narrow as it allows (decision 0171)
+    When I open the servers signed in as "octocat"
+    And I choose "Hetzner" to connect
+    Then the token field says "A Read & Write token of a project kept for Weft's servers alone"
+    And the region field suggests "fsn1"
+    When I choose "DigitalOcean" to connect
+    Then the token field says "A personal access token with custom scopes: droplet:create, droplet:read, droplet:delete"
+    And the region field suggests "fra1"
 
   Scenario: An account says the most it costs a month, and near its limit is raised in one click
     Given the team has a Hetzner account in "nbg1" with a server in it

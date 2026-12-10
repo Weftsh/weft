@@ -4,7 +4,7 @@
 
 import { randomBytes } from "node:crypto";
 
-import { expect, type APIRequestContext } from "@playwright/test";
+import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { staysShutUntilTyped, startConfirming, typeAndConfirm } from "./confirm.ts";
@@ -51,11 +51,19 @@ Given("the team has a Hetzner account in {string} with a server in it", async ({
   newServer = ((await asOperator(request, "POST", "/v1/clouds/hetzner/servers", {})) as { id: string }).id;
 });
 
-async function connect(page: import("@playwright/test").Page, region: string, max: number, secret: string) {
-  await reveal(page, "Add a server");
-  await page.getByRole("radio", { name: "Servers Weft makes in your cloud" }).click();
-  const form = page.getByRole("form", { name: "Connect a cloud account" });
-  await form.getByRole("radio", { name: "Hetzner" }).click();
+const cloudForm = (page: Page) => page.getByRole("form", { name: "Connect a cloud account" });
+
+async function choose(page: Page, provider: string) {
+  if (!(await cloudForm(page).isVisible())) {
+    await reveal(page, "Add a server");
+    await page.getByRole("radio", { name: "Servers Weft makes in your cloud" }).click();
+  }
+  await cloudForm(page).getByRole("radio", { name: provider }).click();
+}
+
+async function connect(page: Page, region: string, max: number, secret: string) {
+  await choose(page, "Hetzner");
+  const form = cloudForm(page);
   await form.getByRole("textbox", { name: "Region" }).fill(region);
   await advanced(form);
   await form.getByRole("textbox", { name: "Most servers" }).fill(String(max));
@@ -74,7 +82,25 @@ When("I connect Hetzner in {string} with a token the provider refuses", async ({
   await connect(page, region, 2, `bad-${randomBytes(8).toString("hex")}`);
 });
 
-const account = (page: import("@playwright/test").Page, provider: string) =>
+When("I choose {string} to connect", async ({ page }, provider: string) => {
+  await choose(page, provider);
+});
+
+// The form's own words, as a screen reader reads them with the field, not the same words elsewhere on the page.
+Then("the token field says {string}", async ({ page }, words: string) => {
+  const field = cloudForm(page).getByRole("textbox", { name: "API token" });
+  await expect(field).toHaveAccessibleDescription(new RegExp(words.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+});
+
+Then("the region field suggests {string}", async ({ page }, region: string) => {
+  await expect(cloudForm(page).getByRole("textbox", { name: "Region" })).toHaveAttribute("placeholder", region);
+});
+
+Then("the cloud form refuses, saying {string}", async ({ page }, words: string) => {
+  await expect(cloudForm(page).getByRole("alert")).toContainText(words);
+});
+
+const account = (page: Page, provider: string) =>
   page.getByRole("list", { name: "Cloud accounts" }).getByRole("listitem", { name: provider });
 
 Then("hetzner's account says {string}", async ({ page }, words: string) => {

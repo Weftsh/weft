@@ -1,14 +1,15 @@
 "use client";
 
 // Connect a cloud account so Weft can make servers in it, as `weft clouds connect` does: which provider, where,
-// how many servers Weft may run there at most, and the account's token. The token is checked with the provider,
+// how many servers Weft may run there at most, and the account's token. The token and the region are checked with
+// the provider first (decision 0171), and the form says what token to make for the provider chosen; the token is
 // kept sealed, and never shown again; a browser agent is not let read it back (`data-agent-secret`).
 
 import { call } from "@weft/sdk";
 import { Button, Notice, RadioField, TextField } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
-import { connected, PROVIDERS } from "./cloud-words.ts";
+import { aRegion, connected, PROVIDERS, tokenNeeds } from "./cloud-words.ts";
 import { Advanced } from "./advanced.tsx";
 import { asApiError } from "./use-operation.ts";
 
@@ -18,6 +19,7 @@ const MOST = "3";
 export function ConnectCloud({ onConnected }: { onConnected: (said: string) => void }) {
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
+  const [provider, setProvider] = useState("hetzner");
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -44,15 +46,15 @@ export function ConnectCloud({ onConnected }: { onConnected: (said: string) => v
 
   return (
     <form onSubmit={submit} aria-label="Connect a cloud account" className="grid gap-4">
-      <RadioField name="provider" label="Provider" options={PROVIDERS} defaultValue="hetzner" />
+      <RadioField name="provider" label="Provider" options={PROVIDERS} defaultValue={provider} onChange={setProvider} />
       <TextField
         name="region"
         label="Region"
         required
         autoComplete="off"
         spellCheck={false}
-        placeholder="fsn1"
-        description="As the provider names it: fsn1, fra1, ams."
+        placeholder={aRegion(provider)}
+        description="As the provider names it. Weft asks the provider before it connects."
         hint="Say where to make servers."
       />
       <TextField
@@ -62,7 +64,7 @@ export function ConnectCloud({ onConnected }: { onConnected: (said: string) => v
         secret
         autoComplete="off"
         spellCheck={false}
-        description="One that may read and write servers. Kept sealed, and never shown again."
+        description={`${tokenNeeds(provider)} Kept sealed, and never shown again.`}
         hint="Paste the account's API token."
       />
       <Advanced defaults={`Weft runs at most ${MOST} servers there`}>
