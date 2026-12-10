@@ -1,0 +1,125 @@
+//! A job the control plane handed this server (decision 0172): done and reported inside a span of its own, from its
+//! claim to its report, so what the agent says of it names it, on the thread that does it and on the one that keeps
+//! its lease, and the job's end is said once, in its span.
+
+use std::sync::PoisonError;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use weft_contracts::{ApiError, AssignedJob, ErrorCode, Work};
+
+use crate::{Agent, Done, Turn, client, work};
+
+impl Agent {
+    /// Does `job` and reports it, in its span, and says how it ended.
+    pub(crate) fn do_claimed(&self, job: &AssignedJob) -> Result<Turn, ApiError> {
+        let span = span(job);
+        let _in = span.enter();
+        tracing::info!(lease_seconds = job.lease_seconds, "taken");
+        self.work_and_report(job, &span)
+    }
+
+    fn work_and_report(&self, job: &AssignedJob, span: &tracing::Span) -> Result<Turn, ApiError> {
+        let _working = self.working.lock().unwrap_or_else(PoisonError::into_inner);
+        let lost = AtomicBool::new(false);
+        let finished = AtomicBool::new(false);
+        let (outcome, worked) = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let _in = span.enter();
+                self.keep_renewing(job, &finished, &lost);
+            });
+            let mut worked = work::Worked::default();
+            let outcome = self.work(job, &mut worked);
+            finished.store(true, Ordering::SeqCst);
+            (outcome, worked)
+        });
+        // The rest of the build's log goes before its outcome, so a failed build has all of its output in place.
+        self.ship_logs();
+        if lost.load(Ordering::SeqCst) {
+            return Ok(Turn::Worked(said(Done { job: job.id.clone(), outcome, reported: false })));
+        }
+        let fresh = outcome.is_ok() && worked.fresh && worked.skipped.is_none();
+        let running = worked.running.filter(|_| outcome.is_ok());
+        let ending = client::Ending {
+            warnings: worked.warnings,
+            commit: worked.built.commit.clone(),
+            skipped: worked.skipped,
+            running,
+            exit_code: worked.exit_code,
+        };
+        let reported = match self.client.report(&job.id, &outcome, ending) {
+            Ok(()) => true,
+            Err(error) if error.code == ErrorCode::Conflict => false,
+            Err(error) => return Err(error),
+        };
+        let done = said(Done { job: job.id.clone(), outcome, reported });
+        if reported {
+            // A build made here is kept in the team's bucket, once it is live, for any server that lacks it; a
+            // prebuild was kept there before it was reported (decision 0094).
+            if fresh && !matches!(job.work, Work::Build { ahead: true, .. }) {
+                self.keep(job, worked.built);
+            }
+            // A ready build may have gone live: tell the router now rather than on the next turn, and
+            // stop what it replaced.
+            self.sync()?;
+            // What it keeps for the next build, packed now: the next build waits for that, not the upload.
+            if let (Work::Build { revision, .. }, Some(cache)) =
+                (&job.work, worked.cache.as_ref().filter(|_| fresh))
+            {
+                self.send_cache(cache, revision);
+            }
+        }
+        Ok(Turn::Worked(done))
+    }
+
+    /// Renews the lease every third of its length until the work is done, or the lease is lost.
+    fn keep_renewing(&self, job: &AssignedJob, finished: &AtomicBool, lost: &AtomicBool) {
+        let every =
+            Duration::from_millis(job.lease_seconds.saturating_mul(1000) / 3).max(Duration::from_millis(100));
+        let tick = Duration::from_millis(50).min(every);
+        let mut waited = Duration::ZERO;
+        while !finished.load(Ordering::SeqCst) {
+            std::thread::sleep(tick);
+            waited += tick;
+            if waited < every {
+                continue;
+            }
+            waited = Duration::ZERO;
+            // A failed call is tried again next tick; only an explicit "not yours" ends the renewing.
+            if let Err(error) = self.client.renew(&job.id)
+                && error.code == ErrorCode::Conflict
+            {
+                tracing::warn!(
+                    "the lease was lost: the control plane no longer holds the job for this server"
+                );
+                lost.store(true, Ordering::SeqCst);
+                return;
+            }
+        }
+    }
+}
+
+/// `job{id kind project revision}`, where `kind` is what the control plane's span calls it too.
+fn span(job: &AssignedJob) -> tracing::Span {
+    let (kind, project, revision) = match &job.work {
+        Work::Build { again: true, project, revision, .. } => ("rebuild", project, revision),
+        Work::Build { ahead: true, project, revision, .. } => ("prebuild", project, revision),
+        Work::Build { project, revision, .. } => ("build", project, revision),
+        Work::Run { project, revision, .. } => ("run", project, revision),
+    };
+    tracing::info_span!("job", id = %job.id, kind, project = %project, revision = %revision)
+}
+
+/// Says how `done` ended, in the job's span, and hands it back.
+fn said(done: Done) -> Done {
+    let unreported = if done.reported { "" } else { " (not reported: the lease was lost)" };
+    match &done.outcome {
+        Ok(()) => tracing::info!("succeeded{unreported}"),
+        Err(reason) => tracing::warn!(%reason, "failed{unreported}"),
+    }
+    done
+}
+
+#[cfg(test)]
+#[path = "claimed_tests.rs"]
+mod tests;

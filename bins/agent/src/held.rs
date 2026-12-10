@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use weft_contracts::MAX_HOLD_SECONDS;
 
-use crate::{Agent, Done, Turn};
+use crate::{Agent, Turn};
 
 /// How often crons are checked, the apps reconciled and log lines sent.
 const EVERY: Duration = Duration::from_secs(1);
@@ -72,12 +72,11 @@ impl Agent {
             let turn = self.turn(Some(MAX_HOLD_SECONDS), &mut space_out);
             let at_once = claimed.is_some_and(|at| at.elapsed() < EVERY);
             match turn {
-                Ok(Turn::Worked(done)) => eprintln!("job {}: {}", done.job, describe(&done)),
                 // Answered at once with nothing changed: a control plane that holds no claims (decision 0003).
                 Ok(Turn::Nothing) if at_once => pause(self.config.poll, stop),
-                // The routing table moved after it was read, or the hold ran out: the next turn reads the table
-                // again and claims again.
-                Ok(Turn::Changed | Turn::Nothing) => {}
+                // A job, whose end was said in its span (decision 0172); or the routing table moved after it was
+                // read, or the hold ran out: the next turn reads the table again and claims again.
+                Ok(Turn::Worked(_) | Turn::Changed | Turn::Nothing) => {}
                 // A release to take or go back to (decision 0069): once it has moved, the agent stops, every loop
                 // here with it, and systemd starts the release `current` names.
                 Ok(Turn::Update(update)) => {
@@ -179,14 +178,6 @@ fn pause(length: Duration, stop: &AtomicBool) {
     while started.elapsed() < length && !stop.load(Ordering::SeqCst) {
         std::thread::sleep(Duration::from_millis(50).min(length));
     }
-}
-
-fn describe(done: &Done) -> String {
-    let what = match &done.outcome {
-        Ok(()) => "succeeded".to_owned(),
-        Err(reason) => format!("failed: {reason}"),
-    };
-    if done.reported { what } else { format!("{what} (not reported: the lease was lost)") }
 }
 
 #[cfg(test)]

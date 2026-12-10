@@ -71,3 +71,13 @@ said when a job had ended or how. What counts as a job? What does its span carry
   - a job whose last lease ran out, reported again and expired again;
   - a claim with no job waiting.
 - The rule's cases are in `.unslop/ast-grep/tests/job-queue-untraced-test.yml`.
+- The agent's `claimed_tests.rs` has it claim a job from a stand-in control plane and records what it says: "taken",
+  then "failed" and why, every line in the job's span with its id, kind, project and revision; and, where the control
+  plane answers the report with a conflict, "failed (not reported: the lease was lost)".
+- The control plane's `telemetry_tests.rs` passes a `job.finished` line through its layer and sends it under the
+  project's team with what it carries, and never why the job failed; a line that is not telemetry, or names a project
+  the control plane does not know, sends nothing.
+- In both binaries, a test runs the formatter with its standard error on `/dev/full`: the line is dropped and nothing
+  panics. Both tests fail with the formatter's own error reporting turned back on.
+- By hand, e2e flow 161 (`docs/e2e.md`): builds that succeed and fail, a one-off command, and a lease lost with the
+  agent paused, read in both logs and in a PostHog stand-in.

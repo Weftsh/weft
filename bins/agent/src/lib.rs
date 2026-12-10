@@ -19,6 +19,7 @@ mod build_hooks;
 mod caches;
 mod caches_files;
 mod caches_keep;
+mod claimed;
 mod client;
 pub mod config;
 mod cron_commands;
@@ -31,6 +32,7 @@ mod folder;
 mod held;
 mod hosts;
 mod keeping;
+pub mod lines;
 mod listener;
 mod missing;
 mod moves;
@@ -56,12 +58,10 @@ mod tree;
 mod vercel_vars;
 mod work;
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
 
 use weft_adapter_system::SystemClock;
-use weft_contracts::{ApiError, AssignedJob, ErrorCode, RoutingTable, Work};
+use weft_contracts::{ApiError, ErrorCode, RoutingTable};
 use weft_ports::{CommandRunner, ImageBuilder, Runtime, Source};
 
 use crate::apps::Apps;
@@ -84,7 +84,7 @@ pub mod parsers {
 pub struct Done {
     pub job: String,
     pub outcome: Result<(), String>,
-    /// False when the lease was lost while working, so the control plane already gave the job to another server.
+    /// False when the lease was lost while working, so the control plane has ended the job or handed it on.
     pub reported: bool,
 }
 
@@ -233,53 +233,7 @@ impl Agent {
         let Some(job) = claimed.job else {
             return Ok(if claimed.changed { Turn::Changed } else { Turn::Nothing });
         };
-        let _working = self.working.lock().unwrap_or_else(PoisonError::into_inner);
-        let lost = AtomicBool::new(false);
-        let finished = AtomicBool::new(false);
-        let (outcome, worked) = std::thread::scope(|scope| {
-            scope.spawn(|| self.keep_renewing(&job, &finished, &lost));
-            let mut worked = work::Worked::default();
-            let outcome = self.work(&job, &mut worked);
-            finished.store(true, Ordering::SeqCst);
-            (outcome, worked)
-        });
-        // The rest of the build's log goes before its outcome, so a failed build has all of its output in place.
-        self.ship_logs();
-        if lost.load(Ordering::SeqCst) {
-            return Ok(Turn::Worked(Done { job: job.id, outcome, reported: false }));
-        }
-        let fresh = outcome.is_ok() && worked.fresh && worked.skipped.is_none();
-        let running = worked.running.filter(|_| outcome.is_ok());
-        let ending = client::Ending {
-            warnings: worked.warnings,
-            commit: worked.built.commit.clone(),
-            skipped: worked.skipped,
-            running,
-            exit_code: worked.exit_code,
-        };
-        match self.client.report(&job.id, &outcome, ending) {
-            Ok(()) => {
-                // A build made here is kept in the team's bucket, once it is live, for any server that lacks it; a
-                // prebuild was kept there before it was reported (decision 0094).
-                if fresh && !matches!(job.work, Work::Build { ahead: true, .. }) {
-                    self.keep(&job, worked.built);
-                }
-                // A ready build may have gone live: tell the router now rather than on the next turn, and
-                // stop what it replaced.
-                self.sync()?;
-                // What it keeps for the next build, packed now: the next build waits for that, not the upload.
-                if let (Work::Build { revision, .. }, Some(cache)) =
-                    (&job.work, worked.cache.as_ref().filter(|_| fresh))
-                {
-                    self.send_cache(cache, revision);
-                }
-                Ok(Turn::Worked(Done { job: job.id, outcome, reported: true }))
-            }
-            Err(error) if error.code == ErrorCode::Conflict => {
-                Ok(Turn::Worked(Done { job: job.id, outcome, reported: false }))
-            }
-            Err(error) => Err(error),
-        }
+        self.do_claimed(&job)
     }
 
     /// Leaves this server's apps running when the agent stops, for the next agent to take over: what an
@@ -361,31 +315,6 @@ impl Agent {
         *self.etag.lock().unwrap_or_else(PoisonError::into_inner) = etag;
         edge::write_addresses(&self.config.data_dir, table.edge.as_ref());
         Ok(table)
-    }
-
-    /// Builds and launches the job's revision. `warnings` gets what its configuration asked for that Weft
-    /// did not do, and `built` the commit it built, whether or not the build then succeeds.
-    /// Renews the lease every third of its length until the work is done, or the lease is lost.
-    fn keep_renewing(&self, job: &AssignedJob, finished: &AtomicBool, lost: &AtomicBool) {
-        let every =
-            Duration::from_millis(job.lease_seconds.saturating_mul(1000) / 3).max(Duration::from_millis(100));
-        let tick = Duration::from_millis(50).min(every);
-        let mut waited = Duration::ZERO;
-        while !finished.load(Ordering::SeqCst) {
-            std::thread::sleep(tick);
-            waited += tick;
-            if waited < every {
-                continue;
-            }
-            waited = Duration::ZERO;
-            // A failed call is tried again next tick; only an explicit "not yours" ends the renewing.
-            if let Err(error) = self.client.renew(&job.id)
-                && error.code == ErrorCode::Conflict
-            {
-                lost.store(true, Ordering::SeqCst);
-                return;
-            }
-        }
     }
 }
 

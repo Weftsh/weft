@@ -40,6 +40,7 @@ mod state_with;
 pub mod stopping;
 mod stores;
 mod stripe_settings;
+pub mod telemetry;
 pub mod upload_sweep;
 pub mod uptime;
 mod web_risk_settings;

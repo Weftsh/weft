@@ -15,6 +15,8 @@ use weft_agent::{Agent, Config};
 static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
 fn main() -> anyhow::Result<()> {
+    // What the agent says of each job, in its span (decision 0172).
+    tracing::subscriber::set_global_default(weft_agent::lines::subscriber())?;
     // `weft-agent runtime`: the runtime service, run as root beside an agent that is not (decision 0132).
     if std::env::args().nth(1).as_deref() == Some("runtime") {
         eprintln!("weft runtime service {}", weft_contracts::VERSION);
