@@ -245,7 +245,8 @@ pub use project_build::{BuildSetting, MOST_COMMAND_CHARS, ProjectBuild, ProjectB
 pub use related_projects::{MOST_RELATED, Related, RelatedProject, related_projects};
 pub use remote_images::{RemotePattern, RemoteUrl};
 pub use replicas::{
-    MOST_REPLICAS, ReplicaDecision, SCALE_IN_AFTER, TARGET_IN_FLIGHT, fewer_would_do, replicas_for,
+    Answers, Learnt, MIN_ANSWERED, MOST_REPLICAS, ReplicaDecision, SCALE_IN_AFTER, SLOWER_FLOOR,
+    TARGET_IN_FLIGHT, fewer_would_do, replicas_for,
 };
 pub use revision::{BuildEnd, Revision, StatusChangeRefused};
 pub use rollout::{Health, Instruction, Rollout, RolloutError, Stage, TAKE_WITHIN_SECONDS, Taken, cohort};

@@ -1,5 +1,6 @@
 //! Replicas of each app's web process on this server (decision 0035), as `specs/tla/Replicas.tla` holds them:
-//! how many, from the load the router reports (`<data>/load.json`); and how one leaves without dropping a
+//! how many, from the load the router reports (`<data>/load.json`), each app's target learnt from how its
+//! replicas answered (decision 0170); and how one leaves without dropping a
 //! request: unpublished first, then stopped once the router reports a generation of the upstreams without it
 //! and nothing in flight there (or after `DRAIN_LIMIT`). One of a revision production or a preview serves is
 //! retired only while another healthy one of that revision is loaded by the router: never the last. One of a
@@ -11,7 +12,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use weft_contracts::{RouteEnvironment, RouterLoad, RoutingTable, Upstreams};
-use weft_domain::{Need, Timestamp, fewer_would_do, replicas_for};
+use weft_domain::{Learnt, Need, Timestamp, fewer_would_do, replicas_for};
 
 use super::Apps;
 
@@ -30,6 +31,9 @@ pub(crate) struct ReplicaState {
     /// The load wanted more replicas than this server's memory fits.
     #[serde(default)]
     pub(crate) short_of_room: bool,
+    /// What the app's answers taught: its calm speed, and how many in flight one replica takes.
+    #[serde(default)]
+    pub(crate) learnt: Learnt,
 }
 
 /// A replica unpublished and on its way out.
@@ -81,18 +85,20 @@ impl Apps {
             let state =
                 states.entry(key.clone()).or_insert(ReplicaState { count: 1, ..ReplicaState::default() });
             let peak = load.peaks.get(key).copied().unwrap_or(0);
+            state.learnt = state.learnt.learn(load.answers.get(key).copied(), state.count);
+            let target = state.learnt.target();
             let need = Need::for_environment(super::limits::environment_of(table, key)).memory_mb;
             let fits = available.map_or(u32::MAX, |mb| {
                 state.count.saturating_add(u32::try_from(mb / need).unwrap_or(u32::MAX))
             });
-            if !fewer_would_do(state.count, peak) {
+            if !fewer_would_do(state.count, peak, target) {
                 state.calm_since = None;
             } else if state.calm_since.is_none() {
                 state.calm_since = Some(now.as_millis());
             }
             let calm_for =
                 state.calm_since.map_or(Duration::ZERO, |since| now.since(Timestamp::from_millis(since)));
-            let decision = replicas_for(state.count, peak, calm_for, fits);
+            let decision = replicas_for(state.count, peak, target, calm_for, fits);
             if decision.replicas < state.count {
                 // One fewer a calm stretch: the next one waits for a calm of its own.
                 state.calm_since = Some(now.as_millis());
@@ -235,5 +241,40 @@ mod tests {
         apps.retire("prj_1.rev_1.web", &routed, Some(&load));
         apps.retire("prj_1.rev_1.web-2", &routed, Some(&load));
         assert_eq!(published(&data), ["127.0.0.1:3002"], "scaled in to one, and no further");
+    }
+
+    /// A report of `peak` in flight at once for `prj_1/rev_1`, and its replicas' answers.
+    fn answered(peak: u32, answered: u64, median_ms: u64, busiest_replica: u32) -> RouterLoad {
+        let key = Upstreams::key("prj_1", "rev_1");
+        let answers = weft_domain::Answers { answered, median_us: median_ms * 1_000, busiest_replica };
+        RouterLoad {
+            peaks: BTreeMap::from([(key.clone(), peak)]),
+            answers: BTreeMap::from([(key, answers)]),
+            ..RouterLoad::default()
+        }
+    }
+
+    #[test]
+    fn a_replica_answering_slower_with_four_waiting_gets_another_and_remembers_why() {
+        let data = TempDir::new("agent-replicas-learn");
+        let clock = Box::new(ManualClock::at(1_000));
+        let apps =
+            Apps::new(data.path().to_path_buf(), Box::new(MemoryRuntime::default()), DRAIN_LIMIT, clock);
+        let web = BTreeSet::from([Upstreams::key("prj_1", "rev_1")]);
+        let table = RoutingTable::default();
+        apps.scale(&table, &web, Some(&answered(1, 10, 100, 1)));
+        apps.scale(&table, &web, Some(&answered(4, 12, 90, 4)));
+        assert_eq!(apps.replicas_of("prj_1", "rev_1"), 1, "four in flight answering as fast: one takes them");
+        apps.scale(&table, &web, Some(&answered(4, 20, 400, 4)));
+        assert_eq!(apps.replicas_of("prj_1", "rev_1"), 2, "answering four times slower, it takes three");
+        let state = apps.replica_states()["prj_1/rev_1"];
+        let kept: ReplicaState = serde_json::from_slice(&serde_json::to_vec(&state).unwrap()).unwrap();
+        assert_eq!(kept.learnt.target(), 3, "what it learnt is kept with its count");
+        let before: ReplicaState = serde_json::from_str(r#"{"count":2}"#).unwrap();
+        assert_eq!(
+            before.learnt.target(),
+            weft_domain::TARGET_IN_FLIGHT,
+            "a state kept before learns afresh"
+        );
     }
 }

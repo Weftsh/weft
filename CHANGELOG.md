@@ -179,8 +179,10 @@ The first release, 0.1.0, will hold everything below.
 - A request for an app its server is starting again, after a restart of the server, waits for it, as for a frozen
   app's wake, where the router answered 502 from where the app had listened before until it was back: a browser is
   shown a page that reloads itself after two seconds, anything else a retryable 503 after thirty.
-- Scaling: replicas on a server first, then servers added and removed in a connected cloud, up to a limit you set,
-  with what it costs a month; apps move between servers without dropping a request.
+- Scaling: replicas on a server first, more of them as requests pile up or as an app answers slower while they
+  wait (one that answers one request at a time gets a second replica before eight are in flight), then servers
+  added and removed in a connected cloud, up to a limit you set, with what it costs a month; apps move between
+  servers without dropping a request.
 - Edge mode: one stable address held by two cloud servers, failing over between them.
 - Agents update themselves to signed releases in stages, with a kill switch, and the router moves to each new
   release without refusing a visitor (servers installed before this need installing again once). Every release is

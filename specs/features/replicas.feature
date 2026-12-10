@@ -3,6 +3,8 @@ Feature: An app gets more replicas when its traffic grows
   flight than its replicas take, the agent adds replicas on the same server at once, before any server is
   added, and removes them one at a time once traffic stays low. A deploy starts as many replicas as production
   runs, and a replica leaves only once the router has let go of it, so no request is dropped (decision 0035).
+  A replica takes eight requests at once until its answers say otherwise: one whose answers take twice as long
+  as when it had one at a time takes fewer than it had then (decision 0170).
 
   Background:
     Given the control plane is running
@@ -26,4 +28,16 @@ Feature: An app gets more replicas when its traffic grows
     And the server takes its next job
     Then the router on that server answers "shop.weft.test/" with "v2 at /"
     And the server runs three processes for shop
+    And every request was answered
+
+  Scenario: An app that answers slower as requests wait gets another replica before eight are in flight
+    When the repository acme/shop changes to an app that answers one request at a time
+    And I run `weft deploy shop`
+    And the server takes its next job
+    Then the server runs one process for shop
+    When 10 requests to shop.weft.test are answered one after another
+    And the server takes its next turn
+    And 20 requests to shop.weft.test arrive 6 at a time
+    And the server takes its next turn
+    Then the server runs two processes for shop
     And every request was answered

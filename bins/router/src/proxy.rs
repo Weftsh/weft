@@ -53,10 +53,25 @@ pub(crate) enum Via<'a> {
     Crossing(crate::forward::Sender),
 }
 
+/// What `forward` holds while an answer is on its way, told when the answer has started to come back.
+pub(crate) trait Held: Send + 'static {
+    /// The answer's head has come back.
+    fn answered(&self) {}
+}
+
+impl Held for () {}
+
+/// A replica's request, and whatever else keeps its app awake: the replica is timed (decision 0170).
+impl<Awake: Send + 'static> Held for (Option<Awake>, crate::load::InFlight) {
+    fn answered(&self) {
+        self.1.answered();
+    }
+}
+
 /// Sends `request` on `via` for `path_and_query`, keeping the visitor's `Host` and saying who asked, and whether
 /// over HTTPS, in the `X-Forwarded-*` headers. `held` is kept until the answer has gone back, or, for a WebSocket,
 /// until the socket closes: the replica counts as busy and the app is not frozen while it is in use.
-pub(crate) async fn forward<H: Send + 'static>(
+pub(crate) async fn forward<H: Held>(
     via: Via<'_>,
     path_and_query: &str,
     (host, secure): (&str, bool),
@@ -123,6 +138,7 @@ pub(crate) async fn forward<H: Send + 'static>(
         Ok(answer) => answer,
         Err(error) => return not_answering(host, whom, said, &error),
     };
+    held.answered();
     if answer.status() == StatusCode::SWITCHING_PROTOCOLS
         && let (Some(visitor_side), Some(protocol)) = (visitor_side, switch)
     {
