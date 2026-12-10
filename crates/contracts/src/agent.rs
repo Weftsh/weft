@@ -207,6 +207,21 @@ pub struct RoutingTable {
     /// certificate of its own by HTTP-01.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wildcard: Option<String>,
+    /// The routes of private projects (decision 0167): their apps run as any other, but answer only calls from the
+    /// projects in their networks, never a visitor; kept apart from `routes`, which a router matches visitors on, so
+    /// a router from before them never serves one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub private: Vec<HostRoute>,
+    /// The team's private networks and the apps in them, for calls between them; absent while it has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calls: Option<crate::Calls>,
+}
+
+impl RoutingTable {
+    /// Every app's route, visitors' and private projects' alike: what a server runs.
+    pub fn every_route(&self) -> impl Iterator<Item = &HostRoute> {
+        self.routes.iter().chain(&self.private)
+    }
 }
 
 /// Where each running app listens on this server, from the agent to the router beside it

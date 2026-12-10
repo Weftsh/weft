@@ -77,7 +77,9 @@ it go and the app that had it can no longer send to it, so a call is never taken
 (networks, which projects reach which, which deployment a call reaches, the caller's claims); the network store and its
 migration; the operations (`networks.list`, `networks.show`, `networks.create`, `networks.delete`, `networks.add`,
 `networks.remove`, `networks.previews_reach_production`, and `access.private`) with the CLI, MCP and the dashboard's Networks
-page; the routing table's callers, targets and the team's servers' keys; the agent's caller ports, hosts file and
+page; the routing table's networks and the apps in them, each once (each router works out a call from them by the
+domain's rule, so a table grows with a team's apps and not with their square), private projects' routes kept apart from
+those a router matches visitors on, and the team's servers' keys; the agent's caller ports, hosts file and
 forward; the router's caller listeners, its check and the caller header; the channel between routers; scenarios in
 `specs/features/private-networks.feature`, and a security test for each attack: a visitor asking for a private name, an
 app outside the network calling in, a preview calling production, a forged `x-weft-caller` from the internet, a call

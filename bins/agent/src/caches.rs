@@ -113,7 +113,7 @@ impl Agent {
         let Some(busy) = self.caches.start(self.apps.now().as_millis()) else { return };
         let Some(bucket) = self.bucket() else { return };
         let routed: BTreeSet<(String, String)> =
-            table.routes.iter().map(|r| (r.project.clone(), r.revision.clone())).collect();
+            table.every_route().map(|r| (r.project.clone(), r.revision.clone())).collect();
         let (data_dir, notes) = (self.config.data_dir.clone(), self.apps.notes());
         let (revisions, took) = (Arc::clone(&self.caches.revisions), Arc::clone(&self.caches.took));
         std::thread::spawn(move || {

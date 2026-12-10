@@ -47,6 +47,7 @@ mod preview_sign_in;
 mod projects;
 mod report;
 mod router_links;
+mod routing_calls;
 mod routing_edge;
 mod routing_moves;
 mod routing_table;

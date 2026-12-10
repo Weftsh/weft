@@ -6,15 +6,18 @@ use axum::extract::{Extension, Query, State};
 use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use weft_contracts::{
-    BypassDigest, HostRoute, PreviewSignIn, ProjectAccess, ProjectFirewall, RouteEnvironment, RoutesFor,
-    RoutingTable,
+    BypassDigest, HostRoute, PreviewSignIn, ProjectAccess, ProjectFirewall, RouteEnvironment, RouteMove,
+    RoutesFor, RoutingTable,
 };
-use weft_domain::{EnvTarget, OurDomains, ServerId, TeamId, app_names};
-use weft_ports::{AbuseStore, BypassStore, DeploymentStore, DomainStore, ServerStore};
+use weft_domain::{
+    CustomDomain, EnvTarget, OurDomains, Project, ProjectId, RevisionId, ServerId, TeamId, app_names,
+};
+use weft_ports::{AbuseStore, BypassStore, DeploymentStore, DomainStore, NetworkStore, Routed, ServerStore};
 
 use super::agent::unavailable;
 use super::agent_caller::AgentCaller;
 use super::failure::Failure;
+use super::routing_calls::calls;
 use super::routing_edge::EdgeParts;
 use super::routing_moves::Parts;
 use crate::state::{AppState, Stores};
@@ -47,7 +50,8 @@ pub(super) fn tagged<S: Stores>(state: &AppState<S>, table: &RoutingTable) -> (V
 /// yet (deployed before placement, decision 0024), and those moving through it, each route saying its part in the
 /// move, or forwarded on from it once moved, on a custom domain on its address (decision 0071). Everything in it is
 /// the team's own (decision 0041), and read in as many reads however many projects the team has and however many
-/// servers ask (decision 0162).
+/// servers ask (decision 0162). A private project's routes are kept apart, with the team's networks and the apps in
+/// them, for calls inside those networks (decision 0167).
 pub(super) async fn table_for<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
@@ -57,9 +61,7 @@ pub(super) async fn table_for<S: Stores>(
     let placements = state.servers.placements_of(&ids).await.map_err(unavailable)?;
     let parts = Parts::of(state, team, asking).await?;
     let edge = EdgeParts::of(state, team, asking).await?;
-    // The hosts the asking server does not serve, with the app that does: an edge server passes them on.
-    let mut elsewhere = Vec::new();
-    let serves = |project: &weft_domain::ProjectId, environment: EnvTarget| {
+    let serves = |project: &ProjectId, environment: EnvTarget| {
         let Some(asking) = asking else { return true };
         parts.part(project, environment).is_some()
             || placements
@@ -67,17 +69,69 @@ pub(super) async fn table_for<S: Stores>(
                 .find(|p| &p.project == project && p.environment == environment)
                 .is_none_or(|p| &p.server == asking)
     };
-    let mut routes = Vec::new();
-    let mut live_of = std::collections::BTreeMap::new();
     let domains = state.custom_domains.of_projects(&ids).await.map_err(unavailable)?;
     let (access, firewalls) = guards(&projects, &domains);
     let routed = state.deployments.routed(&ids).await.map_err(unavailable)?;
+    let ours = OurDomains { platform: &state.domains.platform, previews: &state.domains.previews };
+    let mut sorted = Sorted::default();
     for (project, list) in projects.iter().zip(&routed) {
-        let ours = OurDomains { platform: &state.domains.platform, previews: &state.domains.previews };
+        sorted.add(project, list, ours, &serves, &parts, state.freeze_previews_after);
+    }
+    let Sorted { mut routes, private, mut elsewhere, live_of } = sorted;
+    on_domains(domains, &projects, &live_of, edge.passes(), &mut routes, &mut elsewhere);
+    let networks = state.networks.of_team(team).await.map_err(unavailable)?;
+    let calls = calls(&projects, &routed, &placements, &networks, ours);
+    let (bypass, sign_in) = openers(state, team, &ids).await?;
+    let key = Some(state.signer.public_key());
+    let (edge, forwarders) = edge.role(&elsewhere, &placements, parts.forwarders);
+    let wildcard = state.wildcard().offered_to(team, &state.domains.previews);
+    let table = RoutingTable {
+        routes,
+        bypass,
+        sign_in,
+        access,
+        firewalls,
+        key,
+        forwarders,
+        edge,
+        wildcard,
+        private,
+        calls,
+    };
+    Ok(table)
+}
+
+/// The routes of a team's projects as they are sorted: visitors' and private projects', the hosts the asking server
+/// does not serve (with the app that does: an edge server passes them on), and production of what is live.
+#[derive(Default)]
+struct Sorted {
+    routes: Vec<HostRoute>,
+    private: Vec<HostRoute>,
+    elsewhere: Vec<(String, ProjectId, EnvTarget)>,
+    live_of: Live,
+}
+
+impl Sorted {
+    /// The routes of `project`, which routes `list`, on the names of `ours`, for the server that `serves` them.
+    fn add(
+        &mut self,
+        project: &Project,
+        list: &Routed,
+        ours: OurDomains<'_>,
+        serves: &impl Fn(&ProjectId, EnvTarget) -> bool,
+        parts: &Parts,
+        freeze_previews_after: Option<u64>,
+    ) {
+        // A private project's routes answer calls from its networks alone, kept where no visitor is matched, and no
+        // edge passes one on (decision 0167).
+        let open = !project.access.private;
+        let into = if open { &mut self.routes } else { &mut self.private };
         for name in app_names(&project.name, list.production.as_ref(), &list.ready, ours) {
             // Where the process that serves it is: a build of the production branch is production's (decision 0051).
             if !serves(&project.id, name.runs_as) {
-                elsewhere.push((name.host, project.id.clone(), name.runs_as));
+                if open {
+                    self.elsewhere.push((name.host, project.id.clone(), name.runs_as));
+                }
                 continue;
             }
             let production = name.environment == EnvTarget::Production;
@@ -85,16 +139,16 @@ pub(super) async fn table_for<S: Stores>(
             // production does, whatever the project says of previews (decision 0051).
             let live = list.production.as_ref() == Some(&name.revision);
             let freezes_as = if live { EnvTarget::Production } else { name.environment };
-            let freeze_after_seconds = project.freeze.after_seconds(freezes_as, state.freeze_previews_after);
+            let freeze_after_seconds = project.freeze.after_seconds(freezes_as, freeze_previews_after);
             let moving = parts.part(&project.id, name.runs_as).cloned();
-            if production {
+            if production && open {
                 // Its custom domains freeze it no sooner and no later than its own name does, and move with it.
-                live_of.insert(
+                self.live_of.insert(
                     project.id.clone(),
                     (name.revision.clone(), freeze_after_seconds, moving.clone()),
                 );
             }
-            routes.push(HostRoute {
+            into.push(HostRoute {
                 host: name.host,
                 project: project.id.to_string(),
                 revision: name.revision.to_string(),
@@ -109,14 +163,32 @@ pub(super) async fn table_for<S: Stores>(
         }
         if let Some(live) = &list.production {
             let freeze_after_seconds =
-                project.freeze.after_seconds(EnvTarget::Production, state.freeze_previews_after);
-            routes.extend(parts.forwarded(&project.id, live, freeze_after_seconds));
+                project.freeze.after_seconds(EnvTarget::Production, freeze_previews_after);
+            into.extend(parts.forwarded(&project.id, live, freeze_after_seconds));
         }
     }
-    let ours: std::collections::BTreeSet<_> = ids.iter().collect();
+}
+
+/// Production of what is live; per project, the revision, when it freezes and its part in a move.
+type Live = std::collections::BTreeMap<ProjectId, (RevisionId, Option<u64>, Option<RouteMove>)>;
+
+/// Each custom domain of the team's `projects` that are not private routes to their production, and one of a project with nothing
+/// live is passed on by an edge server that `passes` them (decision 0086). A private project has none (decision 0167):
+/// were one left over, it would lead nowhere.
+fn on_domains(
+    domains: Vec<(CustomDomain, ProjectId)>,
+    projects: &[Project],
+    live_of: &Live,
+    passes: bool,
+    routes: &mut Vec<HostRoute>,
+    elsewhere: &mut Vec<(String, ProjectId, EnvTarget)>,
+) {
     for (domain, project) in domains {
+        if !projects.iter().any(|of| of.id == project && !of.access.private) {
+            continue;
+        }
         // A project with nothing in production yet answers nowhere, on its domains as on its own host.
-        if edge.passes() && ours.contains(&project) && !live_of.contains_key(&project) {
+        if passes && !live_of.contains_key(&project) {
             elsewhere.push((domain.to_string(), project.clone(), EnvTarget::Production));
         }
         if let Some((live, freeze_after_seconds, moving)) = live_of.get(&project) {
@@ -130,11 +202,6 @@ pub(super) async fn table_for<S: Stores>(
             });
         }
     }
-    let (bypass, sign_in) = openers(state, team, &ids).await?;
-    let key = Some(state.signer.public_key());
-    let (edge, forwarders) = edge.role(&elsewhere, &placements, parts.forwarders);
-    let wildcard = state.wildcard().offered_to(team, &state.domains.previews);
-    Ok(RoutingTable { routes, bypass, sign_in, access, firewalls, key, forwarders, edge, wildcard })
 }
 
 /// The team's projects that have routes, with their ids: a project taken down has none, so no server serves or runs

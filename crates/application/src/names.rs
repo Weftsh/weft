@@ -133,12 +133,13 @@ where
     /// leads nowhere, and each name points at its server again until one can.
     ///
     /// A project taken down has no names at all (decision 0089): worked out afresh on every pass, so a pass that read
-    /// before the takedown and published after it is put right by the next (`specs/tla/Takedown.tla`).
+    /// before the takedown and published after it is put right by the next (`specs/tla/Takedown.tla`). Nor has a
+    /// private one, which answers only calls from inside its networks (decision 0167).
     pub async fn wanted(&self, now: Timestamp) -> Result<Zone, NamesError> {
         let down: BTreeSet<ProjectId> =
             self.abuse.taken_down().await?.into_iter().map(|t| t.project).collect();
         let mut projects = self.projects.all().await?;
-        projects.retain(|project| !down.contains(&project.id));
+        projects.retain(|project| !down.contains(&project.id) && !project.access.private);
         let mut servers: BTreeMap<TeamId, Vec<ServerRecord>> = BTreeMap::new();
         let mut edges: BTreeMap<TeamId, IpAddr> = BTreeMap::new();
         for team in projects.iter().map(|p| &p.team).collect::<BTreeSet<_>>() {

@@ -44,7 +44,7 @@ impl DiskWatch {
     /// An app measured within the last minute is not walked again; one with no build here is not measured.
     pub(crate) fn to_send(&self, data_dir: &Path, table: &RoutingTable, now: u64) -> ToSend {
         let routed: BTreeSet<(&str, &str)> =
-            table.routes.iter().map(|r| (r.project.as_str(), r.revision.as_str())).collect();
+            table.every_route().map(|r| (r.project.as_str(), r.revision.as_str())).collect();
         let keys: BTreeSet<String> = routed.iter().map(|(p, r)| Upstreams::key(p, r)).collect();
         let mut watched = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         watched.measured.retain(|key, _| keys.contains(key));

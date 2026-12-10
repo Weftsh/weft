@@ -2,11 +2,11 @@
 //! (decision 0167).
 
 use axum::http::{Method, StatusCode};
-use serde_json::json;
+use serde_json::{Value, json};
 use weft_domain::TeamId;
 
 use super::router;
-use super::tests::{authed, call, state};
+use super::tests::{AGENT_TOKEN, authed, call, state};
 
 #[tokio::test]
 async fn makes_a_network_puts_projects_in_it_and_takes_them_out() {
@@ -108,4 +108,62 @@ async fn makes_a_project_private_only_without_custom_domains_and_then_gives_it_n
     let off = json!({"private": "off"});
     let (_, open) = authed(&app, Method::PUT, "/v1/projects/api/access/private", Some(off)).await;
     assert_eq!(open["private"], false);
+}
+
+/// Two projects, `web` and `api`, each with production built from `main`.
+async fn two_live_projects() -> axum::Router {
+    let state = state();
+    let app = router(state.clone());
+    for name in ["web", "api"] {
+        let made = json!({"name": name, "repo": format!("acme/{name}")});
+        authed(&app, Method::POST, "/v1/projects", Some(made)).await;
+        let path = format!("/v1/projects/{name}/deployments");
+        let (_, started) = authed(&app, Method::POST, &path, Some(json!({"branch": "main"}))).await;
+        let project = state.projects().get(&TeamId::first(), name).await.unwrap();
+        let id = weft_domain::RevisionId::parse(started["id"].as_str().unwrap()).unwrap();
+        let ready = weft_domain::BuildEnd::Ready;
+        state.deployments().finish(&project.id, &id, ready, Vec::new(), None).await.unwrap();
+    }
+    app
+}
+
+fn hosts(routes: &Value) -> Vec<&str> {
+    routes
+        .as_array()
+        .map_or_else(Vec::new, |routes| routes.iter().filter_map(|r| r["host"].as_str()).collect())
+}
+
+/// A private project's routes are kept apart, where a router matches no visitor's request, and the team's networks
+/// come with the apps in them, for routers to serve calls between them; a team with no network is sent nothing of
+/// either.
+#[tokio::test]
+async fn hands_routers_a_private_projects_routes_apart_with_the_networks_that_reach_it() {
+    let app = two_live_projects().await;
+    let (_, table) = call(&app, Method::GET, "/v1/agent/routes", None, Some(AGENT_TOKEN)).await;
+    assert_eq!((table.get("calls"), table.get("private")), (None, None), "{table}");
+    authed(&app, Method::POST, "/v1/networks", Some(json!({"name": "shop"}))).await;
+    for project in ["web", "api"] {
+        authed(&app, Method::POST, "/v1/networks/shop/projects", Some(json!({"project": project}))).await;
+    }
+    let on = json!({"private": "on"});
+    let (status, _) = authed(&app, Method::PUT, "/v1/projects/api/access/private", Some(on)).await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, table) = call(&app, Method::GET, "/v1/agent/routes", None, Some(AGENT_TOKEN)).await;
+    assert_eq!(hosts(&table["routes"]), ["web.weft.test", "main--web.preview.test"], "{table}");
+    assert_eq!(hosts(&table["private"]), ["api.weft.test", "main--api.preview.test"]);
+    let calls = &table["calls"];
+    let mut projects: Vec<&str> =
+        calls["projects"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    projects.sort_unstable();
+    assert_eq!(projects, ["api", "web"], "every project, by name, for each app's hosts file");
+    assert_eq!(calls["networks"].as_array().unwrap().len(), 1);
+    assert_eq!(calls["networks"][0]["projects"].as_array().unwrap().len(), 2, "by id: {calls}");
+    let apps: Vec<(&str, &str)> = calls["apps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|app| (app["name"].as_str().unwrap(), app["host"].as_str().unwrap()))
+        .collect();
+    assert_eq!(apps.len(), 2, "production's one process each: {calls}");
+    assert!(apps.contains(&("api", "api.weft.test")) && apps.contains(&("web", "web.weft.test")), "{apps:?}");
 }
