@@ -30,6 +30,8 @@ pub(crate) struct Client {
     plain_processes: bool,
     /// The public half of its router's key, which the team's other routers pin (decision 0167).
     router_key: Option<String>,
+    /// Whether the team's bucket answers this server, which every call says (decision 0169).
+    bucket: std::sync::Arc<crate::bucket_watch::BucketWatch>,
     agent: ureq::Agent,
 }
 
@@ -90,8 +92,14 @@ impl Client {
             updates_itself: false,
             plain_processes: false,
             router_key,
+            bucket: std::sync::Arc::default(),
             agent,
         }
+    }
+
+    /// What every call says of the team's bucket, which each call to it is noted in.
+    pub(crate) fn bucket_watch(&self) -> std::sync::Arc<crate::bucket_watch::BucketWatch> {
+        std::sync::Arc::clone(&self.bucket)
     }
 
     /// Says in every call whether this agent can take a release itself.
@@ -106,7 +114,8 @@ impl Client {
 
     /// Who is calling, with the memory placement weighs (decision 0024), and whether its server may hold its team's
     /// edge address (decision 0086); that it builds ahead for the team's other servers when labelled `build`
-    /// (decision 0094); and whether it runs apps as plain processes (decision 0167).
+    /// (decision 0094); whether it runs apps as plain processes (decision 0167); and why the team's bucket does not
+    /// answer it, while it does not (decision 0169).
     fn hello(&self) -> AgentHello {
         AgentHello {
             server: self.server.clone(),
@@ -127,6 +136,7 @@ impl Client {
             builds_ahead: true,
             plain_processes: self.plain_processes,
             router_key: self.router_key.clone(),
+            bucket_away: self.bucket.away(),
         }
     }
 

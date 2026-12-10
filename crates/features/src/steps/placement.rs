@@ -59,6 +59,7 @@ pub(super) async fn ask_for_work(world: &mut Weft, server: &str) -> Claimed {
         builds_ahead: world.build_servers.iter().any(|id| id == server),
         plain_processes: false,
         router_key: None,
+        bucket_away: None,
     };
     let body =
         agent_call(world, "POST", "/v1/agent/claim".to_owned(), Some(serde_json::to_value(hello).unwrap()));

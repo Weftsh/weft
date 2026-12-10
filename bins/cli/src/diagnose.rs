@@ -51,6 +51,13 @@ pub(crate) fn text(d: &ServerDiagnosis) -> String {
         Some(b) => format!("Builds are kept in {}/{}/ at {}.", b.bucket, b.prefix, b.endpoint),
         None => "Builds are kept on each server's own disk: the team has connected no bucket.".to_owned(),
     });
+    if let Some(away) = &d.storage.unanswered {
+        lines.push(format!(
+            "The bucket stopped answering it {}: {}. Builds made there wait on its disk until it answers again.",
+            ago(away.for_seconds),
+            away.why
+        ));
+    }
     if d.activity.is_empty() {
         lines.push("No recent activity names it.".to_owned());
     } else {

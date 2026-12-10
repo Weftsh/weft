@@ -156,7 +156,9 @@ pub use smoke::{
     SCREENSHOTS_DIR, SMOKE_COOKIE, SMOKE_GRANT_PARAM, SMOKE_GRANT_PURPOSE, SMOKE_GRANT_SECONDS, SmokeReport,
     screenshot_file, smoke_grant, smoke_grant_holds,
 };
-pub use storage::{AgentBucket, AgentStorage, ConnectStorage, StoragePolicy, StorageStatus, StorageView};
+pub use storage::{
+    AgentBucket, AgentStorage, BucketUnanswered, ConnectStorage, StoragePolicy, StorageStatus, StorageView,
+};
 pub use tokens::{CreateToken, TokenCreated, TokenRevoked, TokenView};
 pub use uploads::{CreateUpload, FolderArchive, UploadReceived, UploadView};
 pub use uptime::{CheckView, OutageView, UptimeView};

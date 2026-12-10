@@ -75,6 +75,9 @@ pub struct PlacedApp {
 pub struct StorageKept {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bucket: Option<BucketNamed>,
+    /// Since when, and why, the bucket has not answered this server (decision 0169); absent while it answers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unanswered: Option<crate::BucketUnanswered>,
 }
 
 /// A team's bucket, by where it is alone.

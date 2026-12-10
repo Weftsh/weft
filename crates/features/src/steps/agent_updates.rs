@@ -164,6 +164,7 @@ async fn claim(world: &Weft, server: &str, runs: &str, went_back: Option<WentBac
         builds_ahead: false,
         plain_processes: false,
         router_key: None,
+        bucket_away: None,
     };
     let body = super::placement::agent_call(
         world,
