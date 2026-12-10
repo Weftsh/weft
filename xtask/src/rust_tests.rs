@@ -124,7 +124,14 @@ fn left_out(
     }
 }
 
-/// Runs the tests of `selected`, leaving out those whose names start with one of `skip`.
+/// nextest's filter that leaves out every test in one of the modules `skip` names, wherever it is in the test's path, as
+/// `cargo test --skip` reads them: `delegation::on_systemd::with_runsc::` needs systemd and runsc both.
+fn leaving_out(skip: &[&str]) -> Option<String> {
+    (!skip.is_empty())
+        .then(|| skip.iter().map(|module| format!("not test(/{module}/)")).collect::<Vec<_>>().join(" and "))
+}
+
+/// Runs the tests of `selected`, leaving out those in one of the modules `skip` names.
 fn nextest(
     root: &Path,
     selected: &[String],
@@ -134,9 +141,7 @@ fn nextest(
     skip: &[&str],
 ) -> Result {
     let selected: Vec<&str> = selected.iter().map(String::as_str).collect();
-    let filter = (!skip.is_empty()).then(|| {
-        skip.iter().map(|prefix| format!("not test(/^{prefix}/)")).collect::<Vec<_>>().join(" and ")
-    });
+    let filter = leaving_out(skip);
     let run = ["--locked", "--no-tests=pass", "--status-level", "fail"];
     let mut args: Vec<&str> = match how {
         How::Measured => vec!["llvm-cov", "nextest", "--no-report"],
@@ -206,5 +211,19 @@ fn database_for(scope: &Scope, mode: Mode) -> Result<(Option<Throwaway>, Scope)>
             Ok((None, scope.without(postgres::CRATE)))
         }
         Err(error) => Err(format!("{} needs Postgres in CI: {error}", postgres::CRATE).into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn leaves_out_a_module_wherever_it_is_in_a_tests_path() {
+        assert_eq!(leaving_out(&[]), None);
+        assert_eq!(
+            leaving_out(&["with_runsc::", "delegation::on_systemd::"]).as_deref(),
+            Some("not test(/with_runsc::/) and not test(/delegation::on_systemd::/)")
+        );
     }
 }
