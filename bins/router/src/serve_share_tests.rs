@@ -90,3 +90,18 @@ async fn never_opens_a_protected_production() {
     let good = link(&signer, "prj_shop", NOW + 1);
     assert_eq!(open(&dir, "shop.weft.test", &good).await, StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn opens_a_link_made_before_the_control_planes_key_changed_until_the_change_is_over() {
+    let (old, new) = (Ed25519Signer::ephemeral(), Ed25519Signer::ephemeral());
+    let dir = data(&old);
+    let before = link(&old, "prj_shop", NOW + 1);
+    crate::state::tests::naming_keys(dir.path(), &[new.public_key(), old.public_key()]);
+    assert_eq!(open(&dir, "x--shop.preview.test", &before).await, StatusCode::OK, "made under the old key");
+    let after = link(&new, "prj_shop", NOW + 1);
+    assert_eq!(open(&dir, "x--shop.preview.test", &after).await, StatusCode::OK, "made under the new key");
+
+    crate::state::tests::naming_keys(dir.path(), &[new.public_key()]);
+    assert_eq!(open(&dir, "x--shop.preview.test", &before).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(open(&dir, "x--shop.preview.test", &after).await, StatusCode::OK);
+}

@@ -210,6 +210,10 @@ pub struct RoutingTable {
     /// The public key the control plane signs grants and share links with (`ed25519:<hex>`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
+    /// While the control plane's secret key changes (decision 0176), every public key it checks grants under, the one
+    /// it signs with first: a grant signed under any of them is good. Empty while `key` is the only one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keys: Vec<String>,
     /// The team's servers forwarding requests here for apps that moved here, through their forwarding windows: the
     /// visitor a request names in `X-Forwarded-For` is believed from these addresses (decision 0071).
     /// Also the team's edge servers, which pass on every request for the team (decision 0086).

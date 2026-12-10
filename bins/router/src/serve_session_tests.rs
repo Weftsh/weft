@@ -188,3 +188,18 @@ fn keeps_weft_cookies_and_the_bypass_header_from_the_app() {
     assert_eq!(headers["cookie"], "theme=dark; id=1");
     assert!(headers.get("x-weft-protection-bypass").is_none());
 }
+
+#[tokio::test]
+async fn keeps_a_session_made_before_the_control_planes_key_changed_until_the_change_is_over() {
+    let (old, new) = (Ed25519Signer::ephemeral(), Ed25519Signer::ephemeral());
+    let dir = data(&old, &["octocat"]);
+    let before = session(&old, HOST, "octocat", NOW + 60_000, "wbt_verifier");
+    crate::state::tests::naming_keys(dir.path(), &[new.public_key(), old.public_key()]);
+    assert_eq!(open(&dir, "/", &[("cookie", &before)]).await.0, StatusCode::OK, "made under the old key");
+    let after = session(&new, HOST, "octocat", NOW + 60_000, "wbt_verifier");
+    assert_eq!(open(&dir, "/", &[("cookie", &after)]).await.0, StatusCode::OK, "made under the new key");
+
+    crate::state::tests::naming_keys(dir.path(), &[new.public_key()]);
+    assert_eq!(open(&dir, "/", &[("cookie", &before)]).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(open(&dir, "/", &[("cookie", &after)]).await.0, StatusCode::OK);
+}

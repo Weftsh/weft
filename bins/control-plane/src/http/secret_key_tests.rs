@@ -13,7 +13,7 @@ use weft_domain::{ServerId, TeamId};
 use weft_ports::{KeyedServers, SealedKind};
 
 use super::router;
-use super::tests::{State, TOKEN, authed, call, state};
+use super::tests::{AGENT_TOKEN, State, TOKEN, authed, call, state};
 use crate::rekeying;
 use crate::secret_keys::{BEFORE, NEXT, SecretKeys};
 
@@ -215,4 +215,26 @@ async fn an_app_keeps_its_key_and_its_jobs_until_it_is_deployed_again_under_the_
         "a build since the switch, under the new key"
     );
     assert_eq!(delivered(&switched, &server).await, second, "and production's jobs go with it");
+}
+
+/// The keys the routing table an agent is sent names: the one it signs with, and every one beside it.
+async fn table_keys(state: &State) -> (Value, Value) {
+    let (status, table) =
+        call(&router(state.clone()), Method::GET, "/v1/agent/routes", None, Some(AGENT_TOKEN)).await;
+    assert_eq!(status, StatusCode::OK, "{table}");
+    (table["key"].clone(), table.get("keys").cloned().unwrap_or(Value::Null))
+}
+
+#[tokio::test]
+async fn routers_are_told_every_key_a_changing_control_plane_signs_grants_under_and_one_key_once_it_is_over()
+{
+    let public = |key: &str| keys(key, &[]).signer.public_keys()[0].clone();
+    let (old, new) = (public(OLD), public(NEW));
+
+    let accepting = state().with_secret_keys(keys(OLD, &[(NEXT, NEW)]));
+    assert_eq!(table_keys(&accepting).await, (json!(old), json!([old, new])), "it signs with the old key");
+    let switched = state().with_secret_keys(keys(NEW, &[(BEFORE, OLD)]));
+    assert_eq!(table_keys(&switched).await, (json!(new), json!([new, old])), "and with the new one");
+    let settled = state().with_secret_keys(keys(NEW, &[]));
+    assert_eq!(table_keys(&settled).await, (json!(new), Value::Null), "one key, and nothing beside it");
 }

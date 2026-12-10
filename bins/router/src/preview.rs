@@ -63,8 +63,11 @@ fn valid(
     text: &str,
     verifier: &str,
 ) -> Option<PreviewGrant> {
-    let grant =
-        PreviewGrant::decode(text, |json, signature| Ed25519Check.verify(&sign_in.key, json, signature))?;
+    // Signed under the key sign-in names, or, while the control plane's secret key changes, any it checks under.
+    let signed = |json: &[u8], signature: &[u8]| {
+        Ed25519Check.verify(&sign_in.key, json, signature) || state.signed(json, signature)
+    };
+    let grant = PreviewGrant::decode(text, signed)?;
     let current = state.clock.now().as_millis() < grant.expires_at;
     let ours = grant.host.eq_ignore_ascii_case(&route.host) && grant.project == route.project;
     (current && ours && RandomTokens.digest(verifier) == grant.challenge).then_some(grant)
@@ -282,8 +285,7 @@ fn bypass(
 /// The share link in `text`, if the control plane signed it for this route's project, it has not run out,
 /// and the project's policy lets share links in.
 fn shared(state: &RouterState, route: &HostRoute, policy: &AccessPolicy, text: &str) -> Option<ShareLink> {
-    let key = state.signing_key()?;
-    let link = ShareLink::decode(text, |json, signature| Ed25519Check.verify(&key, json, signature))?;
+    let link = ShareLink::decode(text, |json, signature| state.signed(json, signature))?;
     let project = ProjectId::parse(&route.project).ok()?;
     let visitor = Visitor::ShareLink {
         project: ProjectId::parse(&link.project).ok()?,
