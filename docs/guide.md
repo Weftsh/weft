@@ -91,6 +91,21 @@ left as you keep it. To reach a provider's API through a proxy, set
 `WEFT_DIGITALOCEAN_API_URL`, `WEFT_HETZNER_API_URL` or `WEFT_VULTR_API_URL` on the control plane; the e2e stack
 points all three at a stand-in (`tools/e2e/cloud.mjs`).
 
+Weft asks the provider before it connects anything (decision 0171): a token it refuses, or a region where it makes
+no server of Weft's size (`cx22` on Hetzner, `s-2vcpu-4gb` on DigitalOcean, `vc2-2c-4gb` on Vultr), connects nothing,
+and a refused region is answered with the regions it does have. Give Weft the narrowest token the provider allows:
+
+- **DigitalOcean**: a personal access token with custom scopes `droplet:create`, `droplet:read`, `droplet:delete`,
+  `image:read`, `tag:create`, `sizes:read` and `regions:read`, and for an [edge address](#one-address-for-every-app-edge-mode)
+  `reserved_ip:create`, `reserved_ip:read`, `reserved_ip:update` and `reserved_ip:delete`. Give it an expiration,
+  and connect again with a new token before it runs out.
+- **Hetzner**: a Read & Write token of a project kept for Weft's servers alone. A Hetzner token opens its whole
+  project, so a project of its own keeps Weft out of everything else.
+- **Vultr**: an API key of an organization user kept for Weft, whose policy allows `compute.instance.Create`,
+  `compute.instance.Read`, `compute.instance.List`, `compute.instance.Delete` and `account.plan.List`, and for an
+  edge address `network.reservedip.Create`, `Read`, `Update` and `Delete`. Give it an expiration date, and connect
+  again with a new key before it runs out.
+
 ### Scaling
 
 Scaling works at two levels. First, an app gets more replicas on its own server as traffic grows (decision

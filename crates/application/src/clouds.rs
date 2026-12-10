@@ -356,9 +356,11 @@ fn offered_in(regions: &[String]) -> String {
 }
 
 /// A provider's refusal of the token, with what token to make in its place; any other error as the provider gave it.
+/// The provider's words lose a full stop of their own, as the message puts one after them.
 fn refused(kind: CloudKind, error: ProviderError) -> CloudError {
     match error {
         ProviderError::Refused(said) => {
+            let said = said.trim_end().trim_end_matches('.').to_owned();
             CloudError::TokenRefused { kind: kind.as_str(), said, needs: kind.token_needs() }
         }
         other => CloudError::Provider(other),
