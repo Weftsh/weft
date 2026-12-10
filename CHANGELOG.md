@@ -261,6 +261,10 @@ The first release, 0.1.0, will hold everything below.
   once. A self-hosted control plane says as it starts whether previews share a site with its apps or with itself, so
   that an app's cookies reach between them, and how to give previews a domain of their own. Self-hosting keeps the
   previews domain `WEFT_PREVIEWS_DOMAIN` names each time it runs again, where it put previews back under the apps'.
+- A self-hosted control plane started with a secret key that does not open every value it keeps does not start, and
+  says how many values it cannot open and which setting would; `WEFT_SECRET_KEY_LOST=1` starts it anyway, those values
+  left as they are, unread. While the secret key changes, it holds the next key beside it (`WEFT_SECRET_KEY_NEXT`, then
+  `WEFT_SECRET_KEY_BEFORE`) and seals every value again under the new one.
 
 ### Ways in
 

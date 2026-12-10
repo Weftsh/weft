@@ -10,24 +10,25 @@ use weft_ports::{
     AbuseStore, AccountStore, ActivityStore, AlertStore, AllowanceStore, AppStateStore, BackgroundJobStore,
     BillingStore, BypassStore, ChallengeStore, Clock, CloudStore, DeploymentStore, DiskWriteStore,
     DomainStore, EdgeStore, EnvStore, IdempotencyStore, Ids, JobQueue, LogStore, MetricStore, MoveStore,
-    NetworkStore, ProjectStore, RolloutStore, Sealer, ServerStore, StorageStore, UploadStore, UptimeStore,
+    NetworkStore, ProjectStore, RolloutStore, SealedValues, Sealer, ServerStore, StorageStore, UploadStore,
+    UptimeStore,
 };
 
 pub trait Stores: Send + Sync + 'static {
     type Projects: ProjectStore + 'static;
     type Deployments: DeploymentStore + 'static;
     type Jobs: JobQueue + 'static;
-    type Servers: ServerStore + MoveStore + EdgeStore + ChallengeStore + 'static;
-    type Env: EnvStore + 'static;
+    type Servers: ServerStore + MoveStore + EdgeStore + ChallengeStore + SealedValues + 'static;
+    type Env: EnvStore + SealedValues + 'static;
     type Logs: LogStore + 'static;
     type Domains: DomainStore + 'static;
     type Bypass: BypassStore + 'static;
     type Accounts: AccountStore + 'static;
-    type Clouds: CloudStore + 'static;
+    type Clouds: CloudStore + SealedValues + 'static;
     type Activity: ActivityStore + AlertStore + 'static;
-    type Idempotency: IdempotencyStore + 'static;
+    type Idempotency: IdempotencyStore + SealedValues + 'static;
     /// Each team's own bucket (decision 0046).
-    type Storage: StorageStore + 'static;
+    type Storage: StorageStore + SealedValues + 'static;
     /// What each app did by the minute (decision 0054).
     type Metrics: MetricStore + 'static;
     /// Each production's uptime checks, standing and outages (decision 0055).

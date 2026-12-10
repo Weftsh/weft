@@ -58,6 +58,10 @@ change the key without losing a value, refusing a server, or taking an app down?
   variable would open them, and stops. This stops an operator who ends too early, or who starts one control
   plane with an old configuration in the middle of a rotation. Apps keep serving meanwhile, as they do whenever the
   control plane is down.
+- **A key that is truly lost has a way out.** `WEFT_SECRET_KEY_LOST=1` starts a control plane that holds no key some
+  values are under. Those values stay as they are, unread: reading one says it does not open, as before, and the
+  status counts them, so the operator knows what to set again at its source. Without it, a lost key would leave the
+  control plane unable to start at all.
 - **What the status says.** `weft secret-key status` (`secret_key.status`, for the operator alone) gives:
   - this control plane's phase;
   - the id of each key it holds;

@@ -11,6 +11,7 @@ use std::future::Future;
 
 use tokio::task::{Id, JoinError, JoinSet};
 use weft_adapter_fetch::HttpProbe;
+use weft_application::key_ring::KeyPhase;
 
 use crate::{AppState, Stores};
 
@@ -41,6 +42,11 @@ impl Loops {
         loops.start("uptime", crate::uptime::run(state.clone(), probe));
         if state.reputation.is_some() {
             loops.start("reputation", crate::reputation::run(state.clone()));
+        }
+        let switched = state.secret_keys.as_ref().filter(|keys| keys.phase() == KeyPhase::Switched);
+        if let Some(keys) = switched {
+            loops
+                .start("secret key's pass", crate::rekeying::run(state.clone(), std::sync::Arc::clone(keys)));
         }
         loops
     }
