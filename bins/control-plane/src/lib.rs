@@ -35,6 +35,7 @@ mod shell;
 pub mod state;
 mod state_uses;
 mod state_with;
+pub mod stopping;
 mod stores;
 mod stripe_settings;
 pub mod upload_sweep;

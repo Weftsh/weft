@@ -16,6 +16,7 @@ use weft_adapter_webrisk::WebRisk;
 use weft_control_plane::changes::Changes;
 use weft_control_plane::loops::Loops;
 use weft_control_plane::names::{self, Publisher, Settings};
+use weft_control_plane::stopping::signalled;
 use weft_control_plane::{AppState, Config, InMemory, Postgres, StoreSet, Stores, router};
 
 /// jemalloc in place of the C library's allocator (decision 0103).
@@ -301,7 +302,7 @@ async fn serve<S: Stores>(state: AppState<S>, config: &Config) -> anyhow::Result
     let (failed, failure) = tokio::sync::oneshot::channel();
     let stopping = async move {
         tokio::select! {
-            () = shutdown() => {}
+            () = signalled() => eprintln!("weft control plane stopping: answering what is in flight"),
             ended = loops.first_ended() => drop(failed.send(ended)),
         }
         changes.close();
@@ -376,12 +377,5 @@ async fn publish_names<S: Stores>(
             );
             Ok(None)
         }
-    }
-}
-
-async fn shutdown() {
-    // If the signal handler cannot be installed, run until killed rather than stop at once.
-    if tokio::signal::ctrl_c().await.is_err() {
-        std::future::pending::<()>().await;
     }
 }
