@@ -49,6 +49,7 @@ Two kinds of specification live here, and both are executable.
 | `DnsChallenges.tla` | The values of an ACME DNS-01 challenge for the previews wildcard (decision 0101; `crates/application/src/challenges.rs`, `crates/application/src/names.rs`): the routers of several servers each storing a value of their own at the one name, waiting until it is published, having the authority check it and taking it out again, or dying with it stored until its lease runs out; every control plane bringing the published values to the stored ones with no lock between them, a pass reading what is published, then what is stored, then adding and removing one value at a time | **Yes**, every CI run that touches a spec: every state of `DnsChallengesMC` (19,287 of them: two routers, two control planes), with liveness. Two naive designs must break: a pass that sets the name to exactly what it read as stored, and a router that has the authority check its value as soon as it is stored |
 | `PrerenderCache.tla` | A build output's prerendered functions cached by the router (decision 0148; `bins/router/src/prerender.rs`): visitors asking for a page and its page data, which share a group, each rendered while they wait when it has no entry, or answered stale and rendered again behind them; the app asking for a revalidation after changing its data, answered once the render is stored; the app's data changing and time passing | **Yes**, every CI run that touches a spec: every state of `PrerenderCacheMC` (132,126 of them: two keys of one group, the data changing twice, two revalidations, the clock to three), with liveness. Three naive designs must break: every request starting a render, a revalidation answered by a render already on its way, and a render a group mark started marking the group again |
 | `CallerPorts.tla` | How the router knows which app calls a peer in a private network (decision 0167; `bins/agent/src/caller_ports.rs`, `bins/router/src/callers.rs`): the agent giving each app a port on the server's loopback in the file the router reads, the app's forwarder sending its calls there, the router reading the file and applying it a step later and writing back what it listens on for whom, apps stopping (frozen or replaced) and starting again on the same port, and a port taken back once its app is gone and given to another | **Yes**, every CI run that touches a spec: every state of `CallerPortsMC` (120 of them: two apps and one port, so it always changes hands), with every app given a port running in the end. Two naive agents must break: one that takes a port back while the app's forwarder still sends to it, and one that starts the forwarder before the router has said it listens on the port for that app |
+| `SecretKey.tla` | Changing `WEFT_SECRET_KEY` while every app serves (decision 0176): control planes on one database restarted one by one through three phases (accepting the new key beside the old, switched to sealing under it, the old key dropped), people writing sealed values through any of them, a switched control plane's pass reading a value under the old key and writing it back sealed under the new one a step later, and servers calling any control plane, a switched one handing each a key under the new key | **Yes**, every CI run that touches a spec: every state of `SecretKeyMC` (3,833 of them: two control planes, two values, one server, three writes), with liveness. Three shortcuts must break: switching a control plane while another holds the old key alone, writing back without the compare-and-set, and dropping the old key once every control plane is switched without asking what is left |
 
 ## What `Idempotency` claims
 
@@ -657,3 +658,22 @@ app's forwarder still runs: the next app given it has the router take the first 
 `CallerPortsMC.must-fail-eager.cfg` starts the forwarder without waiting: the router applies a file it read before the
 port changed hands, and takes the new app's calls for the old one's. Checked as well, not kept as a configuration: three
 apps and two ports (14,066 states), with the same answer.
+
+## What `SecretKey` claims
+
+- `EveryValueOpens`: in every phase of a rotation, every control plane opens every sealed value: none is ever sealed
+  under a key some control plane does not hold.
+- `EveryServerLetIn`: every control plane lets every server in, whichever key its key is signed under.
+- `NoWriteLost`: sealing a value again never puts back what a person wrote over it meanwhile.
+- `AllUnderTheNewKey`: once every control plane is switched, every value and every server's key comes to be under the
+  new key.
+
+A control plane is switched only once every control plane accepts the new key, and it alone seals values and hands
+servers keys under it; the pass writes a value back by compare-and-set on the bytes it read; and the old key is dropped
+only once the status says nothing is left under it. `SecretKeyMC.must-fail-eager.cfg` switches a control plane while
+another still holds the old key alone: that one cannot open what the switched one sealed.
+`SecretKeyMC.must-fail-blind.cfg` writes back whatever is there: a value a person wrote while the pass held it goes back
+to what it was. `SecretKeyMC.must-fail-early.cfg` drops the old key once every control plane is switched, without asking
+what is left: a value the pass has not reached opens nowhere. Not modelled: keys and grants signed for apps and routers,
+which follow the same phases (a control plane checks under every key it holds and signs under its own), and the check a
+control plane makes as it starts, which refuses to serve while any value is under a key it does not hold.
