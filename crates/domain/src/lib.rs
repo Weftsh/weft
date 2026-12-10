@@ -36,6 +36,7 @@ pub mod cloudflare;
 pub mod commit_note;
 mod condition_check;
 pub mod connect;
+pub mod cookie_site;
 pub mod cron;
 pub mod custom_domain;
 pub mod default_routes;
@@ -180,6 +181,7 @@ pub use connect::{
     Arch, ConnectionKey, RootAccess, ServerCheck, ServerConnection, ServerFacts, SshTarget, TargetError,
     check_server,
 };
+pub use cookie_site::{HOST_PREFIX, PreviewSite, own_cookie, public_suffix, site};
 pub use cron::{CronError, CronSchedule};
 pub use custom_domain::{CustomDomain, DomainError};
 pub use default_routes::{DefaultRoutes, Fallback, PathHeaders};
