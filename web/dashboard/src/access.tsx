@@ -1,10 +1,10 @@
 "use client";
 
 // A project's Access tab, as `weft access`, `weft share`, `weft bypass` and `weft firewall` drive it (decisions 0019,
-// 0020, 0056, 0102 and 0167): eight lines, each saying how one thing stands and offering the one thing to do about
+// 0020, 0056, 0102 and 0167): nine lines, each saying how one thing stands and offering the one thing to do about
 // it. Who may open previews, the bypass tokens, the firewall's addresses and its rate limit open their controls in
 // place; making it private, production's sign-in, turning share links on and putting Cloudflare in front happen at
-// once.
+// once; its networks are changed on their own page, as `weft networks` changes them.
 
 import type { Project } from "@weft/sdk";
 import { Notice } from "@weft/ui";
@@ -15,8 +15,10 @@ import { BypassTokens } from "./bypass-tokens.tsx";
 import { CloudflareInFront } from "./cloudflare-in-front.tsx";
 import { FirewallLimit, FirewallRules } from "./firewall.tsx";
 import { addresses, cloudflare, rateLimit } from "./firewall-words.ts";
+import { NETWORKS_HREF } from "./links.ts";
 import { Loading } from "./loading.tsx";
 import { MakePrivate } from "./make-private.tsx";
+import { inNetworks } from "./network-words.ts";
 import { ProtectProduction } from "./protect-production.tsx";
 import { Setting } from "./setting.tsx";
 import { ShareLink, TurnOnShareLinks } from "./share-link.tsx";
@@ -37,6 +39,7 @@ export function Access({ project, onChanged }: { project: Project; onChanged: ()
   const access = useOperation("access.show", { name });
   const bypass = useOperation("bypass.list", { name });
   const firewall = useOperation("firewall.show", { name });
+  const networks = useOperation("networks.list", {});
   if (access.error) return <Notice tone="error">{access.error.message}</Notice>;
   if (!access.data) return <Loading />;
   const { allowed, protect_production: protect, private: isPrivate } = access.data;
@@ -53,6 +56,15 @@ export function Access({ project, onChanged }: { project: Project; onChanged: ()
         label="Address"
         state={reach(name, isPrivate)}
         action={<MakePrivate name={name} isPrivate={isPrivate} onChanged={reached} />}
+      />
+      <Setting
+        label="Networks"
+        state={networks.data ? inNetworks(name, networks.data) : networks.error?.message}
+        action={
+          <a href={NETWORKS_HREF} className="font-medium text-accent underline-offset-4 hover:underline">
+            See networks
+          </a>
+        }
       />
       <Setting
         label="Previews"

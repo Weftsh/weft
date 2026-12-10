@@ -3,7 +3,7 @@
 // edge address on two of them (decision 0086).
 // Kept apart from `types.ts` so each file holds one part of the API.
 
-import type { Domain } from "./types.ts";
+import type { Domain } from "./domain-types.ts";
 
 /** `ServerView`: `status` is `online`, `offline`, `not installed`, `provisioning`, `draining` or `removed`. */
 export interface Server {

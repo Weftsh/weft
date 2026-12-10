@@ -210,6 +210,9 @@ The first release, 0.1.0, will hold everything below.
   its Domains tab says why it can have no domain.
   A project's Access tab says whether it is private, and a member makes it private or public again there, as
   `weft access private` does; a project with custom domains is refused, and told why.
+  A team's private networks have a page in the dashboard, reached from the list of projects and from each project's
+  Access tab, which says the networks it is in: a member makes a network, puts projects in it and takes them out, lets
+  its previews reach production, and deletes it, as `weft networks` does.
 
 ### Security
 

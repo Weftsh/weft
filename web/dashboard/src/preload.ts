@@ -14,6 +14,7 @@ import {
   Logs,
   Members,
   Metrics,
+  NetworkCard,
   NewProject,
   RunningList,
   Settings,
@@ -53,6 +54,7 @@ function project(name: string, asked: string | null, hours: string | null): void
     case "access":
       preload("access.show", { name });
       preload("bypass.list", { name });
+      preload("networks.list", {});
       Access.preload();
       break;
     case "settings":
@@ -94,6 +96,8 @@ export function tabsOf(url: URL): void {
     Jobs.preload();
     Access.preload();
     Settings.preload();
+  } else if (url.pathname === "/networks/") {
+    NetworkCard.preload();
   } else if (url.pathname === "/team/") {
     Members.preload();
     Tokens.preload();
@@ -116,6 +120,11 @@ export function preloadFor(url: URL): void {
     case "/servers/":
       preload("servers.list", {});
       preload("clouds.list", {});
+      break;
+    case "/networks/":
+      preload("networks.list", {});
+      preload("projects.list", {});
+      NetworkCard.preload();
       break;
     case "/team/":
       team(query.get("tab"));

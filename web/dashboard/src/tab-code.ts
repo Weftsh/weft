@@ -19,3 +19,4 @@ export const DeployForm = later(() => import("./deploy-form.tsx").then((m) => m.
 export const BuildOutput = later(() => import("./build-output.tsx").then((m) => m.Output));
 export const RunningList = later(() => import("./running-list.tsx").then((m) => m.RunningList));
 export const NewProject = later(() => import("./new-project.tsx").then((m) => m.NewProject));
+export const NetworkCard = later(() => import("./network-card.tsx").then((m) => m.NetworkCard));
