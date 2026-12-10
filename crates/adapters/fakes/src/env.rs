@@ -8,7 +8,7 @@ use crate::lock;
 
 #[derive(Debug, Default)]
 pub struct MemoryEnv {
-    values: Mutex<BTreeMap<(ProjectId, EnvName, EnvTarget), StoredEnv>>,
+    pub(crate) values: Mutex<BTreeMap<(ProjectId, EnvName, EnvTarget), StoredEnv>>,
 }
 
 impl EnvStore for MemoryEnv {

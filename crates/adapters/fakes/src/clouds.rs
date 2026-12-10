@@ -12,7 +12,7 @@ use crate::lock;
 /// Postgres store's advisory lock makes it.
 #[derive(Debug, Default)]
 pub struct MemoryClouds {
-    accounts: Mutex<BTreeMap<(TeamId, CloudKind), CloudAccount>>,
+    pub(crate) accounts: Mutex<BTreeMap<(TeamId, CloudKind), CloudAccount>>,
     servers: Mutex<BTreeMap<ServerId, CloudServer>>,
 }
 

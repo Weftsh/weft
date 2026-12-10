@@ -14,7 +14,7 @@ use crate::lock;
 #[derive(Debug, Default)]
 pub struct MemoryServers(
     pub(crate) Mutex<BTreeMap<ServerId, ServerRecord>>,
-    Mutex<BTreeMap<ServerId, ServerConnection>>,
+    pub(crate) Mutex<BTreeMap<ServerId, ServerConnection>>,
     pub(crate) Mutex<BTreeMap<(ProjectId, &'static str), Placement>>,
     pub(crate) Mutex<BTreeMap<MoveId, Move>>,
     pub(crate) crate::edges::Edges,
