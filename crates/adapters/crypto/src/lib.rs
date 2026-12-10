@@ -29,7 +29,8 @@ pub use crate::tokens::RandomTokens;
 
 use chacha20poly1305::aead::{Aead, AeadCore, KeyInit, OsRng, Payload};
 use chacha20poly1305::{Key, XChaCha20Poly1305, XNonce};
-use weft_ports::{OpenError, Sealer};
+use sha2::{Digest, Sha256};
+use weft_ports::{KeyId, OpenError, Sealer};
 
 const VERSION: u8 = 1;
 const NONCE_LEN: usize = 24;
@@ -40,6 +41,17 @@ pub enum KeyError {
         "WEFT_SECRET_KEY must be 64 hexadecimal characters (32 bytes): make one with `openssl rand -hex 32`"
     )]
     Malformed,
+}
+
+/// What a key id is made for, so it is never the same bytes as anything the key derives.
+const ID_PURPOSE: &[u8] = b"weft secret key id v1";
+
+/// The id of a secret key (64 hexadecimal characters): the first four bytes of a SHA-256 of it, in hexadecimal.
+/// Four bytes say which of two or three keys made something, and a hash of a 256-bit key gives nothing towards it.
+pub fn key_id(secret_key: &str) -> Result<KeyId, KeyError> {
+    let secret: [u8; 32] = ed25519::unhex(secret_key.trim()).ok_or(KeyError::Malformed)?;
+    let digest = Sha256::new().chain_update(ID_PURPOSE).chain_update(secret).finalize();
+    KeyId::parse(&ed25519::hex(digest.get(..4).unwrap_or_default())).ok_or(KeyError::Malformed)
 }
 
 pub struct XChaChaSealer {
@@ -120,5 +132,15 @@ mod tests {
     #[test]
     fn never_shows_its_key() {
         assert!(!format!("{:?}", XChaChaSealer::from_hex(KEY).unwrap()).contains("0102"));
+    }
+
+    #[test]
+    fn names_each_key_by_an_id_that_holds_nothing_of_it() {
+        let id = key_id(KEY).unwrap();
+        assert_eq!(id, key_id(&format!(" {KEY}\n")).unwrap(), "the same key, the same id");
+        assert_eq!(id.as_str().len(), 8);
+        assert_ne!(id, key_id(&"ff".repeat(32)).unwrap());
+        assert!(!KEY.contains(id.as_str()), "{id}");
+        assert_eq!(key_id("abcd"), Err(KeyError::Malformed));
     }
 }

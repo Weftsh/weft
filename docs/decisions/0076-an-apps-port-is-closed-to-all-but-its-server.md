@@ -48,7 +48,8 @@ Anyone who guesses the port reaches the app around the router. How is an app kep
 
 - The domain holds the rules (`app_ports` tests) and the install writes them as they are, loaded before the agent
   starts (`install_tests.rs`).
-- `weft-adapter-runc`'s `an_apps_port_is_closed_to_everyone_but_the_server_itself` tries the attack: an app in a
+- `weft-adapter-runc`'s `an_app_on_the_servers_own_network_is_closed_by_the_rules` (`firewall_tests.rs`) tries the
+  attack, with `an_app_in_a_container_is_reached_on_the_servers_loopback_alone` beside it: an app in a
   real container listens on every address; asked at the machine's own address it answers, until the rules load
   into a table of the test's own; then it does not, while `127.0.0.1` still gets an answer. It runs as root with
   the other container tests, locally and in CI.

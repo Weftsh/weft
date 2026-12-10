@@ -43,6 +43,7 @@ pub mod install;
 mod install_criu;
 mod install_router;
 mod install_runtime;
+pub mod key_ring;
 pub mod lingering;
 mod lockdown;
 pub mod logs;

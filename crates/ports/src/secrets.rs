@@ -17,6 +17,30 @@ pub trait Sealer: Send + Sync {
 #[error("a sealed value does not open: it was changed, sealed for something else, or under another key")]
 pub struct OpenError;
 
+/// A short name for one of the control plane's secret keys (decision 0176), made from the key by a one-way function:
+/// it says which key sealed or signed something, and nothing of the key itself.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct KeyId(String);
+
+impl KeyId {
+    /// An id as it is kept: 1 to 32 lowercase letters, digits and hyphens; `None` for anything else.
+    pub fn parse(text: &str) -> Option<Self> {
+        let fits = (1..=32).contains(&text.len())
+            && text.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+        fits.then(|| Self(text.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for KeyId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
 /// Signs and checks messages with a shared secret (HMAC), as GitHub signs its webhook deliveries.
 ///
 /// - `verify(m, sign(m))` holds; any change to the message or the tag, or a tag made with another secret,
@@ -61,4 +85,19 @@ impl std::fmt::Debug for SshKeyPair {
 /// - `public` is one line OpenSSH reads in `authorized_keys`, ending with `comment`.
 pub trait SshKeys: Send + Sync {
     fn generate(&self, comment: &str) -> SshKeyPair;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_key_id_is_short_and_plain() {
+        for id in ["a", "0f3c9a2b", "ephemeral", &"k".repeat(32)] {
+            assert_eq!(KeyId::parse(id).map(|id| id.to_string()), Some(id.to_owned()));
+        }
+        for id in ["", "0F3C", "a b", "k/1", &"k".repeat(33)] {
+            assert_eq!(KeyId::parse(id), None, "{id}");
+        }
+    }
 }

@@ -113,7 +113,7 @@ pub use pull_requests::{PullRequestError, PullRequests};
 pub use remote::{Credential, Ran, Remote, RemoteError, RemoteShell};
 pub use rollouts::{RolloutStore, RolloutStoreError};
 pub use runtime::{ImageProcess, ProcessCalls, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
-pub use secrets::{MessageAuth, OpenError, Sealer, SshKeyPair, SshKeys, Tokens};
+pub use secrets::{KeyId, MessageAuth, OpenError, Sealer, SshKeyPair, SshKeys, Tokens};
 pub use servers::{ServerStore, ServerStoreError};
 pub use signatures::{SignatureCheck, Signer};
 pub use source::{Fetched, Source, SourceError};
