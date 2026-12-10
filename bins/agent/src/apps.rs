@@ -207,7 +207,7 @@ impl Apps {
     pub(crate) fn reconcile(&self, table: &RoutingTable) -> Vec<String> {
         let _turn = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
         let routed: BTreeSet<(&str, &str)> =
-            table.routes.iter().map(|r| (r.project.as_str(), r.revision.as_str())).collect();
+            table.every_route().map(|r| (r.project.as_str(), r.revision.as_str())).collect();
         let mut problems = Vec::new();
         let keys = routed.iter().map(|(project, revision)| Upstreams::key(project, revision)).collect();
         if let Err(reason) = self.frozen.keep_only(&keys) {

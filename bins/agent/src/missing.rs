@@ -27,8 +27,7 @@ pub(crate) fn folder_id(data_dir: &Path) -> Option<String> {
 /// whose requests the router sends on to where it runs now (decision 0071).
 pub(crate) fn missing(data_dir: &Path, table: &RoutingTable) -> Vec<MissingBuild> {
     let routed: BTreeSet<(&str, &str)> = table
-        .routes
-        .iter()
+        .every_route()
         .filter(|r| !matches!(r.moving, Some(RouteMove::Forwarding { .. })))
         .map(|r| (r.project.as_str(), r.revision.as_str()))
         .collect();

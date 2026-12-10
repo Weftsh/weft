@@ -1,0 +1,83 @@
+//! The routing table's part in calls inside a team's private networks (decision 0167): the team's networks, and every
+//! app of the projects they hold, with where it runs and the name a call to it is served at. Each router works out a
+//! call from these with `weft_domain::network::reach`, the caller's own and the answering one's alike.
+
+use std::collections::BTreeSet;
+
+use weft_contracts::{CallNetwork, Calls, InternalApp, RouteEnvironment};
+use weft_domain::network::Network;
+use weft_domain::{EnvTarget, OurDomains, Placement, Project, ProjectId, app_names};
+use weft_ports::Routed;
+
+/// The calls section of a team's table, from its projects (with what each routes, in the same order), where their
+/// apps are placed, and its networks; absent while the team has no network, so nothing in a team without one changes.
+pub(super) fn calls(
+    projects: &[Project],
+    routed: &[Routed],
+    placements: &[Placement],
+    networks: &[Network],
+    ours: OurDomains<'_>,
+) -> Option<Calls> {
+    if networks.is_empty() {
+        return None;
+    }
+    let joined: BTreeSet<&ProjectId> = networks.iter().flat_map(|network| &network.projects).collect();
+    let apps = projects
+        .iter()
+        .zip(routed)
+        .filter(|(project, _)| joined.contains(&project.id))
+        .flat_map(|(project, list)| apps_of(project, list, placements, ours))
+        .collect();
+    let networks = networks
+        .iter()
+        .map(|network| CallNetwork {
+            name: network.name.to_string(),
+            projects: network.projects.iter().map(ToString::to_string).collect(),
+            previews_reach_production: network.previews_reach_production,
+        })
+        .collect();
+    Some(Calls {
+        projects: projects.iter().map(|project| project.name.to_string()).collect(),
+        networks,
+        apps,
+    })
+}
+
+/// A project's apps: production's, and each branch's newest ready build, once each. Production's build also answers
+/// at its branch's preview name, as one process (decision 0051): a call reaches it at production's name. A build of the
+/// production branch that production does not serve runs as production and calls as it, and no call reaches it.
+fn apps_of(
+    project: &Project,
+    list: &Routed,
+    placements: &[Placement],
+    ours: OurDomains<'_>,
+) -> Vec<InternalApp> {
+    let mut apps: Vec<InternalApp> = Vec::new();
+    for name in app_names(&project.name, list.production.as_ref(), &list.ready, ours) {
+        let revision = name.revision.to_string();
+        if apps.iter().any(|app| app.revision == revision) {
+            continue;
+        }
+        let live = name.environment == EnvTarget::Production;
+        let preview = name.runs_as == EnvTarget::Preview;
+        let branch = list.ready.iter().find(|r| r.id == name.revision).map(|r| r.branch.clone());
+        let server = placements
+            .iter()
+            .find(|p| p.project == project.id && p.environment == name.runs_as)
+            .map(|p| p.server.to_string());
+        apps.push(InternalApp {
+            project: project.id.to_string(),
+            name: project.name.to_string(),
+            revision,
+            environment: if preview { RouteEnvironment::Preview } else { RouteEnvironment::Production },
+            branch: branch.filter(|_| preview),
+            server,
+            host: (live || preview).then_some(name.host),
+        });
+    }
+    apps
+}
+
+#[cfg(test)]
+#[path = "routing_calls_tests.rs"]
+mod tests;

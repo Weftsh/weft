@@ -22,8 +22,7 @@ pub(crate) trait Here {
 /// The apps (`<project>/<revision>`) a move keeps from running here: arriving, leaving or gone.
 pub(crate) fn held_back(table: &RoutingTable) -> BTreeSet<String> {
     table
-        .routes
-        .iter()
+        .every_route()
         .filter(|route| route.moving.as_ref().is_some_and(|part| !part.runs_here()))
         .map(|route| Upstreams::key(&route.project, &route.revision))
         .collect()
@@ -32,7 +31,7 @@ pub(crate) fn held_back(table: &RoutingTable) -> BTreeSet<String> {
 /// Whether a move waits on this server to act, so its claims are not held: a held claim would leave the step it
 /// reaches unsaid for as long as the hold.
 pub(crate) fn acting(table: &RoutingTable) -> bool {
-    table.routes.iter().any(|route| {
+    table.every_route().any(|route| {
         matches!(
             route.moving,
             Some(RouteMove::Arriving { .. } | RouteMove::Leaving { .. } | RouteMove::Arrived { .. })
@@ -43,7 +42,7 @@ pub(crate) fn acting(table: &RoutingTable) -> bool {
 /// What to say of each move this server takes part in: a step once every app of the move has reached it here.
 pub(crate) fn reports(table: &RoutingTable, here: &dyn Here) -> Vec<MoveReport> {
     let mut moves: BTreeMap<&str, (&RouteMove, BTreeSet<String>)> = BTreeMap::new();
-    for route in &table.routes {
+    for route in table.every_route() {
         if let Some(part) = &route.moving {
             let entry = moves.entry(part.id()).or_insert_with(|| (part, BTreeSet::new()));
             entry.1.insert(Upstreams::key(&route.project, &route.revision));

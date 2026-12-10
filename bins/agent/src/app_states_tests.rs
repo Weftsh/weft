@@ -154,3 +154,14 @@ fn sends_again_when_anything_it_says_changes_or_a_minute_has_passed() {
     assert!(sent.due(&[], at(NOW + 1)), "it is served here no more");
     assert!(sent.due(&report("running"), at(NOW + MINUTE)), "a minute has passed");
 }
+
+/// A private project's app is run and said as any other (decision 0167): only visitors are kept from it.
+#[test]
+fn says_a_private_projects_app_as_it_says_any_other() {
+    let data = TempDir::new("agent-states-private");
+    build(&data, "prj_1", "rev_1", &[ServiceKind::Web]);
+    let routes = json!({"routes": [], "private": [route("api.weft.test", "prj_1", "rev_1", None)]});
+    let table: RoutingTable = serde_json::from_value(routes).unwrap();
+    let serving = serving(&apps(&data), &table, None, Timestamp::from_millis(NOW));
+    assert_eq!(states(&serving), [("rev_1".into(), "running".into(), None)]);
+}

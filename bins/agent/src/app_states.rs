@@ -62,7 +62,7 @@ pub(crate) fn serving(
     let held_back = crate::moves::held_back(table);
     // An app on several hosts freezes only if every one of them lets it, after the longest limit, as the router has it.
     let mut limits: BTreeMap<(&str, &str), Option<u64>> = BTreeMap::new();
-    for route in &table.routes {
+    for route in table.every_route() {
         let key = (route.project.as_str(), route.revision.as_str());
         let merged = match limits.get(&key) {
             None => route.freeze_after_seconds,

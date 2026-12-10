@@ -66,7 +66,7 @@ impl Apps {
     ) -> u32 {
         let wanted = if production { RouteEnvironment::Production } else { RouteEnvironment::Preview };
         table
-            .and_then(|table| table.routes.iter().find(|r| r.project == project && r.environment == wanted))
+            .and_then(|table| table.every_route().find(|r| r.project == project && r.environment == wanted))
             .map_or(1, |route| self.replicas_of(&route.project, &route.revision))
     }
 

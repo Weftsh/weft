@@ -46,7 +46,7 @@ impl Held {
 
 /// The app's environment: production when any route to it is production's.
 pub(crate) fn environment_of(table: &RoutingTable, key: &str) -> EnvTarget {
-    let production = table.routes.iter().any(|route| {
+    let production = table.every_route().any(|route| {
         Upstreams::key(&route.project, &route.revision) == key
             && route.environment == RouteEnvironment::Production
     });

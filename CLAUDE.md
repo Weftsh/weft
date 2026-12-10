@@ -365,7 +365,12 @@ down gets paid for again.
 - In the cloud sandbox, the agent's fetches of Node and package managers (decision 0090) fail TLS verification:
   nodejs.org and registry.npmjs.org come through the sandbox's HTTPS proxy, whose certificate Mozilla's roots do not
   hold. The agent trusts the roots in `SSL_CERT_FILE` in their place when it is set (`/root/.ccr/ca-bundle.crt`
-  here, which the session's shell already sets). Never turn verification off or route around the proxy.
+  here, which the session's shell already sets). Never turn verification off or route around the proxy. On 10 December
+  2026 every build failed with "could not fetch Node's list of releases: ... invalid peer certificate: UnknownIssuer":
+  that bundle had come to hold 33 roots, none of Google's, and the proxy now passed nodejs.org through with its own
+  chain (Google Trust Services), while `curl` still fetched it. Start a hand-run stack with a bundle that joins both:
+  `cat /usr/share/ca-certificates/mozilla/*.crt /root/.ccr/ca-bundle.crt > /tmp/weft-e2e/roots.pem`, then
+  `SSL_CERT_FILE=/tmp/weft-e2e/roots.pem tools/e2e/up.sh`.
 - A CI run was cancelled at its ten-minute limit while the dashboard's features ran (`28ddf29`): the push touched
   `Cargo.lock` and one spec, so every gate ran, TLC on all 25 models (135 s) for one new spec. TLC now checks only
   the models a changed spec reaches (`xtask/src/specs.rs`), and every model only when how TLC checks them changes;

@@ -6,6 +6,7 @@ pub mod abuse;
 pub mod access;
 pub mod activity;
 pub mod agent;
+pub mod agent_calls;
 pub mod agent_jobs;
 pub mod agent_moves;
 pub mod agents;
@@ -85,6 +86,7 @@ pub use agent::{
     AGENT_ROUTES, AgentHello, AssignedJob, Claimed, HostRoute, MAX_HOLD_SECONDS, MissingBuild, Report,
     RouteEnvironment, RouterLoad, RoutesFor, RoutingTable, Upstreams, WEBHOOK_ROUTES, WentBack, Work,
 };
+pub use agent_calls::{CallNetwork, Calls, InternalApp};
 pub use agent_jobs::{AssignedDelivery, Deliveries, DeliveryClaim, DeliveryReport, MOST_DELIVERING};
 pub use agent_moves::{MoveReached, MoveReport, RouteMove};
 pub use agents::{RolloutView, StuckView, TookView, Update};
