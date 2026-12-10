@@ -47,7 +47,8 @@ pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Reque
         First::Carry(request) => request,
     };
     firewall::note_visitor(&mut request, &state.trusted());
-    let Some((route, matched, guard)) = state.match_route(&host) else {
+    let ours = firewall::from_ourselves(&state, &host, &request);
+    let Some((route, matched, guard)) = state.match_route(&host, ours) else {
         return text(StatusCode::NOT_FOUND, &format!("No app is deployed at {host}."));
     };
     let app = Upstreams::key(&route.project, &route.revision);
