@@ -17,6 +17,7 @@ fn spec(id: &str, command: &str, dir: &TempDir) -> ProcessSpec {
         limits: weft_domain::AppLimits::for_environment(weft_domain::EnvTarget::Preview),
         image: None,
         toolchain: Vec::new(),
+        calls: None,
     }
 }
 

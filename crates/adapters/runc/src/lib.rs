@@ -31,6 +31,9 @@ mod sources;
 mod usage;
 
 #[cfg(test)]
+#[path = "calls_tests.rs"]
+mod calls_tests;
+#[cfg(test)]
 #[path = "firewall_tests.rs"]
 mod firewall_tests;
 #[cfg(test)]
@@ -41,3 +44,4 @@ pub use builds::BuildContainers;
 pub use runtime::RuncRuntime;
 pub use service::RuntimeService;
 pub use service_client::ServiceRuntime;
+pub use service_pins::CALLS_HOSTS;

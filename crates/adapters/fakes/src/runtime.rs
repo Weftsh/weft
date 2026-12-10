@@ -28,6 +28,8 @@ pub struct MemoryRuntime {
     usage: Mutex<BTreeMap<String, Usage>>,
     /// The pids tests say each process runs as.
     pids: Mutex<BTreeMap<String, Vec<u32>>>,
+    /// Whether it takes apps' calls to each other, as a runtime with networks of their own does.
+    calls: Mutex<bool>,
 }
 
 impl MemoryRuntime {
@@ -52,6 +54,11 @@ impl MemoryRuntime {
     /// Says process `id` runs as `pids`: until then the runtime cannot tell.
     pub fn set_pids(&self, id: &str, pids: Vec<u32>) {
         lock(&self.pids).insert(id.to_owned(), pids);
+    }
+
+    /// Makes it a runtime that takes apps' calls to each other (decision 0167), as runc does.
+    pub fn take_calls(&self) {
+        *lock(&self.calls) = true;
     }
 
     /// Makes it a runtime that cannot snapshot, as one on a server without CRIU.
@@ -134,6 +141,10 @@ impl Runtime for MemoryRuntime {
 
     fn pids(&self, id: &str) -> Option<Vec<u32>> {
         lock(&self.pids).get(id).cloned()
+    }
+
+    fn takes_calls(&self) -> bool {
+        *lock(&self.calls)
     }
 
     fn snapshots(&self) -> Result<(), String> {

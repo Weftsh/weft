@@ -1,8 +1,10 @@
 //! What the runtime service gives a container of the agent's folders (decision 0132): only a build,
-//! `<data>/builds/<project>/<revision>`, and folders of `<data>/toolchains`, each reached with no link on the way
-//! (`openat2` with `RESOLVE_NO_SYMLINKS`) and the agent's user's own; and each bind-mounted, as it was found, into the
-//! service's own folder before runc is told of it. The agent may change its own folders as it likes after the check:
-//! it cannot change which folder a container is given, since that is a mount only root can move.
+//! `<data>/builds/<project>/<revision>`, folders of `<data>/toolchains`, and the file `<data>/calls-hosts` an app that
+//! calls its team's others is shown as `/etc/hosts` (decision 0167), each reached with no link on the way (`openat2`
+//! with `RESOLVE_NO_SYMLINKS`) and the agent's user's own; and each bind-mounted, as it was found, into the service's
+//! own folder before runc is told of it. The agent may change its own files as it likes after the check (it rewrites
+//! the hosts file in place, which a container then sees): it cannot change which file a container is given, since
+//! that is a mount only root can move.
 //!
 //! A process id names files and folders of the service's (bundles, records, images), so it is checked first, always.
 
@@ -10,14 +12,26 @@ use std::os::fd::OwnedFd;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Component, Path, PathBuf};
 
-use rustix::fs::{CWD, Mode, OFlags, ResolveFlags};
+use rustix::fs::{CWD, FileType, Mode, OFlags, ResolveFlags};
 use rustix::mount::{MoveMountFlags, OpenTreeFlags, UnmountFlags};
+use weft_domain::APP_PORTS;
 
 use crate::service_wire::Spec;
 use crate::sources::Sources;
 
 /// The longest process id the service takes.
 const LONGEST_ID: usize = 200;
+
+/// The file in the agent's data folder its apps that call the team's others are shown as `/etc/hosts`.
+pub const CALLS_HOSTS: &str = "calls-hosts";
+
+/// What `Allowed::open` found of the agent's: a build, its toolchain's folders, and the hosts file its calls name.
+#[derive(Debug)]
+pub(crate) struct Opened {
+    build: OwnedFd,
+    toolchain: Vec<OwnedFd>,
+    hosts: Option<OwnedFd>,
+}
 
 /// Whom the service answers, and the folders of theirs it may give a container.
 #[derive(Debug, Clone)]
@@ -47,8 +61,8 @@ pub(crate) fn process_id(id: &str) -> Result<(), String> {
 }
 
 impl Allowed {
-    /// Checks what `spec` names of the agent's folders, and opens each as it is now.
-    pub(crate) fn open(&self, spec: &Spec) -> Result<(OwnedFd, Vec<OwnedFd>), String> {
+    /// Checks what `spec` names of the agent's folders and files, and opens each as it is now.
+    pub(crate) fn open(&self, spec: &Spec) -> Result<Opened, String> {
         process_id(&spec.id)?;
         let build = self.folder(&spec.build, "builds", Some(2))?;
         if !spec.dir.starts_with(&spec.build) || !plain(&spec.dir) {
@@ -59,7 +73,32 @@ impl Allowed {
             .iter()
             .map(|folder| self.folder(folder, "toolchains", None))
             .collect::<Result<_, _>>()?;
-        Ok((build, toolchain))
+        let hosts = spec.calls.as_ref().map(|calls| self.calls(calls.port, &calls.hosts)).transpose()?;
+        Ok(Opened { build, toolchain, hosts })
+    }
+
+    /// An app's calls (decision 0167): a caller port of the range Weft gives apps, which the install closes to all
+    /// but the server itself, and `<data>/calls-hosts`, a file of the agent's user's reached with no link on the way.
+    fn calls(&self, port: u16, path: &Path) -> Result<OwnedFd, String> {
+        let shown = path.display();
+        if !(APP_PORTS.0..=APP_PORTS.1).contains(&port) {
+            return Err(format!("{port} is not a port Weft gives an app"));
+        }
+        if path != self.data.join(CALLS_HOSTS) {
+            return Err(format!("{shown} is not {}", self.data.join(CALLS_HOSTS).display()));
+        }
+        let resolve = ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_MAGICLINKS;
+        let flags = OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        let opened = rustix::fs::openat2(CWD, path, flags, Mode::empty(), resolve)
+            .map_err(|e| format!("cannot open {shown} with no link on the way: {e}"))?;
+        let stat = rustix::fs::fstat(&opened).map_err(|e| format!("cannot read {shown}: {e}"))?;
+        if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
+            return Err(format!("{shown} is not a file"));
+        }
+        if stat.st_uid != self.uid {
+            return Err(format!("{shown} is not the agent's user's"));
+        }
+        Ok(opened)
     }
 
     /// `path`, a folder of `<data>/<under>` (exactly `depth` below it when given), opened with no link on the way,
@@ -92,23 +131,24 @@ fn plain(path: &Path) -> bool {
 }
 
 impl Pins {
-    /// Mounts the folders `opened` holds (a build, then its toolchain) under `id`'s own folder, in place of any it
+    /// Mounts what `opened` holds (a build, its toolchain, its hosts file) under `id`'s own folder, in place of any it
     /// had, and answers where they now are.
-    pub(crate) fn mount(&self, id: &str, opened: (OwnedFd, Vec<OwnedFd>)) -> Result<Sources, String> {
+    pub(crate) fn mount(&self, id: &str, opened: Opened) -> Result<Sources, String> {
         process_id(id)?;
         self.unmount(id);
         let own = self.dir.join(id);
         let mut folders = std::fs::DirBuilder::new();
         folders.recursive(true).mode(0o700);
         folders.create(&own).map_err(|e| format!("cannot make {}: {e}", own.display()))?;
-        let (build, toolchain) = opened;
+        let Opened { build, toolchain, hosts } = opened;
         let placed = place(&own.join("build"), &build).and_then(|build| {
             let toolchain = toolchain
                 .iter()
                 .enumerate()
                 .map(|(n, folder)| place(&own.join(format!("toolchain-{n}")), folder))
                 .collect::<Result<_, _>>()?;
-            Ok(Sources { build, toolchain })
+            let hosts = hosts.map(|file| place_file(&own.join("hosts"), &file)).transpose()?;
+            Ok(Sources { build, toolchain, hosts })
         });
         if placed.is_err() {
             self.unmount(id);
@@ -124,7 +164,7 @@ impl Pins {
         let own = self.dir.join(id);
         for entry in std::fs::read_dir(&own).into_iter().flatten().flatten() {
             let _ = rustix::mount::unmount(entry.path(), UnmountFlags::DETACH);
-            drop(std::fs::remove_dir(entry.path()));
+            drop(std::fs::remove_dir(entry.path()).or_else(|_| std::fs::remove_file(entry.path())));
         }
         drop(std::fs::remove_dir(&own));
     }
@@ -143,6 +183,20 @@ impl Pins {
 fn place(at: &Path, opened: &OwnedFd) -> Result<PathBuf, String> {
     let shown = at.display();
     std::fs::DirBuilder::new().mode(0o700).create(at).map_err(|e| format!("cannot make {shown}: {e}"))?;
+    mount_at(at, opened)
+}
+
+/// Mounts the file `opened` holds, as it is, at `at`.
+fn place_file(at: &Path, opened: &OwnedFd) -> Result<PathBuf, String> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let made = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(at);
+    made.map_err(|e| format!("cannot make {}: {e}", at.display()))?;
+    mount_at(at, opened)
+}
+
+/// Mounts what `opened` holds at `at`, which is ready for it.
+fn mount_at(at: &Path, opened: &OwnedFd) -> Result<PathBuf, String> {
+    let shown = at.display();
     let flags =
         OpenTreeFlags::OPEN_TREE_CLONE | OpenTreeFlags::OPEN_TREE_CLOEXEC | OpenTreeFlags::AT_EMPTY_PATH;
     let tree = rustix::mount::open_tree(opened, "", flags)

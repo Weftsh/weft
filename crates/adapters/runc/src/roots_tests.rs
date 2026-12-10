@@ -41,6 +41,7 @@ fn made(given: &[(String, String)]) -> Value {
         certificates: &certificates,
         toolchain: &[],
         network: None,
+        hosts: None,
     };
     let checkout = Path::new("/var/lib/weft/builds/prj_1/rev_1");
     let spec = CommandSpec {

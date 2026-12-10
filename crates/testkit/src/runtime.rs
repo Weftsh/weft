@@ -21,6 +21,7 @@ pub fn long_running(id: &str, dir: &TempDir) -> ProcessSpec {
         limits: AppLimits::for_environment(EnvTarget::Preview),
         image: None,
         toolchain: Vec::new(),
+        calls: None,
     }
 }
 

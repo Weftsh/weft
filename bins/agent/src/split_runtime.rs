@@ -185,6 +185,11 @@ impl Runtime for SplitRuntime {
         self.of(id).listening(id)
     }
 
+    /// Where either side does: each gives the calls of the apps it runs.
+    fn takes_calls(&self) -> bool {
+        self.service.takes_calls() || self.own.takes_calls()
+    }
+
     /// The service's: it holds every process a freeze snapshots.
     fn snapshots(&self) -> Result<(), String> {
         self.service.snapshots()

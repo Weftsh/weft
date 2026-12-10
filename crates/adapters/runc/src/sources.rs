@@ -13,11 +13,12 @@ use weft_ports::ProcessSpec;
 use crate::RuncRuntime;
 use crate::seen;
 
-/// What a container's folders are mounted from: its build's, and each of its toolchain's in order.
+/// What a container's folders are mounted from: its build's, each of its toolchain's in order, and its hosts file's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Sources {
     pub(crate) build: PathBuf,
     pub(crate) toolchain: Vec<PathBuf>,
+    pub(crate) hosts: Option<PathBuf>,
 }
 
 impl RuncRuntime {
@@ -58,6 +59,8 @@ pub(crate) fn apply(config: &mut Value, spec: &ProcessSpec, sources: &Sources) {
         // The build is shown at the server's path and at the one every container sees it at (decision 0156).
         let pin = if destination == spec.build || destination == Path::new(seen::BUILD) {
             Some(&sources.build)
+        } else if destination == Path::new(crate::config::HOSTS) {
+            sources.hosts.as_ref()
         } else {
             spec.toolchain
                 .iter()

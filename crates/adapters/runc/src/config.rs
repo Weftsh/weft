@@ -81,6 +81,7 @@ impl Launch<'_> {
             certificates: self.certificates,
             toolchain: &self.spec.toolchain,
             network: self.network,
+            hosts: self.spec.calls.as_ref().map(|calls| calls.hosts.as_path()),
         }
     }
 }
@@ -98,6 +99,9 @@ pub(crate) struct Common<'a> {
     pub(crate) toolchain: &'a [PathBuf],
     /// The network made for it, which it joins (`isolation`): none only where a test leaves it out.
     pub(crate) network: Option<&'a Joined>,
+    /// The file it is shown as `/etc/hosts` in place of the server's: an app's that calls its team's others by name
+    /// (decision 0167).
+    pub(crate) hosts: Option<&'a Path>,
 }
 
 pub(crate) fn config(launch: &Launch<'_>, rootfs: &Path) -> Value {
@@ -211,6 +215,8 @@ pub(crate) fn fingerprint(spec: &ProcessSpec) -> String {
     env.sort();
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     let folders = [spec.dir.to_string_lossy().into_owned(), spec.build.to_string_lossy().into_owned()];
+    // Which `/etc/hosts` it is shown, a mount a snapshot holds it to; not its caller port, which is outside it.
+    let hosts = spec.calls.iter().map(|calls| format!("hosts={}", calls.hosts.display()));
     // An image app runs its image, not its command: what it runs and where it listens are in the image.
     let image = spec.image.iter().map(|image| {
         let config = serde_json::to_string(&image.config).unwrap_or_default();
@@ -220,7 +226,8 @@ pub(crate) fn fingerprint(spec: &ProcessSpec) -> String {
         .into_iter()
         .chain(folders)
         .chain(env.into_iter().map(|(k, v)| format!("{k}={v}")))
-        .chain(image);
+        .chain(image)
+        .chain(hosts);
     for part in parts {
         for byte in part.bytes().chain([0]) {
             hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
@@ -281,7 +288,8 @@ pub(crate) fn env(common: &Common<'_>, given: &[(String, String)]) -> Vec<String
     let tools = folders.map(|tool| format!("{}:", tool.join("bin").display()));
     let path = format!("PATH={}{PATH}", tools.collect::<String>());
     let own = [path, "HOME=/tmp".to_owned(), "TMPDIR=/tmp".to_owned()].into_iter();
-    let passed = common.passed.iter().map(|(k, v)| format!("{k}={v}"));
+    let passed =
+        crate::isolation::not_proxying_calls(common.passed).into_iter().map(|(k, v)| format!("{k}={v}"));
     own.chain(passed).chain(given.iter().map(|(k, v)| format!("{k}={v}"))).collect()
 }
 
@@ -322,10 +330,11 @@ pub(crate) fn mounts(common: &Common<'_>, tmp: Option<&Path>) -> Vec<Value> {
             all.push(programs(path));
         }
     }
-    all.extend(
-        host.etc.iter().filter(|path| path.as_path() != Path::new(RESOLVER)).map(|path| read_only(path)),
-    );
+    let shown_instead =
+        |path: &Path| path == Path::new(RESOLVER) || (path == Path::new(HOSTS) && common.hosts.is_some());
+    all.extend(host.etc.iter().filter(|path| !shown_instead(path)).map(|path| read_only(path)));
     all.extend(resolver(common));
+    all.extend(hosts(common));
     all.extend(host.tools.iter().map(|path| programs(path)));
     all.extend(common.toolchain.iter().map(|path| programs(path)));
     all.extend(common.certificates.iter().map(|path| read_only(path)));
@@ -334,6 +343,15 @@ pub(crate) fn mounts(common: &Common<'_>, tmp: Option<&Path>) -> Vec<Value> {
 
 /// Where a container reads which name servers to ask.
 const RESOLVER: &str = "/etc/resolv.conf";
+
+/// Where a container reads the names it knows without asking a name server.
+pub(crate) const HOSTS: &str = "/etc/hosts";
+
+/// What a container that calls its team's other apps by name is shown at `/etc/hosts`, read-only: the agent's file,
+/// which it changes in place as the team's projects change (decision 0167).
+pub(crate) fn hosts(common: &Common<'_>) -> Option<Value> {
+    common.hosts.map(|hosts| read_only_at(hosts, Path::new(HOSTS)))
+}
 
 /// What a container is shown at `/etc/resolv.conf`, read-only: the one made for its network, which asks pasta
 /// (`isolation::resolver`); the server's own, where it has one, only for a container a test makes without a network.

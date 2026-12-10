@@ -157,7 +157,8 @@ impl BuildContainers {
         user: (u32, u32),
     ) -> Result<(PathBuf, PathBuf), String> {
         let (bundle, rootfs, scratch) = self.folders(id, user).map_err(|e| e.to_string())?;
-        let forwards = Forwards { inward: None, outward: isolation::outward(&self.passed, spec.reach) };
+        let forwards =
+            Forwards { inward: None, outward: isolation::outward(&self.passed, spec.reach), caller: None };
         let on_server = crate::image::on_server(&self.host, user);
         let joined = isolation::connect(&bundle, on_server, self.host.root, &forwards)?;
         let cgroup = self.cgroups.as_ref().ok().map(|parent| format!("{parent}/{id}"));
@@ -170,6 +171,7 @@ impl BuildContainers {
             certificates: &self.certificates,
             toolchain: spec.toolchain,
             network: Some(&joined),
+            hosts: None,
         };
         let written = serde_json::to_vec_pretty(&build_config(&common, spec, &rootfs, &scratch))
             .map_err(std::io::Error::from)

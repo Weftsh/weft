@@ -95,6 +95,7 @@ impl RuncRuntime {
             limits: AppLimits::for_environment(weft_domain::EnvTarget::Preview),
             image: None,
             toolchain: Vec::new(),
+            calls: None,
         };
         let ran = self.start(&spec).map_err(|e| e.to_string()).and_then(|()| {
             let started = Instant::now();
@@ -255,6 +256,11 @@ impl Runtime for RuncRuntime {
 
     fn listening(&self, id: &str) -> Option<bool> {
         crate::network::listening_in(self, id)
+    }
+
+    /// Every app has a network of its own, whose port 80 pasta forwards to its caller port (decision 0167).
+    fn takes_calls(&self) -> bool {
+        true
     }
 
     fn snapshots(&self) -> Result<(), String> {

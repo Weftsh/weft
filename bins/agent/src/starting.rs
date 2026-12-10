@@ -138,6 +138,7 @@ impl Apps {
             limits: self.held.limits(&Upstreams::key(&process.project, &process.revision)),
             image,
             toolchain,
+            calls: None,
         })
     }
 
