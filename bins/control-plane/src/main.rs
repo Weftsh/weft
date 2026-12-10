@@ -1,7 +1,7 @@
 //! `weft-control-plane`: serve the API until interrupted.
 
 use weft_adapter_cloudflare::Cloudflare;
-use weft_adapter_crypto::{Ed25519Signer, HmacSha256, XChaChaSealer};
+use weft_adapter_crypto::{HmacSha256, XChaChaSealer};
 use weft_adapter_fakes::{
     MemoryAccounts, MemoryBypass, MemoryDeployments, MemoryDomains, MemoryEnv, MemoryJobs, MemoryLogs,
     MemoryProjects, MemoryServers,
@@ -16,6 +16,7 @@ use weft_adapter_webrisk::WebRisk;
 use weft_control_plane::changes::Changes;
 use weft_control_plane::loops::Loops;
 use weft_control_plane::names::{self, Publisher, Settings};
+use weft_control_plane::secret_keys::SecretKeys;
 use weft_control_plane::stopping::signalled;
 use weft_control_plane::telemetry::Events;
 use weft_control_plane::{AppState, Config, InMemory, Postgres, StoreSet, Stores, router};
@@ -24,20 +25,15 @@ use weft_control_plane::{AppState, Config, InMemory, Postgres, StoreSet, Stores,
 #[global_allocator]
 static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
-/// What servers' keys are signed for, so their key is derived apart from every other (decision 0041).
-const SERVER_KEYS: &str = "weft server keys v1";
-/// And apps' keys, apart from servers' (decision 0057).
-const APP_KEYS: &str = "weft app keys v1";
-
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     // Each job's lines in its span, and its telemetry event, as product analytics too where a PostHog key is set.
     let telemetry = weft_control_plane::telemetry::init()?;
     let config = Config::from_env(|key| std::env::var(key).ok())?;
-    let sealer = match &config.secret_key {
-        Some(key) => XChaChaSealer::from_hex(key)?,
-        None => XChaChaSealer::ephemeral(),
-    };
+    // Every key the control plane derives from WEFT_SECRET_KEY, and the key beside it while it changes (decision 0176);
+    // without one, keys that live as long as this process.
+    let keys = SecretKeys::from_env(config.secret_key.as_deref(), |key| std::env::var(key).ok())?;
+    let sealer = XChaChaSealer::ephemeral();
     match &config.database_url {
         Some(url) => {
             let stores =
@@ -51,6 +47,7 @@ async fn main() -> anyhow::Result<()> {
             let installations = stores.0.clone();
             let state = AppState::<Postgres>::new(stores, RandomIds, SystemClock, sealer, &config)
                 .with_changes(changes);
+            let state = keyed(state, keys);
             let state = with_weft_app(state, &config, installations)?;
             serve(with_github(state, &config), &config, telemetry).await
         }
@@ -85,14 +82,14 @@ async fn main() -> anyhow::Result<()> {
                 weft_adapter_fakes::MemoryAppStates::default(),
                 weft_adapter_fakes::MemoryNetworks::default(),
             );
-            let state = AppState::<InMemory>::new(stores, RandomIds, SystemClock, sealer, &config);
+            let state =
+                keyed(AppState::<InMemory>::new(stores, RandomIds, SystemClock, sealer, &config), keys);
             let state = with_weft_app(state, &config, weft_adapter_fakes::MemoryInstallations::default())?;
             serve(with_github(state, &config), &config, telemetry).await
         }
     }
 }
 
-/// Weft's GitHub App, when it is configured, its key read from its file once (decision 0045).
 /// One pool serves every store.
 fn every_store(s: &PgStores) -> StoreSet<Postgres> {
     (
@@ -123,6 +120,15 @@ fn every_store(s: &PgStores) -> StoreSet<Postgres> {
     )
 }
 
+/// Seals, signs and checks under the keys the secret key derives, when the control plane was given one.
+fn keyed<S: Stores>(state: AppState<S>, keys: Option<SecretKeys>) -> AppState<S> {
+    match keys {
+        Some(keys) => state.with_secret_keys(keys),
+        None => state,
+    }
+}
+
+/// Weft's GitHub App, when it is configured, its key read from its file once (decision 0045).
 fn with_weft_app<S: Stores>(
     state: AppState<S>,
     config: &Config,
@@ -147,8 +153,7 @@ fn with_weft_app<S: Stores>(
     Ok(state.with_github_app(client, installations).with_app_pull_requests(comments))
 }
 
-/// GitHub's webhook, sign-in and pull request comments, each when it is configured, and preview grants signed with the key derived
-/// from the secret key (decision 0014).
+/// GitHub's webhook, sign-in and pull request comments, each when it is configured.
 fn with_github<S: Stores>(state: AppState<S>, config: &Config) -> AppState<S> {
     // Importing needs nothing set up: each import brings its own Vercel token.
     let state =
@@ -170,16 +175,6 @@ fn with_github<S: Stores>(state: AppState<S>, config: &Config) -> AppState<S> {
                 &config.github_urls.api,
             ))
         }
-        None => state,
-    };
-    let state = match config.secret_key.as_deref().map(Ed25519Signer::derived_from) {
-        Some(Ok(signer)) => state.with_signer(signer),
-        _ => state,
-    };
-    let state = match config.secret_key.as_deref() {
-        Some(key) => state
-            .with_server_keys(HmacSha256::derived_from(key, SERVER_KEYS))
-            .with_app_keys(HmacSha256::derived_from(key, APP_KEYS)),
         None => state,
     };
     let state = match &config.github_webhook_secret {
@@ -291,6 +286,13 @@ async fn serve<S: Stores>(state: AppState<S>, config: &Config, telemetry: Events
     eprintln!("{}", weft_control_plane::cookie_reach::said(config));
     if let Some(said) = config.abuse.said() {
         eprintln!("{said}");
+    }
+    if let Some(keys) = &state.secret_keys {
+        // Stops before serving when it holds no key some sealed value is under (decision 0176).
+        let standing = weft_control_plane::rekeying::standing(&state, &keys.sealer)
+            .await
+            .map_err(|e| anyhow::anyhow!("reading the sealed values to check the secret key: {e}"))?;
+        eprintln!("{}", weft_control_plane::rekeying::said(keys, &standing).map_err(anyhow::Error::msg)?);
     }
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
     eprintln!("weft control plane on http://{}", listener.local_addr()?);

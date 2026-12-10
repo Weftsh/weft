@@ -229,6 +229,10 @@ pub(super) fn same(a: &[u8], b: &[u8]) -> bool {
 mod tests;
 
 #[cfg(test)]
+#[path = "secret_key_tests.rs"]
+mod secret_key_tests;
+
+#[cfg(test)]
 #[path = "analytics_tests.rs"]
 mod analytics_tests;
 

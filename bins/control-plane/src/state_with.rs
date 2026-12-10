@@ -18,6 +18,18 @@ impl<S: Stores> AppState<S> {
         self
     }
 
+    /// Seals, signs and checks under the keys `keys` holds (decision 0176), in place of keys that live as long as this
+    /// process.
+    #[must_use]
+    pub fn with_secret_keys(mut self, keys: crate::secret_keys::SecretKeys) -> Self {
+        self.sealer = Arc::clone(&keys.sealer) as Arc<dyn weft_ports::Sealer>;
+        self.server_keys = Arc::clone(&keys.server_keys) as Arc<dyn MessageAuth>;
+        self.app_keys = Arc::clone(&keys.app_keys) as Arc<dyn MessageAuth>;
+        self.signer = Arc::clone(&keys.signer) as Arc<dyn Signer>;
+        self.secret_keys = Some(Arc::new(keys));
+        self
+    }
+
     /// Signs servers' keys with `keys` instead of a key that lives as long as this process.
     #[must_use]
     pub fn with_server_keys(mut self, keys: impl MessageAuth + 'static) -> Self {
