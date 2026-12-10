@@ -212,16 +212,7 @@ async fn heartbeat<S: Stores>(
         Some(_) => !state.servers.list(team).await.map_err(unavailable)?.iter().any(|r| &r.id == server),
         None => false,
     };
-    let report = weft_domain::AgentReport {
-        agent_version: hello.version.clone().unwrap_or_else(|| "unknown".to_owned()),
-        memory_mb: hello.memory_mb,
-        cpus: hello.cpus,
-        address: hello.address,
-        updates_itself: hello.updates_itself,
-        router_down: hello.router_down,
-        edge_ready: hello.edge_ready,
-        builds_ahead: hello.builds_ahead,
-    };
+    let report = crate::agent_report::report(hello);
     // A server is the team's whose agent first called for it: another team's agent naming it is turned away.
     if !state.servers().heartbeat(server, team, &report).await.map_err(unavailable)? {
         let why = format!("{server} is another team's server: this agent cannot act for it");
