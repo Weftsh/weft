@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import type { Domain } from "@weft/sdk";
 
-import { added, standing, waiting, where } from "./domain-words.ts";
+import { added, noDomainWhilePrivate, standing, waiting, where } from "./domain-words.ts";
 
 const cname: Domain = {
   domain: "www.shop.example",
@@ -55,5 +55,12 @@ test("a domain through Cloudflare says so, and what production's certificate nee
       tone: "busy",
       said: "Through Cloudflare: it resolves to Cloudflare, which Weft cannot see past, and production serves no certificate for it yet (nothing answered HTTPS at 95.217.0.10): Cloudflare's Full (strict) mode needs one, so turn the proxy off until it is live.",
     },
+  );
+});
+
+test("a private project says why it can have no domain, and how to give it one", () => {
+  assert.equal(
+    noDomainWhilePrivate("inner"),
+    "inner is private: it has no public address, so it can have no domain. The projects in its networks reach it at `http://inner.internal`. To give it a domain, make it public first: `weft access private inner off`.",
   );
 });

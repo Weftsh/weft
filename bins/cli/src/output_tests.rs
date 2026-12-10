@@ -11,6 +11,7 @@ fn project(name: &str) -> ProjectView {
         root_directory: None,
         production_branch: "main".to_owned(),
         url: format!("https://{name}.weft.test"),
+        private: false,
         freeze: Some(FreezeView {
             previews: "default".to_owned(),
             production: "default".to_owned(),

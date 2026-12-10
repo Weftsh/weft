@@ -2132,6 +2132,10 @@
               }
             ]
           },
+          "private": {
+            "description": "No public address (decision 0167): visitors are answered 404 on its names, and only the projects in its\nnetworks reach it, at `url`.",
+            "type": "boolean"
+          },
           "production": {
             "oneOf": [
               {
@@ -2169,7 +2173,7 @@
             ]
           },
           "url": {
-            "description": "Where production is served.",
+            "description": "Where production is served; for a private project, where its networks reach it, `http://<project>.internal`.",
             "type": "string"
           }
         },
@@ -3543,6 +3547,10 @@
             },
             "type": "array"
           },
+          "private": {
+            "description": "The project is private (decision 0167): it has no public address, so nothing checks it from outside.",
+            "type": "boolean"
+          },
           "since": {
             "description": "Since when production has been up or down, in milliseconds since the Unix epoch: the first check of all,\nthe check that found it up again, or the first of the failed checks that made it down.",
             "format": "int64",
@@ -3560,7 +3568,7 @@
             ]
           },
           "url": {
-            "description": "Where production is checked; none while the project has no production, and nothing checks it.",
+            "description": "Where production is checked; none while the project has no production, or is private, and nothing checks it.",
             "type": [
               "string",
               "null"

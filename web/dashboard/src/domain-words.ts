@@ -11,6 +11,10 @@ export function added(project: string, domain: Domain): string {
     : `Added ${domain.domain}. ${project} runs on no server yet, so there is no address to point ${domain.domain} at: its row says which record to make once it does.`;
 }
 
+/** Said in place of a private project's domains (decision 0167), as the control plane refuses one. */
+export const noDomainWhilePrivate = (project: string): string =>
+  `${project} is private: it has no public address, so it can have no domain. The projects in its networks reach it at \`http://${project}.internal\`. To give it a domain, make it public first: \`weft access private ${project} off\`.`;
+
 /** Said in the row of a domain that has no record yet. */
 export const waiting = (project: string): string =>
   `Once ${project} runs on a server, this says which DNS record to make.`;

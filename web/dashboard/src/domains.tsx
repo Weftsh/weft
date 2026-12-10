@@ -3,14 +3,15 @@
 // A project's custom domains: add one, or remove one after typing it, as `weft domains add` and `weft domains
 // remove` do. Each says the one DNS record to make for it (decision 0064), and where it stands as a visitor finds it
 // (decision 0098): a badge, and until it is live, what it waits for. While a domain resolves to Cloudflare and
-// Cloudflare is not in front of the project, a line says so, with the button that puts it there (decision 0102).
+// Cloudflare is not in front of the project, a line says so, with the button that puts it there (decision 0102). A
+// private project, which can have none, says why in their place (decision 0167).
 
 import { call, type Domain, type Project } from "@weft/sdk";
 import { Badge, Button, Card, Confirm, Notice, TextField, Words } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
 import { CloudflareInFront } from "./cloudflare-in-front.tsx";
-import { added as addedWords, standing, waiting, where } from "./domain-words.ts";
+import { added as addedWords, noDomainWhilePrivate, standing, waiting, where } from "./domain-words.ts";
 import { cloudflareNotInFront } from "./firewall-words.ts";
 import { Reveal } from "./reveal.tsx";
 import { asApiError, useOperation } from "./use-operation.ts";
@@ -151,6 +152,21 @@ function PutCloudflareInFront({ name }: { name: string }) {
 }
 
 export function Domains({ project }: { project: Project }) {
+  if (!project.private) return <DomainList project={project} />;
+  // A private project has none, and the control plane refuses one (decision 0167): nothing offers to add one.
+  return (
+    <section aria-labelledby="domains-heading" className="grid gap-3">
+      <h2 id="domains-heading" className="text-base font-semibold">
+        Domains
+      </h2>
+      <p className="text-sm text-muted-foreground">
+        <Words text={noDomainWhilePrivate(project.name)} />
+      </p>
+    </section>
+  );
+}
+
+function DomainList({ project }: { project: Project }) {
   const list = useOperation("domains.list", { name: project.name });
   const domains = list.data?.domains;
   return (

@@ -32,7 +32,9 @@ for previews what Vercel does, and at worst let no two apps talk unless they are
 - **A project can be private**: it has no public address. Its names are not published in DNS, it can have no custom
   domain, and the router answers any visitor who asks for one of its names as it answers a name it does not serve.
   Only its networks reach it. Its previews are private too: a pull request's comment names `http://<project>.internal`
-  where a link to the preview would be, and says it has no public address.
+  where a link to the preview would be, and says it has no public address. Everywhere else a public project shows its
+  address (its deployments, `weft projects get`, the dashboard), a private one shows `http://<project>.internal`, which
+  the dashboard marks private and does not link; nothing checks it from outside, and `weft uptime` says why.
 - **An app calls a peer at `http://<project>.internal`**, plain HTTP, with no secret in its code: the router serves
   the call. Each app container (decision 0166) gets one more forward out, from port 80 on its own loopback to a port
   on the server's loopback that the router listens on for that app alone (its caller port), and its `/etc/hosts`

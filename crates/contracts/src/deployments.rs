@@ -140,12 +140,22 @@ impl DeploymentView {
     }
 }
 
-/// Where `branch` of `project` serves: production's URL when `production`, else the branch's preview URL.
+/// Where `branch` of `project` serves: production's URL when `production`, else the branch's preview URL. A private
+/// project has neither (decision 0167): its networks reach it at `http://<project>.internal`, production from
+/// production and a branch's preview from the same branch's previews.
 pub fn url_of(project: &Project, branch: &str, production: bool, domains: &Domains) -> String {
+    if project.access.private {
+        return internal_url(project);
+    }
     let host = if production {
         production_host(&project.name, &domains.platform)
     } else {
         preview_host(&BranchLabel::from_branch(branch), &project.name, &domains.previews)
     };
     format!("https://{host}")
+}
+
+/// Where a private project's networks reach it (decision 0167): `http://shop.internal`.
+pub fn internal_url(project: &Project) -> String {
+    format!("http://{}{}", project.name, weft_domain::network::INTERNAL_SUFFIX)
 }

@@ -111,7 +111,9 @@ pub use clouds::{
     CloudDisconnected, CloudServerCreated, CloudServerDestroyed, CloudView, ConnectCloud, SetLimit,
     SetScaling, token_variable,
 };
-pub use deployments::{DeployPlan, DeploymentStatus, DeploymentView, Domains, StartDeploy, url_of};
+pub use deployments::{
+    DeployPlan, DeploymentStatus, DeploymentView, Domains, StartDeploy, internal_url, url_of,
+};
 pub use diagnosis::{AgentHealth, BucketNamed, DIAGNOSIS_ACTIVITY, PlacedApp, ServerDiagnosis, StorageKept};
 pub use disk::{AppDiskWrites, DiskReport};
 pub use domains::{AddDomain, DomainList, DomainRecord, DomainRemoved, DomainView};

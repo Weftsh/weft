@@ -73,8 +73,12 @@ pub struct ProjectView {
     /// The branch whose deploys go to production; `main` from a control plane older than decision 0065.
     #[serde(default = "main_branch")]
     pub production_branch: String,
-    /// Where production is served.
+    /// Where production is served; for a private project, where its networks reach it, `http://<project>.internal`.
     pub url: String,
+    /// No public address (decision 0167): visitors are answered 404 on its names, and only the projects in its
+    /// networks reach it, at `url`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub private: bool,
     /// When its previews and production freeze once nobody opens them; absent from a control plane older than
     /// decision 0051.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -128,7 +132,12 @@ impl ProjectView {
             repo: project.repo.to_string(),
             root_directory: project.root.as_ref().map(ToString::to_string),
             production_branch: project.production_branch.clone(),
-            url: format!("https://{}", production_host(&project.name, platform_domain)),
+            url: if project.access.private {
+                crate::internal_url(project)
+            } else {
+                format!("https://{}", production_host(&project.name, platform_domain))
+            },
+            private: project.access.private,
             freeze: Some(FreezeView {
                 previews: policy.previews.to_string(),
                 production: policy.production.to_string(),

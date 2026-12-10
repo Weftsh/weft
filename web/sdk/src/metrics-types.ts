@@ -98,8 +98,10 @@ export interface Outage {
 
 /** `UptimeView`: whether production is up and since when, as Weft's checks once a minute find it. */
 export interface UptimeView {
-  /** Where production is checked; absent while there is no production. */
+  /** Where production is checked; absent while there is no production, or the project is private. */
   readonly url?: string;
+  /** The project is private (decision 0167): nothing checks it from outside, where it has no address. */
+  readonly private?: boolean;
   /** Absent before the first check. */
   readonly status?: "up" | "down";
   readonly since?: number;

@@ -54,6 +54,12 @@ fn check(check: &CheckView) -> String {
 }
 
 pub(crate) fn text(project: &str, view: &UptimeView, now: u64) -> String {
+    if view.private {
+        return format!(
+            "{project} is private: it has no public address, so nothing checks it from outside. The projects in its \
+             networks reach it at http://{project}.internal."
+        );
+    }
     let Some(url) = &view.url else {
         return format!(
             "{project} has no production yet, so nothing checks it: once a deploy of its production branch is \
@@ -104,6 +110,7 @@ mod tests {
         let answered = checks.iter().filter(|c| c.up).count() as u64;
         UptimeView {
             url: Some("https://shop.weft.sh/".to_owned()),
+            private: false,
             status: Some(status.to_owned()),
             since: Some(since),
             answered,
@@ -155,6 +162,7 @@ mod tests {
     fn says_why_nothing_was_checked() {
         let none = UptimeView {
             url: None,
+            private: false,
             status: None,
             since: None,
             answered: 0,
@@ -163,6 +171,12 @@ mod tests {
             outages: vec![],
         };
         assert!(text("blog", &none, TWO).starts_with("blog has no production yet, so nothing checks it"));
+        let private = UptimeView { private: true, ..none.clone() };
+        assert_eq!(
+            text("blog", &private, TWO),
+            "blog is private: it has no public address, so nothing checks it from outside. The projects in its \
+             networks reach it at http://blog.internal."
+        );
         let unchecked = UptimeView { url: Some("https://blog.weft.sh/".to_owned()), ..none };
         assert_eq!(
             text("blog", &unchecked, TWO),

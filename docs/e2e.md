@@ -193,6 +193,7 @@ it, as its ACME client would have.
 | 148 | A private project's crons and jobs (decision 0167): on `up.sh`'s stack restarted on this build, with acme/shop (whose vercel.json runs `/api/tick` every minute) private since flow 142, shop's names were in `routes.json`'s `private` alone, and a visitor's `/api/tick` (with no key, and with a made-up `x-weft-local-key`) answered 404 "No app is deployed at shop.weft.localhost."; `weft logs shop` held no cron line after 02:29, when it was last public, until this build, whose agent called it at 09:48 and 09:49 (`cron ... GET /api/tick answered 200`); `weft jobs enqueue shop --path /api/email` was delivered on its first attempt (200, `done`). The first call, at 09:47:33, answered 502: the agent ran that minute's cron in the second it started shop again after `up.sh`, while the router still held the ports of the run before |
 | 149 | A private project's pull request (decision 0167): on `up.sh`'s stack started with `WEFT_GITHUB_TOKEN=stand-in`, shop private since flow 142, pull request #31 opened from `feature/login` on the GitHub stand-in and the branch deployed; its one comment read "Failed" (the branch was not in the stand-in's acme/shop yet), then, edited once the branch was made and deployed again, "| Ready | Private: `http://shop.internal` | `rev_…` at `6a095b7` |" and "shop is private: it has no public address, and only this branch's previews of the projects in its networks reach it", with no `https://` link and no smoke test; the preview's name answered a visitor 404. `weft deploy` and `weft deployments list` still print the preview's public URL, still to change | 2026-12-10 | Pass |
 | 150 | A private project is not checked from outside (decision 0167): on `up.sh`'s stack, `weft uptime shop` (private since flow 142) had read "up" for 383 checks, every one the router's 404 for a name it does not serve to visitors; with the control plane on this build from 10:21:40, shop's newest check stayed 10:21 while site's were made at 10:22, 10:23 and 10:24 (200). `weft uptime shop` still shows the checks made before, and says it is checked from outside, still to change | 2026-12-10 | Pass |
+| 151 | A private project shows the address its networks reach (decision 0167): on `up.sh`'s stack on this build, `weft projects list` and `weft projects get shop` gave shop's URL as `http://shop.internal` (every public project's stayed `https://<name>.weft.localhost`), `--json` with `"private": true`; `weft deployments list shop` gave each deployment `http://shop.internal`; `weft uptime shop` said "shop is private: it has no public address, so nothing checks it from outside" where flow 150 still listed its old checks, while `weft uptime site` read 396 of 396. In Chrome, signed in as octocat at 1280 and 390 wide: the list, shop's page and its deployments showed "Private" and `http://shop.internal` as words, no link to it on the page, and the Domains tab said why shop can have no domain, with no form to add one; no sideways scroll at either width | 2026-12-10 | Pass |
 
 ### 1. A static site
 
@@ -4798,3 +4799,19 @@ $W uptime site     # a check every minute
 ```
 
 Last run 10 December 2026: see row 150.
+
+### 151. A private project shows the address its networks reach
+
+The stack of flow 150, on this build, shop private since flow 142, `weft members add octocat` once.
+
+```sh
+$W projects list               # shop: http://shop.internal
+$W projects get shop --json    # "url": "http://shop.internal", "private": true
+$W deployments list shop       # each row's URL: http://shop.internal
+$W uptime shop                 # says it is private, and nothing checks it from outside
+```
+
+Then in Chrome at 127.0.0.1:4700, signed in with the GitHub stand-in as octocat, at 1280 and 390 wide: the projects
+list, shop's page, its Deployments and its Domains tab.
+
+Last run 10 December 2026: see row 151.

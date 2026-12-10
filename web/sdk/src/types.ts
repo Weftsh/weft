@@ -33,8 +33,10 @@ export interface Project {
   readonly root_directory?: string;
   /** The branch whose deploys go to production (decision 0065). */
   readonly production_branch: string;
-  /** Production's address. */
+  /** Production's address; for a private project, where its networks reach it, `http://<project>.internal`. */
   readonly url: string;
+  /** No public address (decision 0167): only the projects in its networks reach it, at `url`. */
+  readonly private?: boolean;
   /** When its apps freeze once nobody opens them; absent from a control plane older than decision 0051. */
   readonly freeze?: Freeze;
   /** Its own build settings, each where it sets one (decision 0098); absent when it sets none. */

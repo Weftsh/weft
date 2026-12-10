@@ -46,6 +46,23 @@ Feature: The dashboard: signing in and projects
     And nothing offers to deploy it
     And axe finds nothing wrong at desktop and phone widths
 
+  Scenario: A private project shows the address its networks reach as words, not a link, and says it can have no domain
+    Given octocat is a member of the team
+    And the team has a project "inner" from "acme/inner"
+    And "inner" has two ready deployments of "main"
+    And "inner" is private
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    Then the project "inner" says "http://inner.internal"
+    And the project "inner" links to no address
+    When I open the project "inner" from the list
+    Then the page shows "http://inner.internal" marked "Private", and links to no address
+    And the newest deployment shows "http://inner.internal" as words, and no link
+    When I open its "Domains" tab
+    Then I see "inner is private: it has no public address, so it can have no domain."
+    And nothing offers to add a domain
+    And axe finds nothing wrong at desktop and phone widths
+
   Scenario: Someone on no team is told how to join one
     When I open the dashboard
     And I sign in with GitHub as "monalisa"
