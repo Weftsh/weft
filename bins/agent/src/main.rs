@@ -39,9 +39,13 @@ fn main() -> anyhow::Result<()> {
     }
     // The router asks here for idle apps to be frozen and woken.
     agent.listen()?;
-    agent.run_until(&stop);
+    let ran = agent.run_until(&stop);
     agent.hand_over_apps();
     drop(agent);
+    if ran.is_err() {
+        // systemd starts an agent again once it ends: one that ran on with a loop gone would never be.
+        anyhow::bail!("one of the agent's loops failed (above), so it stops, for systemd to start it again");
+    }
     eprintln!("stopped");
     Ok(())
 }

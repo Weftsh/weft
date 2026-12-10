@@ -19,7 +19,7 @@ pub(crate) struct Running {
     stop: Arc<AtomicBool>,
     changes: Changes,
     /// The loop's thread, which holds the agent: once it ends the agent is dropped, and with it the apps it runs.
-    thread: Option<std::thread::JoinHandle<()>>,
+    thread: Option<std::thread::JoinHandle<Result<(), weft_agent::LoopDied>>>,
 }
 
 impl Running {

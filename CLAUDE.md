@@ -477,6 +477,12 @@ down gets paid for again.
   first). runc checkpoints with `CRIU_PMC_OFF=1`: see [`docs/solutions/criu-and-runc.md`](docs/solutions/criu-and-runc.md),
   9. A CRIU assertion that only some runs hit points at an app's memory layout: read CRIU's source at the line it names
   (Ubuntu's `.orig.tar.xz`, unpacked and read, never built).
+- A server read offline for good while its agent ran: the session's disk had filled, `eprintln!` panicked in the agent's
+  loops that print (jobs, crons, house-keeping) and each ended alone, while two that print nothing while idle kept the
+  process up, so systemd (`Restart=always`) never started it again. A loop meant to last as long as its process ends the
+  process when it ends (`together` in `bins/agent/src/held.rs`). `gdb -batch -p <pid> -ex 'thread apply all bt 3'` shows
+  which loops a process has left; to try a full disk, give a program its output on a 64 KB tmpfs (`mount -t tmpfs -o
+  size=64k`), padded to a whole page (tmpfs fills a page it has already handed out), then fill the rest.
 
 ## Map
 
