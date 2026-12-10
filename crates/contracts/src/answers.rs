@@ -15,10 +15,10 @@ use crate::{
     DomainList, DomainRemoved, DomainView, EdgeShown, EdgeView, EnvChanged, EnvList, EnvValues, FirewallView,
     GitHubRepositories, ImportReport, InstallScript, JobList, JobView, KeyRevoked, KeyRotated, LogView,
     MemberAdded, MemberList, MemberRemoved, MetricsView, NetworkDeleted, NetworkView, PortalLink,
-    ProjectView, ReportDismissed, Restored, RolloutView, RouterLinks, RunOutput, RunView, ServerConnected,
-    ServerDiagnosis, ServerDrained, ServerInstalled, ServerRemoved, ServerUndrained, ServerView,
-    ShareLinkView, SignedBlob, StoragePolicy, StorageStatus, TakedownView, TokenCreated, TokenRevoked,
-    TokenView, UploadView, UptimeView, WhoAmI,
+    ProjectView, ReportDismissed, Restored, RolloutView, RouterLinks, RunOutput, RunView, SecretKeyView,
+    ServerConnected, ServerDiagnosis, ServerDrained, ServerInstalled, ServerRemoved, ServerUndrained,
+    ServerView, ShareLinkView, SignedBlob, StoragePolicy, StorageStatus, TakedownView, TokenCreated,
+    TokenRevoked, TokenView, UploadView, UptimeView, WhoAmI,
 };
 
 /// The JSON schemas a document's answers need, by name, as `#/components/schemas` holds them.
@@ -94,6 +94,7 @@ pub const ANSWERS: &[Answer] = &[
     Answer { id: "share.create", statuses: &[201], body: one::<ShareLinkView>(), dry_run: None },
     Answer { id: "agents.rollout", statuses: &[200], body: one::<RolloutView>(), dry_run: None },
     Answer { id: "agents.halt", statuses: &[200], body: one::<RolloutView>(), dry_run: None },
+    Answer { id: "secret_key.status", statuses: &[200], body: one::<SecretKeyView>(), dry_run: None },
     Answer { id: "blobs.upload", statuses: &[200], body: one::<SignedBlob>(), dry_run: None },
     Answer { id: "blobs.url", statuses: &[200], body: one::<SignedBlob>(), dry_run: None },
     Answer { id: "blobs.list", statuses: &[200], body: one::<BlobList>(), dry_run: None },

@@ -55,6 +55,7 @@ mod routing_moves;
 mod routing_routers;
 mod routing_table;
 mod runs;
+mod secret_key;
 mod server_key;
 mod server_list;
 mod servers;
@@ -112,6 +113,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .merge(access::routes::<S>())
         .merge(project_parts::<S>())
         .merge(agent_updates::routes::<S>())
+        .merge(secret_key::routes::<S>())
         .merge(abuse::routes::<S>())
         .route("/v1/projects/{name}/deployments", post(deployments::start::<S>).get(deployments::list::<S>))
         .route("/v1/projects/{name}/deployments/{id}/promote", post(deployments::promote::<S>))
@@ -230,6 +232,9 @@ pub(super) fn same(a: &[u8], b: &[u8]) -> bool {
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+#[path = "secret_key_status_tests.rs"]
+mod secret_key_status_tests;
 #[cfg(test)]
 #[path = "secret_key_tests.rs"]
 mod secret_key_tests;

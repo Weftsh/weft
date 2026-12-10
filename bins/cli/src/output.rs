@@ -176,6 +176,7 @@ pub(crate) fn text(done: &Done) -> String {
         Done::Storage(said, status) => crate::storage::text(*said, status),
         Done::StoragePolicy(policy) => crate::storage::policy_text(policy),
         Done::Rollout(view, now) => crate::agents::text(view, *now),
+        Done::SecretKey(view) => crate::secret_key::text(view),
         Done::Edge(done) => crate::edge::text(done),
         Done::Abuse(done) => crate::abuse::text(done),
         Done::Billing(done) => crate::billing::text(done),
@@ -282,6 +283,7 @@ pub(crate) fn json(done: &Done) -> String {
         Done::Storage(_, status) => serde_json::to_string_pretty(status),
         Done::StoragePolicy(policy) => serde_json::to_string_pretty(policy),
         Done::Rollout(view, _) => serde_json::to_string_pretty(view),
+        Done::SecretKey(view) => serde_json::to_string_pretty(view),
         Done::Diagnosis(diagnosis) => serde_json::to_string_pretty(diagnosis),
     };
     value.unwrap_or_else(|error| format!("{{\"code\":\"internal\",\"message\":\"{error}\"}}"))

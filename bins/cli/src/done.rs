@@ -104,6 +104,8 @@ pub(crate) enum Done {
     StoragePolicy(weft_contracts::StoragePolicy),
     /// The agent rollout after `agents rollout` or `agents halt`, and when it was asked, in seconds.
     Rollout(weft_contracts::RolloutView, u64),
+    /// Where a change of the secret key stands (`secret-key status`).
+    SecretKey(weft_contracts::SecretKeyView),
 }
 
 /// Which of a project's settings a `projects update` asked to change.

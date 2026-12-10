@@ -124,33 +124,14 @@ fn fix(phase: KeyPhase) -> String {
 
 /// "1 variable and 2 SSH keys", the kinds with none left out; "no values" when every count is none.
 pub fn counted(counts: &[(SealedKind, usize)]) -> String {
-    let named: Vec<String> = counts
-        .iter()
-        .filter(|(_, count)| *count > 0)
-        .map(|(kind, count)| format!("{count} {}", noun(*kind, *count)))
-        .collect();
-    match named.as_slice() {
-        [] => "no values".to_owned(),
-        [one] => one.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
-    }
+    let named: Vec<(&str, usize)> = counts.iter().map(|(kind, count)| (kind.as_str(), *count)).collect();
+    weft_contracts::secret_key::counted(&named)
 }
 
 /// "is" or "are", after counts said by `counted`.
 fn are(said: &str, counts: &[(SealedKind, usize)]) -> String {
     let total: usize = counts.iter().map(|(_, count)| count).sum();
     format!("{said} {}", if total == 1 { "is" } else { "are" })
-}
-
-fn noun(kind: SealedKind, count: usize) -> &'static str {
-    let (one, many) = match kind {
-        SealedKind::Variables => ("variable", "variables"),
-        SealedKind::SshKeys => ("SSH key", "SSH keys"),
-        SealedKind::CloudTokens => ("cloud token", "cloud tokens"),
-        SealedKind::BucketSecrets => ("bucket secret", "bucket secrets"),
-        SealedKind::Answers => ("kept answer", "kept answers"),
-    };
-    if count == 1 { one } else { many }
 }
 
 #[cfg(test)]

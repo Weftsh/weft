@@ -830,6 +830,25 @@
         ],
         "type": "object"
       },
+      "DeploymentOnKeyBefore": {
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "team": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "team",
+          "project",
+          "revision"
+        ],
+        "type": "object"
+      },
       "DeploymentStatus": {
         "enum": [
           "building",
@@ -2636,6 +2655,90 @@
         ],
         "type": "object"
       },
+      "SealedValues": {
+        "description": "How many values of one kind are under the key a change moves away from, and under no key held.",
+        "properties": {
+          "kind": {
+            "description": "`variables`, `ssh_keys`, `cloud_tokens`, `bucket_secrets` or `answers`.",
+            "type": "string"
+          },
+          "leaving": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unopenable": {
+            "description": "Under no key this control plane holds: started with `WEFT_SECRET_KEY_LOST=1`, they stay as they are, unread.",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "leaving",
+          "unopenable"
+        ],
+        "type": "object"
+      },
+      "SecretKeyView": {
+        "description": "`secret_key.status`.",
+        "properties": {
+          "before": {
+            "description": "The id of the key before, still accepted once switched.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deployments": {
+            "description": "Once switched: the deployments in service whose app was given its key under the key before, or before the\nkey each app is given was kept.",
+            "items": {
+              "$ref": "#/components/schemas/DeploymentOnKeyBefore"
+            },
+            "type": "array"
+          },
+          "key": {
+            "description": "The id of the key values are sealed and keys signed under.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "may_end": {
+            "description": "Switched, and nothing is left under the key before: `WEFT_SECRET_KEY_BEFORE` may be removed.",
+            "type": "boolean"
+          },
+          "next": {
+            "description": "The id of the next key, accepted beside it while accepting.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phase": {
+            "description": "`none` for a control plane started without a secret key, which keeps nothing past its own life; `settled` on\none key; `accepting` the next key beside it (`WEFT_SECRET_KEY_NEXT`); `switched` to a new key, the one before\nstill accepted (`WEFT_SECRET_KEY_BEFORE`).",
+            "type": "string"
+          },
+          "servers": {
+            "description": "Once switched: the servers, offline ones too, that have not called in with a key signed under the new key.",
+            "items": {
+              "$ref": "#/components/schemas/ServerOnKeyBefore"
+            },
+            "type": "array"
+          },
+          "values": {
+            "description": "Each kind of sealed value any of which is under the key the change moves away from (its own while accepting,\nthe one before once switched) or under no key held.",
+            "items": {
+              "$ref": "#/components/schemas/SealedValues"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "phase",
+          "may_end"
+        ],
+        "type": "object"
+      },
       "ServerConnected": {
         "description": "A server connected over SSH (decision 0016): the key to add to it, and how to install Weft on it.",
         "properties": {
@@ -2791,6 +2894,21 @@
           "system",
           "arch",
           "log"
+        ],
+        "type": "object"
+      },
+      "ServerOnKeyBefore": {
+        "properties": {
+          "server": {
+            "type": "string"
+          },
+          "team": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "server",
+          "team"
         ],
         "type": "object"
       },
@@ -8472,6 +8590,41 @@
         "x-weft-cli": "weft uptime",
         "x-weft-mcp-tool": "get_uptime",
         "x-weft-token": "any that reaches the project, an agent token for its previews included"
+      }
+    },
+    "/v1/secret-key": {
+      "get": {
+        "operationId": "secret_key.status",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretKeyView"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Show where a change of the control plane's secret key stands: the keys it holds, and the values, servers and deployments still under the key before, until it may be removed",
+        "tags": [
+          "secret_key"
+        ],
+        "x-weft-cli": "weft secret-key status",
+        "x-weft-mcp-tool": "secret_key_status",
+        "x-weft-token": "the operator's own, the control plane's `WEFT_TOKEN`; never a person's or an agent's"
       }
     },
     "/v1/servers": {

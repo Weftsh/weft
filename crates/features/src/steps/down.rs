@@ -62,6 +62,11 @@ fn address(world: &Weft) -> std::net::SocketAddr {
 
 #[when("the control plane goes down")]
 async fn goes_down(world: &mut Weft) {
+    stop(world).await;
+}
+
+/// Stops the control plane, holding its port so nothing else is given it.
+async fn stop(world: &mut Weft) {
     let address = address(world);
     let socket = tokio::net::TcpSocket::new_v4().unwrap();
     socket.set_reuseaddr(true).unwrap();
@@ -92,4 +97,12 @@ async fn comes_back(world: &mut Weft) {
     let listener = socket.listen(1024).unwrap();
     let state = *world.control_plane.clone().expect("the control plane never ran");
     world.serving = Some(serve(listener, state));
+}
+
+/// The control plane stopped and started again on its address with `state`: its stores as they were, and whatever
+/// else `state` holds (its secret keys, say).
+pub(crate) async fn started_again(world: &mut Weft, state: AppState<InMemory>) {
+    stop(world).await;
+    world.control_plane = Some(Box::new(state));
+    comes_back(world).await;
 }

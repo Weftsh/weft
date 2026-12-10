@@ -75,6 +75,7 @@ mod ruby_sites;
 mod running;
 mod runs;
 pub(crate) mod runtimes;
+pub(crate) mod secret_key;
 pub(crate) mod server_data;
 mod servers;
 mod sign_in;

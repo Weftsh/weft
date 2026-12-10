@@ -17,18 +17,18 @@ use super::tests::{AGENT_TOKEN, State, TOKEN, authed, call, state};
 use crate::rekeying;
 use crate::secret_keys::{BEFORE, NEXT, SecretKeys};
 
-const OLD: &str = "1111111111111111111111111111111111111111111111111111111111111111";
-const NEW: &str = "2222222222222222222222222222222222222222222222222222222222222222";
+pub(super) const OLD: &str = "1111111111111111111111111111111111111111111111111111111111111111";
+pub(super) const NEW: &str = "2222222222222222222222222222222222222222222222222222222222222222";
 const NEXT_ONE: &str = "3333333333333333333333333333333333333333333333333333333333333333";
 
-fn keys(key: &str, beside: &[(&str, &str)]) -> SecretKeys {
+pub(super) fn keys(key: &str, beside: &[(&str, &str)]) -> SecretKeys {
     let found =
         |name: &str| beside.iter().find(|(set, _)| *set == name).map(|(_, value)| (*value).to_owned());
     SecretKeys::from_env(Some(key), found).unwrap().unwrap()
 }
 
 /// A control plane on the old key alone, with a variable it sealed for production and for previews.
-async fn sealed_under_the_old_key() -> State {
+pub(super) async fn sealed_under_the_old_key() -> State {
     let old = state().with_secret_keys(keys(OLD, &[]));
     let app = router(old.clone());
     let shop = json!({"name": "shop", "repo": "acme/shop"});
@@ -90,13 +90,13 @@ async fn a_control_plane_holding_no_key_a_value_is_under_does_not_start() {
 }
 
 /// srv_1's key, as a control plane on `key` alone signs it.
-fn server_key(key: &str) -> String {
+pub(super) fn server_key(key: &str) -> String {
     let ring = keys(key, &[]);
     ServerKeys { auth: ring.server_keys.as_ref() }.issue(&TeamId::first(), &ServerId::parse("srv_1").unwrap())
 }
 
 /// srv_1 asks for a build with `key`: how it was answered, the build it was handed, and the key handed back to it.
-async fn claimed(app: &axum::Router, key: &str) -> (StatusCode, Value, Option<String>) {
+pub(super) async fn claimed(app: &axum::Router, key: &str) -> (StatusCode, Value, Option<String>) {
     let request = Request::post("/v1/agent/claim")
         .header(header::AUTHORIZATION, format!("Bearer {key}"))
         .header(header::CONTENT_TYPE, "application/json")
@@ -158,7 +158,7 @@ async fn each_server_is_counted_by_the_key_it_last_called_with() {
 }
 
 /// srv_1 builds `branch` of `shop` and reports it built: the app's key the build was given.
-async fn built(app: &axum::Router, server: &str, branch: &str) -> String {
+pub(super) async fn built(app: &axum::Router, server: &str, branch: &str) -> String {
     let deploy = json!({"branch": branch});
     let (status, made) =
         call(app, Method::POST, "/v1/projects/shop/deployments", Some(deploy), Some(TOKEN)).await;
