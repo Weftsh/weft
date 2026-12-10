@@ -72,6 +72,10 @@ kept to the router, from inside the server as well as from outside?
   processes that were started and never another the system has since given one of their pids. An agent that starts
   ends the networks of the builds an earlier agent left mid-build, and a container's bundle is never cleared while its
   network runs. Each was a leak the runc suite showed: pasta processes left under `init` with nothing in their network.
+- **An app whose pasta ended reads as exited** (amended 10 December 2026), and starts again in a network of its own.
+  The holder keeps pasta's sockets, the app's port on the server among them, so once pasta had ended (a crash, a kill
+  by hand) the port still took connections that nothing answered, a request through the router waited 1.7 s for a 502,
+  and the app read as running for as long as its container did (the hand run of decision 0034's amendment).
 - **Ubuntu 24.04**: its `passt` package (0.0~git20240220) ships an AppArmor profile for `passt` but none for `pasta`,
   and 24.04 restricts unprivileged user namespaces (`kernel.apparmor_restrict_unprivileged_userns = 1`), so pasta, run
   unconfined, could map no user ("Couldn't write to /proc/self/uid_map: Operation not permitted") and made no network.

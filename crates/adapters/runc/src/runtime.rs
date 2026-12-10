@@ -162,7 +162,8 @@ impl Runtime for RuncRuntime {
     fn start(&self, spec: &ProcessSpec) -> Result<(), RuntimeError> {
         let id = &spec.id;
         let same = std::fs::read_to_string(self.record(id)).is_ok_and(|was| was == fingerprint(spec));
-        if self.known().contains(id) && same && self.status(id).is_some_and(|s| s == "running") {
+        let running = self.status(id).is_some_and(|s| s == "running") && network::joined(&self.bundle(id));
+        if self.known().contains(id) && same && running {
             return Ok(());
         }
         // Whatever runs under this id now (stopped, or started another way) goes first.
@@ -199,7 +200,15 @@ impl Runtime for RuncRuntime {
             .into_iter()
             .map(|id| {
                 let status = match listed.as_ref().map(|all| all.get(&id).map(String::as_str)) {
-                    Ok(Some("running" | "created" | "paused")) => ProcessStatus::Running,
+                    Ok(Some("running" | "created" | "paused")) if network::joined(&self.bundle(&id)) => {
+                        ProcessStatus::Running
+                    }
+                    Ok(Some("running" | "created" | "paused")) => ProcessStatus::Exited {
+                        code: None,
+                        output_tail: format!("{}\n{}", log::tail(&self.log(&id)), network::ENDED)
+                            .trim_start()
+                            .to_owned(),
+                    },
                     Ok(_) => ProcessStatus::Exited { code: None, output_tail: log::tail(&self.log(&id)) },
                     Err(reason) => ProcessStatus::Exited { code: None, output_tail: reason.clone() },
                 };
