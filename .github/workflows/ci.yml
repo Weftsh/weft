@@ -131,20 +131,30 @@ jobs:
       # The container tests snapshot apps with CRIU (decision 0052), from Ubuntu's own archive on the runner's 26.04
       # (24.04 has it only from CRIU's PPA, which has answered 503), close an app's port with nftables as every
       # install does (decision 0076), join an image app's network to the server's with pasta (decision 0077), and
-      # read the SSH settings a server Weft made is locked down with through sshd (decision 0108): installed only when
-      # the plan runs those tests, as xtask decides from the same lists it plans with. The runner's package lists are
-      # read again only if stale.
+      # run apps under gVisor's runsc (decision 0107), and read the SSH settings a server Weft made is locked down
+      # with through sshd (decision 0108): installed only when the plan runs those tests, as xtask decides from the
+      # same lists it plans with. The runner's package lists are read again only if stale. runsc is gVisor's own
+      # release, pinned and checked against the sum gVisor's apt index gives for it: Ubuntu 26.04's package
+      # (20240729) panics as a shell waits for a command it started.
       - name: Does this change reach the container tests?
         id: containers
         run: echo "runs=$(cargo xtask needs-criu --base "$BASE")" >> "$GITHUB_OUTPUT"
       - if: steps.containers.outputs.runs == 'true'
-        name: CRIU, nftables, pasta and sshd
+        name: CRIU, nftables, pasta, runsc and sshd
+        env:
+          RUNSC: 20261207.2
+          RUNSC_SHA256: 9f09e4ec9f95423480f8059b392b43906943eeccaf50ee553b43527a9db1dcd8
         run: |
           sudo apt-get install -y -qq --no-install-recommends criu nftables passt openssh-server ||
             { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends criu nftables passt openssh-server; }
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/runsc.deb" \
+            "https://storage.googleapis.com/gvisor/releases/pool/$RUNSC/binary-amd64/runsc.deb"
+          echo "$RUNSC_SHA256  $RUNNER_TEMP/runsc.deb" | sha256sum -c -
+          sudo dpkg -i "$RUNNER_TEMP/runsc.deb"
           sudo criu check
           sudo nft --version
           command -v pasta
+          runsc --version
           command -v sshd
       # The image builder's tests build images with buildah (decision 0077), as the runner's own user, rootless as
       # an agent that is not root runs it: installed only when the plan runs them and the runner's image lacks it.
