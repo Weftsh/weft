@@ -253,6 +253,23 @@ async fn answers_a_call_it_refuses_with_why_and_never_reaches_the_app() {
 }
 
 #[tokio::test]
+async fn names_an_app_in_no_network_and_the_project_it_called_when_it_refuses_the_call() {
+    let dir = data(false).await;
+    let state = state(&dir);
+    let (status, why) = asked(&state, Some("rev_admin_1"), "api.internal", &[]).await;
+    assert_eq!((status, why.as_str()), (StatusCode::FORBIDDEN, "admin shares no network with api.\n"));
+    let (status, why) = asked(&state, Some("rev_gone"), "api.internal", &[]).await;
+    let unknown = "This app is in none of its team's networks.\n";
+    assert_eq!(
+        (status, why.as_str()),
+        (StatusCode::FORBIDDEN, unknown),
+        "an app the router serves no route of"
+    );
+    let (status, why) = asked(&state, Some("rev_admin_1"), "billing.internal", &[]).await;
+    assert_eq!((status, why.as_str()), (StatusCode::FORBIDDEN, unknown), "a project the team does not have");
+}
+
+#[tokio::test]
 async fn serves_no_visitor_a_private_project_by_its_name_or_its_internal_one() {
     let dir = data(false).await;
     let state = state(&dir);
@@ -297,7 +314,7 @@ async fn counts_a_call_it_refuses_in_the_access_log_of_the_project_called() {
         access_lines(&state),
         [
             refused("prj_admin", "web's production", "web shares no network with admin", ADMIN),
-            refused("prj_api", "admin's production", "admin is in none of the team's networks", API),
+            refused("prj_api", "admin's production", "admin shares no network with api", API),
             refused(
                 "prj_api",
                 "web's preview of docs",

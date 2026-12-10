@@ -76,7 +76,7 @@ async fn listens_on_each_port_the_agent_lists_and_takes_its_calls_as_that_apps()
     let told = call(web, "api.internal").await.unwrap();
     assert!(told.starts_with("HTTP/1.1 200") && told.contains("api.weft.test ey"), "{told}");
     let refused = call(admin, "api.internal").await.unwrap();
-    assert_eq!(refused, "HTTP/1.1 403 Forbidden | This app is in none of its team's networks.");
+    assert_eq!(refused, "HTTP/1.1 403 Forbidden | admin shares no network with api.");
 }
 
 #[tokio::test]
