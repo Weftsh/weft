@@ -91,7 +91,9 @@ fn lists_each_app_of_the_projects_a_network_holds_once_with_where_it_runs_and_is
         [placed(&web, EnvTarget::Production, "srv_a"), placed(&web, EnvTarget::Preview, "srv_b")];
     let shop = network("shop", &[&web, &api], true);
     let calls = calls(&projects, &lists, &placements, &[shop], OURS).unwrap();
-    assert_eq!(calls.projects, ["web", "api", "admin"], "every project of the team, for the hosts file");
+    assert_eq!(calls.team, "team_a", "what a caller's claims name the team by");
+    let names: Vec<_> = calls.projects.iter().map(|p| (p.id.as_str(), p.name.as_str())).collect();
+    assert_eq!(names, [("prj_web", "web"), ("prj_api", "api"), ("prj_admin", "admin")], "for the hosts file");
     assert_eq!(calls.networks.len(), 1);
     assert_eq!(calls.networks[0].projects, ["prj_api", "prj_web"]);
     assert!(calls.networks[0].previews_reach_production);

@@ -1,0 +1,181 @@
+//! Calls inside a team's private networks (decision 0167): an app calls `http://<project>.internal`, which its hosts
+//! file names at its own loopback, and pasta brings the call to the router on the caller port the agent gave that app
+//! (`callers`), so the port, not anything the app sends, says which app called. The router finds the deployment the
+//! call reaches by `weft_domain::network::reach` (production to production, a preview to its branch's preview), or
+//! answers why not; and the call goes to that app as a visitor's request would, past the project's firewall, rate
+//! limit and sign-in, which are for visitors, with a header the server signs naming the deployment that called.
+
+use std::collections::BTreeSet;
+use std::net::{IpAddr, Ipv4Addr};
+use std::sync::Arc;
+
+use axum::extract::Request;
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::Response;
+use weft_contracts::{CallerClaims, Calls, HostRoute, InternalApp, RouteEnvironment, Upstreams};
+use weft_domain::network::{Network, NetworkName, Side, Target, internal_target, reach};
+use weft_domain::{ProjectId, ProjectSlug, TeamId};
+
+use crate::firewall::Visitor;
+use crate::load::Matched;
+use crate::meter::ForApp;
+use crate::proxy::plain as text;
+use crate::state::RouterState;
+
+/// Marks a request that came in on an app's caller port: the revision whose processes made it.
+#[derive(Debug, Clone)]
+pub(crate) struct Caller {
+    pub(crate) revision: String,
+}
+
+/// Marks a call a network let in, on its way to the app that answers it: who called, for the access log, and the
+/// header that tells the app.
+#[derive(Debug, Clone)]
+pub(crate) struct Internal {
+    pub(crate) label: String,
+    header: Option<HeaderValue>,
+}
+
+impl Internal {
+    /// Puts on the caller header the server signed, once whatever the caller sent is gone.
+    pub(crate) fn tell(self, headers: &mut HeaderMap) {
+        if let Some(value) = self.header {
+            headers.insert(weft_contracts::CALLER_HEADER, value);
+        }
+    }
+}
+
+/// Where a call goes: the deployment that called, which side of the target it reaches, and the host it is served at.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Decided {
+    pub(crate) caller: ProjectSlug,
+    pub(crate) side: Side,
+    pub(crate) host: String,
+}
+
+/// Why a call goes nowhere: the status and what the calling app is told.
+pub(crate) type Refusal = (StatusCode, String);
+
+/// The answer to a call `caller` made, whatever it asked for.
+pub(crate) async fn answer(state: &Arc<RouterState>, caller: &Caller, mut request: Request) -> Response {
+    let asked = request.headers().get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or_default();
+    let Some(target) = internal_target(asked) else {
+        let why = format!("An app calls another as http://<project>.internal; {asked} is not such a name.");
+        return text(StatusCode::NOT_FOUND, &why);
+    };
+    let decided = state.table(|table| match &table.calls {
+        Some(calls) => decide(calls, &caller.revision, &target).map(|decided| (decided, calls.team.clone())),
+        None => Err(no_network()),
+    });
+    let (decided, team) = match decided {
+        Ok(decided) => decided,
+        Err((status, why)) => return text(status, &why),
+    };
+    let Some((route, matched)) = route_for(state, &decided.host) else {
+        let why = format!("{target} runs on another of the team's servers, which calls do not reach yet.");
+        return text(StatusCode::SERVICE_UNAVAILABLE, &why);
+    };
+    let Some(matched) = matched else {
+        let why = format!("{target} is moving between the team's servers. Try again in a moment.");
+        return text(StatusCode::SERVICE_UNAVAILABLE, &why);
+    };
+    let claims = TeamId::parse(&team).ok().map(|team| {
+        CallerClaims::new(&team, &decided.caller, &decided.side, &decided.host, state.clock.now().as_millis())
+    });
+    let header = claims.and_then(|claims| crate::identity::caller(state, &claims));
+    if let Ok(host) = HeaderValue::from_str(&decided.host) {
+        request.headers_mut().insert(header::HOST, host);
+    }
+    request.extensions_mut().insert(Internal { label: label(&decided.caller, &decided.side), header });
+    // From this server's own loopback, as the access log and the app's `X-Forwarded-For` say.
+    request.extensions_mut().insert(Visitor(IpAddr::V4(Ipv4Addr::LOCALHOST)));
+    let app = Upstreams::key(&route.project, &route.revision);
+    let mut response = crate::serve::for_route(state, &decided.host, route, matched, request).await;
+    response.extensions_mut().insert(ForApp(app));
+    response
+}
+
+/// Which app answers a call from the app running `revision` to `target`, or why none does.
+pub(crate) fn decide(calls: &Calls, revision: &str, target: &ProjectSlug) -> Result<Decided, Refusal> {
+    let caller = calls.apps.iter().find(|app| app.revision == revision).ok_or_else(no_network)?;
+    let Some(project) = calls.projects.iter().find(|project| project.name == target.as_str()) else {
+        return Err((StatusCode::NOT_FOUND, format!("{target} is no project of this team.")));
+    };
+    let (Ok(name), Ok(caller_id), Ok(target_id)) =
+        (ProjectSlug::parse(&caller.name), ProjectId::parse(&caller.project), ProjectId::parse(&project.id))
+    else {
+        return Err(no_network());
+    };
+    let side = side_of(caller).ok_or_else(no_network)?;
+    let answering: Vec<&InternalApp> =
+        calls.apps.iter().filter(|app| app.project == project.id && app.host.is_some()).collect();
+    let production = answering.iter().any(|app| side_of(app) == Some(Side::Production));
+    let previews: BTreeSet<String> =
+        answering.iter().filter_map(|app| side_of(app)?.branch().map(ToOwned::to_owned)).collect();
+    let networks = networks(calls);
+    let reached =
+        reach(&networks, &caller_id, &side, Target { project: &target_id, production, previews: &previews })
+            .map_err(|refused| (status(refused.status()), refused.why(&name, target, &side)))?;
+    let host =
+        answering.iter().find(|app| side_of(app) == Some(reached.clone())).and_then(|app| app.host.clone());
+    let host =
+        host.ok_or_else(|| (StatusCode::SERVICE_UNAVAILABLE, format!("{target} is not deployed yet.")))?;
+    Ok(Decided { caller: name, side, host })
+}
+
+/// The route a call is served at, a private project's among them, and, when this server serves it, the call counted
+/// as matched to its app (`RouterState::match_route`).
+fn route_for(state: &RouterState, host: &str) -> Option<(HostRoute, Option<Matched>)> {
+    state.table(|table| {
+        let route = table.every_route().find(|route| route.host.eq_ignore_ascii_case(host)).cloned()?;
+        let matched = crate::moving::served_here(&route)
+            .then(|| state.load.matching(&Upstreams::key(&route.project, &route.revision)));
+        Some((route, matched))
+    })
+}
+
+/// The team's networks as the domain holds them; one the router cannot read holds nothing, so reaches nothing.
+fn networks(calls: &Calls) -> Vec<Network> {
+    let team = TeamId::parse(&calls.team).ok();
+    calls
+        .networks
+        .iter()
+        .filter_map(|network| {
+            let mut held = Network::new(team.clone()?, NetworkName::parse(&network.name).ok()?);
+            held.projects = network.projects.iter().filter_map(|id| ProjectId::parse(id).ok()).collect();
+            held.previews_reach_production = network.previews_reach_production;
+            Some(held)
+        })
+        .collect()
+}
+
+/// The deployment an app runs as: production's, or its branch's preview; none for a preview the table gives no
+/// branch, which calls as nothing and is called as nothing.
+fn side_of(app: &InternalApp) -> Option<Side> {
+    match (&app.environment, &app.branch) {
+        (RouteEnvironment::Production, _) => Some(Side::Production),
+        (RouteEnvironment::Preview, Some(branch)) => Some(Side::Preview(branch.clone())),
+        (RouteEnvironment::Preview, None) => None,
+    }
+}
+
+/// How the access log names a deployment that called.
+fn label(caller: &ProjectSlug, side: &Side) -> String {
+    match side {
+        Side::Production => format!("{caller}'s production"),
+        Side::Preview(branch) => format!("{caller}'s preview of {branch}"),
+    }
+}
+
+/// A call from an app no network holds: the router gave it a caller port, but the table it now has says otherwise.
+fn no_network() -> Refusal {
+    (StatusCode::FORBIDDEN, "This app is in none of its team's networks.".to_owned())
+}
+
+fn status(code: u16) -> StatusCode {
+    StatusCode::from_u16(code).unwrap_or(StatusCode::FORBIDDEN)
+}
+
+#[cfg(test)]
+#[path = "calls_tests.rs"]
+pub(crate) mod tests;

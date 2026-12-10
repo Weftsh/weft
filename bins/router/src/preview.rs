@@ -134,6 +134,8 @@ pub(crate) struct Asked<'a> {
     pub(crate) headers: &'a HeaderMap,
     /// Whether the firewall found the request to be this server's own (`firewall::ThisServer`).
     pub(crate) this_server: bool,
+    /// Who made it, for a call a private network let in (`calls::Internal`, decision 0167).
+    pub(crate) internal: Option<&'a str>,
 }
 
 /// What the gate decided, and on whose word: none for a host that asks nobody.
@@ -141,7 +143,11 @@ type Judged = (Option<Seen>, Result<Passed, Response>);
 
 /// What the gate decides about a request.
 fn judge(state: &RouterState, route: &HostRoute, asked: &Asked<'_>) -> Judged {
-    let Asked { method, uri, headers, this_server } = *asked;
+    let Asked { method, uri, headers, this_server, internal } = *asked;
+    // A call between the team's apps, which its networks decided: sign-in is for people.
+    if let Some(caller) = internal {
+        return (Some(Seen::Network(caller.to_owned())), Ok(Passed::default()));
+    }
     let policy = state.access_of(&route.project);
     let production = route.environment == RouteEnvironment::Production;
     if production && !policy.protect_production {

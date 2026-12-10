@@ -2,7 +2,6 @@
 //! server's own identity key, whose public half every app process is given in `WEFT_IDENTITY_KEY` as a JWK.
 
 use serde::{Deserialize, Serialize};
-use weft_domain::base64url;
 
 /// The header the router sends the app a signed-in visitor in, and drops from every visitor's request.
 pub const IDENTITY_HEADER: &str = "x-weft-identity";
@@ -29,13 +28,6 @@ pub struct VisitorClaims {
     pub exp: u64,
 }
 
-#[derive(Serialize, Deserialize)]
-struct JwtHeader {
-    alg: String,
-    kid: String,
-    typ: String,
-}
-
 impl VisitorClaims {
     /// A person signed in with GitHub, at `host`, at `now` (milliseconds since the Unix epoch).
     #[must_use]
@@ -51,31 +43,14 @@ impl VisitorClaims {
         }
     }
 
-    /// The JWT: `<header>.<claims>.<signature>`, each in base64url, signed by `sign` over the first two and the
-    /// dot between them, under the key `kid` names.
+    /// The JWT, signed by `sign` under the key `kid` names (`jwt::encode`).
     pub fn encode(&self, kid: &str, sign: impl FnOnce(&[u8]) -> Vec<u8>) -> String {
-        let header = JwtHeader { alg: "EdDSA".to_owned(), kid: kid.to_owned(), typ: "JWT".to_owned() };
-        let header = base64url::encode(&serde_json::to_vec(&header).unwrap_or_default());
-        let claims = base64url::encode(&serde_json::to_vec(self).unwrap_or_default());
-        let signed = format!("{header}.{claims}");
-        let signature = base64url::encode(&sign(signed.as_bytes()));
-        format!("{signed}.{signature}")
+        crate::jwt::encode(self, kid, sign)
     }
 
-    /// The `kid` and claims of a JWT whose header says EdDSA and whose signature `verify` accepts over its first
-    /// two parts. It does not judge `exp` or `aud`: whoever reads it does, at their own time and host.
+    /// The `kid` and claims of a JWT `verify` accepts (`jwt::decode`); `exp` and `aud` are the reader's to judge.
     pub fn decode(token: &str, verify: impl FnOnce(&[u8], &[u8]) -> bool) -> Option<(String, Self)> {
-        let mut parts = token.split('.');
-        let (header, claims, signature) = (parts.next()?, parts.next()?, parts.next()?);
-        if parts.next().is_some() {
-            return None;
-        }
-        let header: JwtHeader = serde_json::from_slice(&base64url::decode(header)?).ok()?;
-        let signed = token.get(..token.len().saturating_sub(signature.len() + 1))?;
-        if header.alg != "EdDSA" || !verify(signed.as_bytes(), &base64url::decode(signature)?) {
-            return None;
-        }
-        Some((header.kid, serde_json::from_slice(&base64url::decode(claims)?).ok()?))
+        crate::jwt::decode(token, verify)
     }
 
     /// Whether the claims hold at `now` (milliseconds since the Unix epoch) for `host`.
@@ -92,6 +67,7 @@ impl VisitorClaims {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use weft_domain::base64url;
 
     /// A stand-in signature: the message reversed. Real keys are the crypto adapter's.
     fn sign(message: &[u8]) -> Vec<u8> {

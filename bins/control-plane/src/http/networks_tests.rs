@@ -153,9 +153,10 @@ async fn hands_routers_a_private_projects_routes_apart_with_the_networks_that_re
     assert_eq!(hosts(&table["private"]), ["api.weft.test", "main--api.preview.test"]);
     let calls = &table["calls"];
     let mut projects: Vec<&str> =
-        calls["projects"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+        calls["projects"].as_array().unwrap().iter().filter_map(|project| project["name"].as_str()).collect();
     projects.sort_unstable();
     assert_eq!(projects, ["api", "web"], "every project, by name, for each app's hosts file");
+    assert_eq!(calls["team"], "team_default", "the team, for the router to sign its callers: {calls}");
     assert_eq!(calls["networks"].as_array().unwrap().len(), 1);
     assert_eq!(calls["networks"][0]["projects"].as_array().unwrap().len(), 2, "by id: {calls}");
     let apps: Vec<(&str, &str)> = calls["apps"]

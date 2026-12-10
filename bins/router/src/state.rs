@@ -207,7 +207,7 @@ impl RouterState {
     /// counts, visited or not: one never visited since this router started is idle from then.
     pub async fn freeze_idle_apps(&self) {
         let Some(lifecycle) = &self.lifecycle else { return };
-        let routes = self.table(|table| table.routes.clone());
+        let routes: Vec<HostRoute> = self.table(|table| table.every_route().cloned().collect());
         // An app on several hosts freezes only if every one of them lets it, after the longest limit. An app moving
         // through this server and not served here runs nothing here to freeze (decision 0071).
         let mut limits: BTreeMap<String, Option<Duration>> = BTreeMap::new();
@@ -317,7 +317,7 @@ impl RouterState {
         let report = {
             let table = self.routes.current(&self.data_dir.join("routes.json"));
             // An app moving through this server and not served here is sent nothing from here (decision 0071).
-            let served = table.routes.iter().filter(|r| crate::moving::served_here(r));
+            let served = table.every_route().filter(|r| crate::moving::served_here(r));
             let routed = served.map(|r| Upstreams::key(&r.project, &r.revision)).collect();
             self.upstreams.current(&self.data_dir.join("upstreams.json"));
             let _choosing = self.choosing.lock().unwrap_or_else(PoisonError::into_inner);

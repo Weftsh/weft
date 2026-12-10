@@ -45,6 +45,9 @@ async fn main() -> anyhow::Result<()> {
     start_duties(&state, certificates.as_ref(), &duties, &reports);
     hello(&state, predecessor.is_some()).await?;
     let (stopper, stop) = Stop::new();
+    // Each app's calls inside its team's networks (decision 0167), on its port, from now until the router stops: one
+    // taking over binds each port as the router before it lets go.
+    tokio::spawn(weft_router::callers::keep(Arc::clone(&state), stop.clone()));
     let mut https = None;
     if let (Some(tls), Some(certificates)) = (tls, certificates) {
         eprintln!("weft router on https://{}", tls.local_addr()?);
