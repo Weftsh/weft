@@ -101,7 +101,10 @@ R=$(mktemp -d /run/weft-timed.XXXXXX)
 PIDS=()
 cleanup() {
   local status=$?
+  # What cleanup tries may fail (a visitor that has already left is killed again): set -E would hand that to the ERR
+  # trap, which would print FAILED in a run that passed.
   set +e
+  trap - ERR
   [ "$status" = 0 ] || journalctl -u weft-agent -u weft-router -u weft-control-plane --no-pager > "$LOG/journal.log" 2>&1
   [ "$status" = 0 ] || cp /var/log/weft-*.log "$LOG/" 2> /dev/null
   # What the install left, taken off as a person would (decision 0063), and the control plane self-host started.
