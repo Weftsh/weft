@@ -581,7 +581,7 @@ down gets paid for again.
 | `crates/fuzz` (`weft-fuzz`) | fuzz | Fuzz targets for every parser of what reaches Weft from outside (the router's PROXY header, URL paths and query parameters; route patterns and the values a request or deploy file carries; every deploy file format; the agent's protocol, release sums and uploaded folders), each a promise any input must keep, run over their seeds by every affected run and by cargo-fuzz on demand | `weft-adapter-config-dockerfile`, `weft-adapter-config-procfile`, `weft-adapter-config-vercel`, `weft-adapter-fakes`, `weft-adapter-frameworks`, `weft-agent`, `weft-contracts`, `weft-domain`, `weft-ports`, `weft-router`, `weft-testkit` |
 | `crates/load` (`weft-load`) | tool | The load suite's own client: times HTTP requests one after another or many at once on kept-alive connections (latency), or all at once on fresh ones (a storm), and says their quantiles, for tools/load-test.sh to hold the router's overhead and a wake storm to the PRD's targets | nothing |
 | `crates/ports` (`weft-ports`) | ports | The traits the application needs from the outside world: AbuseStore, ActivityStore, AlertStore, AllowanceStore, Analytics, AppStateStore, BackgroundJobStore, BillingProvider, BillingStore, BlobStore, BuildCache, CertificateAuthority, ChallengeStore, ChangeFeed, Clock, CloudStore, ComputeProvider, ConfigSource, DeploymentStore, DiskWriteStore, Dns, EdgeStore, FrameworkDetector, GitHubApp, GitHubSignIn, IdempotencyStore, Ids, InstallationStore, ImageFetcher, ImageOptimizer, Importer, JobQueue, Buckets, Mailer, MoveStore, NetworkStore, ObjectStore, ProjectStore, RemoteShell, RepoFiles, RolloutStore, Runtime, ServerStore, Source, StorageStore, CommandRunner, Toolchains, UploadStore, UptimeProbe, UptimeStore, UrlReputation, and one per capability as it arrives | `weft-domain` |
-| `crates/testkit` (`weft-testkit`) | testkit | Port contract suites every adapter and fake must pass, plus test helpers: a reactor-free block_on, temporary directories, and a vendor that redirects elsewhere | `weft-domain`, `weft-ports` |
+| `crates/testkit` (`weft-testkit`) | testkit | Port contract suites every adapter and fake must pass, plus test helpers: a reactor-free block_on, temporary directories, a vendor that redirects elsewhere, and a recorder of what code says through tracing | `weft-domain`, `weft-ports` |
 | `xtask` (`xtask`) | tool | The gate runner: formatting, lints, architecture, file sizes, the crate map, tests, licences and TLA+ specs, the same locally and in CI | nothing |
 
 Generated from `cargo metadata` and `architecture.json` by `cargo xtask map --write`; a crate's line is the `description` in its `Cargo.toml`.
@@ -632,7 +632,8 @@ list `forbiddenCode` (`std::fs`, `std::net`, `std::process`, `std::env`, `System
   `weft-testkit` alone lifts them, because it is test code and a broken contract must fail loudly.
 - **No unsafe.** `unsafe_code` is forbidden workspace-wide; an exception needs a per-crate allow with a written
   safety note and the maintainer's agreement.
-- **Idempotent, observable jobs.** Every job has an idempotency key, a `tracing` span and a telemetry event.
+- **Idempotent, observable jobs.** Every job has an idempotency key, a `tracing` span and a telemetry event
+  (decision 0172): the application reaches the job queue only through `Traced`, which the Rust rule pack holds.
 - **Config is declarative.** `platform.json` per project, schema-validated; secrets only through the
   environment, never in code or in a committed file (the static checks scan for credential shapes).
 - **Migrations expand, then contract** (decision 0112): a migration only widens what the release before it may do, and
@@ -719,7 +720,7 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 | --- | --- | --- |
 | rustfmt | Yes | Yes |
 | Architecture (dependencies, the pnpm workspace's packages and imports, and no I/O calls in pure layers), file sizes, crate map, secret scan, migration lint (`cargo xtask check`) | Yes | Yes |
-| Rust rule pack (`.unslop/`, decision 0130, in `cargo xtask check`): ast-grep's rules, each against its cases, then every Rust file: a value named as a secret in what prints or logs (the log-redaction lint), a lock taken again inside the block of the condition that holds it; an exception is a `// ast-grep-ignore: <rule>` that says why | Yes | Yes |
+| Rust rule pack (`.unslop/`, decision 0130, in `cargo xtask check`): ast-grep's rules, each against its cases, then every Rust file: a value named as a secret in what prints or logs (the log-redaction lint), a lock taken again inside the block of the condition that holds it, a write to the job queue around its traced wrapper; an exception is a `// ast-grep-ignore: <rule>` that says why | Yes | Yes |
 | No migration the base has edited or removed (decision 0112) | | Yes |
 | clippy with `-D warnings` and the deny lints | Yes | Affected crates |
 | Unit, property, contract (fakes, and Postgres on a throwaway server), conformance tests (nextest) | | Affected crates |

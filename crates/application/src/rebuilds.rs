@@ -73,7 +73,11 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore + MoveStore, I: Ids + ?Size
             ahead: false,
         };
         let lease = Lease::new(self.policy.max_attempts, self.policy.max_renewals);
-        Ok(Some(self.jobs.enqueue(Job { id, kind, lease, created_at: self.clock.now() }).await?))
+        Ok(Some(
+            crate::traced_jobs::Traced(self.jobs)
+                .enqueue(Job { id, kind, lease, created_at: self.clock.now() })
+                .await?,
+        ))
     }
 }
 

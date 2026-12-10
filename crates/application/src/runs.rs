@@ -122,7 +122,9 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore + MoveStore, I: Ids + ?Size
             server: placed.server.clone(),
         };
         let lease = Lease::new(RUN_ATTEMPTS, self.policy.max_renewals);
-        let job = self.jobs.enqueue(Job { id, kind, lease, created_at: self.clock.now() }).await?;
+        let job = crate::traced_jobs::Traced(self.jobs)
+            .enqueue(Job { id, kind, lease, created_at: self.clock.now() })
+            .await?;
         Run::of(&job)
             .ok_or_else(|| JobQueueError::Unavailable("a run was queued as something else".to_owned()).into())
     }
@@ -164,7 +166,10 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore + MoveStore, I: Ids + ?Size
     /// How a run ended, from the agent holding its lease. A repeated report of the end already kept is answered
     /// with the run again; a report from an agent that no longer holds the lease is refused.
     pub async fn report(&self, id: &JobId, server: &ServerId, end: &RunEnd) -> Result<Run, RunError> {
-        let job = match self.jobs.finish(id, server, self.clock.now(), end.outcome()).await {
+        let job = match crate::traced_jobs::Traced(self.jobs)
+            .finish(id, server, self.clock.now(), end.outcome())
+            .await
+        {
             Ok(job) => job,
             Err(JobQueueError::Lease(LeaseError::Finished)) => {
                 let job = self.jobs.get(id).await?.ok_or_else(|| RunError::Unknown(id.clone()))?;

@@ -128,7 +128,9 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore + MoveStore, I: Ids + ?Size
             ahead: false,
         };
         let lease = Lease::new(self.policy.max_attempts, self.policy.max_renewals);
-        let job = self.jobs.enqueue(Job { id, kind, lease, created_at: self.clock.now() }).await?;
+        let job = crate::traced_jobs::Traced(self.jobs)
+            .enqueue(Job { id, kind, lease, created_at: self.clock.now() })
+            .await?;
         Ok((revision, job))
     }
 
@@ -214,7 +216,10 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore + MoveStore, I: Ids + ?Size
         };
         // A job closed with no work as it is claimed makes way for the next: at most every job that waited.
         for _ in 0..=waiting.len() {
-            let Some(claimed) = self.jobs.claim(server, now, self.policy.lease, &eligible).await? else {
+            let Some(claimed) = crate::traced_jobs::Traced(self.jobs)
+                .claim(server, now, self.policy.lease, &eligible)
+                .await?
+            else {
                 break;
             };
             if let Some(job) = self.settle(server, claimed, &ahead).await? {
@@ -247,17 +252,19 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore + MoveStore, I: Ids + ?Size
             }
             BuildEnd::Ready | BuildEnd::Skipped(_) => Ok(()),
         };
-        let job = match self.jobs.finish(id, server, self.clock.now(), outcome).await {
-            Ok(job) => job,
-            Err(JobQueueError::Lease(LeaseError::Finished)) => {
-                let job = self.jobs.get(id).await?.ok_or_else(|| JobQueueError::UnknownJob(id.clone()))?;
-                if end.succeeded() != (job.lease.state == JobState::Succeeded) {
-                    return Err(JobQueueError::Lease(LeaseError::Finished).into());
+        let job =
+            match crate::traced_jobs::Traced(self.jobs).finish(id, server, self.clock.now(), outcome).await {
+                Ok(job) => job,
+                Err(JobQueueError::Lease(LeaseError::Finished)) => {
+                    let job =
+                        self.jobs.get(id).await?.ok_or_else(|| JobQueueError::UnknownJob(id.clone()))?;
+                    if end.succeeded() != (job.lease.state == JobState::Succeeded) {
+                        return Err(JobQueueError::Lease(LeaseError::Finished).into());
+                    }
+                    job
                 }
-                job
-            }
-            Err(error) => return Err(error.into()),
-        };
+                Err(error) => return Err(error.into()),
+            };
         let skipped = match end {
             BuildEnd::Skipped(reason) => Some(reason),
             BuildEnd::Ready | BuildEnd::Failed(_) => None,
@@ -269,8 +276,11 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore + MoveStore, I: Ids + ?Size
     pub async fn expire(&self) -> Result<Vec<RevisionId>, BuildError> {
         let mut failed = Vec::new();
         // A rebuild that ran out fails nothing: the deployment stands, and the server asks again.
-        for job in
-            self.jobs.expire(self.clock.now()).await?.into_iter().filter(|j| j.kind.only_for().is_none())
+        for job in crate::traced_jobs::Traced(self.jobs)
+            .expire(self.clock.now())
+            .await?
+            .into_iter()
+            .filter(|j| j.kind.only_for().is_none())
         {
             let revision = self.apply(&job, None, Vec::new(), None).await?;
             if revision.status == RevisionStatus::Failed {

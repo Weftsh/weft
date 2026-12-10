@@ -1,0 +1,12 @@
+id: job-queue-untraced
+valid:
+  - 'async fn f(&self) { crate::traced_jobs::Traced(self.jobs).enqueue(job).await?; }'
+  - 'async fn f(&self) { Traced(self.jobs).finish(id, server, now, outcome).await?; }'
+  - 'async fn f(&self) { self.jobs.renew(job, server, now, lease).await?; }'
+  - 'async fn f(&self) { self.jobs.get(id).await?; self.jobs.waiting(now).await?; }'
+invalid:
+  - 'async fn f(&self) { self.jobs.enqueue(Job { id, kind, lease, created_at }).await?; }'
+  - 'async fn f(&self) { let claimed = self.jobs.claim(server, now, lease, &eligible).await?; }'
+  - 'async fn f(&self) { self.jobs.finish(id, server, now, Ok(())).await?; }'
+  - 'async fn f(&self) { for job in self.jobs.expire(now).await? {} }'
+  - 'async fn f(state: &State) { state.jobs.finish(id, server, now, Ok(())).await?; }'

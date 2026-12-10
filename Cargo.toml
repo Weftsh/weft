@@ -139,6 +139,9 @@ sqlx = { version = "0.9", default-features = false, features = ["postgres", "run
 proptest = { version = "1", default-features = false, features = ["std"] }
 # What the CLI prints and the API answers, held whole as snapshots (decision 0122).
 insta = { version = "1", default-features = false }
+# Every job in a span of its own and its end a telemetry event, written to standard error (decision 0172).
+tracing = { version = "0.1", default-features = false, features = ["std"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "registry", "std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"

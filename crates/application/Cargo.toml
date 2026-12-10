@@ -12,6 +12,7 @@ doctest = false
 
 [dependencies]
 thiserror.workspace = true
+tracing.workspace = true
 weft-domain.workspace = true
 weft-ports.workspace = true
 

@@ -54,6 +54,8 @@ impl<J: BackgroundJobStore + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Backgro
         let id = BackgroundJobId::parse(&self.ids.next("bgj"))
             .map_err(|error| BackgroundJobError::Unavailable(error.to_string()))?;
         let job = BackgroundJob::new(id, project.team.clone(), project.id.clone(), request, self.clock.now());
+        // An app's own background job, not Weft's job queue (decision 0172): its deliveries are the project's own list.
+        // ast-grep-ignore: job-queue-untraced
         Ok(self.jobs.enqueue(job, MOST_WAITING).await?)
     }
 

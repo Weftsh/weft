@@ -62,6 +62,7 @@ pub mod storage_store;
 pub mod tokens;
 pub mod toolchains;
 pub mod toolchains_programs;
+pub mod traced;
 pub mod upload_store;
 pub mod uptime_probe;
 pub mod uptime_store;
@@ -69,3 +70,4 @@ pub mod url_reputation;
 
 pub use local_ports::{free_port, free_ports};
 pub use run::{TempDir, all_at_once, block_on};
+pub use traced::{TracedEvent, TracedSpan, traced};

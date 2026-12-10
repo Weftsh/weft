@@ -147,6 +147,7 @@ fn keys_a_rebuild_by_its_server_and_data_folder_apart_from_the_deploys_build() {
     assert_eq!(build(again("f1")).idempotency_key(), "rebuild:rev_1:s2:f1:7");
     assert_ne!(build(again("f1")).idempotency_key(), build(again("f2")).idempotency_key());
     assert_eq!((build(None).only_for(), build(again("f1")).only_for()), (None, Some(&server("s2"))));
+    assert_eq!((build(None).name(), build(again("f1")).name()), ("build", "rebuild"));
 }
 
 #[test]
@@ -170,6 +171,7 @@ fn keys_a_prebuild_by_its_revision_beside_the_deploys_build_for_any_build_server
     );
     assert!(ahead.is_ahead() && !ahead.is_deploy() && deploy.is_deploy());
     assert_eq!(ahead.revision(), deploy.revision());
+    assert_eq!((deploy.name(), ahead.name()), ("build", "prebuild"));
     assert_eq!(ahead.ahead(), None, "a prebuild has no prebuild of its own");
     let JobKind::Build { pushed, .. } = &ahead else { unreachable!("a build") };
     assert!(pushed, "its project's rules may skip it, as they may the deploy");
@@ -213,6 +215,23 @@ fn keys_each_run_as_work_of_its_own_for_its_apps_server_alone() {
     assert_eq!(run("run_a").only_for(), Some(&server("s2")));
     assert_eq!(run("run_a").app(), (&crate::ProjectId::parse("prj_1").unwrap(), crate::EnvTarget::Preview));
     assert!(run("run_a").is_run());
+    assert_eq!(run("run_a").name(), "run");
+}
+
+#[test]
+fn says_how_a_job_ended_in_a_word_and_nothing_before_it_ends() {
+    let mut job = Lease::new(1, 10);
+    assert_eq!(job.outcome(), None, "queued");
+    job.claim(&server("s1"), at(0), LEASE).unwrap();
+    assert_eq!(job.outcome(), None, "running");
+    let mut done = job.clone();
+    done.finish(&server("s1"), at(5), Ok(())).unwrap();
+    assert_eq!(done.outcome(), Some("succeeded"));
+    let mut failed = job.clone();
+    failed.finish(&server("s1"), at(5), Err("npm run build exited with 1".into())).unwrap();
+    assert_eq!(failed.outcome(), Some("failed"));
+    assert!(job.expire(at(31)));
+    assert_eq!(job.outcome(), Some("stopped_responding"));
 }
 
 #[test]
