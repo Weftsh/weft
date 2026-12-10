@@ -20,6 +20,7 @@ use weft_domain::network::{Network, NetworkName, Side, Target, internal_target, 
 use weft_domain::{ProjectId, ProjectSlug, TeamId};
 
 use crate::access::{At, Seen};
+use crate::crossing::Hopped;
 use crate::firewall::Visitor;
 use crate::load::Matched;
 use crate::meter::ForApp;
@@ -29,10 +30,13 @@ use crate::state::RouterState;
 /// Where every call comes from: the server's own loopback, which pasta brings an app's calls to.
 const LOOPBACK: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 
-/// Marks a request that came in on an app's caller port: the revision whose processes made it.
+/// Marks a call: the revision whose processes made it, by the caller port it came in on, or by the router of another
+/// of the team's servers, over the channel between them (`crossing`).
 #[derive(Debug, Clone)]
 pub(crate) struct Caller {
     pub(crate) revision: String,
+    /// The server whose router brought the call here, when it crossed from another.
+    pub(crate) from: Option<Hopped>,
 }
 
 /// Marks a call a network let in, on its way to the app that answers it: who called, for the access log, and the
@@ -70,13 +74,29 @@ pub(crate) async fn answer(state: &Arc<RouterState>, caller: &Caller, mut reques
         let why = format!("An app calls another as http://<project>.internal; {asked} is not such a name.");
         return text(StatusCode::NOT_FOUND, &why);
     };
+    if let Some(from) = &caller.from {
+        let believed = state.table(|table| {
+            table
+                .calls
+                .as_ref()
+                .is_some_and(|calls| crate::crossing::runs_on(calls, &caller.revision, &from.server))
+        });
+        if !believed {
+            return text(
+                StatusCode::FORBIDDEN,
+                "The server that sent this call does not run the app it names.",
+            );
+        }
+    }
+    // Where the call came from: the server's own loopback, or the server whose router sent it on.
+    let came_from = caller.from.as_ref().map_or(LOOPBACK, |from| from.address);
     let decided = state.table(|table| match &table.calls {
         Some(calls) => decide(calls, &caller.revision, &target)
             .map(|decided| (decided, calls.team.clone()))
             .inspect_err(|(_, why)| {
                 if let Some((route, seen)) = heard(table, calls, &caller.revision, &target, why) {
                     let at = At { project: &route.project, revision: &route.revision, host: &route.host };
-                    state.access.saw(state.clock.now().as_millis(), at, &seen, Some(LOOPBACK));
+                    state.access.saw(state.clock.now().as_millis(), at, &seen, Some(came_from));
                 }
             }),
         None => Err(no_network()),
@@ -86,8 +106,12 @@ pub(crate) async fn answer(state: &Arc<RouterState>, caller: &Caller, mut reques
         Err((status, why)) => return text(status, &why),
     };
     let Some((route, matched)) = route_for(state, &decided.host) else {
-        let why = format!("{target} runs on another of the team's servers, which calls do not reach yet.");
-        return text(StatusCode::SERVICE_UNAVAILABLE, &why);
+        if caller.from.is_some() {
+            let why =
+                format!("{target} does not run on this server, and a call crosses between servers once.");
+            return text(StatusCode::SERVICE_UNAVAILABLE, &why);
+        }
+        return crate::crossing::send(state, caller, target.as_str(), &decided, request).await;
     };
     let Some(matched) = matched else {
         let why = format!("{target} is moving between the team's servers. Try again in a moment.");
@@ -101,8 +125,8 @@ pub(crate) async fn answer(state: &Arc<RouterState>, caller: &Caller, mut reques
         request.headers_mut().insert(header::HOST, host);
     }
     request.extensions_mut().insert(Internal { label: label(&decided.caller, &decided.side), header });
-    // From this server's own loopback, as the access log and the app's `X-Forwarded-For` say.
-    request.extensions_mut().insert(Visitor(LOOPBACK));
+    // From where it came, as the access log and the app's `X-Forwarded-For` say.
+    request.extensions_mut().insert(Visitor(came_from));
     let app = Upstreams::key(&route.project, &route.revision);
     let mut response = crate::serve::for_route(state, &decided.host, route, matched, request).await;
     response.extensions_mut().insert(ForApp(app));

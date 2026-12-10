@@ -15,6 +15,8 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 
+use crate::hop::{HOP_NAME, HopKey};
+
 /// One connection to another router, ready for one request after another.
 pub(crate) type Sender = hyper::client::conn::http1::SendRequest<Body>;
 
@@ -28,12 +30,15 @@ pub struct Forwarder {
     plain: u16,
     /// The port routers take HTTPS on, and what checks their certificates, when they serve it.
     tls: Option<(u16, TlsConnector)>,
+    /// What this router proves itself with to the team's other routers (decision 0167), once it has a key.
+    hop: Option<Arc<HopKey>>,
 }
 
 impl std::fmt::Debug for Forwarder {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let tls = self.tls.as_ref().map(|(port, _)| port);
-        f.debug_struct("Forwarder").field("plain", &self.plain).field("tls", &tls).finish()
+        let hop = self.hop.is_some();
+        f.debug_struct("Forwarder").field("plain", &self.plain).field("tls", &tls).field("hop", &hop).finish()
     }
 }
 
@@ -41,7 +46,7 @@ impl Forwarder {
     /// Routers that take plain HTTP alone, on `port`.
     #[must_use]
     pub const fn plain(port: u16) -> Self {
-        Self { plain: port, tls: None }
+        Self { plain: port, tls: None, hop: None }
     }
 
     /// Routers that take plain HTTP on `plain` and HTTPS on `tls`, with certificates from an authority in `roots`.
@@ -53,7 +58,19 @@ impl Forwarder {
             .map(|config| config.with_root_certificates(roots).with_no_client_auth());
         // The provider's own defaults always include a version, so this never falls back in practice.
         let tls = config.ok().map(|config| (tls, TlsConnector::from(Arc::new(config))));
-        Self { plain, tls }
+        Self { plain, tls, hop: None }
+    }
+
+    /// Proves this router to the team's other routers with `key`, over the channel between them (decision 0167).
+    #[must_use]
+    pub fn with_hop(mut self, key: HopKey) -> Self {
+        self.hop = Some(Arc::new(key));
+        self
+    }
+
+    /// What this router proves itself with to the team's other routers, once it has a key.
+    pub(crate) fn hop(&self) -> Option<&HopKey> {
+        self.hop.as_deref()
     }
 
     /// The port routers take HTTPS on, when they serve it.
@@ -77,10 +94,37 @@ impl Forwarder {
                 _ => handshake(tcp(SocketAddr::new(to, self.plain)).await?).await,
             }
         };
-        tokio::time::timeout(CONNECT_WITHIN, connecting).await.unwrap_or_else(|_| {
-            Err(format!("{to} did not answer within {} seconds", CONNECT_WITHIN.as_secs()))
-        })
+        within(to, connecting).await
     }
+
+    /// A connection over the channel to the router at `to`, which must prove itself with the key `pinned` (a
+    /// SubjectPublicKeyInfo) as this one proves itself with its own: on the port routers serve HTTPS on, so only
+    /// where they serve it, and only once this router has a key.
+    pub(crate) async fn connect_hop(&self, to: IpAddr, pinned: Vec<u8>) -> Result<Sender, String> {
+        let (Some((port, _)), Some(hop)) = (&self.tls, &self.hop) else {
+            return Err("this router serves no HTTPS, or has no key to prove itself with".to_owned());
+        };
+        let config = hop.client(pinned).map_err(|e| e.to_string())?;
+        let connecting = async {
+            let tcp = tcp(SocketAddr::new(to, *port)).await?;
+            let name = ServerName::try_from(HOP_NAME).map_err(|e| format!("{HOP_NAME}: {e}"))?;
+            let connector = TlsConnector::from(Arc::new(config));
+            let tls =
+                connector.connect(name, tcp).await.map_err(|e| format!("the channel with {to}: {e}"))?;
+            handshake(tls).await
+        };
+        within(to, connecting).await
+    }
+}
+
+/// `connecting`, given up once it has taken longer than a router answering would.
+async fn within(
+    to: IpAddr,
+    connecting: impl Future<Output = Result<Sender, String>>,
+) -> Result<Sender, String> {
+    tokio::time::timeout(CONNECT_WITHIN, connecting)
+        .await
+        .unwrap_or_else(|_| Err(format!("{to} did not answer within {} seconds", CONNECT_WITHIN.as_secs())))
 }
 
 async fn tcp(address: SocketAddr) -> Result<TcpStream, String> {

@@ -29,6 +29,7 @@ pub mod callers;
 mod calls;
 mod challenges;
 pub mod config;
+mod crossing;
 mod dns01;
 mod edge;
 mod files;
@@ -37,6 +38,7 @@ pub mod forward;
 mod full_metrics;
 mod gzip;
 pub mod handover;
+mod hop;
 pub mod https;
 mod identity;
 mod images;
@@ -88,6 +90,7 @@ pub mod parsers {
 
 pub use config::Config;
 pub use forward::Forwarder;
+pub use hop::HopKey;
 pub use lifecycle::{AgentLink, Lifecycle, UnixAgent};
 pub use state::RouterState;
 pub use stopping::{Stop, Stopper};

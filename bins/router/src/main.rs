@@ -9,7 +9,7 @@ use tokio::sync::watch;
 use weft_adapter_acme::AcmeAuthority;
 use weft_router::handover::{self, Predecessor, Sockets};
 use weft_router::stopping::DRAIN;
-use weft_router::{Certificates, Config, Forwarder, RouterState, Stop, UnixAgent};
+use weft_router::{Certificates, Config, Forwarder, HopKey, RouterState, Stop, UnixAgent};
 
 /// jemalloc in place of the C library's allocator (decision 0103).
 #[global_allocator]
@@ -248,7 +248,21 @@ fn forwarder(config: &Config) -> Forwarder {
             Err(error) => eprintln!("cannot read WEFT_ACME_ROOT {}: {error}", root.display()),
         }
     }
-    Forwarder::tls(plain, tls.port(), roots)
+    with_hop(Forwarder::tls(plain, tls.port(), roots), config)
+}
+
+/// `forwarder`, proving this router to the team's other routers with its own key (decision 0167), made once in the
+/// data directory; without one, calls reach no app on another of the team's servers.
+fn with_hop(forwarder: Forwarder, config: &Config) -> Forwarder {
+    let path = config.data_dir.join(weft_contracts::ROUTER_KEY_FILE);
+    let key = weft_adapter_crypto::RouterKey::kept_at(&path).map_err(|error| error.to_string());
+    match key.and_then(|key| HopKey::of(&key)) {
+        Ok(hop) => forwarder.with_hop(hop),
+        Err(error) => {
+            eprintln!("the router's key could not be kept, so calls reach no app on another server: {error}");
+            forwarder
+        }
+    }
 }
 
 /// The ACME authority certificates come from, with its account kept beside the builds.

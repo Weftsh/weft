@@ -97,8 +97,26 @@ listens on and for which revision. The agent forwards an app's calls to its port
 app's, and gives the port to another app only once the app before it is gone and the router has let it go, as
 `CallerPorts.tla` holds. A router taking over from another (decision 0115) binds each port as soon as the one before it
 lets go, within a quarter of a second, where visitors' sockets are handed over whole: a call made in that moment
-finds nothing listening and fails as a call to a peer that is restarting does. A call whose target runs on another of the team's servers is answered 503,
-saying so, until the channel between routers carries it.
+finds nothing listening and fails as a call to a peer that is restarting does.
+
+## How a call crosses to another server
+
+A call whose target runs on another of the team's servers goes to that server's router over the channel
+(`bins/router/src/crossing.rs`, `hop.rs`): a TLS 1.3 connection to its HTTPS port asking for `hop.weft.internal`, each
+end showing a certificate it signed itself with its router key and pinning the other's to the key the routing table
+lists for that server (`calls.servers`), so no authority is trusted and no name or date is read. The sending router
+writes the revision that called in `x-weft-hop-caller`, replacing whatever the app wrote there. The receiving router
+takes the channel only from a key its own table lists, knows the sending server by that key, believes the revision only
+when its table says that server runs it, takes the header off, and decides the call again from its own table, as if the
+app had called it there: the same reach, the same signed `x-weft-caller` (with its own server's key, which is the one
+the target checks), the target's access log naming the caller, from the sending server's address. A call that came
+over the channel and does not find its target on this server either goes no further (503): a call crosses once. A
+visitor's `x-weft-hop-caller` is never read as a caller, and is taken off before an app sees it.
+
+A router with no key, or serving no HTTPS, answers a call for another server 503 ("cannot be reached right now"). A
+router whose key the other's table does not list is refused in the handshake; TLS 1.3 tells a client its certificate
+was refused only once it sends, so that call is answered 502, "The server this app runs on did not take the call". For
+now each call opens a connection of its own.
 
 Every revision the agent runs gets a caller port, in a network or not, so a project added to one can call at once
 (the router answers 403 until it is in one); the agent names the team's projects in `calls-hosts` as the routing table

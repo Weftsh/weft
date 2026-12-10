@@ -1,0 +1,126 @@
+//! A call to an app on another of the team's servers (decision 0167). The router behind the app that called sends it
+//! on over the channel between routers (`hop`), naming the revision that called; the router of the server the called
+//! app runs on takes the channel only from the routers its table lists, each by its key, believes the revision only
+//! from the server that runs it, and decides the call again from its own table, as if the app had called it there.
+//! A call crosses once: one that came over the channel and does not find its app on this server goes no further.
+
+use std::net::IpAddr;
+use std::sync::Arc;
+
+use axum::extract::Request;
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::Response;
+use rustls::pki_types::CertificateDer;
+use weft_adapter_crypto::ed25519_spki;
+use weft_contracts::{CallServer, Calls};
+
+use crate::calls::{Caller, Decided};
+use crate::hop::{HOP_CALLER, peer_key};
+use crate::proxy::{self, Via, plain as text};
+use crate::state::RouterState;
+
+/// The server whose router brought a call over the channel, as the key it proved itself with names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Hopped {
+    pub(crate) server: String,
+    pub(crate) address: IpAddr,
+}
+
+/// Sends a call `caller` made to `target`, whose app runs on another of the team's servers, to that server's router,
+/// which decides it again.
+pub(crate) async fn send(
+    state: &RouterState,
+    caller: &Caller,
+    target: &str,
+    decided: &Decided,
+    mut request: Request,
+) -> Response {
+    let server = state.table(|table| table.calls.as_ref().and_then(|calls| running(calls, &decided.host)));
+    let Some((server, pinned)) = server else {
+        let why = format!(
+            "{target} runs on another of the team's servers, whose router has said no key to reach it by."
+        );
+        return text(StatusCode::SERVICE_UNAVAILABLE, &why);
+    };
+    let sender = match state.forwarder.connect_hop(server.address, pinned).await {
+        Ok(sender) => sender,
+        Err(error) => {
+            eprintln!("cannot reach {}'s router for a call to {target}: {error}", server.id);
+            let why =
+                format!("{target} runs on another of the team's servers, which cannot be reached right now.");
+            return text(StatusCode::SERVICE_UNAVAILABLE, &why);
+        }
+    };
+    let Ok(revision) = HeaderValue::from_str(&caller.revision) else {
+        return text(StatusCode::FORBIDDEN, "This app is in none of its team's networks.");
+    };
+    // Whatever the app wrote here is replaced: only this router says which app called.
+    request.headers_mut().insert(HOP_CALLER, revision);
+    let path = request.uri().path_and_query().map_or("/", |path| path.as_str()).to_owned();
+    let asked =
+        request.headers().get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or(target).to_owned();
+    proxy::forward(Via::Crossing(sender), &path, (&asked, true), None, request, ()).await
+}
+
+/// The server running the app served at `host`, and the key its router must prove itself with.
+fn running(calls: &Calls, host: &str) -> Option<(CallServer, Vec<u8>)> {
+    let app =
+        calls.apps.iter().find(|app| app.host.as_deref().is_some_and(|h| h.eq_ignore_ascii_case(host)))?;
+    let id = app.server.as_deref()?;
+    let server = calls.servers.iter().find(|server| server.id == id)?;
+    Some((server.clone(), ed25519_spki(&server.router_key)?))
+}
+
+/// How this router takes the channel: from the routers of the servers its table lists, each by its key; not at all
+/// while it lists none, or while this router has no key of its own.
+pub(crate) fn listening(state: &RouterState) -> Option<Arc<rustls::ServerConfig>> {
+    let hop = state.forwarder.hop()?;
+    let allowed: Vec<Vec<u8>> = state.table(|table| {
+        let servers = table.calls.as_ref().map(|calls| calls.servers.as_slice()).unwrap_or_default();
+        servers.iter().filter_map(|server| ed25519_spki(&server.router_key)).collect()
+    });
+    if allowed.is_empty() {
+        return None;
+    }
+    match hop.server(allowed) {
+        Ok(config) => Some(Arc::new(config)),
+        Err(error) => {
+            eprintln!("cannot take the channel from the team's other routers: {error}");
+            None
+        }
+    }
+}
+
+/// The server at `address` whose router proved itself with the certificate `certificates` begins with, by this
+/// router's table; none for a key it does not list.
+pub(crate) fn from(
+    state: &RouterState,
+    certificates: Option<&[CertificateDer<'_>]>,
+    address: IpAddr,
+) -> Option<Hopped> {
+    let key = peer_key(certificates)?;
+    let server = state.table(|table| {
+        let calls = table.calls.as_ref()?;
+        let server =
+            calls.servers.iter().find(|server| ed25519_spki(&server.router_key).as_ref() == Some(&key))?;
+        Some(server.id.clone())
+    })?;
+    Some(Hopped { server, address })
+}
+
+/// Whether the app running `revision` runs on `server`, by this router's table: the channel is believed about which
+/// app called only from the server that runs it.
+pub(crate) fn runs_on(calls: &Calls, revision: &str, server: &str) -> bool {
+    calls.apps.iter().any(|app| app.revision == revision && app.server.as_deref() == Some(server))
+}
+
+/// The revision a request over the channel says called, taken off it so no app is ever sent it.
+pub(crate) fn caller(request: &mut hyper::Request<hyper::body::Incoming>, from: &Hopped) -> Caller {
+    let revision = request.headers_mut().remove(HOP_CALLER);
+    let revision = revision.and_then(|value| value.to_str().ok().map(str::to_owned)).unwrap_or_default();
+    Caller { revision, from: Some(from.clone()) }
+}
+
+#[cfg(test)]
+#[path = "crossing_tests.rs"]
+mod tests;
