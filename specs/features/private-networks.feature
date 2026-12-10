@@ -31,6 +31,7 @@ Feature: Private networks between a team's apps
     When the server refreshes its routes
     Then admin's production gets "api's production, called by admin's production" from "http://api.internal/"
     And web's production gets status 403 from "http://admin.internal/", told "web shares no network with admin."
+    And admin's access log says "refused a call from web's production (web shares no network with admin)"
 
   Scenario: A private project has no public address, and its network still reaches it
     Given I ran `weft networks create shop` and `weft networks add shop web api`

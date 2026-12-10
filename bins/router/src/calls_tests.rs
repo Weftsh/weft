@@ -261,3 +261,50 @@ async fn serves_no_visitor_a_private_project_by_its_name_or_its_internal_one() {
         assert_eq!((status, said), (StatusCode::NOT_FOUND, format!("No app is deployed at {host}.\n")));
     }
 }
+
+/// Each access line `state` closed by the end of the minute: its project and what it says.
+fn access_lines(state: &RouterState) -> Vec<(String, String)> {
+    let mut lines: Vec<(String, String)> = state
+        .access
+        .closed(NOW + 60_000)
+        .into_iter()
+        .flat_map(|(_, lines)| lines)
+        .map(|line| (line.project, line.text))
+        .collect();
+    lines.sort();
+    lines
+}
+
+#[tokio::test]
+async fn counts_a_call_it_refuses_in_the_access_log_of_the_project_called() {
+    let dir = data(false).await;
+    let state = state(&dir);
+    let refused = [
+        ("rev_web_1", "admin.internal", StatusCode::FORBIDDEN),
+        ("rev_admin_1", "api.internal", StatusCode::FORBIDDEN),
+        ("rev_web_3", "api.internal", StatusCode::SERVICE_UNAVAILABLE),
+        ("rev_web_1", "billing.internal", StatusCode::NOT_FOUND),
+    ];
+    for (caller, host, refusal) in refused {
+        let (status, why) = asked(&state, Some(caller), host, &[]).await;
+        assert_eq!(status, refusal, "{caller} calling {host}: {why}");
+    }
+    let refused = |project: &str, caller: &str, why: &str, host: &str| {
+        let line = format!("refused a call from {caller} ({why}) from 127.0.0.1 at {host}: 1 request");
+        (project.to_owned(), line)
+    };
+    assert_eq!(
+        access_lines(&state),
+        [
+            refused("prj_admin", "web's production", "web shares no network with admin", ADMIN),
+            refused("prj_api", "admin's production", "admin is in none of the team's networks", API),
+            refused(
+                "prj_api",
+                "web's preview of docs",
+                "api has no preview of docs, and shop keeps previews from production",
+                API
+            ),
+        ],
+        "a call to a project the team does not have is counted nowhere"
+    );
+}
