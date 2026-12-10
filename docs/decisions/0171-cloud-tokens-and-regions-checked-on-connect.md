@@ -49,3 +49,10 @@ provider's token be, and how does Weft catch a region the provider does not have
 ## Tested
 
 - The domain says each provider's token in its own words (`says_what_each_providers_token_may_do_in_its_own_words`).
+- `ComputeProvider`'s contract names the account's region among those that offer its size, sorted, each once, and
+  refuses a wrong token for the list (`names_the_regions_that_offer_its_size`, `refuses_a_wrong_token`): the fake and
+  the three adapters against their stand-ins pass it, and the run against the real vendors (decision 0125) has the
+  same case, not yet run with real tokens.
+- Each adapter reads the regions from the list it prices from: DigitalOcean's sizes, leaving out a size it no longer
+  makes (`available: false`), Hetzner's pricing by location, Vultr's plans; a size none of them offers has none.
+- The fake offers a size only where a test says (`offers_a_size_only_where_a_test_says`).

@@ -25,6 +25,7 @@ trait RunCompute: Send + Sync {
     fn list_owned(&self, token: String, tag: String) -> Pending<'_, Vec<Machine>>;
     fn destroy_owned(&self, token: String, id: String) -> Pending<'_, ()>;
     fn price_owned(&self, token: String, region: String, size: String) -> Pending<'_, MonthlyPrice>;
+    fn regions_owned(&self, token: String, size: String) -> Pending<'_, Vec<String>>;
     fn create_address_owned(
         &self,
         token: String,
@@ -60,6 +61,10 @@ impl<T: ComputeProvider> RunCompute for T {
 
     fn price_owned(&self, token: String, region: String, size: String) -> Pending<'_, MonthlyPrice> {
         Box::pin(async move { self.monthly_price(&token, &region, &size).await })
+    }
+
+    fn regions_owned(&self, token: String, size: String) -> Pending<'_, Vec<String>> {
+        Box::pin(async move { self.regions(&token, &size).await })
     }
 
     fn create_address_owned(
@@ -135,6 +140,14 @@ impl ComputeProvider for Cloud {
         size: &str,
     ) -> impl Future<Output = Result<MonthlyPrice, ProviderError>> + Send {
         self.0.price_owned(token.to_owned(), region.to_owned(), size.to_owned())
+    }
+
+    fn regions(
+        &self,
+        token: &str,
+        size: &str,
+    ) -> impl Future<Output = Result<Vec<String>, ProviderError>> + Send {
+        self.0.regions_owned(token.to_owned(), size.to_owned())
     }
 
     fn create_address(

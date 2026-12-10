@@ -6,7 +6,7 @@ use serde_json::json;
 use weft_domain::MonthlyPrice;
 use weft_ports::{ComputeProvider, Machine, NewMachine, ProviderError};
 
-use crate::{Api, blocking, digitalocean_ips, price, read};
+use crate::{Api, blocking, digitalocean_ips, named, price, read};
 
 /// The image every droplet starts from.
 const IMAGE: &str = "ubuntu-24-04-x64";
@@ -68,6 +68,19 @@ struct Size {
     price_monthly: serde_json::Value,
     #[serde(default)]
     regions: Vec<String>,
+    /// Whether droplets of this size can be made at all just now.
+    #[serde(default = "offered")]
+    available: bool,
+}
+
+const fn offered() -> bool {
+    true
+}
+
+/// `GET /v2/sizes`: every droplet size, with its regions and price.
+fn sizes(api: &Api, token: &str) -> Result<Vec<Size>, ProviderError> {
+    let body = api.ok(api.call("GET", token, "/v2/sizes?per_page=200", None)?, "sizes", message)?;
+    read(body.get("sizes").cloned().unwrap_or_default(), api.name)
 }
 
 pub(crate) fn message(body: &serde_json::Value) -> Option<String> {
@@ -122,11 +135,19 @@ impl ComputeProvider for DigitalOcean {
         let (api, token, region, size) =
             (self.api.clone(), token.to_owned(), region.to_owned(), size.to_owned());
         blocking(move || {
-            let body = api.ok(api.call("GET", &token, "/v2/sizes?per_page=200", None)?, "sizes", message)?;
-            let sizes: Vec<Size> = read(body.get("sizes").cloned().unwrap_or_default(), api.name)?;
-            let offered = sizes.into_iter().find(|s| s.slug == size && s.regions.contains(&region));
+            let offered =
+                sizes(&api, &token)?.into_iter().find(|s| s.slug == size && s.regions.contains(&region));
             let offered = offered.ok_or_else(|| ProviderError::NotFound(format!("{size} in {region}")))?;
             price(&offered.price_monthly, "USD", api.name)
+        })
+        .await
+    }
+
+    async fn regions(&self, token: &str, size: &str) -> Result<Vec<String>, ProviderError> {
+        let (api, token, size) = (self.api.clone(), token.to_owned(), size.to_owned());
+        blocking(move || {
+            let offered = sizes(&api, &token)?.into_iter().filter(|s| s.slug == size && s.available);
+            Ok(named(offered.flat_map(|s| s.regions)))
         })
         .await
     }
