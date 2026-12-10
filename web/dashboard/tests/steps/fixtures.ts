@@ -151,8 +151,12 @@ export async function heldByAField(page: Page, value: string): Promise<boolean> 
 
 export async function reveal(page: Page, action: string): Promise<void> {
   const button = page.getByRole("button", { name: action, exact: true });
-  if ((await button.getAttribute("aria-expanded")) === "false") await button.click();
-  await expect(button).toHaveAttribute("aria-expanded", "true");
+  // A form that opens by itself once its list loads empty (`openAtFirst`) can do so between reading the button and
+  // clicking it, and the click then closes it: click again until it stays open.
+  await expect(async () => {
+    if ((await button.getAttribute("aria-expanded")) === "false") await button.click();
+    await expect(button).toHaveAttribute("aria-expanded", "true", { timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
 }
 
 /** Opens a form's "Advanced", where its settings with a working default wait, unless it is open already. */

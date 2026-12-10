@@ -56,6 +56,18 @@ pub struct ServerRecord {
     /// Its team was last told it went offline (decision 0074), its agent having last called then; `None` while the
     /// team was last told it is online, or told nothing. Only the store's compare-and-sets change it.
     pub offline_since: Option<Timestamp>,
+    /// The team's bucket has not answered it (decision 0169): since its agent's first call that said so, by the
+    /// control plane's clock, and why, as its last call said. `None` once a call does not say so.
+    pub bucket_away: Option<BucketAway>,
+}
+
+/// A team's bucket that does not answer a server, as its agent says (decision 0169).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BucketAway {
+    /// The first call that said so, by the control plane's clock.
+    pub since: Timestamp,
+    /// Why, in the agent's last words for it.
+    pub why: String,
 }
 
 /// What an agent says of its server each time it calls.
@@ -83,6 +95,9 @@ pub struct AgentReport {
     pub plain_processes: bool,
     /// The public half of its router's key (decision 0167); `None` from an agent that does not say.
     pub router_key: Option<String>,
+    /// Why the team's bucket does not answer it (decision 0169), while that is so; `None` when it answers, or the
+    /// agent does not say.
+    pub bucket_away: Option<String>,
 }
 
 impl AgentReport {
@@ -100,6 +115,7 @@ impl AgentReport {
             builds_ahead: false,
             plain_processes: false,
             router_key: None,
+            bucket_away: None,
         }
     }
 }
@@ -140,6 +156,13 @@ pub enum Connection {
 impl ServerRecord {
     pub fn connection(&self, now: Timestamp) -> Connection {
         if now.since(self.last_seen) < OFFLINE_AFTER { Connection::Online } else { Connection::Offline }
+    }
+
+    /// The team's bucket as not answering it now (decision 0169): only an online server's word counts, its last call
+    /// being recent, and a retired server's never does.
+    pub fn bucket_away_now(&self, now: Timestamp) -> Option<&BucketAway> {
+        let counts = self.standing != Standing::Retired && self.connection(now) == Connection::Online;
+        self.bucket_away.as_ref().filter(|_| counts)
     }
 
     /// What its team is to be told of it now (decision 0074), if what it was last told is no longer so. A retired
@@ -183,9 +206,9 @@ pub fn came_back(server: &ServerId, since: Timestamp, now: Timestamp) -> (String
 mod tests {
     use super::*;
 
-    #[test]
-    fn goes_offline_when_its_agent_stops_calling() {
-        let record = ServerRecord {
+    /// An active server whose agent last called at 10 s, its bucket answering.
+    fn called_at_ten_seconds() -> ServerRecord {
+        ServerRecord {
             id: ServerId::parse("srv_1").unwrap(),
             team: crate::ids::TeamId::first(),
             agent_version: "0.1.0".into(),
@@ -203,7 +226,13 @@ mod tests {
             plain_processes: false,
             router_key: None,
             offline_since: None,
-        };
+            bucket_away: None,
+        }
+    }
+
+    #[test]
+    fn goes_offline_when_its_agent_stops_calling() {
+        let record = called_at_ten_seconds();
         assert_eq!(record.connection(Timestamp::from_millis(69_999)), Connection::Online);
         assert_eq!(record.connection(Timestamp::from_millis(70_000)), Connection::Offline);
     }
@@ -211,25 +240,7 @@ mod tests {
     #[test]
     fn tells_its_team_once_it_goes_offline_and_once_it_is_back() {
         let at = Timestamp::from_millis;
-        let record = ServerRecord {
-            id: ServerId::parse("srv_1").unwrap(),
-            team: crate::ids::TeamId::first(),
-            agent_version: "0.1.0".into(),
-            first_seen: at(0),
-            last_seen: at(10_000),
-            memory_mb: None,
-            cpus: None,
-            address: None,
-            standing: Standing::Active,
-            labels: ServerLabel::every(),
-            updates_itself: false,
-            router_down: false,
-            edge_ready: false,
-            builds_ahead: false,
-            plain_processes: false,
-            router_key: None,
-            offline_since: None,
-        };
+        let record = called_at_ten_seconds();
         assert_eq!(record.to_tell(at(69_999)), None, "still online");
         assert_eq!(record.to_tell(at(70_000)), Some(Tell::WentOffline));
         let told = ServerRecord { offline_since: Some(at(10_000)), ..record.clone() };
@@ -240,6 +251,22 @@ mod tests {
         assert_eq!(retired.to_tell(at(70_000)), None, "a retired server's going quiet is no news");
         let draining = ServerRecord { standing: Standing::Draining, ..record };
         assert_eq!(draining.to_tell(at(70_000)), Some(Tell::WentOffline), "its apps are still there");
+    }
+
+    /// A bucket's silence counts only while the server that said so is online and in the pool: an offline server's word
+    /// is old, and a retired one's is no one's concern (decision 0169).
+    #[test]
+    fn counts_a_bucket_that_does_not_answer_only_on_a_server_that_is_online_and_in_the_pool() {
+        let at = Timestamp::from_millis;
+        let away = BucketAway { since: at(5_000), why: "the store refused to put".into() };
+        let record = ServerRecord { bucket_away: Some(away.clone()), ..called_at_ten_seconds() };
+        assert_eq!(record.bucket_away_now(at(69_999)), Some(&away));
+        assert_eq!(record.bucket_away_now(at(70_000)), None, "offline");
+        let draining = ServerRecord { standing: Standing::Draining, ..record.clone() };
+        assert_eq!(draining.bucket_away_now(at(20_000)), Some(&away), "its apps are still there");
+        let retired = ServerRecord { standing: Standing::Retired, ..record };
+        assert_eq!(retired.bucket_away_now(at(20_000)), None, "retired");
+        assert_eq!(called_at_ten_seconds().bucket_away_now(at(20_000)), None, "it answers");
     }
 
     #[test]

@@ -45,7 +45,7 @@ fn connection(
 
 impl ServerStore for PgStores {
     /// One upsert: a known server is updated only if it is the same team's, so another team's agent changes
-    /// nothing and is told so.
+    /// nothing and is told so. When its bucket went away is kept from the row while the call says it still is.
     async fn seen(
         &self,
         server: &ServerId,
@@ -55,14 +55,19 @@ impl ServerStore for PgStores {
     ) -> Result<bool, ServerStoreError> {
         let done = sqlx::query(
             "INSERT INTO servers (id, team, agent_version, first_seen, last_seen, memory_mb, address, updates_itself, \
-             router_down, edge_ready, cpus, builds_ahead, router_key, plain_processes) \
-             VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) \
+             router_down, edge_ready, cpus, builds_ahead, router_key, plain_processes, bucket_away_since, \
+             bucket_away_why) \
+             VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, \
+             CASE WHEN $14::text IS NULL THEN NULL ELSE $4 END, $14) \
              ON CONFLICT (id) DO UPDATE SET agent_version = EXCLUDED.agent_version, \
              last_seen = EXCLUDED.last_seen, memory_mb = EXCLUDED.memory_mb, cpus = EXCLUDED.cpus, \
              address = EXCLUDED.address, \
              updates_itself = EXCLUDED.updates_itself, router_down = EXCLUDED.router_down, \
              edge_ready = EXCLUDED.edge_ready, builds_ahead = EXCLUDED.builds_ahead, \
-             router_key = EXCLUDED.router_key, plain_processes = EXCLUDED.plain_processes \
+             router_key = EXCLUDED.router_key, plain_processes = EXCLUDED.plain_processes, \
+             bucket_away_since = CASE WHEN EXCLUDED.bucket_away_why IS NULL THEN NULL \
+             ELSE COALESCE(servers.bucket_away_since, EXCLUDED.bucket_away_since) END, \
+             bucket_away_why = EXCLUDED.bucket_away_why \
              WHERE servers.team = EXCLUDED.team",
         )
         .bind(server.as_str())
@@ -78,6 +83,7 @@ impl ServerStore for PgStores {
         .bind(report.builds_ahead)
         .bind(&report.router_key)
         .bind(report.plain_processes)
+        .bind(&report.bucket_away)
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;

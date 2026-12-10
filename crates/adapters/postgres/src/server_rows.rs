@@ -1,6 +1,6 @@
 //! A server's row as the server store reads it.
 
-use weft_domain::{ServerId, ServerLabel, ServerRecord, Standing, TeamId};
+use weft_domain::{BucketAway, ServerId, ServerLabel, ServerRecord, Standing, TeamId};
 use weft_ports::ServerStoreError;
 
 use crate::servers::unavailable;
@@ -11,14 +11,15 @@ macro_rules! server_columns {
     () => {
         "id, team, agent_version, first_seen, last_seen, memory_mb, standing, labels, address, \
          ARRAY[updates_itself, router_down, edge_ready, builds_ahead, plain_processes], offline_since, cpus, \
-         router_key"
+         router_key, bucket_away_since, bucket_away_why"
     };
 }
 pub(crate) use server_columns;
 
 /// A server as `list` reads it: id, team, agent version, first and last call, memory, standing, labels,
 /// address, what its agent said yes or no to (`Said`'s order, one array: a row of sqlx's holds at most sixteen
-/// columns), when its team was told it went offline, its processors, and its router's key (decision 0167).
+/// columns), when its team was told it went offline, its processors, its router's key (decision 0167), and when its
+/// bucket stopped answering it and why (decision 0169).
 pub(crate) type ServerRow = (
     String,
     String,
@@ -32,6 +33,8 @@ pub(crate) type ServerRow = (
     Vec<bool>,
     Option<i64>,
     Option<i32>,
+    Option<String>,
+    Option<i64>,
     Option<String>,
 );
 
@@ -72,6 +75,8 @@ pub(crate) fn record(
         offline,
         cpus,
         router_key,
+        away_since,
+        away_why,
     ): ServerRow,
 ) -> Result<ServerRecord, ServerStoreError> {
     let said = Said::read(&flags)?;
@@ -100,5 +105,6 @@ pub(crate) fn record(
         plain_processes: said.plain_processes,
         router_key,
         offline_since: offline.map(timestamp),
+        bucket_away: away_since.zip(away_why).map(|(since, why)| BucketAway { since: timestamp(since), why }),
     })
 }

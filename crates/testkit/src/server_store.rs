@@ -13,6 +13,10 @@ pub use connections::*;
 mod offline;
 pub use offline::*;
 
+#[path = "server_store_bucket.rs"]
+mod bucket;
+pub use bucket::*;
+
 pub(crate) fn server(id: &str) -> ServerId {
     ServerId::parse(id).unwrap()
 }
@@ -347,7 +351,8 @@ macro_rules! server_store_contract {
                 keeps_a_servers_labels_through_its_agents_calls,
                 tells_a_team_once_its_server_goes_offline,
                 tells_a_team_once_its_server_is_back,
-                never_tells_a_team_its_retired_server_went_offline);
+                never_tells_a_team_its_retired_server_went_offline,
+                keeps_when_the_bucket_stopped_answering_a_server_until_its_agent_stops_saying_so);
         }
     };
     ($make:expr) => {
@@ -375,7 +380,8 @@ macro_rules! server_store_contract {
                 keeps_a_servers_labels_through_its_agents_calls,
                 tells_a_team_once_its_server_goes_offline,
                 tells_a_team_once_its_server_is_back,
-                never_tells_a_team_its_retired_server_went_offline);
+                never_tells_a_team_its_retired_server_went_offline,
+                keeps_when_the_bucket_stopped_answering_a_server_until_its_agent_stops_saying_so);
         }
     };
 }
