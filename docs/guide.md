@@ -623,6 +623,47 @@ SSL/TLS set to Full (strict), then turn Cloudflare in front on. Once proxied, th
 Weft cannot see past Cloudflare to the record behind it, so it says whether production still serves a valid
 certificate for the domain, which Full (strict) needs.
 
+## Private networks between your apps
+
+A team's apps reach each other only through their public addresses until their projects share a private network
+(decision 0167). The projects a network holds call each other by name, at `http://<project>.internal`, in plain HTTP
+and with no secret in their code: the router on the server takes each call, and lets it in only when one network
+holds both projects.
+
+```sh
+weft networks create shop
+weft networks add shop frontend
+weft networks add shop backend              # frontend calls http://backend.internal/..., and backend frontend
+weft networks list                          # the team's networks and the projects each holds
+weft networks remove shop frontend          # within seconds its calls are answered 403, saying why
+```
+
+A project may be in several networks: with `admin` and `backend` in one and `frontend` and `backend` in another,
+`frontend` never reaches `admin`. Production calls production, and a preview calls the same branch's preview of the
+project it calls, as Vercel's Related Projects pairs them. Where that project has no preview of the branch, the call is
+refused (503, naming the branch), unless `weft networks previews-reach-production shop on` lets such a preview call
+its production. A call wakes a frozen app, and meets neither the firewall, the rate limits nor preview sign-in, which
+judge the internet's visitors.
+
+The app called is told who called in `x-weft-caller`, a JWT the server signs as it signs `x-weft-identity`: check it
+the same way, with the key in `WEFT_IDENTITY_KEY` (see "Previews and who may open them"), and refuse anyone else. Its
+`sub` is `team:<team>:project:<name>:environment:<production|preview>`, with the caller's `project`, `environment` and,
+for a preview, `branch`. A visitor's own `x-weft-caller` never reaches the app. Each call, let in or refused, is in the
+called project's access log (`weft logs backend`), with who called and why.
+
+`weft access private backend on` gives a project no public address: no name in DNS, no custom domain, and the router
+answers its names as it answers a name it does not serve, so only its networks reach it. `off` gives it back.
+
+A call to an app on another of the team's servers goes from router to router over TLS, each router proving itself
+with a key of its own. A server that runs apps as plain processes, without runc and pasta, gives its apps no private
+network, and `weft servers diagnose` says so.
+
+A `vercel.json` or `platform.json` whose `relatedProjects` names up to three of the team's projects, by name, Weft id
+or the id one had on Vercel before `weft import vercel` brought it, gives the build and the app
+`VERCEL_RELATED_PROJECTS` as Vercel does: `withRelatedProject` from `@vercel/related-projects` then finds each one's
+production address, and on a preview the same branch's preview where one is ready. A private project is left out, as
+it has no public address.
+
 ## Your own bucket
 
 A team can connect its own S3-compatible bucket (AWS S3, DigitalOcean Spaces, Cloudflare R2, Backblaze B2, MinIO;
