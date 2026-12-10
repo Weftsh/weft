@@ -1,7 +1,9 @@
 //! The comment on each open pull request that says where its branch's preview is and how its build stands
 //! (decision 0032). One comment per project and pull request, edited as builds start and finish; a
-//! repository that builds several projects gets one comment for each.
+//! repository that builds several projects gets one comment for each. A private project's comment names the address its
+//! networks reach in the link's place (decision 0167).
 
+use weft_domain::network::INTERNAL_SUFFIX;
 use weft_domain::{ProjectSlug, RepoRef, Revision, RevisionStatus, SmokeTest};
 use weft_ports::{PullRequestError, PullRequests};
 
@@ -10,8 +12,8 @@ use weft_ports::{PullRequestError, PullRequests};
 pub struct PreviewNote<'a> {
     pub project: &'a ProjectSlug,
     pub branch: &'a str,
-    /// Where the branch's preview serves.
-    pub url: &'a str,
+    /// Where the branch's preview serves; `None` for a private project's, which has no public address (decision 0167).
+    pub url: Option<&'a str>,
     /// The branch's newest deployment, if it has one.
     pub latest: Option<&'a Revision>,
 }
@@ -44,23 +46,36 @@ pub fn comment_body(note: &PreviewNote<'_>) -> String {
         .latest
         .and_then(|r| r.smoke.as_ref())
         .map_or_else(String::new, |test| smoke_lines(note.url, test));
+    let project = note.project;
+    let (preview, who) = match note.url {
+        Some(url) => {
+            (url.to_owned(), format!("It opens for people signed in with GitHub who may see {project}."))
+        }
+        // Its preview names answer no visitor: only the same branch's previews in its networks reach it.
+        None => {
+            let internal = format!("`http://{project}{INTERNAL_SUFFIX}`");
+            let who = format!(
+                "{project} is private: it has no public address, and only this branch's previews of the projects in \
+                 its networks reach it, at {internal}."
+            );
+            (format!("Private: {internal}"), who)
+        }
+    };
     format!(
         "{marker}\n**Weft preview** of `{branch}` for **{project}**\n\n| Status | Preview | Deployment |\n| --- | --- | \
-         --- |\n| {status} | {url} | {deployment} |\n\n{smoke}It opens for people signed in with GitHub who may see \
-         {project}. Its logs: `weft logs {project}`.",
-        marker = marker(note.project),
+         --- |\n| {status} | {preview} | {deployment} |\n\n{smoke}{who} Its logs: `weft logs {project}`.",
+        marker = marker(project),
         branch = note.branch,
-        project = note.project,
-        url = note.url,
     )
 }
 
 /// How the preview answered its smoke test, and its screenshot linked to the preview (decision 0084), as a paragraph.
-fn smoke_lines(url: &str, test: &SmokeTest) -> String {
+/// A private preview's picture is not shown: nobody who reads the comment could open it.
+fn smoke_lines(url: Option<&str>, test: &SmokeTest) -> String {
     // A note is the server's words about the app's answer: nothing in it is read as markup.
     let said = test.said().replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
     let said = said.strip_prefix("GET / ").map_or_else(|| said.clone(), |rest| format!("`GET /` {rest}"));
-    let picture = test.screenshot.as_ref().map_or_else(String::new, |token| {
+    let picture = test.screenshot.as_ref().zip(url).map_or_else(String::new, |(token, url)| {
         let base = url.trim_end_matches('/');
         format!("\n\n[![The preview's front page]({base}{})]({url})", token.path())
     });
