@@ -26,7 +26,7 @@ const CONFIGS: [&dyn ConfigSource; 5] = [&BuildOutputApi, &PlatformJson, &Vercel
 pub(crate) fn say(log: &Path, text: &str) {
     let file = std::fs::OpenOptions::new().append(true).create(true).open(log);
     if let Err(error) = file.and_then(|mut file| writeln!(file, "{text}")) {
-        eprintln!("could not add a line to the build's log: {error}");
+        tracing::warn!(%error, "could not add a line to the build's log");
     }
 }
 
@@ -119,7 +119,7 @@ impl Agent {
         if crate::smoke::due(*production, worked.fresh, *again) {
             let noted = crate::smoke::later(&self.config.data_dir, project, revision, self.apps.now());
             if let Err(why) = noted {
-                eprintln!("{revision}: {why}");
+                tracing::warn!("{why}");
             }
         }
         Ok(())

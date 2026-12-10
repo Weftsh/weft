@@ -17,6 +17,7 @@ use weft_control_plane::changes::Changes;
 use weft_control_plane::loops::Loops;
 use weft_control_plane::names::{self, Publisher, Settings};
 use weft_control_plane::stopping::signalled;
+use weft_control_plane::telemetry::Events;
 use weft_control_plane::{AppState, Config, InMemory, Postgres, StoreSet, Stores, router};
 
 /// jemalloc in place of the C library's allocator (decision 0103).
@@ -30,6 +31,8 @@ const APP_KEYS: &str = "weft app keys v1";
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    // Each job's lines in its span, and its telemetry event, as product analytics too where a PostHog key is set.
+    let telemetry = weft_control_plane::telemetry::init()?;
     let config = Config::from_env(|key| std::env::var(key).ok())?;
     let sealer = match &config.secret_key {
         Some(key) => XChaChaSealer::from_hex(key)?,
@@ -49,7 +52,7 @@ async fn main() -> anyhow::Result<()> {
             let state = AppState::<Postgres>::new(stores, RandomIds, SystemClock, sealer, &config)
                 .with_changes(changes);
             let state = with_weft_app(state, &config, installations)?;
-            serve(with_github(state, &config), &config).await
+            serve(with_github(state, &config), &config, telemetry).await
         }
         None => {
             eprintln!(
@@ -84,7 +87,7 @@ async fn main() -> anyhow::Result<()> {
             );
             let state = AppState::<InMemory>::new(stores, RandomIds, SystemClock, sealer, &config);
             let state = with_weft_app(state, &config, weft_adapter_fakes::MemoryInstallations::default())?;
-            serve(with_github(state, &config), &config).await
+            serve(with_github(state, &config), &config, telemetry).await
         }
     }
 }
@@ -281,7 +284,7 @@ fn mail<S: Stores>(state: AppState<S>) -> anyhow::Result<(AppState<S>, Option<St
     }
 }
 
-async fn serve<S: Stores>(state: AppState<S>, config: &Config) -> anyhow::Result<()> {
+async fn serve<S: Stores>(state: AppState<S>, config: &Config, telemetry: Events) -> anyhow::Result<()> {
     let (state, relay) = mail(check_domains(check_reputation(bill(state, config).await?, config))?)?;
     let env = |key: &str| std::env::var(key).ok();
     eprintln!("{}", weft_control_plane::egress::said(config, relay.as_deref(), &env));
@@ -296,6 +299,7 @@ async fn serve<S: Stores>(state: AppState<S>, config: &Config) -> anyhow::Result
     let probe = weft_control_plane::uptime::probe(std::env::var("WEFT_UPTIME_VIA").ok().as_deref())
         .map_err(anyhow::Error::msg)?;
     let mut loops = Loops::of(&state, probe);
+    weft_control_plane::telemetry::start(&state, telemetry, &mut loops);
     // Answers until the control plane stops.
     let _names = publish_names(&state, config, &mut loops).await?;
     let changes = state.changes.clone();

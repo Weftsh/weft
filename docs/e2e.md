@@ -203,6 +203,7 @@ it, as its ACME client would have.
 | 158 | The Servers page says a bucket stopped answering (decision 0169): on `up.sh`'s stack on this build, with moto as the team's bucket (`e2e-weft`) and the dashboard built from this tree, moto stopped (14:10:57) and site deployed: `weft storage show` read Degraded 4 s later, and the Servers page, signed in as octocat, showed above the bucket "Degraded: the bucket stopped answering one of the team's servers. Builds made there wait on its disk and are sent once it answers." and "srv_a 20 seconds ago: the store could not write, read, delete or list: io: Connection refused (os error 111)", its time titled with the clock time, at 1280 and 390 px, nothing scrolling sideways. moto back with the bucket made again (14:11:34): `weft storage show` cleared at 14:12:18, and the page then showed no notice. With the forms that add a server and a bucket open together, the browser features had found two buttons named "Connect" and, with a cloud account's form, two fields named "Region"; after a fix the page shows "Connect the account", "Connect the bucket", "Region" and "Bucket region" | 2026-12-10 | Pass, after a fix |
 | 159 | Replicas follow how an app answers (decision 0170): on `up.sh`'s stack on this build (`WEFT_E2E_MEMORY_MB=16384`, where srv_a had no memory left for another replica), queue (acme/queue, Python's single-threaded `http.server`, 0.1 s an answer) on srv_a: 12 requests one after another, each 0.102 s at curl, and the agent kept its calm speed, 13 answers, the middle one 100.35 ms. Four clients for five seconds (15:13:39.8): each one's first four or five answers took about 394 ms, then about 190 ms, once the agent had learnt 3 in flight a replica (the router's middle answer 192.5 ms over 70, more than twice calm, its busiest replica 4) and run `web-2` beside `web`, `/who` answered by two pids in turn and `pgrep -fc 'python3 server.py'` 3, then 6; 70 answered, all 200. One replica again at 15:14:58, 74 s after the last request, the target still kept; 12 more one after another and it was forgotten. front (Node, answering several at once) given the same: 1,705 answers four at a time, the middle 0.5 ms against a calm 0.75 ms, nothing learnt, one replica | 2026-12-10 | Pass |
 | 160 | A cloud's region and token checked with the provider on connect (decision 0171): on `up.sh`'s stack on this build, against the cloud stand-in (`tools/e2e/cloud.mjs`), with a token it takes: `weft clouds connect hetzner --region fra1` exited 3 with "`fra1` is not a region where hetzner makes Weft's servers (cx22): it has ash, fsn1, hel1, hil, nbg1 and sin", digitalocean in fsn1 with its ten regions and vultr in fra1 with its thirteen; with a token starting `bad`, each provider's refusal in its own words and then the token to make (DigitalOcean's custom scopes, a Hetzner project of Weft's own, a Vultr user's policy), exit 3. Vultr's answered "Invalid API token.. An API key": after a fix the provider's full stop is said once. Nothing was kept; then hetzner in " NBG1 " (kept as nbg1), digitalocean in fra1 and vultr in ewr connected. `weft mcp`'s `connect_cloud` in fra1 answered the same refusal (`isError`). `weft clouds connect --help` lists each provider's token. In Chrome as octocat at 1280 and 390 px: the form's API token field is described by the chosen provider's token, changing with Hetzner, DigitalOcean and Vultr, and Region suggests fsn1, fra1 and ewr; Hetzner in fra1 was refused in the form with the regions it has, the token left in its field, no page error and nothing scrolling sideways | 2026-12-10 | Pass, after a fix |
+| 161 | Every job has a span and a telemetry event (decision 0172): on `up.sh`'s stack on this build, its control plane given the PostHog stand-in (`tools/e2e/posthog.mjs` on :4712, `WEFT_POSTHOG_KEY=phc_e2e`). site deployed: the control plane's log read `INFO job{id=job_v4j4vmms9mhqfys0 kind="build" key=build:rev_hgprhhdz6vneftf9 project=prj_xpg87mmh5p2xx9r0 revision=rev_hgprhhdz6vneftf9}: queued`, then "handed to the server server=srv_a attempt=1", "succeeded" and `event="job.finished" kind="build" outcome="succeeded" attempts=1 seconds=0`, and the agent's, in the same job's span, "taken lease_seconds=30" and "succeeded". A deploy of a branch that does not exist: "failed" with why on both sides, and `outcome="failed"`. `weft run site` the same with `kind="run"`. The agent paused (SIGSTOP) once it had said "taken" for a `weft run` of `sleep 8`: 30 s later the control plane wrote "stopped_responding reason=the server stopped responding on every attempt" and `outcome="stopped_responding" attempts=1 seconds=30`, and, resumed, the agent "succeeded (not reported: the lease was lost)". Paused before it had read its claim, the agent never took the job, and the control plane ended it the same way. PostHog's stand-in took each `job.finished`, under `team_default`, with attempts, kind, outcome, project and seconds, strings as every Weft event's properties are, and no reason. Lines carry no time and no colour. The agent's line for a renewal refused said the job had gone to another server, where it may only have run out: after a fix it says the control plane no longer holds the job for this server | 2026-12-10 | Pass, after a fix |
 
 ### 1. A static site
 
@@ -4998,3 +4999,26 @@ server", "Servers Weft makes in your cloud", and pick each provider: the API tok
 Region's placeholder follow it. Connect Hetzner in fra1 there and read the refusal in the form.
 
 Last run 10 December 2026: see row 160.
+
+### 161. Every job has a span and a telemetry event
+
+A job's lines, on the control plane and the server, are found by its id, and its end reaches product analytics
+(decision 0172). Start a PostHog stand-in, then the stack with the control plane pointed at it:
+
+```sh
+node tools/e2e/posthog.mjs 4712 /tmp/weft-e2e/posthog.jsonl &       # takes the key phc_e2e, refuses any other
+WEFT_POSTHOG_HOST=http://127.0.0.1:4712 WEFT_POSTHOG_KEY=phc_e2e tools/e2e/up.sh && source tools/e2e/env.sh
+$W projects create site --repo acme/site && $W deploy site
+$W deploy site --branch no-such-branch                                 # fails: the branch is not there
+$W run site "sleep 8; echo after the pause" &                          # pause the agent (kill -STOP) once it says
+                                                                       # "taken", then kill -CONT it after 30 s
+grep 'job{' /tmp/weft-e2e/cp.log /tmp/weft-e2e/agent-a.log
+jq -c 'select(.event == "job.finished")' /tmp/weft-e2e/posthog.jsonl
+```
+
+Read each job's lines under its span on both sides: queued, handed to the server, how it ended, then its
+`job.finished` with kind, outcome, attempts and seconds; the agent's "taken" and how it ended, and for the paused run
+"not reported: the lease was lost". Each `job.finished` reaches the stand-in once, under the project's team, without
+why a job failed.
+
+Last run 10 December 2026: see row 161.
