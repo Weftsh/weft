@@ -23,6 +23,12 @@ pub enum CloudError {
     NotConnected(&'static str),
     #[error("`{0}` is not a region name")]
     InvalidRegion(String),
+    #[error("`{region}` is not a region where {kind} makes Weft's servers ({size}): {}", offered_in(.offered))]
+    NoSuchRegion { kind: &'static str, region: String, size: &'static str, offered: Vec<String> },
+    /// The provider would not take the token: a wrong one, one that ran out, or one missing a permission Weft's
+    /// calls need. Says what to make in its place (decision 0171).
+    #[error("{kind} refused the token: {said}. {needs}")]
+    TokenRefused { kind: &'static str, said: String, needs: &'static str },
     #[error("max servers must be a number from 1 to {LARGEST_LIMIT}, not `{0}`")]
     InvalidLimit(String),
     #[error(
@@ -105,7 +111,13 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
             return Err(CloudError::InvalidRegion(region));
         }
         let max_servers = limit(max_servers)?;
-        provider.list(token.trim(), CLOUD_TAG).await?;
+        provider.list(token.trim(), CLOUD_TAG).await.map_err(|e| refused(kind, e))?;
+        // Checked against where the provider makes Weft's size, so an account is never kept in a region whose
+        // every server the provider would refuse (decision 0171).
+        let offered = provider.regions(token.trim(), kind.size()).await.map_err(|e| refused(kind, e))?;
+        if !offered.contains(&region) {
+            return Err(CloudError::NoSuchRegion { kind: kind.as_str(), region, size: kind.size(), offered });
+        }
         let price = priced(provider, token.trim(), &region, kind).await;
         // Connecting again (a new token, a new limit) keeps how the account is scaled.
         let scaling =
@@ -248,7 +260,7 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
             }
             Err(error) => {
                 self.store.forget(self.team, &reserved.id).await?;
-                return Err(error.into());
+                return Err(refused(kind, error));
             }
         };
         let server = CloudServer { machine: machine.id.clone(), ..reserved };
@@ -317,7 +329,7 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
         let (_, token) = self.account(server.kind).await?;
         match provider.destroy(&token, &server.machine).await {
             Ok(()) | Err(ProviderError::NotFound(_)) => {}
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(refused(server.kind, error)),
         }
         self.store.forget(self.team, &server.id).await?;
         Ok(())
@@ -331,6 +343,25 @@ fn holding(until: Option<&str>) -> String {
         None => "turn edge mode off with `weft edge disable` first, and disconnect it once the address is given back, \
                  two minutes later"
             .to_owned(),
+    }
+}
+
+/// Where a provider offers Weft's size: `it has fsn1, hel1 and nbg1`.
+fn offered_in(regions: &[String]) -> String {
+    match regions {
+        [] => "it offers that size in no region just now".to_owned(),
+        [one] => format!("it has {one}"),
+        [rest @ .., last] => format!("it has {} and {last}", rest.join(", ")),
+    }
+}
+
+/// A provider's refusal of the token, with what token to make in its place; any other error as the provider gave it.
+fn refused(kind: CloudKind, error: ProviderError) -> CloudError {
+    match error {
+        ProviderError::Refused(said) => {
+            CloudError::TokenRefused { kind: kind.as_str(), said, needs: kind.token_needs() }
+        }
+        other => CloudError::Provider(other),
     }
 }
 

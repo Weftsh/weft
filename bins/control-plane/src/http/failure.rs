@@ -105,6 +105,8 @@ impl From<CloudError> for Failure {
     fn from(error: CloudError) -> Self {
         let code = match &error {
             CloudError::InvalidRegion(_)
+            | CloudError::NoSuchRegion { .. }
+            | CloudError::TokenRefused { .. }
             | CloudError::InvalidLimit(_)
             | CloudError::Provider(ProviderError::Refused(_) | ProviderError::Rejected(_)) => {
                 ErrorCode::InvalidInput

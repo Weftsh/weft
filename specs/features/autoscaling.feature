@@ -18,7 +18,7 @@ Feature: Servers scale with load
 
   Scenario: A server is added when apps fill the ones there are, and the activity log says why
     Given a server with 600 MB is connected
-    And I ran `weft clouds connect hetzner --region fra1 --max-servers 2` with the hetzner token "provider-token"
+    And I ran `weft clouds connect hetzner --region fsn1 --max-servers 2` with the hetzner token "provider-token"
     And I ran `weft deploy shop`
     And the server took its next job
     When the autoscaler looks at the pool
@@ -29,7 +29,7 @@ Feature: Servers scale with load
 
   Scenario: A server added near the account's limit says so once, with the command that raises it
     Given a server with 600 MB is connected
-    And I ran `weft clouds connect hetzner --region fra1 --max-servers 2` with the hetzner token "provider-token"
+    And I ran `weft clouds connect hetzner --region fsn1 --max-servers 2` with the hetzner token "provider-token"
     And I ran `weft deploy shop`
     And the server took its next job
     When the autoscaler looks at the pool
@@ -38,7 +38,7 @@ Feature: Servers scale with load
 
   Scenario: A dry run says what it would do, and does nothing
     Given a server with 600 MB is connected
-    And I ran `weft clouds connect hetzner --region fra1 --max-servers 2` with the hetzner token "provider-token"
+    And I ran `weft clouds connect hetzner --region fsn1 --max-servers 2` with the hetzner token "provider-token"
     And I ran `weft clouds scaling hetzner dry-run`
     And I ran `weft deploy shop`
     And the server took its next job
@@ -49,7 +49,7 @@ Feature: Servers scale with load
 
   Scenario: With room to spare, nothing is added
     Given a server with 4096 MB is connected
-    And I ran `weft clouds connect hetzner --region fra1 --max-servers 2` with the hetzner token "provider-token"
+    And I ran `weft clouds connect hetzner --region fsn1 --max-servers 2` with the hetzner token "provider-token"
     And I ran `weft deploy shop`
     And the server took its next job
     When the autoscaler looks at the pool
@@ -60,7 +60,7 @@ Feature: Servers scale with load
   Scenario: A server Weft made that runs no apps is drained, then destroyed
     Given a server with 4096 MB is connected
     And the server took its next job
-    And I ran `weft clouds connect hetzner --region fra1 --max-servers 2` with the hetzner token "provider-token"
+    And I ran `weft clouds connect hetzner --region fsn1 --max-servers 2` with the hetzner token "provider-token"
     And I ran `weft servers create hetzner`
     And the server Weft made calls in with 4096 MB
     When the autoscaler looks at the pool
@@ -73,7 +73,7 @@ Feature: Servers scale with load
 
   Scenario: A server running an app is not destroyed, even by hand
     Given a server with 600 MB is connected
-    And I ran `weft clouds connect hetzner --region fra1 --max-servers 2` with the hetzner token "provider-token"
+    And I ran `weft clouds connect hetzner --region fsn1 --max-servers 2` with the hetzner token "provider-token"
     And I ran `weft servers create hetzner`
     And the server Weft made calls in with 8192 MB
     And I ran `weft deploy shop`
@@ -85,7 +85,7 @@ Feature: Servers scale with load
   Scenario: A server whose agent never calls in is given up on and destroyed, and scaling carries on
     Given a server with 4096 MB is connected
     And the server took its next job
-    And I ran `weft clouds connect hetzner --region fra1 --max-servers 2` with the hetzner token "provider-token"
+    And I ran `weft clouds connect hetzner --region fsn1 --max-servers 2` with the hetzner token "provider-token"
     And I ran `weft servers create hetzner`
     When 16 minutes pass
     And the autoscaler looks at the pool
@@ -99,7 +99,7 @@ Feature: Servers scale with load
   Scenario: A server Weft made that runs apps is drained by moving them to the team's other servers
     Given a server with 4096 MB is connected
     And the server took its next job
-    And I ran `weft clouds connect hetzner --region fra1 --max-servers 2` with the hetzner token "provider-token"
+    And I ran `weft clouds connect hetzner --region fsn1 --max-servers 2` with the hetzner token "provider-token"
     And I ran `weft servers create hetzner`
     And the server Weft made calls in with 8192 MB
     And I ran `weft deploy shop`
@@ -113,7 +113,7 @@ Feature: Servers scale with load
   Scenario: A server made while the cloud's answer was lost is found, and never made twice
     Given a server with 4096 MB is connected
     And the server took its next job
-    And I ran `weft clouds connect hetzner --region fra1 --max-servers 1` with the hetzner token "provider-token"
+    And I ran `weft clouds connect hetzner --region fsn1 --max-servers 1` with the hetzner token "provider-token"
     And the cloud will make the next server but lose its answer
     When I run `weft servers create hetzner`
     Then the command fails with exit code 7 saying "may have been made: it keeps its place under the limit"
@@ -129,7 +129,7 @@ Feature: Servers scale with load
 
   Scenario Outline: A server whose apps keep its processors busy adds a server in <provider>, and its busiest app moves there
     Given another server, srv_a, with 4096 MB and 2 processors calls in
-    And I ran `weft clouds connect <provider> --region fra1 --max-servers 3` with the <provider> token "provider-token"
+    And I ran `weft clouds connect <provider> --region <region> --max-servers 3` with the <provider> token "provider-token"
     And shop and blog run on srv_a
     And shop used 60% of srv_a's processors in each of the last 15 minutes
     And blog used 30% of srv_a's processors in each of the last 15 minutes
@@ -150,14 +150,14 @@ Feature: Servers scale with load
     And it prints "is quiet and has room for it"
 
     Examples:
-      | provider     |
-      | digitalocean |
-      | hetzner      |
-      | vultr        |
+      | provider     | region |
+      | digitalocean | fra1   |
+      | hetzner      | fsn1   |
+      | vultr        | ewr    |
 
   Scenario: A spike shorter than three minutes adds no server
     Given another server, srv_a, with 4096 MB and 2 processors calls in
-    And I ran `weft clouds connect hetzner --region fra1 --max-servers 3` with the hetzner token "provider-token"
+    And I ran `weft clouds connect hetzner --region fsn1 --max-servers 3` with the hetzner token "provider-token"
     And shop and blog run on srv_a
     And shop used 20% of srv_a's processors in each of the last 15 minutes
     And blog used 10% of srv_a's processors in each of the last 15 minutes
@@ -169,7 +169,7 @@ Feature: Servers scale with load
 
   Scenario: Requests rising fast enough to fill a server within ten minutes add a server before it is full
     Given another server, srv_a, with 4096 MB and 2 processors calls in
-    And I ran `weft clouds connect hetzner --region fra1 --max-servers 3` with the hetzner token "provider-token"
+    And I ran `weft clouds connect hetzner --region fsn1 --max-servers 3` with the hetzner token "provider-token"
     And shop and blog run on srv_a
     And shop's requests on srv_a rose from 100 to 800 a minute over the last 15 minutes, each taking 75 ms of CPU
     And blog used 5% of srv_a's processors in each of the last 15 minutes
@@ -180,7 +180,7 @@ Feature: Servers scale with load
 
   Scenario: An app answering slower as it is asked more moves to a quiet server
     Given another server, srv_a, with 4096 MB and 2 processors calls in
-    And I ran `weft clouds connect hetzner --region fra1 --max-servers 3` with the hetzner token "provider-token"
+    And I ran `weft clouds connect hetzner --region fsn1 --max-servers 3` with the hetzner token "provider-token"
     And shop and blog run on srv_a
     And another server, srv_b, with 4096 MB and 2 processors calls in
     And blog used 20% of srv_a's processors in each of the last 15 minutes
@@ -193,7 +193,7 @@ Feature: Servers scale with load
 
   Scenario: A server is added so the next deploy lands on room kept spare, not on a booting server
     Given a server with 900 MB is connected
-    And I ran `weft clouds connect hetzner --region fra1 --max-servers 2` with the hetzner token "provider-token"
+    And I ran `weft clouds connect hetzner --region fsn1 --max-servers 2` with the hetzner token "provider-token"
     And I ran `weft deploy shop`
     And the server took its next job
     When the autoscaler looks at the pool

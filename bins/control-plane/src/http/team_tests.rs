@@ -135,8 +135,10 @@ async fn a_member_never_sees_nor_touches_another_teams_servers() {
 
 #[tokio::test]
 async fn a_member_never_sees_nor_touches_another_teams_clouds_or_activity() {
-    let cloud = weft_adapter_fakes::FakeCloud::for_token("provider-token");
-    let state = state().with_cloud(weft_domain::CloudKind::Hetzner, cloud);
+    let hetzner = weft_domain::CloudKind::Hetzner;
+    let cloud = weft_adapter_fakes::FakeCloud::for_token("provider-token")
+        .offering(hetzner.size(), &["fra1", "nbg1"]);
+    let state = state().with_cloud(hetzner, cloud);
     let app = router(state.clone());
     let connect = |region: &str| json!({"provider": "hetzner", "region": region, "max_servers": "2", "token": "provider-token"});
     assert_eq!(

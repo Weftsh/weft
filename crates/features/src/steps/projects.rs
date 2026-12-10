@@ -79,8 +79,13 @@ pub(crate) async fn start_control_plane(world: &mut Weft, sign_in: bool, open_si
     if world.github_app.is_none() {
         state = state.with_pull_requests(pull_requests);
     }
-    // Every cloud is one account in memory, which the token `provider-token` may use, in `fra1`.
-    let cloud = std::sync::Arc::new(weft_adapter_fakes::FakeCloud::for_token("provider-token"));
+    // Every cloud is one account in memory, which the token `provider-token` may use, offering each provider's size
+    // in some of that provider's own regions (decision 0171).
+    let cloud = weft_adapter_fakes::FakeCloud::for_token("provider-token")
+        .offering(weft_domain::CloudKind::DigitalOcean.size(), &["ams3", "fra1", "nyc1"])
+        .offering(weft_domain::CloudKind::Hetzner.size(), &["fsn1", "hel1", "nbg1"])
+        .offering(weft_domain::CloudKind::Vultr.size(), &["ams", "ewr", "fra"]);
+    let cloud = std::sync::Arc::new(cloud);
     world.cloud = Some(std::sync::Arc::clone(&cloud));
     for kind in weft_domain::CloudKind::ALL {
         state = state.with_cloud(kind, std::sync::Arc::clone(&cloud));
