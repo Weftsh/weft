@@ -1,29 +1,12 @@
 use std::collections::BTreeSet;
 
 use weft_domain::network::NetworkName;
-use weft_domain::{
-    AccessPolicy, ProjectSlug, RepoRef, Revision, RevisionId, RevisionStatus, ServerId, TeamId, Timestamp,
-};
+use weft_domain::{Revision, RevisionId, RevisionStatus, ServerId, TeamId, Timestamp};
 
 use super::*;
+use crate::fixtures::project;
 
 const OURS: OurDomains<'static> = OurDomains { platform: "weft.app", previews: "weft.page" };
-
-fn project(name: &str) -> Project {
-    Project {
-        id: ProjectId::parse(&format!("prj_{name}")).unwrap(),
-        team: TeamId::parse("team_a").unwrap(),
-        name: ProjectSlug::parse(name).unwrap(),
-        repo: RepoRef::parse(&format!("acme/{name}")).unwrap(),
-        root: None,
-        access: AccessPolicy::default(),
-        freeze: weft_domain::FreezePolicy::default(),
-        firewall: weft_domain::Firewall::default(),
-        production_branch: "main".to_owned(),
-        build: Default::default(),
-        created_at: Timestamp::from_millis(0),
-    }
-}
 
 /// What `project` routes: the newest ready build of each of `branches` (`rev_<project>_<i>`), newest first, and the
 /// revision production serves.
