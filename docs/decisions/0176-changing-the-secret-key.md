@@ -52,10 +52,13 @@ change the key without losing a value, refusing a server, or taking an app down?
   - The status lists the projects that have a deployment in service still keyed under the old key. A deploy, a
     variable change (decision 0109) or a rollback to a revision built since the switch gives it the new key. Ending
     the rotation before that cuts those apps off from Weft's API and their jobs.
-- **Routers accept a grant under either key until the end.** The routing table hands each router every public key
-  the control plane checks grants under. So a router accepts a share link made before the switch, and a sign-in
-  made after it, without waiting for its table. Once the rotation ends, grants signed under the old key stop at
-  every router as its table arrives. Preview sessions sign in again; share links are made again.
+- **Routers accept a grant under either key until the end.** From the moment a control plane accepts the next key,
+  the routing table names every public key it checks grants under (`keys`, the one it signs with first) beside the
+  one it signs with (`key`). So by the switch, every router that has had its table since accepts a sign-in made
+  under the new key, and a share link, a preview session or a log grant made before the switch still opens. Once
+  the rotation ends, the table names one key again, and grants signed under the old key stop at every router as
+  its table arrives: preview sessions sign in again, and share links are made again. A router of a release before
+  this reads only `key`, so it takes only grants under the key the control plane signs with.
 - **A control plane refuses to start holding no key some sealed value is under.** Before it serves, it tries every
   sealed value it keeps under the keys it holds. If any opens under none of them, it says how many there are and which
   variable would open them, and stops. This stops an operator who ends too early, or who starts one control

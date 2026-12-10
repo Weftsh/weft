@@ -260,9 +260,24 @@ impl RouterState {
         })
     }
 
-    /// The public key the control plane signs grants and share links with, from the newest routes.json.
-    pub(crate) fn signing_key(&self) -> Option<String> {
-        self.table(|table| table.key.clone().or_else(|| table.sign_in.as_ref().map(|s| s.key.clone())))
+    /// The public keys a grant or share link may be signed under, from the newest routes.json: every key the control
+    /// plane checks grants under while its secret key changes (decision 0176), else the one it signs with.
+    pub(crate) fn signing_keys(&self) -> Vec<String> {
+        self.table(|table| {
+            if !table.keys.is_empty() {
+                return table.keys.clone();
+            }
+            let key = table.key.clone().or_else(|| table.sign_in.as_ref().map(|s| s.key.clone()));
+            key.into_iter().collect()
+        })
+    }
+
+    /// Whether `signature` over `message` was made under a key grants may be signed under.
+    pub(crate) fn signed(&self, message: &[u8], signature: &[u8]) -> bool {
+        use weft_ports::SignatureCheck;
+        self.signing_keys()
+            .iter()
+            .any(|key| weft_adapter_crypto::Ed25519Check.verify(key, message, signature))
     }
 
     /// The project's access policy, from the newest routes.json (decision 0019): the default when the table
@@ -368,4 +383,4 @@ impl RouterState {
 
 #[cfg(test)]
 #[path = "state_tests.rs"]
-mod tests;
+pub(crate) mod tests;

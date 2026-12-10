@@ -86,3 +86,43 @@ fn a_request_finds_the_name_a_change_another_is_reading_adds() {
     let unknown = state.match_route("elsewhere.weft.test", false);
     assert!(unknown.is_none(), "a name the newest table lacks is still unknown");
 }
+
+/// Has the routing table in `dir` name `keys` as a control plane changing its secret key does (decision 0176): the
+/// first the one it signs with, in `key` and sign-in's, and every one in `keys`; one key alone is named as a
+/// settled control plane names it, with no `keys`.
+pub(crate) fn naming_keys(dir: &std::path::Path, keys: &[String]) {
+    let path = dir.join("routes.json");
+    let mut table: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let table = table.as_object_mut().unwrap();
+    table.insert("key".to_owned(), serde_json::json!(keys[0]));
+    if let Some(sign_in) = table.get_mut("sign_in").and_then(serde_json::Value::as_object_mut) {
+        sign_in.insert("key".to_owned(), serde_json::json!(keys[0]));
+    }
+    table.remove("keys");
+    if keys.len() > 1 {
+        table.insert("keys".to_owned(), serde_json::json!(keys));
+    }
+    std::fs::write(path, serde_json::Value::Object(table.clone()).to_string()).unwrap();
+}
+
+#[test]
+fn checks_under_every_key_a_changing_control_plane_names_and_its_one_key_otherwise() {
+    use weft_ports::Signer;
+    let (old, new) =
+        (weft_adapter_crypto::Ed25519Signer::ephemeral(), weft_adapter_crypto::Ed25519Signer::ephemeral());
+    let dir = weft_testkit::TempDir::new("router-state");
+    std::fs::write(dir.path().join("routes.json"), r#"{"routes": []}"#).unwrap();
+    let state = RouterState::new(dir.path());
+    let (by_old, by_new) = (old.sign(b"grant"), new.sign(b"grant"));
+    assert!(!state.signed(b"grant", &by_old), "a table that names no key believes no grant");
+
+    naming_keys(dir.path(), &[new.public_key(), old.public_key()]);
+    assert_eq!(state.signing_keys(), [new.public_key(), old.public_key()]);
+    assert!(state.signed(b"grant", &by_old) && state.signed(b"grant", &by_new));
+    assert!(!state.signed(b"another grant", &by_old), "a signature over something else");
+
+    naming_keys(dir.path(), &[new.public_key()]);
+    assert_eq!(state.signing_keys(), [new.public_key()]);
+    assert!(state.signed(b"grant", &by_new));
+    assert!(!state.signed(b"grant", &by_old), "the old key, once the change is over");
+}

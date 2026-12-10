@@ -170,3 +170,26 @@ async fn reads_no_link_in_the_projects_folder() {
     assert!(body.contains("listening on 3000"), "{body}");
     assert!(!body.contains("another folder"), "{body}");
 }
+
+#[tokio::test]
+async fn opens_to_a_grant_made_before_the_control_planes_key_changed_until_the_change_is_over() {
+    let (old, new) = (Ed25519Signer::ephemeral(), Ed25519Signer::ephemeral());
+    let dir = data(&old);
+    let before = grant(&old, "prj_shop", "shop.weft.test", NOW);
+    let after = grant(&new, "prj_shop", "shop.weft.test", NOW);
+    crate::state::tests::naming_keys(dir.path(), &[new.public_key(), old.public_key()]);
+    assert_eq!(
+        ask(&dir, Method::GET, "shop.weft.test", &before).await.status(),
+        StatusCode::OK,
+        "the old key"
+    );
+    assert_eq!(
+        ask(&dir, Method::GET, "shop.weft.test", &after).await.status(),
+        StatusCode::OK,
+        "the new key"
+    );
+
+    crate::state::tests::naming_keys(dir.path(), &[new.public_key()]);
+    assert_eq!(ask(&dir, Method::GET, "shop.weft.test", &before).await.status(), StatusCode::NOT_FOUND);
+    assert_eq!(ask(&dir, Method::GET, "shop.weft.test", &after).await.status(), StatusCode::OK);
+}

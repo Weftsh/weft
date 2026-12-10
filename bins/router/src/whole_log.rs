@@ -13,10 +13,8 @@ use axum::body::{Body, Bytes};
 use axum::http::{HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use hyper::body::Frame;
-use weft_adapter_crypto::Ed25519Check;
 use weft_contracts::{AgentLogLine, Kept, RouterGrant, WHOLE_LOG_DIR, whole_log_line};
 use weft_domain::ProjectId;
-use weft_ports::SignatureCheck;
 
 use crate::proxy::plain as text;
 use crate::state::RouterState;
@@ -57,7 +55,7 @@ pub(crate) fn answer(state: &RouterState, host: &str, project: &str, method: &Me
     response
 }
 
-/// The project a good grant for what `kept` names in the request opens: signed with the key the routing table names,
+/// The project a good grant for what `kept` names in the request opens: signed under a key the routing table names,
 /// for this host and the project it routes, still current.
 pub(crate) fn granted(
     state: &RouterState,
@@ -66,10 +64,8 @@ pub(crate) fn granted(
     uri: &Uri,
     kept: Kept,
 ) -> Option<ProjectId> {
-    let key = state.signing_key()?;
     let text = crate::preview::query(uri, "grant")?;
-    let grant =
-        RouterGrant::decode(&text, kept, |json, signature| Ed25519Check.verify(&key, json, signature))?;
+    let grant = RouterGrant::decode(&text, kept, |json, signature| state.signed(json, signature))?;
     if grant.project != routed || !grant.holds(host, state.clock.now()) {
         return None;
     }

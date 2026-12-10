@@ -87,6 +87,8 @@ pub(super) async fn table_for<S: Stores>(
     let calls = calls(&projects, &routed, &placements, &networks, &servers, ours);
     let (bypass, sign_in) = openers(state, team, &ids).await?;
     let key = Some(state.signer.public_key());
+    // While the secret key changes, a grant signed under either key is good at every router (decision 0176).
+    let keys = state.secret_keys.as_ref().map(|keys| keys.signer.public_keys()).filter(|keys| keys.len() > 1);
     // The team's servers, as the moves or the edge read them: none were read while neither touches this server.
     let records = if parts.records.is_empty() { edge.records.clone() } else { parts.records };
     let (edge, forwarders) = edge.role(&elsewhere, &placements, parts.forwarders);
@@ -98,6 +100,7 @@ pub(super) async fn table_for<S: Stores>(
         access,
         firewalls,
         key,
+        keys: keys.unwrap_or_default(),
         forwarders,
         edge,
         wildcard,
