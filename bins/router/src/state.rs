@@ -138,7 +138,8 @@ impl RouterState {
     /// The addresses whose `X-Forwarded-For` names the visitor: the proxies in front of this router, and the team's
     /// servers forwarding here for apps that moved here (decision 0071).
     pub(crate) fn trusted(&self) -> Vec<weft_domain::IpNet> {
-        let forwarders = self.table(|table| table.forwarders.clone());
+        // A forwarder with a key is believed over the channel alone (decision 0167, `hopped`), never by its address.
+        let forwarders = self.table(|table| crate::peers::believed_by_address(table));
         let forwarders = forwarders.into_iter().map(weft_domain::IpNet::host);
         self.trusted_proxies.iter().copied().chain(forwarders).collect()
     }

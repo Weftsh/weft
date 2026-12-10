@@ -23,10 +23,10 @@ use crate::calls::tests::NOW;
 use crate::hop::{HOP_CALLER, HopKey};
 use crate::{Certificates, Forwarder, RouterState, router};
 
-const WEB: &str = "web.weft.test";
-const API: &str = "api.weft.test";
-const HERE: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
-const THERE: IpAddr = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 2));
+pub(crate) const WEB: &str = "web.weft.test";
+pub(crate) const API: &str = "api.weft.test";
+pub(crate) const HERE: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
+pub(crate) const THERE: IpAddr = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 2));
 
 /// An app that answers with the host it was asked at, who the server said called, any hop header it was sent, and who
 /// the router said asked.
@@ -55,7 +55,7 @@ fn app_entry(project: &str, name: &str, revision: &str, server: &str, host: &str
 
 /// acme's calls, as a server's table lists them: web and api share the network `shop`, web runs on `web_on` and api
 /// on `api_on`, and the servers' routers are known by `servers` (id, address, key).
-fn calls(web_on: &str, api_on: &str, servers: &[(&str, IpAddr, &str)]) -> Value {
+pub(crate) fn calls(web_on: &str, api_on: &str, servers: &[(&str, IpAddr, &str)]) -> Value {
     let servers: Vec<Value> = servers
         .iter()
         .map(|(id, address, key)| json!({"id": id, "address": address, "router_key": key}))
@@ -71,7 +71,11 @@ fn calls(web_on: &str, api_on: &str, servers: &[(&str, IpAddr, &str)]) -> Value 
 }
 
 /// A server's data: its routes, `calls`, and api's app answering where it runs here.
-async fn server(public: &[(&str, &str, &str)], private: &[(&str, &str, &str)], calls: &Value) -> TempDir {
+pub(crate) async fn server(
+    public: &[(&str, &str, &str)],
+    private: &[(&str, &str, &str)],
+    calls: &Value,
+) -> TempDir {
     let dir = TempDir::new("router-crossing");
     let route = |(host, project, revision): &(&str, &str, &str)| json!({"host": host, "project": project, "revision": revision, "environment": "production"});
     let table = json!({"routes": public.iter().map(route).collect::<Vec<_>>(),
@@ -98,14 +102,14 @@ async fn server(public: &[(&str, &str, &str)], private: &[(&str, &str, &str)], c
 }
 
 /// The key a server's router proves itself with, made in its data directory, and how the table writes it.
-fn key(dir: &TempDir) -> (RouterKey, String) {
+pub(crate) fn key(dir: &TempDir) -> (RouterKey, String) {
     let key = RouterKey::kept_at(&dir.path().join(ROUTER_KEY_FILE)).unwrap();
     let public = key.public_key();
     (key, public)
 }
 
 /// A router for `dir`, reaching the others on `port` and proving itself with `key`.
-fn router_at(dir: &TempDir, port: u16, key: Option<&RouterKey>) -> Arc<RouterState> {
+pub(crate) fn router_at(dir: &TempDir, port: u16, key: Option<&RouterKey>) -> Arc<RouterState> {
     let mut forwarder = Forwarder::tls(1, port, rustls::RootCertStore::empty());
     if let Some(key) = key {
         forwarder = forwarder.with_hop(HopKey::of(key).unwrap());
@@ -114,7 +118,7 @@ fn router_at(dir: &TempDir, port: u16, key: Option<&RouterKey>) -> Arc<RouterSta
 }
 
 /// Serves HTTPS for `state` on 127.0.0.2, on a port of its own, which it returns.
-async fn serve_there(dir: &TempDir, state: Arc<RouterState>) -> u16 {
+pub(crate) async fn serve_there(dir: &TempDir, state: Arc<RouterState>) -> u16 {
     let listener = tokio::net::TcpListener::bind((THERE, 0)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let certificates = Arc::new(Certificates::load(dir.path().join("certs"), TestCa::new().unwrap()));
@@ -123,7 +127,7 @@ async fn serve_there(dir: &TempDir, state: Arc<RouterState>) -> u16 {
 }
 
 /// What a call web's production makes to `http://api.internal/orders` answered, made through `state`.
-async fn called(state: &Arc<RouterState>, headers: &[(&str, &str)]) -> (StatusCode, String) {
+pub(crate) async fn called(state: &Arc<RouterState>, headers: &[(&str, &str)]) -> (StatusCode, String) {
     let mut request = Request::builder().uri("/orders").header("host", "api.internal");
     for (name, value) in headers {
         request = request.header(*name, *value);

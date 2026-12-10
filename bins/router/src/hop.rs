@@ -21,10 +21,20 @@ pub(crate) const HOP_NAME: &str = "hop.weft.internal";
 /// only from the server that runs that revision, by its own table.
 pub(crate) const HOP_CALLER: &str = "x-weft-hop-caller";
 
+/// The header a visitor's request carries over the channel when the router at an app's old server or an edge server
+/// sends it on: the visitor's address, which the router it reaches believes only from a server its table says forwards
+/// to it, by the key it proved itself with.
+pub(crate) const HOP_VISITOR: &str = "x-weft-hop-visitor";
+
+/// Beside `HOP_VISITOR`: `https` when the visitor came over TLS, else `http`.
+pub(crate) const HOP_PROTO: &str = "x-weft-hop-proto";
+
 /// What a router proves itself with in the channel: its key, and a certificate for `HOP_NAME` that holds it.
 pub struct HopKey {
     certificate: CertificateDer<'static>,
     private_key: Vec<u8>,
+    /// The key itself, which signs what this router says outside the channel (an edge server's PROXY header).
+    key: RouterKey,
 }
 
 impl std::fmt::Debug for HopKey {
@@ -37,7 +47,18 @@ impl HopKey {
     /// The channel's certificate for `key`.
     pub fn of(key: &RouterKey) -> Result<Self, String> {
         let made = key.certificate(HOP_NAME)?;
-        Ok(Self { certificate: CertificateDer::from(made.certificate), private_key: made.private_key })
+        let certificate = CertificateDer::from(made.certificate);
+        Ok(Self { certificate, private_key: made.private_key, key: key.clone() })
+    }
+
+    /// The public half of this router's key, as its agent reports it and the team's routing tables name it.
+    pub(crate) fn public_key(&self) -> String {
+        self.key.public_key()
+    }
+
+    /// `message` signed with this router's key.
+    pub(crate) fn sign(&self, message: &[u8]) -> Vec<u8> {
+        self.key.sign(message)
     }
 
     fn private_key(&self) -> PrivateKeyDer<'static> {

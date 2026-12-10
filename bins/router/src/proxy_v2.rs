@@ -1,6 +1,7 @@
 //! The PROXY protocol's second version (decision 0086), HAProxy's binary header: what an edge server's router writes
 //! before the bytes of a connection it passes on, naming the visitor, and what the router it reaches reads before the
-//! TLS that follows. Only TCP over IPv4 or IPv6 is written or believed; a header's extensions are skipped.
+//! TLS that follows. Only TCP over IPv4 or IPv6 is written or believed; a header's extensions are skipped, but for the
+//! one Weft's routers sign it with (`signed_pass`), which `extension` finds.
 
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 
@@ -51,6 +52,58 @@ pub fn header(visitor: SocketAddr, local: SocketAddr) -> Vec<u8> {
     header.extend_from_slice(&visitor.port().to_be_bytes());
     header.extend_from_slice(&local.port().to_be_bytes());
     header
+}
+
+/// `header` with one extension of `kind` added, whose value `value` makes from what the header says before it (as
+/// `said` reads it back), so it can sign that.
+pub(crate) fn with_extension(mut header: Vec<u8>, kind: u8, value: impl FnOnce(&[u8]) -> Vec<u8>) -> Vec<u8> {
+    let value = value(&said(&header).unwrap_or_default());
+    let (Ok(length), Some(&[high, low])) = (u16::try_from(value.len()), header.get(14..FIXED)) else {
+        return header;
+    };
+    let Some(after) =
+        u16::from_be_bytes([high, low]).checked_add(3).and_then(|after| after.checked_add(length))
+    else {
+        return header;
+    };
+    header.splice(14..FIXED, after.to_be_bytes());
+    header.push(kind);
+    header.extend_from_slice(&length.to_be_bytes());
+    header.extend_from_slice(&value);
+    header
+}
+
+/// What a whole `header` says of the connection, as a signature covers it: its command, its family, and both
+/// addresses and ports; none for bytes that are not such a header.
+pub fn said(header: &[u8]) -> Option<Vec<u8>> {
+    let (command, family) = (*header.get(12)?, *header.get(13)?);
+    let addresses = header.get(FIXED..FIXED + addresses_of(family)?)?;
+    Some([[command, family].as_slice(), addresses].concat())
+}
+
+/// The value of the first extension of `kind` in a whole `header`, as `read` took it; none when it has no such one.
+pub fn extension(header: &[u8], kind: u8) -> Option<&[u8]> {
+    let [high, low] = header.get(14..FIXED)?.try_into().ok()?;
+    let end = FIXED + usize::from(u16::from_be_bytes([high, low]));
+    let mut rest = header.get(FIXED + addresses_of(*header.get(13)?)?..end)?;
+    while let [found, high, low, more @ ..] = rest {
+        let length = usize::from(u16::from_be_bytes([*high, *low]));
+        let value = more.get(..length)?;
+        if *found == kind {
+            return Some(value);
+        }
+        rest = more.get(length..)?;
+    }
+    None
+}
+
+/// How many bytes the addresses and ports of `family` take.
+const fn addresses_of(family: u8) -> Option<usize> {
+    match family {
+        TCP4 => Some(12),
+        TCP6 => Some(36),
+        _ => None,
+    }
 }
 
 /// The header at the start of `bytes`: `None` while more bytes are needed to read it, else how many bytes it took and
@@ -139,6 +192,45 @@ mod tests {
         bytes.splice(14..16, 17_u16.to_be_bytes());
         bytes.extend_from_slice(&[0x04, 0x00, 0x02, b'o', b'k']);
         assert_eq!(read(&bytes), Ok(Some((33, Some(at("198.51.100.7:50000"))))));
+    }
+
+    #[test]
+    fn carries_an_extension_over_what_it_says_and_finds_it_again() {
+        for visitor in ["198.51.100.7:50000", "[2001:db8::7]:50000"] {
+            let plain = header(at(visitor), at("203.0.113.10:443"));
+            let mut covered = Vec::new();
+            let written = with_extension(plain.clone(), 0xE0, |said| {
+                covered = said.to_vec();
+                b"signed".to_vec()
+            });
+            assert_eq!(said(&written), said(&plain), "the extension is not part of what it says");
+            assert_eq!(covered, said(&plain).unwrap());
+            assert_eq!(read(&written), Ok(Some((written.len(), Some(at(visitor))))), "and it still reads");
+            assert_eq!(extension(&written, 0xE0), Some(b"signed".as_slice()));
+            assert_eq!(extension(&written, 0xE1), None, "another kind");
+            assert_eq!(extension(&plain, 0xE0), None, "a header with none");
+        }
+    }
+
+    #[test]
+    fn says_its_command_family_and_both_addresses_and_ports() {
+        let written = header(at("198.51.100.7:50000"), at("203.0.113.10:443"));
+        let said = said(&written).unwrap();
+        assert_eq!(said.len(), 14);
+        assert_eq!(said.get(..2), Some([PROXY, TCP4].as_slice()));
+        assert_eq!(said.get(2..), written.get(16..));
+    }
+
+    #[test]
+    fn finds_an_extension_after_others_and_none_past_the_headers_end() {
+        let mut bytes = header(at("198.51.100.7:50000"), at("203.0.113.10:443"));
+        bytes.splice(14..16, 22_u16.to_be_bytes());
+        bytes.extend_from_slice(&[0x04, 0x00, 0x02, b'o', b'k', 0xE0, 0x00, 0x02, b'h', b'i']);
+        assert_eq!(extension(&bytes, 0xE0), Some(b"hi".as_slice()));
+        bytes.splice(14..16, 19_u16.to_be_bytes());
+        assert_eq!(extension(&bytes, 0xE0), None, "an extension cut by the header's own length");
+        bytes.splice(14..16, 17_u16.to_be_bytes());
+        assert_eq!(extension(&bytes, 0xE0), None, "one it does not reach");
     }
 
     #[test]

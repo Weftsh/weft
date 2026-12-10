@@ -15,7 +15,7 @@ use weft_adapter_crypto::ed25519_spki;
 use weft_contracts::{CallServer, Calls};
 
 use crate::calls::{Caller, Decided};
-use crate::hop::{HOP_CALLER, peer_key};
+use crate::hop::{HOP_CALLER, HOP_PROTO, HOP_VISITOR, peer_key};
 use crate::proxy::{self, Via, plain as text};
 use crate::state::RouterState;
 
@@ -54,8 +54,10 @@ pub(crate) async fn send(
     let Ok(revision) = HeaderValue::from_str(&caller.revision) else {
         return text(StatusCode::FORBIDDEN, "This app is in none of its team's networks.");
     };
-    // Whatever the app wrote here is replaced: only this router says which app called.
+    // Whatever the app wrote here is replaced: only this router says which app called, and no app names a visitor.
     request.headers_mut().insert(HOP_CALLER, revision);
+    request.headers_mut().remove(HOP_VISITOR);
+    request.headers_mut().remove(HOP_PROTO);
     let path = request.uri().path_and_query().map_or("/", |path| path.as_str()).to_owned();
     let asked =
         request.headers().get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or(target).to_owned();
@@ -71,13 +73,12 @@ fn running(calls: &Calls, host: &str) -> Option<(CallServer, Vec<u8>)> {
     Some((server.clone(), ed25519_spki(&server.router_key)?))
 }
 
-/// How this router takes the channel: from the routers of the servers its table lists, each by its key; not at all
-/// while it lists none, or while this router has no key of its own.
+/// How this router takes the channel: from the routers of the servers its table lists, each by its key (those carrying
+/// calls and those forwarding visitors); not at all while it lists none, or while this router has no key of its own.
 pub(crate) fn listening(state: &RouterState) -> Option<Arc<rustls::ServerConfig>> {
     let hop = state.forwarder.hop()?;
     let allowed: Vec<Vec<u8>> = state.table(|table| {
-        let servers = table.calls.as_ref().map(|calls| calls.servers.as_slice()).unwrap_or_default();
-        servers.iter().filter_map(|server| ed25519_spki(&server.router_key)).collect()
+        crate::peers::listed(table).filter_map(|server| ed25519_spki(&server.router_key)).collect()
     });
     if allowed.is_empty() {
         return None;
@@ -100,9 +101,8 @@ pub(crate) fn from(
 ) -> Option<Hopped> {
     let key = peer_key(certificates)?;
     let server = state.table(|table| {
-        let calls = table.calls.as_ref()?;
-        let server =
-            calls.servers.iter().find(|server| ed25519_spki(&server.router_key).as_ref() == Some(&key))?;
+        let mut listed = crate::peers::listed(table);
+        let server = listed.find(|server| ed25519_spki(&server.router_key).as_ref() == Some(&key))?;
         Some(server.id.clone())
     })?;
     Some(Hopped { server, address })
@@ -123,4 +123,4 @@ pub(crate) fn caller(request: &mut hyper::Request<hyper::body::Incoming>, from: 
 
 #[cfg(test)]
 #[path = "crossing_tests.rs"]
-mod tests;
+pub(crate) mod tests;

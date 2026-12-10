@@ -111,6 +111,7 @@ Feature: Edge mode: one address for every app of a team, which survives a server
     And it passes shop.weft.test to 95.217.0.10
     And it passes shop.co.uk to 95.217.0.10
     And the 8192 MB server's routing table believes the visitor's address from the 4096 and 2048 MB servers
+    And the 8192 MB server's routing table knows the 4096 and 2048 MB servers' routers by their keys
 
   Scenario: A custom domain's record points at the edge address
     Given the servers Weft made in hetzner have called in with 4096 and 2048 MB

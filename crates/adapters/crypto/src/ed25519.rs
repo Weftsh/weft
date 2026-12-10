@@ -12,6 +12,7 @@ use crate::KeyError;
 /// What the derivation is for, so the same secret key never signs and seals with the same bytes.
 const PURPOSE: &[u8] = b"weft preview grants v1";
 
+#[derive(Clone)]
 pub struct Ed25519Signer {
     key: SigningKey,
 }
