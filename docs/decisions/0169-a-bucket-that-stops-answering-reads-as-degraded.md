@@ -60,3 +60,8 @@ answer, and where is it shown?
   diagnose` say so, and stop once the policy allows writes again and a minute has passed.
 - By hand (`docs/e2e.md`, flow 157): the real binaries with moto as the bucket, stopped and started again; the notice
   within a second of the first refused call, the same through `weft mcp`, and gone 70 s after the bucket was back.
+- `dashboard/storage.feature`, "A bucket that stops answering a server says so above it, until the server finds it
+  answering again": the Servers page, against the real control plane, names the server and why above the bucket, axe
+  finds nothing at desktop and phone widths, and the notice goes once the server says the bucket answers.
+- By hand (`docs/e2e.md`, flow 158): the same outage read on the Servers page at 1280 and 390 px, and gone once the
+  bucket answered again.

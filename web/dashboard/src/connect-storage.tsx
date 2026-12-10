@@ -126,7 +126,7 @@ export function ConnectStorage({ onConnected }: { onConnected: (said?: string) =
         />
         <TextField
           name="region"
-          label="Region"
+          label="Bucket region"
           required
           autoComplete="off"
           spellCheck={false}
@@ -168,7 +168,7 @@ export function ConnectStorage({ onConnected }: { onConnected: (said?: string) =
       <Policy bucket={typed.bucket} prefix={typed.prefix} />
       <div>
         <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>
-          {pending ? "Checking the bucket…" : "Connect"}
+          {pending ? "Checking the bucket…" : "Connect the bucket"}
         </Button>
       </div>
       {error ? <Notice tone="error">{error}</Notice> : null}

@@ -3,7 +3,8 @@
 // The team's own bucket on the Servers page (decision 0046): where its servers keep their builds, so an app moves to
 // another server without building again. The heading says where builds are kept now; its button opens the form
 // that connects a bucket (or another one, which replaces it). A connected bucket shows where it is and the key's id,
-// never the secret, and is disconnected once its name is typed. The form loads when it is opened.
+// never the secret, and is disconnected once its name is typed. The form loads when it is opened. A bucket that has
+// stopped answering a server says so above it, server by server (decision 0169).
 
 import { call, type StorageStatus } from "@weft/sdk";
 import { Card, Confirm, Notice } from "@weft/ui";
@@ -14,11 +15,12 @@ import { kept, place } from "./storage-words.ts";
 import type { Read } from "./use-operation.ts";
 
 const ConnectStorage = later(() => import("./connect-storage.tsx").then((m) => m.ConnectStorage));
+const BucketDegraded = later(() => import("./bucket-degraded.tsx").then((m) => m.BucketDegraded), true);
 
 export function Storage({ read, onChanged }: { read: Read<StorageStatus>; onChanged: () => void }) {
   if (read.error) return <Notice tone="error">{read.error.message}</Notice>;
   if (!read.data) return null;
-  const { bucket } = read.data;
+  const { bucket, degraded } = read.data;
   const disconnect = async () => {
     await call("storage.disconnect", {});
     onChanged();
@@ -49,6 +51,7 @@ export function Storage({ read, onChanged }: { read: Read<StorageStatus>; onChan
           </Card>
         )}
       </Reveal>
+      {bucket && degraded.length > 0 ? <BucketDegraded servers={degraded} /> : null}
       {bucket ? (
         <div
           aria-label="The team's bucket"

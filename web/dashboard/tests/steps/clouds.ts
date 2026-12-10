@@ -60,7 +60,7 @@ async function connect(page: import("@playwright/test").Page, region: string, ma
   await advanced(form);
   await form.getByRole("textbox", { name: "Most servers" }).fill(String(max));
   await form.getByRole("textbox", { name: "API token" }).fill(secret);
-  await form.getByRole("button", { name: "Connect" }).click();
+  await form.getByRole("button", { name: "Connect the account" }).click();
   // What the API answered: the notice that it connected, where the form was, or its refusal in the form.
   await expect(page.getByText(/^Connected /).or(form.getByRole("alert"))).toBeVisible();
 }

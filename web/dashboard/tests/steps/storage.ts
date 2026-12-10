@@ -9,7 +9,20 @@ import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { staysShutUntilTyped, startConfirming, typeAndConfirm } from "./confirm.ts";
-import { advanced, asOperator, heldByAField, reveal, S3, test } from "./fixtures.ts";
+import {
+  advanced,
+  asAgent,
+  asOperator,
+  type Claimed,
+  heldByAField,
+  MEMORY_MB,
+  report,
+  reveal,
+  S3,
+  SERVER,
+  SERVER_ADDRESS,
+  test,
+} from "./fixtures.ts";
 
 const { Given, When, Then } = createBdd(test);
 
@@ -26,8 +39,8 @@ const form = (page: Page) => page.getByRole("form", { name: "Connect a bucket" }
 async function fill(page: Page, bucket: string, prefix: string, key: string): Promise<void> {
   await reveal(page, "Connect a bucket");
   await form(page).getByRole("textbox", { name: "Endpoint" }).fill(S3);
-  await form(page).getByRole("textbox", { name: "Bucket" }).fill(bucket);
-  await form(page).getByRole("textbox", { name: "Region" }).fill("eu-central-1");
+  await form(page).getByRole("textbox", { name: "Bucket", exact: true }).fill(bucket);
+  await form(page).getByRole("textbox", { name: "Bucket region" }).fill("eu-central-1");
   await advanced(form(page));
   await form(page).getByRole("textbox", { name: "Prefix" }).fill(prefix);
   await form(page).getByRole("textbox", { name: "Access key id" }).fill(key);
@@ -47,7 +60,7 @@ Given("the team's bucket is {string}", async ({ request }, bucket: string) => {
 
 When("I connect the bucket {string} with the key {string}", async ({ page }, bucket: string, key: string) => {
   await fill(page, bucket, "weft", key);
-  await form(page).getByRole("button", { name: "Connect" }).click();
+  await form(page).getByRole("button", { name: "Connect the bucket" }).click();
   // What the API answered: the notice that it connected, where the form was, or its refusal in the form.
   await expect(page.getByText(/^Connected |^the credentials /)).toBeVisible();
 });
@@ -103,4 +116,35 @@ Then("the secret field is marked secret for a browser agent", async ({ page }) =
   // The form closed once the bucket connected: the field is the same when it is opened again.
   if ((await form(page).count()) === 0) await reveal(page, "Use another bucket");
   await expect(form(page).getByLabel("Secret access key")).toHaveAttribute("data-agent-secret", /.*/);
+});
+
+/** Plays the test server's agent saying, on its claims, why the bucket does not answer it, or that it does. A build
+ * waiting for the server is reported built, as `buildEverything` does, so none is left held; the last claim says it. */
+async function sayOfTheBucket(request: APIRequestContext, away: string | undefined): Promise<void> {
+  const hello = { server: SERVER, memory_mb: MEMORY_MB, address: SERVER_ADDRESS, bucket_away: away };
+  for (let built = 1; ; built += 1) {
+    const { job } = (await asAgent(request, "/v1/agent/claim", hello)) as { job?: Claimed };
+    if (!job) return;
+    await report(request, job, { succeeded: true, commit: built.toString(16).padStart(40, "b") });
+  }
+}
+
+Given("the server says the bucket does not answer it: {string}", async ({ request }, why: string) => {
+  await sayOfTheBucket(request, why);
+});
+
+When("the server says the bucket answers it again", async ({ request }) => {
+  await sayOfTheBucket(request, undefined);
+});
+
+const notice = (page: Page) => page.getByRole("group", { name: "Servers the bucket does not answer" });
+
+Then("the bucket's notice says {string}", async ({ page }, words: string) => {
+  await expect(notice(page)).toContainText(words);
+});
+
+Then("the bucket's notice names the server and {string}", async ({ page }, why: string) => {
+  await expect(notice(page).getByRole("listitem")).toHaveCount(1);
+  await expect(notice(page).getByRole("listitem")).toContainText(SERVER);
+  await expect(notice(page).getByRole("listitem")).toContainText(why);
 });

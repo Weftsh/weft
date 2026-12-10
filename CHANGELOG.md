@@ -194,10 +194,10 @@ The first release, 0.1.0, will hold everything below.
 - A firewall and rate limits per project, and a signed header that tells your app who opened it.
 - Builds kept in your bucket, with their dependency, image and page caches; a build made while the bucket is away
   reaches it once it is back.
-- A bucket that stops answering a server reads as degraded: `weft storage show` names each server it does not answer,
-  since when and why (a permission it lacks, or that it cannot be reached), and `weft servers diagnose` says it of
-  the one, until it answers again: the server tries it once a minute, so the notice goes within about 80 seconds of
-  the bucket coming back.
+- A bucket that stops answering a server reads as degraded: `weft storage show` and the Servers page name each server
+  it does not answer, since when and why (a permission it lacks, or that it cannot be reached), and `weft servers
+  diagnose` says it of the one, until it answers again: the server tries it once a minute, so the notice goes within
+  about 80 seconds of the bucket coming back.
 - Import a project, its variables and domains from Vercel.
 - Private networks: put a team's projects in a network (`weft networks`) and their apps call each other at
   `http://<project>.internal` through the router, with no secret in their code, on one server or across the team's;
@@ -253,7 +253,9 @@ The first release, 0.1.0, will hold everything below.
 - The web dashboard, the `weft` command line (`--json` on every command) and an MCP server, all generated from one
   contract, and a skill that teaches coding agents to deploy and debug.
 - An agent that drives a browser of its own, as agent-browser does, can tell every control on every dashboard page
-  apart by its role and name: each deployment's Promote, each server's Copy and each Save says what it acts on.
+  apart by its role and name: each deployment's Promote, each server's Copy and each Save says what it acts on, and on
+  the Servers page, with a server's, a cloud account's and a bucket's forms open together, each Connect says what it
+  connects and the bucket's region field is "Bucket region".
 - The dashboard's dialogs that ask for a thing's name before it goes (a variable, a domain, a token, a network) open in
   the middle of the window over the page, with their title and what they will do in view; they had opened at its top
   left, their title above the window.
