@@ -51,7 +51,8 @@ for previews what Vercel does, and at worst let no two apps talk unless they are
   visitor's `x-weft-caller` is dropped, as their `x-weft-identity` is.
 - **A call inside a network is let in by the network.** It does not meet the target's firewall, rate limit or preview
   sign-in (those judge the internet's visitors); it wakes a frozen target, and the target's access log names the
-  caller.
+  caller. A call no network lets in is counted there too, with the caller and why (at the target's production on
+  that server, else any route it has); a call to a project the team does not have is counted nowhere.
 - **Across a team's servers, router to router**, over the router's own HTTPS port. Each server has a router key of its
   own, made beside its identity key in its data directory and never shown to an app; its agent reports the public half,
   and each routing table names the team's servers with theirs. A call for a target on another server goes there in a

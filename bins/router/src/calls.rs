@@ -3,7 +3,8 @@
 //! (`callers`), so the port, not anything the app sends, says which app called. The router finds the deployment the
 //! call reaches by `weft_domain::network::reach` (production to production, a preview to its branch's preview), or
 //! answers why not; and the call goes to that app as a visitor's request would, past the project's firewall, rate
-//! limit and sign-in, which are for visitors, with a header the server signs naming the deployment that called.
+//! limit and sign-in, which are for visitors, with a header the server signs naming the deployment that called. A
+//! call refused is counted in the access log of the project it called, as a call let in is.
 
 use std::collections::BTreeSet;
 use std::net::{IpAddr, Ipv4Addr};
@@ -12,15 +13,21 @@ use std::sync::Arc;
 use axum::extract::Request;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::Response;
-use weft_contracts::{CallerClaims, Calls, HostRoute, InternalApp, RouteEnvironment, Upstreams};
+use weft_contracts::{
+    CallerClaims, Calls, HostRoute, InternalApp, RouteEnvironment, RoutingTable, Upstreams,
+};
 use weft_domain::network::{Network, NetworkName, Side, Target, internal_target, reach};
 use weft_domain::{ProjectId, ProjectSlug, TeamId};
 
+use crate::access::{At, Seen};
 use crate::firewall::Visitor;
 use crate::load::Matched;
 use crate::meter::ForApp;
 use crate::proxy::plain as text;
 use crate::state::RouterState;
+
+/// Where every call comes from: the server's own loopback, which pasta brings an app's calls to.
+const LOOPBACK: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 
 /// Marks a request that came in on an app's caller port: the revision whose processes made it.
 #[derive(Debug, Clone)]
@@ -64,7 +71,14 @@ pub(crate) async fn answer(state: &Arc<RouterState>, caller: &Caller, mut reques
         return text(StatusCode::NOT_FOUND, &why);
     };
     let decided = state.table(|table| match &table.calls {
-        Some(calls) => decide(calls, &caller.revision, &target).map(|decided| (decided, calls.team.clone())),
+        Some(calls) => decide(calls, &caller.revision, &target)
+            .map(|decided| (decided, calls.team.clone()))
+            .inspect_err(|(_, why)| {
+                if let Some((route, seen)) = heard(table, calls, &caller.revision, &target, why) {
+                    let at = At { project: &route.project, revision: &route.revision, host: &route.host };
+                    state.access.saw(state.clock.now().as_millis(), at, &seen, Some(LOOPBACK));
+                }
+            }),
         None => Err(no_network()),
     });
     let (decided, team) = match decided {
@@ -88,7 +102,7 @@ pub(crate) async fn answer(state: &Arc<RouterState>, caller: &Caller, mut reques
     }
     request.extensions_mut().insert(Internal { label: label(&decided.caller, &decided.side), header });
     // From this server's own loopback, as the access log and the app's `X-Forwarded-For` say.
-    request.extensions_mut().insert(Visitor(IpAddr::V4(Ipv4Addr::LOCALHOST)));
+    request.extensions_mut().insert(Visitor(LOOPBACK));
     let app = Upstreams::key(&route.project, &route.revision);
     let mut response = crate::serve::for_route(state, &decided.host, route, matched, request).await;
     response.extensions_mut().insert(ForApp(app));
@@ -121,6 +135,49 @@ pub(crate) fn decide(calls: &Calls, revision: &str, target: &ProjectSlug) -> Res
     let host =
         host.ok_or_else(|| (StatusCode::SERVICE_UNAVAILABLE, format!("{target} is not deployed yet.")))?;
     Ok(Decided { caller: name, side, host })
+}
+
+/// Where a refused call is counted, and as what: the access log of the project it called, at its production where this
+/// table routes one, else at any route it has; nowhere for a project the team does not have.
+fn heard(
+    table: &RoutingTable,
+    calls: &Calls,
+    revision: &str,
+    target: &ProjectSlug,
+    why: &str,
+) -> Option<(HostRoute, Seen)> {
+    let called = &calls.projects.iter().find(|project| project.name == target.as_str())?.id;
+    let routes: Vec<&HostRoute> = table.every_route().filter(|route| &route.project == called).collect();
+    let production = routes.iter().find(|route| route.environment == RouteEnvironment::Production);
+    let route = (*production.or_else(|| routes.first())?).clone();
+    let named = calls
+        .apps
+        .iter()
+        .find(|app| app.revision == revision)
+        .and_then(|app| Some(label(&ProjectSlug::parse(&app.name).ok()?, &side_of(app)?)));
+    let (caller, why) = match named {
+        Some(caller) => (caller, why.trim_end_matches('.').to_owned()),
+        None => outside(table, calls, revision),
+    };
+    Some((route, Seen::RefusedCall { caller, why }))
+}
+
+/// How the access log names an app no network holds that called, by the route its revision serves, and why it was
+/// refused.
+fn outside(table: &RoutingTable, calls: &Calls, revision: &str) -> (String, String) {
+    let name = table.every_route().find(|route| route.revision == revision).and_then(|route| {
+        let project = calls.projects.iter().find(|project| project.id == route.project)?;
+        Some((project.name.clone(), route.environment))
+    });
+    match name {
+        Some((name, environment)) => {
+            let side = if environment == RouteEnvironment::Production { "production" } else { "preview" };
+            (format!("{name}'s {side}"), format!("{name} is in none of the team's networks"))
+        }
+        None => {
+            ("an app this router does not know".to_owned(), "it is in none of the team's networks".to_owned())
+        }
+    }
 }
 
 /// The route a call is served at, a private project's among them, and, when this server serves it, the call counted
