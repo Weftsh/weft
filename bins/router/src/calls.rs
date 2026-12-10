@@ -222,10 +222,14 @@ fn named(
 }
 
 /// The route a call is served at, a private project's among them, and, when this server serves it, the call counted
-/// as matched to its app (`RouterState::match_route`).
+/// as matched to its app (`RouterState::match_route`); none once its app has moved on from this server, which only
+/// forwards visitors to it for a while: a call goes on to where the app runs now, as the table says.
 fn route_for(state: &RouterState, host: &str) -> Option<(HostRoute, Option<Matched>)> {
     state.table(|table| {
         let route = table.every_route().find(|route| route.host.eq_ignore_ascii_case(host)).cloned()?;
+        if matches!(route.moving, Some(weft_contracts::RouteMove::Forwarding { .. })) {
+            return None;
+        }
         let matched = crate::moving::served_here(&route)
             .then(|| state.load.matching(&Upstreams::key(&route.project, &route.revision)));
         Some((route, matched))

@@ -222,6 +222,32 @@ async fn a_call_that_crossed_once_crosses_no_further() {
     );
 }
 
+/// `dir`'s route for `host` as the server an app moved off holds it while the move's window lasts: forwarding to `to`.
+fn forwarding(dir: &TempDir, host: &str, to: IpAddr) {
+    let path = dir.path().join("routes.json");
+    let mut table: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    for route in table["private"].as_array_mut().unwrap().iter_mut().filter(|route| route["host"] == host) {
+        route["moving"] = json!({"part": "forwarding", "id": "mov_1", "to": to});
+    }
+    std::fs::write(&path, table.to_string()).unwrap();
+}
+
+#[tokio::test]
+async fn a_call_to_an_app_that_moved_off_this_server_reaches_it_where_it_moved() {
+    let (here_dir, there_dir) = (TempDir::new("router-crossing-keys"), TempDir::new("router-crossing-keys"));
+    let ((here_key, here_public), (there_key, there_public)) = (key(&here_dir), key(&there_dir));
+    let servers = [("srv_a", HERE, here_public.as_str()), ("srv_b", THERE, there_public.as_str())];
+    let there = server(&[], &[(API, "prj_api", "rev_api_1")], &calls("srv_a", "srv_b", &servers)).await;
+    let port = serve_there(&there, router_at(&there, 1, Some(&there_key))).await;
+    // api ran here, and moved to srv_b: for ten minutes this server still holds its route, forwarding it there.
+    let public = [(WEB, "prj_web", "rev_web_1")];
+    let here = server(&public, &[(API, "prj_api", "rev_api_1")], &calls("srv_a", "srv_b", &servers)).await;
+    forwarding(&here, API, THERE);
+    let (status, told) = called(&router_at(&here, port, Some(&here_key)), &[]).await;
+    assert_eq!(status, StatusCode::OK, "{told}");
+    assert_eq!(told.split(' ').nth(3), Some("127.0.0.1"), "answered by api where it runs now: {told}");
+}
+
 #[tokio::test]
 async fn a_router_with_no_key_of_its_own_says_the_call_cannot_cross() {
     let (_, here_dir, _there) = two(None).await;
