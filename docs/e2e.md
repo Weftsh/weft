@@ -192,6 +192,7 @@ it, as its ACME client would have.
 | 147 | Related projects (decision 0167): acme/relweb, whose vercel.json names `front` and `prj_nowhere` and whose build and server ask `@vercel/related-projects` 1.1.1 (installed by its build from npm) where `front` is; its production deploy warned "names prj_nowhere, which is no other public project of this team", and the package answered `https://front.weft.localhost` at build and run time; its preview of `feature` answered front's preview of `feature`, `https://feature--front.preview.weft.localhost` (front's preview frozen); a preview of `other`, of which front has none, the app's own default (`"preview":{}`); with front private, the deploy warned again and the variable was `[]`; `weft import vercel storefront` kept `prj_storefront` (Postgres's `imported_from`), and relweb's vercel.json naming `prj_storefront` gave the package `https://www.storefront.example`, the imported custom domain, as storefront's production | 2026-12-10 | Pass |
 | 148 | A private project's crons and jobs (decision 0167): on `up.sh`'s stack restarted on this build, with acme/shop (whose vercel.json runs `/api/tick` every minute) private since flow 142, shop's names were in `routes.json`'s `private` alone, and a visitor's `/api/tick` (with no key, and with a made-up `x-weft-local-key`) answered 404 "No app is deployed at shop.weft.localhost."; `weft logs shop` held no cron line after 02:29, when it was last public, until this build, whose agent called it at 09:48 and 09:49 (`cron ... GET /api/tick answered 200`); `weft jobs enqueue shop --path /api/email` was delivered on its first attempt (200, `done`). The first call, at 09:47:33, answered 502: the agent ran that minute's cron in the second it started shop again after `up.sh`, while the router still held the ports of the run before |
 | 149 | A private project's pull request (decision 0167): on `up.sh`'s stack started with `WEFT_GITHUB_TOKEN=stand-in`, shop private since flow 142, pull request #31 opened from `feature/login` on the GitHub stand-in and the branch deployed; its one comment read "Failed" (the branch was not in the stand-in's acme/shop yet), then, edited once the branch was made and deployed again, "| Ready | Private: `http://shop.internal` | `rev_…` at `6a095b7` |" and "shop is private: it has no public address, and only this branch's previews of the projects in its networks reach it", with no `https://` link and no smoke test; the preview's name answered a visitor 404. `weft deploy` and `weft deployments list` still print the preview's public URL, still to change | 2026-12-10 | Pass |
+| 150 | A private project is not checked from outside (decision 0167): on `up.sh`'s stack, `weft uptime shop` (private since flow 142) had read "up" for 383 checks, every one the router's 404 for a name it does not serve to visitors; with the control plane on this build from 10:21:40, shop's newest check stayed 10:21 while site's were made at 10:22, 10:23 and 10:24 (200). `weft uptime shop` still shows the checks made before, and says it is checked from outside, still to change | 2026-12-10 | Pass |
 
 ### 1. A static site
 
@@ -4786,3 +4787,14 @@ r feature-login--shop.preview.weft.localhost /   # 404
 ```
 
 Last run 10 December 2026: see row 149.
+
+### 150. A private project is not checked from outside
+
+The stack of flow 149, the control plane restarted on this build, shop private since flow 142.
+
+```sh
+$W uptime shop     # three minutes on: the newest check is the one before the restart
+$W uptime site     # a check every minute
+```
+
+Last run 10 December 2026: see row 150.

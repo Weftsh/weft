@@ -203,6 +203,8 @@ The first release, 0.1.0, will hold everything below.
   A private project's crons run and its background jobs are delivered, as any production's are.
   A private project's pull requests name the address its networks reach its preview at, `http://<project>.internal`,
   and say it has no public address, in place of a link nobody could open.
+  A private project is not checked from outside, where it has no address, so its team is never told its production
+  is down for that.
 
 ### Security
 
