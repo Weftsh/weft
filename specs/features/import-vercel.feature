@@ -23,6 +23,7 @@ Feature: Moving from Vercel
     And `weft env pull storefront --environment production` prints "DATABASE_URL=postgres://db.internal/shop"
     And `weft env pull storefront --environment preview` prints "API_URL=https://staging.example.com"
     And `weft domains list storefront` shows "www.storefront.com"
+    And storefront keeps its id on Vercel, "prj_storefront", which a vercel.json names it by among related projects
 
   Scenario: What cannot carry over is named, with what to do instead
     When I run `weft import vercel storefront` with the Vercel token "vercel-token"

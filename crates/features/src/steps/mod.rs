@@ -65,6 +65,7 @@ pub(crate) mod projects;
 mod pull_requests;
 mod push;
 mod rebuild;
+mod related;
 mod removal;
 mod replicas;
 mod reports;

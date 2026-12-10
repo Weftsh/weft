@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use weft_application::Deployment;
 use weft_contracts::Work;
-use weft_domain::{DeploySpec, RepoRef, VercelEnv};
+use weft_domain::{DeploySpec, RepoRef, VercelEnv, related_projects};
 
 use crate::archive::Made;
 
@@ -17,9 +17,10 @@ use crate::archive::Made;
 /// file names, over Vercel's. Nothing for a run; and none of Vercel's for a repository that will not read, or an image's
 /// app, which is not one made for Vercel and sees no more than its build does (decision 0138).
 pub(crate) fn of_build(work: &Work, spec: &DeploySpec, made: &Made) -> Vec<(String, String)> {
-    let Work::Build { project, revision, repo, branch, production, urls, github, .. } = work else {
+    let Work::Build { project, revision, repo, branch, production, urls, github, related, .. } = work else {
         return Vec::new();
     };
+    let related = related.as_deref().and_then(|known| related_projects(&spec.related_projects, known));
     let vercel = match RepoRef::parse(repo) {
         Ok(repo) if spec.image.is_none() => VercelEnv {
             production: *production,
@@ -31,7 +32,7 @@ pub(crate) fn of_build(work: &Work, spec: &DeploySpec, made: &Made) -> Vec<(Stri
             note: made.note.as_ref(),
             github: github.as_deref(),
             urls: urls.as_deref(),
-            related: None,
+            related: related.as_ref().map(|related| related.var.as_str()),
         }
         .run(),
         _ => Vec::new(),
@@ -45,13 +46,13 @@ pub(crate) fn of_build(work: &Work, spec: &DeploySpec, made: &Made) -> Vec<(Stri
 /// Which deploy `work` builds and where it is reached, for what its build and its `ignoreCommand` are told.
 pub(crate) fn deployment(work: &Work) -> Deployment<'_> {
     match work {
-        Work::Build { project, revision, urls, previous, github, .. } => Deployment {
+        Work::Build { project, revision, urls, previous, github, related, .. } => Deployment {
             project,
             revision,
             urls: urls.as_deref(),
             previous: previous.as_deref(),
             github: github.as_deref(),
-            related: None,
+            related: related.as_deref(),
         },
         Work::Run { .. } => Deployment::default(),
     }

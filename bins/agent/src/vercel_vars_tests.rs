@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use weft_contracts::{AssignedJob, Work};
 use weft_domain::{
     CommitNote, ConfigKind, DeploySpec, DeployUrls, EnvTarget, ImageConfig, Job, JobId, JobKind, Lease,
-    ProjectId, RepoRef, RevisionId, Timestamp,
+    ProjectId, RelatedProject, RepoRef, RevisionId, Timestamp,
 };
 use weft_testkit::TempDir;
 
@@ -109,4 +109,30 @@ fn an_image_app_is_told_nothing_of_vercel() {
     spec.image = Some(ImageConfig::default());
     let made = Made { commit: Some("abc".to_owned()), note: None };
     assert!(of_build(&build_job().work, &spec, &made).is_empty());
+}
+
+#[test]
+fn tells_the_build_and_the_app_the_projects_its_config_names_once_the_control_plane_hands_them_over() {
+    let api = RelatedProject {
+        id: "prj_api".to_owned(),
+        name: "api".to_owned(),
+        imported_from: None,
+        production: "api.example".to_owned(),
+        preview: Some("feature-login--api.preview.weft.app".to_owned()),
+    };
+    let mut spec = DeploySpec::empty(ConfigKind::Vercel);
+    spec.related_projects = vec!["api".to_owned()];
+    let told = |job: &AssignedJob| {
+        let vars = of_build(&job.work, &spec, &Made::default());
+        vars.into_iter().find(|(key, _)| key == "VERCEL_RELATED_PROJECTS").map(|(_, value)| value)
+    };
+    assert_eq!(told(&build_job()), None, "a control plane from before hands none over");
+    let handed = build_job().with_related(vec![api.clone()]);
+    assert_eq!(
+        told(&handed).as_deref(),
+        Some(
+            r#"[{"project":{"id":"prj_api","name":"api"},"production":{"alias":"api.example"},"preview":{"branch":"feature-login--api.preview.weft.app"}}]"#
+        )
+    );
+    assert_eq!(deployment(&handed.work).related, Some([api].as_slice()), "the build is told them too");
 }

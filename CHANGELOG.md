@@ -197,6 +197,9 @@ The first release, 0.1.0, will hold everything below.
   refused, with who called and why. A refused call is told why, naming the app that called and the one it called.
   A call follows an app that moves to another of the team's servers, from the moment it runs there.
   `weft servers diagnose` says when a server runs apps as plain processes, so its apps cannot reach a private network.
+  A `vercel.json` whose `relatedProjects` names up to three of the team's projects (by name, Weft id, or the id a
+  project imported from Vercel had there) gives the build and the app `VERCEL_RELATED_PROJECTS`, as Vercel does: each
+  project's production address, and the same branch's preview where one is ready.
 
 ### Security
 

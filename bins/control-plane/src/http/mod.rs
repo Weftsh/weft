@@ -45,6 +45,7 @@ mod page_policy;
 mod pages;
 mod preview_sign_in;
 mod projects;
+mod related;
 mod report;
 mod router_links;
 mod routing_calls;
