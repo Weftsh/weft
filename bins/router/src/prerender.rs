@@ -91,7 +91,7 @@ pub(crate) async fn answer(
         return target.function(name, path, query, request).await;
     }
     let token = |value: Option<&str>| value.is_some_and(|value| opens(prerender, value));
-    if token(crate::preview::cookie(request.headers(), BYPASS_COOKIE)) {
+    if token(crate::cookies::cookie(request.headers(), BYPASS_COOKIE)) {
         return said(target.function(name, path, query, request).await, "BYPASS");
     }
     let revalidate = token(request.headers().get(REVALIDATE_HEADER).and_then(|value| value.to_str().ok()));

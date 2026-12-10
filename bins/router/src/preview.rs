@@ -16,22 +16,13 @@ use weft_domain::{AccessPolicy, Decision, Environment, GitHubIdentity, ProjectId
 use weft_ports::{SignatureCheck, Tokens};
 
 use crate::access::{At, Seen};
+use crate::cookies::{cookie, either, own};
 use crate::percent::{self, Malformed};
 use crate::proxy::plain as text;
 use crate::state::RouterState;
 
 /// How long a browser has to sign in before its verifier is gone.
 const PENDING_SECONDS: u64 = 600;
-
-/// The cookies a request carries, by name.
-pub(crate) fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
-    headers
-        .get_all(header::COOKIE)
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|value| value.split(';'))
-        .find_map(|pair| pair.trim().strip_prefix(name)?.strip_prefix('='))
-}
 
 /// A parameter of a sign-in request (where to send someone back), a malformed escape kept as written.
 pub fn query(uri: &Uri, name: &str) -> Option<String> {
@@ -47,9 +38,10 @@ fn encode(text: &str) -> String {
         .collect()
 }
 
-fn set_cookie(state: &RouterState, name: &str, value: &str, path: &str, max_age: u64) -> String {
+/// Weft's cookie `name`, for this host alone: `Path=/` and no `Domain`, as a `__Host-` name must be.
+fn set_cookie(state: &RouterState, name: &str, value: &str, max_age: u64) -> String {
     let secure = if state.scheme == "https" { "; Secure" } else { "" };
-    format!("{name}={value}; Path={path}; Max-Age={max_age}; HttpOnly; SameSite=Lax{secure}")
+    format!("{}={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax{secure}", own(state, name))
 }
 
 fn redirect(to: &str, cookies: &[String]) -> Response {
@@ -214,7 +206,7 @@ fn by_share(
             ),
         });
     }
-    let kept = cookie(asked.headers, SHARE_COOKIE)?;
+    let kept = cookie(asked.headers, &own(state, SHARE_COOKIE))?;
     shared(state, route, policy, kept).map(|_| (Some(Seen::ShareLink), Ok(Passed::default())))
 }
 
@@ -241,7 +233,7 @@ fn by_session(
             ),
         });
     }
-    let grant = cookie(asked.headers, PREVIEW_COOKIE)
+    let grant = cookie(asked.headers, &own(state, PREVIEW_COOKIE))
         .and_then(|value| value.rsplit_once('~'))
         .and_then(|(grant, verifier)| valid(state, sign_in, route, grant, verifier))?;
     Some(match decision(state, sign_in, route, &grant, policy) {
@@ -271,7 +263,7 @@ fn bypass(
     production: bool,
 ) -> Option<Vec<String>> {
     let sent = headers.get(BYPASS_HEADER).and_then(|v| v.to_str().ok()).map(str::to_owned);
-    let kept = cookie(headers, BYPASS_COOKIE).map(str::to_owned);
+    let kept = cookie(headers, &own(state, BYPASS_COOKIE)).map(str::to_owned);
     let token = sent.clone().or(kept)?;
     if !state.bypass_allows(&route.project, &token, production) {
         return None;
@@ -281,7 +273,7 @@ fn bypass(
         // Secure only where a browser would send it back: over HTTPS (as `set_cookie` does).
         Some(token) => {
             let secure = if state.scheme == "https" { "; Secure" } else { "" };
-            vec![format!("{BYPASS_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax{secure}")]
+            vec![format!("{}={token}; Path=/; HttpOnly; SameSite=Lax{secure}", own(state, BYPASS_COOKIE))]
         }
         None => Vec::new(),
     })
@@ -306,7 +298,7 @@ fn take_share(state: &RouterState, route: &HostRoute, policy: &AccessPolicy, uri
     let text = query(uri, "link")?;
     let link = shared(state, route, policy, &text)?;
     let seconds = link.expires_at.saturating_sub(state.clock.now().as_millis()) / 1_000;
-    Some(redirect("/", &[set_cookie(state, SHARE_COOKIE, &text, "/", seconds)]))
+    Some(redirect("/", &[set_cookie(state, SHARE_COOKIE, &text, seconds)]))
 }
 
 /// Where sign-in sends the browser back to: the host, on the port it came in on, and the path.
@@ -335,7 +327,7 @@ fn send_to_sign_in(state: &RouterState, sign_in: &PreviewSignIn, back: &Back<'_>
         encode(&RandomTokens.digest(&verifier)),
         encode(&format!("{}://{}{port}", state.scheme, back.route.host))
     );
-    redirect(&to, &[set_cookie(state, PENDING_COOKIE, &verifier, "/.weft", PENDING_SECONDS)])
+    redirect(&to, &[set_cookie(state, PENDING_COOKIE, &verifier, PENDING_SECONDS)])
 }
 
 /// `/.weft/auth`: keeps the grant for this browser and goes on to the path, if it is good, with whom it lets in.
@@ -346,19 +338,19 @@ fn take_grant(
     uri: &Uri,
     headers: &HeaderMap,
 ) -> Option<(Response, String)> {
-    let verifier = cookie(headers, PENDING_COOKIE)?;
+    let verifier = cookie(headers, &own(state, PENDING_COOKIE))?;
     let grant_text = query(uri, "grant")?;
     let grant = valid(state, sign_in, route, &grant_text, verifier)?;
     let path = query(uri, "path")
         .filter(|p| p.starts_with('/') && !p.starts_with("//"))
         .unwrap_or_else(|| "/".to_owned());
     let seconds = grant.expires_at.saturating_sub(state.clock.now().as_millis()) / 1_000;
-    let session = set_cookie(state, PREVIEW_COOKIE, &format!("{grant_text}~{verifier}"), "/", seconds);
-    let cleared = set_cookie(state, PENDING_COOKIE, "", "/.weft", 0);
+    let session = set_cookie(state, PREVIEW_COOKIE, &format!("{grant_text}~{verifier}"), seconds);
+    let cleared = set_cookie(state, PENDING_COOKIE, "", 0);
     Some((redirect(&path, &[session, cleared]), grant.login))
 }
 
-/// The request's `Cookie` header without Weft's own cookies, which are no business of the app's.
+/// The request's `Cookie` header without Weft's own cookies, by either name, which are no business of the app's.
 pub(crate) fn strip_credentials(headers: &mut HeaderMap) {
     let kept: Vec<String> = headers
         .get_all(header::COOKIE)
@@ -368,7 +360,10 @@ pub(crate) fn strip_credentials(headers: &mut HeaderMap) {
         .map(str::trim)
         .filter(|pair| {
             let name = pair.split('=').next().unwrap_or_default();
-            !pair.is_empty() && ![PREVIEW_COOKIE, PENDING_COOKIE, BYPASS_COOKIE, SHARE_COOKIE].contains(&name)
+            !pair.is_empty()
+                && ![PREVIEW_COOKIE, PENDING_COOKIE, BYPASS_COOKIE, SHARE_COOKIE]
+                    .iter()
+                    .any(|ours| either(name, ours))
         })
         .map(str::to_owned)
         .collect();

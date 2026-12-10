@@ -40,7 +40,7 @@ fn bad_request() -> Response {
 }
 
 pub(super) async fn session<S: Stores>(state: &AppState<S>, headers: &HeaderMap) -> Option<SignedIn> {
-    let token = cookies::read(headers, SESSION)?;
+    let token = cookies::read(headers, SESSION, &state.public_url)?;
     state.accounts().signed_in(token).await.ok().flatten()
 }
 

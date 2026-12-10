@@ -95,7 +95,7 @@ pub(super) async fn start<S: Stores>(
     let installation =
         start.get("installation").filter(|id| id.parse::<u64>().is_ok()).cloned().unwrap_or_default();
     let kept = format!("{nonce}.{}.{}.{installation}", packed(&next), packed(&attribution(&start)));
-    let cookie = cookies::set(OAUTH, &kept, "/v1/auth", OAUTH_SECONDS, &state.public_url);
+    let cookie = cookies::set(OAUTH, &kept, OAUTH_SECONDS, &state.public_url);
     let url = github.authorize_url(&nonce, &format!("{}{CALLBACK}", state.public_url));
     redirect(&url, &[cookie])
 }
@@ -114,7 +114,7 @@ pub(super) async fn callback<S: Stores>(
     Query(back): Query<Callback>,
 ) -> Response {
     let Some(github) = &state.github else { return not_set_up() };
-    let started = cookies::read(&headers, OAUTH).and_then(|value| value.split_once('.'));
+    let started = cookies::read(&headers, OAUTH, &state.public_url).and_then(|value| value.split_once('.'));
     let (next, from, installation) = match (started, back.state.as_deref()) {
         (Some((nonce, rest)), Some(returned)) if super::same(nonce.as_bytes(), returned.as_bytes()) => {
             let mut parts = rest.splitn(3, '.');
@@ -158,14 +158,14 @@ pub(super) async fn callback<S: Stores>(
         Err(error) => return refused(StatusCode::SERVICE_UNAVAILABLE, "Sign-in failed", &error.to_string()),
     };
     // A refresh (decision 0072), or signing in again: the new session takes the old one's place, which ends.
-    if let Some(old) = cookies::read(&headers, SESSION)
+    if let Some(old) = cookies::read(&headers, SESSION, &state.public_url)
         && let Err(error) = state.accounts().sign_out(old).await
     {
         eprintln!("signing {login} in again: their previous session was not ended: {error}");
     }
     signed_in_event(&state, &super::team::team_of(&state, &login, made).await, from);
-    let session = cookies::set(SESSION, &token, "/", SESSION_LENGTH.as_secs(), &state.public_url);
-    let cleared = cookies::set(OAUTH, "", "/v1/auth", 0, &state.public_url);
+    let session = cookies::set(SESSION, &token, SESSION_LENGTH.as_secs(), &state.public_url);
+    let cleared = cookies::set(OAUTH, "", 0, &state.public_url);
     match linked {
         Ok(()) => redirect(&next, &[session, cleared]),
         // Signed in all the same: the page says why the installation is not the team's, and leads on.
@@ -191,12 +191,12 @@ pub(super) async fn sign_out<S: Stores>(State(state): State<AppState<S>>, header
         let why = "Signing out must come from this control plane's own pages.";
         return refused(StatusCode::FORBIDDEN, "Not signed out", why);
     }
-    if let Some(token) = cookies::read(&headers, SESSION)
+    if let Some(token) = cookies::read(&headers, SESSION, &state.public_url)
         && let Err(error) = state.accounts().sign_out(token).await
     {
         return refused(StatusCode::SERVICE_UNAVAILABLE, "Not signed out", &error.to_string());
     }
-    redirect("/", &[cookies::set(SESSION, "", "/", 0, &state.public_url)])
+    redirect("/", &[cookies::set(SESSION, "", 0, &state.public_url)])
 }
 
 /// The funnel's sign-in step, with where the person came from; their anonymous visits to the site join the
@@ -218,7 +218,7 @@ fn signed_in_event<S: Stores>(
 
 /// `GET /v1/auth/signed-in`: who this browser is signed in as, and whether they are on the team.
 pub(super) async fn signed_in<S: Stores>(State(state): State<AppState<S>>, headers: HeaderMap) -> Response {
-    let session = match cookies::read(&headers, SESSION) {
+    let session = match cookies::read(&headers, SESSION, &state.public_url) {
         Some(token) => state.accounts().signed_in(token).await.ok().flatten(),
         None => None,
     };

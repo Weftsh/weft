@@ -122,7 +122,7 @@ async fn hands_no_token_for_a_session_cookie_it_never_issued() {
     let request = Request::builder()
         .method("POST")
         .uri("/v1/auth/cli")
-        .header(header::COOKIE, "weft_session=wbt_test_token_000099")
+        .header(header::COOKIE, "__Host-weft_session=wbt_test_token_000099")
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .body(Body::from("port=50123&state=abcdef0123456789abcd"))
         .unwrap();
@@ -136,7 +136,7 @@ async fn keeps_its_cookies_secure_http_only_and_same_site() {
     assert_eq!(status, StatusCode::SEE_OTHER);
     assert!(location.unwrap().starts_with("https://github.test/login/oauth/authorize?"));
     let cookie = &cookies[0];
-    for attribute in ["weft_oauth=", "HttpOnly", "SameSite=Lax", "Secure", "Path=/v1/auth"] {
+    for attribute in ["__Host-weft_oauth=", "HttpOnly", "SameSite=Lax", "Secure", "Path=/;"] {
         assert!(cookie.contains(attribute), "{cookie} lacks {attribute}");
     }
 }
@@ -214,12 +214,12 @@ async fn sign_in_again(state: &AppState<InMemory>, github: &FakeGitHub, session:
     let code = github.sign_in_as(1, "octocat", &["acme"], &[]).unwrap();
     let mut back = get(&format!("/v1/auth/github/callback?code={code}&state={nonce}"));
     let mut sent = vec![cookies.first().unwrap().split(';').next().unwrap().to_owned()];
-    sent.extend(session.map(|token| format!("weft_session={token}")));
+    sent.extend(session.map(|token| format!("__Host-weft_session={token}")));
     back.headers_mut().insert(header::COOKIE, sent.join("; ").parse().unwrap());
     let (status, _, cookies, _) = send(state, back).await;
     assert_eq!(status, StatusCode::SEE_OTHER);
-    let set = cookies.iter().find(|c| c.starts_with("weft_session=")).unwrap();
-    set.trim_start_matches("weft_session=").split(';').next().unwrap().to_owned()
+    let set = cookies.iter().find(|c| c.starts_with("__Host-weft_session=")).unwrap();
+    set.trim_start_matches("__Host-weft_session=").split(';').next().unwrap().to_owned()
 }
 
 /// A refresh signs in again (decision 0072): the new session takes the old one's place, so an old cookie, kept or
@@ -244,11 +244,30 @@ async fn the_cli_sign_in_page_may_send_its_form_on_to_the_cli_alone() {
     let state = state().with_github(Arc::clone(&github));
     let session = sign_in_again(&state, &github, None).await;
     let mut ask = get("/v1/auth/cli?port=50123&state=abcdef0123456789abcd");
-    ask.headers_mut().insert(header::COOKIE, format!("weft_session={session}").parse().unwrap());
+    ask.headers_mut().insert(header::COOKIE, format!("__Host-weft_session={session}").parse().unwrap());
     let response = router(state.clone()).oneshot(ask).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let policy = response.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap().to_owned();
     assert!(policy.contains("; form-action 'self' http://127.0.0.1:50123; "), "{policy}");
     assert_eq!(policy.matches("127.0.0.1").count(), 1, "{policy}");
     assert!(!policy.contains("unsafe-inline") && policy.contains("frame-ancestors 'none'"), "{policy}");
+}
+
+/// A session of an attacker's own, which a script on an app sharing the control plane's site could set for the whole
+/// domain under the plain name, signs nobody in (decision 0173): over HTTPS only the `__Host-` name is read, and only
+/// the control plane's own host can set that.
+#[tokio::test]
+async fn over_https_a_session_planted_under_the_plain_name_signs_nobody_in() {
+    let github = Arc::new(FakeGitHub::default());
+    let state = state().with_github(Arc::clone(&github));
+    let attackers = sign_in_again(&state, &github, None).await;
+    for (cookie, status) in [
+        (format!("weft_session={attackers}"), StatusCode::SEE_OTHER),
+        (format!("__Host-weft_session={attackers}"), StatusCode::OK),
+    ] {
+        let mut ask = get("/v1/auth/cli?port=50123&state=abcdef0123456789abcd");
+        ask.headers_mut().insert(header::COOKIE, cookie.parse().unwrap());
+        let response = router(state.clone()).oneshot(ask).await.unwrap();
+        assert_eq!(response.status(), status, "{cookie}: sent to sign in, as if it sent nothing");
+    }
 }

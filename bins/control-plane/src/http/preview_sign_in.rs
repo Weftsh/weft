@@ -121,7 +121,7 @@ pub(super) async fn sign_in<S: Stores>(
         );
     }
     let now = state.clock.now();
-    let session = match cookies::read(&headers, SESSION) {
+    let session = match cookies::read(&headers, SESSION, &state.public_url) {
         Some(token) => state.accounts().signed_in(token).await.ok().flatten(),
         None => None,
     };

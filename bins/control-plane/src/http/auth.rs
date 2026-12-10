@@ -23,7 +23,7 @@ pub(super) async fn require_token<S: Stores>(
 ) -> Response {
     let found = match bearer(request.headers()) {
         Some(token) => by_token(&state, token).await,
-        None => match cookies::read(request.headers(), SESSION) {
+        None => match cookies::read(request.headers(), SESSION, &state.public_url) {
             Some(session) => by_session(&state, request.method(), request.headers(), session).await,
             None => Err(unauthorized()),
         },

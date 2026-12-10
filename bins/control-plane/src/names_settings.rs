@@ -154,7 +154,7 @@ fn api(set: &impl Fn(&str) -> Option<String>, key: &str, default: &str) -> Resul
 }
 
 /// The host of `url`, with no port, user or path.
-fn host(url: &str) -> Option<String> {
+pub(crate) fn host(url: &str) -> Option<String> {
     let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
     let authority = rest.split(['/', '?', '#']).next()?.rsplit('@').next()?;
     let host = match authority.strip_prefix('[') {
