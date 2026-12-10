@@ -26,6 +26,7 @@ mod command_crons;
 mod config;
 mod connect;
 mod crons;
+mod crossing;
 mod deployments;
 mod disk_writes;
 mod dockerfile;

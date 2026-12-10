@@ -94,7 +94,6 @@ Feature: Private networks between a team's apps
     When I run `weft networks delete shop`
     Then it prints "Deleted the network shop: its projects no longer reach each other."
 
-  @pending
   Scenario: Across the team's servers, router to router
     Given a second server whose apps have networks of their own is connected
     And I ran `weft networks create shop` and `weft networks add shop web api`

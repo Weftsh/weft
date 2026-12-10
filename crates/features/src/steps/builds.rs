@@ -45,6 +45,7 @@ pub(super) async fn connect_a_server(world: &mut Weft, authority: Option<Arc<wef
         authority,
         source,
         calls: world.apps_have_networks,
+        channel: world.apps_have_networks.then(|| std::net::SocketAddr::from(([127, 0, 0, 1], 0))),
     };
     let started = start(world, kit).await;
     world.router = Some(started.router);
@@ -82,6 +83,8 @@ pub(super) struct Kit {
     pub(super) source: Box<dyn weft_ports::Source + Send + Sync>,
     /// Whether its apps have networks of their own, which carry their calls to the team's others (decision 0167).
     pub(super) calls: bool,
+    /// Where its router serves HTTPS and takes the channel from the team's other routers, with its key (decision 0167).
+    pub(super) channel: Option<std::net::SocketAddr>,
 }
 
 /// A server started: its agent (not yet taking turns), its router listening, and where both keep their files.
@@ -100,7 +103,7 @@ pub(super) struct Started {
 pub(super) async fn start(world: &Weft, kit: Kit) -> Started {
     let mut data = ServerData::new("features-agent");
     let (router_address, router_state, https) =
-        router_beside(world, &mut data, kit.listener, kit.forwarder, kit.authority).await;
+        router_beside(world, &mut data, kit.listener, kit.forwarder, kit.authority, kit.channel).await;
     let config = Config {
         control_plane: world.api.clone().expect("the control plane is not running"),
         token: AGENT_TOKEN.to_owned(),
@@ -326,13 +329,15 @@ fn two_minutes_pass(world: &mut Weft) {
 }
 
 /// The router beside a server's agent, listening for real (cron calls go through it): where it listens, its state,
-/// and where it serves HTTPS when it has an authority to get certificates from.
+/// and where it serves HTTPS when it has an authority to get certificates from: at `channel` when given, where it takes
+/// the team's other routers' channel too, proving itself with the key its agent reports.
 async fn router_beside(
     world: &Weft,
     data: &mut ServerData,
     listener: Option<tokio::net::TcpListener>,
     forwarder: Option<weft_router::Forwarder>,
     authority: Option<Arc<weft_adapter_fakes::TestCa>>,
+    channel: Option<std::net::SocketAddr>,
 ) -> (String, Arc<weft_router::RouterState>, Option<std::net::SocketAddr>) {
     let listener = match listener {
         Some(listener) => listener,
@@ -350,26 +355,33 @@ async fn router_beside(
     if let Some(clock) = &world.clock {
         router_state = router_state.with_clock(Arc::clone(clock));
     }
-    if let Some(forwarder) = forwarder {
-        router_state = router_state.with_forwarder(forwarder);
-    }
     let certificates = authority.map(|authority| {
         let certificates = weft_router::Certificates::load(data.path().join("certs"), authority);
         Arc::new(if world.any_name { certificates.asking_for_any_name() } else { certificates })
     });
+    let mut https = None;
+    if certificates.is_some() {
+        let at = channel.unwrap_or_else(|| std::net::SocketAddr::from(([127, 0, 0, 1], 0)));
+        let bound = tokio::net::TcpListener::bind(at).await.unwrap_or_else(|e| panic!("HTTPS at {at}: {e}"));
+        https = Some(bound);
+    }
+    let channel =
+        https.as_ref().filter(|_| channel.is_some()).map(|bound| bound.local_addr().unwrap().port());
+    let plain = listener.local_addr().unwrap().port();
+    let forwarder = channel.map(|https| super::crossing::forwarder(data.path(), plain, https)).or(forwarder);
+    if let Some(forwarder) = forwarder {
+        router_state = router_state.with_forwarder(forwarder);
+    }
     if let Some(certificates) = &certificates {
         router_state = router_state.with_tls(Arc::clone(certificates));
     }
     let router_state = Arc::new(router_state);
-    let mut https = None;
-    if let Some(certificates) = certificates {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        https = Some(listener.local_addr().unwrap());
-        data.hold(
-            tokio::spawn(weft_router::https::serve(listener, Arc::clone(&router_state), certificates))
-                .abort_handle(),
-        );
-    }
+    let https = https.zip(certificates).map(|(listener, certificates)| {
+        let at = listener.local_addr().unwrap();
+        let serving = weft_router::https::serve(listener, Arc::clone(&router_state), certificates);
+        data.hold(tokio::spawn(serving).abort_handle());
+        at
+    });
     // With each connection's address, as on a server: a project's firewall reads it (decision 0056).
     let router = weft_router::router(Arc::clone(&router_state))
         .into_make_service_with_connect_info::<std::net::SocketAddr>();
