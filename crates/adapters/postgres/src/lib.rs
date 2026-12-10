@@ -24,6 +24,7 @@ mod firewall;
 mod idempotency;
 mod installations;
 mod jobs;
+mod keyed;
 mod logs;
 mod metrics;
 mod migrate;

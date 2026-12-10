@@ -37,6 +37,7 @@ mod image_builder;
 mod images;
 mod importer;
 mod jobs;
+mod keyed;
 mod logs;
 mod mailer;
 mod message_auth;
