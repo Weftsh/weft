@@ -40,6 +40,9 @@ and the server's other keys are left as they were. `weft servers revoke-key <id>
 server; the agent carries on over its own connection, and rotating afterwards makes a key to add by hand. A server that
 lets its user in by password is installed with `weft servers install <id> --password`, the password read from
 `WEFT_SSH_PASSWORD` or one piped line: Weft signs in with it once to add its key and keeps it nowhere (decision 0070).
+Every SSH session these open is in the team's activity log (`weft activity`, and the server's Diagnose) under whoever
+asked, as it begins and as it ends: the user and address Weft signed in as, with its key or a one-time password, what
+the session was for and how it went; what Weft hands the server is never written there (decision 0016).
 
 ### Keys for servers, builds and apps
 
