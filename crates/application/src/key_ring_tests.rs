@@ -81,3 +81,30 @@ fn signs_under_the_key_it_uses_and_lists_every_public_key() {
     assert!(TestSignatureCheck.verify(&new.public_key(), b"grant", &grant));
     assert!(!TestSignatureCheck.verify(&old.public_key(), b"grant", &grant));
 }
+
+#[test]
+fn a_build_keeps_the_key_recorded_for_its_revision_while_it_is_held() {
+    let switched = KeyRing::switched(auth("new"), auth("old"));
+    assert_eq!(switched.for_build(None).id, id("new"), "a new revision is given the key used");
+    assert_eq!(switched.for_build(Some(&id("old"))).id, id("old"), "built again, it keeps its app's key");
+    assert_eq!(switched.for_build(Some(&id("new"))).id, id("new"));
+    assert_eq!(switched.for_build(Some(&id("gone"))).id, id("new"), "a key no longer held is replaced");
+    let settled = KeyRing::settled(auth("new"));
+    assert_eq!(settled.for_build(Some(&id("old"))).id, id("new"));
+    assert_eq!(settled.held(&id("old")).map(|keyed| &keyed.id), None);
+    assert_eq!(settled.held(&id("new")).map(|keyed| &keyed.id), Some(&id("new")));
+}
+
+#[test]
+fn what_is_sent_to_an_app_goes_under_the_key_it_was_given() {
+    let switched = KeyRing::switched(auth("new"), auth("old"));
+    assert_eq!(switched.given(Some(&id("old"))).id, id("old"));
+    assert_eq!(switched.given(Some(&id("new"))).id, id("new"));
+    assert_eq!(switched.given(None).id, id("old"), "built before keys were recorded, under the key before");
+    assert_eq!(switched.given(Some(&id("gone"))).id, id("new"));
+    let accepting = KeyRing::accepting(auth("old"), auth("new"));
+    assert_eq!(accepting.given(None).id, id("old"), "before the switch, under its own key");
+    assert_eq!(KeyRing::settled(auth("old")).given(None).id, id("old"));
+    let signed = switched.given(None).key.sign(b"delivery");
+    assert!(TestMessageAuth::new("old").verify(b"delivery", &signed), "signed under that key itself");
+}
