@@ -2,8 +2,6 @@
 //! capabilities it needs, CRIU installed), as CI always does; `cargo xtask` leaves them out, loudly, where it
 //! cannot (this cloud sandbox's root lacks `CAP_SYS_RESOURCE`).
 
-use std::collections::hash_map::RandomState;
-use std::hash::BuildHasher;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::process::Command;
@@ -55,11 +53,7 @@ fn counter(fixture: &Fixture) -> (ProcessSpec, u16) {
 fn app(fixture: &Fixture, file: &str, source: &str, command: &str) -> (ProcessSpec, u16) {
     let build = build(fixture, "rev_1");
     std::fs::write(build.join(file), source).unwrap();
-    let random = RandomState::new();
-    let port = (0..100)
-        .map(|n| 20_000 + u16::try_from(random.hash_one(n) % 10_000).unwrap())
-        .find(|port| TcpListener::bind((Ipv4Addr::LOCALHOST, *port)).is_ok())
-        .unwrap();
+    let port = weft_testkit::free_port();
     let mut spec = spec("prj_1.rev_1.web", command, &build);
     spec.env.push(("PORT".to_owned(), port.to_string()));
     (spec, port)
