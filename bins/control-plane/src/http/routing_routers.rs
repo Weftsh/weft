@@ -57,6 +57,7 @@ mod tests {
             plain_processes: false,
             router_key: key.map(|key| format!("ed25519:{}", key.repeat(32))),
             offline_since: None,
+            bucket_away: None,
         }
     }
 

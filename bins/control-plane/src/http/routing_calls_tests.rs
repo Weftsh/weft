@@ -72,6 +72,7 @@ fn server(id: &str, address: Option<&str>, key: Option<&str>) -> ServerRecord {
         plain_processes: false,
         router_key: key.map(str::to_owned),
         offline_since: None,
+        bucket_away: None,
     }
 }
 

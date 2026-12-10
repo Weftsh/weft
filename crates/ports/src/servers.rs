@@ -20,7 +20,8 @@ pub enum ServerStoreError {
 /// - `seen` records an agent's call for a server of `team`: a new server is added as that team's, a known
 ///   one of that team gets its version, memory, address and last contact updated (its first contact is kept). A known
 ///   server of another team is left as it is, and `seen` says `false`: an agent never takes over another
-///   team's server.
+///   team's server. While its agent says the team's bucket does not answer it, the store keeps the time of the first
+///   call that said so, with the last call's reason; a call that does not say so forgets it (decision 0169).
 /// - `list` returns a team's servers, sorted by id. `fleet` returns every team's servers that called in at
 ///   `since` or later and are not retired, sorted by id: what an agent rollout counts (decision 0069), and only the
 ///   operator's.

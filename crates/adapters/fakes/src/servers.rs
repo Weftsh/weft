@@ -2,8 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 use weft_domain::{
-    AgentReport, ConnectionKey, EnvTarget, Move, MoveId, Placement, ProjectId, ServerConnection, ServerId,
-    ServerLabel, ServerRecord, Standing, TeamId, Timestamp,
+    AgentReport, BucketAway, ConnectionKey, EnvTarget, Move, MoveId, Placement, ProjectId, ServerConnection,
+    ServerId, ServerLabel, ServerRecord, Standing, TeamId, Timestamp,
 };
 use weft_ports::{ServerStore, ServerStoreError};
 
@@ -53,6 +53,7 @@ impl ServerStore for MemoryServers {
             plain_processes: report.plain_processes,
             router_key: report.router_key.clone(),
             offline_since: None,
+            bucket_away: None,
         });
         if &record.team != team {
             return Ok(false);
@@ -68,6 +69,8 @@ impl ServerStore for MemoryServers {
         record.edge_ready = report.edge_ready;
         record.builds_ahead = report.builds_ahead;
         record.plain_processes = report.plain_processes;
+        let since = record.bucket_away.as_ref().map_or(now, |away| away.since);
+        record.bucket_away = report.bucket_away.clone().map(|why| BucketAway { since, why });
         Ok(true)
     }
 
@@ -249,6 +252,7 @@ impl ServerStore for MemoryServers {
             plain_processes: false,
             router_key: None,
             offline_since: None,
+            bucket_away: None,
         };
         servers.insert(server.clone(), tombstone);
         Ok(true)

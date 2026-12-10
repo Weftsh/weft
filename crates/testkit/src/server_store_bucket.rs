@@ -1,0 +1,37 @@
+//! The `ServerStore` contract's case on a team's bucket that does not answer a server (decision 0169).
+
+use weft_domain::{AgentReport, BucketAway, Timestamp};
+use weft_ports::ServerStore;
+
+use super::{ours, server, team};
+
+async fn says(store: &impl ServerStore, at: u64, away: Option<&str>) -> Option<BucketAway> {
+    let report =
+        AgentReport { bucket_away: away.map(str::to_owned), ..AgentReport::new("0.1.0", Some(2048)) };
+    assert!(store.seen(&server("srv_1"), &ours(), &report, Timestamp::from_millis(at)).await.unwrap());
+    store.list(&ours()).await.unwrap().remove(0).bucket_away
+}
+
+/// The first call that says the bucket does not answer sets when; the calls after it keep that time and take their
+/// own reason, and the first that does not say so forgets it, so the next time it goes away is timed afresh. Another
+/// team's agent naming the server changes none of it.
+pub async fn keeps_when_the_bucket_stopped_answering_a_server_until_its_agent_stops_saying_so(
+    store: &impl ServerStore,
+) {
+    let away =
+        |since: u64, why: &str| Some(BucketAway { since: Timestamp::from_millis(since), why: why.into() });
+    assert_eq!(says(store, 1_000, None).await, None, "a server whose bucket answers");
+    assert_eq!(says(store, 2_000, Some("refused to put")).await, away(2_000, "refused to put"));
+    assert_eq!(
+        says(store, 3_000, Some("timed out")).await,
+        away(2_000, "timed out"),
+        "the first time is kept"
+    );
+    let theirs = AgentReport { bucket_away: Some("theirs".into()), ..AgentReport::new("6.6.6", None) };
+    assert!(
+        !store.seen(&server("srv_1"), &team("team_b"), &theirs, Timestamp::from_millis(3_500)).await.unwrap()
+    );
+    assert_eq!(store.list(&ours()).await.unwrap().remove(0).bucket_away, away(2_000, "timed out"));
+    assert_eq!(says(store, 4_000, None).await, None, "a call that does not say so forgets it");
+    assert_eq!(says(store, 5_000, Some("refused to put")).await, away(5_000, "refused to put"));
+}

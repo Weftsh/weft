@@ -31,6 +31,7 @@ fn server(name: &str) -> ServerRecord {
         plain_processes: false,
         router_key: None,
         offline_since: None,
+        bucket_away: None,
     }
 }
 

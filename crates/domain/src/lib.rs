@@ -255,7 +255,7 @@ pub use routing::{RouterAction, route};
 pub use run::{InvalidCommand, LONGEST_COMMAND, RUN_ATTEMPTS, RunCommand, RunEnd, RunState};
 pub use running::{RUNNING_LIST_LIMIT, Running, Site, Worker};
 pub use server::{
-    AgentReport, Connection, OFFLINE_AFTER, ServerRecord, Standing, Tell, came_back, went_offline,
+    AgentReport, BucketAway, Connection, OFFLINE_AFTER, ServerRecord, Standing, Tell, came_back, went_offline,
 };
 pub use server_key::ServerKey;
 pub use server_phase::{
