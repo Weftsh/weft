@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use weft_contracts::{RouteEnvironment, RouterLoad, RoutingTable, Upstreams};
-use weft_domain::{Need, Timestamp, fewer_would_do, replicas_for};
+use weft_domain::{Need, TARGET_IN_FLIGHT, Timestamp, fewer_would_do, replicas_for};
 
 use super::Apps;
 
@@ -85,14 +85,14 @@ impl Apps {
             let fits = available.map_or(u32::MAX, |mb| {
                 state.count.saturating_add(u32::try_from(mb / need).unwrap_or(u32::MAX))
             });
-            if !fewer_would_do(state.count, peak) {
+            if !fewer_would_do(state.count, peak, TARGET_IN_FLIGHT) {
                 state.calm_since = None;
             } else if state.calm_since.is_none() {
                 state.calm_since = Some(now.as_millis());
             }
             let calm_for =
                 state.calm_since.map_or(Duration::ZERO, |since| now.since(Timestamp::from_millis(since)));
-            let decision = replicas_for(state.count, peak, calm_for, fits);
+            let decision = replicas_for(state.count, peak, TARGET_IN_FLIGHT, calm_for, fits);
             if decision.replicas < state.count {
                 // One fewer a calm stretch: the next one waits for a calm of its own.
                 state.calm_since = Some(now.as_millis());
