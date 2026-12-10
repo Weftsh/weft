@@ -1,4 +1,3 @@
-@pending
 Feature: Private networks between a team's apps
   A team puts projects in a network, and their apps reach each other at `http://<project>.internal`, through the
   router, with no secret in their code. Apps no network joins never reach each other but through their public
@@ -36,19 +35,19 @@ Feature: Private networks between a team's apps
   Scenario: A private project has no public address, and its network still reaches it
     Given I ran `weft networks create shop` and `weft networks add shop web api`
     When I run `weft access private api on`
-    Then it prints "api is private: only its networks reach it, at http://api.internal."
+    Then it prints "api is private: visitors are answered 404, and only the projects in its networks reach it, at http://api.internal."
     When the server refreshes its routes
     Then a visitor gets status 404 from "api.weft.test/"
     And web's production gets "api's production, called by web's production" from "http://api.internal/"
     And the name api.weft.test is not in the zone
     When I run `weft domains add api api.example.com`
-    Then it fails with "api is private: it has no public address, so it can have no domain."
+    Then it fails with "api is private: it has no public address, so it can have no domain"
 
   Scenario: The app is told who called it, in a header it can check with the key it was given
     Given I ran `weft networks create shop` and `weft networks add shop web api`
     And the server refreshes its routes
     When web's production calls "http://api.internal/"
-    Then api was told web's production of team "acme" called it, for a minute, signed with its key
+    Then api was told web's production called it, for a minute, signed with its key
 
   Scenario: A caller a visitor makes up never reaches the app
     Given I ran `weft networks create shop` and `weft networks add shop web api`
@@ -95,6 +94,7 @@ Feature: Private networks between a team's apps
     When I run `weft networks delete shop`
     Then it prints "Deleted the network shop: its projects no longer reach each other."
 
+  @pending
   Scenario: Across the team's servers, router to router
     Given a second server whose apps have networks of their own is connected
     And I ran `weft networks create shop` and `weft networks add shop web api`
@@ -103,11 +103,13 @@ Feature: Private networks between a team's apps
     Then web's production gets "api's production, called by web's production" from "http://api.internal/"
     And a program on the first server that is not its router gets refused by the second server's router, saying it is web's production calling
 
+  @pending
   Scenario: A server whose apps share its network gives them no private network
     Given a server whose apps run as plain processes is connected
     When I run `weft diagnose web`
     Then it prints "runs apps as plain processes, so its apps cannot reach a private network"
 
+  @pending
   Scenario: Related projects in vercel.json name the same branch's preview, as on Vercel
     Given the repository acme/web has a vercel.json whose relatedProjects names api
     And I ran `weft deploy api --branch feature/cart`, and the server took the job

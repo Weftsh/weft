@@ -1,0 +1,164 @@
+//! What `private-networks.feature` runs on (decision 0167): a server whose runtime gives each app a network of its
+//! own, several repositories for its projects, and apps that call each other and say who called them.
+//!
+//! The apps run as plain processes, as every scenario's do, so nothing here gives them a network: a call one makes is
+//! what its network would carry, sent by the steps straight to the caller port the agent gave its revision, which is
+//! the port the runtime forwards `http://<project>.internal` to. So everything past the app's own network is real:
+//! the agent's caller ports, the router listening on each, its reach check and the header it signs.
+
+use std::path::Path;
+
+use weft_adapter_fakes::FixtureSource;
+use weft_adapter_process::ProcessRuntime;
+use weft_domain::{AppLimits, RepoRef, RepoToken};
+use weft_ports::{Fetched, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Source, SourceError, Usage};
+
+/// The process runtime, saying it takes calls as a runtime that gives each app a network of its own does.
+struct TakingCalls(ProcessRuntime);
+
+impl Runtime for TakingCalls {
+    fn start(&self, spec: &ProcessSpec) -> Result<(), RuntimeError> {
+        self.0.start(spec)
+    }
+
+    fn stop(&self, id: &str) -> Result<(), RuntimeError> {
+        self.0.stop(id)
+    }
+
+    fn limit(&self, id: &str, limits: AppLimits) -> Result<(), RuntimeError> {
+        self.0.limit(id, limits)
+    }
+
+    fn processes(&self) -> Vec<(String, ProcessStatus)> {
+        self.0.processes()
+    }
+
+    fn output_tail(&self, id: &str) -> String {
+        self.0.output_tail(id)
+    }
+
+    fn read_output(&self, id: &str, from: u64) -> (String, u64) {
+        self.0.read_output(id, from)
+    }
+
+    fn hand_over(&self) {
+        self.0.hand_over();
+    }
+
+    fn usage(&self, id: &str) -> Option<Usage> {
+        self.0.usage(id)
+    }
+
+    fn pids(&self, id: &str) -> Option<Vec<u32>> {
+        self.0.pids(id)
+    }
+
+    fn listening(&self, id: &str) -> Option<bool> {
+        self.0.listening(id)
+    }
+
+    fn takes_calls(&self) -> bool {
+        true
+    }
+
+    fn snapshots(&self) -> Result<(), String> {
+        self.0.snapshots()
+    }
+
+    fn checkpoint(&self, id: &str, image: &Path) -> Result<(), RuntimeError> {
+        self.0.checkpoint(id, image)
+    }
+
+    fn restore(&self, spec: &ProcessSpec, image: &Path) -> Result<(), RuntimeError> {
+        self.0.restore(spec, image)
+    }
+
+    fn forget_snapshot(&self, id: &str) -> Result<(), RuntimeError> {
+        self.0.forget_snapshot(id)
+    }
+}
+
+/// The runtime a scenario's server runs its apps with: one that takes calls where its apps have networks of their own.
+pub(super) fn runtime(processes: ProcessRuntime, calls: bool) -> Box<dyn Runtime + Send + Sync> {
+    if calls { Box::new(TakingCalls(processes)) } else { Box::new(processes) }
+}
+
+/// Several repositories, one per project, as GitHub holds them: a fetch reads the one it names.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Repositories(Vec<FixtureSource>);
+
+impl Repositories {
+    pub(crate) fn add(&mut self, repo: &str, files: &[(String, String)]) {
+        let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+        self.0.push(FixtureSource::new(repo, &files));
+    }
+}
+
+impl Source for Repositories {
+    fn fetch(
+        &self,
+        repo: &RepoRef,
+        branch: &str,
+        commit: Option<&str>,
+        token: Option<&RepoToken>,
+        into: &Path,
+    ) -> Result<Fetched, SourceError> {
+        for source in &self.0 {
+            match source.fetch(repo, branch, commit, token, into) {
+                Err(SourceError::NotFound(_)) => {}
+                fetched => return fetched,
+            }
+        }
+        Err(SourceError::NotFound(format!("{repo} at {}", commit.unwrap_or(branch))))
+    }
+}
+
+/// The file an app writes each `x-weft-caller` it is told into, one line a request (`-` for none), in its build.
+pub(super) const TOLD: &str = "told.txt";
+
+/// The file an app writes the key it was given to check that header with (`WEFT_IDENTITY_KEY`), as it starts.
+pub(super) const KEY: &str = "key.json";
+
+/// An app on `$PORT` that answers every GET with which of `name`'s deployments it is and who called it, read from the
+/// `x-weft-caller` the router signed (decision 0167): `api's production, called by web's production`.
+pub(super) fn calling_app(name: &str) -> Vec<(String, String)> {
+    let server = format!(
+        r#"import base64, http.server, json, os
+
+NAME = "{name}"
+
+def side(environment, branch):
+    return NAME + "'s production" if environment == "production" else NAME + "'s preview of " + branch
+
+def caller(token):
+    if not token:
+        return "nobody"
+    payload = token.split(".")[1]
+    claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    name = claims["project"] + "'s " + claims["environment"]
+    return name + " of " + claims["branch"] if claims.get("branch") else name
+
+with open("{KEY}", "w") as key:
+    key.write(os.environ.get("WEFT_IDENTITY_KEY", ""))
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        token = self.headers.get("x-weft-caller")
+        with open("{TOLD}", "a") as told:
+            told.write((token or "-") + "\n")
+        me = side(os.environ.get("VERCEL_ENV", "production"), os.environ.get("VERCEL_GIT_COMMIT_REF", ""))
+        body = (me + ", called by " + caller(token)).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+http.server.ThreadingHTTPServer(("127.0.0.1", int(os.environ["PORT"])), Handler).serve_forever()
+"#
+    );
+    vec![("Procfile".to_owned(), "web: python3 server.py\n".to_owned()), ("server.py".to_owned(), server)]
+}

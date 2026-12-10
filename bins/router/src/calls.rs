@@ -92,6 +92,7 @@ pub(crate) async fn answer(state: &Arc<RouterState>, caller: &Caller, mut reques
     let came_from = caller.from.as_ref().map_or(LOOPBACK, |from| from.address);
     let decided = state.table(|table| match &table.calls {
         Some(calls) => decide(calls, &caller.revision, &target)
+            .map_err(|refused| named(table, calls, &caller.revision, &target, refused))
             .map(|decided| (decided, calls.team.clone()))
             .inspect_err(|(_, why)| {
                 if let Some((route, seen)) = heard(table, calls, &caller.revision, &target, why) {
@@ -181,26 +182,42 @@ fn heard(
         .and_then(|app| Some(label(&ProjectSlug::parse(&app.name).ok()?, &side_of(app)?)));
     let (caller, why) = match named {
         Some(caller) => (caller, why.trim_end_matches('.').to_owned()),
-        None => outside(table, calls, revision),
+        None => match served_as(table, calls, revision) {
+            Some((name, side)) => (format!("{name}'s {side}"), why.trim_end_matches('.').to_owned()),
+            None => (
+                "an app this router does not know".to_owned(),
+                "it is in none of the team's networks".to_owned(),
+            ),
+        },
     };
     Some((route, Seen::RefusedCall { caller, why }))
 }
 
-/// How the access log names an app no network holds that called, by the route its revision serves, and why it was
-/// refused.
-fn outside(table: &RoutingTable, calls: &Calls, revision: &str) -> (String, String) {
-    let name = table.every_route().find(|route| route.revision == revision).and_then(|route| {
-        let project = calls.projects.iter().find(|project| project.id == route.project)?;
-        Some((project.name.clone(), route.environment))
-    });
-    match name {
-        Some((name, environment)) => {
-            let side = if environment == RouteEnvironment::Production { "production" } else { "preview" };
-            (format!("{name}'s {side}"), format!("{name} is in none of the team's networks"))
+/// The project and side (`production` or `preview`) of the app running `revision`, by the route it serves, for an app
+/// no network holds, which the table's networks do not list.
+fn served_as(table: &RoutingTable, calls: &Calls, revision: &str) -> Option<(String, &'static str)> {
+    let route = table.every_route().find(|route| route.revision == revision)?;
+    let project = calls.projects.iter().find(|project| project.id == route.project)?;
+    let side = if route.environment == RouteEnvironment::Production { "production" } else { "preview" };
+    Some((project.name.clone(), side))
+}
+
+/// A call from an app no network holds, to a project of the team's, refused as one between two networks is: naming
+/// both, where the router can name the caller by the route it serves.
+fn named(
+    table: &RoutingTable,
+    calls: &Calls,
+    revision: &str,
+    target: &ProjectSlug,
+    refused: Refusal,
+) -> Refusal {
+    let listed = calls.apps.iter().any(|app| app.revision == revision);
+    let team_has = calls.projects.iter().any(|project| project.name == target.as_str());
+    match served_as(table, calls, revision) {
+        Some((name, _)) if !listed && team_has => {
+            (refused.0, format!("{name} shares no network with {target}."))
         }
-        None => {
-            ("an app this router does not know".to_owned(), "it is in none of the team's networks".to_owned())
-        }
+        _ => refused,
     }
 }
 

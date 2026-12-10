@@ -54,6 +54,8 @@ pub(crate) mod mcp_http;
 mod metrics;
 mod moves;
 pub(crate) mod names;
+pub(crate) mod networked;
+mod networks;
 mod placement;
 pub(crate) mod pool;
 pub(crate) mod preview_sign_in;

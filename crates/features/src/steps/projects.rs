@@ -177,7 +177,7 @@ async fn i_run(world: &mut Weft, command: String) {
     world.last = Some(outcome);
 }
 
-#[given(regex = r"^I ran `(.+)`$")]
+#[given(regex = r"^I ran `([^`]+)`$")]
 async fn i_ran(world: &mut Weft, command: String) {
     let outcome = weft(world, &command, TOKEN).await;
     assert_eq!(outcome.code, 0, "`{command}` failed: {}", outcome.stderr);
