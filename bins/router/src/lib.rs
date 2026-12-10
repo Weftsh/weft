@@ -31,6 +31,7 @@ mod challenges;
 pub mod config;
 mod crossing;
 mod dns01;
+pub mod duties;
 mod edge;
 mod files;
 mod firewall;
