@@ -101,7 +101,17 @@ async fn processes_for(world: &mut Weft, count: String, name: String) {
         let _ = tokio::task::spawn_blocking(move || turn.run_once()).await;
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
-    assert_eq!(records().len(), expected, "{:?}", records());
+    if records().len() != expected {
+        let data = world.agent_data.as_ref().expect("no server is connected").path();
+        let read = |file: &str, keys: &[&str]| -> String {
+            let json = std::fs::read(data.join(file)).ok().and_then(|b| serde_json::from_slice(&b).ok());
+            let json: serde_json::Value = json.unwrap_or_default();
+            keys.iter().map(|key| format!("{key}: {}", json[*key])).collect::<Vec<_>>().join(", ")
+        };
+        let (remembered, reported) =
+            (read("apps.json", &["replicas"]), read("load.json", &["peaks", "answers"]));
+        panic!("{:?}; the agent remembered {remembered}; the router reported {reported}", records());
+    }
 }
 
 #[given(regex = r#"^the repository (\S+) is an app whose web process says "([^"]+)" and exits$"#)]

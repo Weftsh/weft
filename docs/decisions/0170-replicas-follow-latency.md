@@ -20,7 +20,8 @@ count, without a wrong reading adding replicas nobody needs?
   calm minute, never fewer than one, never more than eight or than memory fits. A learnt target holds replicas in
   as well as out: an app that takes three is not scaled in while four are in flight.
 - **Slower than the app is alone.** The router times each answer a replica gives, to its head (as the minute's
-  p95 is timed, decision 0054), over the same ten one-second windows as the busiest moment, and says for each app
+  p95 is timed, decision 0054), over the same last ten seconds of windows as the busiest moment (by when each window
+  closed, so a router that reports more often, or once more as it stops, reaches back no less), and says for each app
   how many answers there were, how long the middle one took, and the most requests one replica had in flight at
   once (`RouterLoad.answers`). Ten answers or more given while no replica had more than one at a time are the app's
   calm speed. Ten or more whose middle answer took at least twice that, and at least 50 ms
@@ -48,3 +49,13 @@ holds it; only how many is wanted is learnt.
   floor and twice-calm thresholds, the target kept while several replicas run and forgotten on one calm replica,
   scale-in held by a learnt target, and a property that a learnt target is between one and eight and lowered only
   below a replica seen busier.
+- `bins/router/src/load.rs`: each app's answers and its busiest replica reported over the windows, a replica
+  busy since an earlier report counted as busy when it answers, nothing once the windows roll past, and ten
+  seconds of them however often the router reports.
+- `bins/agent/src/replicas.rs`: from the router's reports, an app answering four times slower with four waiting
+  gets a second replica, and one answering as fast does not; what it learnt is kept with its count.
+- `specs/features/replicas.feature`, "An app that answers slower as requests wait gets another replica before
+  eight are in flight": the real router and agent, an app that answers one request at a time, ten requests one
+  after another, then twenty six at a time: two replicas, where eight in flight a replica wanted one. Its app takes
+  a quarter of a second an answer: in a full features run every answer is a quarter to half a second later than
+  the app made it, which four waiting on a tenth of a second did not outweigh (it failed three runs in three).

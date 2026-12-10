@@ -1,9 +1,9 @@
 //! `replicas.feature`: the real router spreading requests over an app's replicas and reporting its load, and
 //! the real agent adding replicas from that report and replacing them without dropping a request (decision
-//! 0035).
+//! 0035), and learning from how an app's replicas answered how many requests one takes (decision 0170).
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use cucumber::{given, then, when};
@@ -33,6 +33,107 @@ async fn send_slow_requests(world: &mut Weft, count: u32, host: &str) {
         assert!(since.elapsed() < Duration::from_secs(10), "the router saw {busiest} in flight at most");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+}
+
+/// The router's newest report of an app's answers that `enough` accepts, waited for (it writes one a second).
+async fn answers_reported(
+    world: &Weft,
+    sent: &str,
+    enough: impl Fn(&weft_domain::Answers) -> bool,
+) -> weft_domain::Answers {
+    let load = world.agent_data.as_ref().expect("no server is connected").path().join("load.json");
+    let since = Instant::now();
+    loop {
+        let report = std::fs::read(&load)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<weft_contracts::RouterLoad>(&bytes).ok())
+            .unwrap_or_default();
+        if let Some(answers) = report.answers.values().find(|answers| enough(answers)) {
+            return *answers;
+        }
+        assert!(
+            since.elapsed() < Duration::from_secs(10),
+            "{sent}; the router reported {:?}",
+            report.answers
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// An HTTP server on `$PORT` that answers one request at a time, each after a quarter of a second: long enough that
+/// six waiting outweigh what a busy test run adds to every answer (a quarter to half a second, seen in a full run).
+fn one_at_a_time() -> String {
+    r#"import http.server, os, time
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        time.sleep(0.25)
+        body = ("one at a time at " + self.path).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+http.server.HTTPServer(("127.0.0.1", int(os.environ["PORT"])), Handler).serve_forever()
+"#
+    .to_owned()
+}
+
+#[when(regex = r"^the repository \S+ changes to an app that answers one request at a time$")]
+fn changes_to_one_at_a_time(world: &mut Weft) {
+    let server = one_at_a_time();
+    let files = [("Procfile", "web: python3 server.py\n"), ("server.py", server.as_str())];
+    world.source.as_ref().expect("no server is connected").commit(&files);
+}
+
+#[when(regex = r"^(\d+) requests to (\S+) are answered one after another$")]
+async fn answered_one_after_another(world: &mut Weft, count: u64, host: String) {
+    let state = world.router_state.clone().expect("no server is connected");
+    for n in 0..count {
+        let answer = ask(Arc::clone(&state), &format!("{host}/calm/{n}"), &[]).await;
+        world.requests.push(tokio::spawn(async move { answer }));
+    }
+    let sent = format!("{count} sent one after another");
+    answers_reported(world, &sent, |answers| answers.answered >= count && answers.busiest_replica == 1).await;
+}
+
+/// `clients` each sending a request as soon as its last is answered, until `count` have been sent.
+#[when(regex = r"^(\d+) requests to (\S+) arrive (\d+) at a time$")]
+async fn requests_at_a_time(world: &mut Weft, count: u64, host: String, clients: u32) {
+    let state = world.router_state.clone().expect("no server is connected");
+    let left = Arc::new(AtomicU64::new(count));
+    let take =
+        |left: &AtomicU64| left.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok();
+    let sending: Vec<_> = (0..clients)
+        .map(|client| {
+            let (state, host, left) = (Arc::clone(&state), host.clone(), Arc::clone(&left));
+            tokio::spawn(async move {
+                let mut answers = Vec::new();
+                while take(&left) {
+                    answers.push(ask(Arc::clone(&state), &format!("{host}/busy/{client}"), &[]).await);
+                }
+                answers
+            })
+        })
+        .collect();
+    let mut answered = Vec::new();
+    for client in sending {
+        answered.extend(client.await.unwrap());
+    }
+    let mut statuses: std::collections::BTreeMap<u16, usize> = std::collections::BTreeMap::new();
+    for (status, _) in &answered {
+        *statuses.entry(*status).or_default() += 1;
+    }
+    let said = format!("{count} sent {clients} at a time, answered {statuses:?}: {:?}", answered.first());
+    for answer in answered {
+        world.requests.push(tokio::spawn(async move { answer }));
+    }
+    answers_reported(world, &said, |answers| answers.answered >= count && answers.busiest_replica >= clients)
+        .await;
 }
 
 pub(crate) async fn take_a_turn(world: &mut Weft) {

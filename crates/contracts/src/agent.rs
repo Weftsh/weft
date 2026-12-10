@@ -285,6 +285,10 @@ pub struct RouterLoad {
     /// Each app the router has seen (`<project>/<revision>`): its mode and last visit (decision 0097).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub apps: std::collections::BTreeMap<String, crate::SeenApp>,
+    /// For each app (`<project>/<revision>`) its replicas answered over the windows `peaks` reaches back over: how
+    /// many answers, how long the middle one took to start, and the busiest one replica was (decision 0170).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub answers: std::collections::BTreeMap<String, weft_domain::Answers>,
 }
 
 /// Reads each app's addresses as a list, or as one address.
