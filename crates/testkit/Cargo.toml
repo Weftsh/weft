@@ -1,6 +1,6 @@
 [package]
 name = "weft-testkit"
-description = "Port contract suites every adapter and fake must pass, plus test helpers: a reactor-free block_on, temporary directories, and a vendor that redirects elsewhere"
+description = "Port contract suites every adapter and fake must pass, plus test helpers: a reactor-free block_on, temporary directories, a vendor that redirects elsewhere, and a recorder of what code says through tracing"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,6 +13,8 @@ doctest = false
 [dependencies]
 weft-domain.workspace = true
 weft-ports.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
 
 [lints]
 workspace = true

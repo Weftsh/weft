@@ -1,0 +1,19 @@
+id: job-queue-untraced
+language: Rust
+severity: error
+message: A write to Weft's job queue goes around `Traced`, so its job has no span and its end no telemetry event
+note: |
+  Every job has an idempotency key, a tracing span and a telemetry event (PRD; decision 0172). The use cases queue,
+  hand out, end and expire jobs through `crate::traced_jobs::Traced(self.jobs)`, which does each in the job's span
+  and tells of its end once. A store named `jobs` that is not Weft's job queue (an app's background jobs) takes
+  `// ast-grep-ignore: job-queue-untraced` on the line before, with why.
+files:
+  - crates/application/src/**/*.rs
+ignores:
+  - crates/application/src/**/*_tests.rs
+  - crates/application/src/traced_jobs.rs
+rule:
+  pattern: $QUEUE.jobs.$WRITE($$$ARGS)
+constraints:
+  WRITE:
+    regex: ^(enqueue|claim|finish|expire)$

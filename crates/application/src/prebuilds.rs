@@ -79,7 +79,9 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore + MoveStore, I: Ids + ?Size
             let id =
                 JobId::parse(&self.ids.next("job")).map_err(|e| JobQueueError::Unavailable(e.to_string()))?;
             let lease = Lease::new(self.policy.max_attempts, self.policy.max_renewals);
-            let prebuild = self.jobs.enqueue(Job { id: id.clone(), kind, lease, created_at: now }).await?;
+            let prebuild = crate::traced_jobs::Traced(self.jobs)
+                .enqueue(Job { id: id.clone(), kind, lease, created_at: now })
+                .await?;
             ahead.queued |= prebuild.id == id;
             match prebuild.lease.state {
                 JobState::Succeeded => {}
@@ -136,11 +138,15 @@ impl<Q: JobQueue, D: DeploymentStore, S: ServerStore + MoveStore, I: Ids + ?Size
         };
         if !held {
             let this = |candidate: &Job| candidate.id == job.id;
-            if self.jobs.claim(server, now, self.policy.lease, &this).await?.is_none() {
+            if crate::traced_jobs::Traced(self.jobs)
+                .claim(server, now, self.policy.lease, &this)
+                .await?
+                .is_none()
+            {
                 return Ok(());
             }
         }
-        self.jobs.finish(&job.id, server, now, outcome).await?;
+        crate::traced_jobs::Traced(self.jobs).finish(&job.id, server, now, outcome).await?;
         Ok(())
     }
 

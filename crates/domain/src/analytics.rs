@@ -24,6 +24,15 @@ pub mod funnel {
     pub const LIVE_URL: &str = "live_url";
 }
 
+/// Telemetry events (decision 0172): `tracing` events logged with this module's target, and sent to product
+/// analytics where the control plane has them, under the team of the project they name.
+pub mod telemetry {
+    /// The target a telemetry event is logged with.
+    pub const TARGET: &str = "weft::telemetry";
+    /// A job in Weft's queue ended: its report was taken, or its last lease ran out.
+    pub const JOB_FINISHED: &str = "job.finished";
+}
+
 /// The attribution a sign-in link carries from the site (its first-touch UTM parameters and referrer), and
 /// the visitor's anonymous id there, kept through sign-up. Anything else on the link is dropped.
 pub const ATTRIBUTION: [&str; 7] =

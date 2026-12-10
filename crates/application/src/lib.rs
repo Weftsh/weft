@@ -75,6 +75,7 @@ pub mod ssh_key;
 pub mod ssh_sessions;
 pub mod storage;
 pub mod storage_check;
+mod traced_jobs;
 mod uninstall;
 pub mod uploads;
 pub mod uptime;

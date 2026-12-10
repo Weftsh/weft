@@ -126,6 +126,16 @@ impl JobKind {
         }
     }
 
+    /// What the job is, in a word, for its span and its telemetry event (decision 0172).
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Build { again: Some(_), .. } => "rebuild",
+            Self::Build { ahead: true, .. } => "prebuild",
+            Self::Build { .. } => "build",
+            Self::Run { .. } => "run",
+        }
+    }
+
     pub const fn is_run(&self) -> bool {
         matches!(self, Self::Run { .. })
     }
@@ -240,6 +250,16 @@ impl Lease {
             Err(reason) => JobState::Failed { reason },
         };
         Ok(())
+    }
+
+    /// How the job ended, in a word, for its telemetry event (decision 0172); none while it waits or runs.
+    pub fn outcome(&self) -> Option<&'static str> {
+        match &self.state {
+            JobState::Succeeded => Some("succeeded"),
+            JobState::Failed { reason } if reason == STOPPED_RESPONDING => Some("stopped_responding"),
+            JobState::Failed { .. } => Some("failed"),
+            JobState::Queued | JobState::Leased { .. } => None,
+        }
     }
 
     /// Whether its last allowed attempt has run out of lease, which `expire` fails.
