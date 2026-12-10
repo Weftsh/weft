@@ -67,5 +67,7 @@ keeps these apart where the domains cannot be?
 - The control plane's `cookies.rs` and `sign_in_tests.rs`: over HTTPS, a session of an attacker's own under the plain
   name sends the browser to sign in, and under the `__Host-` name signs it in; the OAuth cookie is `__Host-weft_oauth`
   at `Path=/`. Both fail with the plain names back.
+- `install_tests.rs`: `self-host.sh` keeps a previews domain it was given, or kept, across runs and changes of the
+  apps' domain, and previews under the apps' domain follow it when it changes; a new `WEFT_PREVIEWS_DOMAIN` wins.
 - `cookie_reach.rs`: the line the control plane says for previews under the apps' domain, beside its own host on
   another port, on a domain of their own and on a public suffix.

@@ -257,7 +257,8 @@ The first release, 0.1.0, will hold everything below.
   host that set them over HTTPS, so no app or preview, even one under the same domain, can set one to open a preview
   or sign someone in as another person. Whoever is signed in to a preview or the dashboard over HTTPS signs in again,
   once. A self-hosted control plane says as it starts whether previews share a site with its apps or with itself, so
-  that an app's cookies reach between them, and how to give previews a domain of their own.
+  that an app's cookies reach between them, and how to give previews a domain of their own. Self-hosting keeps the
+  previews domain `WEFT_PREVIEWS_DOMAIN` names each time it runs again, where it put previews back under the apps'.
 
 ### Ways in
 
