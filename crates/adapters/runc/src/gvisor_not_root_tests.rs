@@ -36,10 +36,24 @@ pub(crate) fn as_its_own_user(runtime: &mut RuncRuntime) {
 }
 
 /// What `nobody` gets from `runsc` called as the runtime calls it, with `args`.
-fn runsc_as_nobody(runtime: &RuncRuntime, args: &[&str]) -> std::process::Output {
+fn runsc_as_nobody(runtime: &RuncRuntime, args: &[&str]) -> std::io::Result<std::process::Output> {
     let mut call = runtime.oci.command();
     call.args(args);
-    as_nobody(&call).output().unwrap()
+    as_nobody(&call).output()
+}
+
+/// The container a test started by its command, and its network, removed however the test ends: the runtime does not
+/// know it, so would leave it, and its pasta, running.
+struct Removed<'a> {
+    runtime: &'a RuncRuntime,
+    id: &'a str,
+}
+
+impl Drop for Removed<'_> {
+    fn drop(&mut self) {
+        drop(runsc_as_nobody(self.runtime, &["delete", "--force", self.id]));
+        crate::network::disconnect(&self.runtime.bundle(self.id));
+    }
 }
 
 #[test]
@@ -71,6 +85,7 @@ fn runs_the_app_inside_the_network_pasta_made_for_it_as_the_root_of_its_namespac
     // Its network, as such an agent makes one: pasta as the agent's user, runsc started inside it.
     let forwards = Forwards { inward: Some((port, port)), outward: Vec::new(), caller: None };
     let made = connect(&runtime.bundle(&app.id), NOBODY, (true, true), &forwards).unwrap();
+    let _removed = Removed { runtime, id: &app.id };
     let joined = Joined { joins: Joins::StartedInside, ..made };
     runtime.write_config(&app, Some(&joined)).unwrap();
     // Everything the agent keeps is its user's, as an installed agent's is.
@@ -94,11 +109,11 @@ fn runs_the_app_inside_the_network_pasta_made_for_it_as_the_root_of_its_namespac
     assert_eq!(std::fs::metadata(&written).unwrap().uid(), NOBODY.0, "which is the agent's user");
 
     // What else the agent asks of runsc, it asks as its user, outside those namespaces.
-    let listed = runsc_as_nobody(runtime, &["list", "--format", "json"]);
+    let listed = runsc_as_nobody(runtime, &["list", "--format", "json"]).unwrap();
     assert!(String::from_utf8_lossy(&listed.stdout).contains("\"running\""), "{listed:?}");
-    let deleted = runsc_as_nobody(runtime, &["delete", "--force", &app.id]);
+    let deleted = runsc_as_nobody(runtime, &["delete", "--force", &app.id]).unwrap();
     assert!(deleted.status.success(), "{deleted:?}");
     crate::network::disconnect(&runtime.bundle(&app.id));
-    let listed = runsc_as_nobody(runtime, &["list", "--format", "json"]);
+    let listed = runsc_as_nobody(runtime, &["list", "--format", "json"]).unwrap();
     assert!(!String::from_utf8_lossy(&listed.stdout).contains(&app.id), "{listed:?}");
 }

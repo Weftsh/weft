@@ -348,8 +348,8 @@ down gets paid for again.
 - An app under gVisor said "cannot create /run/weft/output: Permission denied", and chowning the file first did not
   help: a detached `runsc run` hands the stdio file it is given to root. Under gVisor the app keeps the output runsc
   hands it, with no reopen and no output mount (decision 0107); runc's wrapper still reopens it, for CRIU.
-- runsc's systrap platform never ran a process in this cloud sandbox (a nested VM): every container hung silently. The
-  agent tries runsc's default for 5 s and then uses `ptrace` (`crates/adapters/runc/src/check.rs`); name one with
+- runsc 20230807's systrap platform never ran a process in this cloud sandbox (a nested VM; 20261207.2's does): every
+  container hung silently. The agent tries runsc's default for 5 s and then uses `ptrace` (`crates/adapters/runc/src/check.rs`); name one with
   `WEFT_GVISOR_PLATFORM`. A runsc `delete` without `--force` left such sandboxes running (114 after one test run): runsc
   has `delete --force` and `list --format json` as runc does, so pass them through unchanged. Rootless runsc cannot
   start in a user namespace the config names: under gVisor rootless, the config names none. Find leftover sandboxes
