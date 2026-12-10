@@ -5,9 +5,12 @@ use serde::{Deserialize, Serialize};
 /// What `uptime.get` answers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct UptimeView {
-    /// Where production is checked; none while the project has no production, and nothing checks it.
+    /// Where production is checked; none while the project has no production, or is private, and nothing checks it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
+    /// The project is private (decision 0167): it has no public address, so nothing checks it from outside.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub private: bool,
     /// `up` or `down`; none before the first check.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<String>,

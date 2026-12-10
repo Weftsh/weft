@@ -62,4 +62,6 @@ Feature: Uptime checks
     And I ran `weft access private shop on`
     When a minute later Weft checks production
     And a minute later Weft checks production
+    Then `weft uptime shop` shows "shop is private: it has no public address, so nothing checks it from outside."
+    When I run `weft access private shop off`
     Then `weft uptime shop` shows "answered 1 of 1 checks in the last 24 hours"

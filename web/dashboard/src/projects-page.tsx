@@ -12,6 +12,7 @@ import { projectHref } from "./links.ts";
 import { later } from "./later.tsx";
 import { Reveal } from "./reveal.tsx";
 import { Shell } from "./session.tsx";
+import { PrivateAddress } from "./private-address.tsx";
 import { NewProject } from "./tab-code.ts";
 import { type Standing, standingOf } from "./standing.ts";
 import { ToServers } from "./to-servers.tsx";
@@ -65,13 +66,17 @@ function ProjectRow({ project }: { project: Project }) {
           </p>
         </div>
         {project.production && !project.taken_down ? (
-          <a
-            href={project.url}
-            className="relative truncate text-sm text-accent underline-offset-4 hover:underline"
-            aria-label={`${project.name} in production: ${project.url}`}
-          >
-            {project.url.replace(/^https?:\/\//, "")} ↗
-          </a>
+          project.private ? (
+            <PrivateAddress url={project.url} />
+          ) : (
+            <a
+              href={project.url}
+              className="relative truncate text-sm text-accent underline-offset-4 hover:underline"
+              aria-label={`${project.name} in production: ${project.url}`}
+            >
+              {project.url.replace(/^https?:\/\//, "")} ↗
+            </a>
+          )
         ) : null}
       </div>
     </li>

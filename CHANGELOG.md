@@ -205,6 +205,9 @@ The first release, 0.1.0, will hold everything below.
   and say it has no public address, in place of a link nobody could open.
   A private project is not checked from outside, where it has no address, so its team is never told its production
   is down for that.
+  A private project's deployments, its page and the list of projects name the address its networks reach it at,
+  `http://<project>.internal`, marked private and not as a link; `weft uptime` says nothing checks it from outside, and
+  its Domains tab says why it can have no domain.
 
 ### Security
 

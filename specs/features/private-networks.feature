@@ -43,6 +43,14 @@ Feature: Private networks between a team's apps
     When I run `weft domains add api api.example.com`
     Then it fails with "api is private: it has no public address, so it can have no domain"
 
+  Scenario: A private project's deployments name the address its networks reach, and no public one
+    Given I ran `weft access private api on`
+    When I run `weft deployments list api`
+    Then it prints "http://api.internal"
+    And it does not print "https://api.weft.test"
+    When I run `weft projects get api`
+    Then it prints "http://api.internal"
+
   Scenario: The app is told who called it, in a header it can check with the key it was given
     Given I ran `weft networks create shop` and `weft networks add shop web api`
     And the server refreshes its routes

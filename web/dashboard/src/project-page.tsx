@@ -11,6 +11,7 @@ import { useSearchParams } from "next/navigation";
 
 import { Deployments } from "./deployments.tsx";
 import { isTab, projectHref, TABS, type Tab } from "./links.ts";
+import { PrivateAddress } from "./private-address.tsx";
 import { Shell } from "./session.tsx";
 import { Access, Domains, Jobs, Logs, Metrics, Settings, Variables } from "./tab-code.ts";
 import { standing } from "./uptime-words.ts";
@@ -42,7 +43,10 @@ function Header({ project }: { project: Project }) {
           {project.repo}
           {project.root_directory ? ` · ${project.root_directory}` : ""}
         </span>
-        {project.taken_down ? null : project.production ? (
+        {project.taken_down ? null : project.production && project.private ? (
+          // Nothing checks a private project from outside, where it has no address (decision 0167).
+          <PrivateAddress url={project.url} />
+        ) : project.production ? (
           <span className="flex flex-wrap items-center gap-2">
             <a href={project.url} className="break-all text-accent underline-offset-4 hover:underline">
               {project.url.replace(/^https?:\/\//, "")} ↗

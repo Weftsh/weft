@@ -14,6 +14,7 @@ import { useEffect, useState } from "react";
 
 import { APP_STATUS, sleeping } from "./app-words.ts";
 import { later } from "./later.tsx";
+import { PrivateAddress } from "./private-address.tsx";
 import { Reveal } from "./reveal.tsx";
 import { servesAt } from "./serves-at.ts";
 import { ToServers } from "./to-servers.tsx";
@@ -75,6 +76,8 @@ interface RowProps {
   readonly deployment: Deployment;
   /** The address that serves it, if one does. */
   readonly address?: string;
+  /** Whether that address is a private project's, which only the projects in its networks reach (decision 0167). */
+  readonly isPrivate?: boolean;
   /** The paths the app's background jobs go to, on production's row. */
   readonly jobs?: readonly string[];
   /** What moves production from this row: promoting it, or rolling back from it. */
@@ -87,7 +90,7 @@ interface RowProps {
   };
 }
 
-function Row({ name, deployment, address, jobs, move }: RowProps) {
+function Row({ name, deployment, address, isPrivate, jobs, move }: RowProps) {
   return (
     <li className="grid gap-2 px-4 py-3 sm:grid-cols-[1fr_auto] sm:items-center sm:gap-4">
       <div className="grid min-w-0 gap-1">
@@ -103,7 +106,8 @@ function Row({ name, deployment, address, jobs, move }: RowProps) {
             {ago(deployment.created_at)}
           </time>
         </p>
-        {address ? (
+        {address && isPrivate ? <PrivateAddress url={address} /> : null}
+        {address && !isPrivate ? (
           <a href={address} className="truncate text-sm text-accent underline-offset-4 hover:underline">
             {address.replace(/^https?:\/\//, "")} ↗
           </a>
@@ -238,6 +242,7 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
               name={name}
               deployment={deployment}
               address={addresses.get(deployment.id)}
+              isPrivate={project.private}
               jobs={deployment.production ? jobPaths : undefined}
               move={moveFrom(deployment)}
             />

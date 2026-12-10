@@ -23,6 +23,19 @@ pub(super) async fn get<S: Stores>(
     Path(name): Path<String>,
 ) -> Result<Json<UptimeView>, Failure> {
     let project = state.projects().get(&team, &name).await?;
+    if project.access.private {
+        // Nothing checks it from outside, where it has no address (decision 0167): no checks to show.
+        return Ok(Json(UptimeView {
+            url: None,
+            private: true,
+            status: None,
+            since: None,
+            answered: 0,
+            checked: 0,
+            checks: Vec::new(),
+            outages: Vec::new(),
+        }));
+    }
     let report = state.uptime().read(&project).await.map_err(|UptimeError::Unavailable(why)| {
         Failure::new(
             weft_contracts::ErrorCode::Unavailable,
@@ -37,6 +50,7 @@ fn view(report: UptimeReport, now: Timestamp) -> UptimeView {
     let shown_from = now.minus(SHOWN);
     UptimeView {
         url,
+        private: false,
         status: record.standing.as_ref().map(|s| s.status.as_str().to_owned()),
         since: record.standing.as_ref().map(|s| s.since.as_millis()),
         answered: answered as u64,
