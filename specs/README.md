@@ -48,6 +48,7 @@ Two kinds of specification live here, and both are executable.
 | `Checkout.tla` | A team asking for a Stripe Checkout link (decision 0087): two requests at once through two control planes, each reading the session it kept from Stripe and giving it again or making a new one; people paying at links they were given, links expiring, plans lapsing unpaid, paid again or ending, and the webhook storing the standing late | **Yes**, every CI run that touches a spec: every state of `CheckoutMC` (413,596 of them: two requests, three sessions, one stop). Two naive versions must break: asking without the lock, and deciding by the store's standing instead of Stripe's |
 | `DnsChallenges.tla` | The values of an ACME DNS-01 challenge for the previews wildcard (decision 0101; `crates/application/src/challenges.rs`, `crates/application/src/names.rs`): the routers of several servers each storing a value of their own at the one name, waiting until it is published, having the authority check it and taking it out again, or dying with it stored until its lease runs out; every control plane bringing the published values to the stored ones with no lock between them, a pass reading what is published, then what is stored, then adding and removing one value at a time | **Yes**, every CI run that touches a spec: every state of `DnsChallengesMC` (19,287 of them: two routers, two control planes), with liveness. Two naive designs must break: a pass that sets the name to exactly what it read as stored, and a router that has the authority check its value as soon as it is stored |
 | `PrerenderCache.tla` | A build output's prerendered functions cached by the router (decision 0148; `bins/router/src/prerender.rs`): visitors asking for a page and its page data, which share a group, each rendered while they wait when it has no entry, or answered stale and rendered again behind them; the app asking for a revalidation after changing its data, answered once the render is stored; the app's data changing and time passing | **Yes**, every CI run that touches a spec: every state of `PrerenderCacheMC` (132,126 of them: two keys of one group, the data changing twice, two revalidations, the clock to three), with liveness. Three naive designs must break: every request starting a render, a revalidation answered by a render already on its way, and a render a group mark started marking the group again |
+| `CallerPorts.tla` | How the router knows which app calls a peer in a private network (decision 0167; `bins/agent/src/caller_ports.rs`, `bins/router/src/callers.rs`): the agent giving each app a port on the server's loopback in the file the router reads, the app's forwarder sending its calls there, the router reading the file and applying it a step later and writing back what it listens on for whom, apps stopping (frozen or replaced) and starting again on the same port, and a port taken back once its app is gone and given to another | **Yes**, every CI run that touches a spec: every state of `CallerPortsMC` (120 of them: two apps and one port, so it always changes hands), with every app given a port running in the end. Two naive agents must break: one that takes a port back while the app's forwarder still sends to it, and one that starts the forwarder before the router has said it listens on the port for that app |
 
 ## What `Idempotency` claims
 
@@ -640,3 +641,19 @@ before the app changed it. `PrerenderCacheMC.must-fail-pingpong.cfg` has a rende
 again: a page and its data keep rendering each other. Not modelled: what a render answers (a status the router does not
 keep leaves the stored entry as it was, which only keeps `NeverOlder`), and a router restarting, which forgets its locks
 and its marks: each entry then keeps its own expiration.
+
+## What `CallerPorts` claims
+
+- `NeverTakenForAnother`: every call the router takes on a caller port is the call of the app the port was given to, so
+  a private network's peer is never told one app called when another did.
+- `GivenAPortRuns`: an app given a port runs in the end: the router reads the file, listens on its port for it and says
+  so.
+
+The agent starts an app's forwarder only once the router has written back that it listens on the app's port for that
+app, and takes a port back only once the app's forwarder has stopped; a frozen app keeps its port. The router applies a
+file it read a step earlier, so its listeners can lag the file: an app waiting for the router's word never sends while
+the router still takes its port for the app that had it. `CallerPortsMC.must-fail-early.cfg` takes a port back while the
+app's forwarder still runs: the next app given it has the router take the first app's calls for its own.
+`CallerPortsMC.must-fail-eager.cfg` starts the forwarder without waiting: the router applies a file it read before the
+port changed hands, and takes the new app's calls for the old one's. Checked as well, not kept as a configuration: three
+apps and two ports (14,066 states), with the same answer.

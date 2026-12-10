@@ -29,6 +29,9 @@ pub struct AccessPolicy {
     pub share_links: bool,
     pub bypass_tokens: bool,
     pub protect_production: bool,
+    /// No public address: its names are not published and the router serves no visitor on them; only its private
+    /// networks reach it (decision 0167).
+    pub private: bool,
 }
 
 impl Default for AccessPolicy {
@@ -41,6 +44,7 @@ impl Default for AccessPolicy {
             share_links: false,
             bypass_tokens: false,
             protect_production: false,
+            private: false,
         }
     }
 }

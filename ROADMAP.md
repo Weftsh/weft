@@ -24,9 +24,10 @@ Each phase ends at a gate: the thing that must be true before the next one start
   the bucket, cloud, DNS, Stripe and GitHub ones wait on the maintainer's secrets.
 - **For GA**: replicas of one app across servers, with the encrypted mesh between a team's servers the PRD names for
   them, load balancing between servers, and a failed server's replicas restarted elsewhere; and an external pentest.
-- **A private network between a team's apps**: a backend only its frontend reaches, with no public address. Proposed
-  ([0167](docs/decisions/0167-a-private-network-between-a-teams-apps.md)), waiting on the maintainer's answers; no
-  app already reaches another around the router (0166).
+- **A private network between a team's apps**: a backend only its frontend reaches, with no public address, previews
+  paired by branch as Vercel's Related Projects pairs them, across a team's servers router to router. Being built
+  ([0167](docs/decisions/0167-a-private-network-between-a-teams-apps.md)); no app already reaches another around the
+  router (0166).
 - **Run against the real services**: GitHub sign-in and the GitHub App, a real cloud, Vercel's API, ACME, Stripe and
   Web Risk have run against stand-ins; staging runs them for real.
 - **The first release**, 0.1.0, once staging has run.
