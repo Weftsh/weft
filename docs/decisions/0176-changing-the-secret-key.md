@@ -38,8 +38,10 @@ change the key without losing a value, refusing a server, or taking an app down?
   key signed under the old key, its answer carries the server's key under the new one in `x-weft-server-key`. The
   agent writes that key to `server-key` in its data folder (mode 0600), uses it from then on, and prefers it to
   `WEFT_AGENT_TOKEN` when it starts. The install's `/etc/weft/agent.env` stays as it is: the agent cannot write it, and
-  `WEFT_AGENT_TOKEN` is only where it starts. Each server records the key it last called with as a short id, written
-  only when it changes. The status counts the servers still on the old key, offline ones too, by name.
+  `WEFT_AGENT_TOKEN` is only where it starts. Each server records the key it last called with as a short id. A control
+  plane writes it when it differs from what that control plane last wrote, and again once a minute, so a record one
+  control plane wrote is never left standing by another that saw the server call otherwise. The status counts the
+  servers still on the old key, offline ones too, by name.
 - **An app's key changes with its next deploy.**
   - From the switch, every build is given its app's key under the new key, and the revision records which key that
     was.

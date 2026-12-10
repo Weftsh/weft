@@ -110,6 +110,10 @@ pub struct WentBack {
 /// The longest a claim is held (decision 0043): a server counts as offline after a minute without one.
 pub const MAX_HOLD_SECONDS: u64 = 20;
 
+/// The header a switched control plane hands a server its key under the new secret key in, answering a call made
+/// with its key under the old one (decision 0176). The agent keeps it and calls with it from then on.
+pub const SERVER_KEY_HEADER: &str = "x-weft-server-key";
+
 /// A revision a server is routed to and has no build for.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct MissingBuild {

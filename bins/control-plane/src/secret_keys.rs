@@ -2,10 +2,13 @@
 //! the secret key (the sealer, the keys that sign servers' and apps' keys, the signer of grants) as a ring of the keys
 //! it holds, and what it was told to do with values sealed under a key it no longer holds.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use weft_adapter_crypto::{Ed25519Signer, HmacSha256, XChaChaSealer, key_id};
 use weft_application::key_ring::{KeyPhase, KeyRing, Keyed};
+use weft_domain::ServerId;
 use weft_ports::{KeyId, MessageAuth, Sealer, Signer};
 
 /// What servers' keys are signed for, so their key is derived apart from every other (decision 0041).
@@ -46,6 +49,8 @@ pub struct SecretKeys {
     /// The operator said to start though some values are under no key it holds (`WEFT_SECRET_KEY_LOST`): they stay
     /// as they are, unread, and are counted.
     pub lost: bool,
+    /// What this control plane last wrote down of the key each server calls with.
+    pub recorded: Recorded,
 }
 
 impl std::fmt::Debug for SecretKeys {
@@ -115,11 +120,34 @@ impl SecretKeys {
             app_keys: Arc::new(ring(phase, own.apps(), other.map(Split::apps))),
             signer: Arc::new(ring(phase, own.signer(), other.map(Split::signer))),
             lost,
+            recorded: Recorded::default(),
         }
     }
 
     pub fn phase(&self) -> KeyPhase {
         self.sealer.phase()
+    }
+}
+
+/// How long a record this control plane wrote stands before it writes it again: another control plane may have written
+/// another key for the server since, from a call made with it.
+pub const RECORD_AGAIN: Duration = Duration::from_secs(60);
+
+/// The key each server last called with, as this control plane last wrote it down and when, so a record is written when
+/// it changes and once a minute otherwise, never on every call.
+#[derive(Debug, Default)]
+pub struct Recorded(Mutex<HashMap<ServerId, (KeyId, Instant)>>);
+
+impl Recorded {
+    /// Whether `server`'s record is due to be written, now that it called with `key`.
+    pub fn due(&self, server: &ServerId, key: &KeyId, now: Instant) -> bool {
+        let written = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        written.get(server).is_none_or(|(was, at)| was != key || now.duration_since(*at) >= RECORD_AGAIN)
+    }
+
+    pub fn wrote(&self, server: &ServerId, key: &KeyId, now: Instant) {
+        let mut written = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        written.insert(server.clone(), (key.clone(), now));
     }
 }
 
