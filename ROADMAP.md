@@ -24,8 +24,9 @@ Each phase ends at a gate: the thing that must be true before the next one start
 - **Real-vendor contracts**: each port's contract against the real vendor runs on demand, and OpenSSH's needs nothing;
   the bucket, cloud, DNS, Stripe and GitHub ones wait on the maintainer's secrets.
 - **For GA**: replicas of one app across servers, with the encrypted mesh between a team's servers the PRD names for
-  them, load balancing between servers, and a failed server's replicas restarted elsewhere; the threat model, reviewed;
-  and an external pentest. The runbooks for going back and for incidents are written ([the guide](docs/guide.md#going-back),
+  them, load balancing between servers, and a failed server's replicas restarted elsewhere; the threat model
+  ([written](docs/threat-model.md), waiting for review); and an external pentest. The runbooks for going back and
+  for incidents are written ([the guide](docs/guide.md#going-back),
   [self-hosting](docs/self-hosting.md#when-something-goes-wrong)) and were walked through by hand (`docs/e2e.md`, 164).
 - **Run against the real services**: GitHub sign-in and the GitHub App, a real cloud, Vercel's API, ACME, Stripe and
   Web Risk have run against stand-ins; staging runs them for real.
