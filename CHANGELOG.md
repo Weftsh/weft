@@ -172,6 +172,8 @@ The first release, 0.1.0, will hold everything below.
   reach, the server cut off from the control plane, and the server restarting with everything on it killed. Every
   visitor is answered until the restart, the apps come back from what the server kept after it, and each part
   carries on by itself once what it lost is back.
+- An app whose network on its server ended while it ran (its pasta crashed or was killed) starts again, where it read
+  as running and its port took connections that nothing answered.
 - A request for an app its server is starting again, after a restart of the server, waits for it, as for a frozen
   app's wake, where the router answered 502 from where the app had listened before until it was back: a browser is
   shown a page that reloads itself after two seconds, anything else a retryable 503 after thirty.

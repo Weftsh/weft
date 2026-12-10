@@ -208,6 +208,18 @@ pub(crate) fn disconnect(bundle: &Path) {
     }
 }
 
+/// Whether a container's network still joins it to the server's: its pasta runs. Once pasta has ended (a crash, a kill
+/// by hand), nothing reaches the app, though the holder it started keeps its sockets, so the app's port on the server
+/// still takes connections that nothing answers. A container with no network kept has none to lose.
+pub(crate) fn joined(bundle: &Path) -> bool {
+    let kept = std::fs::read_to_string(bundle.join(PASTA)).ok();
+    kept.and_then(|kept| Proc::read(&kept)).is_none_or(|pasta| pasta.runs_as(&PASTAS))
+}
+
+/// What an app whose network ended is said to have exited with, after its output.
+pub(crate) const ENDED: &str =
+    "its network ended (pasta is gone), so nothing could reach it: it starts again";
+
 /// Whether the app `id` listens on its port inside its network; `None` for a container with no port forwarded in.
 pub(crate) fn listening_in(runtime: &crate::RuncRuntime, id: &str) -> Option<bool> {
     let inside = std::fs::read_to_string(runtime.bundle(id).join(INSIDE)).ok()?;

@@ -147,3 +147,31 @@ fn never_leaves_a_network_behind_when_an_app_starts_again_under_its_id() {
     runtime.stop(id).unwrap();
     assert!(!second.runs_as(&crate::network::PASTAS));
 }
+
+/// An app whose pasta ended while it ran (a crash, a kill by hand) reads as exited, so the agent leaves it out of the
+/// router and starts it again: the holder pasta started keeps pasta's sockets, so the app's port on the server still
+/// took connections that nothing answered, and the app read as running (#257's hand run). Started again under its id,
+/// it is reached on its port.
+#[test]
+fn reads_an_app_whose_network_ended_as_exited_and_starts_it_again() {
+    let fixture = fixture();
+    let runtime = fixture.runtime();
+    let port = free_app_port();
+    let mut app = spec("prj_1.rev_1.web", "exec python3 -m http.server \"$PORT\"", &build(&fixture, "rev_1"));
+    app.env.push(("PORT".to_owned(), port.to_string()));
+    runtime.start(&app).unwrap();
+    eventually(|| runtime.listening(&app.id) == Some(true));
+    let kept = |file: &str| std::fs::read_to_string(runtime.bundle(&app.id).join(file)).ok();
+    let pasta = crate::procs::Proc::read(&kept("pasta.pid").unwrap()).unwrap();
+    pasta.kill_as(&crate::network::PASTAS);
+    eventually(|| !pasta.runs_as(&crate::network::PASTAS));
+    let status = runtime.processes();
+    let Some((_, weft_ports::ProcessStatus::Exited { output_tail, .. })) = status.first() else {
+        panic!("an app no one can reach reads as running: {status:?}")
+    };
+    assert!(output_tail.contains("network"), "it says why: {output_tail}");
+    runtime.start(&app).unwrap();
+    eventually(|| runtime.listening(&app.id) == Some(true));
+    assert!(answers(SocketAddr::from((Ipv4Addr::LOCALHOST, port))), "reached on its port once started again");
+    runtime.stop(&app.id).unwrap();
+}
