@@ -223,3 +223,95 @@ Web Risk API, each production's address is asked about every half hour in its fi
 Google lists as phishing, malware or unwanted software is taken down at once; one the operator restored is left
 alone. Web Risk bills each lookup past its free tier to the key's project. The e2e stack runs it against a stand-in
 with `WEFT_E2E_WEB_RISK=1 tools/e2e/up.sh` (`tools/e2e/webrisk.mjs`).
+
+## When something goes wrong
+
+What to do when something breaks, and what keeps working while it is. Commands said to be the operator's take the
+token in `/etc/weft/token` (`export WEFT_API_URL=<the control plane> WEFT_TOKEN=<that token>`); the rest take a
+member's. On a server, Weft runs as the services `weft-agent` and `weft-router`, and `weft-control-plane` where the
+control plane runs: `systemctl status weft-agent` says whether one runs, `journalctl -u weft-agent -n 200` what it
+said last, and systemd starts each again whenever it stops.
+
+### A deploy breaks production
+
+`weft rollback <project>` puts production back on the deployment it served before, and `weft promote <project> <id>`
+on any ready one, without building anything; production then stays put until someone promotes
+([going back](guide.md#going-back)). `weft uptime <project>` says whether production answers from outside, and when it
+went down.
+
+### A release of Weft breaks it
+
+Run the self-host script again with `WEFT_VERSION` naming the release before
+([upgrading, and going back](#upgrading-and-going-back)): the control plane, and this server's agent and router, go back
+to it with every visitor answered. A control plane run some other way goes back the same way: start the release
+before's `weft-control-plane` with the same settings and database.
+
+If only servers' agents misbehave on a new release, `weft agents rollout` (the operator's) says which release they are
+moving to and how each server that took it is doing, and `weft agents halt` stops it: no server takes it from then
+on, and each that did goes back to the release it ran before. A server whose agent will not start the new release
+three times, or cannot reach the control plane on it, goes back by itself and halts the rollout too. A halted rollout
+stays halted until the control plane names another release, as it does once it is upgraded to one.
+
+### The control plane is down
+
+`weft` exits with code 7, "cannot reach the control plane", and the dashboard does not load. Every server goes on
+serving what it served, from the routing table it last had, and a preview still opens to whoever signed in to it
+before, and to nobody new. What needs the control plane waits for it: deploys, sign-ins, changes to who may open a
+preview, moves between servers, alerts. Each agent keeps calling, and carries on where it was once one answers.
+
+On its server, `systemctl status weft-control-plane` and `journalctl -u weft-control-plane -n 200` say why it stopped.
+It needs its database (`systemctl status postgresql`, where the self-host script installed it). If it stopped on a new
+release, go back a release (above).
+
+Where the control plane answers DNS itself (`WEFT_DNS_LISTEN`, [DNS](#dns)), the platform's names resolve only while a
+control plane answers: its records last 60 seconds in a resolver, so apps go on serving and visitors stop finding them
+by name about a minute after the last control plane stops. Run two, on two machines, and name both in
+`WEFT_DNS_NAMESERVERS`, or publish the names in Cloudflare or Route 53, whose records stay while the control plane is
+away. Custom domains point at servers by records of their own and are not affected, and neither are the default
+`sslip.io` names.
+
+### The team's bucket stops answering
+
+`weft storage show`, the Servers page and `weft servers diagnose <id>` read "Degraded", with each server that cannot
+reach the bucket, since when, and why. Those servers keep serving from their own disks and hold the builds they make
+there, sending each to the bucket once it answers again; until then a server that lacks a build makes it again from
+its commit. A server reads the bucket as back within about 80 seconds of its answering again. A refusal names the
+permission the key lacks: give the key that permission, or a new key with `weft storage connect` (see below).
+
+### A server goes offline
+
+A server whose agent has not called for a minute reads offline: the team's activity log says so once (`weft activity`),
+and once more when it is back, and so does each address that confirmed for alerts. Its apps keep their last state:
+a server that cannot reach the control plane is often still serving, so nothing is moved off it unasked, and deploys
+to it wait until it is back. `weft servers diagnose <id>` bundles what Weft knows of it.
+
+On the server, `systemctl status weft-agent weft-router` and their journals say what stopped. A server that restarts
+starts both again and serves its apps as before. To move its apps to the team's other servers while it still serves,
+`weft servers drain <id>` moves them one at a time with no request failing; `weft servers undrain <id>` stops it. A
+drain needs the server's agent to take part, so a server that never comes back keeps its apps placed on it: they
+cannot yet be started elsewhere without it, and the server cannot be removed while they are there.
+
+### A certificate is not issued
+
+`weft domains list <project>` says where each custom domain stands: still waiting for its record, pointing somewhere
+else, or pointing here with no certificate served yet. The router asks Let's Encrypt for one by HTTP-01, so the name
+must resolve to the server and port 80 must reach it; `journalctl -u weft-router` says what the authority answered.
+Let's Encrypt issues five certificates a week for the same names, and a preview whose wildcard was refused gets one of
+its own and the wildcard is asked for again an hour later ([the guide](guide.md#domains-and-https)).
+
+### A secret has leaked
+
+| What leaked | What to do |
+| --- | --- |
+| A person's token (from `weft login`, or an MCP client's) | `weft tokens list` names each token's owner; `weft tokens revoke <id>` stops it on its next use. `weft members remove <login>` stops every token and browser session of someone who leaves |
+| An agent token | `weft tokens revoke <id>` |
+| A preview bypass token | `weft bypass list <project>`, then `weft bypass revoke <project> <id>` |
+| A share link | `weft access deny <project> share-links` stops every link to the project's previews within seconds; one link cannot be stopped alone |
+| Weft's SSH key for a server | `weft servers rotate-key <id>` puts a new key on and takes the old one off; `weft servers revoke-key <id>` takes it off and forgets it. The agent carries on over its own connection |
+| A cloud account's token | Make a new token at the provider, `weft clouds connect` again with it (how the account is scaled is kept), then delete the old one there |
+| The bucket's key | Make a new key at the provider, `weft storage connect` again with it, then delete the old one there |
+| The operator's token, or `WEFT_AGENT_TOKEN` | Write a new value (`openssl rand -hex 32`) in `/etc/weft/control-plane.env`, and the operator's in `/etc/weft/token` too, then `systemctl restart weft-control-plane`: apps keep serving while it restarts. An agent started by hand with `WEFT_AGENT_TOKEN` is started again with the new one; servers Weft installed call in with keys of their own |
+| GitHub's OAuth secret, the GitHub App's key or the webhook secret | Make a new one in the app's settings on GitHub, put it in `/etc/weft/control-plane.env` (the App's key is the file `WEFT_GITHUB_APP_KEY` names), restart the control plane, then delete the old one on GitHub |
+| A key the operator gave the control plane (SMTP, Stripe, Web Risk, PostHog, Cloudflare, Route 53) | Make a new one with its provider, put it in `/etc/weft/control-plane.env`, restart the control plane, then delete the old one |
+| An app's own key (`WEFT_TOKEN` in an app) | Production's reaches only its own project's background jobs and files, and a preview's reaches neither; it cannot yet be revoked alone (decisions 0057, 0058) |
+| `WEFT_SECRET_KEY` | It seals every secret Weft keeps and signs every server's and app's key, and cannot yet be changed without every sealed value becoming unreadable: treat it as a leak of each secret in the database, and replace each at its source as above |
