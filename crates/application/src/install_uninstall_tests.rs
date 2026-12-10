@@ -73,6 +73,8 @@ fn leaves_weft_uninstall_behind_which_takes_it_all_off_again() {
             "nft delete table inet weft",
             &format!("nft delete table inet {}", weft_domain::LOCKDOWN_TABLE),
             "grep -qs ^# Weft's (decision 0166) /etc/apparmor.d/usr.bin.pasta",
+            "rm -f /etc/apt/keyrings/weft-criu.asc /etc/apt/sources.list.d/weft-criu.sources \
+             /etc/apt/preferences.d/weft-criu",
             "rm -rf /var/lib/weft /var/lib/weft-runtime /etc/weft/agent.env /etc/weft/router.env /etc/weft/firewall.nft \
              /etc/systemd/system/weft-agent.service /etc/systemd/system/weft-runtime.service \
              /etc/systemd/system/weft-router.service \

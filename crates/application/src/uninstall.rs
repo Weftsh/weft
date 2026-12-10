@@ -1,12 +1,13 @@
 //! The script that takes Weft off a server (decision 0063), which every install leaves at
 //! `/usr/local/bin/weft-uninstall`: Weft runs it over SSH when the server is removed, and a person runs it as root
-//! when Weft could not. It stops the agent, its runtime service and the router for good, then every process of the `weft` user, which is
-//! every app and build they ran (an app's container maps its root to `weft`, and apps outlive their agent by design,
-//! decision 0034), and removes what they kept, the settings with the server's key, the services, the rules that
-//! closed the apps' ports (decision 0076), the runtime service's containers and the builds it mounted for them
-//! (decision 0132), the team's edge address it held (decision 0086), the AppArmor profile it gave pasta while it is
-//! still Weft's own (decision 0166), the binaries, the user and itself. Nothing else: one-command self-host keeps the control plane's own settings in `/etc/weft` (decision 0060),
-//! so that folder goes only when nothing else is left in it.
+//! when Weft could not. It stops the agent, its runtime service and the router for good, then every process of the
+//! `weft` user, which is every app and build they ran (an app's container maps its root to `weft`, and apps outlive
+//! their agent by design, decision 0034), and removes what they kept, the settings with the server's key, the
+//! services, the rules that closed the apps' ports (decision 0076), the runtime service's containers and the builds it
+//! mounted for them (decision 0132), the team's edge address it held (decision 0086), the AppArmor profile it gave
+//! pasta while it is still Weft's own (decision 0166), CRIU's PPA where it added it (decision 0168), the binaries, the
+//! user and itself. Nothing else: one-command self-host keeps the control plane's own settings in `/etc/weft`
+//! (decision 0060), so that folder goes only when nothing else is left in it.
 
 pub(crate) const UNINSTALL: &str = r#"#!/bin/sh
 # Takes Weft off this server (decision 0063): its agent and router, every app and build they ran, and all they
@@ -44,6 +45,9 @@ if grep -qs "^# Weft's (decision 0166)" /etc/apparmor.d/usr.bin.pasta; then
   apparmor_parser -R /etc/apparmor.d/usr.bin.pasta >/dev/null 2>&1 || true
   rm -f /etc/apparmor.d/usr.bin.pasta
 fi
+# CRIU's PPA, where the install added it on Ubuntu 24.04 (decision 0168); CRIU itself stays, as every package does.
+rm -f /etc/apt/keyrings/weft-criu.asc /etc/apt/sources.list.d/weft-criu.sources \
+  /etc/apt/preferences.d/weft-criu
 # Only what the install made: a self-hosted control plane keeps its own settings in /etc/weft (decision 0060).
 rm -rf /var/lib/weft /var/lib/weft-runtime /etc/weft/agent.env /etc/weft/router.env /etc/weft/firewall.nft \
   /etc/systemd/system/weft-agent.service /etc/systemd/system/weft-runtime.service /etc/systemd/system/weft-router.service \

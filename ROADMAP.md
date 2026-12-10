@@ -17,17 +17,18 @@ Each phase ends at a gate: the thing that must be true before the next one start
 
 ## Left to do
 
-- **gVisor** as an option for apps and builds: built, and held back until CI has gVisor's own runsc, as Ubuntu
-  26.04's own package crashes. Under gVisor an app keeps the server's network, so it is not offered until gVisor's own
-  network can stand in for the one each app has of its own ([0166](docs/decisions/0166-every-app-has-a-network-of-its-own.md)).
+- **gVisor** as an option for apps and builds (`WEFT_RUNTIME=gvisor`, [0107](docs/decisions/0107-apps-under-gvisor.md)): built,
+  each app in a network of its own as under runc ([0166](docs/decisions/0166-every-app-has-a-network-of-its-own.md)),
+  and tested on CI with gVisor's own runsc (Ubuntu 26.04's package crashes). Left: an idle app under gVisor is stopped
+  rather than snapshotted, and an app from a Dockerfile runs only under runc.
 - **Real-vendor contracts**: each port's contract against the real vendor runs on demand, and OpenSSH's needs nothing;
   the bucket, cloud, DNS, Stripe and GitHub ones wait on the maintainer's secrets.
 - **For GA**: replicas of one app across servers, with the encrypted mesh between a team's servers the PRD names for
   them, load balancing between servers, and a failed server's replicas restarted elsewhere; and an external pentest.
-- **A private network between a team's apps**: a backend only its frontend reaches, with no public address, previews
-  paired by branch as Vercel's Related Projects pairs them, across a team's servers router to router. Being built
-  ([0167](docs/decisions/0167-a-private-network-between-a-teams-apps.md)); no app already reaches another around the
-  router (0166).
+- **From the PRD, still to build**: a team's bucket shown as degraded while it does not answer, replicas that follow
+  an app's latency as well as its requests in flight, each cloud provider's token scoping said where it is connected
+  and its region checked, a `tracing` span for every job, previews on a domain of their own for self-hosters, and a
+  release that waits for every gate and the heavy suites on its commit.
 - **Run against the real services**: GitHub sign-in and the GitHub App, a real cloud, Vercel's API, ACME, Stripe and
   Web Risk have run against stand-ins; staging runs them for real.
 - **The first release**, 0.1.0, once staging has run.

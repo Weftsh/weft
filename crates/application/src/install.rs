@@ -107,13 +107,10 @@ command -v systemctl >/dev/null || { echo "Weft runs as systemd services, and sy
 # minutes. The libraries are in place all the same, for each service's next start.
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
 archive_indexes
-# CRIU: the runtime service snapshots a frozen app with it, which wakes where it was (decision 0132), where this
-# system's archive has it; where it does not, a frozen app is stopped, and started afresh when woken. In the same run
-# as the rest, so dpkg's triggers run once.
-case "$(apt-cache policy criu 2>/dev/null)" in
-  *"Candidate: "[0-9]*) criu=criu ;;
-  *) criu=""; echo "CRIU is not in this system's archive: frozen apps will be started afresh when woken" >&2 ;;
-esac
+{criu}# CRIU: the runtime service snapshots a frozen app with it, which wakes where it was (decision 0132): from this
+# system's archive, or on Ubuntu 24.04, whose archive has none, from CRIU's own PPA (decision 0168); with neither, a
+# frozen app is stopped, and started afresh when woken. In the same run as the rest, so dpkg's triggers run once.
+criu="$(criu_package /etc/apt "$(. /etc/os-release 2>/dev/null; echo "${ID:-}:${VERSION_CODENAME:-}")")"
 # runc: each app, and each build command, runs in a container of its own (decisions 0047 and 0062). nftables: the
 # apps' ports are closed to everything but this server (decision 0076). buildah, passt and uidmap: an app with a
 # Dockerfile is built into an image here, and runs in a network of its own (decision 0077).
@@ -364,6 +361,7 @@ pub fn install_script(settings: &InstallSettings<'_>) -> Result<String, UnsafeSe
         .replace("{lockdown}", &crate::lockdown::section(settings.locked_down))
         .replace("{agent_trial}", AGENT_TRIAL)
         .replace("{edge_addresses}", EDGE_ADDRESSES)
+        .replace("{criu}", crate::install_criu::CRIU)
         .replace("{uninstall}", UNINSTALL))
 }
 
