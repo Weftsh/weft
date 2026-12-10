@@ -40,7 +40,8 @@ const EVERY_APPLIED_KEY: &str = r#"{
                 "remotePatterns": [{ "protocol": "https", "hostname": "img.example.com", "pathname": "/u/**" }],
                 "minimumCacheTTL": 60 },
     "git": { "deploymentEnabled": { "drafts/*": false } },
-    "env": { "SITE_NAME": "Shop" }, "build": { "env": { "NODE_ENV": "production" } }
+    "env": { "SITE_NAME": "Shop" }, "build": { "env": { "NODE_ENV": "production" } },
+    "relatedProjects": ["api", "prj_docs"]
 }"#;
 
 #[test]
@@ -198,4 +199,18 @@ fn its_schema_uses_only_what_the_checker_holds_a_deploy_to() {
     );
     let mut naming_it = load(r#"{ "$schema": "https://weft.sh/schema/platform.json" }"#).unwrap().unwrap();
     assert!(std::mem::take(&mut naming_it.warnings).is_empty());
+}
+
+#[test]
+fn names_related_projects_as_vercel_json_does_and_says_what_is_past_three() {
+    let spec = load(r#"{ "relatedProjects": ["api", "prj_docs"] }"#).unwrap().unwrap();
+    assert_eq!(spec.related_projects, ["api", "prj_docs"]);
+    let spec = load(r#"{ "relatedProjects": ["a", "b", "c", "d"] }"#).unwrap().unwrap();
+    assert_eq!(spec.related_projects, ["a", "b", "c"]);
+    assert_eq!(
+        (spec.warnings[0].file.as_str(), spec.warnings[0].key.as_str()),
+        ("platform.json", "relatedProjects")
+    );
+    assert!(refused(r#"{ "relatedProjects": "api" }"#).contains("relatedProjects"));
+    assert!(refused(r#"{ "relatedProjects": [7] }"#).contains("relatedProjects"));
 }

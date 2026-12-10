@@ -114,6 +114,11 @@
       "description": "Runs a server made for Vercel on Bun, as `1.x`; `engines.node` in package.json keeps it on Node.",
       "type": ["string", "null"]
     },
+    "relatedProjects": {
+      "description": "Up to three of the team's other projects, each by its name, its Weft id or the id it had on Vercel when it was imported: the build and the app are told where each is reached in VERCEL_RELATED_PROJECTS, as on Vercel (decision 0167). Past three are left out, and said.",
+      "type": "array",
+      "items": { "type": "string" }
+    },
     "env": {
       "description": "Variables for the running app (its processes, its crons' commands, `weft run` and `weft dev`), not its build, below the project's own. Committed in plain text: never a secret.",
       "$ref": "#/$defs/variables"
