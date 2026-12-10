@@ -115,6 +115,22 @@ answers once it is published, and takes it down when asked (`DELETE`). Only `_ac
 taken, and only from a server of the operator's own team; set `WEFT_PREVIEW_WILDCARD=0` to offer it to nobody
 (decision 0101).
 
+## Previews on a domain of their own
+
+Previews are at `<branch>--<project>.preview.<domain>` unless `WEFT_PREVIEWS_DOMAIN` names another domain (self-host
+keeps it when it runs again: `... | sudo WEFT_PREVIEWS_DOMAIN=example-previews.dev bash`). A browser keeps cookies by
+site, the domain a name is registered under: under one domain, a preview's script can set cookies that the apps, and a
+dashboard served there too, are sent. Over HTTPS Weft's own cookies (a preview's sign-in, share link and bypass token,
+the dashboard's session) are kept to the host that set them, so none of them can be planted or replaced from another
+host (decision 0173), but an app's own cookies are the app's to keep apart. Give previews a domain that nothing else
+is served under, as Vercel keeps previews on `vercel.app`, and point its DNS at Weft as the platform domain's is.
+Until that domain is on the Public Suffix List (publicsuffix.org), previews still share it with each other; once it
+is, each preview is a site of its own: it goes on the list by a pull request to github.com/publicsuffix/list, whose
+guidelines ask for proof the domain is yours, takes weeks, and suits a domain only previews will ever use. The
+default, `<address>.sslip.io`, is not on the list: every name under sslip.io, anyone's, is one site. The control plane
+says as it starts which of these holds: `previews at preview.example.com share a site with example.com ...`, `... a
+domain of their own ...` or `... a public suffix ...`.
+
 ## Alerts by email
 
 A control plane given an SMTP relay mails each team's alerts (decision 0100): a server gone offline and back, the

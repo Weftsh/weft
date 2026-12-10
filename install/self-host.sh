@@ -7,6 +7,8 @@
 #   WEFT_VERSION       the release to install (the one this script came with, unless set)
 #   WEFT_DOMAIN        apps at <project>.<domain> and previews at <branch>--<project>.preview.<domain>
 #                      (default: <address>.sslip.io, which reaches this server with no DNS to set up)
+#   WEFT_PREVIEWS_DOMAIN  previews at <branch>--<project>.<this> instead: a domain of their own keeps their
+#                      cookies apart from the apps' and the dashboard's (default: preview.<domain>)
 #   WEFT_ADDRESS       this server's public address (default: the one it reaches the internet from)
 #   WEFT_DATABASE_URL  a Postgres database to keep the data in (default: Postgres installed here)
 #   WEFT_LISTEN        where the control plane listens (default: every address, on 4700 or the next free port)
@@ -198,6 +200,20 @@ control_plane_listen() {
   echo "0.0.0.0:$port"
 }
 
+# Where previews are named: WEFT_PREVIEWS_DOMAIN, else the domain kept from the last run when it was one of their own,
+# else preview.<the apps' domain>, which follows WEFT_DOMAIN when that changes.
+previews_domain_for() {
+  local domain="$1" kept_previews
+  kept_previews="$(kept WEFT_PREVIEWS_DOMAIN)"
+  if [ -n "${WEFT_PREVIEWS_DOMAIN:-}" ]; then
+    echo "$WEFT_PREVIEWS_DOMAIN"
+  elif [ -n "$kept_previews" ] && [ "$kept_previews" != "preview.$(kept WEFT_PLATFORM_DOMAIN)" ]; then
+    echo "$kept_previews"
+  else
+    echo "preview.$domain"
+  fi
+}
+
 write_settings() {
   local releases="$1" kept_lines
   kept_lines="$(grep -vE '^(WEFT_TOKEN|WEFT_SECRET_KEY|WEFT_DATABASE_URL|WEFT_LISTEN|WEFT_PUBLIC_URL|WEFT_DASHBOARD_DIR|WEFT_PLATFORM_DOMAIN|WEFT_PREVIEWS_DOMAIN|WEFT_RELEASES_URL|WEFT_RELEASE_VERSION)=' "$env_file" 2>/dev/null || true)"
@@ -211,7 +227,7 @@ write_settings() {
     echo "WEFT_PUBLIC_URL=$public_url"
     echo "WEFT_DASHBOARD_DIR=/usr/local/share/weft/dashboard"
     echo "WEFT_PLATFORM_DOMAIN=$domain"
-    echo "WEFT_PREVIEWS_DOMAIN=preview.$domain"
+    echo "WEFT_PREVIEWS_DOMAIN=$previews_domain"
     echo "WEFT_RELEASES_URL=$releases"
     echo "WEFT_RELEASE_VERSION=$version"
     if [ -n "$kept_lines" ]; then printf '%s\n' "$kept_lines" | grep -v '^# Weft.s control plane' || true; fi
@@ -304,6 +320,7 @@ self_host() {
   [ -n "$address" ] || fail "cannot tell this server's public address: set WEFT_ADDRESS"
   domain="${WEFT_DOMAIN:-$(kept WEFT_PLATFORM_DOMAIN)}"
   domain="${domain:-$(echo "$address" | tr '.:' '--').sslip.io}"
+  previews_domain="$(previews_domain_for "$domain")"
   token="$(kept WEFT_TOKEN)"
   token="${token:-$(random_hex)}"
   secret_key="$(kept WEFT_SECRET_KEY)"
@@ -326,7 +343,7 @@ self_host() {
 Weft $version is running on this server.
 
   Dashboard   $public_url
-  Apps        http://<project>.$domain, previews at http://<branch>--<project>.preview.$domain
+  Apps        http://<project>.$domain, previews at http://<branch>--<project>.$previews_domain
   Token       /etc/weft/token, readable by root alone: the operator's, for the weft command
   Settings    $env_file (lines of your own are kept when this runs again)
 

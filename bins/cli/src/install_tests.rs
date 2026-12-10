@@ -299,3 +299,51 @@ fn self_host_fetches_the_archives_indexes_as_a_servers_install_does() {
 fn at_line(script: &str, line: &str) -> usize {
     script.find(&format!("\n{line}")).unwrap_or_else(|| panic!("no line {line:?}"))
 }
+
+/// Where self-host names previews, given what this run is told and what the last one wrote: its `kept` and
+/// `previews_domain_for`, run on a settings file of `kept` and the domain the apps are at.
+fn self_host_previews(kept: &str, told: Option<&str>, domain: &str) -> String {
+    let script = std::fs::read_to_string(SELF_HOST).unwrap();
+    let dir = TempDir::new("self-host-previews");
+    let settings = dir.path().join("control-plane.env");
+    std::fs::write(&settings, kept).unwrap();
+    let mut command = Command::new("bash");
+    command
+        .args(["-euo", "pipefail", "-c"])
+        .arg(format!(
+            "env_file=\"$1\"\n{}{}previews_domain_for \"$2\"",
+            function(&script, "kept"),
+            function(&script, "previews_domain_for")
+        ))
+        .arg("previews")
+        .arg(&settings)
+        .arg(domain)
+        .env_remove("WEFT_PREVIEWS_DOMAIN");
+    if let Some(told) = told {
+        command.env("WEFT_PREVIEWS_DOMAIN", told);
+    }
+    let out = command.output().unwrap();
+    assert!(out.status.success(), "{}", said(&out));
+    String::from_utf8(out.stdout).unwrap().trim_end().to_owned()
+}
+
+/// Previews on a domain of their own (decision 0173) stay there when self-host runs again, and previews under the
+/// apps' domain follow it when it changes.
+#[test]
+fn self_host_keeps_previews_on_a_domain_of_their_own() {
+    let first = "";
+    let kept_own = "WEFT_PLATFORM_DOMAIN=example.com\nWEFT_PREVIEWS_DOMAIN=example-previews.dev\n";
+    let kept_under = "WEFT_PLATFORM_DOMAIN=example.com\nWEFT_PREVIEWS_DOMAIN=preview.example.com\n";
+    assert_eq!(self_host_previews(first, None, "example.com"), "preview.example.com");
+    assert_eq!(
+        self_host_previews(first, Some("example-previews.dev"), "example.com"),
+        "example-previews.dev"
+    );
+    assert_eq!(self_host_previews(kept_own, None, "example.com"), "example-previews.dev");
+    assert_eq!(self_host_previews(kept_own, None, "example.org"), "example-previews.dev");
+    assert_eq!(self_host_previews(kept_under, None, "example.org"), "preview.example.org");
+    assert_eq!(self_host_previews(kept_own, Some("other-previews.dev"), "example.com"), "other-previews.dev");
+    let script = std::fs::read_to_string(SELF_HOST).unwrap();
+    let settings = function(&script, "write_settings");
+    in_self_host(settings, "echo \"WEFT_PREVIEWS_DOMAIN=$previews_domain\"");
+}
