@@ -52,6 +52,7 @@ fn framework_env(
             urls: Some(&urls),
             previous: Some("0ld"),
             github: Some(&said),
+            related: None,
         },
     };
     let env: Vec<(String, String)> = env.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
@@ -60,8 +61,9 @@ fn framework_env(
         off_vercel,
         ..weft_domain::BuildSettings::default()
     };
+    let spec = DeploySpec { build, ..DeploySpec::empty(weft_domain::ConfigKind::Vercel) };
     let fetched = Fetched::commit("0123abc");
-    for_commands(&request, Some(&fetched), &build, &env)
+    for_commands(&request, Some(&fetched), &spec, &env)
 }
 
 fn values<'a>(env: &'a [(String, String)], key: &str) -> Vec<&'a str> {

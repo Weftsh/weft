@@ -70,6 +70,9 @@ pub struct VercelEnv<'a> {
     pub github: Option<&'a GitHubIds>,
     /// Where it is reached: none from a control plane from before decision 0139.
     pub urls: Option<&'a DeployUrls>,
+    /// Where the projects its deploy file names as related are reached (`VERCEL_RELATED_PROJECTS`, decision 0167): none
+    /// where it names none.
+    pub related: Option<&'a str>,
 }
 
 impl VercelEnv<'_> {
@@ -111,6 +114,9 @@ impl VercelEnv<'_> {
             vars.push(("VERCEL_URL", urls.branch.clone()));
             vars.push(("VERCEL_BRANCH_URL", urls.branch.clone()));
             vars.push(("VERCEL_PROJECT_PRODUCTION_URL", urls.production.clone()));
+        }
+        if let Some(related) = self.related {
+            vars.push(("VERCEL_RELATED_PROJECTS", related.to_owned()));
         }
         vars.into_iter().map(|(key, value)| (key.to_owned(), value)).collect()
     }

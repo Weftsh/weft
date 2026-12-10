@@ -34,6 +34,7 @@ fn deploy(source: &FixtureSource, runner: &ScriptedRunner, branch: &str, pushed:
             urls: Some(&urls),
             previous: Some("0ld"),
             github: Some(&said),
+            related: None,
         },
     };
     run_build(

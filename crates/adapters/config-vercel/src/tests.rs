@@ -255,3 +255,18 @@ fn keeps_the_variables_a_rewrite_or_redirect_fills_and_says_a_name_it_cannot_fil
         ]
     );
 }
+
+#[test]
+fn reads_related_projects_and_leaves_past_vercels_three_saying_so() {
+    let s = spec(r#"{"relatedProjects": ["prj_api", "docs"]}"#);
+    assert_eq!(s.related_projects, ["prj_api", "docs"]);
+    assert!(s.warnings.is_empty());
+    let s = spec(r#"{"relatedProjects": ["a", "b", "c", "d", "e"]}"#);
+    assert_eq!(s.related_projects, ["a", "b", "c"]);
+    assert_eq!(s.warnings[0].key, "relatedProjects");
+    assert_eq!(s.warnings[0].message, "names more than Vercel's 3: d, e not told to the deploy");
+    let refused = VercelJson.load(&MemoryFiles::new(&[("vercel.json", r#"{"relatedProjects": [7]}"#)]));
+    assert!(
+        matches!(refused, Err(ConfigError::Invalid { message, .. }) if message.contains("relatedProjects[0]"))
+    );
+}

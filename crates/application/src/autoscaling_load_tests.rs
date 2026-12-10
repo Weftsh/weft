@@ -19,6 +19,7 @@ impl World {
             freeze: weft_domain::FreezePolicy::default(),
             firewall: weft_domain::Firewall::default(),
             production_branch: "main".to_owned(),
+            imported_from: None,
             build: Default::default(),
             created_at: self.clock.now(),
         };

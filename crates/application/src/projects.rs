@@ -90,6 +90,7 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
             firewall: weft_domain::Firewall::default(),
             production_branch,
             build: Default::default(),
+            imported_from: None,
             created_at: self.clock.now(),
         };
         self.store.create(project.clone()).await?;
@@ -147,6 +148,22 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
             return Err(ProjectError::NotFound(name.to_owned()));
         }
         project.production_branch = branch;
+        Ok(project)
+    }
+
+    /// Keeps the id of the Vercel project this one was imported from, by which a `vercel.json` written for Vercel
+    /// names it among its related projects (decision 0167).
+    pub async fn set_imported_from(
+        &self,
+        team: &TeamId,
+        name: &str,
+        vercel: &str,
+    ) -> Result<Project, ProjectError> {
+        let mut project = self.get(team, name).await?;
+        if !self.store.set_imported_from(&project.id, vercel).await? {
+            return Err(ProjectError::NotFound(name.to_owned()));
+        }
+        project.imported_from = Some(vercel.to_owned());
         Ok(project)
     }
 

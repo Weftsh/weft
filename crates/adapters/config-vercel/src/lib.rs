@@ -79,6 +79,7 @@ fn apply(spec: &mut DeploySpec, key: &str, value: &Value) -> Result<(), ConfigEr
         "bunVersion" => build.bun = bun_version(key, value)?,
         "build" => settings::build(spec, value)?,
         "env" => settings::env(spec, value)?,
+        "relatedProjects" => settings::related_projects(spec, value)?,
         "regions" | "functionFailoverRegions" => {
             spec.warn(FILE, key, "ignored: autoscaling decides placement");
         }

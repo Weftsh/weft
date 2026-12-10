@@ -392,3 +392,6 @@ mod hook;
 
 #[path = "server_build_system_tests.rs"]
 mod system;
+
+#[path = "server_build_related_tests.rs"]
+mod related;

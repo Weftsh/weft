@@ -228,6 +228,7 @@ impl World {
             repo: RepoRef::parse("acme/shop").unwrap(),
             root: None,
             production_branch: "main".to_owned(),
+            imported_from: None,
             created_at: self.clock.now(),
             ..weft_testkit::project_store::project(project, team.as_str(), "unused")
         };

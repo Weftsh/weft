@@ -21,6 +21,7 @@ fn project(team_id: &str, id: &str, name: &str) -> Project {
         freeze: FreezePolicy::default(),
         firewall: Firewall::default(),
         production_branch: "main".to_owned(),
+        imported_from: None,
         build: Default::default(),
         created_at: Timestamp::from_millis(0),
     }

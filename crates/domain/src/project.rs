@@ -123,6 +123,9 @@ pub struct Project {
     /// Its own install command, build command, output directory and development command, used where the repository's
     /// configuration leaves the same setting unset (decision 0098).
     pub build: crate::project_build::ProjectBuild,
+    /// The id of the Vercel project it was imported from (`prj_…`), by which a `vercel.json` written for Vercel names
+    /// it among its related projects (decision 0167); none for a project made on Weft.
+    pub imported_from: Option<String>,
     pub created_at: Timestamp,
 }
 

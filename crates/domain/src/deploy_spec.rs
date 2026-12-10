@@ -295,6 +295,10 @@ pub struct DeploySpec {
     /// functions and not its build (decision 0144): over Vercel's own variables, beneath the project's.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub env: BTreeMap<String, String>,
+    /// The other projects of its repository its deploys are told where to reach (`vercel.json`'s `relatedProjects`,
+    /// decision 0167), each by Weft's id, its name or the Vercel id it was imported from, as the file names them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub related_projects: Vec<String>,
 }
 
 impl DeploySpec {
@@ -318,6 +322,7 @@ impl DeploySpec {
             api: None,
             api_in_server: None,
             env: BTreeMap::new(),
+            related_projects: Vec::new(),
         }
     }
 

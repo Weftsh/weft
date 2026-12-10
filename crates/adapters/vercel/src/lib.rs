@@ -45,6 +45,7 @@ struct Link {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Project {
+    id: String,
     name: String,
     root_directory: Option<String>,
     link: Option<Link>,
@@ -175,6 +176,7 @@ impl VercelApi {
         let (branch, production): (Vec<Domain>, Vec<Domain>) =
             domains.domains.into_iter().partition(|d| d.git_branch.is_some());
         Ok(ImportedProject {
+            id: project.id,
             name: project.name,
             repo,
             root_directory: project.root_directory.filter(|r| !r.is_empty()),
