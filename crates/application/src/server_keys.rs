@@ -2,7 +2,9 @@
 //! control plane, so an agent acts for its own server and team alone and checking it needs no lookup.
 
 use weft_domain::{ServerId, ServerKey, TeamId};
-use weft_ports::MessageAuth;
+use weft_ports::{KeyId, MessageAuth};
+
+use crate::key_ring::{KeyPhase, KeyRing};
 
 /// Signs and checks server keys under the control plane's key for them.
 pub struct ServerKeys<'a, M: ?Sized> {
@@ -29,11 +31,65 @@ impl<M: MessageAuth + ?Sized> ServerKeys<'_, M> {
     }
 }
 
+impl<M: MessageAuth + ?Sized> ServerKeys<'_, KeyRing<M>> {
+    /// Who a key says its holder is, and which of the control plane's keys signed it (decision 0176).
+    pub fn check_keyed(&self, key: &str) -> Option<(ServerKey, KeyId)> {
+        let (named, signature) = ServerKey::read(key)?;
+        let under = self.auth.signed_under(&named.message(), &signature)?;
+        Some((named, under.clone()))
+    }
+
+    /// The server's key under the key now used, for one signed under the key before: what a switched control plane
+    /// hands an agent that calls with its old key. `None` for a key that needs no other, or that it did not sign.
+    pub fn rekey(&self, key: &str) -> Option<String> {
+        let (named, under) = self.check_keyed(key)?;
+        let stale = self.auth.phase() == KeyPhase::Switched && under != *self.auth.using();
+        stale.then(|| self.issue(&named.team, &named.server))
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use weft_adapter_fakes::TestMessageAuth;
 
     use super::*;
+    use crate::key_ring::Keyed;
+
+    fn keyed(key: &str) -> Keyed<dyn MessageAuth> {
+        Keyed::new(KeyId::parse(key).unwrap(), Arc::new(TestMessageAuth::new(key)))
+    }
+
+    #[test]
+    fn a_switched_control_plane_hands_a_server_its_key_under_the_new_key() {
+        let (team, server) = ids("team_a", "srv_1");
+        let old = ServerKeys { auth: &TestMessageAuth::new("old") }.issue(&team, &server);
+        let switched = KeyRing::switched(keyed("new"), keyed("old"));
+        let keys = ServerKeys { auth: &switched };
+        let named = ServerKey { team, server: server.clone() };
+        assert_eq!(keys.check_keyed(&old), Some((named.clone(), KeyId::parse("old").unwrap())));
+        let new = keys.rekey(&old).unwrap();
+        assert_eq!(keys.check_keyed(&new), Some((named, KeyId::parse("new").unwrap())));
+        assert_eq!(
+            ServerKeys { auth: &TestMessageAuth::new("new") }.check(&new).map(|key| key.server),
+            Some(server)
+        );
+        assert_eq!(keys.rekey(&new), None, "already under the new key");
+    }
+
+    #[test]
+    fn hands_no_new_key_before_the_switch_or_for_a_key_it_did_not_sign() {
+        let (team, server) = ids("team_a", "srv_1");
+        let old = ServerKeys { auth: &TestMessageAuth::new("old") }.issue(&team, &server);
+        let accepting = KeyRing::accepting(keyed("old"), keyed("new"));
+        assert_eq!(ServerKeys { auth: &accepting }.rekey(&old), None);
+        let forged = ServerKeys { auth: &TestMessageAuth::new("stranger") }.issue(&team, &server);
+        let switched = KeyRing::switched(keyed("new"), keyed("old"));
+        assert_eq!(ServerKeys { auth: &switched }.check_keyed(&forged), None);
+        assert_eq!(ServerKeys { auth: &switched }.rekey(&forged), None);
+        assert_eq!(ServerKeys { auth: &switched }.rekey(&old.replace("srv_1", "srv_2")), None);
+    }
 
     fn ids(team: &str, server: &str) -> (TeamId, ServerId) {
         (TeamId::parse(team).unwrap(), ServerId::parse(server).unwrap())
