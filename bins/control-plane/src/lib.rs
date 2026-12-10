@@ -15,6 +15,8 @@ pub mod domain_check_settings;
 pub mod domain_checks;
 pub mod edge;
 pub mod egress;
+#[cfg(test)]
+mod fixtures;
 mod github;
 mod github_app;
 mod http;
