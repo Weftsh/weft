@@ -32,7 +32,10 @@ async fn a_server_that_serves_https(world: &mut Weft) {
 }
 
 pub(super) async fn connect_a_server(world: &mut Weft, authority: Option<Arc<weft_adapter_fakes::TestCa>>) {
-    let source = repository(world);
+    let source: Box<dyn weft_ports::Source + Send + Sync> = match world.repositories.clone() {
+        Some(repositories) => Box::new(repositories),
+        None => Box::new(repository(world)),
+    };
     let kit = Kit {
         id: "srv_1".to_owned(),
         memory_mb: world.server_memory_mb,
@@ -40,7 +43,8 @@ pub(super) async fn connect_a_server(world: &mut Weft, authority: Option<Arc<wef
         listener: None,
         forwarder: None,
         authority,
-        source: Box::new(source),
+        source,
+        calls: world.apps_have_networks,
     };
     let started = start(world, kit).await;
     world.router = Some(started.router);
@@ -76,6 +80,8 @@ pub(super) struct Kit {
     /// The test authority its router's certificates come from, when it serves HTTPS.
     pub(super) authority: Option<Arc<weft_adapter_fakes::TestCa>>,
     pub(super) source: Box<dyn weft_ports::Source + Send + Sync>,
+    /// Whether its apps have networks of their own, which carry their calls to the team's others (decision 0167).
+    pub(super) calls: bool,
 }
 
 /// A server started: its agent (not yet taking turns), its router listening, and where both keep their files.
@@ -119,9 +125,13 @@ pub(super) async fn start(world: &Weft, kit: Kit) -> Started {
         cert_file: None,
         runtime_socket: None,
     };
-    let runtime = ProcessRuntime::new(data.path().join("run")).unwrap();
+    let runtime = super::networked::runtime(ProcessRuntime::new(data.path().join("run")).unwrap(), kit.calls);
+    if kit.calls {
+        let (state, stop) = (Arc::clone(&router_state), weft_router::stopping::Stop::never());
+        data.hold(tokio::spawn(weft_router::callers::keep(state, stop)).abort_handle());
+    }
     let clock = Arc::new(ManualClock::at(0));
-    let agent = Agent::new(config, kit.source, Box::new(super::smoke::Chrome), Box::new(runtime))
+    let agent = Agent::new(config, kit.source, Box::new(super::smoke::Chrome), runtime)
         .with_clock(Arc::clone(&clock));
     let agent = super::equipped::equipped(world, agent, data.path());
     agent.listen().unwrap();

@@ -194,7 +194,7 @@ The first release, 0.1.0, will hold everything below.
   (`weft access private <project> on`) has none: no name in DNS and no custom domain.
   Production calls production and a preview the same branch's preview, as Vercel's Related Projects pairs them; the app
   is told who called in a header the server signs, and the called project's access log counts each call, let in or
-  refused, with who called and why.
+  refused, with who called and why. A refused call is told why, naming the app that called and the one it called.
 
 ### Security
 

@@ -105,7 +105,7 @@ fn not_shown(world: &mut Weft) {
 
 #[given("the server refreshes its routes")]
 #[when("the server refreshes its routes")]
-async fn refreshes(world: &mut Weft) {
+pub(super) async fn refreshes(world: &mut Weft) {
     let agent = std::sync::Arc::clone(world.agent.as_ref().expect("no server is connected"));
     let done = tokio::task::spawn_blocking(move || agent.run_once()).await.unwrap().unwrap();
     assert_eq!(done, None, "no job was waiting");

@@ -113,6 +113,7 @@ pub(super) async fn join(world: &mut Weft, id: &str, memory_mb: u64) {
         forwarder: Some(weft_router::Forwarder::plain(port)),
         authority: None,
         source: Box::new(source),
+        calls: world.apps_have_networks,
     };
     let started = start(world, kit).await;
     let loop_ = running(world, Arc::new(started.agent));

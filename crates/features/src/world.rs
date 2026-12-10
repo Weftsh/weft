@@ -57,6 +57,10 @@ pub(crate) struct Weft {
     pub(crate) repository: Option<(String, Vec<(String, String)>)>,
     /// What the connected server fetches from, for scenarios that push a new version.
     pub(crate) source: Option<weft_adapter_fakes::FixtureSource>,
+    /// The repositories of a scenario whose projects each have their own, as GitHub holds them (decision 0167).
+    pub(crate) repositories: Option<crate::steps::networked::Repositories>,
+    /// Whether the servers connected next give their apps networks of their own (decision 0167).
+    pub(crate) apps_have_networks: bool,
     pub(crate) agent: Option<Arc<Agent>>,
     /// The status and body the control plane answered GitHub's last delivery with.
     pub(crate) delivery: Option<(u16, String)>,
