@@ -1,10 +1,11 @@
 //! `servers.rotate_key` and `servers.revoke_key` (decision 0070): the SSH key Weft holds for a server it reaches
 //! over SSH, replaced without locking Weft out, or forgotten.
 
-use axum::Json;
 use axum::extract::{Path, State};
+use axum::{Extension, Json};
 use weft_application::{Revoked, Rotated};
 use weft_contracts::{KeyRevoked, KeyRotated};
+use weft_domain::Caller;
 
 use super::Team;
 use super::failure::Failure;
@@ -21,9 +22,12 @@ fn by_hand(id: &str, which: &str, line: &str, why: &str) -> String {
 pub(super) async fn rotate<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
+    Extension(caller): Extension<Caller>,
     Path(id): Path<String>,
 ) -> Result<Json<KeyRotated>, Failure> {
-    let rotated = state.ssh_key().rotate(&team, &id).await?;
+    let by = caller.named();
+    let ssh = state.ssh(&team, &id, &by, "rotating Weft's SSH key");
+    let rotated = state.ssh_key(&ssh).rotate(&team, &id).await?;
     let (public_key, add_key, left) = match rotated {
         Rotated::Done { public_key } => (public_key, None, None),
         Rotated::OldLeft { public_key, old, why } => {
@@ -42,9 +46,12 @@ pub(super) async fn rotate<S: Stores>(
 pub(super) async fn revoke<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
+    Extension(caller): Extension<Caller>,
     Path(id): Path<String>,
 ) -> Result<Json<KeyRevoked>, Failure> {
-    let (taken_off, left) = match state.ssh_key().revoke(&team, &id).await? {
+    let by = caller.named();
+    let ssh = state.ssh(&team, &id, &by, "revoking Weft's SSH key");
+    let (taken_off, left) = match state.ssh_key(&ssh).revoke(&team, &id).await? {
         Revoked::Done => (true, None),
         Revoked::Left { line, why } => (false, Some(by_hand(&id, "the key", &line, &why))),
         Revoked::NoneHeld => (false, None),

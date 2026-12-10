@@ -19,6 +19,10 @@ systemctl --version 2>/dev/null | head -n 1; \
 if [ \"$(id -u)\" = 0 ]; then echo root=root; elif sudo -n true 2>/dev/null; then echo root=sudo; \
 else echo root=no; fi; grep -m1 '^MemTotal:' /proc/meminfo";
 
+/// What runs Weft's install script, handed it on standard input: as root, or through sudo for a user who may use it.
+pub const INSTALL_COMMAND: &str = "bash -s 2>&1";
+pub const INSTALL_WITH_SUDO: &str = "sudo -n bash -s 2>&1";
+
 const FACTS_LIMIT: Duration = Duration::from_secs(30);
 /// Long enough for the archive's indexes, fetched again for up to two minutes while a mirror syncs, and two downloads
 /// on a slow line.
@@ -202,8 +206,8 @@ impl<S: ServerStore, X: Sealer + ?Sized, R: RemoteShell + ?Sized> Install<'_, S,
         let check = check_server(&facts).map_err(InstallError::Unfit)?;
         let pinned = Remote { host_key: Some(&asked.host_key), ..remote };
         let command = match facts.root {
-            RootAccess::Sudo => "sudo -n bash -s 2>&1",
-            RootAccess::Root | RootAccess::No => "bash -s 2>&1",
+            RootAccess::Sudo => INSTALL_WITH_SUDO,
+            RootAccess::Root | RootAccess::No => INSTALL_COMMAND,
         };
         let ran = match self.shell.run(&pinned, command, script.as_bytes(), INSTALL_LIMIT).await {
             Err(RemoteError::TimedOut { seconds, said }) => {

@@ -31,10 +31,12 @@ fn base64(bytes: &[u8]) -> String {
     out
 }
 
-/// The base64 blob of the public half of the `n`th key.
+/// The base64 blob of the public half of the `n`th key: `n` at its start and its end, so two keys differ where a
+/// person tells them apart, by the end the activity log shows.
 fn public_blob(n: u64) -> String {
     let mut key = [0u8; 32];
     key[..8].copy_from_slice(&n.to_be_bytes());
+    key[24..].copy_from_slice(&n.to_be_bytes());
     let mut blob = Vec::new();
     blob.extend_from_slice(&11u32.to_be_bytes());
     blob.extend_from_slice(b"ssh-ed25519");

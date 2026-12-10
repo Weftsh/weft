@@ -42,7 +42,32 @@ connects out to us"). How is a server connected, and what is checked before anyt
 
 ## What this leaves for later
 
-- Rotating and revoking the key in one click, and keeping each SSH session in the audit trail.
+- Rotating and revoking the key in one click: done in decision 0070. Keeping each SSH session in the audit trail:
+  done (amended 10 December 2026, below).
 - A token per server for its agent, instead of the one agent token every server shares today: done in
   decision 0041, a key per server signed by the control plane.
 - Signed releases and staged agent updates (`specs/tla/AgentUpdate.tla`).
+
+## Amended 10 December 2026: every SSH session in the audit trail
+
+The PRD: "After install, routine work flows over the agent's outbound mTLS connection; every SSH session is logged in
+the audit trail." The use cases that reach a server over SSH (install, a key's rotation and revocation, removal) take
+their shell from the control plane wrapped in `weft_application::Audited`, which writes two entries in the team's
+activity log for each session, under whoever asked:
+
+- As it begins, before anything is sent: `began an SSH session on srv_1 to read what the server runs, as
+  deploy@203.0.113.10:22 with Weft's key`, with why it was opened (`while installing Weft`). A session the log cannot
+  take is never opened: the use case fails with why, and nothing reaches the server. Written first, so a control
+  plane stopped part way through a ten-minute install still leaves the session in the log.
+- As it ends: `ended an SSH session on srv_1 to run Weft's install script: it exited 0`, or the error that ended it
+  (the server refused the key, it was still running at Weft's limit), and not done unless it exited 0. Should the log
+  refuse this one, the session is in it already, and how it went is in the answer the person was given.
+
+What a session is for is read from the command it runs, each a constant Weft names (reading the server's facts, the
+install script as root or through sudo, a key added to or taken out of `authorized_keys`, the check that a new key
+signs in, `weft-uninstall`); a key is named by its type, the last ten characters of its base64 and its comment, which
+is enough to tell the new key from the old in a rotation. Its standard input is never written down: the install script
+carries the agent's token there, and a one-time password is only ever named as one. Each entry names the server's
+id, so Diagnose lists it with the rest of the server's entries (decision 0081). The `Ssh` type the control plane's
+handlers build is the only shell those use cases are given, so no route can open a session the log does not hold.
+

@@ -3,7 +3,7 @@
 use std::sync::atomic::Ordering;
 
 use weft_application::{
-    Accounts, AgentUpdates, Allowances, Autoscaling, Builds, Bypass, Clouds, Connect, Deployments,
+    Accounts, AgentUpdates, Allowances, Audited, Autoscaling, Builds, Bypass, Clouds, Connect, Deployments,
     DomainRecords, Domains as CustomDomains, EnvVars, Idempotency, Install, Logs, Projects, Removal, Servers,
     SshKey,
 };
@@ -13,6 +13,10 @@ use weft_ports::{Clock, Ids, Sealer, SshKeys, Tokens};
 use crate::cloud::Cloud;
 use crate::shell::Shell;
 use crate::state::{AbuseOf, AppState, AutoscalingOf, MovingOf, Stores};
+
+/// The SSH sessions one request opens on one of a team's servers, each in the team's audit trail under who asked
+/// (decision 0016). The use cases that reach a server over SSH take nothing else, so no session goes unwritten.
+pub(crate) type Ssh<'a, S> = Audited<'a, Shell, <S as Stores>::Activity, dyn Clock>;
 
 impl<S: Stores> AppState<S> {
     /// Whether this control plane offers its servers the previews wildcard (decision 0101): only once it publishes
@@ -131,16 +135,32 @@ impl<S: Stores> AppState<S> {
         }
     }
 
-    pub fn install(&self) -> Install<'_, S::Servers, dyn Sealer, Shell> {
-        Install { store: &self.servers, sealer: &*self.sealer, shell: &self.shell }
+    /// SSH to `team`'s server `server`, asked for by `by` while `asked` (`installing Weft`).
+    pub fn ssh<'a>(&'a self, team: &'a TeamId, server: &'a str, by: &'a str, asked: &'a str) -> Ssh<'a, S> {
+        Audited {
+            shell: &self.shell,
+            activity: &*self.activity,
+            clock: &*self.clock,
+            team,
+            server,
+            by,
+            asked,
+        }
     }
 
-    pub fn ssh_key(&self) -> SshKey<'_, S::Servers, dyn SshKeys, dyn Sealer, Shell> {
-        SshKey { store: &self.servers, keys: &*self.ssh_keys, sealer: &*self.sealer, shell: &self.shell }
+    pub fn install<'a>(&'a self, ssh: &'a Ssh<'a, S>) -> Install<'a, S::Servers, dyn Sealer, Ssh<'a, S>> {
+        Install { store: &self.servers, sealer: &*self.sealer, shell: ssh }
     }
 
-    pub fn removal(&self) -> Removal<'_, S::Servers, dyn Sealer, Shell> {
-        Removal { store: &self.servers, sealer: &*self.sealer, shell: &self.shell }
+    pub fn ssh_key<'a>(
+        &'a self,
+        ssh: &'a Ssh<'a, S>,
+    ) -> SshKey<'a, S::Servers, dyn SshKeys, dyn Sealer, Ssh<'a, S>> {
+        SshKey { store: &self.servers, keys: &*self.ssh_keys, sealer: &*self.sealer, shell: ssh }
+    }
+
+    pub fn removal<'a>(&'a self, ssh: &'a Ssh<'a, S>) -> Removal<'a, S::Servers, dyn Sealer, Ssh<'a, S>> {
+        Removal { store: &self.servers, sealer: &*self.sealer, shell: ssh }
     }
 
     pub fn idempotency(&self) -> Idempotency<'_, S::Idempotency, dyn Sealer, dyn Clock> {
