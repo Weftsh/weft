@@ -510,6 +510,12 @@ down gets paid for again.
   left; to try a full disk, give a program its output on a 64 KB tmpfs (`mount -t tmpfs -o size=64k`), padded to a whole
   page (tmpfs fills a page it has already handed out, and pads the log again once start-up has written to it), then fill
   the rest.
+- A features step that sends 20 requests at once to an app just deployed waited 10 s now and then (1 run in 8) and saw
+  fewer than 20 in flight: 1 or 2 of them were answered "No app is deployed at shop.weft.test." while the rest reached
+  the app. The router reads a changed routes.json in one request at a time, and the others meanwhile use the table
+  before the change (`Watched::current`), which lacks a name the change adds. A name the table lacks is looked for again
+  in the change, waited for (`match_route`, `bins/router/src/matching.rs`). A step that times out on a count: print what
+  each early-finished request was answered before suspecting the count.
 
 ## Map
 

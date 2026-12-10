@@ -5,7 +5,7 @@ use std::sync::{Arc, PoisonError};
 use weft_contracts::{HostRoute, Upstreams};
 
 use super::RouterState;
-use crate::firewall::Guard;
+use crate::firewall::{Guard, Loaded};
 use crate::load::{InFlight, Matched};
 
 impl RouterState {
@@ -13,19 +13,23 @@ impl RouterState {
     /// server serves it (decision 0071), the request counted as matched to its app until it is sent on (decision
     /// 0035): read under the table's lock, so a load report sees one or the other. A private project's names are
     /// matched only for this server's own requests (`ours`: its crons and jobs), never a visitor's (decision 0167).
+    /// A name the table lacks is looked for again in a change another request is reading, waited for: the contents
+    /// before it lack the names it adds, and would tell those who ask just after a first deploy "No app is deployed".
     pub(crate) fn match_route(
         &self,
         host: &str,
         ours: bool,
     ) -> Option<(HostRoute, Option<Matched>, Option<Arc<Guard>>)> {
-        self.table(|table| {
+        let find = |table: &Loaded| {
             let mut routes = table.routes.iter().chain(table.private.iter().filter(|_| ours));
             let route = routes.find(|r| r.host.eq_ignore_ascii_case(host)).cloned()?;
             let guard = table.guard(&route.project);
             let matched = crate::moving::served_here(&route)
                 .then(|| self.load.matching(&Upstreams::key(&route.project, &route.revision)));
             Some((route, matched, guard))
-        })
+        };
+        let path = self.data_dir.join("routes.json");
+        find(&self.routes.current(&path)).or_else(|| find(&self.routes.fresh(&path)))
     }
 
     /// The healthy replica of the app serving `route` with the fewest requests in flight, from the newest
