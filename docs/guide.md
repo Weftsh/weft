@@ -28,8 +28,9 @@ server (Ubuntu 24.04+ or Debian 13+ on x86-64 or arm64, systemd 254+, root or pa
 0091) and installs nothing on one that fails, saying what to change. On one that passes it runs the install script as root: the agent and router as
 systemd services, from a release it checks against the release's `SHA256SUMS`, and the agent dials out. The router
 takes ports 80 and 443, or, when another program holds one, the next free port from 8080 or 8443, saying which
-program and what to forward to it; a reinstall keeps the ports chosen and restarts both, so a new release takes
-over at once (decision 0060). The server's own SSH key is kept the first
+program and what to forward to it; a reinstall keeps the ports chosen and puts its release to work at once: the agent
+restarts, its apps serving on, and the router hands its sockets to the new release's, refusing nobody (decisions 0060
+and 0175). The server's own SSH key is kept the first
 time, and a server that presents another later is sent nothing. `weft servers install-script <id> | ssh
 root@<host> bash` does the same by hand. `weft servers remove <id>` takes a server back out of the team: refused while
 an app runs on it, it takes Weft off the server over SSH with the `weft-uninstall` every install leaves there, forgets

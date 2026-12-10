@@ -163,6 +163,9 @@ subordinate_ids() {
 # subids: end
 subordinate_ids /etc/subuid
 subordinate_ids /etc/subgid
+# An agent that updates itself may be taking a release into the same folder: it stops while this one is laid out
+# (finishing what it holds, its apps serving on), and starts again from it.
+systemctl stop weft-agent 2>/dev/null || true
 releases=/var/lib/weft/releases
 weft_user=weft
 weft_group=weft
@@ -185,6 +188,7 @@ mv -Tf "$releases/.current.new" "$releases/current"
 # Installed by hand, it is on no trial, and what an earlier release went back from is behind it.
 rm -f "$releases/trial" "$releases/went-back"
 # releases: end
+systemctl start weft-agent 2>/dev/null || true
 # Installs before decision 0069 started these, which the agent could not move.
 rm -f /usr/local/bin/weft-agent /usr/local/bin/weft-router
 # Run before every start of the agent: a release that will not start goes back by itself (decision 0069).
@@ -321,11 +325,13 @@ WEFT_UNIT
 cat > /usr/local/bin/weft-uninstall <<'WEFT_UNINSTALL'
 {uninstall}WEFT_UNINSTALL
 chmod 0755 /usr/local/bin/weft-uninstall
+# Whether the router serving may hand itself over, as systemd loaded its unit (install_router.rs).
+router_follows="$(systemctl show -p NotifyAccess --value weft-router 2>/dev/null || true)"
 systemctl daemon-reload
 systemctl enable weft-firewall weft-runtime weft-agent weft-router weft-edge.path weft-edge.service >/dev/null 2>&1
 # A new release takes over at once: the agent's apps keep serving through its restart (KillMode=process).
-systemctl restart weft-firewall weft-runtime weft-agent weft-router weft-edge.path
-systemctl start weft-edge.service || echo "this server cannot hold an edge address: journalctl -u weft-edge says why" >&2
+systemctl restart weft-firewall weft-runtime weft-agent weft-edge.path
+{router}systemctl start weft-edge.service || echo "this server cannot hold an edge address: journalctl -u weft-edge says why" >&2
 echo "Weft is installed: this server's agent calls {control_plane} as {server}"
 if [ "$http_port" != 80 ] || [ "$https_port" != 443 ]; then
   echo "Weft's router listens on $http_port for HTTP and $https_port for HTTPS: send the names Weft serves there"
@@ -362,6 +368,7 @@ pub fn install_script(settings: &InstallSettings<'_>) -> Result<String, UnsafeSe
         .replace("{agent_trial}", AGENT_TRIAL)
         .replace("{edge_addresses}", EDGE_ADDRESSES)
         .replace("{criu}", crate::install_criu::CRIU)
+        .replace("{router}", crate::install_router::ROUTER)
         .replace("{uninstall}", UNINSTALL))
 }
 

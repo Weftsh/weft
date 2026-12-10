@@ -27,6 +27,15 @@ router following it back, and the apps serving through it. What is going back, a
   
   Each router is handed its sockets by the newer one (decision 0115) where both releases hand over.
 - **The apps keep serving what the newer release deployed**, and deploys go on from the release before.
+- **Installing again puts a server on the release named, with nobody refused.** It is how a server that cannot update
+  itself moves (`weft servers install`), and how a self-hoster moves their own server, forward or back (`self-host.sh`
+  with `WEFT_VERSION`). The install script (`crates/application/src/install_router.rs`) does two things:
+  - It stops the agent while it lays the release out, then starts it again at once. Otherwise an agent told to take
+    the same release could be taking it into the same folder, and its prune removes every folder but `current`'s and
+    `previous`'s, the install's half-made one too.
+  - It leaves a serving router to hand itself over (decision 0115) and waits a minute at most for that. It restarts
+    the router only when it is not running, when its unit as systemd loaded it lacks `NotifyAccess=all`, or when the
+    minute passes with no move. A restart would refuse every visitor until the new router listens.
 - **It is not the kill switch.** `weft agents halt` sends a rollout's servers back to the release they ran before,
   with the control plane where it is (decision 0069). Going back moves the control plane too.
 
@@ -40,3 +49,6 @@ router following it back, and the apps serving through it. What is going back, a
   - both apps keep serving what this tree deployed;
   - a deploy made after the rollback serves its new answer;
   - every visitor, before the rollback and after it, was answered by the app they asked for.
+- The install's router section runs in bash in `install_router_tests.rs`, with systemd stood in for and real processes
+  for the routers: it leaves a router that moves alone, waits for one that moves late, and restarts one that is not
+  running, whose unit does not let it hand over, or that has not moved within a minute.
