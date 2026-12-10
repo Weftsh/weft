@@ -13,7 +13,7 @@ Each phase ends at a gate: the thing that must be true before the next one start
 | 1. Core deploy | Control plane, SSH install, agent, router, domains, TLS, the contract, CLI, GitHub App, builds on customer servers | A server connected to a live URL in under 5 minutes | Built; run end to end by hand ([e2e](docs/e2e.md)) |
 | 2. Previews and lifecycle | Protected previews, freeze and wake, rollback, logs, the dashboard, MCP, the agent skill, bring-your-own S3 | Every v1 scenario green | Built; every scenario in `specs/features` passes in CI |
 | 3. Hosted beta | Per-server billing, managed DNS, signed staged agent updates, autoscaling on DigitalOcean, Hetzner and Vultr, self-hosting | 30 days on staging with chaos runs passing | Built; staging and its 30 days are next |
-| 4. GA | External pentest, upgrade tests from two releases back, docs and llms.txt, replicas across servers, launch | Launch | Docs and llms.txt, and the upgrade test from two releases back, built; the rest to come |
+| 4. GA | External pentest, upgrade tests from two releases back, docs and llms.txt, replicas across servers, launch | Launch | Docs and llms.txt, the upgrade test from two releases back, and going back a release in one command ([0175](docs/decisions/0175-going-back-a-release.md)), built; the rest to come |
 
 ## Left to do
 
@@ -24,11 +24,8 @@ Each phase ends at a gate: the thing that must be true before the next one start
 - **Real-vendor contracts**: each port's contract against the real vendor runs on demand, and OpenSSH's needs nothing;
   the bucket, cloud, DNS, Stripe and GitHub ones wait on the maintainer's secrets.
 - **For GA**: replicas of one app across servers, with the encrypted mesh between a team's servers the PRD names for
-  them, load balancing between servers, and a failed server's replicas restarted elsewhere; and an external pentest.
-- **From the PRD, still to build**: a team's bucket shown as degraded while it does not answer, replicas that follow
-  an app's latency as well as its requests in flight, each cloud provider's token scoping said where it is connected
-  and its region checked, a `tracing` span for every job, previews on a domain of their own for self-hosters, and a
-  release that waits for every gate and the heavy suites on its commit.
+  them, load balancing between servers, and a failed server's replicas restarted elsewhere; runbooks for incidents and
+  for going back, and the threat model, reviewed; and an external pentest.
 - **Run against the real services**: GitHub sign-in and the GitHub App, a real cloud, Vercel's API, ACME, Stripe and
   Web Risk have run against stand-ins; staging runs them for real.
 - **The first release**, 0.1.0, once staging has run.
