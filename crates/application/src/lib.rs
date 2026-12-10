@@ -41,6 +41,7 @@ mod image_build;
 pub mod import_plan;
 pub mod install;
 mod install_criu;
+mod install_router;
 mod install_runtime;
 pub mod lingering;
 mod lockdown;

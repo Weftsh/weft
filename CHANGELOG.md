@@ -189,7 +189,8 @@ The first release, 0.1.0, will hold everything below.
   servers without dropping a request.
 - Edge mode: one stable address held by two cloud servers, failing over between them.
 - Agents update themselves to signed releases in stages, with a kill switch, and the router moves to each new
-  release without refusing a visitor (servers installed before this need installing again once). Every release is
+  release without refusing a visitor, as it does when a server is installed again (servers installed before this need
+  installing again once). Every release is
   tested upgrading from the two before it and then going back to the one before, on the same database, its apps
   serving what the newer one deployed, with visitors on them, every one of them answered.
 

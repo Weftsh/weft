@@ -66,7 +66,8 @@ fn installs_the_release_for_the_servers_processor_and_starts_both_services() {
         "HTTPS, with certificates issued here"
     );
     // A reinstall puts the new release to work: restarting the agent signals it alone, so its apps keep serving.
-    assert!(script.contains("systemctl restart weft-firewall weft-runtime weft-agent weft-router"));
+    // The router hands itself over (install_router.rs).
+    assert!(script.contains("systemctl restart weft-firewall weft-runtime weft-agent weft-edge.path\n"));
     let agent_unit = script.split("weft-agent.service").nth(1).unwrap_or_default();
     let agent_unit = agent_unit.split("WEFT_UNIT").nth(1).unwrap_or_default();
     assert!(agent_unit.contains("KillMode=process"), "{agent_unit}");
@@ -105,7 +106,7 @@ fn installs_the_unit_that_puts_the_edge_address_on_the_server_as_root() {
         "systemctl enable weft-firewall weft-runtime weft-agent weft-router weft-edge.path weft-edge.service"
     ));
     assert!(
-        at(&script, "systemctl restart weft-firewall weft-runtime weft-agent weft-router weft-edge.path")
+        at(&script, "systemctl restart weft-firewall weft-runtime weft-agent weft-edge.path")
             < at(&script, "systemctl start weft-edge.service")
     );
 }
@@ -121,6 +122,18 @@ fn checks_the_release_against_its_checksums_before_installing_any_of_it() {
     );
     assert!(sums < refused && refused < at(&script, "tar -xzf"), "checked before it is unpacked");
     assert!(refused < at(&script, "# releases: begin"), "checked before it is installed");
+}
+
+#[test]
+fn stops_the_agent_while_the_release_is_laid_out_and_starts_it_again_from_it() {
+    // An agent its control plane has told to take this release could be taking it into the same folder, and its
+    // prune removes every folder but current's and previous's: this install's half-made one too.
+    let script = script();
+    let stopped = at(&script, "systemctl stop weft-agent 2>/dev/null || true\n");
+    assert!(at(&script, "tar -xzf") < stopped, "only once the release is downloaded, checked and unpacked");
+    assert!(stopped < at(&script, "# releases: begin"));
+    // At once, so the new release's router finds it within the 20 s it has to say hello (decision 0115).
+    assert!(script.contains("# releases: end\nsystemctl start weft-agent 2>/dev/null || true\n"));
 }
 
 #[test]
