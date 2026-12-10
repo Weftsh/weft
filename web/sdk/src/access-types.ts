@@ -2,11 +2,13 @@
 // (decisions 0019, 0020, 0009 and 0056). Kept apart from `types.ts` so each file holds one part of the API.
 
 /** `AccessView`: who a project's previews let in (`team-members`, `org:acme`, `team:acme/design`, `user:octocat`,
- * `share-links`), and whether production asks for sign-in too. */
+ * `share-links`), whether production asks for sign-in too, and whether the project is private. */
 export interface Access {
   readonly project: string;
   readonly allowed: readonly string[];
   readonly protect_production: boolean;
+  /** No public address: visitors are answered 404, and only the projects in its networks reach it (decision 0167). */
+  readonly private: boolean;
 }
 
 /** `IpRuleView`: one address or range, written as its network, blocked or let in. */

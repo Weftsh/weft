@@ -93,7 +93,7 @@ function Opened({ name, tab, hours }: { name: string; tab: Tab; hours: string | 
       {tab === "logs" ? <Logs project={project.data} /> : null}
       {tab === "metrics" ? <Metrics project={project.data} hours={hours} /> : null}
       {tab === "jobs" ? <Jobs project={project.data} /> : null}
-      {tab === "access" ? <Access project={project.data} /> : null}
+      {tab === "access" ? <Access project={project.data} onChanged={project.reload} /> : null}
       {tab === "settings" ? <Settings project={project.data} onChanged={project.reload} /> : null}
     </div>
   );

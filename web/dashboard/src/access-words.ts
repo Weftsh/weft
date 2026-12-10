@@ -12,6 +12,17 @@ export function previewsOpenTo(allowed: readonly string[]): readonly string[] {
   return who.length ? who : ["Nobody but bypass tokens"];
 }
 
+/**
+ * Whether `name` has a public address, as `weft access show` says it (decision 0167). A private project lets no
+ * visitor in, so the rows below it say what holds once it is public again, as the CLI's do.
+ */
+export function reach(name: string, isPrivate: boolean): string {
+  return isPrivate
+    ? `Private: visitors are answered 404, and only the projects in its networks reach it, at http://${name}.internal. ` +
+        "The rows below hold once it is public again."
+    : `Public: visitors reach ${name} at its own address, as the rows below let them.`;
+}
+
 export function production(protect: boolean): string {
   return protect ? "Production asks for sign-in too, and lets in the same people." : "Production is public.";
 }

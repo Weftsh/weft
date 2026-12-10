@@ -1,20 +1,22 @@
 "use client";
 
 // A project's Access tab, as `weft access`, `weft share`, `weft bypass` and `weft firewall` drive it (decisions 0019,
-// 0020, 0056 and 0102): seven lines, each saying how one thing stands and offering the one thing to do about it. Who
-// may open previews, the bypass tokens, the firewall's addresses and its rate limit open their controls in place;
-// production's sign-in, turning share links on and putting Cloudflare in front happen at once.
+// 0020, 0056, 0102 and 0167): eight lines, each saying how one thing stands and offering the one thing to do about
+// it. Who may open previews, the bypass tokens, the firewall's addresses and its rate limit open their controls in
+// place; making it private, production's sign-in, turning share links on and putting Cloudflare in front happen at
+// once.
 
 import type { Project } from "@weft/sdk";
 import { Notice } from "@weft/ui";
 
 import { AccessWho } from "./access-who.tsx";
-import { bypassTokens, previewsOpenTo, production, SHARE_LINKS, shareLinks } from "./access-words.ts";
+import { bypassTokens, previewsOpenTo, production, reach, SHARE_LINKS, shareLinks } from "./access-words.ts";
 import { BypassTokens } from "./bypass-tokens.tsx";
 import { CloudflareInFront } from "./cloudflare-in-front.tsx";
 import { FirewallLimit, FirewallRules } from "./firewall.tsx";
 import { addresses, cloudflare, rateLimit } from "./firewall-words.ts";
 import { Loading } from "./loading.tsx";
+import { MakePrivate } from "./make-private.tsx";
 import { ProtectProduction } from "./protect-production.tsx";
 import { Setting } from "./setting.tsx";
 import { ShareLink, TurnOnShareLinks } from "./share-link.tsx";
@@ -30,18 +32,28 @@ function Who({ allowed }: { allowed: readonly string[] }) {
   );
 }
 
-export function Access({ project }: { project: Project }) {
+export function Access({ project, onChanged }: { project: Project; onChanged: () => void }) {
   const name = project.name;
   const access = useOperation("access.show", { name });
   const bypass = useOperation("bypass.list", { name });
   const firewall = useOperation("firewall.show", { name });
   if (access.error) return <Notice tone="error">{access.error.message}</Notice>;
   if (!access.data) return <Loading />;
-  const { allowed, protect_production: protect } = access.data;
+  const { allowed, protect_production: protect, private: isPrivate } = access.data;
   const sharing = allowed.includes(SHARE_LINKS);
   const tokens = bypass.data?.tokens;
+  // The project's header, deployments and Domains tab show its address: they read the project again.
+  const reached = () => {
+    access.reload();
+    onChanged();
+  };
   return (
     <ul aria-label="Access settings" className="divide-y divide-border rounded-lg border border-border bg-card">
+      <Setting
+        label="Address"
+        state={reach(name, isPrivate)}
+        action={<MakePrivate name={name} isPrivate={isPrivate} onChanged={reached} />}
+      />
       <Setting
         label="Previews"
         state={<Who allowed={allowed} />}

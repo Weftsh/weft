@@ -208,6 +208,8 @@ The first release, 0.1.0, will hold everything below.
   A private project's deployments, its page and the list of projects name the address its networks reach it at,
   `http://<project>.internal`, marked private and not as a link; `weft uptime` says nothing checks it from outside, and
   its Domains tab says why it can have no domain.
+  A project's Access tab says whether it is private, and a member makes it private or public again there, as
+  `weft access private` does; a project with custom domains is refused, and told why.
 
 ### Security
 
