@@ -1,0 +1,51 @@
+# 0171: A cloud's token is scoped as each provider allows, and its region is checked on connect
+
+Date: 2026-12-10. Status: accepted.
+
+## Question
+
+The PRD's autoscaling: a team connects a cloud account "with an API token (scoped as narrowly as each provider
+allows)" and "picks a preferred provider and region", behind a `ComputeProvider` port with "create, destroy, list,
+sizes, regions, prices". Weft asked for "an API token for the account, allowed to create and delete servers" and
+said no more, so a person made a full-access token, the widest one there is. And it took any region that looked
+like a name: `hetzner --region fra1` (a DigitalOcean region) connected, its price read as unknown, and the first
+server the autoscaler asked for was refused by Hetzner minutes later, in the activity log. How narrow can each
+provider's token be, and how does Weft catch a region the provider does not have before it is kept?
+
+## Decision
+
+- **Each provider's narrowest token, named in its own words** (`CloudKind::token_needs`), from the providers' own
+  documentation as it stood on 10 December 2026:
+  - **DigitalOcean** has custom-scoped personal access tokens, one scope per endpoint, and an expiration on every
+    token. Weft's calls need `droplet:create`, `droplet:read`, `droplet:delete`, `image:read` and `tag:create`
+    (a droplet is made from an image and tagged `weft`), `sizes:read` and `regions:read` (its sizes and their
+    prices), and for an edge address `reserved_ip:create`, `reserved_ip:read`, `reserved_ip:update` and
+    `reserved_ip:delete`.
+  - **Hetzner Cloud** tokens are Read or Read & Write and open the whole project they are made in. The narrowest
+    is a Read & Write token of a project kept for Weft's servers alone.
+  - **Vultr** keys belong to an organization user, each with an optional expiry date, and the user's policy says
+    which actions it may take: `compute.instance.Create`, `.Read`, `.List` and `.Delete`, `account.plan.List`, and
+    for an edge address `network.reservedip.Create`, `.Read`, `.Update` and `.Delete`.
+
+  The CLI's help, the dashboard's form and the guide say it where the token is asked for, and a token the provider
+  refuses (a wrong one, one that ran out, or one missing a scope, which DigitalOcean answers with a 403) is told
+  back with what it needs.
+- **The region is checked against the provider, on connect.** `ComputeProvider::regions(token, size)` lists where
+  the provider offers the size Weft makes, read from the same lists Weft prices from (DigitalOcean's sizes,
+  Hetzner's pricing, Vultr's plans). Connecting with a region not in that list keeps nothing and says which regions
+  there are: "`fra1` is not a region where hetzner makes Weft's servers (cx22): it has fsn1, hel1 and nbg1". A
+  provider that cannot be reached for the list refuses the connect as unavailable, as one that cannot list its
+  servers does: nothing is kept that was not checked.
+- **The scenarios name real regions.** The features' cloud in memory offers each provider's own region names for
+  that provider's size (`FakeCloud::offering`), so a scenario reads `hetzner --region fsn1` as a person would type it.
+
+## Consequences
+
+- A team that connected an account in a region its provider lacks keeps it: the check is at connect, and the
+  autoscaler's refusals in the activity log are what such an account shows until it is connected again.
+- The guidance is text kept by hand from the providers' docs. A provider that renames a scope makes it wrong
+  until it is changed here; DigitalOcean's 403 then names the scope in its own message.
+
+## Tested
+
+- The domain says each provider's token in its own words (`says_what_each_providers_token_may_do_in_its_own_words`).
