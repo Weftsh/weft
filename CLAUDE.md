@@ -750,8 +750,9 @@ to `specs/tla` reruns the domain's conformance test.
 The heavy suites run on demand in `.github/workflows/heavy.yml`, never on a push and never scheduled until the
 maintainer agrees to a schedule (decision 0114): the domain's mutation score (cargo-mutants, at least 70%), every
 fuzz target for 20 minutes (cargo-fuzz, decision 0117; each target's seeds and every input a fuzzer found run on every
-affected run, in `weft-fuzz`'s own test), the upgrade test, which installs the two releases before and upgrades to this one with every visitor answered
-(`tools/upgrade-test.sh`, decision 0116; its scenario is `specs/features/upgrades.feature`, tagged `@upgrade`, which
+affected run, in `weft-fuzz`'s own test), the upgrade test, which installs the two releases before, upgrades to this
+one and goes back to the one before with every visitor answered (`tools/upgrade-test.sh`, decisions 0116 and 0175; its
+scenarios are `specs/features/upgrades.feature`, tagged `@upgrade`, which
 the features runner leaves to it), and the load suite, which holds the PRD's targets on release binaries (router
 overhead, a wake storm, the agent's memory; `tools/load-test.sh`, decision 0118, its scenario `@load` in
 `specs/features/targets.feature`), the cost suite, which prices what forty busy servers cost the control plane and its
