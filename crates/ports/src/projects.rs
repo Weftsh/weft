@@ -42,6 +42,8 @@ pub enum FirewallChanged {
 ///   teams and users) and whether production is protected too, and says whether the project exists.
 /// - `set_freeze` changes when the project's previews and production freeze, and says whether the project
 ///   exists.
+/// - `set_imported_from` keeps the id of the Vercel project it was imported from, which a `vercel.json` in its
+///   repository may name it by (decision 0167), in place of any it had, and says whether the project exists.
 /// - `change_firewall` makes one change to the firewall the store holds for the project, in one step: two
 ///   changes at once both take effect, and neither takes it past its hundred rules (decision 0056).
 pub trait ProjectStore: Send + Sync {
@@ -103,6 +105,12 @@ pub trait ProjectStore: Send + Sync {
         &self,
         project: &ProjectId,
         build: &weft_domain::ProjectBuild,
+    ) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
+
+    fn set_imported_from(
+        &self,
+        project: &ProjectId,
+        vercel: &str,
     ) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
 
     fn change_firewall(

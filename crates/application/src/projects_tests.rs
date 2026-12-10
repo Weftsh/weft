@@ -51,6 +51,20 @@ fn deploys_main_to_production_unless_the_project_names_another_branch() {
 }
 
 #[test]
+fn keeps_the_vercel_project_a_project_was_imported_from() {
+    let world = World::new();
+    let shop = block_on(world.projects().create(&team(), &new("shop", "acme/shop"))).unwrap();
+    assert_eq!(shop.imported_from, None, "a project made on Weft was imported from nothing");
+    let kept = block_on(world.projects().set_imported_from(&team(), "shop", "prj_vercel_shop")).unwrap();
+    assert_eq!(kept.imported_from.as_deref(), Some("prj_vercel_shop"));
+    let read = block_on(world.projects().get(&team(), "shop")).unwrap();
+    assert_eq!(read.imported_from.as_deref(), Some("prj_vercel_shop"));
+    let other = TeamId::parse("team_b").unwrap();
+    let refused = block_on(world.projects().set_imported_from(&other, "shop", "prj_vercel_shop"));
+    assert!(matches!(refused, Err(ProjectError::NotFound(_))), "another team's project: {refused:?}");
+}
+
+#[test]
 fn refuses_a_production_branch_git_could_take_for_an_option() {
     let world = World::new();
     let named =

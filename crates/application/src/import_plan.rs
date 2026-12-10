@@ -18,6 +18,9 @@ pub struct PlannedVariable {
 pub struct ImportPlan {
     /// The Weft project's name.
     pub name: String,
+    /// The host's own id for the project, kept on the Weft project so a `vercel.json` written for the host can name
+    /// it among its related projects (decision 0167).
+    pub imported_from: String,
     pub repo: Option<String>,
     pub root_directory: Option<String>,
     /// The build settings made on the host's dashboard, to be the project's own.
@@ -85,6 +88,7 @@ pub fn plan_import(project: &ImportedProject, name: Option<&str>) -> ImportPlan 
     }
     ImportPlan {
         name,
+        imported_from: project.id.clone(),
         repo: project.repo.clone(),
         root_directory: project.root_directory.clone(),
         build,
@@ -110,6 +114,7 @@ mod tests {
 
     fn storefront() -> ImportedProject {
         ImportedProject {
+            id: "prj_abc".to_owned(),
             name: "storefront".to_owned(),
             repo: Some("acme/storefront".to_owned()),
             root_directory: Some("apps/web".to_owned()),
@@ -147,6 +152,7 @@ mod tests {
     fn names_everything_it_leaves_out_with_what_to_do() {
         let plan = plan_import(&storefront(), Some("shop"));
         assert_eq!(plan.name, "shop");
+        assert_eq!(plan.imported_from, "prj_abc", "the host's id is kept under the new name");
         let said = plan.warnings.join("\n");
         for expected in [
             "Vercel's dashboard sets framework to `nextjs`, and Weft reads it from vercel.json: add \"framework\": \

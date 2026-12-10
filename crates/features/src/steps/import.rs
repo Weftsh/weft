@@ -9,6 +9,7 @@ use crate::world::{TOKEN, Weft};
 #[given(regex = r#"^Vercel has a project "([^"]+)" for the token "([^"]+)", linked to (\S+) in "([^"]+)"$"#)]
 fn vercel_has_a_project(world: &mut Weft, name: String, token: String, repo: String, root: String) {
     let project = ImportedProject {
+        id: format!("prj_{name}"),
         name: name.clone(),
         repo: Some(repo),
         root_directory: Some(root),

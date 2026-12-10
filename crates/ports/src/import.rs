@@ -16,6 +16,9 @@ pub struct ImportedVariable {
 /// A project as the other host describes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImportedProject {
+    /// The host's own id for the project (Vercel's `prj_…`), by which a `vercel.json` written for it names the
+    /// project among its related projects (decision 0167).
+    pub id: String,
     pub name: String,
     /// `owner/name` on GitHub, when the project is linked to a repository there.
     pub repo: Option<String>,

@@ -44,6 +44,7 @@ fn a_running_app_sees_every_variable_a_build_sees_but_ci() {
         note: None,
         github: None,
         urls: Some(&urls),
+        related: None,
     };
     let run = env.run();
     assert_eq!(get(&run, "VERCEL"), Some("1"));
@@ -79,6 +80,7 @@ fn a_deploy_with_no_commit_or_urls_names_neither() {
         note: None,
         github: None,
         urls: None,
+        related: None,
     };
     let build = env.build();
     assert_eq!(get(&build, "VERCEL_ENV"), Some("preview"));
@@ -111,6 +113,7 @@ fn a_commit_that_says_who_made_it_and_why_tells_the_build_and_the_app_and_their_
         note: Some(&note),
         github: None,
         urls: Some(&urls),
+        related: None,
     };
     for vars in [env.run(), env.build()] {
         let message = get(&vars, "VERCEL_GIT_COMMIT_MESSAGE");
@@ -139,6 +142,7 @@ fn what_github_said_of_a_push_tells_the_build_and_the_app_and_a_branch_with_no_p
         note: None,
         github: Some(&said),
         urls: Some(&urls),
+        related: None,
     };
     for vars in [env.run(), env.build()] {
         assert_eq!(get(&vars, "VERCEL_GIT_REPO_ID"), Some("117716146"));
@@ -157,6 +161,31 @@ fn what_github_said_of_a_push_tells_the_build_and_the_app_and_a_branch_with_no_p
     for name in ["VERCEL_GIT_REPO_ID", "VERCEL_GIT_COMMIT_AUTHOR_LOGIN", "VERCEL_GIT_PULL_REQUEST_ID"] {
         assert_eq!(get(&vars, name), None, "{name}");
     }
+}
+
+#[test]
+fn related_projects_reach_the_build_and_the_app_and_never_a_frameworks_client_code() {
+    let repo = RepoRef::parse("acme/web").unwrap();
+    let urls = DeployUrls::of(&slug("web"), "feature/cart", &[], OURS);
+    let related =
+        r#"[{"project":{"id":"prj_2","name":"api"},"production":{"alias":"api.weft.test"},"preview":{}}]"#;
+    let env = VercelEnv {
+        production: false,
+        project: "prj_1",
+        deployment: "rev_1",
+        repo: &repo,
+        branch: "feature/cart",
+        commit: Some("abc"),
+        note: None,
+        github: None,
+        urls: Some(&urls),
+        related: Some(related),
+    };
+    for vars in [env.run(), env.build()] {
+        assert_eq!(get(&vars, "VERCEL_RELATED_PROJECTS"), Some(related));
+    }
+    assert_eq!(get(&prefixed("NEXT_PUBLIC_", &env.build()), "NEXT_PUBLIC_VERCEL_RELATED_PROJECTS"), None);
+    assert_eq!(get(&VercelEnv { related: None, ..env }.run(), "VERCEL_RELATED_PROJECTS"), None);
 }
 
 fn revision(id: &str, branch: &str, commit: Option<&str>, status: RevisionStatus, at: u64) -> Revision {

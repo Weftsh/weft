@@ -1,3 +1,5 @@
+use sqlx::Row as _;
+use sqlx::postgres::PgRow;
 use weft_domain::FirewallChange;
 use weft_domain::{
     AccessPolicy, FreezeAfter, FreezePolicy, Grantee, Project, ProjectBuild, ProjectId, ProjectSlug, RepoRef,
@@ -12,28 +14,9 @@ macro_rules! columns {
     () => {
         "id, team, name, repo, created_at, root_directory, access_grantees, protect_production, \
          freeze_previews_minutes, freeze_production_minutes, firewall_rules, rate_limit_requests, \
-         rate_limit_seconds, production_branch, build_settings, private"
+         rate_limit_seconds, production_branch, build_settings, private, imported_from"
     };
 }
-
-type Row = (
-    String,
-    String,
-    String,
-    String,
-    i64,
-    Option<String>,
-    Option<String>,
-    bool,
-    Option<i32>,
-    Option<i32>,
-    String,
-    Option<i32>,
-    Option<i32>,
-    String,
-    Option<String>,
-    bool,
-);
 
 /// A policy as kept: who it lets in, as people name them, space-separated; `None` for the default.
 fn access(grantees: Option<&str>, protect_production: bool, private: bool) -> Result<AccessPolicy, String> {
@@ -48,48 +31,44 @@ fn access(grantees: Option<&str>, protect_production: bool, private: bool) -> Re
     Ok(AccessPolicy { private, ..AccessPolicy::from_grantees(&grantees, protect_production) })
 }
 
-fn project(
-    (
-        id,
-        team,
-        name,
-        repo,
-        created_at,
-        root,
-        grantees,
-        protect_production,
-        previews,
-        production,
-        rules,
-        requests,
-        seconds,
-        production_branch,
-        build,
-        private,
-    ): Row,
-) -> Result<Project, ProjectStoreError> {
+/// A project from its row, read by column name: there are more columns than sqlx reads into a tuple.
+fn project(row: &PgRow) -> Result<Project, ProjectStoreError> {
     let bad = |e: &dyn std::fmt::Display| ProjectStoreError::Unavailable(corrupt("projects", e));
-    let after = |minutes: Option<i32>| -> Result<FreezeAfter, ProjectStoreError> {
-        let minutes = minutes.map(u32::try_from).transpose().map_err(|e| bad(&e))?;
+    let text = |column: &str| row.try_get::<String, _>(column).map_err(|e| bad(&e));
+    let maybe = |column: &str| row.try_get::<Option<String>, _>(column).map_err(|e| bad(&e));
+    let flag = |column: &str| row.try_get::<bool, _>(column).map_err(|e| bad(&e));
+    let number = |column: &str| row.try_get::<Option<i32>, _>(column).map_err(|e| bad(&e));
+    let after = |column: &str| -> Result<FreezeAfter, ProjectStoreError> {
+        let minutes = number(column)?.map(u32::try_from).transpose().map_err(|e| bad(&e))?;
         Ok(FreezeAfter::from_stored(minutes))
     };
+    let access = access(maybe("access_grantees")?.as_deref(), flag("protect_production")?, flag("private")?);
+    let firewall = crate::firewall::read(
+        &text("firewall_rules")?,
+        number("rate_limit_requests")?,
+        number("rate_limit_seconds")?,
+    );
     Ok(Project {
-        id: ProjectId::parse(&id).map_err(|e| bad(&e))?,
-        team: TeamId::parse(&team).map_err(|e| bad(&e))?,
-        name: ProjectSlug::parse(&name).map_err(|e| bad(&e))?,
-        repo: RepoRef::parse(&repo).map_err(|e| bad(&e))?,
-        root: RootDirectory::parse(&root.unwrap_or_default()).map_err(|e| bad(&e))?,
-        access: access(grantees.as_deref(), protect_production, private).map_err(|e| bad(&e))?,
-        freeze: FreezePolicy { previews: after(previews)?, production: after(production)? },
-        firewall: crate::firewall::read(&rules, requests, seconds).map_err(|e| bad(&e))?,
-        production_branch,
-        build: build
+        id: ProjectId::parse(&text("id")?).map_err(|e| bad(&e))?,
+        team: TeamId::parse(&text("team")?).map_err(|e| bad(&e))?,
+        name: ProjectSlug::parse(&text("name")?).map_err(|e| bad(&e))?,
+        repo: RepoRef::parse(&text("repo")?).map_err(|e| bad(&e))?,
+        root: RootDirectory::parse(&maybe("root_directory")?.unwrap_or_default()).map_err(|e| bad(&e))?,
+        access: access.map_err(|e| bad(&e))?,
+        freeze: FreezePolicy {
+            previews: after("freeze_previews_minutes")?,
+            production: after("freeze_production_minutes")?,
+        },
+        firewall: firewall.map_err(|e| bad(&e))?,
+        production_branch: text("production_branch")?,
+        build: maybe("build_settings")?
             .as_deref()
             .map(serde_json::from_str)
             .transpose()
             .map_err(|e| bad(&e))?
             .unwrap_or_default(),
-        created_at: timestamp(created_at),
+        imported_from: maybe("imported_from")?,
+        created_at: timestamp(row.try_get::<i64, _>("created_at").map_err(|e| bad(&e))?),
     })
 }
 
@@ -102,8 +81,8 @@ impl ProjectStore for PgStores {
         let inserted = sqlx::query(
             "INSERT INTO projects (id, team, name, repo, created_at, root_directory, access_grantees, \
              protect_production, freeze_previews_minutes, freeze_production_minutes, firewall_rules, \
-             rate_limit_requests, rate_limit_seconds, production_branch, build_settings, private) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
+             rate_limit_requests, rate_limit_seconds, production_branch, build_settings, private, imported_from) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
         )
         .bind(project.id.as_str())
         .bind(project.team.as_str())
@@ -121,6 +100,7 @@ impl ProjectStore for PgStores {
         .bind(&project.production_branch)
         .bind(build_settings(&project.build))
         .bind(project.access.private)
+        .bind(project.imported_from.as_deref())
         .execute(&self.pool)
         .await;
         match inserted {
@@ -131,37 +111,37 @@ impl ProjectStore for PgStores {
     }
 
     async fn find(&self, team: &TeamId, name: &ProjectSlug) -> Result<Option<Project>, ProjectStoreError> {
-        let row: Option<Row> =
-            sqlx::query_as(concat!("SELECT ", columns!(), " FROM projects WHERE team = $1 AND name = $2"))
+        let row: Option<PgRow> =
+            sqlx::query(concat!("SELECT ", columns!(), " FROM projects WHERE team = $1 AND name = $2"))
                 .bind(team.as_str())
                 .bind(name.as_str())
                 .fetch_optional(&self.pool)
                 .await
                 .map_err(unavailable)?;
-        row.map(project).transpose()
+        row.as_ref().map(project).transpose()
     }
 
     async fn named(&self, name: &ProjectSlug) -> Result<Option<Project>, ProjectStoreError> {
-        let row: Option<Row> =
-            sqlx::query_as(concat!("SELECT ", columns!(), " FROM projects WHERE name = $1"))
+        let row: Option<PgRow> =
+            sqlx::query(concat!("SELECT ", columns!(), " FROM projects WHERE name = $1"))
                 .bind(name.as_str())
                 .fetch_optional(&self.pool)
                 .await
                 .map_err(unavailable)?;
-        row.map(project).transpose()
+        row.as_ref().map(project).transpose()
     }
 
     async fn by_id(&self, id: &ProjectId) -> Result<Option<Project>, ProjectStoreError> {
-        let row: Option<Row> = sqlx::query_as(concat!("SELECT ", columns!(), " FROM projects WHERE id = $1"))
+        let row: Option<PgRow> = sqlx::query(concat!("SELECT ", columns!(), " FROM projects WHERE id = $1"))
             .bind(id.as_str())
             .fetch_optional(&self.pool)
             .await
             .map_err(unavailable)?;
-        row.map(project).transpose()
+        row.as_ref().map(project).transpose()
     }
 
     async fn with_repo(&self, repo: &RepoRef) -> Result<Vec<Project>, ProjectStoreError> {
-        let rows: Vec<Row> = sqlx::query_as(concat!(
+        let rows: Vec<PgRow> = sqlx::query(concat!(
             "SELECT ",
             columns!(),
             " FROM projects WHERE repo = $1 ORDER BY name COLLATE \"C\""
@@ -170,25 +150,25 @@ impl ProjectStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter().map(project).collect()
+        rows.iter().map(project).collect()
     }
 
     async fn all(&self) -> Result<Vec<Project>, ProjectStoreError> {
-        let rows: Vec<Row> = sqlx::query_as(concat!("SELECT ", columns!(), " FROM projects ORDER BY name"))
+        let rows: Vec<PgRow> = sqlx::query(concat!("SELECT ", columns!(), " FROM projects ORDER BY name"))
             .fetch_all(&self.pool)
             .await
             .map_err(unavailable)?;
-        rows.into_iter().map(project).collect()
+        rows.iter().map(project).collect()
     }
 
     async fn list(&self, team: &TeamId) -> Result<Vec<Project>, ProjectStoreError> {
-        let rows: Vec<Row> =
-            sqlx::query_as(concat!("SELECT ", columns!(), " FROM projects WHERE team = $1 ORDER BY name"))
+        let rows: Vec<PgRow> =
+            sqlx::query(concat!("SELECT ", columns!(), " FROM projects WHERE team = $1 ORDER BY name"))
                 .bind(team.as_str())
                 .fetch_all(&self.pool)
                 .await
                 .map_err(unavailable)?;
-        rows.into_iter().map(project).collect()
+        rows.iter().map(project).collect()
     }
 
     async fn set_root(
@@ -254,6 +234,16 @@ impl ProjectStore for PgStores {
         let updated = sqlx::query("UPDATE projects SET build_settings = $2 WHERE id = $1")
             .bind(project.as_str())
             .bind(build_settings(build))
+            .execute(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        Ok(updated.rows_affected() > 0)
+    }
+
+    async fn set_imported_from(&self, project: &ProjectId, vercel: &str) -> Result<bool, ProjectStoreError> {
+        let updated = sqlx::query("UPDATE projects SET imported_from = $2 WHERE id = $1")
+            .bind(project.as_str())
+            .bind(vercel)
             .execute(&self.pool)
             .await
             .map_err(unavailable)?;

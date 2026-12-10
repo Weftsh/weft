@@ -31,6 +31,7 @@ pub(crate) fn of_build(work: &Work, spec: &DeploySpec, made: &Made) -> Vec<(Stri
             note: made.note.as_ref(),
             github: github.as_deref(),
             urls: urls.as_deref(),
+            related: None,
         }
         .run(),
         _ => Vec::new(),
@@ -50,6 +51,7 @@ pub(crate) fn deployment(work: &Work) -> Deployment<'_> {
             urls: urls.as_deref(),
             previous: previous.as_deref(),
             github: github.as_deref(),
+            related: None,
         },
         Work::Run { .. } => Deployment::default(),
     }

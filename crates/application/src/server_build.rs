@@ -14,8 +14,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use weft_domain::{
-    BuildHook, CommitNote, ConfigKind, DeploySpec, DeployUrls, GitHubIds, ProgramAsk, ProjectBuild, RepoRef,
-    RepoToken, RootDirectory, Toolchain, ToolchainAsk,
+    BuildHook, CommitNote, ConfigKind, DeploySpec, DeployUrls, GitHubIds, ProgramAsk, ProjectBuild,
+    RelatedProject, RepoRef, RepoToken, RootDirectory, Toolchain, ToolchainAsk,
 };
 use weft_ports::{
     BuildCache, CommandRunner, ConfigSource, Fetched, FrameworkDetector, ImageBuilder, Provided, RepoFiles,
@@ -74,6 +74,9 @@ pub struct Deployment<'a> {
     pub previous: Option<&'a str>,
     /// What GitHub said of it (decision 0142).
     pub github: Option<&'a GitHubIds>,
+    /// The other projects of its team and repository its deploy file may name as related, and where each is reached
+    /// (decision 0167): none from a control plane from before, which says nothing of them.
+    pub related: Option<&'a [RelatedProject]>,
 }
 
 /// How a build went: the outcome to report, the configuration it followed (with its warnings), and the commit
@@ -175,6 +178,7 @@ fn build_fetched(
     if let Err(reason) = crate::api_functions::find_api(&*files, &mut spec) {
         return failed(reason, Some(spec));
     }
+    crate::build_env::unknown_related(request, tools, &mut spec);
     if nothing && spec.web().is_none() {
         // No config file, no package.json and no function to run: the project's directory is served as it is.
         return BuildOutcome::built(spec);
@@ -204,7 +208,7 @@ fn build_fetched(
         Err(reason) => return failed(reason, Some(spec)),
     };
     let caches = crate::build_cache::restore(request, tools, &spec, &*(tools.open)(&dir));
-    let env = crate::build_env::for_commands(request, fetched, &spec.build, &env);
+    let env = crate::build_env::for_commands(request, fetched, &spec, &env);
     let ran = crate::build_commands::run(request, tools, &commands, &dir, &env, &folders, system.as_ref());
     if let Err(reason) = ran {
         return failed(reason, Some(spec));

@@ -1,9 +1,11 @@
-//! `crons`, `functions`, `images`, `git` and the legacy `env` keys.
+//! `crons`, `functions`, `images`, `git`, `build`, `env` and `relatedProjects`.
 
 use std::time::Duration;
 
 use serde_json::Value;
-use weft_domain::{Cron, CronSchedule, CronTask, DeploySpec, FunctionRule, ImageSettings, RemotePattern};
+use weft_domain::{
+    Cron, CronSchedule, CronTask, DeploySpec, FunctionRule, ImageSettings, MOST_RELATED, RemotePattern,
+};
 use weft_ports::ConfigError;
 
 use crate::json::{FILE, array, boolean, invalid, number, object, required_string, string_map, strings};
@@ -153,5 +155,18 @@ pub(crate) fn build(spec: &mut DeploySpec, value: &Value) -> Result<(), ConfigEr
 /// environment variables, and never the build's (decision 0144).
 pub(crate) fn env(spec: &mut DeploySpec, value: &Value) -> Result<(), ConfigError> {
     spec.env.extend(string_map("env", value)?);
+    Ok(())
+}
+
+/// `relatedProjects`: the other projects of this repository its deploys are told where to reach (decision 0167), by
+/// Weft's id, name, or the Vercel id a project was imported from; past Vercel's three, the rest are left, and said.
+pub(crate) fn related_projects(spec: &mut DeploySpec, value: &Value) -> Result<(), ConfigError> {
+    let mut named = strings("relatedProjects", value)?;
+    if named.len() > MOST_RELATED {
+        let left = named.split_off(MOST_RELATED).join(", ");
+        let message = format!("names more than Vercel's {MOST_RELATED}: {left} not told to the deploy");
+        spec.warn(FILE, "relatedProjects", &message);
+    }
+    spec.related_projects = named;
     Ok(())
 }

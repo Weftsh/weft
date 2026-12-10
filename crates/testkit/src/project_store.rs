@@ -20,6 +20,7 @@ pub fn project(id: &str, team: &str, name: &str) -> Project {
         freeze: weft_domain::FreezePolicy::default(),
         firewall: weft_domain::Firewall::default(),
         production_branch: "main".to_owned(),
+        imported_from: None,
         build: Default::default(),
         created_at: Timestamp::from_millis(1),
     }
@@ -183,6 +184,19 @@ pub async fn keeps_a_projects_build_settings(store: &impl ProjectStore) {
     assert!(!store.set_build(&ProjectId::parse("prj_9").unwrap(), &build).await.unwrap());
 }
 
+pub async fn keeps_the_vercel_project_a_project_was_imported_from(store: &impl ProjectStore) {
+    let shop = project("prj_1", "team_a", "shop");
+    store.create(shop.clone()).await.unwrap();
+    store.create(project("prj_2", "team_a", "blog")).await.unwrap();
+    assert_eq!(store.by_id(&shop.id).await.unwrap().unwrap().imported_from, None, "made on Weft");
+    assert!(store.set_imported_from(&shop.id, "prj_vercel1").await.unwrap());
+    assert!(store.set_imported_from(&shop.id, "prj_vercel2").await.unwrap());
+    let kept = store.list(&team("team_a")).await.unwrap();
+    let from: Vec<_> = kept.iter().map(|p| (p.name.as_str(), p.imported_from.as_deref())).collect();
+    assert_eq!(from, [("blog", None), ("shop", Some("prj_vercel2"))], "the last import's, and nobody else's");
+    assert!(!store.set_imported_from(&ProjectId::parse("prj_9").unwrap(), "prj_vercel3").await.unwrap());
+}
+
 fn block(net: &str) -> FirewallChange {
     FirewallChange::Set(IpRule { net: IpNet::parse(net).unwrap(), action: IpAction::Block })
 }
@@ -280,6 +294,7 @@ macro_rules! project_store_contract {
                 keeps_who_may_open_a_project,
                 keeps_when_a_projects_apps_freeze,
                 keeps_a_projects_build_settings,
+                keeps_the_vercel_project_a_project_was_imported_from,
                 keeps_a_projects_firewall_change_by_change,
                 takes_a_projects_firewall_rules_away_and_changes_nobody_elses,
                 makes_firewall_changes_at_once_without_losing_one_or_passing_the_limit);
@@ -300,6 +315,7 @@ macro_rules! project_store_contract {
                 keeps_who_may_open_a_project,
                 keeps_when_a_projects_apps_freeze,
                 keeps_a_projects_build_settings,
+                keeps_the_vercel_project_a_project_was_imported_from,
                 keeps_a_projects_firewall_change_by_change,
                 takes_a_projects_firewall_rules_away_and_changes_nobody_elses,
                 makes_firewall_changes_at_once_without_losing_one_or_passing_the_limit);

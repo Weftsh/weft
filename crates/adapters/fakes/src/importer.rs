@@ -60,6 +60,7 @@ mod tests {
         host.add(
             "vercel-token",
             ImportedProject {
+                id: "prj_abc".to_owned(),
                 name: "storefront".to_owned(),
                 repo: Some("acme/storefront".to_owned()),
                 root_directory: Some("apps/web".to_owned()),
