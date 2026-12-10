@@ -102,11 +102,12 @@ Feature: Private networks between a team's apps
     Then web's production gets "api's production, called by web's production" from "http://api.internal/"
     And a program on the first server that is not its router gets refused by the second server's router, saying it is web's production calling
 
-  @pending
   Scenario: A server whose apps share its network gives them no private network
     Given a server whose apps run as plain processes is connected
-    When I run `weft diagnose web`
+    When I run `weft servers diagnose srv_2`
     Then it prints "runs apps as plain processes, so its apps cannot reach a private network"
+    When I run `weft servers diagnose srv_1`
+    Then it does not print "plain processes"
 
   @pending
   Scenario: Related projects in vercel.json name the same branch's preview, as on Vercel

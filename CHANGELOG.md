@@ -196,6 +196,7 @@ The first release, 0.1.0, will hold everything below.
   is told who called in a header the server signs, and the called project's access log counts each call, let in or
   refused, with who called and why. A refused call is told why, naming the app that called and the one it called.
   A call follows an app that moves to another of the team's servers, from the moment it runs there.
+  `weft servers diagnose` says when a server runs apps as plain processes, so its apps cannot reach a private network.
 
 ### Security
 

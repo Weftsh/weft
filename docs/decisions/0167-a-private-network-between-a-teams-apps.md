@@ -78,7 +78,7 @@ for previews what Vercel does, and at worst let no two apps talk unless they are
   app's own `defaultHost` where Vercel's would. A private related project is left out: it has no HTTPS name to give.
 - **Only where apps have networks of their own.** A server that runs apps as plain processes (no runc or pasta, or a
   laptop) gives no app a network of its own, so nothing there can tell one caller from another: its apps get no caller
-  port, and `weft diagnose` says why.
+  port, and `weft servers diagnose` says so.
 
 ## What it builds, in order
 

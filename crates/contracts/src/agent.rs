@@ -86,6 +86,10 @@ pub struct AgentHello {
     /// handed a prebuild.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub builds_ahead: bool,
+    /// The agent runs apps as plain processes (decision 0167): in no network of their own, so no private network
+    /// reaches them. Absent from an agent that runs them in containers, and from one before private networks.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub plain_processes: bool,
     /// The public half of the key the server's router proves itself with to the team's other routers
     /// (`ed25519:<hex>`, decision 0167); absent from an agent before them, whose server no call from another reaches.
     #[serde(default, skip_serializing_if = "Option::is_none")]

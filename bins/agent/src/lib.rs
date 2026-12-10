@@ -49,6 +49,7 @@ mod smoke;
 mod socket;
 mod split_runtime;
 mod systems;
+mod this_server;
 mod toolchains;
 mod tree;
 mod vercel_vars;
@@ -142,8 +143,8 @@ impl Agent {
         runner: Box<dyn CommandRunner + Send + Sync>,
         runtime: Box<dyn Runtime + Send + Sync>,
     ) -> Self {
-        let memory_mb = config.memory_mb.or_else(client::memory_on_this_server);
-        let cpus = config.cpus.or_else(client::processors_on_this_server);
+        let memory_mb = config.memory_mb.or_else(this_server::memory);
+        let cpus = config.cpus.or_else(this_server::processors);
         let address = config.public_address.or_else(|| address::towards(&config.control_plane));
         let server = config.server.as_str();
         let mut client = Client::new(
@@ -157,6 +158,7 @@ impl Agent {
         one_off::clear_runs(&config.data_dir);
         let releases = Releases::standard(&config.data_dir);
         client.updates_itself(releases.updates_itself());
+        client.plain_processes(!runtime.takes_calls());
         let apps = Arc::new(Apps::new(
             config.data_dir.clone(),
             runtime,

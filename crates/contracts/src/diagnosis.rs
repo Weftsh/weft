@@ -43,6 +43,10 @@ pub struct AgentHealth {
     pub quiet_seconds: u64,
     /// Whether it can take a release itself (decision 0069).
     pub updates_itself: bool,
+    /// Whether it runs apps as plain processes (decision 0167): in no network of their own, so its apps cannot reach
+    /// a private network.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub plain_processes: bool,
     /// When its team was told it went offline, in milliseconds since the epoch; absent while it is online.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub offline_since: Option<u64>,
