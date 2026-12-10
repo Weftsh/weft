@@ -10,6 +10,14 @@
 # to npm at the same version with npm's provenance (decision 0105), from the NPM_TOKEN secret: without it that job
 # fails, saying so, and the release stands. A version needs its own section in CHANGELOG.md, which becomes the
 # release's notes (decision 0110): rename `## Unreleased` to `## <version> (<date>)` in a commit before starting.
+#
+# With `rehearse` ticked it makes, packs, sums and signs everything as a release would, installs the CLI from what it
+# packed, and keeps it all as the run's artifact, publishing nothing: no tag, no release, no attestation, nothing on
+# npm (whose publish it runs with --dry-run). It needs none of the secrets: it signs with Weft's key when it is set,
+# checking it as a release does, and otherwise with a key made for the run; its notes are `## Unreleased`, and the
+# conformance corpus is not asked for. So the first release is not the first time this workflow runs:
+#   gh api -X POST repos/Weftsh/weft/actions/workflows/release.yml/dispatches -f ref=main \
+#     -f 'inputs[version]=0.0.0-rehearsal' -f 'inputs[rehearse]=true'
 name: Release
 
 on:
@@ -18,6 +26,10 @@ on:
       version:
         description: "The version, such as 0.1.0: tagged v<version>"
         required: true
+      rehearse:
+        description: "Rehearse: make and sign everything, keep it as the run's artifact, and publish nothing"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -29,6 +41,7 @@ env:
   COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
   # Read from the environment, never written into a script, so the input cannot become a command.
   VERSION: ${{ inputs.version }}
+  REHEARSE: ${{ inputs.rehearse }}
 
 jobs:
   check:
@@ -53,12 +66,18 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: The changelog has the version's section, which becomes its notes (decision 0110)
-        run: sh tools/release-notes.sh "$VERSION" > /dev/null
+        run: |
+          if [ "$REHEARSE" = true ]; then notes=Unreleased; else notes="$VERSION"; fi
+          sh tools/release-notes.sh "$notes" > /dev/null
       - name: Weft's release key is here, both halves, so no release is published unsigned
         env:
           SIGNING_KEY_SET: ${{ secrets.WEFT_RELEASE_SIGNING_KEY != '' }}
           WEFT_RELEASE_PUBLIC_KEY: ${{ vars.WEFT_RELEASE_PUBLIC_KEY }}
         run: |
+          if [ "$REHEARSE" = true ] && [ "$SIGNING_KEY_SET" != true ]; then
+            echo "::warning::a rehearsal without WEFT_RELEASE_SIGNING_KEY: signed with a key made for the run"
+            exit 0
+          fi
           [ "$SIGNING_KEY_SET" = true ] || {
             echo "::error::the WEFT_RELEASE_SIGNING_KEY secret is not set (an Ed25519 private key, PEM)"
             exit 1
@@ -70,6 +89,7 @@ jobs:
       # Any drop in the corpus's pass rate blocks a release (PRD, "Host config compatibility"; decision 0131): the heavy
       # suites' conformance judge must have passed on this very commit (`-f suites=conformance`).
       - name: The vercel.json corpus deployed on this commit at least as well as it did before
+        if: ${{ !inputs.rehearse }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -216,10 +236,19 @@ jobs:
           # The key reaches openssl in a file only this job can read, never on a command line.
           keys="$(mktemp -d)"
           trap 'rm -rf "$keys"' EXIT
-          (umask 077 && printf '%s\n' "$WEFT_RELEASE_SIGNING_KEY" > "$keys/signing.pem")
+          # A key's raw public half, in hexadecimal, as the agents are built with it.
+          public_of() { openssl pkey -in "$1" -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n'; }
+          if [ "$REHEARSE" = true ] && [ -z "$WEFT_RELEASE_SIGNING_KEY" ]; then
+            # Only a rehearsal gets here without Weft's key (the check job refuses a release): a key for this run
+            # alone, which no agent was built with, so what it signs is taken by none.
+            (umask 077 && openssl genpkey -algorithm ed25519 -out "$keys/signing.pem")
+            WEFT_RELEASE_PUBLIC_KEY="$(public_of "$keys/signing.pem")"
+          else
+            (umask 077 && printf '%s\n' "$WEFT_RELEASE_SIGNING_KEY" > "$keys/signing.pem")
+          fi
           openssl pkeyutl -sign -inkey "$keys/signing.pem" -rawin -in SHA256SUMS -out SHA256SUMS.sig
           # Signed with the key whose public half the agents were built with, or nothing is published.
-          public="$(openssl pkey -in "$keys/signing.pem" -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n')"
+          public="$(public_of "$keys/signing.pem")"
           [ "$public" = "${WEFT_RELEASE_PUBLIC_KEY,,}" ] || {
             echo "::error::WEFT_RELEASE_PUBLIC_KEY is not the public half of WEFT_RELEASE_SIGNING_KEY"
             exit 1
@@ -227,15 +256,38 @@ jobs:
           openssl pkey -in "$keys/signing.pem" -pubout -out "$keys/public.pem"
           openssl pkeyutl -verify -pubin -inkey "$keys/public.pem" -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig
       - uses: actions/attest-build-provenance@v2
+        if: ${{ !inputs.rehearse }}
         with:
           subject-path: dist/*
       - uses: actions/attest-sbom@v2
+        if: ${{ !inputs.rehearse }}
         with:
           subject-path: dist/*.tar.gz
           sbom-path: dist/weft-${{ inputs.version }}.spdx.json
       - name: The release's notes, its section of the changelog
-        run: sh tools/release-notes.sh "$VERSION" > "$RUNNER_TEMP/notes.md"
+        run: |
+          if [ "$REHEARSE" = true ]; then notes=Unreleased; else notes="$VERSION"; fi
+          sh tools/release-notes.sh "$notes" > "$RUNNER_TEMP/notes.md"
+      - name: A rehearsal installs the CLI from what it packed, as a person would from the release
+        if: ${{ inputs.rehearse }}
+        run: |
+          releases="$RUNNER_TEMP/releases"
+          mkdir -p "$releases/v$VERSION" "$RUNNER_TEMP/bin"
+          cp dist/* "$releases/v$VERSION/"
+          WEFT_RELEASES_URL="file://$releases" WEFT_INSTALL_DIR="$RUNNER_TEMP/bin" sh dist/install.sh
+          "$RUNNER_TEMP/bin/weft" --version | grep -Fx "weft $VERSION"
+          for archive in dist/*.tar.gz; do echo "$archive:" && tar -tzvf "$archive"; done
+          # Its notes beside what it made, after SHA256SUMS: the artifact is what the release would have held.
+          cp "$RUNNER_TEMP/notes.md" dist/NOTES.md
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.rehearse }}
+        with:
+          name: rehearsal-${{ inputs.version }}
+          path: dist/
+          retention-days: 7
+          if-no-files-found: error
       - uses: softprops/action-gh-release@v2
+        if: ${{ !inputs.rehearse }}
         with:
           tag_name: v${{ inputs.version }}
           body_path: ${{ runner.temp }}/notes.md
@@ -254,6 +306,7 @@ jobs:
       id-token: write
     steps:
       - name: npm's token is here
+        if: ${{ !inputs.rehearse }}
         env:
           NPM_TOKEN_SET: ${{ secrets.NPM_TOKEN != '' }}
         run: |
@@ -280,4 +333,10 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           TAG: ${{ contains(inputs.version, '-') && 'next' || 'latest' }}
-        run: npm publish --provenance --access public --tag "$TAG"
+        # A rehearsal packs and checks what would go out and sends nothing, provenance included.
+        run: |
+          if [ "$REHEARSE" = true ]; then
+            npm publish --dry-run --access public --tag "$TAG"
+          else
+            npm publish --provenance --access public --tag "$TAG"
+          fi

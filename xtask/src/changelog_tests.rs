@@ -93,6 +93,14 @@ fn release_notes_are_the_named_releases_lines_and_nothing_else() {
 }
 
 #[test]
+fn a_rehearsals_notes_are_what_has_not_been_released_yet() {
+    let file = scratch("unreleased", TWO_RELEASES);
+    let (notes, _, ok) = tool("release-notes.sh", &["Unreleased", file.to_str().unwrap()]);
+    assert!(ok);
+    assert_eq!(notes, "\n- Next thing.\n\n");
+}
+
+#[test]
 fn release_notes_refuse_a_version_the_changelog_has_no_section_for() {
     let file = scratch("none", TWO_RELEASES);
     let (notes, why, ok) = tool("release-notes.sh", &["0.3.0", file.to_str().unwrap()]);
