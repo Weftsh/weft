@@ -19,6 +19,7 @@ mod isolation;
 mod launch;
 mod limits;
 mod log;
+mod names;
 mod network;
 mod procs;
 mod roots;

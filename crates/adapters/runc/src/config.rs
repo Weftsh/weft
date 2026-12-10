@@ -20,6 +20,7 @@ use weft_ports::ProcessSpec;
 
 use crate::host::{Host, Layout};
 use crate::isolation::Joined;
+use crate::names;
 use crate::seen;
 
 /// Set in every container's environment, as the process runtime does.
@@ -341,37 +342,16 @@ pub(crate) fn mounts(common: &Common<'_>, tmp: Option<&Path>) -> Vec<Value> {
             all.push(programs(path));
         }
     }
-    let shown_instead =
-        |path: &Path| path == Path::new(RESOLVER) || (path == Path::new(HOSTS) && common.hosts.is_some());
+    let shown_instead = |path: &Path| {
+        path == Path::new(names::RESOLVER) || (path == Path::new(names::HOSTS) && common.hosts.is_some())
+    };
     all.extend(host.etc.iter().filter(|path| !shown_instead(path)).map(|path| read_only(path)));
-    all.extend(resolver(common));
-    all.extend(hosts(common));
+    all.extend(names::resolver(common));
+    all.extend(names::hosts(common));
     all.extend(host.tools.iter().map(|path| programs(path)));
     all.extend(common.toolchain.iter().map(|path| programs(path)));
     all.extend(common.certificates.iter().map(|path| read_only(path)));
     all
-}
-
-/// Where a container reads which name servers to ask.
-const RESOLVER: &str = "/etc/resolv.conf";
-
-/// Where a container reads the names it knows without asking a name server.
-pub(crate) const HOSTS: &str = "/etc/hosts";
-
-/// What a container that calls its team's other apps by name is shown at `/etc/hosts`, read-only: the agent's file,
-/// which it changes in place as the team's projects change (decision 0167).
-pub(crate) fn hosts(common: &Common<'_>) -> Option<Value> {
-    common.hosts.map(|hosts| read_only_at(hosts, Path::new(HOSTS)))
-}
-
-/// What a container is shown at `/etc/resolv.conf`, read-only: the one made for its network, which asks pasta
-/// (`isolation::resolver`); the server's own, where it has one, only for a container a test makes without a network.
-pub(crate) fn resolver(common: &Common<'_>) -> Option<Value> {
-    let server = Path::new(RESOLVER);
-    match common.network {
-        Some(joined) => Some(read_only_at(&joined.resolver, server)),
-        None => server.exists().then(|| read_only(server)),
-    }
 }
 
 /// What a container has of its own: its `/proc` and `/dev`, the server's `/sys` read-only, and a `/tmp`: a fresh

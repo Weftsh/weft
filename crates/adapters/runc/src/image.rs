@@ -42,7 +42,7 @@ pub(crate) fn config(launch: &Launch<'_>, image: &ImageProcess) -> Value {
     // Its calls to its team's other apps name them in a file of the agent's (decision 0167), over the image's own;
     // not where its own port 80 is the image's, where they would reach the app itself.
     if crate::isolation::caller(launch.spec).is_some() {
-        mounts.extend(config::hosts(&common));
+        mounts.extend(crate::names::hosts(&common));
     }
     if let Some(sys) = mounts.iter_mut().find(|m| m.get("destination") == Some(&json!("/sys"))) {
         set(sys, "options", json!(["rbind", "nosuid", "noexec", "nodev", "ro"]));

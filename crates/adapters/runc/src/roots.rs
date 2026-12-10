@@ -27,7 +27,7 @@ pub(crate) fn image(
     let env = own.into_iter().chain(spec.env.iter().map(|(k, v)| format!("{k}={v}"))).collect();
     let process = config::process(common, args, env, &cwd);
     let mut mounts = config::own_mounts(common, Some(scratch));
-    mounts.extend(config::resolver(common));
+    mounts.extend(crate::names::resolver(common));
     let mut document = config::document(common, process, root, mounts, None);
     if let Some(root) = document.get_mut("root").and_then(Value::as_object_mut) {
         root.insert("readonly".to_owned(), json!(false));
@@ -78,7 +78,7 @@ pub(crate) fn system(
     let env = own.into_iter().chain(passed).chain(given.iter().map(|(k, v)| format!("{k}={v}"))).collect();
     let process = config::process(common, args, env, &seen::inside(spec.checkout, spec.dir));
     let mut mounts = config::own_mounts(common, Some(scratch));
-    mounts.extend(config::resolver(common));
+    mounts.extend(crate::names::resolver(common));
     mounts.extend(common.toolchain.iter().map(|path| config::programs(path)));
     let certificates = common.certificates.iter().enumerate();
     mounts.extend(certificates.map(|(index, path)| config::read_only_at(path, &shown(index))));
