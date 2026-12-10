@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use weft_application::{
     AccountError, BuildError, BypassError, CloudError, ConnectError, DeployError, DomainsError, EnvVarError,
-    InstallError, JobsError, LogsError, MetricsError, ProjectError, StorageError,
+    InstallError, JobsError, LogsError, MetricsError, NetworksError, ProjectError, StorageError,
 };
 use weft_contracts::{ApiError, ErrorCode};
 use weft_domain::AliasError;
@@ -221,8 +221,20 @@ impl From<DomainsError> for Failure {
     fn from(error: DomainsError) -> Self {
         let code = match &error {
             DomainsError::Invalid(_) => ErrorCode::InvalidInput,
-            DomainsError::Taken { .. } => ErrorCode::Conflict,
+            DomainsError::Taken { .. } | DomainsError::Private(_) => ErrorCode::Conflict,
             DomainsError::Unavailable(_) => ErrorCode::Unavailable,
+        };
+        Self::new(code, error.to_string())
+    }
+}
+
+impl From<NetworksError> for Failure {
+    fn from(error: NetworksError) -> Self {
+        let code = match &error {
+            NetworksError::Invalid(_) | NetworksError::TooMany => ErrorCode::InvalidInput,
+            NetworksError::NameTaken(_) => ErrorCode::Conflict,
+            NetworksError::NoNetwork(_) | NetworksError::NoProject(_) => ErrorCode::NotFound,
+            NetworksError::Unavailable(_) => ErrorCode::Unavailable,
         };
         Self::new(code, error.to_string())
     }

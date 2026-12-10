@@ -9,6 +9,8 @@ pub enum DomainsError {
     Invalid(#[from] DomainError),
     #[error("{domain} already belongs to {owner}: remove it there first")]
     Taken { domain: CustomDomain, owner: String },
+    #[error("{0} is private: it has no public address, so it can have no domain")]
+    Private(String),
     #[error("domains are unavailable right now: {0}")]
     Unavailable(String),
 }
@@ -22,8 +24,13 @@ pub struct Domains<'a, D, P> {
 }
 
 impl<D: DomainStore, P: ProjectStore> Domains<'_, D, P> {
+    /// Production answers on `text` as well, unless the project is private (decision 0167): a private project has
+    /// no public address to give it.
     pub async fn add(&self, project: &Project, text: &str) -> Result<CustomDomain, DomainsError> {
         let domain = CustomDomain::parse(text, &self.platform_domains)?;
+        if project.access.private {
+            return Err(DomainsError::Private(project.name.to_string()));
+        }
         match self.domains.add(&project.id, &domain).await {
             Ok(()) => Ok(domain),
             Err(DomainStoreError::Taken { project: owner, .. }) => {
@@ -107,5 +114,17 @@ mod tests {
         ));
         assert!(block_on(use_case.remove(&shop, "www.shop.example")).unwrap());
         assert!(block_on(use_case.list(&shop)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn gives_a_private_project_no_domain() {
+        let (domains, projects) = (MemoryDomains::default(), MemoryProjects::default());
+        let mut api = project("prj_api", "api");
+        api.access.private = true;
+        let use_case =
+            Domains { domains: &domains, projects: &projects, platform_domains: ["weft.sh", "weft.page"] };
+        let refused = block_on(use_case.add(&api, "api.example.com")).unwrap_err();
+        assert_eq!(refused.to_string(), "api is private: it has no public address, so it can have no domain");
+        assert!(block_on(use_case.list(&api)).unwrap().is_empty(), "nothing kept");
     }
 }

@@ -29,6 +29,7 @@ mod catalog_github;
 mod catalog_jobs;
 mod catalog_logs;
 mod catalog_members;
+mod catalog_networks;
 mod catalog_projects;
 mod catalog_runs;
 mod catalog_servers;
@@ -57,6 +58,7 @@ pub mod mcp;
 pub mod members;
 pub mod metrics;
 pub mod moves;
+pub mod networks;
 pub mod openapi;
 pub mod operations;
 pub mod preview;
@@ -77,7 +79,7 @@ pub mod whole_log;
 mod work;
 
 pub use abuse::{AbuseView, ReportDismissed, ReportView, Restored, TakeDown, TakedownView};
-pub use access::{AccessView, ChangeAccess, ProjectAccess, ProtectProduction};
+pub use access::{AccessView, ChangeAccess, ProjectAccess, ProtectProduction, SetPrivate};
 pub use activity::ActivityView;
 pub use agent::{
     AGENT_ROUTES, AgentHello, AssignedJob, Claimed, HostRoute, MAX_HOLD_SECONDS, MissingBuild, Report,
@@ -128,6 +130,7 @@ pub use logs::{ACCESS_LOG_DIR, ACCESS_PROCESS, AgentLogLine, LogBatch, LogLineVi
 pub use members::{AddMember, MemberAdded, MemberList, MemberRemoved, MemberView, WhoAmI};
 pub use metrics::{AgentMinute, MetricBatch, MetricsView, MinuteView, RouterMinute};
 pub use moves::{MoveView, ServerDrained, ServerUndrained};
+pub use networks::{AddToNetwork, CreateNetwork, NetworkDeleted, NetworkView, PreviewsReachProduction};
 pub use operations::{Guard, Input, Method, Operation, operation_at};
 pub use preview::{
     PENDING_COOKIE, PREVIEW_AUTH_PATH, PREVIEW_COOKIE, PreviewGrant, PreviewSignIn, SIGN_IN_PATH,

@@ -61,6 +61,7 @@ pub(crate) async fn start_control_plane(world: &mut Weft, sign_in: bool, open_si
         weft_adapter_fakes::MemoryAbuse::default(),
         weft_adapter_fakes::MemoryUploads::default(),
         weft_adapter_fakes::MemoryAppStates::default(),
+        weft_adapter_fakes::MemoryNetworks::default(),
     );
     let clock = std::sync::Arc::new(ManualClock::at(1_000));
     world.clock = Some(std::sync::Arc::clone(&clock));

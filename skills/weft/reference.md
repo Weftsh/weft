@@ -98,6 +98,19 @@ Ask for sign-in on production too (on), or leave production public (off).
 | `name` | required | The project's name |
 | `protect` | required | on or off |
 
+## `weft access private`
+
+Give a project no public address (on): no visitor reaches it, only the projects in a private network with it, at http://<project>.internal; or give it its address back (off).
+
+- HTTP: `PUT /v1/projects/{name}/access/private`
+- MCP tool: `make_private`
+- Token: one that reaches the project's production
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `private` | required | on or off |
+
 ## `weft share`
 
 A link that opens a branch's preview for someone without GitHub, until it runs out.
@@ -429,6 +442,89 @@ Put Cloudflare in front of a project's custom domains (served to Cloudflare alon
 | Input | | What it is |
 | --- | --- | --- |
 | `name` | required | The project's name |
+| `state` | required | on or off |
+
+## `weft networks list`
+
+List the team's private networks and the projects each holds.
+
+- HTTP: `GET /v1/networks`
+- MCP tool: `list_networks`
+- Token: a person's or the operator's; never an agent token
+
+## `weft networks show`
+
+The projects a private network holds, and what a preview with no partner of its branch reaches.
+
+- HTTP: `GET /v1/networks/{network}`
+- MCP tool: `get_network`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `network` | required | The network's name |
+
+## `weft networks create`
+
+Make a private network: the projects it holds reach each other at http://<project>.internal, and no other app reaches them that way.
+
+- HTTP: `POST /v1/networks`
+- MCP tool: `create_network`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | Lowercase letters, digits and hyphens, up to 30 |
+
+## `weft networks delete`
+
+Delete a private network: its projects no longer reach each other through it.
+
+- HTTP: `DELETE /v1/networks/{network}`
+- MCP tool: `delete_network`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `network` | required | The network's name |
+
+## `weft networks add`
+
+Put a project in a private network: it reaches the others there, and they reach it.
+
+- HTTP: `POST /v1/networks/{network}/projects`
+- MCP tool: `add_to_network`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `network` | required | The network's name |
+| `project` | required | A project's name |
+
+## `weft networks remove`
+
+Take a project out of a private network: it and the others there no longer reach each other.
+
+- HTTP: `DELETE /v1/networks/{network}/projects/{project}`
+- MCP tool: `remove_from_network`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `network` | required | The network's name |
+| `project` | required | A project's name |
+
+## `weft networks previews-reach-production`
+
+Let a preview whose branch another project lacks call that project's production (on), or refuse it (off).
+
+- HTTP: `PUT /v1/networks/{network}/previews-reach-production`
+- MCP tool: `let_previews_reach_production`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `network` | required | The network's name |
 | `state` | required | on or off |
 
 ## `weft github repos`

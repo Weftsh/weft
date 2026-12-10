@@ -10,6 +10,7 @@ mod args_blobs;
 mod args_deployments;
 mod args_firewall;
 mod args_jobs;
+mod args_networks;
 mod args_project;
 mod args_servers;
 mod billing;
@@ -35,6 +36,7 @@ mod login;
 mod logs;
 mod mcp;
 mod metrics;
+mod networks;
 mod output;
 mod project_commands;
 mod project_words;
@@ -56,7 +58,7 @@ use weft_contracts::{AddMember, ApiError, ErrorCode, ImportVercel, StartRun};
 pub use args::{
     AccessCommand, BlobsCommand, BypassCommand, Cli, CloudsCommand, Command, DeploymentsCommand,
     DomainsCommand, EnvCommand, FirewallCommand, GithubCommand, ImportCommand, JobsCommand, MembersCommand,
-    ProjectsCommand, TokensCommand, command_for,
+    NetworksCommand, ProjectsCommand, TokensCommand, command_for,
 };
 use client::{Client, segment};
 pub(crate) use clock::now_millis;
@@ -250,6 +252,7 @@ fn execute(
         Command::Import(command) => execute_import(&client, command, env, input),
         Command::Access(command) => access::execute(&client, command),
         Command::Firewall(command) => firewall::execute(&client, command),
+        Command::Networks(command) => networks::execute(&client, command),
         Command::Jobs(command) => jobs::execute(&client, command, env, &folder),
         Command::Blobs(command) => blobs::execute(&client, command, env, &folder),
         Command::Clouds(command) => clouds::execute(&client, command, env, input),

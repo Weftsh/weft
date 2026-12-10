@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { OPERATIONS, type OperationId } from "@weft/sdk";
+import { OPERATIONS, OPERATOR_ROUTES, ROUTES, type OperationId } from "@weft/sdk";
 
 import { named, runs, said, unsaid } from "./activity-words.ts";
 
@@ -20,10 +20,25 @@ test("an entry reads as a sentence, with the names its path gives", () => {
     "removed www.shop.test from shop",
   );
   assert.equal(said(logged("members.add")), "added a member");
+  assert.equal(said(logged("networks.create")), "made a private network");
+  assert.equal(
+    said(logged("networks.remove", { network: "shop", project: "web" })),
+    "took web out of the network shop",
+  );
 });
 
 test("every operation that changes something has its words", () => {
   assert.deepEqual(unsaid(), []);
+});
+
+test("every operation's words read whole with only the names its route gives", () => {
+  const routes: Record<string, readonly [string, string, ...string[]]> = { ...ROUTES, ...OPERATOR_ROUTES };
+  for (const [id, [method, route]] of Object.entries(routes)) {
+    if (method === "GET") continue;
+    const path = route.replace(/\{(\w+)\}/g, (_, name: string) => `the-${name}`);
+    const words = said(`${id} ${path}`);
+    assert.ok(!words.includes("undefined") && words !== `${id} ${path}`, `${id} reads "${words}"`);
+  }
 });
 
 test("what the autoscaler wrote, or anything else it cannot read, passes through as written", () => {

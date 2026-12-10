@@ -28,6 +28,7 @@ export interface Inputs {
   "access.allow": { name: string; who: string };
   "access.deny": { name: string; who: string };
   "access.protect_production": { name: string; protect: string };
+  "access.private": { name: string; private: string };
   "share.create": { name: string; branch?: string; days?: string };
   "agents.rollout": Record<string, never>;
   "agents.halt": Record<string, never>;
@@ -57,6 +58,13 @@ export interface Inputs {
   "firewall.remove": { name: string; range: string };
   "firewall.limit": { name: string; requests: string; per?: string };
   "firewall.cloudflare": { name: string; state: string };
+  "networks.list": Record<string, never>;
+  "networks.show": { network: string };
+  "networks.create": { name: string };
+  "networks.delete": { network: string };
+  "networks.add": { network: string; project: string };
+  "networks.remove": { network: string; project: string };
+  "networks.previews_reach_production": { network: string; state: string };
   "github.repositories": Record<string, never>;
   "jobs.enqueue": { name: string; path: string; payload?: string; delay?: string; attempts?: string };
   "jobs.list": { name: string };
@@ -127,6 +135,7 @@ export const ROUTES: { readonly [Id in SessionOperationId]: readonly [Method, st
   "access.allow": ["POST", "/v1/projects/{name}/access/allow", "who"],
   "access.deny": ["POST", "/v1/projects/{name}/access/deny", "who"],
   "access.protect_production": ["PUT", "/v1/projects/{name}/access/production", "protect"],
+  "access.private": ["PUT", "/v1/projects/{name}/access/private", "private"],
   "share.create": ["POST", "/v1/projects/{name}/share", "branch?", "days?"],
   "blobs.upload": ["POST", "/v1/projects/{name}/blobs", "path"],
   "blobs.url": ["GET", "/v1/projects/{name}/blobs/url", "path", "expires?"],
@@ -154,6 +163,13 @@ export const ROUTES: { readonly [Id in SessionOperationId]: readonly [Method, st
   "firewall.remove": ["POST", "/v1/projects/{name}/firewall/remove", "range"],
   "firewall.limit": ["PUT", "/v1/projects/{name}/firewall/limit", "requests", "per?"],
   "firewall.cloudflare": ["PUT", "/v1/projects/{name}/firewall/cloudflare", "state"],
+  "networks.list": ["GET", "/v1/networks"],
+  "networks.show": ["GET", "/v1/networks/{network}"],
+  "networks.create": ["POST", "/v1/networks", "name"],
+  "networks.delete": ["DELETE", "/v1/networks/{network}"],
+  "networks.add": ["POST", "/v1/networks/{network}/projects", "project"],
+  "networks.remove": ["DELETE", "/v1/networks/{network}/projects/{project}"],
+  "networks.previews_reach_production": ["PUT", "/v1/networks/{network}/previews-reach-production", "state"],
   "github.repositories": ["GET", "/v1/github/repositories"],
   "jobs.enqueue": ["POST", "/v1/projects/{name}/jobs", "path", "payload?", "delay?", "attempts?"],
   "jobs.list": ["GET", "/v1/projects/{name}/jobs"],
@@ -219,6 +235,7 @@ export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
   "access.allow": { id: "access.allow", method: "POST", path: "/v1/projects/{name}/access/allow", summary: "Let someone into a project's previews: its team members, a GitHub org, team or user", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "who", summary: "team-members, org:<org>, team:<org>/<team>, user:<login> (as GitHub names them) or share-links", required: true, flag: false }] },
   "access.deny": { id: "access.deny", method: "POST", path: "/v1/projects/{name}/access/deny", summary: "Stop letting someone into a project's previews; whoever is signed in is checked on their next request", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "who", summary: "team-members, org:<org>, team:<org>/<team>, user:<login> (as GitHub names them) or share-links", required: true, flag: false }] },
   "access.protect_production": { id: "access.protect_production", method: "PUT", path: "/v1/projects/{name}/access/production", summary: "Ask for sign-in on production too (on), or leave production public (off)", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "protect", summary: "on or off", required: true, flag: false }] },
+  "access.private": { id: "access.private", method: "PUT", path: "/v1/projects/{name}/access/private", summary: "Give a project no public address (on): no visitor reaches it, only the projects in a private network with it, at http://<project>.internal; or give it its address back (off)", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "private", summary: "on or off", required: true, flag: false }] },
   "share.create": { id: "share.create", method: "POST", path: "/v1/projects/{name}/share", summary: "A link that opens a branch's preview for someone without GitHub, until it runs out", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "branch", summary: "The branch whose preview it opens [default: the project's production branch]", required: false, flag: false }, { name: "days", summary: "How many days it lasts, up to 30 [default: 7]", required: false, flag: false }] },
   "agents.rollout": { id: "agents.rollout", method: "GET", path: "/v1/agents/rollout", summary: "Show the agent release servers are moving to: its stage, each server that took it and how it went, and the servers that must be installed again to move", inputs: [] },
   "agents.halt": { id: "agents.halt", method: "POST", path: "/v1/agents/rollout/halt", summary: "The kill switch: no server takes the agent release from now on, and those that did go back to the version they ran before", inputs: [] },
@@ -248,6 +265,13 @@ export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
   "firewall.remove": { id: "firewall.remove", method: "POST", path: "/v1/projects/{name}/firewall/remove", summary: "Take away the rule for an address or a range, block or allow", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "range", summary: "An address (203.0.113.7) or a range (198.51.100.0/24, 2001:db8::/32)", required: true, flag: false }] },
   "firewall.limit": { id: "firewall.limit", method: "PUT", path: "/v1/projects/{name}/firewall/limit", summary: "Hold each address to a number of requests in a window, all at once if they come at once, or off", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "requests", summary: "How many requests each address may send in the window (1 to 1000000), or off", required: true, flag: false }, { name: "per", summary: "The window, in seconds, 1 to 86400 [default: 60]", required: false, flag: false }] },
   "firewall.cloudflare": { id: "firewall.cloudflare", method: "PUT", path: "/v1/projects/{name}/firewall/cloudflare", summary: "Put Cloudflare in front of a project's custom domains (served to Cloudflare alone, which is believed about who each visitor is), or take it away", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "state", summary: "on or off", required: true, flag: false }] },
+  "networks.list": { id: "networks.list", method: "GET", path: "/v1/networks", summary: "List the team's private networks and the projects each holds", inputs: [] },
+  "networks.show": { id: "networks.show", method: "GET", path: "/v1/networks/{network}", summary: "The projects a private network holds, and what a preview with no partner of its branch reaches", inputs: [{ name: "network", summary: "The network's name", required: true, flag: false }] },
+  "networks.create": { id: "networks.create", method: "POST", path: "/v1/networks", summary: "Make a private network: the projects it holds reach each other at http://<project>.internal, and no other app reaches them that way", inputs: [{ name: "name", summary: "Lowercase letters, digits and hyphens, up to 30", required: true, flag: false }] },
+  "networks.delete": { id: "networks.delete", method: "DELETE", path: "/v1/networks/{network}", summary: "Delete a private network: its projects no longer reach each other through it", inputs: [{ name: "network", summary: "The network's name", required: true, flag: false }] },
+  "networks.add": { id: "networks.add", method: "POST", path: "/v1/networks/{network}/projects", summary: "Put a project in a private network: it reaches the others there, and they reach it", inputs: [{ name: "network", summary: "The network's name", required: true, flag: false }, { name: "project", summary: "A project's name", required: true, flag: false }] },
+  "networks.remove": { id: "networks.remove", method: "DELETE", path: "/v1/networks/{network}/projects/{project}", summary: "Take a project out of a private network: it and the others there no longer reach each other", inputs: [{ name: "network", summary: "The network's name", required: true, flag: false }, { name: "project", summary: "A project's name", required: true, flag: false }] },
+  "networks.previews_reach_production": { id: "networks.previews_reach_production", method: "PUT", path: "/v1/networks/{network}/previews-reach-production", summary: "Let a preview whose branch another project lacks call that project's production (on), or refuse it (off)", inputs: [{ name: "network", summary: "The network's name", required: true, flag: false }, { name: "state", summary: "on or off", required: true, flag: false }] },
   "github.repositories": { id: "github.repositories", method: "GET", path: "/v1/github/repositories", summary: "The repositories Weft's GitHub App reads for the team, private ones included, and the link to install it on more", inputs: [] },
   "jobs.enqueue": { id: "jobs.enqueue", method: "POST", path: "/v1/projects/{name}/jobs", summary: "Queue a background job: a payload POSTed to a path of the project's production once it is due, and again after a backoff until the app answers 2xx", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "path", summary: "Where in the app it is POSTed, from `/`: /api/email", required: true, flag: false }, { name: "payload", summary: "The body it is sent with, at most 64 KiB: JSON is sent as application/json [default: none]", required: false, flag: false }, { name: "delay", summary: "Seconds before its first delivery, at most 2592000 (30 days) [default: 0]", required: false, flag: false }, { name: "attempts", summary: "How many times at most it is delivered, 1 to 10 [default: 5]", required: false, flag: false }] },
   "jobs.list": { id: "jobs.list", method: "GET", path: "/v1/projects/{name}/jobs", summary: "A project's latest background jobs: where each stands, its attempts, when it is next due and how its last delivery went (never its payload)", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }] },

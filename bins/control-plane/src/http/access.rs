@@ -1,16 +1,18 @@
 //! `access.show`, `access.allow`, `access.deny` and `access.protect_production` (decision 0019): who may open
-//! a project's previews, and whether production asks for sign-in too. Routers get the change with their next
-//! routing table, within seconds, and check it on every request.
+//! a project's previews, and whether production asks for sign-in too; `access.private`, whether it has a public
+//! address at all (decision 0167); and `access.share`. Routers get the change with their next routing table, within
+//! seconds, and check it on every request.
 
 use std::time::Duration;
 
-use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use axum::routing::{get, post, put};
+use axum::{Json, Router};
 use weft_contracts::{
     AccessView, ChangeAccess, CreateShareLink, ErrorCode, LONGEST_SHARE_DAYS, ProtectProduction, SHARE_PATH,
-    ShareLink, ShareLinkView,
+    SetPrivate, ShareLink, ShareLinkView,
 };
 use weft_domain::{BranchLabel, Grantee, Project, preview_host};
 
@@ -18,15 +20,26 @@ use super::Team;
 use super::failure::Failure;
 use crate::state::{AppState, Stores};
 
+pub(super) fn routes<S: Stores>() -> Router<AppState<S>> {
+    Router::new()
+        .route("/v1/projects/{name}/access", get(show::<S>))
+        .route("/v1/projects/{name}/access/allow", post(allow::<S>))
+        .route("/v1/projects/{name}/access/deny", post(deny::<S>))
+        .route("/v1/projects/{name}/access/production", put(protect_production::<S>))
+        .route("/v1/projects/{name}/access/private", put(private::<S>))
+        .route("/v1/projects/{name}/share", post(share::<S>))
+}
+
 fn view(project: &Project) -> AccessView {
     AccessView {
         project: project.name.to_string(),
         allowed: project.access.grantees().iter().map(ToString::to_string).collect(),
         protect_production: project.access.protect_production,
+        private: project.access.private,
     }
 }
 
-pub(super) async fn show<S: Stores>(
+async fn show<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
     Path(name): Path<String>,
@@ -34,7 +47,7 @@ pub(super) async fn show<S: Stores>(
     Ok(Json(view(&state.projects().get(&team, &name).await?)))
 }
 
-pub(super) async fn allow<S: Stores>(
+async fn allow<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
     Path(name): Path<String>,
@@ -51,7 +64,7 @@ pub(super) async fn allow<S: Stores>(
     Ok(Json(view(&project)))
 }
 
-pub(super) async fn deny<S: Stores>(
+async fn deny<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
     Path(name): Path<String>,
@@ -68,7 +81,7 @@ pub(super) async fn deny<S: Stores>(
     Ok(Json(view(&project)))
 }
 
-pub(super) async fn protect_production<S: Stores>(
+async fn protect_production<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
     Path(name): Path<String>,
@@ -91,9 +104,43 @@ pub(super) async fn protect_production<S: Stores>(
     Ok(Json(view(&project)))
 }
 
+/// `access.private` (decision 0167): no public address, so no visitor reaches the project, only the projects in a
+/// network with it; or its address back. Refused while it has custom domains, which a private project cannot keep;
+/// a domain added as it is made private is never routed, as routers leave a private project's domains out.
+async fn private<S: Stores>(
+    State(state): State<AppState<S>>,
+    Team(team): Team,
+    Path(name): Path<String>,
+    body: Result<Json<SetPrivate>, JsonRejection>,
+) -> Result<Json<AccessView>, Failure> {
+    let Json(input) = body?;
+    let private = weft_application::networks::on_or_off(&input.private).ok_or_else(|| {
+        Failure::new(ErrorCode::InvalidInput, format!("`{}` is not on or off", input.private.trim()))
+    })?;
+    if private {
+        let project = state.projects().get(&team, &name).await?;
+        if let Some(domain) = state.custom_domains().list(&project).await?.first() {
+            return Err(Failure::new(
+                ErrorCode::Conflict,
+                format!(
+                    "{name} answers on {domain}: remove its custom domains first, as a private project has no \
+                     public address"
+                ),
+            ));
+        }
+    }
+    let project = state
+        .projects()
+        .change_access(&team, &name, |policy| {
+            policy.private = private;
+        })
+        .await?;
+    Ok(Json(view(&project)))
+}
+
 /// `share.create` (decision 0020): a link to one branch's preview, signed, good until it runs out, for a
 /// project that lets share links in.
-pub(super) async fn share<S: Stores>(
+async fn share<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
     Path(name): Path<String>,
