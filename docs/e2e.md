@@ -194,6 +194,7 @@ it, as its ACME client would have.
 | 149 | A private project's pull request (decision 0167): on `up.sh`'s stack started with `WEFT_GITHUB_TOKEN=stand-in`, shop private since flow 142, pull request #31 opened from `feature/login` on the GitHub stand-in and the branch deployed; its one comment read "Failed" (the branch was not in the stand-in's acme/shop yet), then, edited once the branch was made and deployed again, "| Ready | Private: `http://shop.internal` | `rev_…` at `6a095b7` |" and "shop is private: it has no public address, and only this branch's previews of the projects in its networks reach it", with no `https://` link and no smoke test; the preview's name answered a visitor 404. `weft deploy` and `weft deployments list` still print the preview's public URL, still to change | 2026-12-10 | Pass |
 | 150 | A private project is not checked from outside (decision 0167): on `up.sh`'s stack, `weft uptime shop` (private since flow 142) had read "up" for 383 checks, every one the router's 404 for a name it does not serve to visitors; with the control plane on this build from 10:21:40, shop's newest check stayed 10:21 while site's were made at 10:22, 10:23 and 10:24 (200). `weft uptime shop` still shows the checks made before, and says it is checked from outside, still to change | 2026-12-10 | Pass |
 | 151 | A private project shows the address its networks reach (decision 0167): on `up.sh`'s stack on this build, `weft projects list` and `weft projects get shop` gave shop's URL as `http://shop.internal` (every public project's stayed `https://<name>.weft.localhost`), `--json` with `"private": true`; `weft deployments list shop` gave each deployment `http://shop.internal`; `weft uptime shop` said "shop is private: it has no public address, so nothing checks it from outside" where flow 150 still listed its old checks, while `weft uptime site` read 396 of 396. In Chrome, signed in as octocat at 1280 and 390 wide: the list, shop's page and its deployments showed "Private" and `http://shop.internal` as words, no link to it on the page, and the Domains tab said why shop can have no domain, with no form to add one; no sideways scroll at either width | 2026-12-10 | Pass |
+| 152 | The Access tab makes a project private or public (decision 0167): on `up.sh`'s stack of flow 151, in Chrome signed in as octocat at 1280 and 390 wide, shop's Access tab began "Private: visitors are answered 404, and only the projects in its networks reach it, at http://shop.internal. The rows below hold once it is public again." with "Make public" marked for a person to confirm, while the router answered `Host: shop.weft.localhost` 404; "Make public" turned the row to "Public: visitors reach shop at its own address", the header linked `https://shop.weft.localhost` again and the router answered 200; "Make private" put the row, the Private mark and `http://shop.internal` back, and the router answered 404 again. storefront, which answers on `www.storefront.example`, was refused with "storefront answers on www.storefront.example: remove its custom domains first, as a private project has no public address"; no sideways scroll at either width | 2026-12-10 | Pass |
 
 ### 1. A static site
 
@@ -4815,3 +4816,19 @@ Then in Chrome at 127.0.0.1:4700, signed in with the GitHub stand-in as octocat,
 list, shop's page, its Deployments and its Domains tab.
 
 Last run 10 December 2026: see row 151.
+
+### 152. The Access tab makes a project private or public
+
+The stack of flow 151, on this build, shop private and storefront with the custom domain `www.storefront.example`. In
+Chrome at 127.0.0.1:4700, signed in with the GitHub stand-in as octocat, at 1280 and 390 wide, open shop's Access tab
+and, between each step, ask the router for shop as a visitor:
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: shop.weft.localhost' http://127.0.0.1:8080/   # 404 while private
+```
+
+Press "Make public" (marked for a person to confirm), read the row and the header, ask the router (200); press "Make
+private", read them again, ask the router (404). Then press "Make private" on storefront's Access tab: it is refused,
+with why.
+
+Last run 10 December 2026: see row 152.

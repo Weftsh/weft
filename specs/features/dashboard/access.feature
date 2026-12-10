@@ -1,7 +1,8 @@
 @browser
 Feature: The dashboard: who may open a project's previews
   A project's previews are open to its team's members until a member says otherwise. From the project's Access
-  tab a member lets in a GitHub organisation, team or user, or stops letting them in, as `weft access allow` and
+  tab a member makes it private, with no public address, or public again, as `weft access private` does (decision
+  0167); lets in a GitHub organisation, team or user, or stops letting them in, as `weft access allow` and
   `weft access deny` do; asks for sign-in on production too; makes a link that opens a branch's preview for
   someone without GitHub, as `weft share` does (decisions 0019 and 0020); and refuses addresses, lets in only some,
   and holds each to a rate limit, as `weft firewall` does (decision 0056); and puts Cloudflare in front of its custom
@@ -47,6 +48,27 @@ Feature: The dashboard: who may open a project's previews
     And the API says production of "gate-prod" asks for sign-in
     When I press "Make production public"
     Then I see "Production is public."
+
+  Scenario: Making a project private is left to a person, names the address its networks reach, and can be undone
+    Given the team has a project "gate-private" from "acme/gate"
+    And "gate-private" has two ready deployments of "main"
+    When I open the access of "gate-private" signed in as "octocat"
+    Then I see "Public: visitors reach gate-private at its own address"
+    And the button "Make private" is marked for a person to confirm
+    When I press "Make private"
+    Then I see "Private: visitors are answered 404, and only the projects in its networks reach it, at http://gate-private.internal. The rows below hold once it is public again."
+    And the page shows "http://gate-private.internal" marked "Private", and links to no address
+    And the API says "gate-private" is private
+    When I press "Make public"
+    Then I see "Public: visitors reach gate-private at its own address"
+    And the API says "gate-private" is public
+
+  Scenario: A project with a custom domain is not made private, and says why
+    Given the team has a project "gate-domain" with the domain "gate-domain.example"
+    When I open the access of "gate-domain" signed in as "octocat"
+    And I press "Make private"
+    Then I see "gate-domain answers on gate-domain.example: remove its custom domains first"
+    And the API says "gate-domain" is public
 
   Scenario: Share links are off until a member turns them on, a link lasts the days asked, and off stops them all
     Given the team has a project "gate-share" from "acme/gate"
