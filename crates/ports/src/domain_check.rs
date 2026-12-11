@@ -15,8 +15,14 @@ use weft_domain::Resolved;
 /// - A domain DNS has no record for (no such name, or no address for it) is `Ok` with neither.
 /// - `Err` says, in a few words, why DNS gave no answer either way: it failed, refused or did not answer in time.
 /// - It answers within a few seconds, whatever DNS does.
+///
+/// `txt` asks for a name's TXT records, as a domain's proof of who owns it is asked (decision 0182): each record's
+/// strings joined as one value, in no set order, at the end of any aliases; none for a name DNS holds no TXT record
+/// for; `Err` as for `resolve`.
 pub trait DomainResolver: Send + Sync {
     fn resolve(&self, domain: &str) -> impl Future<Output = Result<Resolved, String>> + Send;
+
+    fn txt(&self, name: &str) -> impl Future<Output = Result<Vec<String>, String>> + Send;
 }
 
 /// Asks HTTPS at `address`, with `domain` as the name it asks for (its SNI), whether it answers with a certificate
@@ -31,6 +37,10 @@ pub trait CertificateProbe: Send + Sync {
 impl<T: DomainResolver + ?Sized> DomainResolver for std::sync::Arc<T> {
     fn resolve(&self, domain: &str) -> impl Future<Output = Result<Resolved, String>> + Send {
         (**self).resolve(domain)
+    }
+
+    fn txt(&self, name: &str) -> impl Future<Output = Result<Vec<String>, String>> + Send {
+        (**self).txt(name)
     }
 }
 
