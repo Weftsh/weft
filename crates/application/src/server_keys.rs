@@ -1,7 +1,8 @@
 //! Server keys (decision 0041): each server's agent gets a key naming its team and itself, signed by the
-//! control plane, so an agent acts for its own server and team alone and checking it needs no lookup.
+//! control plane, so an agent acts for its own server and team alone and checking it needs no lookup. An install
+//! carries an install key in its place (decision 0180), answered with the server's own key until that is used.
 
-use weft_domain::{ServerId, ServerKey, TeamId};
+use weft_domain::{InstallKey, ServerId, ServerKey, TeamId};
 use weft_ports::{KeyId, MessageAuth};
 
 use crate::key_ring::{KeyPhase, KeyRing};
@@ -27,6 +28,20 @@ impl<M: MessageAuth + ?Sized> ServerKeys<'_, M> {
     /// Who a key says its holder is, if the control plane signed it; `None` for anything else.
     pub fn check(&self, key: &str) -> Option<ServerKey> {
         let (named, signature) = ServerKey::read(key)?;
+        self.auth.verify(&named.message(), &signature).then_some(named)
+    }
+
+    /// The install key for `server` of `team`, for an install made at `stamp`, the control plane's clock in
+    /// milliseconds (never 0, which no install key carries).
+    pub fn issue_install(&self, team: &TeamId, server: &ServerId, stamp: u64) -> String {
+        let key = InstallKey { team: team.clone(), server: server.clone(), stamp: stamp.max(1) };
+        key.write(&self.auth.sign(&key.message()))
+    }
+
+    /// Who an install key says its holder is and when its install was made, if the control plane signed it; `None`
+    /// for anything else, a server's own key included.
+    pub fn check_install(&self, key: &str) -> Option<InstallKey> {
+        let (named, signature) = InstallKey::read(key)?;
         self.auth.verify(&named.message(), &signature).then_some(named)
     }
 }
@@ -113,6 +128,39 @@ mod tests {
         let key = keys.issue(&team, &server);
         assert_eq!(keys.check(&key.replace("srv_1", "srv_2")), None);
         assert_eq!(keys.check(&key.replace("team_a", "team_b")), None);
+    }
+
+    #[test]
+    fn an_install_key_names_its_server_and_install_and_is_never_a_servers_own_key() {
+        let auth = TestMessageAuth::new("secret");
+        let keys = ServerKeys { auth: &auth };
+        let (team, server) = ids("team_a", "srv_1");
+        let install = keys.issue_install(&team, &server, 1_765_400_000_000);
+        let named = InstallKey { team: team.clone(), server: server.clone(), stamp: 1_765_400_000_000 };
+        assert_eq!(keys.check_install(&install), Some(named));
+        assert_eq!(keys.check(&install), None, "an install key opens nothing as the server's own key");
+        assert_eq!(keys.check_install(&keys.issue(&team, &server)), None, "nor the other way round");
+        assert_eq!(keys.check_install(&keys.issue_install(&team, &server, 0)).map(|key| key.stamp), Some(1));
+    }
+
+    #[test]
+    fn refuses_an_install_key_changed_or_signed_under_another_secret() {
+        let auth = TestMessageAuth::new("secret");
+        let keys = ServerKeys { auth: &auth };
+        let (team, server) = ids("team_a", "srv_1");
+        let install = keys.issue_install(&team, &server, 5);
+        assert_eq!(keys.check_install(&install.replace("srv_1", "srv_2")), None);
+        assert_eq!(keys.check_install(&install.replace(".5.", ".6.")), None, "a later install written in");
+        let forged = ServerKeys { auth: &TestMessageAuth::new("another") }.issue_install(&team, &server, 5);
+        assert_eq!(keys.check_install(&forged), None);
+    }
+
+    #[test]
+    fn a_switched_control_plane_still_takes_an_install_key_made_before_the_switch() {
+        let (team, server) = ids("team_a", "srv_1");
+        let install = ServerKeys { auth: &TestMessageAuth::new("old") }.issue_install(&team, &server, 5);
+        let switched = KeyRing::switched(keyed("new"), keyed("old"));
+        assert_eq!(ServerKeys { auth: &switched }.check_install(&install).map(|key| key.stamp), Some(5));
     }
 
     #[test]

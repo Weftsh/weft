@@ -1,6 +1,6 @@
 //! A server's key through a change of the secret key (decision 0176): which of the control plane's keys signed the key
 //! an agent calls with, written down for the status, and the server's key under the new one, handed back while it still
-//! calls with the old.
+//! calls with the old. An install key (decision 0180) is answered the same way, with the server's own key.
 
 use std::time::Instant;
 
@@ -9,7 +9,7 @@ use axum::response::Response;
 use weft_application::ServerKeys;
 use weft_contracts::SERVER_KEY_HEADER;
 use weft_domain::ServerKey;
-use weft_ports::{KeyId, KeyedServers};
+use weft_ports::{KeyId, KeyedServers, MessageAuth};
 
 use crate::state::{AppState, Stores};
 
@@ -19,19 +19,33 @@ pub(super) struct Called {
     pub(super) key: ServerKey,
     /// The control plane's key that signed it, where it holds its keys as a ring (it started with a secret key).
     under: Option<KeyId>,
-    /// The server's key under the key now used, for a key signed under the one a switched control plane leaves.
+    /// The server's key under the key now used, for a key signed under the one a switched control plane leaves, or
+    /// for an install key.
     rekeyed: Option<String>,
+    /// When the install an install key was made for happened; `None` for the server's own key.
+    pub(super) install: Option<u64>,
 }
 
-/// Who a key says its holder is, if the control plane signed it under a key it holds.
+/// Who a key says its holder is, if the control plane signed it under a key it holds: a server's own key, or an
+/// install key, which is answered with the server's own.
 pub(super) fn checked<S: Stores>(state: &AppState<S>, token: &str) -> Option<Called> {
     let Some(keys) = &state.secret_keys else {
-        let key = ServerKeys { auth: state.server_keys.as_ref() }.check(token)?;
-        return Some(Called { key, under: None, rekeyed: None });
+        let keys = ServerKeys { auth: state.server_keys.as_ref() };
+        if let Some(key) = keys.check(token) {
+            return Some(Called { key, under: None, rekeyed: None, install: None });
+        }
+        return installing(&keys, token);
     };
     let ring = ServerKeys { auth: keys.server_keys.as_ref() };
-    let (key, under) = ring.check_keyed(token)?;
-    Some(Called { key, under: Some(under), rekeyed: ring.rekey(token) })
+    let Some((key, under)) = ring.check_keyed(token) else { return installing(&ring, token) };
+    Some(Called { key, under: Some(under), rekeyed: ring.rekey(token), install: None })
+}
+
+/// An install key the control plane signed, with the server's own key to hand back for it.
+fn installing<M: MessageAuth + ?Sized>(keys: &ServerKeys<'_, M>, token: &str) -> Option<Called> {
+    let install = keys.check_install(token)?;
+    let rekeyed = Some(keys.issue(&install.team, &install.server));
+    Some(Called { key: install.holder(), under: None, rekeyed, install: Some(install.stamp) })
 }
 
 /// Writes down which key the server called with, when it is due: what the status counts, so the operator knows when
