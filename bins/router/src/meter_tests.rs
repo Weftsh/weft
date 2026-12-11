@@ -86,7 +86,7 @@ fn keeps_apps_apart_and_reports_the_minute_in_progress_and_four_before_it() {
     meter.sent("prj_a/rev_1", TWO, "/", 1_000);
     assert!(
         meter.report(TWO + 6 * MINUTE_MS).iter().all(|m| m.totals.bytes_out == 0),
-        "a forgotten minute stays forgotten"
+        "a minute before the last five is in no report, whatever it counts later"
     );
 }
 
@@ -214,4 +214,26 @@ fn a_read_beside_its_minutes_being_kept_finds_every_answer_in_memory_or_in_a_fil
         "{} reads found other than the 4 answers, first (round, seen): {first:?}",
         missed.len()
     );
+}
+
+#[test]
+fn never_forgets_a_minute_it_has_not_kept_however_late_its_report_reads_the_clock() {
+    // A load report keeps the minutes that are over, then reads the clock again for the agent's report, which carries
+    // the last five: a clock that moved on between the two had the report forget a minute never kept, and a features
+    // run whose three days passed there read "Nothing counted" from the server.
+    let dir = weft_testkit::TempDir::new("never-kept");
+    let project = weft_domain::ProjectId::parse("prj_a").unwrap();
+    let read = |meter: &Meter| -> u64 {
+        meter.read_kept(dir.path(), &project, TWO).iter().map(|m| m.all.totals.requests).sum()
+    };
+    let meter = Meter::after(Vec::new());
+    for _ in 0..4 {
+        meter.answered("prj_a/rev_1", &home(), TWO, 200, 10);
+    }
+    let later = TWO + 3 * 24 * 60 * MINUTE_MS;
+    meter.keep_ended(dir.path(), TWO + MINUTE_MS).unwrap();
+    assert!(meter.report(later).is_empty(), "the agent's report carries the last five minutes alone");
+    assert_eq!(read(&meter), 4, "read from memory, still to be kept");
+    meter.keep_ended(dir.path(), later).unwrap();
+    assert_eq!(read(&meter), 4, "read from its file");
 }
