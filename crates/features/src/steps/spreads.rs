@@ -195,7 +195,7 @@ async fn served_alone(world: &mut Weft, home: String) {
 }
 
 /// shop's production route in the routing table `id`'s agent last wrote for its router.
-async fn route(world: &Weft, id: &str) -> Option<HostRoute> {
+pub(super) async fn route(world: &Weft, id: &str) -> Option<HostRoute> {
     let project = shop(world).await;
     let text = std::fs::read(server(world, id).data.path().join("routes.json")).ok()?;
     let table: RoutingTable = serde_json::from_slice(&text).ok()?;

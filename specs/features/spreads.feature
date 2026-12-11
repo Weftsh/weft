@@ -63,6 +63,32 @@ Feature: A busy production spreads across the team's servers
     Then shop's production is served by srv_1 alone
     And `weft servers list` says nothing of shop under srv_2
 
+  Scenario: A deploy rolls across a spread production's servers, the spread sending the new revision on until it runs it
+    Given srv_1 with 2048 MB and 2 processors runs shop's production, taking spreads
+    And srv_2 with 2048 MB and 2 processors is connected, taking spreads
+    And shop's production spreads to srv_2
+    And srv_2 cannot fetch the repository
+    When the repository acme/shop changes to answer "v2"
+    And I run `weft deploy shop`
+    Then srv_1 answers shop's visitors "v2 at /" from shop's new revision
+    And srv_2's router answers shop's visitors "v2 at /", sent on while it runs none of shop's new revision
+    When srv_2 can fetch the repository again
+    And 10 minutes pass
+    Then srv_2 answers shop's visitors "v2 at /" from shop's new revision
+    And the revision before stops on srv_2
+
+  Scenario: A failed home's production keeps serving on its spread, which becomes its home
+    Given srv_1 with 2048 MB and 2 processors runs shop's production, taking spreads
+    And srv_2 with 2048 MB and 2 processors is connected, taking spreads
+    And srv_3 with 4096 MB and 2 processors is connected, taking spreads
+    And shop's production spreads to srv_2
+    When srv_1 fails
+    And a minute passes
+    And Weft looks for failed servers
+    Then shop's production is served by srv_2 alone
+    And `weft activity` says once "kept shop's production serving on srv_2, its home now: srv_1 stopped answering"
+    And srv_2's routing table says it is shop's production's home
+
   Scenario: A server whose agent is from before spreads gets none, and a busy lone app adds no server for it
     Given srv_1 with 2048 MB and 2 processors runs shop's production, taking spreads
     And srv_2 with 2048 MB and 2 processors is connected

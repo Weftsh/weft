@@ -83,6 +83,7 @@ mod sign_in;
 mod sign_up;
 mod smoke;
 mod spreads;
+mod spreads_roll;
 mod ssh_keys;
 mod storage;
 pub(crate) mod taking;
