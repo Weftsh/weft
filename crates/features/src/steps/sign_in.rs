@@ -142,6 +142,7 @@ async fn member_of_another_team(world: &mut Weft, login: String) {
     state.accounts().add_member(&other, &login).await.unwrap();
 }
 
+#[given(regex = r"^`(weft [^`]+)` with their saved token succeeds$")]
 #[then(regex = r"^`(weft [^`]+)` with their saved token succeeds$")]
 async fn saved_token_succeeds(world: &mut Weft, command: String) {
     let outcome = with_saved_token(world, &command).await;

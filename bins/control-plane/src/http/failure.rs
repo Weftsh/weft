@@ -223,8 +223,10 @@ impl From<DomainsError> for Failure {
     fn from(error: DomainsError) -> Self {
         let code = match &error {
             DomainsError::Invalid(_) => ErrorCode::InvalidInput,
-            DomainsError::Taken { .. } | DomainsError::Private(_) => ErrorCode::Conflict,
-            DomainsError::Unavailable(_) => ErrorCode::Unavailable,
+            DomainsError::Taken { .. } | DomainsError::Unproven { .. } | DomainsError::Private(_) => {
+                ErrorCode::Conflict
+            }
+            DomainsError::ProofUnread { .. } | DomainsError::Unavailable(_) => ErrorCode::Unavailable,
         };
         Self::new(code, error.to_string())
     }
