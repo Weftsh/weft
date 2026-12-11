@@ -90,6 +90,7 @@ pub mod price;
 pub mod processes;
 pub mod project;
 pub mod project_build;
+pub mod rate_counts;
 pub mod redeploys;
 pub mod related_projects;
 pub mod remote_images;
@@ -252,6 +253,7 @@ pub use project::{
     DEFAULT_PRODUCTION_BRANCH, Project, RepoError, RepoRef, RootDirectory, RootDirectoryError,
 };
 pub use project_build::{BuildSetting, MOST_COMMAND_CHARS, ProjectBuild, ProjectBuildError};
+pub use rate_counts::RateCounts;
 pub use related_projects::{MOST_RELATED, Related, RelatedProject, related_projects};
 pub use remote_images::{RemotePattern, RemoteUrl};
 pub use replicas::{
