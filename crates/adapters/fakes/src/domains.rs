@@ -30,6 +30,20 @@ impl DomainStore for MemoryDomains {
         Ok(true)
     }
 
+    async fn move_to(
+        &self,
+        domain: &CustomDomain,
+        from: &ProjectId,
+        to: &ProjectId,
+    ) -> Result<bool, DomainStoreError> {
+        let mut owners = lock(&self.owners);
+        if owners.get(domain) != Some(from) {
+            return Ok(false);
+        }
+        owners.insert(domain.clone(), to.clone());
+        Ok(true)
+    }
+
     async fn list(&self, project: &ProjectId) -> Result<Vec<CustomDomain>, DomainStoreError> {
         Ok(lock(&self.owners).iter().filter(|(_, p)| *p == project).map(|(d, _)| d.clone()).collect())
     }

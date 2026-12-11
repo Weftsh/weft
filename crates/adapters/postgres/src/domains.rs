@@ -47,6 +47,23 @@ impl DomainStore for PgStores {
         Ok(done.rows_affected() > 0)
     }
 
+    async fn move_to(
+        &self,
+        name: &CustomDomain,
+        from: &ProjectId,
+        to: &ProjectId,
+    ) -> Result<bool, DomainStoreError> {
+        // One statement: the row moves only while `from` holds it, so of two moves from one holder, one moves it.
+        let done = sqlx::query("UPDATE domains SET project = $3 WHERE domain = $1 AND project = $2")
+            .bind(name.as_str())
+            .bind(from.as_str())
+            .bind(to.as_str())
+            .execute(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        Ok(done.rows_affected() > 0)
+    }
+
     async fn list(&self, project_id: &ProjectId) -> Result<Vec<CustomDomain>, DomainStoreError> {
         let rows: Vec<(String,)> =
             sqlx::query_as("SELECT domain FROM domains WHERE project = $1 ORDER BY domain")

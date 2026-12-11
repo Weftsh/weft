@@ -16,6 +16,7 @@ use crate::lock;
 #[derive(Debug, Default)]
 pub struct MemoryResolver {
     answers: Mutex<BTreeMap<String, Result<Resolved, String>>>,
+    txt: Mutex<BTreeMap<String, Vec<String>>>,
     asked: Mutex<Vec<String>>,
 }
 
@@ -25,7 +26,13 @@ impl MemoryResolver {
         lock(&self.answers).insert(key(name), Ok(resolved));
     }
 
-    /// From now on, DNS gives no answer either way for `name`, for `why`.
+    /// From now on, DNS holds `values` as `name`'s TXT records (none forgets them).
+    pub fn answer_txt(&self, name: &str, values: &[&str]) {
+        let values: Vec<String> = values.iter().map(|value| (*value).to_owned()).collect();
+        lock(&self.txt).insert(key(name), values);
+    }
+
+    /// From now on, DNS gives no answer either way for `name`, for `why`, whatever is asked of it.
     pub fn fail(&self, name: &str, why: &str) {
         lock(&self.answers).insert(key(name), Err(why.to_owned()));
     }
@@ -49,6 +56,14 @@ impl DomainResolver for MemoryResolver {
     async fn resolve(&self, domain: &str) -> Result<Resolved, String> {
         lock(&self.asked).push(key(domain));
         lock(&self.answers).get(&key(domain)).cloned().unwrap_or_else(|| Ok(Resolved::default()))
+    }
+
+    async fn txt(&self, name: &str) -> Result<Vec<String>, String> {
+        lock(&self.asked).push(key(name));
+        if let Some(Err(why)) = lock(&self.answers).get(&key(name)) {
+            return Err(why.clone());
+        }
+        Ok(lock(&self.txt).get(&key(name)).cloned().unwrap_or_default())
     }
 }
 
@@ -116,7 +131,7 @@ impl CertificateProbe for MemoryCertificates {
 #[cfg(test)]
 mod tests {
     use weft_testkit::domain_check::{
-        CANNED_NAMES, CANNED_TLS_NAME, CannedAnswer, CannedServers, canned_resolved,
+        CANNED_NAMES, CANNED_TLS_NAME, CANNED_TXT, CannedAnswer, CannedServers, canned_resolved,
     };
 
     use super::*;
@@ -129,6 +144,9 @@ mod tests {
                 CannedAnswer::NoSuchName => {}
                 CannedAnswer::Failure => resolver.fail(canned.name, "DNS answered SERVFAIL"),
             }
+        }
+        for (name, values) in &CANNED_TXT {
+            resolver.answer_txt(name, values);
         }
         resolver
     }

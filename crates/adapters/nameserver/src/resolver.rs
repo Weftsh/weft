@@ -1,7 +1,7 @@
 //! `DomainResolver` as a stub resolver (decision 0098): a custom domain asked of a recursive resolver, as a visitor's
 //! machine asks it, keeping the names it is an alias of as well as its addresses. The resolver is the system's (the
 //! first `nameserver` in `/etc/resolv.conf`) or one the operator names; the question goes over UDP, and again over
-//! TCP when the answer comes back truncated.
+//! TCP when the answer comes back truncated. A name's TXT records are asked the same way (decision 0182).
 
 use std::io;
 use std::net::{IpAddr, SocketAddr};
@@ -123,11 +123,12 @@ fn secs() -> u64 {
     WAIT.as_secs()
 }
 
-/// The aliases of `asked` in `reply`, in the order its CNAMEs lead, and the addresses of the last.
-fn read(asked: &Name, reply: &Message) -> (Vec<String>, Vec<IpAddr>) {
-    let same = |a: &Name, b: &Name| {
-        a.to_ascii().trim_end_matches('.').eq_ignore_ascii_case(b.to_ascii().trim_end_matches('.'))
-    };
+fn same(a: &Name, b: &Name) -> bool {
+    a.to_ascii().trim_end_matches('.').eq_ignore_ascii_case(b.to_ascii().trim_end_matches('.'))
+}
+
+/// The aliases of `asked` in `reply`, in the order its CNAMEs lead, and the last of them (`asked` with none).
+fn followed(asked: &Name, reply: &Message) -> (Vec<String>, Name) {
     let mut aliases = Vec::new();
     let mut current = asked.clone();
     while aliases.len() < MOST_ALIASES {
@@ -139,6 +140,12 @@ fn read(asked: &Name, reply: &Message) -> (Vec<String>, Vec<IpAddr>) {
         aliases.push(next.to_ascii().trim_end_matches('.').to_owned());
         current = next;
     }
+    (aliases, current)
+}
+
+/// The aliases of `asked` in `reply`, in the order its CNAMEs lead, and the addresses of the last.
+fn read(asked: &Name, reply: &Message) -> (Vec<String>, Vec<IpAddr>) {
+    let (aliases, current) = followed(asked, reply);
     let addresses = reply
         .answers
         .iter()
@@ -152,25 +159,56 @@ fn read(asked: &Name, reply: &Message) -> (Vec<String>, Vec<IpAddr>) {
     (aliases, addresses)
 }
 
+/// The TXT values of `asked` in `reply`, at the end of its aliases: each record's strings joined as one.
+fn read_txt(asked: &Name, reply: &Message) -> Vec<String> {
+    let (_, current) = followed(asked, reply);
+    reply
+        .answers
+        .iter()
+        .filter(|record| same(&record.name, &current))
+        .filter_map(|record| match &record.data {
+            RData::TXT(txt) => {
+                let joined: Vec<u8> = txt.txt_data.iter().flat_map(|part| part.iter().copied()).collect();
+                Some(String::from_utf8_lossy(&joined).into_owned())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 /// What one answer says: its aliases and addresses (none for a name DNS has no record for), or why it is no answer.
 fn answered(asked: &Name, reply: &Result<Message, String>) -> Result<(Vec<String>, Vec<IpAddr>), String> {
+    Ok(read(asked, records(reply)?))
+}
+
+/// An answer that says what DNS holds, which may be nothing, or why it is no answer.
+fn records(reply: &Result<Message, String>) -> Result<&Message, String> {
     let reply = reply.as_ref().map_err(Clone::clone)?;
     match reply.metadata.response_code {
         // A name that does not exist may still be an alias of one that does not: the chain is kept.
-        ResponseCode::NoError | ResponseCode::NXDomain => Ok(read(asked, reply)),
+        ResponseCode::NoError | ResponseCode::NXDomain => Ok(reply),
         other => Err(format!("the resolver answered {other}")),
     }
 }
 
+fn name(asked: &str) -> Result<Name, String> {
+    Name::from_ascii(asked).map_err(|e| format!("{asked} is not a name DNS can ask for: {e}"))
+}
+
 impl DomainResolver for StubResolver {
     async fn resolve(&self, domain: &str) -> Result<Resolved, String> {
-        let name =
-            Name::from_ascii(domain).map_err(|e| format!("{domain} is not a name DNS can ask for: {e}"))?;
+        let name = name(domain)?;
         let (v4, v6) = tokio::join!(self.ask(&name, RecordType::A), self.ask(&name, RecordType::AAAA));
         let (aliases, mut addresses) = answered(&name, &v4)?;
         let (more_aliases, v6) = answered(&name, &v6)?;
         addresses.extend(v6);
         Ok(Resolved { aliases: if aliases.is_empty() { more_aliases } else { aliases }, addresses })
+    }
+
+    async fn txt(&self, asked: &str) -> Result<Vec<String>, String> {
+        let name = name(asked)?;
+        let reply = self.ask(&name, RecordType::TXT).await;
+        Ok(read_txt(&name, records(&reply)?))
     }
 }
 

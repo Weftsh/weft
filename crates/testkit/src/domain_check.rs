@@ -1,7 +1,7 @@
 //! The `DomainResolver` and `CertificateProbe` contracts (decision 0098).
 //!
 //! - `weft_testkit::domain_resolver_contract!(async make(), run)`: `make` gives `(resolver, guard)`, a resolver whose
-//!   DNS answers as `CANNED_NAMES` say.
+//!   DNS answers as `CANNED_NAMES` and `CANNED_TXT` say.
 //! - `weft_testkit::certificate_probe_contract!(async make(), run)`: `make` gives `((probe, servers), guard)`, where
 //!   HTTPS at `servers.valid` answers for `CANNED_TLS_NAME` with a certificate the probe trusts, at
 //!   `servers.untrusted` with one for the same name that no authority it trusts signed, and nothing answers at
@@ -65,6 +65,26 @@ pub const CANNED_NAMES: [CannedName; 6] = [
     answered("broken.example", CannedAnswer::Failure),
 ];
 
+/// A TXT value longer than the 255 bytes one of a record's strings holds, so DNS carries it in several.
+pub const CANNED_LONG_TXT: &str = concat!(
+    "v=long ",
+    "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+);
+
+/// The TXT records DNS holds, each name with its values; every other name of `CANNED_NAMES` holds none.
+pub const CANNED_TXT: [(&str, &[&str]); 1] =
+    [("_weft.www.shop.example", &["weft-verify=00112233445566778899aabbccddeeff", CANNED_LONG_TXT])];
+
+/// The canned TXT values of `name`, ignoring case and a trailing dot.
+pub fn canned_txt(name: &str) -> &'static [&'static str] {
+    let name = name.trim_end_matches('.');
+    CANNED_TXT.iter().find(|(canned, _)| canned.eq_ignore_ascii_case(name)).map_or(&[], |(_, values)| values)
+}
+
 /// The canned entry for `name`, ignoring case and a trailing dot.
 pub fn canned_name(name: &str) -> Option<&'static CannedName> {
     let name = name.trim_end_matches('.');
@@ -114,6 +134,34 @@ pub async fn says_why_when_dns_gives_no_answer_either_way(resolver: &impl Domain
     assert!(matches!(&found, Err(why) if !why.is_empty()), "{found:?}");
 }
 
+fn sorted(found: Result<Vec<String>, String>) -> Result<Vec<String>, String> {
+    found.map(|mut values| {
+        values.sort();
+        values
+    })
+}
+
+pub async fn finds_every_txt_value_of_a_name(resolver: &impl DomainResolver) {
+    let mut expected: Vec<String> =
+        canned_txt("_weft.www.shop.example").iter().map(|v| (*v).to_owned()).collect();
+    expected.sort();
+    assert_eq!(
+        sorted(resolver.txt("_weft.WWW.shop.example.").await),
+        Ok(expected),
+        "the long value joined whole"
+    );
+}
+
+pub async fn finds_no_txt_value_where_dns_holds_none(resolver: &impl DomainResolver) {
+    assert_eq!(resolver.txt("nowhere.example").await, Ok(Vec::new()), "no such name");
+    assert_eq!(resolver.txt("shop.example").await, Ok(Vec::new()), "a name with addresses alone");
+}
+
+pub async fn says_why_when_dns_gives_no_txt_answer_either_way(resolver: &impl DomainResolver) {
+    let found = resolver.txt("broken.example").await;
+    assert!(matches!(&found, Err(why) if !why.is_empty()), "{found:?}");
+}
+
 #[macro_export]
 macro_rules! domain_resolver_contract {
     (async $make:expr, $run:path) => {
@@ -122,7 +170,9 @@ macro_rules! domain_resolver_contract {
             use super::*;
             $crate::__contract_cases!(domain_check; async $make, $run; follows_a_cname_to_its_addresses,
                 keeps_every_name_in_a_chain_of_aliases_in_order, finds_the_addresses_of_both_families,
-                finds_nothing_for_a_name_dns_holds_no_record_for, says_why_when_dns_gives_no_answer_either_way);
+                finds_nothing_for_a_name_dns_holds_no_record_for, says_why_when_dns_gives_no_answer_either_way,
+                finds_every_txt_value_of_a_name, finds_no_txt_value_where_dns_holds_none,
+                says_why_when_dns_gives_no_txt_answer_either_way);
         }
     };
     ($make:expr) => {
@@ -131,7 +181,9 @@ macro_rules! domain_resolver_contract {
             use super::*;
             $crate::__contract_cases!(domain_check; sync $make; follows_a_cname_to_its_addresses,
                 keeps_every_name_in_a_chain_of_aliases_in_order, finds_the_addresses_of_both_families,
-                finds_nothing_for_a_name_dns_holds_no_record_for, says_why_when_dns_gives_no_answer_either_way);
+                finds_nothing_for_a_name_dns_holds_no_record_for, says_why_when_dns_gives_no_answer_either_way,
+                finds_every_txt_value_of_a_name, finds_no_txt_value_where_dns_holds_none,
+                says_why_when_dns_gives_no_txt_answer_either_way);
         }
     };
 }

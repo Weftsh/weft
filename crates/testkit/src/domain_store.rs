@@ -57,6 +57,28 @@ pub async fn removes_only_the_projects_own_domain(store: &impl DomainStore) {
     assert!(store.all().await.unwrap().is_empty());
 }
 
+pub async fn moves_a_domain_only_from_the_project_holding_it(store: &impl DomainStore) {
+    let www = domain("www.shop.example");
+    store.add(&project("prj_shop"), &www).await.unwrap();
+    assert!(
+        !store.move_to(&www, &project("prj_blog"), &project("prj_other")).await.unwrap(),
+        "not blog's to give"
+    );
+    assert_eq!(store.all().await.unwrap(), [(www.clone(), project("prj_shop"))]);
+    assert!(store.move_to(&www, &project("prj_shop"), &project("prj_blog")).await.unwrap());
+    assert_eq!(store.all().await.unwrap(), [(www.clone(), project("prj_blog"))]);
+    assert!(store.list(&project("prj_shop")).await.unwrap().is_empty());
+    // A second move from the holder before the first: the first has moved it, so it is no longer shop's to give.
+    assert!(!store.move_to(&www, &project("prj_shop"), &project("prj_other")).await.unwrap());
+    assert_eq!(store.all().await.unwrap(), [(www, project("prj_blog"))]);
+    let unheld = domain("nowhere.example");
+    assert!(
+        !store.move_to(&unheld, &project("prj_shop"), &project("prj_blog")).await.unwrap(),
+        "held by nobody"
+    );
+    assert_eq!(store.all().await.unwrap().len(), 1, "a move adds nothing");
+}
+
 #[macro_export]
 macro_rules! domain_store_contract {
     (async $make:expr, $run:path) => {
@@ -64,7 +86,8 @@ macro_rules! domain_store_contract {
             #[allow(unused_imports)]
             use super::*;
             $crate::__contract_cases!(domain_store; async $make, $run; lists_a_projects_domains_and_every_domain,
-                gives_a_domain_to_one_project_only, removes_only_the_projects_own_domain);
+                gives_a_domain_to_one_project_only, removes_only_the_projects_own_domain,
+                moves_a_domain_only_from_the_project_holding_it);
         }
     };
     ($make:expr) => {
@@ -72,7 +95,8 @@ macro_rules! domain_store_contract {
             #[allow(unused_imports)]
             use super::*;
             $crate::__contract_cases!(domain_store; sync $make; lists_a_projects_domains_and_every_domain,
-                gives_a_domain_to_one_project_only, removes_only_the_projects_own_domain);
+                gives_a_domain_to_one_project_only, removes_only_the_projects_own_domain,
+                moves_a_domain_only_from_the_project_holding_it);
         }
     };
 }

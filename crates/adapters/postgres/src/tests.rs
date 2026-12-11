@@ -20,6 +20,8 @@ mod allowances;
 mod billing;
 #[path = "tests_contracts.rs"]
 mod contracts;
+#[path = "tests_domains.rs"]
+mod domains;
 #[path = "tests_edges.rs"]
 mod edges;
 #[path = "tests_failover.rs"]

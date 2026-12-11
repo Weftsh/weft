@@ -23,6 +23,11 @@ pub trait ResolveDomains: Send + Sync {
         &'a self,
         domain: &'a str,
     ) -> Pin<Box<dyn Future<Output = Result<Resolved, String>> + Send + 'a>>;
+
+    fn txt<'a>(
+        &'a self,
+        name: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<String>, String>> + Send + 'a>>;
 }
 
 impl<T: DomainResolver> ResolveDomains for T {
@@ -31,6 +36,13 @@ impl<T: DomainResolver> ResolveDomains for T {
         domain: &'a str,
     ) -> Pin<Box<dyn Future<Output = Result<Resolved, String>> + Send + 'a>> {
         Box::pin(DomainResolver::resolve(self, domain))
+    }
+
+    fn txt<'a>(
+        &'a self,
+        name: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<String>, String>> + Send + 'a>> {
+        Box::pin(DomainResolver::txt(self, name))
     }
 }
 
@@ -59,6 +71,10 @@ struct HeldResolver(Arc<dyn ResolveDomains>);
 impl DomainResolver for HeldResolver {
     async fn resolve(&self, domain: &str) -> Result<Resolved, String> {
         self.0.resolve(domain).await
+    }
+
+    async fn txt(&self, name: &str) -> Result<Vec<String>, String> {
+        self.0.txt(name).await
     }
 }
 

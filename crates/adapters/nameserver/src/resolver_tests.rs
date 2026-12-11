@@ -3,8 +3,8 @@ use std::str::FromStr;
 
 use hickory_proto::op::MessageType;
 use hickory_proto::rr::Record;
-use hickory_proto::rr::rdata::{A, AAAA, CNAME};
-use weft_testkit::domain_check::{CannedAnswer, canned_name};
+use hickory_proto::rr::rdata::{A, AAAA, CNAME, TXT};
+use weft_testkit::domain_check::{CANNED_LONG_TXT, CannedAnswer, canned_name, canned_txt};
 
 use super::*;
 
@@ -16,6 +16,13 @@ fn canned_reply(query: &Message) -> Message {
     reply.metadata.recursion_available = true;
     reply.queries.clone_from(&query.queries);
     let Some(question) = query.queries.first() else { return reply };
+    let txt = canned_txt(&question.name().to_ascii());
+    if question.query_type() == RecordType::TXT && !txt.is_empty() {
+        for value in txt {
+            reply.add_answer(Record::from_rdata(question.name().clone(), 60, RData::TXT(as_strings(value))));
+        }
+        return reply;
+    }
     let Some(canned) = canned_name(&question.name().to_ascii()) else {
         reply.metadata.response_code = ResponseCode::NXDomain;
         return reply;
@@ -41,6 +48,11 @@ fn canned_reply(query: &Message) -> Message {
         }
     }
     reply
+}
+
+/// `value` as a TXT record holds it: strings of at most 255 bytes each.
+fn as_strings(value: &str) -> TXT {
+    TXT::try_new(value.as_bytes().chunks(255).map(<[u8]>::to_vec)).unwrap()
 }
 
 /// A recursive resolver on 127.0.0.1 answering the contract's canned names over UDP, for the life of the test.
@@ -98,6 +110,19 @@ fn takes_a_chain_that_loops_as_no_longer_than_its_limit() {
     let (aliases, addresses) = read(&asked, &reply);
     assert_eq!(aliases.len(), MOST_ALIASES);
     assert!(addresses.is_empty());
+}
+
+#[test]
+fn reads_the_txt_values_at_the_end_of_a_names_aliases() {
+    let asked = Name::from_str("_weft.www.shop.example").unwrap();
+    let target = Name::from_str("proofs.dns.example").unwrap();
+    let mut reply = Message::response(1, hickory_proto::op::OpCode::Query);
+    reply.add_answer(Record::from_rdata(asked.clone(), 60, RData::CNAME(CNAME(target.clone()))));
+    reply.add_answer(Record::from_rdata(target, 60, RData::TXT(as_strings(CANNED_LONG_TXT))));
+    let other = Name::from_str("elsewhere.example").unwrap();
+    reply.add_answer(Record::from_rdata(other, 60, RData::TXT(as_strings("not this one's"))));
+    assert_eq!(as_strings(CANNED_LONG_TXT).txt_data.len(), 2, "the value takes two strings");
+    assert_eq!(read_txt(&asked, &reply), [CANNED_LONG_TXT.to_owned()]);
 }
 
 #[test]
