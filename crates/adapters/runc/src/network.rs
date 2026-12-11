@@ -33,11 +33,59 @@ const HOLDS: [&str; 1] = ["sleep"];
 /// The file in an app's bundle that names the port it listens on inside its network, for `listening_in`.
 pub(crate) const INSIDE: &str = "inside-port";
 
-/// What pasta runs to hold the namespaces: `sleep`, started by `sh`. pasta's AppArmor profile (Ubuntu 26.04) lets
-/// it run only a program in `/usr/bin` or `/bin`, judged by where a link leads, and 26.04's `sleep` is Rust's
-/// coreutils, a link into `/usr/lib/cargo/bin/coreutils`; `sh` (dash) is a file in `/usr/bin`, which the profile
-/// runs unconfined, and so free to run `sleep`.
-const HOLDING: [&str; 3] = ["sh", "-c", "exec sleep infinity"];
+/// The script that refuses, in the network it runs in, what a container may never reach, by routes that prohibit it:
+/// every link-local address but the network's own four (`169.254.1.0/30`, pasta at `.1`, the container at `.2`), where
+/// every cloud's metadata service answers (`169.254.169.254`) with what a server Weft made was given at its first boot,
+/// its agent's key among it, and what a server someone brought may do in its cloud, with AWS's DNS, time and
+/// containers' services beside it; and, where the kernel has IPv6, the addresses AWS's and Google's metadata services
+/// answer at (`fd00:ec2::254`, `fd20:ce::254`). Each range is narrower than the network's own (`isolation::NETMASK`),
+/// so it wins over it and leaves it in place; `replace`, so a network that refuses them already is left as it is. Run
+/// as root of the namespaces pasta made, which a container (no capabilities) cannot take them from. The server's own
+/// programs still reach them, pasta's DNS among them: it asks the server's resolver from outside the network.
+macro_rules! refusing {
+    () => {
+        concat!(
+            "printf 'route replace prohibit %s\\n' 169.254.0.0/24 169.254.1.4/30 169.254.1.8/29 169.254.1.16/28 ",
+            "169.254.1.32/27 169.254.1.64/26 169.254.1.128/25 169.254.2.0/23 169.254.4.0/22 169.254.8.0/21 ",
+            "169.254.16.0/20 169.254.32.0/19 169.254.64.0/18 169.254.128.0/17 | ip -batch - && ",
+            "{ ! [ -e /proc/net/if_inet6 ] || printf 'route replace prohibit %s\\n' fd00:ec2::254 fd20:ce::254 ",
+            "| ip -6 -batch -; }"
+        )
+    };
+}
+
+/// What pasta runs to hold the namespaces: `sleep`, started by `sh`, once `sh` has refused what the network may never
+/// reach (`refusing!`). pasta's AppArmor profile (Ubuntu 26.04) lets it run only a program in `/usr/bin` or `/bin`,
+/// judged by where a link leads, and 26.04's `sleep` is Rust's coreutils, a link into `/usr/lib/cargo/bin/coreutils`;
+/// `sh` (dash) is a file in `/usr/bin`, which the profile runs unconfined, and so free to run `ip` and `sleep`.
+const HOLDING: [&str; 3] = ["sh", "-c", concat!(refusing!(), " && exec sleep infinity")];
+
+/// Refuses again what a network made now refuses (`refusing!`), in the network an earlier runtime made for a container
+/// it takes over: an app started before networks refused it (an agent upgraded with its apps running) is held to it
+/// at once, not only once it next starts. Entered through the holder, as root (`root`), or else as the runtime's user,
+/// whom pasta's user namespace maps to its root (keeping its credentials: that namespace refuses `setgroups`).
+pub(crate) fn refuse_again(bundle: &Path, root: bool) -> Result<(), String> {
+    let kept =
+        std::fs::read_to_string(bundle.join(HOLDER)).map_err(|e| format!("its network is not kept: {e}"))?;
+    let holder = Proc::read(&kept).filter(|holder| holder.runs_as(&HOLDS)).ok_or("its network is gone")?;
+    let said = refusing_again(holder.pid, root).output().map_err(|e| format!("cannot run nsenter: {e}"))?;
+    if said.status.success() {
+        Ok(())
+    } else {
+        Err(format!("{}: {}", said.status, String::from_utf8_lossy(&said.stderr).trim()))
+    }
+}
+
+/// What runs `refusing!` again in the network the holder `holder` holds, as `refuse_again` says.
+pub(crate) fn refusing_again(holder: u32, root: bool) -> Command {
+    let mut nsenter = Command::new("nsenter");
+    nsenter.env_clear().env("PATH", PATH).args(["--target", &holder.to_string()]);
+    if !root {
+        nsenter.args(["--user", "--preserve-credentials"]);
+    }
+    nsenter.args(["--net", "--", "sh", "-c", refusing!()]).stdin(Stdio::null());
+    nsenter
+}
 
 /// What asks pasta to hand a connection forwarded in from the server's loopback to the app on its own loopback.
 const TO_ITS_LOOPBACK: &str = "--host-lo-to-ns-lo";

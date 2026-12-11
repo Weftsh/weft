@@ -18,7 +18,7 @@ use super::{Explained, fixture_with};
 use crate::check::{ANYWHERE, CHECK, GRACE};
 use crate::config::NOBODY;
 use crate::isolation::{Forwards, Joined, Joins, connect};
-use crate::network::attacks::{PROBE, answers, came_to, free_app_port};
+use crate::network::attacks::{ASK_AGAIN, PROBE, answers, came_to, free_app_port};
 use crate::runtime::tests::{build, eventually, spec};
 use crate::{Engine, RuncRuntime};
 
@@ -166,4 +166,33 @@ fn runs_the_app_inside_the_network_pasta_made_for_it_as_the_root_of_its_namespac
     crate::network::disconnect(&runtime.bundle(&app.id));
     let listed = runsc_as_nobody(runtime, &["list", "--format", "json"]).unwrap();
     assert!(!String::from_utf8_lossy(&listed.stdout).contains(&app.id), "{listed:?}");
+}
+
+/// An app such an agent started before networks refused a cloud's metadata service (decision 0179) is refused it as
+/// the next runtime takes it over: as the agent's user, which enters the network through pasta's user namespace.
+#[test]
+fn refuses_a_clouds_metadata_service_again_as_the_agents_user() {
+    let fixture = as_agent_not_root(engine());
+    let runtime = fixture.runtime();
+    let build = build(&fixture, "rev_1");
+    std::fs::write(build.join("ask.py"), ASK_AGAIN).unwrap();
+    let app = spec("prj_1.rev_1.worker", "exec python3 ask.py", &build);
+    let _removed = start_as_nobody(&fixture, &app, None).unwrap();
+    let log = runtime.log(&app.id);
+    let said = |since| crate::log::read(&log, since).0.lines().last().map(str::to_owned);
+    eventually(|| said(0).as_deref() == Some("EACCES"));
+    let kept = std::fs::read_to_string(runtime.bundle(&app.id).join("holder.pid")).unwrap();
+    let holder = crate::procs::Proc::read(&kept).unwrap().pid;
+    // As an earlier agent's network was: nothing refused.
+    let flushed = Command::new("nsenter")
+        .args(["--target", &holder.to_string(), "--net", "ip", "route", "flush", "type", "prohibit"])
+        .status()
+        .unwrap();
+    assert!(flushed.success());
+    let since = crate::log::read(&log, 0).1;
+    eventually(|| said(since).is_some_and(|line| line != "EACCES"));
+    let again = as_nobody(&crate::network::refusing_again(holder, false)).output().unwrap();
+    assert!(again.status.success(), "{again:?}");
+    let since = crate::log::read(&log, 0).1;
+    eventually(|| said(since).as_deref() == Some("EACCES"));
 }

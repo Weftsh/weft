@@ -125,12 +125,16 @@ impl RuncRuntime {
         Some(state.get("status")?.as_str()?.to_owned())
     }
 
-    /// Takes over what an earlier runtime here recorded; a container it did not record is removed.
+    /// Takes over what an earlier runtime here recorded, held to its limits and its network refusing what a network made
+    /// now refuses (`network::refuse_again`); a container it did not record is removed.
     fn take_over(&self) {
         for id in self.list().unwrap_or_default().into_keys() {
             if self.record(&id).exists() && delegation::held(self, &id) {
                 if let Err(why) = held_to::restore(self, &id) {
                     eprintln!("{id} runs on, but could not be held to its limits again: {why}");
+                }
+                if let Err(why) = network::refuse_again(&self.bundle(&id), self.host.root) {
+                    eprintln!("{id} runs on, but its network could not refuse metadata again: {why}");
                 }
                 self.known().insert(id);
             } else {

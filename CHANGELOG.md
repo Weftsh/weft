@@ -276,6 +276,7 @@ The first release, 0.1.0, will hold everything below.
   written down, and a session the log cannot take is never opened.
 - A self-hosted control plane logs, as it starts, every host it will reach, so a firewall can let out only those.
 - A client that sends its request slowly, or never finishes it, holds no connection to a server open: the router gives each connection 10 seconds for its first bytes, 10 more for its TLS handshake and 30 for each request's head, and closes a connection left idle between requests after 30 seconds.
+- No app, build or one-off command reaches a cloud's metadata service (169.254.169.254, and AWS's and Google Cloud's IPv6 addresses): it held a server's agent key on servers Weft makes, and an instance's own cloud credentials on servers people bring. Apps already running are closed off as their server's agent is upgraded; an app that needs cloud credentials is given them as variables.
 - The dashboard runs only the code it was built with: each page's policy names its own inline scripts, so a script
   slipped into a page does not run, and no other site can frame it.
 - The dashboard and `@weft/app` never send a name of `.` or `..` in a request's path, which a browser or Node's

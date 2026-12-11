@@ -4,10 +4,12 @@
 
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::path::Path;
 use std::time::Duration;
 
 use weft_ports::Runtime;
 
+use crate::runtime::RuncRuntime;
 use crate::runtime::tests::{Fixture, build, eventually, fixture, spec};
 
 /// Serves its build folder on every address its network has, on `PORT`, as Node's `listen(port)` does; then tries
@@ -101,6 +103,134 @@ pub(crate) fn reaches_only_its_own_port(fixture: &Fixture) {
     assert_eq!(came_to(&output, &targets[3]).as_deref(), Some("reached"), "its own port:\n{output}");
     assert!(answers(SocketAddr::from((Ipv4Addr::LOCALHOST, port))), "the router reaches it on the loopback");
     assert_eq!(runtime.listening("prj_1.rev_2.web"), Some(true), "the runtime sees it listen, inside");
+}
+
+/// Tries each `host:port` it is given (an IPv6 host in brackets) and says, a line each, `reached` or the error the
+/// connection ended with; then `done`.
+pub(crate) const ASK: &str = "\
+import errno, socket, sys
+for target in sys.argv[1:]:
+    host, _, port = target.rpartition(':')
+    try:
+        socket.create_connection((host.strip('[]'), int(port)), timeout=3).close()
+        print(target, 'reached', flush=True)
+    except OSError as error:
+        print(target, errno.errorcode.get(error.errno, 'timeout'), flush=True)
+print('done', flush=True)
+";
+
+/// Where a cloud's metadata service answers, with the user data a server Weft made was given (its agent's key) and,
+/// on a server someone brought, whatever the instance may do in its cloud: link-local addresses (every cloud's at
+/// `169.254.169.254`, AWS's DNS, its containers' and the far end of the range beside it), and the IPv6 addresses AWS's
+/// and Google's answer at.
+pub(crate) const METADATA: [&str; 6] = [
+    "169.254.169.254:80",
+    "169.254.169.253:53",
+    "169.254.170.2:80",
+    "169.254.0.1:80",
+    "[fd00:ec2::254]:80",
+    "[fd20:ce::254]:80",
+];
+
+/// Each of `METADATA`, as a probe said it: refused by the container's own network (`EACCES`, a route that prohibits
+/// it), so nothing leaves for it, whatever answers there on the server's side. An IPv6 address, on a kernel with no
+/// IPv6 (this cloud sandbox's), is out of reach before any route: no IPv6 socket can be made.
+pub(crate) fn refused_every_metadata_address(output: &str) {
+    let six = Path::new("/proc/net/if_inet6").exists();
+    for target in METADATA {
+        let refused = if target.starts_with('[') && !six { "EAFNOSUPPORT" } else { "EACCES" };
+        assert_eq!(came_to(output, target).as_deref(), Some(refused), "{target}:\n{output}");
+    }
+}
+
+#[test]
+fn an_app_never_reaches_a_clouds_metadata_service() {
+    reaches_no_metadata_service(&fixture());
+}
+
+/// An app under `fixture`'s runtime asks every address a cloud's metadata service answers at, and its own network
+/// refuses each.
+pub(crate) fn reaches_no_metadata_service(fixture: &Fixture) {
+    let runtime = fixture.runtime();
+    let app = build(fixture, "rev_1");
+    std::fs::write(app.join("ask.py"), ASK).unwrap();
+    let id = "prj_1.rev_1.worker";
+    runtime.start(&spec(id, &format!("exec python3 ask.py {}", METADATA.join(" ")), &app)).unwrap();
+    eventually(|| runtime.read_output(id, 0).0.contains("done"));
+    refused_every_metadata_address(&runtime.read_output(id, 0).0);
+    runtime.stop(id).unwrap();
+}
+
+/// The routes refuse every link-local address but the network's own four, each once: none left out, none refused twice,
+/// and the network's own (`169.254.1.0/30`: pasta's DNS at `.1`, the container at `.2`) never; each range narrower than
+/// the network's, so the route to the network stays; and AWS's and Google's IPv6 metadata addresses beside them.
+#[test]
+fn refuses_every_link_local_address_but_the_networks_own() {
+    let netmask: u32 = crate::isolation::NETMASK.parse().unwrap();
+    let ranges: Vec<(u32, u32)> = refusing!()
+        .split_whitespace()
+        .filter_map(|word| word.split_once('/'))
+        .filter(|(address, _)| address.starts_with("169.254."))
+        .map(|(address, prefix)| (u32::from(address.parse::<Ipv4Addr>().unwrap()), prefix.parse().unwrap()))
+        .collect();
+    assert!(ranges.iter().all(|(_, prefix)| *prefix > netmask), "{ranges:?}");
+    for address in u32::from(Ipv4Addr::new(169, 254, 0, 0))..=u32::from(Ipv4Addr::new(169, 254, 255, 255)) {
+        let refused_by =
+            ranges.iter().filter(|(start, prefix)| address >> (32 - prefix) == start >> (32 - prefix));
+        let own = address >> 2 == u32::from(Ipv4Addr::new(169, 254, 1, 0)) >> 2;
+        assert_eq!(refused_by.count(), usize::from(!own), "{}", Ipv4Addr::from(address));
+    }
+    assert!(refusing!().contains(" fd00:ec2::254 fd20:ce::254 "));
+}
+
+/// Asks the metadata service again and again, and says each time what became of it, as `ASK` says it.
+pub(crate) const ASK_AGAIN: &str = "\
+import errno, socket, time
+while True:
+    try:
+        socket.create_connection(('169.254.169.254', 80), timeout=1).close()
+        print('reached', flush=True)
+    except OSError as error:
+        print(errno.errorcode.get(error.errno, 'timeout'), flush=True)
+    time.sleep(0.2)
+";
+
+/// An app an earlier agent started, before networks refused a cloud's metadata service (decision 0179), is refused it
+/// as soon as the next runtime takes it over (an agent upgraded with its apps running), not only once it next starts.
+#[test]
+fn refuses_a_clouds_metadata_service_to_an_app_it_takes_over() {
+    refuses_metadata_to_what_it_takes_over(&mut fixture(), |dir, cgroups| RuncRuntime::new(dir, cgroups));
+}
+
+/// The app in `fixture` asks the metadata service again and again while its network refuses nothing, as an earlier
+/// agent's did; then the runtime `next` makes takes it over, and it is refused.
+pub(crate) fn refuses_metadata_to_what_it_takes_over(
+    fixture: &mut Fixture,
+    next: impl FnOnce(&Path, &str) -> std::io::Result<RuncRuntime>,
+) {
+    let app = build(fixture, "rev_1");
+    std::fs::write(app.join("ask.py"), ASK_AGAIN).unwrap();
+    let id = "prj_1.rev_1.worker";
+    fixture.runtime().start(&spec(id, "exec python3 ask.py", &app)).unwrap();
+    let kept = std::fs::read_to_string(fixture.runtime().bundle(id).join("holder.pid")).unwrap();
+    let holder = crate::procs::Proc::read(&kept).unwrap().pid.to_string();
+    // As an earlier agent's network was: nothing refused.
+    let flushed = std::process::Command::new("nsenter")
+        .args(["--target", &holder, "--net", "ip", "route", "flush", "type", "prohibit"])
+        .output()
+        .unwrap();
+    assert!(flushed.status.success(), "{}", String::from_utf8_lossy(&flushed.stderr));
+    let last_said = |runtime: &RuncRuntime, since: u64| {
+        runtime.read_output(id, since).0.lines().last().map(str::to_owned)
+    };
+    let since = fixture.runtime().read_output(id, 0).1;
+    eventually(|| last_said(fixture.runtime(), since).is_some_and(|said| said != "EACCES"));
+    fixture.runtime().hand_over();
+    drop(fixture.runtime.take());
+    let next = next(&fixture.dir.path().join("run"), &fixture.cgroups).unwrap();
+    let since = next.read_output(id, 0).1;
+    eventually(|| last_said(&next, since).as_deref() == Some("EACCES"));
+    fixture.runtime = Some(next);
 }
 
 /// An app that listens only on its own loopback, as one may (`127.0.0.1`, or `localhost`), is reached through its port

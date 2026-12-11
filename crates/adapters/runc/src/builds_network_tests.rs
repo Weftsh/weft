@@ -5,7 +5,7 @@ use std::net::{Ipv4Addr, TcpListener};
 use std::time::Duration;
 
 use super::tests::{Fixture, fixture};
-use crate::network::attacks::{came_to, free_app_port};
+use crate::network::attacks::{ASK, METADATA, came_to, free_app_port, refused_every_metadata_address};
 
 /// Tries each `host:port` it is given and says, a line each, whether it reached it.
 const TRY: &str = "\
@@ -44,4 +44,20 @@ pub(crate) fn reaches_only_the_proxy(mut fixture: Fixture) {
     assert_eq!(came_to(&output, &targets[0]).as_deref(), Some("refused"), "an app's port:\n{output}");
     assert_eq!(came_to(&output, &targets[1]).as_deref(), Some("refused"), "the server's own:\n{output}");
     assert_eq!(came_to(&output, &targets[2]).as_deref(), Some("reached"), "the server's proxy:\n{output}");
+}
+
+#[test]
+fn a_build_never_reaches_a_clouds_metadata_service() {
+    reaches_no_metadata_service(&fixture());
+}
+
+/// A command `fixture` runs asks every address a cloud's metadata service answers at, and its own network refuses
+/// each.
+pub(crate) fn reaches_no_metadata_service(fixture: &Fixture) {
+    let checkout = fixture.checkout("rev_1");
+    std::fs::write(checkout.join("ask.py"), ASK).unwrap();
+    let command = format!("python3 ask.py {}", METADATA.join(" "));
+    let outcome = fixture.run_in(&checkout, &command, Duration::from_secs(60));
+    assert!(outcome.succeeded, "{}", outcome.output_tail);
+    refused_every_metadata_address(&outcome.output_tail);
 }

@@ -139,6 +139,21 @@ fn an_app_reaches_neither_another_app_nor_anything_else_on_the_servers_loopback(
     crate::network::attacks::reaches_only_its_own_port(&fixture());
 }
 
+/// And reaches no cloud's metadata service, as under runc.
+#[test]
+fn an_app_never_reaches_a_clouds_metadata_service() {
+    crate::network::attacks::reaches_no_metadata_service(&fixture());
+}
+
+/// And one an earlier agent started before networks refused it is refused it once taken over, as under runc.
+#[test]
+fn refuses_a_clouds_metadata_service_to_an_app_it_takes_over() {
+    let engine = engine();
+    crate::network::attacks::refuses_metadata_to_what_it_takes_over(&mut fixture().0, |dir, cgroups| {
+        RuncRuntime::with_engine(dir, cgroups, engine)
+    });
+}
+
 /// So it calls its team's other apps by name, as under runc (decision 0167).
 #[test]
 fn an_app_calls_its_teams_others_by_name_through_its_caller_port() {
@@ -150,6 +165,11 @@ fn an_app_calls_its_teams_others_by_name_through_its_caller_port() {
 #[test]
 fn a_build_reaches_no_app_and_only_the_proxy_the_server_names() {
     crate::builds::network_tests::reaches_only_the_proxy(crate::builds::tests::fixture_on(engine()));
+}
+
+#[test]
+fn a_build_never_reaches_a_clouds_metadata_service() {
+    crate::builds::network_tests::reaches_no_metadata_service(&crate::builds::tests::fixture_on(engine()));
 }
 
 #[test]
