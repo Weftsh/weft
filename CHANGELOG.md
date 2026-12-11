@@ -182,11 +182,11 @@ The first release, 0.1.0, will hold everything below.
   off from Weft, its router still answering, keeps them. An app no other server takes waits for a server: with a
   cloud connected, the autoscaler adds one, and the app starts on it. The entry that says a server went offline says
   what became of its apps: serving as they were, started on other servers, or waiting for one; where its router was
-  not reached, it says why: no answer in time, a refused connection, or a private address Weft does not ask. An
-  offline server shows nothing of what its apps were doing when it was last heard from, nor room it does not offer,
-  in `weft servers list`, the deployments and the dashboard, which says under its red badge what becomes of the apps
-  still on it. An app that was moving onto a server when it failed starts on another the same way, and its move
-  stops, said once.
+  not reached, it says why: no answer in time, a refused connection, or a private address Weft does not ask. A
+  server quiet as long as a failover waits shows nothing of what its apps were doing when it was last heard from, and
+  an offline one no room it does not offer, in `weft servers list`, the deployments and the dashboard, which says
+  under its red badge what becomes of the apps still on it. An app that was moving onto a server when it failed starts
+  on another the same way, and its move stops, said once.
 - Tested through outages by `tools/chaos-test.sh` before each release: the control plane down, the bucket out of
   reach, the server cut off from the control plane, and the server restarting with everything on it killed. Every
   visitor is answered until the restart, the apps come back from what the server kept after it, and each part

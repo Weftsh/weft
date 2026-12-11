@@ -131,6 +131,10 @@ Five naive versions must break:
 
 - Decision 0074 holds only for a server that is cut off: its apps keep their last state. A failed server's apps start
   elsewhere.
+- What a server said of its apps (decision 0097) counts only until its agent has been quiet as long as a failover
+  waits: past that its apps may run elsewhere, so the servers list, the deployments and the dashboard show nothing of
+  its word, though it reads online until a minute has passed. Before, it counted until the server read offline, and
+  for that half minute a deployment could say its app ran on the server that had failed.
 - `MoveStore` gains `fail_over`. No column is added: a failover moves a placement and records when.
 - A move ended by a failure is stored as `cancelled`, a phase every release reads, so going back a release needs
   nothing (decision 0175). A cancelled move now may have switched: a production's custom domains linger on the server
