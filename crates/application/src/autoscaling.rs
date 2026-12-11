@@ -7,13 +7,13 @@
 //! account's limit (`CloudStore::reserve`, a compare-and-set), so two control planes ticking at once, or the
 //! autoscaler and a person, never pass the limit (`specs/tla/Autoscaler.tla`).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use weft_domain::autoscale::decide;
 use weft_domain::{
     Activity, CloudAccount, CloudKind, CloudServer, EnvTarget, Headroom, HoldReason, Job, MoveCause,
-    NeedsPlan, Pool, Project, ProjectId, Scaling, ScalingMode, ScalingPolicy, ServerId, ServerRecord,
-    Standing, TeamId, Timestamp, explain,
+    NeedsPlan, Placement, Pool, Project, ProjectId, Scaling, ScalingMode, ScalingPolicy, ServerId,
+    ServerRecord, Standing, TeamId, Timestamp, explain,
 };
 use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, Clock, CloudStore, ComputeProvider, DeploymentStore,
@@ -26,11 +26,10 @@ use crate::clouds::{CloudError, Clouds};
 use crate::edge::guarded;
 use crate::moving::{MoveError, Moving};
 use crate::placing::app_of;
-use crate::pool::pool_of;
-use crate::pool_load::{Minutes, add_loads, both_placed, window_start};
+use crate::pool::{Waiting, pool_of};
+use crate::pool_load::{Minutes, add_loads};
 use crate::server_install::Release;
 use crate::server_removal::{Kept, retire_empty};
-use crate::whereabouts::Whereabouts;
 
 /// Who the autoscaler is in the activity log.
 pub const AUTOSCALER: &str = "autoscaler";
@@ -86,6 +85,9 @@ pub struct Autoscaling<'a, Sv, Cl, Q, A, Pr, D, Me, Dp, X: ?Sized, I: ?Sized, C:
     pub policy: ScalingPolicy,
     /// Whether the team's plan lets it add a server (decision 0087): always, on a control plane that does not bill.
     pub plan: Result<(), NeedsPlan>,
+    /// The apps failed servers hold for want of a server fit for them, as the last failover pass left them (decision
+    /// 0177): waiting for a server, as a waiting build is.
+    pub stranded: &'a [Placement],
 }
 
 impl<Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C>
@@ -150,11 +152,13 @@ where
             return self.write(&recent, note, false).await;
         }
         let projects = self.projects.list(self.team).await?;
-        let waiting = self.waiting(&projects, now).await?;
+        let waiting = Waiting { jobs: &self.waiting(&projects, now).await?, stranded: self.stranded };
         let whereabouts = self.moving().whereabouts().await?;
         let edge = self.servers.edge(self.team).await?;
-        let mut pool = pool_of(&account, &made, &records, &whereabouts, edge.as_ref(), &waiting, now);
-        let minutes = self.minutes(&projects, &whereabouts, now).await?;
+        let mut pool = pool_of(&account, &made, &records, &whereabouts, edge.as_ref(), waiting, now);
+        let minutes =
+            Minutes::read((self.metrics, self.deployments), &self.policy, &projects, &whereabouts, now)
+                .await?;
         add_loads(&mut pool, &records, &whereabouts, &minutes, &self.policy, now);
         let last_action = recent.iter().find(|e| e.by == AUTOSCALER && e.done).map(|e| e.at);
         let decision = decide(&self.policy, &pool, last_action, now);
@@ -268,29 +272,6 @@ where
         }
         let app = moving.app(project, environment).await?;
         Ok(Some((format!("moving {app} from {from} to {to}"), true)))
-    }
-
-    /// The team's minutes the autoscaler weighs (decision 0093): those of its apps placed on servers, over the window
-    /// it reads, with the environment of each revision of a project whose production and previews are both placed.
-    async fn minutes(
-        &self,
-        projects: &[Project],
-        whereabouts: &Whereabouts,
-        now: Timestamp,
-    ) -> Result<Minutes, AutoscaleError> {
-        let placed = |id: &ProjectId| whereabouts.placements.iter().any(|p| &p.project == id);
-        let ours: Vec<ProjectId> = projects.iter().map(|p| p.id.clone()).filter(|id| placed(id)).collect();
-        if ours.is_empty() {
-            return Ok(Minutes::default());
-        }
-        let rows = self.metrics.read_projects(&ours, window_start(&self.policy, now)).await?;
-        let mut environments = BTreeMap::new();
-        for project in both_placed(&whereabouts.placements).iter().filter(|p| ours.contains(p)) {
-            let revisions = self.deployments.revisions(project).await?;
-            environments.extend(revisions.into_iter().map(|r| (r.id.to_string(), r.environment)));
-        }
-        let names = projects.iter().map(|p| (p.id.clone(), p.name.to_string())).collect();
-        Ok(Minutes { rows, environments, names })
     }
 
     /// Asks the provider to destroy a retired server: what came of it.

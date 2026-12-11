@@ -50,13 +50,8 @@ impl World {
             cloud: FakeCloud::for_token("provider-token"),
             plan: Ok(()),
         };
-        block_on(world.servers.seen(
-            &id("srv_own"),
-            &TeamId::first(),
-            &AgentReport::new("0.1.0", Some(memory_mb)),
-            world.clock.now(),
-        ))
-        .unwrap();
+        let report = AgentReport::new("0.1.0", Some(memory_mb));
+        block_on(world.servers.seen(&id("srv_own"), &TeamId::first(), &report, world.clock.now())).unwrap();
         let autoscaling = world.autoscaling();
         let clouds = autoscaling.cloud();
         block_on(clouds.connect(&world.cloud, CloudKind::Hetzner, "fra1", limit, "provider-token")).unwrap();
@@ -96,6 +91,7 @@ impl World {
             clock: &self.clock,
             policy: ScalingPolicy::default(),
             plan: self.plan,
+            stranded: &[],
         }
     }
 

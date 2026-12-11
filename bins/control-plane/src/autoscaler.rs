@@ -28,7 +28,10 @@ pub async fn autoscale_once<S: Stores>(
         releases: &state.releases_url,
         version: &state.release_version,
     };
+    // The apps the last failover pass left on failed servers wait for a server, as builds placed nowhere do.
+    let stranded = state.stranded.of(team);
     let mut scaling = state.autoscaling(team);
+    scaling.stranded = &stranded;
     // A third server needs the plan (decision 0087): what it would add waits, said once in the team's log.
     scaling.plan = match state.may_add_server(team).await {
         Ok(()) => Ok(()),

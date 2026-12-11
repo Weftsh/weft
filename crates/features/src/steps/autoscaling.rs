@@ -23,6 +23,7 @@ async fn the_autoscaler_looks(world: &mut Weft) {
 }
 
 #[given(expr = "the server Weft made calls in with {int} MB")]
+#[when(expr = "the server Weft made calls in with {int} MB")]
 async fn the_made_server_calls_in(world: &mut Weft, memory_mb: u64) {
     let id = created(world);
     world.other_servers.push((id.clone(), memory_mb));
