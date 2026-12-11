@@ -53,12 +53,15 @@ async fn believes_a_proxy_header_the_edge_servers_router_signed_for_this_one_and
     let now = now();
     let answer = get(from([127, 0, 0, 1], port).await, &authority, &signed(&edge, now, &own)).await;
     assert_eq!(answer.as_deref(), Ok("srv_2 | / | 198.51.100.7"), "signed by its router, for this one");
+    // The router reads its own clock after `now` was read, a second later when one ticks between: a header said 301
+    // seconds ahead of `now` is then 300 ahead of the router's, and believed. A minute past the bound either way is
+    // stale whenever the router reads; the bound itself is held to the second in `signed_pass_tests.rs`.
     let forgeries = [
         (header.clone(), "unsigned, as an app on the edge server sends it from the server's address"),
         (signed(&stranger, now, &own), "signed with another key"),
         (signed(&edge, now, &stranger), "signed for another router"),
-        (signed(&edge, now - 301, &own), "said over five minutes ago"),
-        (signed(&edge, now + 301, &own), "said over five minutes ahead"),
+        (signed(&edge, now - 360, &own), "said six minutes ago"),
+        (signed(&edge, now + 360, &own), "said six minutes ahead"),
     ];
     for (forged, what) in forgeries {
         let answer = get(from([127, 0, 0, 1], port).await, &authority, &forged).await;
