@@ -10,7 +10,7 @@ use weft_domain::{
 };
 use weft_ports::{
     BlobStore, Clock, DeploymentStore, Ids, JobQueue, MoveStore, ObjectStore, ServerStore, SignedFor,
-    SignedUrl, StoreError, UploadStore, UploadStoreError,
+    SignedUrl, SpreadStore, StoreError, UploadStore, UploadStoreError,
 };
 
 use crate::builds::{BuildError, Builds};
@@ -185,8 +185,13 @@ impl<U: UploadStore + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Uploads<'_, U,
     }
 }
 
-impl<Q: JobQueue, D: DeploymentStore, S: ServerStore + MoveStore, I: Ids + ?Sized, C: Clock + ?Sized>
-    Builds<'_, Q, D, S, I, C>
+impl<
+    Q: JobQueue,
+    D: DeploymentStore,
+    S: ServerStore + MoveStore + SpreadStore,
+    I: Ids + ?Sized,
+    C: Clock + ?Sized,
+> Builds<'_, Q, D, S, I, C>
 {
     /// A deploy of `branch` from the folder uploaded as `id`: the upload's record is marked with the new revision by
     /// one compare-and-set, then the build is queued as any deploy's, with no commit. Refused for an upload that is

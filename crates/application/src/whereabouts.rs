@@ -1,11 +1,11 @@
 //! Where the team's apps are, as the autoscaler counts them (decision 0071): where each is placed, the moves in
-//! flight, the productions a custom domain pins to their server, and the servers still forwarding a pinned
-//! production's domains after it moved off them.
+//! flight, the productions a custom domain pins to their server, the servers still forwarding a pinned
+//! production's domains after it moved off them, and productions' spreads.
 
 use std::collections::BTreeMap;
 
-use weft_domain::{CustomDomain, Move, Placement, ProjectId};
-use weft_ports::{ActivityStore, Clock, DomainStore, Ids, MoveStore, ProjectStore, ServerStore};
+use weft_domain::{CustomDomain, Move, Placement, ProjectId, Spread};
+use weft_ports::{ActivityStore, Clock, DomainStore, Ids, MoveStore, ProjectStore, ServerStore, SpreadStore};
 
 use crate::lingering::Lingering;
 use crate::moving::{MoveError, Moving};
@@ -20,11 +20,13 @@ pub struct Whereabouts {
     pub pinned: BTreeMap<ProjectId, Vec<CustomDomain>>,
     /// Productions that moved off a server that still forwards their domains (`crate::lingering`).
     pub lingering: Vec<Lingering>,
+    /// Productions' spreads across servers (decision 0178).
+    pub spreads: Vec<Spread>,
 }
 
 impl<S, P, A, D, I, C> Moving<'_, S, P, A, D, I, C>
 where
-    S: ServerStore + MoveStore + ?Sized,
+    S: ServerStore + MoveStore + SpreadStore + ?Sized,
     P: ProjectStore + ?Sized,
     A: ActivityStore + ?Sized,
     D: DomainStore + ?Sized,
@@ -37,6 +39,7 @@ where
         let moving = self.servers.moving().await?;
         let pinned = pinned_productions(self.domains, self.published).await?;
         let lingering = self.lingering_among(&pinned, &placements).await?;
-        Ok(Whereabouts { placements, moving, pinned, lingering })
+        let spreads = self.servers.spreads().await?;
+        Ok(Whereabouts { placements, moving, pinned, lingering, spreads })
     }
 }

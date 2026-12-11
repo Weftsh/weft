@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use weft_domain::{CustomDomain, EnvTarget, MoveId, MovePhase, Placement, ProjectId, ServerId, Standing};
 use weft_ports::{
     ActivityStore, Clock, DomainStore, Ids, MoveStore, ProjectStore, ServerStore, ServerStoreError,
+    SpreadStore,
 };
 
 use crate::moving::{MoveError, Moving};
@@ -29,7 +30,7 @@ pub struct Lingering {
 
 impl<S, P, A, D, I, C> Moving<'_, S, P, A, D, I, C>
 where
-    S: ServerStore + MoveStore + ?Sized,
+    S: ServerStore + MoveStore + SpreadStore + ?Sized,
     P: ProjectStore + ?Sized,
     A: ActivityStore + ?Sized,
     D: DomainStore + ?Sized,

@@ -1,7 +1,8 @@
 use weft_adapter_fakes::{ManualClock, MemoryServers};
 use weft_domain::{
     AgentReport, ConnectionKey, JobId, JobKind, Lease, Move, MoveCause, MoveEvent, MoveId, MovePhase,
-    Placement, RepoRef, RevisionId, ServerConnection, ServerRecord, Standing, TeamId, Timestamp,
+    Placement, RepoRef, RevisionId, ServerConnection, ServerRecord, Spread, SpreadEvent, SpreadPhase,
+    Standing, TeamId, Timestamp,
 };
 use weft_testkit::block_on;
 
@@ -39,7 +40,7 @@ fn app(project: &str, environment: EnvTarget) -> (ProjectId, EnvTarget) {
     (ProjectId::parse(project).unwrap(), environment)
 }
 
-fn placing<'a, S: ServerStore + MoveStore>(
+fn placing<'a, S: ServerStore + MoveStore + SpreadStore>(
     store: &'a S,
     clock: &'a ManualClock,
 ) -> Placing<'a, S, ManualClock> {
@@ -252,6 +253,29 @@ impl MoveStore for ReadBeforeAnotherPlaced {
     }
 }
 
+impl SpreadStore for ReadBeforeAnotherPlaced {
+    async fn spread(&self, spread: Spread, cutoff: Timestamp) -> Result<bool, ServerStoreError> {
+        self.0.spread(spread, cutoff).await
+    }
+    async fn advance_spread(
+        &self,
+        p: &ProjectId,
+        s: &ServerId,
+        e: SpreadEvent,
+    ) -> Result<bool, ServerStoreError> {
+        self.0.advance_spread(p, s, e).await
+    }
+    async fn names_left(&self, p: &ProjectId, s: &ServerId, at: Timestamp) -> Result<bool, ServerStoreError> {
+        self.0.names_left(p, s, at).await
+    }
+    async fn drop_on(&self, s: &ServerId, cutoff: Timestamp) -> Result<u32, ServerStoreError> {
+        self.0.drop_on(s, cutoff).await
+    }
+    async fn spreads(&self) -> Result<Vec<Spread>, ServerStoreError> {
+        self.0.spreads().await
+    }
+}
+
 #[test]
 fn builds_nothing_of_an_app_another_server_placed_first() {
     let (store, clock) = (ReadBeforeAnotherPlaced(MemoryServers::default()), ManualClock::at(0));
@@ -314,4 +338,58 @@ fn places_no_new_app_in_the_room_a_booked_move_holds() {
         block_on(placing(&store, &clock).apps_for(&server("srv_2"), &team(), &[build("prj_1", "main")]))
             .unwrap();
     assert!(mine.is_empty(), "srv_2's room is docs's");
+}
+
+/// A spread holds its room on its server from its start, as a placement does: a new app is not placed into it
+/// (decision 0178).
+#[test]
+fn places_no_new_app_in_the_room_a_spread_holds() {
+    let (store, clock) = (MemoryServers::default(), ManualClock::at(1_000));
+    for (id, memory_mb) in [("srv_1", 512), ("srv_2", 1024)] {
+        block_on(store.seen(&server(id), &team(), &AgentReport::new("0.1.0", Some(memory_mb)), clock.now()))
+            .unwrap();
+    }
+    let docs = Placement {
+        project: ProjectId::parse("docs").unwrap(),
+        environment: EnvTarget::Production,
+        server: server("srv_1"),
+        memory_mb: 512,
+        placed_at: clock.now(),
+    };
+    block_on(store.place(docs)).unwrap();
+    let spread = Spread {
+        team: team(),
+        project: ProjectId::parse("docs").unwrap(),
+        server: server("srv_2"),
+        memory_mb: 512,
+        phase: SpreadPhase::Starting,
+        made_at: clock.now(),
+        left_at: None,
+    };
+    assert!(block_on(store.spread(spread, Timestamp::from_millis(0))).unwrap());
+    let project = ProjectId::parse("prj_1").unwrap();
+    let chosen =
+        block_on(placing(&store, &clock).server_for(&team(), &project, EnvTarget::Production)).unwrap();
+    assert_eq!(chosen.unwrap(), server("srv_2"), "512 MB of its 1024 are free");
+    let preview =
+        block_on(placing(&store, &clock).server_for(&team(), &project, EnvTarget::Preview)).unwrap();
+    assert_eq!(preview.unwrap(), server("srv_2"));
+    let big = Placement {
+        project: ProjectId::parse("big").unwrap(),
+        environment: EnvTarget::Production,
+        server: server("srv_2"),
+        memory_mb: 512,
+        placed_at: clock.now(),
+    };
+    block_on(store.place(big)).unwrap();
+    let chosen =
+        block_on(placing(&store, &clock).server_for(&team(), &project, EnvTarget::Production)).unwrap();
+    assert!(
+        matches!(chosen, Err(NoPlacement::NotEnoughMemory { .. })),
+        "srv_2's room is the spread's and big's: {chosen:?}"
+    );
+    let mine =
+        block_on(placing(&store, &clock).apps_for(&server("srv_2"), &team(), &[build("prj_1", "main")]))
+            .unwrap();
+    assert!(mine.is_empty());
 }

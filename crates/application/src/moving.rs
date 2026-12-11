@@ -8,13 +8,14 @@
 //! switch moves the placement in the same step, only on the leaving server's report for this very move.
 
 use weft_domain::moves::{busy, with_bookings};
+use weft_domain::spreads::with_spreads;
 use weft_domain::{
     Activity, Connection, EnvTarget, Move, MoveCause, MoveEvent, MoveId, MovePhase, Need, Placement, Project,
     ProjectId, ServerId, ServerRecord, Standing, TeamId, capacities, place,
 };
 use weft_ports::{
     ActivityStore, ActivityStoreError, Clock, DomainStore, DomainStoreError, Ids, MoveStore, ProjectStore,
-    ProjectStoreError, ServerStore, ServerStoreError,
+    ProjectStoreError, ServerStore, ServerStoreError, SpreadStore,
 };
 
 use crate::pinned::pinned_productions;
@@ -100,7 +101,7 @@ pub struct Moving<'a, S: ?Sized, P: ?Sized, A: ?Sized, D: ?Sized, I: ?Sized, C: 
 
 impl<S, P, A, D, I, C> Moving<'_, S, P, A, D, I, C>
 where
-    S: ServerStore + MoveStore + ?Sized,
+    S: ServerStore + MoveStore + SpreadStore + ?Sized,
     P: ProjectStore + ?Sized,
     A: ActivityStore + ?Sized,
     D: DomainStore + ?Sized,
@@ -212,8 +213,17 @@ where
             }
         }
         let records = self.servers.list(self.team).await?;
+        let spreads = self.servers.spreads().await?;
         let room = with_bookings(capacities(&records, &placements, None, self.clock.now()), &moving);
-        let room: Vec<_> = room.into_iter().filter(|c| &c.id != from && !busy(&c.id, &moving)).collect();
+        // No move takes an app onto a server that runs a spread of it, which the store refuses (decision 0178).
+        let spread_on = |id: &ServerId| {
+            next.environment == EnvTarget::Production
+                && spreads.iter().any(|s| s.project == next.project && &s.server == id)
+        };
+        let room: Vec<_> = with_spreads(room, &spreads)
+            .into_iter()
+            .filter(|c| &c.id != from && !busy(&c.id, &moving) && !spread_on(&c.id))
+            .collect();
         let need = Need { memory_mb: next.memory_mb, ..Need::for_environment(next.environment) };
         match place(&need, &room) {
             Ok(to) => Ok(Some((next, to))),

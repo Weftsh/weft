@@ -8,6 +8,7 @@ use weft_domain::{
 };
 use weft_ports::{
     Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore, ServerStore, ServerStoreError,
+    SpreadStore,
 };
 
 use crate::builds::{BuildError, BuildPolicy, Builds};
@@ -86,8 +87,13 @@ pub struct Runs<'a, Q, D, S, I: ?Sized, C: ?Sized> {
     pub policy: BuildPolicy,
 }
 
-impl<Q: JobQueue, D: DeploymentStore, S: ServerStore + MoveStore, I: Ids + ?Sized, C: Clock + ?Sized>
-    Runs<'_, Q, D, S, I, C>
+impl<
+    Q: JobQueue,
+    D: DeploymentStore,
+    S: ServerStore + MoveStore + SpreadStore,
+    I: Ids + ?Sized,
+    C: Clock + ?Sized,
+> Runs<'_, Q, D, S, I, C>
 {
     fn deployments(&self) -> Deployments<'_, D, I, C> {
         Deployments { store: self.deployments, ids: self.ids, clock: self.clock }

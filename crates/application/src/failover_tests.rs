@@ -344,3 +344,6 @@ fn tells_which_record_to_point_for_a_production_a_custom_domain_reaches_by_addre
 
 #[path = "failover_caught_tests.rs"]
 mod caught;
+
+#[path = "failover_spreads_tests.rs"]
+mod spreads;

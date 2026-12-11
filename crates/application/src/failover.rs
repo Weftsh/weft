@@ -4,18 +4,20 @@
 //! staged that leave or take it are cancelled, since neither end can finish them, and each app placed on it goes
 //! where placement would put it, by the store's compare-and-set (`MoveStore::fail_over`), judged as the store holds
 //! things then. A move that had switched an app onto it ends in that same compare-and-set, and is told before the
-//! app. An app with nowhere to go stays, waiting for a server.
+//! app. An app with nowhere to go stays, waiting for a server. The spreads on it are dropped first, in a step of the
+//! store's own: they answer nothing, so they leave nothing (decision 0178). A production with a serving spread
+//! elsewhere is made at home there, where it already serves, and the spread ends in the same compare-and-set.
 
 use core::net::IpAddr;
 
 use weft_domain::failover::{self, Failover, Unanswered};
 use weft_domain::{
     Activity, EnvTarget, Found, Move, MoveEvent, NoPlacement, Placement, Project, ServerId, ServerRecord,
-    TeamId, Timestamp, points_by_address,
+    Spread, SpreadPhase, TeamId, Timestamp, points_by_address,
 };
 use weft_ports::{
     ActivityStore, ActivityStoreError, Clock, DomainStore, DomainStoreError, MoveStore, ProjectStore,
-    ProjectStoreError, ServerStore, ServerStoreError, UptimeProbe,
+    ProjectStoreError, ServerStore, ServerStoreError, SpreadStore, UptimeProbe,
 };
 
 use crate::moving::in_words;
@@ -61,6 +63,8 @@ pub struct FailedOver {
     pub moved: Vec<(Placement, ServerId)>,
     /// Each app left on it for want of a server fit for it, and why.
     pub stayed: Vec<(Placement, NoPlacement)>,
+    /// Each spread this control plane dropped from it.
+    pub dropped: Vec<Spread>,
 }
 
 #[derive(Debug)]
@@ -81,15 +85,15 @@ pub struct FailingOver<'a, S: ?Sized, P: ?Sized, A: ?Sized, D: ?Sized, U: ?Sized
 
 impl<S, P, A, D, U, C> FailingOver<'_, S, P, A, D, U, C>
 where
-    S: ServerStore + MoveStore + ?Sized,
+    S: ServerStore + MoveStore + SpreadStore + ?Sized,
     P: ProjectStore + ?Sized,
     A: ActivityStore + ?Sized,
     D: DomainStore + ?Sized,
     U: UptimeProbe + ?Sized,
     C: Clock + ?Sized,
 {
-    /// One pass over every server that is not retired: each that has failed, and holds an app or a move that holds
-    /// room, has its moves cancelled and its apps started elsewhere.
+    /// One pass over every server that is not retired: each that has failed, and holds an app, a spread or a move that
+    /// holds room, has its spreads dropped, its moves cancelled and its apps started elsewhere.
     pub async fn pass(&self) -> Result<Vec<FailedOver>, FailoverError> {
         let now = self.clock.now();
         if failover::in_grace(self.started, now) {
@@ -101,10 +105,12 @@ where
             return Ok(Vec::new());
         }
         let (placements, moves) = (self.servers.placements().await?, self.servers.moving().await?);
+        let spreads = self.servers.spreads().await?;
         let mut passed = Vec::new();
         for server in quiet {
             let holds = placements.iter().any(|p| p.server == server.id)
-                || moves.iter().any(|m| m.phase.holds_room() && m.touches(&server.id));
+                || moves.iter().any(|m| m.phase.holds_room() && m.touches(&server.id))
+                || spreads.iter().any(|s| s.server == server.id);
             if holds && let Err(unanswered) = ask_router(self.probe, server).await {
                 passed.push(self.fail_over(server, &fleet, now, &unanswered).await?);
             }
@@ -121,6 +127,7 @@ where
     ) -> Result<FailedOver, FailoverError> {
         let projects = self.projects.list(&failed.team).await?;
         let why = why_failed(failed, now, unanswered);
+        let dropped = self.drop_spreads(failed, now, &projects, &why).await?;
         let stuck = self.servers.moving().await?;
         let cancelled = format!("{} failed: {why}", failed.id);
         for moving in stuck.iter().filter(|m| m.phase.holds_room() && m.touches(&failed.id)) {
@@ -129,21 +136,25 @@ where
             }
         }
         let (placements, moves) = (self.servers.placements().await?, self.servers.moving().await?);
+        let spreads = self.servers.spreads().await?;
         let mut done = FailedOver {
             server: failed.id.clone(),
             team: failed.team.clone(),
             moved: Vec::new(),
             stayed: Vec::new(),
+            dropped,
         };
-        for step in failover::plan(failed, fleet, &placements, &moves, now) {
+        for step in failover::plan(failed, fleet, &placements, &moves, &spreads, now) {
             match step {
                 Failover::Move { app, to } => {
                     let caught = moves.iter().find(|m| caught_by(m, &app));
+                    let serving = spreads.iter().any(|s| serves(s, &app, &to));
                     if self.servers.fail_over(&app, &to, failover::cutoff(now), now, &cancelled).await? {
                         if let Some(moving) = caught {
                             self.stopped(&failed.team, &projects, moving, &cancelled).await?;
                         }
-                        self.started_again(failed, &app, &to, fleet, &projects, &why).await?;
+                        let again = Again { app: &app, to: &to, serving };
+                        self.started_again(failed, again, fleet, &projects, &why).await?;
                         done.moved.push((app, to));
                     }
                 }
@@ -153,19 +164,45 @@ where
         Ok(done)
     }
 
-    /// The entry for `app` started again on `to`: why its server failed and, for a production, each custom domain
-    /// that reaches it by an address and the record its owner now points at `to`.
+    /// Each spread on `failed` dropped, by the store's own step, with an entry for each: it answers nothing now, so
+    /// nothing reaches it to leave. None when another control plane dropped them first.
+    async fn drop_spreads(
+        &self,
+        failed: &ServerRecord,
+        now: Timestamp,
+        projects: &[Project],
+        why: &str,
+    ) -> Result<Vec<Spread>, FailoverError> {
+        let on: Vec<Spread> =
+            self.servers.spreads().await?.into_iter().filter(|s| s.server == failed.id).collect();
+        if on.is_empty() || self.servers.drop_on(&failed.id, failover::cutoff(now)).await? == 0 {
+            return Ok(Vec::new());
+        }
+        for spread in &on {
+            let words = in_words(projects, &spread.project, EnvTarget::Production);
+            let what = format!("stopped serving {words} from {}: it stopped answering", failed.id);
+            self.log(&failed.team, what, why.to_owned()).await?;
+        }
+        Ok(on)
+    }
+
+    /// The entry for an app started again elsewhere: why its server failed and, for a production, each custom domain
+    /// that reaches it by an address and the record its owner now points at its new server.
     async fn started_again(
         &self,
         failed: &ServerRecord,
-        app: &Placement,
-        to: &ServerId,
+        again: Again<'_>,
         fleet: &[ServerRecord],
         projects: &[Project],
         why: &str,
     ) -> Result<(), FailoverError> {
+        let Again { app, to, serving } = again;
         let words = in_words(projects, &app.project, app.environment);
-        let what = format!("started {words} again on {to}: {} stopped answering", failed.id);
+        let what = if serving {
+            format!("kept {words} serving on {to}, its home now: {} stopped answering", failed.id)
+        } else {
+            format!("started {words} again on {to}: {} stopped answering", failed.id)
+        };
         let mut detail = vec![why.to_owned()];
         if app.environment == EnvTarget::Production {
             let address = fleet.iter().find(|s| &s.id == to).and_then(|s| s.address);
@@ -194,6 +231,22 @@ where
         let entry = Activity { team: team.clone(), at, by: WATCHER.to_owned(), what, why, done: true };
         Ok(self.activity.record(entry).await?)
     }
+}
+
+/// An app the failover started elsewhere: where, and whether a spread of it served there already.
+#[derive(Debug, Clone, Copy)]
+struct Again<'a> {
+    app: &'a Placement,
+    to: &'a ServerId,
+    serving: bool,
+}
+
+/// Whether `spread` is `app`'s production serving on `to`, which a failover there makes its home.
+fn serves(spread: &Spread, app: &Placement, to: &ServerId) -> bool {
+    app.environment == EnvTarget::Production
+        && spread.project == app.project
+        && &spread.server == to
+        && spread.phase == SpreadPhase::Serving
 }
 
 /// Whether `moving` had switched `app` onto the server it is placed on, so that its failover there ends it.
