@@ -1,4 +1,4 @@
-//! The `ServerStore` contract's cases on what a server's team was last told of it (decision 0074,
+//! The `ServerStore` contract's cases on what a server's team was last told of it (decisions 0074 and 0177,
 //! `specs/tla/ServerOffline.tla`).
 
 use weft_domain::{AgentReport, ServerRecord, Standing, Timestamp};
@@ -68,4 +68,39 @@ pub async fn never_tells_a_team_its_retired_server_went_offline(store: &impl Ser
     assert!(store.retire(&server("srv_2")).await.unwrap());
     assert_eq!(store.went_offline(&server("srv_2"), far).await.unwrap(), None);
     assert_eq!(store.went_offline(&server("srv_1"), far).await.unwrap(), Some(Timestamp::from_millis(10)));
+}
+
+/// A failover that moved the server's apps tells its team it went offline then: the call its failure was judged by is
+/// kept, whatever its agent has done since; once, and never of a retired server (decision 0177).
+pub async fn tells_a_team_once_its_failed_server_went_offline(store: &impl ServerStore) {
+    let at = Timestamp::from_millis;
+    called(store, "srv_1", 10_000).await;
+    called(store, "srv_1", 45_000).await;
+    assert_eq!(
+        store.failed(&server("srv_1"), at(10_000)).await.unwrap(),
+        Some(at(10_000)),
+        "it called since"
+    );
+    assert_eq!(store.failed(&server("srv_1"), at(10_000)).await.unwrap(), None, "told once");
+    assert_eq!(
+        store.went_offline(&server("srv_1"), at(150_000)).await.unwrap(),
+        None,
+        "and no look tells it again"
+    );
+    assert_eq!(record(store, "srv_1").await.offline_since, Some(at(10_000)));
+    assert!(store.bury(&server("srv_9"), &ours(), at(5)).await.unwrap());
+    assert_eq!(store.failed(&server("srv_9"), at(5)).await.unwrap(), None, "retired");
+    assert_eq!(store.failed(&server("srv_none"), at(5)).await.unwrap(), None, "no such server");
+}
+
+/// A server told offline is back only once its agent has called since the call it was told offline after: a failover
+/// tells it before its minute is up, and the minute alone says nothing (`ServerOfflineMC.must-fail-minute.cfg`).
+pub async fn never_tells_a_team_its_server_is_back_before_it_calls_again(store: &impl ServerStore) {
+    let at = Timestamp::from_millis;
+    called(store, "srv_1", 10_000).await;
+    assert_eq!(store.failed(&server("srv_1"), at(10_000)).await.unwrap(), Some(at(10_000)));
+    assert_eq!(store.came_back(&server("srv_1"), at(0)).await.unwrap(), None, "it has not called since");
+    called(store, "srv_1", 50_000).await;
+    assert_eq!(store.came_back(&server("srv_1"), at(0)).await.unwrap(), Some(at(10_000)));
+    assert_eq!(record(store, "srv_1").await.offline_since, None);
 }
