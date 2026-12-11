@@ -1,14 +1,15 @@
 //! The routers a server trades visitors with outside calls, in its routing table (decision 0167): the team's servers
 //! forwarding here (a move's source, an edge server), those it forwards to (a move's target, a server its edge passes
-//! to) and the other servers serving a production it runs (decision 0178), each with its router's address and key, so a forwarded visitor goes over the channel between them and an
-//! edge server's PROXY header is signed with its key. A server whose agent has said no key is left out, and believed by
-//! its address alone, as routers were before keys.
+//! to) and the other servers serving a production it runs (decision 0178), each with its router's address and key, so
+//! a forwarded visitor goes over the channel between them and an edge server's PROXY header is signed with its key. A
+//! server whose agent has said no key is left out, and believed by its address alone, as routers were before keys; so
+//! is a removed server, and of two that share an address, the one heard from first.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 
 use weft_contracts::{CallServer, RouteMove, RoutingTable};
-use weft_domain::ServerRecord;
+use weft_domain::{ServerRecord, Standing};
 
 /// The servers among `records` that `table` forwards visitors to or takes them from, each with its router's key.
 pub(super) fn routers(table: &RoutingTable, records: &[ServerRecord]) -> Vec<CallServer> {
@@ -19,10 +20,19 @@ pub(super) fn routers(table: &RoutingTable, records: &[ServerRecord]) -> Vec<Cal
     }));
     traded.extend(table.edge.iter().flat_map(|edge| edge.passes.iter().map(|pass| pass.to)));
     traded.extend(table.every_route().flat_map(|route| route.servers.iter().map(|server| server.address)));
-    let mut routers: Vec<CallServer> = records
-        .iter()
-        .filter_map(|record| {
-            let address = record.address.filter(|address| traded.contains(address))?;
+    // One server an address: a router finds a key by the address a connection comes from, so a removed server whose
+    // address the cloud gave to the next would otherwise stand beside it with a key nobody holds.
+    let mut now: BTreeMap<IpAddr, &ServerRecord> = BTreeMap::new();
+    for record in records.iter().filter(|record| record.standing != Standing::Retired) {
+        let Some(address) = record.address.filter(|address| traded.contains(address)) else { continue };
+        let heard_last = now.get(&address).is_none_or(|held| record.last_seen > held.last_seen);
+        if heard_last {
+            now.insert(address, record);
+        }
+    }
+    let mut routers: Vec<CallServer> = now
+        .into_iter()
+        .filter_map(|(address, record)| {
             Some(CallServer { id: record.id.to_string(), address, router_key: record.router_key.clone()? })
         })
         .collect();
@@ -89,6 +99,33 @@ mod tests {
         let from = routers(&table, &records).into_iter().find(|router| router.id == "srv_from").unwrap();
         assert_eq!(from.router_key, format!("ed25519:{}", "a1".repeat(32)));
         assert_eq!(from.address, IpAddr::from([198, 51, 100, 1]));
+    }
+
+    fn named(table: &RoutingTable, records: &[ServerRecord]) -> Vec<String> {
+        routers(table, records).into_iter().map(|router| router.id).collect()
+    }
+
+    #[test]
+    fn names_only_the_server_at_an_address_now_when_a_removed_server_had_it_before() {
+        // A cloud hands a removed server's address to the next server it makes: the removed server's key, listed for
+        // that address too, would refuse the new server's PROXY headers as forged and sign for a key nobody holds.
+        let mut gone = server("srv_gone", [198, 51, 100, 1], Some("a1"));
+        gone.standing = weft_domain::Standing::Retired;
+        let now = server("srv_now", [198, 51, 100, 1], Some("b2"));
+        let table =
+            RoutingTable { forwarders: vec![IpAddr::from([198, 51, 100, 1])], ..RoutingTable::default() };
+        assert_eq!(named(&table, &[gone, now]), ["srv_now"]);
+    }
+
+    #[test]
+    fn names_the_server_heard_from_last_when_two_in_the_pool_share_an_address() {
+        let before = server("srv_before", [198, 51, 100, 1], Some("a1"));
+        let mut after = server("srv_now", [198, 51, 100, 1], Some("b2"));
+        after.last_seen = Timestamp::from_millis(60_000);
+        let table =
+            RoutingTable { forwarders: vec![IpAddr::from([198, 51, 100, 1])], ..RoutingTable::default() };
+        assert_eq!(named(&table, &[before.clone(), after.clone()]), ["srv_now"]);
+        assert_eq!(named(&table, &[after, before]), ["srv_now"], "whichever the store lists first");
     }
 
     #[test]
