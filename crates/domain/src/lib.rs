@@ -65,6 +65,7 @@ pub mod idempotency;
 pub mod ids;
 pub mod image_config;
 pub mod images;
+pub mod install_key;
 pub mod ip_net;
 pub mod job;
 pub mod lifecycle;
@@ -223,6 +224,7 @@ pub use images::{
     DEFAULT_QUALITY, DEFAULT_SIZES, ImageFormat, ImageRequest, ImageRequestError, ImageSource, answer_format,
     image_request,
 };
+pub use install_key::{InstallKey, InstallStamps};
 pub use ip_net::{IpNet, IpNetError, canonical, rate_key};
 pub use job::{Job, JobKind, JobState, Lease, LeaseError, REBUILD_ROUND, Rebuild, STOPPED_RESPONDING};
 pub use lifecycle::{AppState, IllegalTransition, LifecycleEvent, RequestHandling};

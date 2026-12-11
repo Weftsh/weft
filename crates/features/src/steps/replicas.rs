@@ -61,9 +61,8 @@ fn router_load(world: &Weft) -> weft_contracts::RouterLoad {
 }
 
 /// An HTTP server on `$PORT` that answers one request at a time, each after 0.3 s: long enough that seven waiting
-/// (2.1 s) take twice any calm speed the agent can learn, however busy the run was as it learnt it. It learns from
-/// ten answers in the router's last ten seconds, so a calm answer it learns from takes about a second at most, and a
-/// run can be busy as it learns and idle as requests wait (a calm of 0.8 s, then six waiting at 1.47 s, in one).
+/// (2.1 s) take twice the calm speed the agent is let learn (`CALM_UNDER`), however busy the run was as it learnt it,
+/// and short enough that a busy run still answers ten one after another in the router's ten seconds.
 fn one_at_a_time() -> String {
     r#"import http.server, os, time
 
@@ -92,17 +91,35 @@ fn changes_to_one_at_a_time(world: &mut Weft) {
     world.source.as_ref().expect("no server is connected").commit(&files);
 }
 
+/// The calm speed the step below waits for the router to count: seven requests waiting on an app that answers one at a
+/// time, each in 0.3 s, take about 2.1 s, so the agent sees them as twice a calm under 0.8 s however the run shaves
+/// their wait. A full run's busy moments made the first answers of a fresh app take 0.9 to 1.9 s, then 0.3 s once it
+/// settled: counted the moment there were ten, they had the agent learn a calm of 1.15 s, and seven waiting never read
+/// as twice that.
+const CALM_UNDER: Duration = Duration::from_millis(800);
+
+/// How many more answers than the agent learns from the router must count before the agent reads it: those that
+/// leave its ten seconds meanwhile. Counted the moment it reached ten, a slower turn would have read nine, and learnt
+/// nothing.
+const LEAVING: u64 = 3;
+
 /// `count` requests to `host`, each sent once the last was answered, so no replica ever has two; and then more, the
-/// same way, until the router has counted `count` together. It counts the answers of its last ten seconds, which is
-/// all the agent learns an app's calm speed from, and on a busy run ten answers one after another took longer than
-/// that (18 s, beside four busy processors), so it never counted ten.
+/// same way, until the router counts `count` and `LEAVING` more given one at a time, the middle one under
+/// `CALM_UNDER`. It counts the answers of its last ten seconds, which is all the agent learns an app's calm speed
+/// from, and on a busy run ten answers one after another took longer than that (18 s, beside four busy processors).
 #[when(regex = r"^(\d+) requests to (\S+) are answered one after another$")]
 async fn answered_one_after_another(world: &mut Weft, count: u64, host: String) {
     let state = world.router_state.clone().expect("no server is connected");
-    let enough = |answers: &weft_domain::Answers| answers.answered >= count && answers.busiest_replica == 1;
+    let calm_under = u64::try_from(CALM_UNDER.as_micros()).unwrap();
+    let enough = |answers: &weft_domain::Answers| {
+        answers.answered >= count + LEAVING && answers.busiest_replica == 1 && answers.median_us < calm_under
+    };
     let mut took = Vec::new();
-    for n in 0..count.saturating_mul(4) {
-        if n >= count && router_load(world).answers.values().any(enough) {
+    let since = Instant::now();
+    for n in 0.. {
+        if n >= count && router_load(world).answers.values().any(enough)
+            || since.elapsed() > Duration::from_secs(60)
+        {
             break;
         }
         let started = Instant::now();
