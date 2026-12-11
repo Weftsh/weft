@@ -31,7 +31,7 @@ async fn placed(stores: &PgStores, project: &str, on: &str) -> Placement {
 }
 
 /// Whether a statement on this database waits for a lock another transaction holds.
-async fn waiting_on_a_lock(stores: &PgStores) -> bool {
+pub(super) async fn waiting_on_a_lock(stores: &PgStores) -> bool {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock')",
     )

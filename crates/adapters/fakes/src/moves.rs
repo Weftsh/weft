@@ -1,8 +1,10 @@
 //! The moves of apps between servers, kept beside the placements in `MemoryServers` and changed under the same
-//! locks, servers first, then placements, then moves, as one transaction would.
+//! locks, servers first, then placements, then moves, then spreads, as one transaction would.
 
 use weft_domain::moves::busy;
-use weft_domain::{Move, MoveEvent, MoveId, MovePhase, Placement, ServerId, Standing, Timestamp};
+use weft_domain::{
+    EnvTarget, Move, MoveEvent, MoveId, MovePhase, Placement, ServerId, SpreadPhase, Standing, Timestamp,
+};
 use weft_ports::{MoveStore, ServerStoreError};
 
 use crate::lock;
@@ -13,7 +15,10 @@ impl MoveStore for MemoryServers {
         let servers = lock(&self.0);
         let placements = lock(&self.2);
         let mut moves = lock(&self.3);
+        let spreads = lock(&self.7);
         let placed_there = placements.values().any(|p| booking.of(p) && p.server == booking.from);
+        let spread_there = booking.environment == EnvTarget::Production
+            && spreads.contains_key(&(booking.project.clone(), booking.to.clone()));
         let target_takes_it = servers
             .get(&booking.to)
             .is_some_and(|s| s.standing == Standing::Active && s.team == booking.team);
@@ -22,6 +27,7 @@ impl MoveStore for MemoryServers {
             m.phase.in_flight() && m.project == booking.project && m.environment == booking.environment
         });
         if !placed_there
+            || spread_there
             || !target_takes_it
             || app_moving
             || busy(&booking.from, &moving)
@@ -100,15 +106,27 @@ impl MoveStore for MemoryServers {
         let servers = lock(&self.0);
         let mut placements = lock(&self.2);
         let mut moves = lock(&self.3);
+        let mut spreads = lock(&self.7);
         let failed =
             servers.get(&app.server).filter(|s| s.standing != Standing::Retired && s.last_seen <= cutoff);
         let target = servers.get(to).filter(|s| s.standing == Standing::Active && s.last_seen > cutoff);
         let (Some(failed), Some(target)) = (failed, target) else { return Ok(false) };
+        let own = (app.environment == EnvTarget::Production).then(|| (app.project.clone(), to.clone()));
+        let spread_there = own.as_ref().and_then(|own| spreads.get(own)).map(|s| s.phase);
+        if spread_there.is_some_and(|phase| phase != SpreadPhase::Serving) {
+            return Ok(false);
+        }
         let held = placements
             .values()
             .filter(|p| &p.server == to)
             .map(|p| p.memory_mb)
             .chain(moves.values().filter(|m| m.phase.holds_room() && &m.to == to).map(|m| m.memory_mb))
+            .chain(
+                spreads
+                    .iter()
+                    .filter(|(k, s)| &s.server == to && Some(*k) != own.as_ref())
+                    .map(|(_, s)| s.memory_mb),
+            )
             .fold(0, u64::saturating_add);
         let moving = moves.values().any(|m| m.phase.holds_room() && m.of(app));
         let Some(placement) = placements
@@ -123,6 +141,9 @@ impl MoveStore for MemoryServers {
         }
         placement.server = to.clone();
         placement.placed_at = now;
+        if let Some(own) = own {
+            spreads.remove(&own);
+        }
         let caught = moves.values_mut().filter(|m| m.of(app) && m.to == app.server);
         for (ended, next) in caught.filter_map(|m| m.phase.after(MoveEvent::Fail).map(|next| (m, next))) {
             ended.phase = next;

@@ -38,7 +38,7 @@ fn spread(on: &str, phase: SpreadPhase) -> Spread {
         memory_mb: 512,
         phase,
         made_at: at(0),
-        changed_at: at(100),
+        left_at: (phase == SpreadPhase::Leaving).then(|| at(100)),
     }
 }
 
@@ -124,11 +124,14 @@ fn phases_and_events_read_back_as_written() {
 #[test]
 fn a_leaving_spread_goes_only_after_its_window_and_once_every_other_server_has_called() {
     let leaving = spread("srv_2", SpreadPhase::Leaving);
-    let after_window = leaving.changed_at.plus(LEAVE_WINDOW);
+    let after_window = at(100).plus(LEAVE_WINDOW);
     assert!(leaving.may_go(after_window, &[at(101)]));
     assert!(!leaving.may_go(after_window.minus(Duration::from_secs(1)), &[at(101)]), "within the window");
     assert!(!leaving.may_go(after_window, &[at(101), at(100)]), "a router has not fetched a table since");
-    assert!(!spread("srv_2", SpreadPhase::Serving).may_go(after_window, &[at(101)]), "serving");
+    let unpublished = Spread { left_at: None, ..leaving };
+    assert!(!unpublished.may_go(after_window, &[at(101)]), "the names have not left it yet");
+    let serving = Spread { left_at: Some(at(100)), ..spread("srv_2", SpreadPhase::Serving) };
+    assert!(!serving.may_go(after_window, &[at(101)]), "serving");
 }
 
 #[test]

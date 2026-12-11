@@ -22,7 +22,7 @@ fn id(text: &str) -> MoveId {
 }
 
 /// `project`'s production, moving from `from` to `to`, booked at `ms`.
-fn booking(name: &str, project: &str, from: &str, to: &str, ms: u64) -> Move {
+pub(crate) fn booking(name: &str, project: &str, from: &str, to: &str, ms: u64) -> Move {
     Move {
         id: id(name),
         team: ours(),

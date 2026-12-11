@@ -112,18 +112,18 @@ pub struct Spread {
     pub memory_mb: u64,
     pub phase: SpreadPhase,
     pub made_at: Timestamp,
-    /// When the phase last changed: for a leaving spread, when it began to leave.
-    pub changed_at: Timestamp,
+    /// For a leaving spread, when the app's names were first published without its server (or, where Weft
+    /// publishes no names, when the pass that would have first saw it leaving): `LEAVE_WINDOW` runs from then.
+    pub left_at: Option<Timestamp>,
 }
 
 impl Spread {
-    /// Whether nothing can send to this leaving spread any more, so it may be gone: it has left for `LEAVE_WINDOW`,
-    /// and every other server running the app has fetched a routing table since it began to leave, so no router
-    /// still names it. `others_called` is when each of those servers' agents last called.
+    /// Whether nothing can send to this leaving spread any more, so it may be gone: the names have left it for
+    /// `LEAVE_WINDOW`, and every other server running the app has fetched a routing table since, so no router still
+    /// names it. `others_called` is when each of those servers' agents last called.
     pub fn may_go(&self, now: Timestamp, others_called: &[Timestamp]) -> bool {
-        self.phase == SpreadPhase::Leaving
-            && now.since(self.changed_at) >= LEAVE_WINDOW
-            && others_called.iter().all(|called| *called > self.changed_at)
+        let Some(left_at) = self.left_at.filter(|_| self.phase == SpreadPhase::Leaving) else { return false };
+        now.since(left_at) >= LEAVE_WINDOW && others_called.iter().all(|called| *called > left_at)
     }
 }
 

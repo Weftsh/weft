@@ -18,6 +18,9 @@ mod offline;
 #[path = "tests_failover.rs"]
 mod failover;
 
+#[path = "tests_spreads.rs"]
+mod spreads;
+
 #[path = "tests_edges.rs"]
 mod edges;
 

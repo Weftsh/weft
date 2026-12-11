@@ -55,6 +55,7 @@ mod sealed;
 mod sealer;
 mod servers;
 mod signatures;
+mod spreads;
 mod ssh_keys;
 mod storage;
 mod tokens;

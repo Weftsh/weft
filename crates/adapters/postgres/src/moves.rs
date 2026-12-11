@@ -1,10 +1,11 @@
 //! The moves of apps between servers on Postgres (decision 0071, `specs/tla/Moves.tla`): booking a move and each
 //! step of it run under the pool's advisory lock (`crate::pool`), the switch moving the app's placement in the same
-//! transaction; and a failed server's apps placed elsewhere under the same lock (decision 0177).
+//! transaction; and a failed server's apps placed elsewhere under the same lock (decision 0177), a serving spread of
+//! the app on the server it lands on becoming its home in the same transaction (decision 0178).
 
 use weft_domain::{
-    EnvTarget, Move, MoveCause, MoveEvent, MoveId, MovePhase, Placement, ProjectId, ServerId, TeamId,
-    Timestamp,
+    EnvTarget, Move, MoveCause, MoveEvent, MoveId, MovePhase, Placement, ProjectId, ServerId, SpreadPhase,
+    TeamId, Timestamp,
 };
 use weft_ports::{MoveStore, ServerStoreError};
 
@@ -26,6 +27,7 @@ macro_rules! under_way {
         "phase IN ('booked', 'staged', 'switched')"
     };
 }
+pub(crate) use under_way;
 
 /// The phases of a move that holds its target's room (`MovePhase::holds_room`).
 macro_rules! holds_room {
@@ -33,6 +35,7 @@ macro_rules! holds_room {
         "phase IN ('booked', 'staged')"
     };
 }
+pub(crate) use holds_room;
 
 /// The phases of a move a failure of its target ends (`MoveEvent::Fail` in `weft_domain::moves::TRANSITIONS`): the
 /// app is placed on the target from the switch on.
@@ -135,7 +138,9 @@ async fn may_book(tx: &mut Tx, booking: &Move) -> Result<bool, ServerStoreError>
         .bind(booking.to.as_str()),
     )
     .await?;
-    Ok(placed_there && target_takes_it && !in_the_way)
+    let spread_there =
+        crate::spreads::spread_there(tx, &booking.project, booking.environment, &booking.to).await?.is_some();
+    Ok(placed_there && target_takes_it && !in_the_way && !spread_there)
 }
 
 /// Places `app` on `to`, only while it is still placed on the server it names.
@@ -192,7 +197,8 @@ async fn may_fail_over(
                   + (SELECT COALESCE(SUM(memory_mb), 0) FROM placements WHERE server = $4) \
                   + (SELECT COALESCE(SUM(memory_mb), 0) FROM moves WHERE to_server = $4 AND ",
             holds_room!(),
-            ") <= t.memory_mb) \
+            ") + (SELECT COALESCE(SUM(memory_mb), 0) FROM spreads WHERE server = $4 \
+                     AND NOT (project = $1 AND $2 = 'production')) <= t.memory_mb) \
              AND NOT EXISTS (SELECT 1 FROM moves WHERE project = $1 AND environment = $2 AND ",
             holds_room!(),
             "))"
@@ -359,9 +365,16 @@ impl MoveStore for PgStores {
             .execute(&mut *tx)
             .await
             .map_err(unavailable)?;
-        if !may_fail_over(&mut tx, app, to, cutoff).await? || !place_on(&mut tx, app, to, now).await? {
+        let spread = crate::spreads::spread_there(&mut tx, &app.project, app.environment, to).await?;
+        if spread.is_some_and(|phase| phase != SpreadPhase::Serving)
+            || !may_fail_over(&mut tx, app, to, cutoff).await?
+            || !place_on(&mut tx, app, to, now).await?
+        {
             tx.rollback().await.map_err(unavailable)?;
             return Ok(false);
+        }
+        if spread.is_some() {
+            crate::spreads::promote(&mut tx, &app.project, to).await?;
         }
         end_caught(&mut tx, app, now, why).await?;
         tx.commit().await.map_err(unavailable)?;
