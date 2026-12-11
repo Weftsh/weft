@@ -514,7 +514,11 @@ domain again: it moves to your project, and the team it left reads in its activi
 
 An installed server's router serves HTTPS on port 443 (`WEFT_ROUTER_TLS_LISTEN`) with certificates it gets
 itself from Let's Encrypt, answering the HTTP-01 challenge on port 80, for every host whose build it has; it
-renews them 30 days before they run out, and sends plain HTTP to HTTPS once a host has one (decision 0018).
+renews them 30 days before they run out, and sends plain HTTP to HTTPS once a host has one (decision 0018). Every
+answer over HTTPS tells the browser to come back to that name over HTTPS alone for two years,
+`Strict-Transport-Security: max-age=63072000`, as Vercel does, unless the deploy's `headers` or the app set the header
+themselves: that is how a project adds `includeSubDomains; preload`, or `max-age=0` to have browsers forget it
+(decision 0183).
 `WEFT_ACME_DIRECTORY` points it at another ACME authority. Names reserved for tests and local networks
 (`.localhost`, `.test` and the like) stay on plain HTTP, unless `WEFT_ACME_ROOT` names a test authority's root,
 which issues for them. Where the routing table offers the previews wildcard ([self-hosting](self-hosting.md#dns)), the router first asks for
