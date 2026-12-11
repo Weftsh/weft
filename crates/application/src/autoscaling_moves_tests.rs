@@ -12,8 +12,15 @@ impl World {
         let made = block_on(self.clouds.servers(&self.team)).unwrap();
         let records = block_on(self.servers.list(&self.team)).unwrap();
         let whereabouts = block_on(self.autoscaling().moving().whereabouts()).unwrap();
-        let pool =
-            pool_of(&account, &made, &records, &whereabouts, None, Waiting::default(), self.clock.now());
+        let pool = pool_of(
+            account.max_servers,
+            &made,
+            &records,
+            &whereabouts,
+            None,
+            Waiting::default(),
+            self.clock.now(),
+        );
         pool.servers.iter().find(|s| &s.id == server).unwrap().apps
     }
 

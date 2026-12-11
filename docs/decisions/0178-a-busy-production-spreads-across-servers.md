@@ -58,6 +58,7 @@ several servers running one app?
   One spread is made per pass, then the policy's cooldown passes before the next. With no such server and a cloud
   connected, the autoscaler adds one (decision 0025), and the next pass spreads onto it. A team with no cloud
   connected still spreads across the servers it has, and ends spreads; nothing adds, moves or removes servers for it.
+  Its pool is looked at only while it has two servers or more, one of them taking spreads, or a spread to end.
   A team whose cloud account has its autoscaler off gets no spreads either, and one in dry run only reads what the
   autoscaler would spread. The newest spread ends once every server running the app has been under the low watermark
   for the policy's sustained window and its requests are not forecast to rise. Each spread and each end writes one

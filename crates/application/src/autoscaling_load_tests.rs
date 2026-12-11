@@ -140,3 +140,6 @@ fn a_move_off_a_busy_server_cancelled_leaves_it_as_it_was() {
     assert_eq!(entry.why, "srv_two stopped calling in", "srv_own never stopped taking apps");
     assert_eq!(world.standing(&id("srv_own")), Standing::Active);
 }
+
+#[path = "autoscaling_spreads_tests.rs"]
+mod spreads;

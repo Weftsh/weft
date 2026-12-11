@@ -1,23 +1,13 @@
 use std::collections::BTreeSet;
 
-use weft_domain::{CloudKind, ScalingMode, ServerLabel, TeamId};
+use weft_domain::{CloudKind, ServerLabel, Spread, SpreadPhase, TeamId};
 
 use super::*;
 
 const NOW: Timestamp = Timestamp::from_millis(10_000_000);
 
-fn account() -> CloudAccount {
-    CloudAccount {
-        team: TeamId::first(),
-        kind: CloudKind::Hetzner,
-        region: "fsn1".to_owned(),
-        max_servers: 2,
-        scaling: ScalingMode::On,
-        sealed_token: Vec::new(),
-        created_at: NOW,
-        price: None,
-    }
-}
+/// How many servers Weft may make in the team's cloud account.
+const LIMIT: u32 = 2;
 
 /// A server of the team's with `memory_mb`, taking the apps `labels` name, its agent last heard `ago_ms` ago.
 fn record(id: &str, memory_mb: u64, labels: &[&str], ago_ms: u64) -> ServerRecord {
@@ -55,6 +45,19 @@ fn shop_on(server: &str, memory_mb: u64) -> Placement {
     }
 }
 
+/// shop's production spread to `server`, setting aside `memory_mb` there, `phase` there.
+fn shop_spread(server: &str, memory_mb: u64, phase: SpreadPhase) -> Spread {
+    Spread {
+        team: TeamId::first(),
+        project: ProjectId::parse("shop").unwrap(),
+        server: ServerId::parse(server).unwrap(),
+        memory_mb,
+        phase,
+        made_at: Timestamp::from_millis(0),
+        left_at: None,
+    }
+}
+
 /// The pool where srv_dead, quiet a minute, holds shop and `others` are online: how much memory waits for a server
 /// with shop counted as stranded there, and without.
 fn waiting_mb(others: &[ServerRecord], shop_mb: u64) -> (u64, u64) {
@@ -62,7 +65,7 @@ fn waiting_mb(others: &[ServerRecord], shop_mb: u64) -> (u64, u64) {
     records.extend_from_slice(others);
     let stranded = [shop_on("srv_dead", shop_mb)];
     let whereabouts = Whereabouts { placements: stranded.to_vec(), ..Whereabouts::default() };
-    let pool = |waiting| pool_of(&account(), &[], &records, &whereabouts, None, waiting, NOW).waiting_mb;
+    let pool = |waiting| pool_of(LIMIT, &[], &records, &whereabouts, None, waiting, NOW).waiting_mb;
     (pool(Waiting { jobs: &[], stranded: &stranded }), pool(Waiting::default()))
 }
 
@@ -99,21 +102,12 @@ fn counts_a_spread_as_one_of_its_servers_apps_holding_its_room() {
         region: "fsn1".to_owned(),
         created_at: Timestamp::from_millis(0),
     }];
-    let leaving = weft_domain::Spread {
-        team: TeamId::first(),
-        project: ProjectId::parse("shop").unwrap(),
-        server: ServerId::parse("srv_b").unwrap(),
-        memory_mb: 768,
-        phase: weft_domain::SpreadPhase::Leaving,
-        made_at: Timestamp::from_millis(0),
-        left_at: None,
-    };
     let whereabouts = Whereabouts {
         placements: vec![shop_on("srv_a", 768)],
-        spreads: vec![leaving],
+        spreads: vec![shop_spread("srv_b", 768, SpreadPhase::Leaving)],
         ..Whereabouts::default()
     };
-    let pool = pool_of(&account(), &made, &records, &whereabouts, None, Waiting::default(), NOW);
+    let pool = pool_of(LIMIT, &made, &records, &whereabouts, None, Waiting::default(), NOW);
     let srv_b = pool.servers.iter().find(|s| s.id.as_str() == "srv_b").unwrap();
     assert_eq!((srv_b.apps, srv_b.memory_reserved_mb), (1, 768));
     let decided = weft_domain::autoscale::decide(&weft_domain::ScalingPolicy::default(), &pool, None, NOW);
@@ -121,4 +115,37 @@ fn counts_a_spread_as_one_of_its_servers_apps_holding_its_room() {
         !matches!(decided, weft_domain::Scaling::Destroy(_)),
         "it still serves what reaches it: {decided:?}"
     );
+}
+
+/// A server takes spreads where its agent says it does and it takes productions (decision 0178), and the pool holds
+/// the spreads on its servers, not one on a server that has gone quiet.
+#[test]
+fn a_server_takes_spreads_where_its_agent_does_and_it_takes_productions() {
+    let taking = |id, labels: &[&str], ago_ms| ServerRecord {
+        takes_spreads: true,
+        ..record(id, 2048, labels, ago_ms)
+    };
+    let records = [
+        taking("srv_a", &["prod"], 0),
+        taking("srv_previews", &["preview"], 0),
+        record("srv_old", 2048, &["prod"], 0),
+        taking("srv_quiet", &["prod"], 60_000),
+    ];
+    let whereabouts = Whereabouts {
+        placements: vec![shop_on("srv_old", 512)],
+        spreads: vec![
+            shop_spread("srv_a", 512, SpreadPhase::Serving),
+            shop_spread("srv_quiet", 512, SpreadPhase::Serving),
+        ],
+        ..Whereabouts::default()
+    };
+    let pool = pool_of(LIMIT, &[], &records, &whereabouts, None, Waiting::default(), NOW);
+    let taking: Vec<&str> = pool.servers.iter().filter(|s| s.takes_spreads).map(|s| s.id.as_str()).collect();
+    assert_eq!(
+        taking,
+        ["srv_a"],
+        "srv_previews takes no production, and srv_old's agent says nothing of spreads"
+    );
+    let spreads: Vec<&str> = pool.spreads.iter().map(|s| s.server.as_str()).collect();
+    assert_eq!(spreads, ["srv_a"], "srv_quiet is out of the pool, and its spread with it");
 }

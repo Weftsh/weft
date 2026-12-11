@@ -108,7 +108,7 @@ where
         Clouds { team: self.team, store: self.clouds, sealer: self.sealer, ids: self.ids, clock: self.clock }
     }
 
-    fn moving(&self) -> Moving<'_, Sv, Pr, A, D, I, C> {
+    pub(crate) fn moving(&self) -> Moving<'_, Sv, Pr, A, D, I, C> {
         Moving {
             team: self.team,
             servers: self.servers,
@@ -128,6 +128,9 @@ where
         release: &Release<'_>,
     ) -> Result<Option<Activity>, AutoscaleError> {
         let accounts = self.clouds.accounts(self.team).await.map_err(CloudError::from)?;
+        if accounts.is_empty() {
+            return self.tick_spreading().await;
+        }
         let Some(account) = accounts.into_iter().find(|a| a.scaling != ScalingMode::Off) else {
             return Ok(None);
         };
@@ -155,7 +158,8 @@ where
         let waiting = Waiting { jobs: &self.waiting(&projects, now).await?, stranded: self.stranded };
         let whereabouts = self.moving().whereabouts().await?;
         let edge = self.servers.edge(self.team).await?;
-        let mut pool = pool_of(&account, &made, &records, &whereabouts, edge.as_ref(), waiting, now);
+        let mut pool =
+            pool_of(account.max_servers, &made, &records, &whereabouts, edge.as_ref(), waiting, now);
         let minutes =
             Minutes::read((self.metrics, self.deployments), &self.policy, &projects, &whereabouts, now)
                 .await?;
@@ -197,8 +201,8 @@ where
         let kind = account.kind.as_str();
         Ok(match decision {
             Scaling::Hold(HoldReason::AtMaxServers) => Some((account.held(), false)),
-            // The pool says nothing of spreads yet, so neither is decided.
-            Scaling::Hold(_) | Scaling::Spread { .. } | Scaling::EndSpread { .. } => None,
+            Scaling::Hold(_) => None,
+            Scaling::Spread { .. } | Scaling::EndSpread { .. } => self.spread_act(decision, pool).await?,
             // Written once, as a hold at the limit is: the next entry about it is the one that adds the server.
             Scaling::ScaleOut if self.plan.is_err() => {
                 let why = self.plan.as_ref().err().map(ToString::to_string).unwrap_or_default();
@@ -309,7 +313,7 @@ where
     }
 
     /// Writes an entry, unless it is a hold or a dry run that says what the newest entry says already.
-    async fn write(
+    pub(crate) async fn write(
         &self,
         recent: &[Activity],
         (what, why, done): (String, String, bool),

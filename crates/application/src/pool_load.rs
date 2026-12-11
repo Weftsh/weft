@@ -3,10 +3,10 @@
 //! answers took, wherever it ran. An app is a project's production or its previews: a revision's minutes are its
 //! app's, so an app that moved, or was deployed again, reads as one line.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use weft_domain::{
-    AppLoad, EnvTarget, Placement, Pool, PoolState, Project, ProjectId, ScalingPolicy, ServerLoad,
+    AppLoad, EnvTarget, Placement, Pool, PoolState, Project, ProjectId, ScalingPolicy, ServerId, ServerLoad,
     ServerRecord, Timestamp,
 };
 use weft_ports::{DeploymentStore, MINUTE_MS, MetricRow, MetricStore};
@@ -28,6 +28,8 @@ pub struct Minutes {
     pub environments: BTreeMap<String, EnvTarget>,
     /// Each project's name, for the activity log.
     pub names: BTreeMap<ProjectId, String>,
+    /// The projects only their networks reach (decision 0167), whose production never spreads (decision 0178).
+    pub private: BTreeSet<ProjectId>,
 }
 
 impl Minutes {
@@ -52,7 +54,8 @@ impl Minutes {
             environments.extend(revisions.into_iter().map(|r| (r.id.to_string(), r.environment)));
         }
         let names = projects.iter().map(|p| (p.id.clone(), p.name.to_string())).collect();
-        Ok(Self { rows, environments, names })
+        let private = projects.iter().filter(|p| p.access.private).map(|p| p.id.clone()).collect();
+        Ok(Self { rows, environments, names, private })
     }
 }
 
@@ -153,29 +156,70 @@ pub fn add_loads(
                 _ => Some(0),
             })
             .collect();
-        let on_it = whereabouts.placements.iter().filter(|p| p.server == server.id);
-        let apps = on_it
-            .map(|placement| {
-                let key = (placement.project.clone(), placement.environment);
-                let (requests, p95_us) =
-                    asked.get(&key).cloned().unwrap_or_else(|| (vec![0; trend], vec![0; trend]));
-                let cpu = used.get(&(server.id.as_str(), key.0, key.1)).copied().unwrap_or(0);
-                AppLoad {
-                    project: placement.project.clone(),
-                    environment: placement.environment,
-                    name: name(minutes, placement),
-                    memory_mb: placement.memory_mb,
-                    movable: movable(placement, whereabouts),
-                    may_spread: false,
-                    spread: false,
-                    requests,
-                    p95_us,
-                    cpu_ms: cpu,
-                }
-            })
-            .collect();
+        let seen = Seen { asked: &asked, used: &used, trend };
+        let apps = apps_on(&server.id, whereabouts, minutes, &seen);
         server.load = ServerLoad { cpus: record.and_then(|r| r.cpus), cpu_ms, apps };
     }
+}
+
+/// What the window's minutes say of each app: its requests and slowest p95 each minute wherever it ran, and the CPU
+/// it used on each server over the sustained minutes.
+struct Seen<'a, 'r> {
+    asked: &'a BTreeMap<(ProjectId, EnvTarget), Asked>,
+    used: &'a BTreeMap<(&'r str, ProjectId, EnvTarget), u64>,
+    trend: usize,
+}
+
+/// What `server` runs: each app placed on it, and each production's spread on it that still runs (decision 0178),
+/// which never moves and counts as one of its apps.
+fn apps_on(
+    server: &ServerId,
+    whereabouts: &Whereabouts,
+    minutes: &Minutes,
+    seen: &Seen<'_, '_>,
+) -> Vec<AppLoad> {
+    let line = |project: &ProjectId, environment: EnvTarget, memory_mb: u64| {
+        let (requests, p95_us) = seen
+            .asked
+            .get(&(project.clone(), environment))
+            .cloned()
+            .unwrap_or_else(|| (vec![0; seen.trend], vec![0; seen.trend]));
+        let cpu_ms = seen.used.get(&(server.as_str(), project.clone(), environment)).copied().unwrap_or(0);
+        AppLoad {
+            project: project.clone(),
+            environment,
+            name: name(minutes, project, environment),
+            memory_mb,
+            movable: false,
+            may_spread: may_spread(project, environment, minutes, whereabouts),
+            spread: false,
+            requests,
+            p95_us,
+            cpu_ms,
+        }
+    };
+    let placed = whereabouts.placements.iter().filter(|p| &p.server == server).map(|placement| AppLoad {
+        movable: movable(placement, whereabouts),
+        ..line(&placement.project, placement.environment, placement.memory_mb)
+    });
+    let spreads = whereabouts.spreads.iter().filter(|s| &s.server == server && s.phase.runs());
+    let spread =
+        spreads.map(|s| AppLoad { spread: true, ..line(&s.project, EnvTarget::Production, s.memory_mb) });
+    placed.chain(spread).collect()
+}
+
+/// Whether `project`'s `environment` may spread (decision 0178): only a production anyone may reach, not moving now.
+fn may_spread(
+    project: &ProjectId,
+    environment: EnvTarget,
+    minutes: &Minutes,
+    whereabouts: &Whereabouts,
+) -> bool {
+    let moving = whereabouts
+        .moving
+        .iter()
+        .any(|m| m.phase.in_flight() && &m.project == project && m.environment == environment);
+    environment == EnvTarget::Production && !minutes.private.contains(project) && !moving
 }
 
 /// Each project with only one of its production and its previews placed, and which.
@@ -189,10 +233,9 @@ fn placed_alone(placements: &[Placement]) -> BTreeMap<ProjectId, EnvTarget> {
 }
 
 /// `shop's production`, `shop's previews`.
-fn name(minutes: &Minutes, placement: &Placement) -> String {
-    let project =
-        minutes.names.get(&placement.project).cloned().unwrap_or_else(|| placement.project.to_string());
-    match placement.environment {
+fn name(minutes: &Minutes, project: &ProjectId, environment: EnvTarget) -> String {
+    let project = minutes.names.get(project).cloned().unwrap_or_else(|| project.to_string());
+    match environment {
         EnvTarget::Production => format!("{project}'s production"),
         EnvTarget::Preview => format!("{project}'s previews"),
     }
