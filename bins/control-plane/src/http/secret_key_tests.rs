@@ -136,6 +136,19 @@ async fn a_switched_control_plane_hands_a_server_calling_with_its_old_key_its_ne
     }
 }
 
+/// An install key made before the switch (decision 0180) is answered with the server's key under the new key.
+#[tokio::test]
+async fn a_switched_control_plane_answers_an_install_key_made_before_the_switch_with_the_new_key() {
+    let install = ServerKeys { auth: keys(OLD, &[]).server_keys.as_ref() }.issue_install(
+        &TeamId::first(),
+        &ServerId::parse("srv_1").unwrap(),
+        5,
+    );
+    let switched = router(state().with_secret_keys(keys(NEW, &[(BEFORE, OLD)])));
+    let (status, _, handed) = claimed(&switched, &install).await;
+    assert_eq!((status, handed), (StatusCode::OK, Some(server_key(NEW))));
+}
+
 #[tokio::test]
 async fn each_server_is_counted_by_the_key_it_last_called_with() {
     let state = state().with_secret_keys(keys(NEW, &[(BEFORE, OLD)]));

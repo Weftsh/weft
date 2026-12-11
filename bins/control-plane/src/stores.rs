@@ -9,9 +9,9 @@ use weft_application::Autoscaling;
 use weft_ports::{
     AbuseStore, AccountStore, ActivityStore, AlertStore, AllowanceStore, AppStateStore, BackgroundJobStore,
     BillingStore, BypassStore, ChallengeStore, Clock, CloudStore, DeploymentStore, DiskWriteStore,
-    DomainStore, EdgeStore, EnvStore, IdempotencyStore, Ids, JobQueue, KeyedRevisions, KeyedServers,
-    LogStore, MetricStore, MoveStore, NetworkStore, ProjectStore, RolloutStore, SealedValues, Sealer,
-    ServerStore, SpreadStore, StorageStore, UploadStore, UptimeStore,
+    DomainStore, EdgeStore, EnvStore, IdempotencyStore, Ids, InstallKeyStore, JobQueue, KeyedRevisions,
+    KeyedServers, LogStore, MetricStore, MoveStore, NetworkStore, ProjectStore, RolloutStore, SealedValues,
+    Sealer, ServerStore, SpreadStore, StorageStore, UploadStore, UptimeStore,
 };
 
 pub trait Stores: Send + Sync + 'static {
@@ -25,6 +25,7 @@ pub trait Stores: Send + Sync + 'static {
         + ChallengeStore
         + SealedValues
         + KeyedServers
+        + InstallKeyStore
         + 'static;
     type Env: EnvStore + SealedValues + 'static;
     type Logs: LogStore + 'static;

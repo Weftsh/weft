@@ -7,6 +7,7 @@ use weft_domain::{ServerId, TeamId};
 use weft_ports::ServerStore;
 
 use super::super::router;
+use super::super::secret_key_tests::claimed;
 use super::super::tests::{TOKEN, call, state};
 
 fn key_for(state: &crate::state::AppState<crate::state::InMemory>, team: &str, server: &str) -> String {
@@ -179,4 +180,77 @@ async fn a_removed_servers_key_reaches_nothing() {
             assert!(said.contains(&format!("{server} was removed")), "{said}");
         }
     }
+}
+
+fn install_key_for(
+    state: &crate::state::AppState<crate::state::InMemory>,
+    server: &str,
+    stamp: u64,
+) -> String {
+    let keys = ServerKeys { auth: state.server_keys.as_ref() };
+    keys.issue_install(&TeamId::first(), &ServerId::parse(server).unwrap(), stamp)
+}
+
+/// An install key (decision 0180) is answered with the server's own key, and works, however often its answer is
+/// lost, until that key is used; from then on it is spent, and says how to get the server going again.
+#[tokio::test]
+async fn an_install_key_works_until_the_servers_own_key_it_hands_over_is_used() {
+    let (app, state) = waiting_deploy().await;
+    let (install, own) = (install_key_for(&state, "srv_1", 5), key_for(&state, "team_default", "srv_1"));
+    for _ in 0..2 {
+        let (status, _, handed) = claimed(&app, &install).await;
+        assert_eq!((status, handed.as_deref()), (StatusCode::OK, Some(own.as_str())));
+    }
+    let (status, _, handed) = claimed(&app, &own).await;
+    assert_eq!((status, handed), (StatusCode::OK, None), "the server's own key needs no other");
+    let (status, answer, handed) = claimed(&app, &install).await;
+    assert_eq!((status, handed), (StatusCode::UNAUTHORIZED, None), "{answer}");
+    assert!(answer["message"].as_str().unwrap().contains("install it again"), "{answer}");
+    assert_eq!(claimed(&app, &own).await.0, StatusCode::OK, "the server goes on with its own key");
+}
+
+/// Installing a server again makes a later install key, which works though the server's own key spent the first.
+#[tokio::test]
+async fn installing_a_server_again_hands_it_a_key_that_works() {
+    let (app, state) = waiting_deploy().await;
+    let own = key_for(&state, "team_default", "srv_1");
+    assert_eq!(claimed(&app, &install_key_for(&state, "srv_1", 5)).await.0, StatusCode::OK);
+    assert_eq!(claimed(&app, &own).await.0, StatusCode::OK);
+    let (status, _, handed) = claimed(&app, &install_key_for(&state, "srv_1", 6)).await;
+    assert_eq!((status, handed.as_deref()), (StatusCode::OK, Some(own.as_str())));
+    assert_eq!(claimed(&app, &install_key_for(&state, "srv_1", 5)).await.0, StatusCode::UNAUTHORIZED);
+}
+
+/// An install key changed by hand, or signed by anyone but this control plane, is no key at all.
+#[tokio::test]
+async fn refuses_an_install_key_changed_or_signed_by_someone_else() {
+    let (app, state) = waiting_deploy().await;
+    let install = install_key_for(&state, "srv_1", 5);
+    let forged = ServerKeys { auth: &weft_adapter_crypto::HmacSha256::new("not ours") }.issue_install(
+        &TeamId::first(),
+        &ServerId::parse("srv_1").unwrap(),
+        5,
+    );
+    let later = install.replace(".5.", ".6.");
+    for key in [later, forged, format!("{install}0"), install.replace("wse1.", "wsa1.")] {
+        let (status, answer, handed) = claimed(&app, &key).await;
+        assert_eq!((status, handed), (StatusCode::UNAUTHORIZED, None), "{key}: {answer}");
+    }
+}
+
+/// A removed server's install key reaches nothing, as its own key does not.
+#[tokio::test]
+async fn a_removed_servers_install_key_reaches_nothing() {
+    let state = state();
+    let app = router(state.clone());
+    let srv_1 = ServerId::parse("srv_1").unwrap();
+    let hello = json!({"server": "srv_1", "version": "0.1.0", "memory_mb": 2048});
+    let own = key_for(&state, "team_default", "srv_1");
+    assert_eq!(as_agent(&app, &own, "/v1/agent/claim", hello).await.0, StatusCode::OK);
+    let (active, draining) = (weft_domain::Standing::Active, weft_domain::Standing::Draining);
+    assert!(state.servers.stand(&srv_1, active, draining, false).await.unwrap());
+    assert!(state.servers.retire(&srv_1).await.unwrap());
+    let (status, answer, handed) = claimed(&app, &install_key_for(&state, "srv_1", 9)).await;
+    assert_eq!((status, handed), (StatusCode::FORBIDDEN, None), "{answer}");
+    assert!(answer["message"].as_str().unwrap().contains("srv_1 was removed"), "{answer}");
 }
