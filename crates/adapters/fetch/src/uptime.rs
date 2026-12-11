@@ -54,6 +54,13 @@ impl HttpProbe {
         probe.via = Some(format!("http://{authority}"));
         Ok(probe)
     }
+
+    /// The same probe, trusting the same addresses, but asking each URL at its own address: for servers' routers,
+    /// asked at the addresses their agents gave (decision 0177), where `via` would send every request to one.
+    #[must_use]
+    pub fn direct(&self) -> Self {
+        Self { via: None, ..self.clone() }
+    }
 }
 
 /// Why a request had no answer, in a few words: the innermost cause says it best.
