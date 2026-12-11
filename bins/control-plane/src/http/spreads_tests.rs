@@ -217,6 +217,10 @@ async fn a_spread_is_listed_under_its_server_and_on_production_as_it_starts_serv
     assert_eq!(listed("srv_2", &servers).0, ["shop (spread from srv_1)"]);
     let (_, deployments) = authed(&plane.app, Method::GET, "/v1/projects/shop/deployments", None).await;
     assert_eq!(runs_on(&deployments).unwrap()[1]["runs_as"], "serving");
+    plane.says("srv_2", "stopped").await;
+    let (_, deployments) = authed(&plane.app, Method::GET, "/v1/projects/shop/deployments", None).await;
+    let stopped = runs_on(&deployments).unwrap();
+    assert_eq!(stopped[1]["runs_as"], "sending on", "its server stopped it for filling the disk: {stopped}");
 
     let project = ProjectId::parse(&plane.project).unwrap();
     let srv_2 = ServerId::parse("srv_2").unwrap();

@@ -36,12 +36,15 @@ export interface Server {
   readonly room?: RoomLeft;
 }
 
-/** `StatesView`: how many of a server's apps run, idle, sleep or wake; a state none is in is left out. */
+/** `StatesView`: how many of a server's apps run, idle, sleep, wake or were stopped for filling its disk; a state none is
+ * in is left out. */
 export interface States {
   readonly running?: number;
   readonly idle?: number;
   readonly frozen?: number;
   readonly waking?: number;
+  /** Stopped by the server for filling its disk (decision 0185). */
+  readonly stopped?: number;
 }
 
 /** `RoomView`: how many more apps fit, of the kinds the server takes. */

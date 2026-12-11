@@ -213,6 +213,11 @@ fn shows_what_each_deployments_app_is_doing_and_when_an_idle_one_freezes() {
     assert!(frozen.ends_with("\n    frozen: the next visit wakes it"), "{frozen}");
     let running = deployments(&[ready(serde_json::json!({"state": "running", "server": "srv_1"}))]);
     assert!(running.contains("  running   https://") && !running.contains("\n    "), "{running}");
+    let stopped = deployments(&[ready(serde_json::json!({
+        "state": "failed", "server": "srv_1", "why": weft_domain::STOPPED_WHY
+    }))]);
+    assert!(stopped.contains("  failed    https://"), "{stopped}");
+    assert!(stopped.ends_with(&format!("\n    {}", weft_domain::STOPPED_WHY)), "{stopped}");
     let unsaid = deployments(&[ready(serde_json::Value::Null)]);
     assert!(unsaid.contains("  ready     https://"), "{unsaid}");
 }

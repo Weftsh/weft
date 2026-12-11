@@ -16,8 +16,8 @@ pub enum ErrorCode {
     /// What was asked needs the hosted plan: a build once the team's first app is live, or a third server
     /// (decision 0087).
     BillingRequired,
-    /// The team added as many projects or servers in the last 24 hours as the control plane allows in a day
-    /// (decision 0088).
+    /// Too many requests: the team added as many projects or servers in the last 24 hours as the control plane allows
+    /// in a day (decision 0088), or one token or address asked more than the API's rate allows (decision 0184).
     RateLimited,
 }
 

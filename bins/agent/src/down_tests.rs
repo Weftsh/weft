@@ -92,6 +92,7 @@ fn leaves_out_at_once_an_address_nothing_answers_on() {
         ]
         .into(),
         generation: 41,
+        filled_disk: ["prj_3/rev_3".to_owned()].into(),
     };
     send(data.path(), &before).unwrap();
     leave_out_the_unanswered(data.path()).unwrap();

@@ -276,6 +276,10 @@ pub struct Upstreams {
     /// Grows with every change the agent writes, so it can tell what the router has loaded.
     #[serde(default)]
     pub generation: u64,
+    /// The apps (`<project>/<revision>`) the agent stopped for filling the server's disk (decision 0185): the router
+    /// tells their visitors so, and wakes none of them.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub filled_disk: std::collections::BTreeSet<String>,
 }
 
 impl Upstreams {
