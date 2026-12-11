@@ -506,6 +506,12 @@ nameserver in `/etc/resolv.conf`, or `WEFT_DOMAIN_RESOLVER`, such as `1.1.1.1:53
 own address with the domain's name (port 443, or `WEFT_DOMAIN_HTTPS_PORT`), never of an address the domain's owner
 chose. A domain belongs to one project, and the platform's own domains are never a project's to claim.
 
+A domain one of your team's projects has is moved by removing it there first. When a project of another team has
+added your domain, adding it is refused with the record that proves it is yours: TXT at `_weft.<domain>`, holding
+`weft-verify=` and a value made for your team and that domain alone. Make it at the domain's DNS provider and add the
+domain again: it moves to your project, and the team it left reads in its activity log that it moved, never to whom
+(decision 0182). While DNS gives no answer, the domain stays where it is.
+
 An installed server's router serves HTTPS on port 443 (`WEFT_ROUTER_TLS_LISTEN`) with certificates it gets
 itself from Let's Encrypt, answering the HTTP-01 challenge on port 80, for every host whose build it has; it
 renews them 30 days before they run out, and sends plain HTTP to HTTPS once a host has one (decision 0018).
