@@ -9,6 +9,10 @@ use weft_ports::{MoveStore, ServerStore};
 
 use crate::server_store::{ours, server, team};
 
+#[path = "move_store_failover.rs"]
+mod failover;
+pub use failover::*;
+
 fn at(ms: u64) -> Timestamp {
     Timestamp::from_millis(ms)
 }
@@ -254,7 +258,15 @@ macro_rules! move_store_contract {
                 switches_the_placement_with_the_move_in_one_step,
                 records_when_the_names_moved_once,
                 retires_no_server_a_move_in_flight_leaves_or_takes,
-                lists_the_moves_off_a_server_over_or_not_newest_first);
+                lists_the_moves_off_a_server_over_or_not_newest_first,
+                fails_an_app_over_from_a_quiet_server_once,
+                fails_over_only_from_a_server_whose_agent_is_quiet,
+                fails_over_onto_a_calling_active_server_of_the_same_team_alone,
+                fails_over_onto_room_left_beside_a_servers_apps_and_bookings,
+                a_server_that_has_not_said_its_memory_has_room_for_any_app,
+                fails_over_no_app_while_a_move_of_it_is_under_way,
+                fails_over_an_app_whose_move_already_runs_where_it_failed,
+                of_two_apps_failing_over_onto_room_for_one_one_lands);
         }
     };
     ($make:expr) => {
@@ -271,7 +283,15 @@ macro_rules! move_store_contract {
                 switches_the_placement_with_the_move_in_one_step,
                 records_when_the_names_moved_once,
                 retires_no_server_a_move_in_flight_leaves_or_takes,
-                lists_the_moves_off_a_server_over_or_not_newest_first);
+                lists_the_moves_off_a_server_over_or_not_newest_first,
+                fails_an_app_over_from_a_quiet_server_once,
+                fails_over_only_from_a_server_whose_agent_is_quiet,
+                fails_over_onto_a_calling_active_server_of_the_same_team_alone,
+                fails_over_onto_room_left_beside_a_servers_apps_and_bookings,
+                a_server_that_has_not_said_its_memory_has_room_for_any_app,
+                fails_over_no_app_while_a_move_of_it_is_under_way,
+                fails_over_an_app_whose_move_already_runs_where_it_failed,
+                of_two_apps_failing_over_onto_room_for_one_one_lands);
         }
     };
 }

@@ -3,7 +3,7 @@
 
 use std::future::Future;
 
-use weft_domain::{Move, MoveEvent, MoveId, ServerId, Timestamp};
+use weft_domain::{Move, MoveEvent, MoveId, Placement, ServerId, Timestamp};
 
 use crate::ServerStoreError;
 
@@ -21,6 +21,13 @@ use crate::ServerStoreError;
 /// - `moving` lists the moves in flight, oldest booking first; `find_move` finds any move, over or not; and
 ///   `moves_off` every move booked off a server, over or not, newest booking first: the newest says who drains it
 ///   between two moves, and those that are over which productions it still forwards for.
+/// - `fail_over` places `app` on `to` at once, with no move, for a server that has failed (decision 0177,
+///   `specs/tla/ServerFailover.tla`): only while the app is still placed on the server `app` names, that server is
+///   not retired and its agent last called at `cutoff` or before, `to` stands active on the same team and its agent
+///   called after `cutoff`, `to` has room for the app beside what is placed on it and the moves booked onto it hold
+///   (room for anything while its agent has not said its memory, as placement takes it), and no move of the app is
+///   under way. It says whether it did, so of control planes failing over at once each app lands once and no server
+///   takes more than it holds.
 /// - A server that a move in flight leaves or takes is never retired (`ServerStore::retire`).
 pub trait MoveStore: Send + Sync {
     fn book(&self, booking: Move) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
@@ -47,4 +54,12 @@ pub trait MoveStore: Send + Sync {
         &self,
         server: &ServerId,
     ) -> impl Future<Output = Result<Vec<Move>, ServerStoreError>> + Send;
+
+    fn fail_over(
+        &self,
+        app: &Placement,
+        to: &ServerId,
+        cutoff: Timestamp,
+        now: Timestamp,
+    ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 }
