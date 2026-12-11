@@ -141,16 +141,18 @@ pub(super) async fn start(world: &Weft, kit: Kit) -> Started {
         .with_clock(Arc::clone(&clock));
     let agent = super::equipped::equipped(world, agent, data.path());
     agent.listen().unwrap();
-    // It reports how busy each app is, as the router's own loop does every second (decision 0035).
+    // It reports how busy each app is, as the router's own loop does every second (decision 0035), and as that loop
+    // does, off the threads that answer requests: written on one of them, a write stalled on a busy disk held one of the
+    // four threads every scenario runs on, and each control plane went unanswered past its agents' time limit.
     let (reporting, writes) = (Arc::clone(&router_state), data.writes());
     let report = tokio::spawn(async move {
         loop {
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-            if writes
-                .run(|| reporting.report_load(u64::try_from(now.as_millis()).unwrap_or(u64::MAX)))
-                .is_none()
-            {
+            let at = u64::try_from(now.as_millis()).unwrap_or(u64::MAX);
+            let (reporting, writes) = (Arc::clone(&reporting), writes.clone());
+            let written = tokio::task::spawn_blocking(move || writes.run(|| reporting.report_load(at)));
+            if written.await.ok().flatten().is_none() {
                 return;
             }
         }

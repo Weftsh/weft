@@ -542,6 +542,14 @@ down gets paid for again.
   socket holding its port while down set `SO_REUSEADDR`, and Linux lets two sockets that set it share a port while
   neither listens, so any listener bound to that port by number (Rust's std sets it on every one) took it. A socket
   that holds a port sets `SO_REUSEPORT` alone (`hold` in `crates/features/src/steps/down.rs`).
+- A gates run's features test took 290 s where it takes 25, two agents failing "cannot reach the control plane ...
+  timeout: global" (their 50 s limit), while a grep of mine kept the disk busy: the harness's stand-in for the router's
+  load report wrote `load.json` on the runtime's four worker threads, which every scenario and control plane share, ten
+  times a second per server, and gdb caught the workers in `std::fs::rename` under `report_load`. It writes in
+  `spawn_blocking` now, as the router does (`crates/features/src/steps/builds.rs`); beside a grep of the scratchpad and a
+  writer syncing each 4 KB block, a run took 356 s before and 93 s after. To find what holds a runtime's workers: `gdb
+  -batch -p <pid> -ex 'thread apply all bt 15'` every few seconds, read for the workers: the first four threads after the
+  test's, all named `tokio-rt-worker` (threads they start take the name too). Run nothing disk-heavy beside the gates.
 
 ## Map
 
