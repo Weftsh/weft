@@ -141,7 +141,7 @@ fn of_record(
         last_seen: record.last_seen.as_millis(),
         memory_mb: record.memory_mb,
         address: record.address.map(|a| a.to_string()),
-        room: room(record, held.reserved_mb),
+        room: room(record, connection, held.reserved_mb),
         reserved_mb: held.reserved_mb,
         apps: held.apps,
         labels: record.labels.iter().map(|l| l.as_str().to_owned()).collect(),
@@ -154,10 +154,11 @@ fn of_record(
 }
 
 /// How many more productions or projects' previews a server placement may still use holds, of those its labels let it
-/// take; none for a server placement does not use (draining or removed), whose memory it does not know, or that takes
-/// neither.
-fn room(record: &ServerRecord, reserved_mb: u64) -> Option<RoomView> {
-    let memory = record.memory_mb.filter(|_| record.standing == Standing::Active)?;
+/// take; none for a server placement does not use (draining, removed or offline), whose memory it does not know, or
+/// that takes neither.
+fn room(record: &ServerRecord, connection: Connection, reserved_mb: u64) -> Option<RoomView> {
+    let used = record.standing == Standing::Active && connection == Connection::Online;
+    let memory = record.memory_mb.filter(|_| used)?;
     let takes = |label: &str| record.labels.iter().any(|l| l.as_str() == label);
     if !takes("prod") && !takes("preview") {
         return None;

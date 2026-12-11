@@ -365,6 +365,18 @@ async fn lists_the_servers_whose_agents_called() {
 }
 
 #[tokio::test]
+async fn an_offline_server_offers_no_room_since_nothing_is_placed_on_it() {
+    let clock = std::sync::Arc::new(ManualClock::at(1_000_000));
+    let mut state = state();
+    state.clock = clock.clone();
+    let app = super::router(state);
+    agent(&app, "/v1/agent/claim", json!({"server": "srv_1", "version": "0.3.0", "memory_mb": 3936})).await;
+    clock.advance(std::time::Duration::from_secs(60));
+    let (_, servers) = authed(&app, Method::GET, "/v1/servers", None).await;
+    assert_eq!((servers[0]["status"].as_str(), servers[0].get("room")), (Some("offline"), None), "{servers}");
+}
+
+#[tokio::test]
 async fn serves_the_openapi_document_to_anyone() {
     let app = app();
     let (status, document) =

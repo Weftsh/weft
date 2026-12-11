@@ -17,7 +17,7 @@ import { useState } from "react";
 import { inStates } from "./app-words.ts";
 import { projectHref } from "./links.ts";
 import { later } from "./later.tsx";
-import { forwards, moving, roomOn, takes, type Room } from "./server-words.ts";
+import { forwards, moving, offlineWords, roomOn, takes, type Room } from "./server-words.ts";
 import { ago, at } from "./when.ts";
 
 // The forms load after the list (see servers-page.tsx).
@@ -178,13 +178,14 @@ export function ServerRow({ server, cloud, onChanged, onRemoved }: RowProps) {
           {seen(server)}
         </span>
       </div>
-      {/* What the red badge makes a person ask first: whether its apps went down with it (decision 0074). */}
-      {server.status === "offline" ? (
-        <p className="text-sm">Its apps keep serving as they were; deploys to it wait until it is back.</p>
-      ) : null}
+      {server.status === "offline" ? <p className="text-sm">{offlineWords(server)}</p> : null}
       {room ? <Memory room={room} /> : null}
       {running ? (
-        <Apps apps={server.apps ?? []} takesApps={takesApps} states={server.states ? inStates(server.states) : ""} />
+        <Apps
+          apps={server.apps ?? []}
+          takesApps={takesApps && server.status !== "offline"}
+          states={server.states ? inStates(server.states) : ""}
+        />
       ) : null}
       <Moves server={server} />
       {installed ? <Installed installed={installed} /> : null}
