@@ -145,6 +145,9 @@ The first release, 0.1.0, will hold everything below.
 - An install, over SSH or by the self-hosting script, caught by an Ubuntu or Debian mirror part way through a sync
   fetches the archive's indexes again, for up to two minutes, rather than stopping at apt's first "Mirror sync in
   progress?".
+- An install on a server whose own updates are running, as a fresh server's often are when it first boots, waits up
+  to five minutes for them to finish rather than stopping at apt's "Could not get lock"; a package the mirror refuses
+  is tried again with fresh indexes, three times.
 - Installing Weft leaves the server's other services running: Ubuntu's needrestart no longer restarts them as apt
   runs, and CRIU is installed in the same run as the rest, which makes the install quicker on a small machine.
 - An install over SSH that is still running after ten minutes says how far it got: the error carries what the install
@@ -215,6 +218,8 @@ The first release, 0.1.0, will hold everything below.
   is told who called in a header the server signs, and the called project's access log counts each call, let in or
   refused, with who called and why. A refused call is told why, naming the app that called and the one it called.
   A call follows an app that moves to another of the team's servers, from the moment it runs there.
+  An app still calls the team's other apps when another program on its server takes the port Weft chose for its calls
+  before the router listens on it: the app is given another port, where before it started without its calls.
   `weft servers diagnose` says when a server runs apps as plain processes, so its apps cannot reach a private network.
   A `vercel.json` or `platform.json` whose `relatedProjects` names up to three of the team's projects (by name, Weft
   id, or the id a project imported from Vercel had there) gives the build and the app `VERCEL_RELATED_PROJECTS`, as

@@ -273,10 +273,11 @@ fn function<'a>(script: &'a str, name: &str) -> &'a str {
     &script[start..start + length + 3]
 }
 
-/// Self-host fetches the archive's indexes as a server's install does, trying again while a mirror is part way through
-/// a sync, word for word: what the install's own tests hold of `archive_indexes` holds here too.
+/// Self-host fetches the archive's indexes and installs its packages as a server's install does, trying again while a
+/// mirror is part way through a sync and waiting for another apt run's lock, word for word: what the install's own
+/// tests hold of `archive_indexes` and `archive_packages` holds here too.
 #[test]
-fn self_host_fetches_the_archives_indexes_as_a_servers_install_does() {
+fn self_host_fetches_the_archives_indexes_and_installs_as_a_servers_install_does() {
     let server = weft_domain::ServerId::parse("srv_abc").unwrap();
     let install = weft_application::install_script(&weft_application::InstallSettings {
         server: &server,
@@ -289,9 +290,13 @@ fn self_host_fetches_the_archives_indexes_as_a_servers_install_does() {
     .unwrap();
     let script = std::fs::read_to_string(SELF_HOST).unwrap();
     assert_eq!(function(&script, "archive_indexes"), function(&install, "archive_indexes"));
+    assert_eq!(function(&script, "archive_packages"), function(&install, "archive_packages"));
     let installing = function(&script, "self_host");
-    assert!(in_self_host(installing, "  archive_indexes\n") < in_self_host(installing, "apt-get install"));
+    assert!(
+        in_self_host(installing, "  archive_indexes\n") < in_self_host(installing, "  archive_packages ")
+    );
     assert_eq!(script.matches("apt-get update").count(), 1, "only inside archive_indexes");
+    assert_eq!(script.matches("apt-get install").count(), 1, "only inside archive_packages");
     // Nothing of the server's own is restarted by needrestart as apt runs, here or in a server's install.
     let settings = "export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1\n";
     assert!(in_self_host(installing, settings) < in_self_host(installing, "  archive_indexes\n"));

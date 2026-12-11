@@ -1,5 +1,6 @@
 use std::net::{Ipv4Addr, TcpListener};
 use std::os::unix::fs::MetadataExt;
+use std::sync::Arc;
 
 use weft_testkit::TempDir;
 
@@ -57,6 +58,61 @@ fn never_gives_a_port_the_router_listens_on_for_another_revision() {
     assert!(listed(data.path()).is_empty(), "taken back once nothing of it runs");
     let next = callers.give("rev_2", &BTreeSet::new()).unwrap();
     assert_ne!(next, port, "given again only once the router no longer listens on it");
+}
+
+/// The router as it is: it listens on each port listed that it can bind, says which it holds, and tries the rest again
+/// a moment later, until `stop`.
+fn router_binds(data: &Path, stop: &std::sync::atomic::AtomicBool) {
+    let mut held: BTreeMap<(String, u16), TcpListener> = BTreeMap::new();
+    while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+        for (revision, port) in listed(data) {
+            if let (false, Ok(socket)) =
+                (held.contains_key(&(revision.clone(), port)), TcpListener::bind((Ipv4Addr::LOCALHOST, port)))
+            {
+                held.insert((revision, port), socket);
+            }
+        }
+        let ports =
+            held.keys().map(|(revision, port)| CallerPort { port: *port, revision: revision.clone() });
+        let holding = CallerPorts { ports: ports.collect() };
+        std::fs::write(data.join(CALLERS_HELD_FILE), serde_json::to_vec(&holding).unwrap()).unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// A port something else took between the agent giving it and the router listening on it (another program on the
+/// server, or on a machine running many agents another agent's router) is given up for another, so the app still
+/// calls the team's other apps rather than starting without, its router trying a port it can never have.
+#[test]
+fn gives_another_port_when_something_else_takes_the_one_given_before_the_router_listens() {
+    let data = TempDir::new("agent-callers-taken-meanwhile");
+    let mut callers = Callers::load(data.path());
+    callers.wait_for_the_router(Duration::from_millis(500));
+    let first = callers.give("rev_1", &BTreeSet::new()).unwrap();
+    let other = TcpListener::bind((Ipv4Addr::LOCALHOST, first)).unwrap();
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (path, stopping) = (data.path().to_path_buf(), Arc::clone(&stop));
+    let router = std::thread::spawn(move || router_binds(&path, &stopping));
+    let calls = callers.calls("rev_1", &BTreeSet::new());
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    router.join().unwrap();
+    let calls = calls.unwrap();
+    assert_ne!(calls.port, first, "not the port something else holds");
+    assert_eq!(listed(data.path()), BTreeMap::from([("rev_1".to_owned(), calls.port)]));
+    drop(other);
+}
+
+/// A router that is not listening at all (stopped, or slow) is no reason to give another port: the port is free, and
+/// the app starts without calls as before.
+#[test]
+fn keeps_the_port_when_the_router_is_only_not_listening() {
+    let data = TempDir::new("agent-callers-no-router");
+    let mut callers = Callers::load(data.path());
+    callers.wait_for_the_router(Duration::from_millis(100));
+    let first = callers.give("rev_1", &BTreeSet::new()).unwrap();
+    let why = callers.calls("rev_1", &BTreeSet::new()).unwrap_err();
+    assert!(why.contains(&format!("port {first}")), "{why}");
+    assert_eq!(listed(data.path()), BTreeMap::from([("rev_1".to_owned(), first)]));
 }
 
 #[test]

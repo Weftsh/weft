@@ -89,7 +89,7 @@ fn leaves_pastas_own_profile_as_its_package_ships_it() {
 fn runs_after_passt_is_installed() {
     let script = script();
     let installed =
-        at(&script, "apt-get install -y -qq ca-certificates curl git iproute2 nftables runc buildah passt");
+        at(&script, "archive_packages ca-certificates curl git iproute2 nftables runc buildah passt");
     let called =
         at(&script, "pasta_may_make_namespaces /proc/sys/kernel/apparmor_restrict_unprivileged_userns");
     assert!(installed < at(&script, "# pasta: begin") && at(&script, "# pasta: end") < called);

@@ -117,7 +117,7 @@ fn takes_the_drop_in_back_where_sshd_would_not_start_with_it() {
 fn takes_the_first_security_updates_at_once_once_everything_it_needs_is_installed() {
     let script = script(true);
     let now = at(&script, "systemctl start --no-block apt-daily.service apt-daily-upgrade.service");
-    assert!(at(&script, "apt-get install -y -qq unattended-upgrades") < now);
+    assert!(at(&script, "archive_packages unattended-upgrades\n") < now);
     assert!(script.rfind("apt-get ").unwrap() < now, "nothing after it waits for apt's lock");
 }
 

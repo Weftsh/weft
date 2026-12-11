@@ -47,7 +47,7 @@ fn installs_the_release_for_the_servers_processor_and_starts_both_services() {
     assert!(script.contains("chmod 0640 /etc/weft/agent.env"));
     assert!(
         script.contains(
-            "apt-get install -y -qq ca-certificates curl git iproute2 nftables runc buildah passt uidmap"
+            "archive_packages ca-certificates curl git iproute2 nftables runc buildah passt uidmap"
         ),
         "apps run in containers, their ports closed to the outside, and Dockerfiles are built and run"
     );

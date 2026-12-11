@@ -148,6 +148,23 @@ archive_indexes() {
   return 1
 }
 
+# The packages named, once the archive's indexes are in. apt-get waits up to five minutes for another apt or dpkg run
+# to let go of the package lock (a fresh server often takes its first updates as Weft's install starts), where on its
+# own it stops at once; and a download a mirror part way through a sync refuses is tried again with the indexes
+# fetched afresh, three times in all, then the install stops with apt's own words.
+archive_packages() {
+  local try
+  for try in 1 2 3; do
+    apt-get install -y -qq -o DPkg::Lock::Timeout=300 "$@" >/dev/null && return 0
+    [ "$try" -lt 3 ] || break
+    echo "the packages did not all install, so they are tried again in 15 s, the archive's indexes fetched afresh" >&2
+    sleep 15
+    archive_indexes
+  done
+  echo "the packages did not install after $try tries: apt-get says why above" >&2
+  return 1
+}
+
 # Installs the control plane, the weft command and the dashboard from the release at `releases`, checked. Its
 # downloads go in `tmp`, removed however the script ends.
 install_release() {
@@ -173,7 +190,7 @@ install_release() {
 # Postgres from the system's packages, with a database and a role for Weft: its address.
 local_database() {
   local port password
-  apt-get install -y -qq postgresql >/dev/null
+  archive_packages postgresql
   systemctl enable --now postgresql >/dev/null 2>&1 || true
   port="$(runuser -u postgres -- psql -tAXc 'SHOW port')"
   password="$(random_hex)"
@@ -318,7 +335,7 @@ self_host() {
   export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
   say "Installing what Weft needs"
   archive_indexes
-  apt-get install -y -qq ca-certificates curl iproute2 >/dev/null
+  archive_packages ca-certificates curl iproute2
   install -d -m 0755 /etc/weft
   local releases
   releases="$(setting WEFT_RELEASES_URL https://github.com/Weftsh/weft/releases/download)"

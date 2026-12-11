@@ -18,7 +18,7 @@ pub(crate) fn section(locked_down: bool) -> String {
     format!(
         "# Weft made this server (decision 0108): nothing reaches it but SSH, by key alone, and the router; it takes its\n\
          # security updates by itself; and a few of the kernel's settings are kept to their safer side.\n\
-         apt-get install -y -qq unattended-upgrades >/dev/null\n\
+         archive_packages unattended-upgrades\n\
          cat >> /etc/weft/firewall.nft <<WEFT_LOCKDOWN\n\
          {rules}WEFT_LOCKDOWN\n\
          mkdir -p /etc/ssh/sshd_config.d\n\
