@@ -15,8 +15,9 @@ use super::builds::answer_from;
 use super::moves::SHOP;
 use super::networks::revision;
 use super::pool::{WITHIN, server};
+use super::projects::weft;
 use super::spreads::route;
-use crate::world::Weft;
+use crate::world::{TOKEN, Weft};
 
 /// The revisions of `project` whose processes `id` runs, by the record its process runtime keeps of each one while it
 /// runs (`<project>.<revision>.<process>.pid`).
@@ -115,5 +116,19 @@ async fn table_says_home(world: &mut Weft, id: String) {
         }
         assert!(Instant::now() < deadline, "{id}'s table never named it shop's home: {found:?}");
         tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// What a deployment says of its servers follows what each last said it runs, a call or two behind.
+#[then(regex = r#"^`weft deployments list shop` comes to say "([^"]+)"$"#)]
+async fn the_list_comes_to_say(world: &mut Weft, text: String) {
+    let deadline = Instant::now() + WITHIN;
+    loop {
+        let outcome = weft(world, "weft deployments list shop", TOKEN).await;
+        if outcome.stdout.contains(&text) {
+            return;
+        }
+        assert!(Instant::now() < deadline, "never said {text:?}:\n{}", outcome.stdout);
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }

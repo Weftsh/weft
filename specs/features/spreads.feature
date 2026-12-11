@@ -72,10 +72,12 @@ Feature: A busy production spreads across the team's servers
     And I run `weft deploy shop`
     Then srv_1 answers shop's visitors "v2 at /" from shop's new revision
     And srv_2's router answers shop's visitors "v2 at /", sent on while it runs none of shop's new revision
+    And `weft deployments list shop` comes to say "running on srv_1; srv_2 sending on"
     When srv_2 can fetch the repository again
     And 10 minutes pass
     Then srv_2 answers shop's visitors "v2 at /" from shop's new revision
     And the revision before stops on srv_2
+    And `weft deployments list shop` comes to say "running on srv_1 and srv_2"
 
   Scenario: A failed home's production keeps serving on its spread, which becomes its home
     Given srv_1 with 2048 MB and 2 processors runs shop's production, taking spreads

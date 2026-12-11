@@ -169,8 +169,9 @@ export interface Deployment {
 /** `RunsOnView`: one of the servers a production spread across the team's servers runs on (decision 0178). */
 export interface RunsOn {
   readonly server: string;
-  /** `home` builds it and runs its crons, workers and jobs; a spread runs its web processes alone. */
-  readonly runs_as: "home" | "starting" | "serving" | "leaving";
+  /** `home` builds it and runs its crons, workers and jobs; a spread runs its web processes alone, and is `sending on`
+   * while its names point at it but it runs none of this deployment yet. */
+  readonly runs_as: "home" | "starting" | "serving" | "sending on" | "leaving";
 }
 
 /** `AppView`: what a deployment's app is doing, as the server serving it last said (decision 0097). */

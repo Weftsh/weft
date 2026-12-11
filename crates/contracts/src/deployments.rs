@@ -119,8 +119,9 @@ pub struct DeploymentView {
 pub struct RunsOnView {
     pub server: String,
     /// `home`, the server it is placed on, which builds it and runs its crons, workers and jobs; or, for a spread
-    /// running its web processes alone, `starting` (its names do not point at it yet), `serving`, or `leaving` (its
-    /// names have left it, and it stops once nothing can still send to it).
+    /// running its web processes alone, `starting` (its names do not point at it yet), `serving`, `sending on` (its
+    /// names point at it, but it runs none of this deployment yet, so its router sends this deployment's visitors on to
+    /// a server running it), or `leaving` (its names have left it, and it stops once nothing can still send to it).
     pub runs_as: String,
 }
 

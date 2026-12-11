@@ -124,8 +124,9 @@ several servers running one app?
   running them. A router that runs no replica of an app never gets the app's requests, since the names do not point
   at it.
 - **What shows.** The servers list says which apps run there as spreads ("shop (spread from srv_a)"). A deployment says
-  every server it runs on ("running on srv_a and srv_b"). The dashboard's servers page and the project's overview say
-  the same.
+  every server it runs on ("running on srv_a and srv_b"), and a serving spread whose server says it runs none of the
+  deployment yet as sending its visitors on ("running on srv_a; srv_b sending on"). The dashboard's servers page and
+  the project's overview say the same.
 
 `specs/tla/Spreads.tla` models it: one app whose home is A, spread to B and C and ended by a control plane that decides
 on what it read and applies later, a server draining, any one server dying and the failover moving a dead home, a
