@@ -45,7 +45,9 @@ impl MoveStore for MemoryServers {
         let mut placements = lock(&self.2);
         let mut moves = lock(&self.3);
         let Some(moving) = moves.get_mut(id) else { return Ok(false) };
-        let Some(next) = moving.phase.after(event).filter(|_| event != MoveEvent::Book) else {
+        let Some(next) =
+            moving.phase.after(event).filter(|_| !matches!(event, MoveEvent::Book | MoveEvent::Fail))
+        else {
             return Ok(false);
         };
         if event == MoveEvent::Switch {
@@ -93,10 +95,11 @@ impl MoveStore for MemoryServers {
         to: &ServerId,
         cutoff: Timestamp,
         now: Timestamp,
+        why: &str,
     ) -> Result<bool, ServerStoreError> {
         let servers = lock(&self.0);
         let mut placements = lock(&self.2);
-        let moves = lock(&self.3);
+        let mut moves = lock(&self.3);
         let failed =
             servers.get(&app.server).filter(|s| s.standing != Standing::Retired && s.last_seen <= cutoff);
         let target = servers.get(to).filter(|s| s.standing == Standing::Active && s.last_seen > cutoff);
@@ -107,7 +110,7 @@ impl MoveStore for MemoryServers {
             .map(|p| p.memory_mb)
             .chain(moves.values().filter(|m| m.phase.holds_room() && &m.to == to).map(|m| m.memory_mb))
             .fold(0, u64::saturating_add);
-        let moving = moves.values().any(|m| m.phase.under_way() && m.of(app));
+        let moving = moves.values().any(|m| m.phase.holds_room() && m.of(app));
         let Some(placement) = placements
             .values_mut()
             .find(|p| p.project == app.project && p.environment == app.environment && p.server == app.server)
@@ -120,6 +123,12 @@ impl MoveStore for MemoryServers {
         }
         placement.server = to.clone();
         placement.placed_at = now;
+        let caught = moves.values_mut().filter(|m| m.of(app) && m.to == app.server);
+        for (ended, next) in caught.filter_map(|m| m.phase.after(MoveEvent::Fail).map(|next| (m, next))) {
+            ended.phase = next;
+            ended.changed_at = now;
+            ended.why = Some(why.to_owned());
+        }
         Ok(true)
     }
 }

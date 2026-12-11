@@ -121,12 +121,12 @@ where
         let projects = self.projects.list(&failed.team).await?;
         let why = why_failed(failed, now, unanswered);
         let stuck = self.servers.moving().await?;
+        let cancelled = format!("{} failed: {why}", failed.id);
         for moving in stuck.iter().filter(|m| m.phase.holds_room() && m.touches(&failed.id)) {
-            let cancelled = format!("{} failed: {why}", failed.id);
             if self.servers.advance(&moving.id, MoveEvent::Cancel, now, Some(&cancelled)).await? {
                 let app = in_words(&projects, &moving.project, moving.environment);
                 let what = format!("stopped moving {app} from {} to {}", moving.from, moving.to);
-                self.log(&failed.team, what, cancelled).await?;
+                self.log(&failed.team, what, cancelled.clone()).await?;
             }
         }
         let (placements, moves) = (self.servers.placements().await?, self.servers.moving().await?);
@@ -139,7 +139,7 @@ where
         for step in failover::plan(failed, fleet, &placements, &moves, now) {
             match step {
                 Failover::Move { app, to } => {
-                    if self.servers.fail_over(&app, &to, failover::cutoff(now), now).await? {
+                    if self.servers.fail_over(&app, &to, failover::cutoff(now), now, &cancelled).await? {
                         self.started_again(failed, &app, &to, fleet, &projects, &why).await?;
                         done.moved.push((app, to));
                     }

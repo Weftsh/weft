@@ -246,8 +246,9 @@ impl MoveStore for ReadBeforeAnotherPlaced {
         to: &ServerId,
         cutoff: Timestamp,
         now: Timestamp,
+        why: &str,
     ) -> Result<bool, ServerStoreError> {
-        self.0.fail_over(app, to, cutoff, now).await
+        self.0.fail_over(app, to, cutoff, now, why).await
     }
 }
 

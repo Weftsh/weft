@@ -15,7 +15,7 @@ use crate::ServerStoreError;
 /// - `advance` takes one step of the move's table (`weft_domain::moves::TRANSITIONS`) from the phase it is in now,
 ///   and says whether it could: a compare-and-set, so of a switch and a cancellation one wins. A switch also moves
 ///   the app's placement to the target in the same step, only while it is still placed on the server it leaves. A
-///   cancellation records `why`. Booking is `book`'s alone.
+///   cancellation records `why`. Booking is `book`'s alone, and ending a move by a failure `fail_over`'s.
 /// - `names_moved` records when the app's names were first seen pointing at the target, once, and says whether it
 ///   did.
 /// - `moving` lists the moves in flight, oldest booking first; `find_move` finds any move, over or not; and
@@ -25,9 +25,11 @@ use crate::ServerStoreError;
 ///   `specs/tla/ServerFailover.tla`): only while the app is still placed on the server `app` names, that server is
 ///   not retired and its agent last called at `cutoff` or before, `to` stands active on the same team and its agent
 ///   called after `cutoff`, `to` has room for the app beside what is placed on it and the moves booked onto it hold
-///   (room for anything while its agent has not said its memory, as placement takes it), and no move of the app is
-///   under way. It says whether it did, so of control planes failing over at once each app lands once and no server
-///   takes more than it holds.
+///   (room for anything while its agent has not said its memory, as placement takes it), and no move of the app
+///   holds room (booked or staged). It says whether it did, so of control planes failing over at once each app lands
+///   once and no server takes more than it holds. In the same step it ends any move that had switched the app onto
+///   the server that failed, as `MoveEvent::Fail` does, recording `why`: ending a move that way is `fail_over`'s
+///   alone, so `advance` refuses `Fail` as it refuses `Book`.
 /// - A server that a move in flight leaves or takes is never retired (`ServerStore::retire`).
 pub trait MoveStore: Send + Sync {
     fn book(&self, booking: Move) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
@@ -61,5 +63,6 @@ pub trait MoveStore: Send + Sync {
         to: &ServerId,
         cutoff: Timestamp,
         now: Timestamp,
+        why: &str,
     ) -> impl Future<Output = Result<bool, ServerStoreError>> + Send;
 }
