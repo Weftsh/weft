@@ -555,6 +555,11 @@ down gets paid for again.
   socket holding its port while down set `SO_REUSEADDR`, and Linux lets two sockets that set it share a port while
   neither listens, so any listener bound to that port by number (Rust's std sets it on every one) took it. A socket
   that holds a port sets `SO_REUSEPORT` alone (`hold` in `crates/features/src/steps/down.rs`).
+- That step failed again, "something still answers at 127.0.0.1:38701", with nothing else on the port: a child process
+  forked anywhere in the test process holds a copy of every descriptor until it runs its program (only then does
+  `CLOEXEC` close them), so a listener dropped meanwhile listened on. In a 1 GB process with four threads starting
+  children, 876 of 1,000 listeners just dropped still answered a connect. `stopped` there shuts the listening socket
+  (`shutdown` acts on the socket, not one descriptor) as well as dropping it; a step that can wait polls until refused.
 - A failover scenario passed alone and failed on CI (`failover.feature:78`, the app never started again on the server
   the autoscaler made): the pool's routers share a port the kernel picked, and once a failed server's router let go of
   it, another scenario's listener on `127.0.0.1:0` was given it and answered the control plane's look in its place. The
