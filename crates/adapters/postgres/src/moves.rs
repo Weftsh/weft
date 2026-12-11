@@ -34,6 +34,14 @@ macro_rules! holds_room {
     };
 }
 
+/// The phases of a move a failure of its target ends (`MoveEvent::Fail` in `weft_domain::moves::TRANSITIONS`): the
+/// app is placed on the target from the switch on.
+macro_rules! ended_by_failure {
+    () => {
+        "phase IN ('switched', 'started')"
+    };
+}
+
 /// The columns a move is read from, in `MoveRow`'s order.
 macro_rules! move_columns {
     () => {
@@ -165,7 +173,8 @@ async fn switch_placement(tx: &mut Tx, moving: &Move, now: Timestamp) -> Result<
 
 /// Whether `app` may fail over to `to` by `cutoff`, read under the pool's lock: still placed on a server that is not
 /// retired and whose agent is quiet, `to` active on that server's team, calling, and with room for the app's
-/// memory as the store has it beside its placements and the moves booked onto it, and no move of the app under way.
+/// memory as the store has it beside its placements and the moves booked onto it, and no move of the app holding
+/// room: one that has switched it onto the failed server ends with the failover (`end_caught`).
 async fn may_fail_over(
     tx: &mut Tx,
     app: &Placement,
@@ -185,7 +194,7 @@ async fn may_fail_over(
             holds_room!(),
             ") <= t.memory_mb) \
              AND NOT EXISTS (SELECT 1 FROM moves WHERE project = $1 AND environment = $2 AND ",
-            under_way!(),
+            holds_room!(),
             "))"
         ))
         .bind(app.project.as_str())
@@ -195,6 +204,25 @@ async fn may_fail_over(
         .bind(millis(cutoff)),
     )
     .await
+}
+
+/// Ends, as cancelled with `why`, any move that had switched `app` onto the server it is failing over from, in the
+/// failover's transaction.
+async fn end_caught(tx: &mut Tx, app: &Placement, now: Timestamp, why: &str) -> Result<(), ServerStoreError> {
+    sqlx::query(concat!(
+        "UPDATE moves SET phase = 'cancelled', changed_at = $4, why = $5 \
+         WHERE project = $1 AND environment = $2 AND to_server = $3 AND ",
+        ended_by_failure!()
+    ))
+    .bind(app.project.as_str())
+    .bind(app.environment.as_str())
+    .bind(app.server.as_str())
+    .bind(millis(now))
+    .bind(why)
+    .execute(&mut **tx)
+    .await
+    .map_err(unavailable)?;
+    Ok(())
 }
 
 impl MoveStore for PgStores {
@@ -243,7 +271,10 @@ impl MoveStore for PgStores {
                 .await
                 .map_err(unavailable)?;
         let moving = row.map(read).transpose()?;
-        let next = moving.as_ref().and_then(|m| m.phase.after(event)).filter(|_| event != MoveEvent::Book);
+        let next = moving
+            .as_ref()
+            .and_then(|m| m.phase.after(event))
+            .filter(|_| !matches!(event, MoveEvent::Book | MoveEvent::Fail));
         let (Some(moving), Some(next)) = (moving, next) else {
             tx.rollback().await.map_err(unavailable)?;
             return Ok(false);
@@ -318,6 +349,7 @@ impl MoveStore for PgStores {
         to: &ServerId,
         cutoff: Timestamp,
         now: Timestamp,
+        why: &str,
     ) -> Result<bool, ServerStoreError> {
         let mut tx = locked(self).await?;
         // An agent's call writes its server's row without the pool's lock: holding that row, a call lands wholly
@@ -331,6 +363,7 @@ impl MoveStore for PgStores {
             tx.rollback().await.map_err(unavailable)?;
             return Ok(false);
         }
+        end_caught(&mut tx, app, now, why).await?;
         tx.commit().await.map_err(unavailable)?;
         Ok(true)
     }

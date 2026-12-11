@@ -264,8 +264,10 @@ macro_rules! move_store_contract {
                 fails_over_onto_a_calling_active_server_of_the_same_team_alone,
                 fails_over_onto_room_left_beside_a_servers_apps_and_bookings,
                 a_server_that_has_not_said_its_memory_has_room_for_any_app,
-                fails_over_no_app_while_a_move_of_it_is_under_way,
+                fails_over_no_app_while_a_move_of_it_holds_room,
+                fails_over_an_app_whose_move_switched_onto_the_failed_server_and_ends_it,
                 fails_over_an_app_whose_move_already_runs_where_it_failed,
+                fails_over_an_app_leaving_its_finished_move_as_it_was,
                 of_two_apps_failing_over_onto_room_for_one_one_lands);
         }
     };
@@ -289,8 +291,10 @@ macro_rules! move_store_contract {
                 fails_over_onto_a_calling_active_server_of_the_same_team_alone,
                 fails_over_onto_room_left_beside_a_servers_apps_and_bookings,
                 a_server_that_has_not_said_its_memory_has_room_for_any_app,
-                fails_over_no_app_while_a_move_of_it_is_under_way,
+                fails_over_no_app_while_a_move_of_it_holds_room,
+                fails_over_an_app_whose_move_switched_onto_the_failed_server_and_ends_it,
                 fails_over_an_app_whose_move_already_runs_where_it_failed,
+                fails_over_an_app_leaving_its_finished_move_as_it_was,
                 of_two_apps_failing_over_onto_room_for_one_one_lands);
         }
     };
