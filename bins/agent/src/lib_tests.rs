@@ -324,3 +324,23 @@ fn sends_the_routers_access_minutes_as_the_access_process_and_removes_each_once_
 
 #[path = "moves_agent_tests.rs"]
 mod moves;
+
+#[test]
+fn calls_no_cron_and_keeps_its_watermark_while_the_control_plane_is_out_of_reach() {
+    let data = TempDir::new("agent-crons-stranded");
+    let agent = stranded(&data, Arc::new(MemoryRuntime::default()));
+    let spec_path = data.path().join("builds/prj_1/rev_1.deploy.json");
+    let mut spec: DeploySpec = serde_json::from_slice(&std::fs::read(&spec_path).unwrap()).unwrap();
+    spec.crons.push(weft_domain::Cron {
+        task: weft_domain::CronTask::Path("/api/tick".to_owned()),
+        schedule: "* * * * *".to_owned(),
+    });
+    std::fs::write(&spec_path, serde_json::to_vec(&spec).unwrap()).unwrap();
+    // Its last table places shop's production here, but production may have been started elsewhere since
+    // (decision 0177): only a table fetched for this check says where it runs now.
+    assert!(agent.run_crons().is_empty(), "a cron called from the last table may be called on two servers");
+    assert!(
+        !data.path().join("crons.json").exists(),
+        "the watermark stays, so the minutes missed are covered once a table is fetched"
+    );
+}
