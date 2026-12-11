@@ -66,7 +66,7 @@ to go, the failed server coming back, and the crons of an app that has moved?
   would still save most of them, but not one whose router happened to be restarting.
 - **Each move is told once.** Each failover writes one entry to the team's activity log, by "weft", from the control
   plane whose compare-and-set took. For example: "started shop's production again on srv_b: srv_a stopped answering"
-  (detail: "its agent has not called for 34 s and its router did not answer"). It also sends an `app_failed_over`
+  (detail: "its agent has not called for 34 s and its router was not reached: no answer within 10 s"). It also sends an `app_failed_over`
   analytics event. The offline entry that follows (decision 0074) asks the server's router again and says what became
   of its apps: "any apps it ran were started again on the team's other servers", or "its apps stay on it until it is
   back, or until another of the team's servers takes them". A server whose router still answers keeps the words it

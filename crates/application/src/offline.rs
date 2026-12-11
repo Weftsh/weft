@@ -4,8 +4,8 @@
 //! the team's activity log; once it calls again, the team is told once that it is back. The store decides who tells,
 //! by a compare-and-set judged against the last call as it holds it. Nothing about the server's apps changes here.
 //! What the entry says of them is what became of them (decision 0177): a server whose router still answers keeps
-//! serving them; one whose router does not has had them started on the team's other servers by the failover pass,
-//! or keeps them placed on it while no other server takes them.
+//! serving them; one whose router was not reached has had them started on the team's other servers by the failover
+//! pass, or keeps them placed on it while no other server takes them, and the entry says why it was not reached.
 
 use weft_domain::{
     Activity, OFFLINE_AFTER, OfflineApps, ServerId, ServerRecord, Tell, Timestamp, came_back, went_offline,
@@ -14,7 +14,7 @@ use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, Clock, ServerStore, ServerStoreError, UptimeProbe,
 };
 
-use crate::failover::router_answers;
+use crate::failover::ask_router;
 
 /// Who an offline server's entry in the activity log is from.
 pub const WATCHER: &str = "weft";
@@ -107,13 +107,11 @@ impl<S: ServerStore, A: ActivityStore + AlertStore, U: UptimeProbe + ?Sized, C: 
     /// What became of `server`'s apps, now that it is offline: read before its team is told, so that what the entry
     /// says is never what failed to be read.
     async fn apps_of(&self, server: &ServerRecord) -> Result<OfflineApps, OfflineError> {
-        if router_answers(self.probe, server).await {
-            return Ok(OfflineApps::Serving);
-        }
+        let Err(unanswered) = ask_router(self.probe, server).await else { return Ok(OfflineApps::Serving) };
         let placements = self.servers.placements().await?;
         Ok(match placements.iter().any(|p| p.server == server.id) {
-            true => OfflineApps::Waiting,
-            false => OfflineApps::StartedElsewhere,
+            true => OfflineApps::Waiting(unanswered),
+            false => OfflineApps::StartedElsewhere(unanswered),
         })
     }
 }

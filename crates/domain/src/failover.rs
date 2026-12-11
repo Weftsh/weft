@@ -40,6 +40,25 @@ pub fn in_grace(started: Timestamp, now: Timestamp) -> bool {
     now.since(started) < FAILOVER_GRACE
 }
 
+/// Why no answer came when the control plane asked a quiet server's router (decision 0177): its agent never said
+/// where it is reached, or what the probe found, in its own words: no answer in time, a refused connection, or an
+/// address the control plane does not ask, which it never asked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unanswered {
+    NoAddress,
+    Failed(String),
+}
+
+impl Unanswered {
+    /// Why, in a few words: that it never said where its router is reached, or what the probe found.
+    pub fn reason(&self) -> &str {
+        match self {
+            Self::NoAddress => "it never said where its router is reached",
+            Self::Failed(why) => why,
+        }
+    }
+}
+
 /// What a failover pass does with one app placed on a failed server.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failover {
