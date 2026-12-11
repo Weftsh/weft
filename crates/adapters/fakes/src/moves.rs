@@ -2,7 +2,7 @@
 //! locks, servers first, then placements, then moves, as one transaction would.
 
 use weft_domain::moves::busy;
-use weft_domain::{Move, MoveEvent, MoveId, MovePhase, ServerId, Standing, Timestamp};
+use weft_domain::{Move, MoveEvent, MoveId, MovePhase, Placement, ServerId, Standing, Timestamp};
 use weft_ports::{MoveStore, ServerStoreError};
 
 use crate::lock;
@@ -85,5 +85,41 @@ impl MoveStore for MemoryServers {
         let mut off: Vec<Move> = lock(&self.3).values().filter(|m| &m.from == server).cloned().collect();
         off.sort_by(|a, b| b.booked_at.cmp(&a.booked_at).then_with(|| b.id.cmp(&a.id)));
         Ok(off)
+    }
+
+    async fn fail_over(
+        &self,
+        app: &Placement,
+        to: &ServerId,
+        cutoff: Timestamp,
+        now: Timestamp,
+    ) -> Result<bool, ServerStoreError> {
+        let servers = lock(&self.0);
+        let mut placements = lock(&self.2);
+        let moves = lock(&self.3);
+        let failed =
+            servers.get(&app.server).filter(|s| s.standing != Standing::Retired && s.last_seen <= cutoff);
+        let target = servers.get(to).filter(|s| s.standing == Standing::Active && s.last_seen > cutoff);
+        let (Some(failed), Some(target)) = (failed, target) else { return Ok(false) };
+        let held = placements
+            .values()
+            .filter(|p| &p.server == to)
+            .map(|p| p.memory_mb)
+            .chain(moves.values().filter(|m| m.phase.holds_room() && &m.to == to).map(|m| m.memory_mb))
+            .fold(0, u64::saturating_add);
+        let moving = moves.values().any(|m| m.phase.under_way() && m.of(app));
+        let Some(placement) = placements
+            .values_mut()
+            .find(|p| p.project == app.project && p.environment == app.environment && p.server == app.server)
+        else {
+            return Ok(false);
+        };
+        let fits = target.memory_mb.is_none_or(|total| held.saturating_add(placement.memory_mb) <= total);
+        if target.team != failed.team || moving || !fits {
+            return Ok(false);
+        }
+        placement.server = to.clone();
+        placement.placed_at = now;
+        Ok(true)
     }
 }

@@ -15,6 +15,9 @@ use super::*;
 #[path = "tests_offline.rs"]
 mod offline;
 
+#[path = "tests_failover.rs"]
+mod failover;
+
 #[path = "tests_edges.rs"]
 mod edges;
 

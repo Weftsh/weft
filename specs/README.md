@@ -445,6 +445,15 @@ once its router is restarting. Writing the model found that an agent must fetch 
 check: one that fired from what it last believed, while it could call, fired an app it had not yet been told had
 moved.
 
+The store's side is `MoveStore::fail_over`, under the lock that books and steps moves. Two tests in the Postgres
+adapter fail with a lock taken out: `control_planes_failing_over_at_once_never_give_a_server_more_than_its_room`
+(roomless and unlocked: without the pool's lock, two to seven of twenty failed servers' apps land on room for one)
+and `an_agents_call_lands_wholly_before_or_after_a_failover_off_its_server` (stale: an agent's call writes its
+server's row without the pool's lock, so the failover holds that row too, or it moves an app off a server whose agent
+has just called). The store's contract holds the rest, one step after another:
+`fails_an_app_over_from_a_quiet_server_once`, `fails_over_only_from_a_server_whose_agent_is_quiet` and
+`fails_over_onto_room_left_beside_a_servers_apps_and_bookings` among them.
+
 ## What `SignUp` claims
 
 - `OneTeamMade`: however a person's requests interleave, sign-up makes at most one team for them. Their team is
