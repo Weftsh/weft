@@ -20,6 +20,7 @@ pub mod app_ports;
 pub mod app_states;
 pub mod autoscale;
 pub mod autoscale_load;
+mod autoscale_spread;
 mod autoscale_words;
 pub mod background_job;
 pub mod base64url;
@@ -157,6 +158,7 @@ pub use app_ports::{APP_PORTS, FIREWALL_TABLE, firewall_rules};
 pub use app_states::{Awake, IDLE_AFTER, Room, ServerApp, ServerApps, StateCounts, most_awake};
 pub use autoscale::{HoldReason, Pool, PoolServer, PoolState, Scaling, ScalingPolicy, still_valid};
 pub use autoscale_load::{AppLoad, Busy, ServerLoad};
+pub use autoscale_spread::spreading;
 pub use autoscale_words::{busy_words, explain};
 pub use background_job::{
     BackgroundJob, DEFAULT_ATTEMPTS, DELIVERY_LEASE, DELIVERY_LIMIT, Delivery, DeliveryError, DeliveryState,

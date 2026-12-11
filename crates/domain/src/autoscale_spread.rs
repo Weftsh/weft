@@ -1,0 +1,149 @@
+//! What relieves a busy server, and when a production's spread ends (decisions 0093 and 0178).
+//!
+//! A busy server's busiest app is relieved first: the one answering slower, if that is why, then the one using the most
+//! CPU. A production anyone may reach spreads from a server whose agent takes spreads: its web processes start on a
+//! quiet server that takes spreads too, has room for them and runs no part of the app. Any other app moves, as decision 0093 had it, where it may and where its
+//! server runs another app, since moving a server's only app relieves nothing; so does a production no server can take
+//! a spread of. The newest spread of a production ends once every server running it has been quiet for the policy's
+//! sustained window and its requests are not forecast to rise.
+
+use crate::autoscale::{HoldReason, Pool, PoolServer, PoolState, Scaling, ScalingPolicy, free};
+use crate::autoscale_load::{AppLoad, Busy, busy, growth, quiet};
+use crate::env::EnvTarget;
+use crate::ids::{ProjectId, ServerId};
+use crate::spreads::{Spread, SpreadPhase};
+use crate::time::Timestamp;
+
+/// What relieves busy `from`: a spread of its busiest production that may spread, or a move of its busiest app that
+/// may move; with `moves` false, only a spread.
+pub(crate) fn relief(policy: &ScalingPolicy, pool: &Pool, from: &PoolServer, moves: bool) -> Option<Scaling> {
+    let slow = match busy(from, policy) {
+        Some(Busy::Slower { app, .. }) => Some(app),
+        _ => None,
+    };
+    let others = from.load.apps.len() >= 2;
+    let mut apps: Vec<(usize, &AppLoad)> = from
+        .load
+        .apps
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| a.spreads() || (moves && others && a.movable))
+        .collect();
+    apps.sort_by(|(i, a), (j, b)| {
+        (Some(*j) == slow)
+            .cmp(&(Some(*i) == slow))
+            .then_with(|| b.cpu_ms.cmp(&a.cpu_ms))
+            .then_with(|| a.project.cmp(&b.project))
+    });
+    let mut quiet_ones: Vec<&PoolServer> =
+        pool.servers.iter().filter(|s| s.id != from.id && quiet(s, policy)).collect();
+    quiet_ones.sort_by(|a, b| free(b).cmp(&free(a)).then_with(|| a.id.cmp(&b.id)));
+    apps.iter().find_map(|(_, app)| {
+        let spread_to = (from.takes_spreads && app.spreads()).then(|| {
+            quiet_ones
+                .iter()
+                .find(|s| s.takes_spreads && free(s) >= app.memory_mb && !runs(pool, &app.project, &s.id))
+        });
+        if let Some(to) = spread_to.flatten() {
+            return Some(Scaling::Spread {
+                from: from.id.clone(),
+                to: to.id.clone(),
+                project: app.project.clone(),
+            });
+        }
+        let to = quiet_ones
+            .iter()
+            .find(|s| free(s) >= app.memory_mb)
+            .filter(|_| moves && others && app.movable)?;
+        Some(Scaling::Relieve {
+            from: from.id.clone(),
+            to: to.id.clone(),
+            project: app.project.clone(),
+            environment: app.environment,
+        })
+    })
+}
+
+/// The spread to end: the newest one starting or serving of a production whose servers are all quiet and whose
+/// requests are not forecast to rise.
+pub(crate) fn ending(policy: &ScalingPolicy, pool: &Pool) -> Option<Scaling> {
+    pool.spreads
+        .iter()
+        .filter(|s| matches!(s.phase, SpreadPhase::Starting | SpreadPhase::Serving))
+        .filter(|s| settled(policy, pool, &s.project))
+        .max_by(|a, b| a.made_at.cmp(&b.made_at).then_with(|| a.server.cmp(&b.server)))
+        .map(|s| Scaling::EndSpread { project: s.project.clone(), server: s.server.clone() })
+}
+
+/// What the autoscaler does for a team with no cloud to add servers in: it spreads a busy server's production across
+/// the servers the team has, and ends a spread once its servers are quiet, and nothing else.
+pub fn spreading(
+    policy: &ScalingPolicy,
+    pool: &Pool,
+    last_action: Option<Timestamp>,
+    now: Timestamp,
+) -> Scaling {
+    let cooling = last_action.is_some_and(|at| now.since(at) < policy.cooldown);
+    let busy_one = pool.servers.iter().find(|s| busy(s, policy).is_some());
+    let decision =
+        busy_one.and_then(|from| relief(policy, pool, from, false)).or_else(|| ending(policy, pool));
+    match decision {
+        Some(_) if cooling => Scaling::Hold(HoldReason::CoolingDown),
+        Some(decision) => decision,
+        None => Scaling::Hold(HoldReason::Steady),
+    }
+}
+
+/// Every server running `project`'s production, its home and its spreads alike.
+pub(crate) fn servers_of<'a>(pool: &'a Pool, project: &ProjectId) -> Vec<&'a PoolServer> {
+    pool.servers.iter().filter(|s| production_on(s, project).is_some()).collect()
+}
+
+/// `project`'s production as `server` runs it.
+pub(crate) fn production_on<'a>(server: &'a PoolServer, project: &ProjectId) -> Option<&'a AppLoad> {
+    server.load.apps.iter().find(|a| &a.project == project && a.environment == EnvTarget::Production)
+}
+
+/// Whether `server` runs any part of `project`'s production: its home, or a spread in any phase that still runs.
+fn runs(pool: &Pool, project: &ProjectId, server: &ServerId) -> bool {
+    pool.spreads.iter().any(|s| &s.project == project && &s.server == server && s.phase.runs())
+        || pool.servers.iter().any(|s| &s.id == server && production_on(s, project).is_some())
+}
+
+/// Every server running `project`'s production has been quiet for the sustained window, and its requests are not
+/// forecast to rise.
+fn settled(policy: &ScalingPolicy, pool: &Pool, project: &ProjectId) -> bool {
+    let on = servers_of(pool, project);
+    let sustained = usize::from(policy.sustained_minutes.max(1));
+    let rising = on.first().and_then(|s| production_on(s, project)).is_some_and(|app| {
+        let (num, den) = growth(&app.requests, sustained, u64::from(policy.forecast_minutes));
+        num > den
+    });
+    on.len() >= 2 && on.iter().all(|s| quiet(s, policy)) && !rising
+}
+
+/// The re-check of a spread at apply time: `from` is active, takes spreads and runs `project`'s production, which may
+/// spread, and `to` is another active server that takes spreads, has room for it and runs no part of it.
+pub(crate) fn may_spread(pool: &Pool, from: &ServerId, to: &ServerId, project: &ProjectId) -> bool {
+    let active = |id: &ServerId| pool.servers.iter().find(|s| &s.id == id && s.state == PoolState::Active);
+    let home = active(from).filter(|s| s.takes_spreads);
+    let app = home.and_then(|s| s.load.apps.iter().find(|a| &a.project == project && a.spreads()));
+    from != to
+        && app.is_some_and(|app| {
+            active(to).is_some_and(|s| s.takes_spreads && free(s) >= app.memory_mb)
+                && !runs(pool, project, to)
+        })
+}
+
+/// The re-check of a spread's end at apply time: the spread `project` has on `server` still starts or serves.
+pub(crate) fn may_end(spreads: &[Spread], project: &ProjectId, server: &ServerId) -> bool {
+    spreads.iter().any(|s| {
+        &s.project == project
+            && &s.server == server
+            && matches!(s.phase, SpreadPhase::Starting | SpreadPhase::Serving)
+    })
+}
+
+#[cfg(test)]
+#[path = "autoscale_spread_tests.rs"]
+mod tests;

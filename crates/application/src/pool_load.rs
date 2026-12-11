@@ -166,6 +166,8 @@ pub fn add_loads(
                     name: name(minutes, placement),
                     memory_mb: placement.memory_mb,
                     movable: movable(placement, whereabouts),
+                    may_spread: false,
+                    spread: false,
                     requests,
                     p95_us,
                     cpu_ms: cpu,

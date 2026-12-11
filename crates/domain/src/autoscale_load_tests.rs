@@ -13,6 +13,8 @@ pub(crate) fn app(project: &str, cpu_ms: u64, requests: Vec<u64>, p95_us: Vec<u6
         name: format!("{project}'s production"),
         memory_mb: 512,
         movable: true,
+        may_spread: false,
+        spread: false,
         requests,
         p95_us,
         cpu_ms,
@@ -37,6 +39,7 @@ pub(crate) fn loaded(id: &str, cpus: u32, percents: &[u64], apps: Vec<AppLoad>) 
         memory_total_mb: 4096,
         memory_reserved_mb: 512 * u64::try_from(apps.len()).unwrap(),
         apps: u32::try_from(apps.len()).unwrap(),
+        takes_spreads: false,
         load: ServerLoad { cpus: Some(cpus), cpu_ms, apps },
     }
 }

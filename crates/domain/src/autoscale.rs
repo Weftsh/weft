@@ -8,14 +8,18 @@
 //! The signals (decision 0093): memory the apps set aside and apps waiting for a server, as decision 0025 had, room
 //! kept for one more production app (the warm spare), and each server's load (`crate::autoscale_load`): its CPU, and
 //! its apps' requests and how long their answers take, held for some minutes or forecast from their trend. A busy
-//! server's app moves to a quiet server with room; with none, a server is added for it.
+//! server's production spreads to a quiet server that takes spreads, and any other app moves to a quiet server with
+//! room (`crate::autoscale_spread`); with none, a server is added for it. A production's newest spread ends once its
+//! servers are quiet (decision 0178).
 
 use std::time::Duration;
 
-use crate::autoscale_load::{ServerLoad, busy, cpu_used, quiet};
+use crate::autoscale_load::{ServerLoad, busy, cpu_used};
+use crate::autoscale_spread::{ending, may_end, may_spread, relief};
 use crate::env::EnvTarget;
 use crate::ids::{ProjectId, ServerId};
 use crate::placement::PRODUCTION_MEMORY_MB;
+use crate::spreads::Spread;
 use crate::time::Timestamp;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +46,9 @@ pub struct PoolServer {
     /// kept, since removing it would leave the address with one server, or none, until a look at the edge finds
     /// another.
     pub edge: bool,
+    /// Whether a production may spread to it (decision 0178): labelled for production, and its agent says it takes
+    /// spreads.
+    pub takes_spreads: bool,
     pub memory_total_mb: u64,
     pub memory_reserved_mb: u64,
     pub apps: u32,
@@ -56,6 +63,8 @@ pub struct Pool {
     pub waiting_mb: u64,
     /// The one admin setting: the most servers Weft may run in the account.
     pub max_servers: u32,
+    /// The productions' spreads on these servers, in every phase (decision 0178).
+    pub spreads: Vec<Spread>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,6 +120,17 @@ pub enum Scaling {
         project: ProjectId,
         environment: EnvTarget,
     },
+    /// Start a production's web processes on a quiet server besides its home and its other spreads (decision 0178).
+    Spread {
+        from: ServerId,
+        to: ServerId,
+        project: ProjectId,
+    },
+    /// End a production's spread on `server`: it stops at once while it starts, and leaves once it serves.
+    EndSpread {
+        project: ProjectId,
+        server: ServerId,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,7 +161,7 @@ pub fn decide(
     let cooling = last_action.is_some_and(|at| now.since(at) < policy.cooldown);
     let short = short_of_memory(policy, pool);
     let busy = pool.servers.iter().find(|s| busy(s, policy).is_some());
-    if let Some(relief) = busy.filter(|_| !short).and_then(|from| relief(policy, pool, from)) {
+    if let Some(relief) = busy.filter(|_| !short).and_then(|from| relief(policy, pool, from, true)) {
         return if cooling { Scaling::Hold(HoldReason::CoolingDown) } else { relief };
     }
     if short || busy.is_some() {
@@ -155,6 +175,9 @@ pub fn decide(
         } else {
             Scaling::ScaleOut
         };
+    }
+    if let Some(end) = ending(policy, pool) {
+        return if cooling { Scaling::Hold(HoldReason::CoolingDown) } else { end };
     }
     let (reserved, total) = active_memory(pool, None);
     let cpu_low = cpu_within(policy, pool, None, policy.low_watermark);
@@ -186,7 +209,7 @@ pub(crate) fn has_spare(policy: &ScalingPolicy, pool: &Pool) -> bool {
     pool.servers.iter().filter(|s| s.state == PoolState::Active).any(|s| free(s) >= policy.spare_mb)
 }
 
-fn free(server: &PoolServer) -> u64 {
+pub(crate) fn free(server: &PoolServer) -> u64 {
     server.memory_total_mb.saturating_sub(server.memory_reserved_mb)
 }
 
@@ -215,35 +238,6 @@ fn cpu_within(policy: &ScalingPolicy, pool: &Pool, without: Option<&PoolServer>,
     !above(used, capacity, percent)
 }
 
-/// The move that relieves busy `from`: its busiest app that may move (the one answering slower first, if that is why),
-/// to the quiet active server with the most room that has room for it.
-fn relief(policy: &ScalingPolicy, pool: &Pool, from: &PoolServer) -> Option<Scaling> {
-    let mut apps: Vec<(usize, &crate::autoscale_load::AppLoad)> =
-        from.load.apps.iter().enumerate().filter(|(_, a)| a.movable).collect();
-    let slow = match busy(from, policy) {
-        Some(crate::autoscale_load::Busy::Slower { app, .. }) => Some(app),
-        _ => None,
-    };
-    apps.sort_by(|(i, a), (j, b)| {
-        (Some(*j) == slow)
-            .cmp(&(Some(*i) == slow))
-            .then_with(|| b.cpu_ms.cmp(&a.cpu_ms))
-            .then_with(|| a.project.cmp(&b.project))
-    });
-    let mut quiet_ones: Vec<&PoolServer> =
-        pool.servers.iter().filter(|s| s.id != from.id && quiet(s, policy)).collect();
-    quiet_ones.sort_by(|a, b| free(b).cmp(&free(a)).then_with(|| a.id.cmp(&b.id)));
-    apps.iter().find_map(|(_, app)| {
-        let to = quiet_ones.iter().find(|s| free(s) >= app.memory_mb)?;
-        Some(Scaling::Relieve {
-            from: from.id.clone(),
-            to: to.id.clone(),
-            project: app.project.clone(),
-            environment: app.environment,
-        })
-    })
-}
-
 /// The re-check at apply time: is `decision` still allowed by the pool as it is now?
 pub fn still_valid(decision: &Scaling, pool: &Pool) -> bool {
     let state_of = |id: &ServerId| pool.servers.iter().find(|s| &s.id == id);
@@ -270,6 +264,8 @@ pub fn still_valid(decision: &Scaling, pool: &Pool) -> bool {
                     state_of(to).is_some_and(|s| s.state == PoolState::Active && free(s) >= app.memory_mb)
                 })
         }
+        Scaling::Spread { from, to, project } => may_spread(pool, from, to, project),
+        Scaling::EndSpread { project, server } => may_end(&pool.spreads, project, server),
     }
 }
 
