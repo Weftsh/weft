@@ -1,5 +1,6 @@
-//! What each server says of the apps it serves (decision 0097): running, idle, frozen or waking, when each was last
-//! visited and how long it may go unvisited before it freezes; and how many more apps a server's free memory holds.
+//! What each server says of the apps it serves (decision 0097): running, idle, frozen, waking, or stopped for filling
+//! its server's disk (decision 0185), when each was last visited and how long it may go unvisited before it freezes;
+//! and how many more apps a server's free memory holds.
 //!
 //! They are what people read, so a frozen preview never takes anyone by surprise. One thing acts on them: a spread
 //! starts serving once its server says the production's current revision runs there (decision 0178).
@@ -11,12 +12,18 @@ use crate::lifecycle::AppState;
 use crate::placement::{PREVIEW_MEMORY_MB, PRODUCTION_MEMORY_MB};
 use crate::time::Timestamp;
 
+/// Why an app its server stopped is not running (decision 0185).
+pub const STOPPED_WHY: &str = "its server stopped it: it was writing while the server's disk was nearly full. Deploy it again to start it";
+
 /// How long nobody may open an app that freezes before it counts as idle.
 pub const IDLE_AFTER: Duration = Duration::from_secs(60);
 
 /// Whether an app sleeps, as its server says: least awake first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Awake {
+    /// Stopped by its server for writing while the disk was under its floor (decision 0185): nothing wakes it, and a
+    /// deploy starts the new revision.
+    Stopped,
     /// Stopped, or being stopped: the next visit wakes it.
     Frozen,
     /// Being started again: visits wait for it.
@@ -28,6 +35,7 @@ pub enum Awake {
 impl Awake {
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::Stopped => "stopped",
             Self::Frozen => "frozen",
             Self::Waking => "waking",
             Self::Running => "running",
@@ -37,6 +45,7 @@ impl Awake {
     /// Also reads `idle`, which is running.
     pub fn parse(text: &str) -> Option<Self> {
         match text {
+            "stopped" => Some(Self::Stopped),
             "frozen" => Some(Self::Frozen),
             "waking" => Some(Self::Waking),
             "running" | "idle" => Some(Self::Running),
@@ -62,10 +71,20 @@ impl ServerApp {
     /// Its state at `now`: idle once it may freeze and nobody has opened it for `IDLE_AFTER`.
     pub fn state(&self, now: Timestamp) -> AppState {
         match self.awake {
+            Awake::Stopped => AppState::Failed,
             Awake::Frozen => AppState::Frozen,
             Awake::Waking => AppState::Waking,
             Awake::Running if self.idle_for(now).is_some_and(|idle| idle >= IDLE_AFTER) => AppState::Idle,
             Awake::Running => AppState::Running,
+        }
+    }
+
+    /// Why it is not running, for an app its server stopped.
+    #[must_use]
+    pub const fn why(&self) -> Option<&'static str> {
+        match self.awake {
+            Awake::Stopped => Some(STOPPED_WHY),
+            Awake::Frozen | Awake::Waking | Awake::Running => None,
         }
     }
 
@@ -102,6 +121,7 @@ impl ServerApps {
                 AppState::Idle => counts.idle += 1,
                 AppState::Frozen => counts.frozen += 1,
                 AppState::Waking => counts.waking += 1,
+                AppState::Failed => counts.stopped += 1,
                 _ => counts.running += 1,
             }
         }
@@ -116,6 +136,8 @@ pub struct StateCounts {
     pub idle: u32,
     pub frozen: u32,
     pub waking: u32,
+    /// Stopped by its server for filling its disk (decision 0185).
+    pub stopped: u32,
 }
 
 /// Of the servers' words on one deployment, the most awake (decision 0097): an app moving between two servers runs on
