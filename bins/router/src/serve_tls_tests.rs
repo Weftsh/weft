@@ -186,6 +186,57 @@ async fn renews_thirty_days_before_a_certificate_runs_out_and_keeps_it_across_re
     assert_eq!(restarted.issued(), ["shop.example.com"], "not renewed with 29 days left");
 }
 
+/// A host a change to routes.json adds is asked for while another caller reads the change. The table before it lacks
+/// the host, so a router whose previews wildcard was refused asked for nothing at all (wildcard-previews.feature, in a
+/// features run on CI), and the preview waited for the next pass, 10 s later.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn asks_for_a_host_a_change_another_is_reading_adds() {
+    let dir = site();
+    let routes = dir.path().join("routes.json");
+    let before = json!({"routes": [
+        {"host": "shop.weft.test", "project": "prj_1", "revision": "rev_1", "environment": "production"}
+    ]});
+    let after = std::fs::read_to_string(&routes).unwrap();
+    std::fs::write(&routes, before.to_string()).unwrap();
+    let authority = Arc::new(TestCa::new().unwrap());
+    let state = state(&dir, Arc::clone(&authority), &Arc::new(ManualClock::at(0)));
+    state.issue_certificates().await;
+    assert!(authority.issued().is_empty(), "nothing a public authority issues for yet");
+
+    std::fs::write(&routes, after).unwrap();
+    // Held on a thread of its own, as a reader of the change holds it, until the pass has had time to finish without it.
+    let (held, holding) = std::sync::mpsc::channel();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let reader = std::thread::spawn({
+        let state = Arc::clone(&state);
+        move || {
+            let _reading = state.routes.hold_reading();
+            held.send(()).unwrap();
+            released.recv().unwrap();
+        }
+    });
+    holding.recv().unwrap();
+    let asking = tokio::spawn({
+        let state = Arc::clone(&state);
+        async move { state.issue_certificates().await }
+    });
+    let early = tokio::time::timeout(Duration::from_millis(200), async {
+        while !asking.is_finished() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await;
+    release.send(()).unwrap();
+    reader.join().unwrap();
+    asking.await.unwrap();
+    assert_eq!(
+        authority.issued(),
+        ["shop.example.com"],
+        "the host the change adds (finished early: {})",
+        early.is_ok()
+    );
+}
+
 /// Plain HTTP for `host` from `peer`, carrying `key` as this server's own key when given.
 async fn from(
     state: &Arc<RouterState>,

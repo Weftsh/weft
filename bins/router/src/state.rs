@@ -47,7 +47,7 @@ pub(crate) struct Compiled {
 
 pub struct RouterState {
     data_dir: PathBuf,
-    routes: Watched<Loaded>,
+    pub(crate) routes: Watched<Loaded>,
     upstreams: Watched<Upstreams>,
     /// Held while a request chooses and counts its replica, and while a load report reads the upstreams' generation
     /// and the counts, so the report sees the request in flight or upstreams read after it.
