@@ -2,6 +2,7 @@
 //! the server's agent and router carry on with what it last sent them; then started again on the same address with
 //! the same state.
 
+use std::os::fd::AsFd;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,6 +17,9 @@ use crate::world::Weft;
 pub(crate) struct Serving {
     stop: tokio::sync::oneshot::Sender<()>,
     served: tokio::task::JoinHandle<()>,
+    /// A copy of its listening socket, to shut once it has stopped (`stopped`). Held as a stream because std's
+    /// `shutdown` is a stream's, and it shuts any socket.
+    socket: std::net::TcpStream,
 }
 
 /// The control plane while it is down: its port held by a socket that is bound but not listening, so a connection
@@ -59,7 +63,12 @@ pub(crate) fn shared_listener(address: std::net::SocketAddr) -> std::io::Result<
 /// Serves `state` on `listener` until a scenario stops it. A scenario that never does leaves it serving, as a
 /// control plane that never goes down does.
 pub(crate) fn serve(listener: tokio::net::TcpListener, state: AppState<InMemory>) -> Serving {
-    let app = router(state).layer(axum::middleware::from_fn(crate::answers::held));
+    serve_app(listener, router(state).layer(axum::middleware::from_fn(crate::answers::held)))
+}
+
+fn serve_app(listener: tokio::net::TcpListener, app: axum::Router) -> Serving {
+    let socket =
+        listener.as_fd().try_clone_to_owned().expect("a copy of the control plane's listening socket");
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
     let stopped = async move {
         if stopped.await.is_err() {
@@ -74,7 +83,7 @@ pub(crate) fn serve(listener: tokio::net::TcpListener, state: AppState<InMemory>
             .await
             .expect("the control plane stopped serving");
     });
-    Serving { stop, served }
+    Serving { stop, served, socket: std::net::TcpStream::from(socket) }
 }
 
 fn address(world: &Weft) -> std::net::SocketAddr {
@@ -90,16 +99,24 @@ async fn goes_down(world: &mut Weft) {
 /// Stops the control plane, holding its port so nothing else is given it.
 async fn stop(world: &mut Weft) {
     let address = address(world);
-    let socket = hold(address);
     let serving = world.serving.take().expect("the control plane is not running");
+    world.down = Some(stopped(serving, address).await);
+}
+
+/// Stops `serving` at `address` as its process ending would: its port held, and its listening socket shut, not only
+/// closed. Agents and apps start processes all the time, and a child forked a moment before holds a copy of every
+/// descriptor until it runs its program, which would keep the socket listening, and answering, until then.
+async fn stopped(serving: Serving, address: std::net::SocketAddr) -> Down {
+    let socket = hold(address);
     let _ = serving.stop.send(());
     tokio::time::timeout(Duration::from_secs(15), serving.served)
         .await
         .expect("the control plane still had a connection open after 15 s")
         .expect("the control plane's task failed");
-    world.down = Some(Down(socket));
+    serving.socket.shutdown(std::net::Shutdown::Read).expect("the control plane's listening socket shuts");
     let refused = tokio::net::TcpStream::connect(address).await;
     assert!(refused.is_err(), "something still answers at {address}");
+    Down(socket)
 }
 
 #[when("the server cannot reach the control plane")]
