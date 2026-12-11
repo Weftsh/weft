@@ -566,6 +566,13 @@ down gets paid for again.
   writer syncing each 4 KB block, a run took 356 s before and 93 s after. To find what holds a runtime's workers: `gdb
   -batch -p <pid> -ex 'thread apply all bt 15'` every few seconds, read for the workers: the first four threads after the
   test's, all named `tokio-rt-worker` (threads they start take the name too). Run nothing disk-heavy beside the gates.
+- Runs that changed the control plane took 9 to 9¾ of their ten minutes, 90 to 108 s of it the dashboard gate's `cargo build
+  -p weft-control-plane` after the tests had just built it: cargo unifies features across the packages one command names,
+  so the tests' build (the control plane beside the agent, the CLI, the features and fuzz crates) turned on more of tokio's
+  and hyper's features than the control plane alone, every Weft crate above them hashed differently, and CI caches no
+  Weft crate. The dashboard takes the program the tests' build writes for the control plane's own tests when it was
+  written since they started (`xtask/src/dashboard.rs`). To see why two builds share nothing, compare `cargo tree -p A -p
+  B -e normal,build,dev --format '{p} [{f}]' --prefix none` with the same for one package.
 
 ## Map
 
