@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { fits, inStates, sleeping } from "./app-words.ts";
+import { fits, inStates, runsOn, sleeping } from "./app-words.ts";
 
 const idle = (freezesIn: number) =>
   ({ state: "idle", server: "srv_1", freeze_after_seconds: 900, freezes_in_seconds: freezesIn }) as const;
@@ -32,4 +32,16 @@ test("a server says how many more fit, or that none do, as `weft servers list` d
   assert.equal(fits({ productions: 0, previews: 1 }), "room for 1 more project's previews, and no production");
   assert.equal(fits({ productions: 2, previews: 0 }), "room for 2 more productions");
   assert.equal(fits({ productions: 0, previews: 0 }), "full: new apps wait for another server");
+});
+
+test("a production spread across servers says which, its home first, and those not serving", () => {
+  const on = (server: string, runs_as: "home" | "starting" | "serving" | "leaving") => ({ server, runs_as });
+  assert.equal(runsOn([on("srv_1", "home"), on("srv_2", "serving")]), "Running on srv_1 and srv_2.");
+  assert.equal(
+    runsOn([on("srv_1", "home"), on("srv_2", "serving"), on("srv_3", "serving"), on("srv_4", "leaving")]),
+    "Running on srv_1, srv_2 and srv_3; srv_4 leaving.",
+  );
+  assert.equal(runsOn([on("srv_1", "home"), on("srv_2", "starting")]), "Running on srv_1; srv_2 starting.");
+  assert.equal(runsOn([]), undefined, "on its home alone");
+  assert.equal(runsOn([on("srv_1", "home")]), undefined);
 });

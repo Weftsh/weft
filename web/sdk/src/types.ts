@@ -162,6 +162,15 @@ export interface Deployment {
   readonly disk_writes?: DiskWrites;
   /** What its app is doing, as the server serving it said in the last three minutes (decision 0097). */
   readonly app?: AppView;
+  /** On production spread across the team's servers: its home first, then each spread (decision 0178). */
+  readonly runs_on?: readonly RunsOn[];
+}
+
+/** `RunsOnView`: one of the servers a production spread across the team's servers runs on (decision 0178). */
+export interface RunsOn {
+  readonly server: string;
+  /** `home` builds it and runs its crons, workers and jobs; a spread runs its web processes alone. */
+  readonly runs_as: "home" | "starting" | "serving" | "leaving";
 }
 
 /** `AppView`: what a deployment's app is doing, as the server serving it last said (decision 0097). */

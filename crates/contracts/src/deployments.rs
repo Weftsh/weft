@@ -108,6 +108,20 @@ pub struct DeploymentView {
     /// has said in the last three minutes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app: Option<crate::AppView>,
+    /// On production spread across the team's servers (decision 0178): its home first, then each server running its
+    /// web processes besides, oldest first. Empty while it runs on its home alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs_on: Vec<RunsOnView>,
+}
+
+/// One of the servers a production spread across the team's servers runs on (decision 0178).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct RunsOnView {
+    pub server: String,
+    /// `home`, the server it is placed on, which builds it and runs its crons, workers and jobs; or, for a spread
+    /// running its web processes alone, `starting` (its names do not point at it yet), `serving`, or `leaving` (its
+    /// names have left it, and it stops once nothing can still send to it).
+    pub runs_as: String,
 }
 
 /// The domains URLs are built on.
@@ -136,6 +150,7 @@ impl DeploymentView {
             waits: None,
             disk_writes: None,
             app: None,
+            runs_on: Vec::new(),
         }
     }
 }

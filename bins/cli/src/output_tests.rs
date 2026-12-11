@@ -100,6 +100,7 @@ fn deployment(id: &str, branch: &str, status: DeploymentStatus, production: bool
         waits: None,
         disk_writes: None,
         app: None,
+        runs_on: Vec::new(),
     }
 }
 

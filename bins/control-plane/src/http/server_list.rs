@@ -1,7 +1,8 @@
 //! `servers.list`: every server of the team as `weft servers list` shows it. Its state, where it is, the apps placed
 //! on it and the memory they set aside (with the room a move booked onto it holds), the moves under way onto it or
 //! off it, and the custom domains it still forwards after a production moved off it (decision 0071); how many of its
-//! apps run or sleep, and how many more fit (decision 0097).
+//! apps run or sleep, and how many more fit (decision 0097); and each production it runs as a spread from its home,
+//! with the room it holds (decision 0178).
 
 use std::collections::BTreeMap;
 
@@ -10,9 +11,9 @@ use axum::extract::State;
 use weft_contracts::{DomainView, MoveView, RoomView, ServerView};
 use weft_domain::{
     CloudServer, Connection, EnvTarget, Move, Project, Room, ServerConnection, ServerId, ServerRecord,
-    Standing, TeamId,
+    SpreadPhase, Standing, TeamId,
 };
-use weft_ports::{Clock, MoveStore, ProjectStore, ServerStore};
+use weft_ports::{Clock, MoveStore, ProjectStore, ServerStore, SpreadStore};
 
 use super::Team;
 use super::agent::unavailable;
@@ -26,6 +27,15 @@ pub(super) fn app_name(project: &Project, environment: EnvTarget) -> String {
     match environment {
         EnvTarget::Production => project.name.to_string(),
         EnvTarget::Preview => format!("{} previews", project.name),
+    }
+}
+
+/// A production running its web processes on a server besides its home (decision 0178): `shop (spread from srv_1)`,
+/// with `starting` or `leaving` while its names do not point at it.
+fn spread_name(project: &Project, home: &ServerId, phase: SpreadPhase) -> String {
+    match phase {
+        SpreadPhase::Serving => format!("{} (spread from {home})", project.name),
+        _ => format!("{} (spread from {home}, {})", project.name, phase.as_str()),
     }
 }
 
@@ -56,11 +66,22 @@ async fn held<S: Stores>(state: &AppState<S>, team: &TeamId) -> Result<BTreeMap<
     let projects = state.projects.list(team).await.map_err(unavailable)?;
     let moving = state.servers.moving().await.map_err(unavailable)?;
     let mut held: BTreeMap<ServerId, Held> = BTreeMap::new();
-    for placement in placements {
+    for placement in &placements {
         let Some(project) = projects.iter().find(|p| p.id == placement.project) else { continue };
-        let entry = held.entry(placement.server).or_default();
+        let entry = held.entry(placement.server.clone()).or_default();
         entry.apps.push(app_name(project, placement.environment));
         entry.reserved_mb += placement.memory_mb;
+    }
+    // A production spread across the team's servers is under each of them too, by its home (decision 0178).
+    let spreads = state.servers.spreads().await.map_err(unavailable)?;
+    for spread in spreads.iter().filter(|s| &s.team == team && s.phase.runs()) {
+        let Some(project) = projects.iter().find(|p| p.id == spread.project) else { continue };
+        let home =
+            placements.iter().find(|p| p.project == spread.project && p.environment == EnvTarget::Production);
+        let Some(home) = home else { continue };
+        let entry = held.entry(spread.server.clone()).or_default();
+        entry.apps.push(spread_name(project, &home.server, spread.phase));
+        entry.reserved_mb += spread.memory_mb;
     }
     for moved in moving.iter().filter(|m| &m.team == team) {
         let Some(view) = move_view(&projects, moved) else { continue };

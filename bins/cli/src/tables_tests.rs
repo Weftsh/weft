@@ -216,3 +216,29 @@ fn shows_what_each_deployments_app_is_doing_and_when_an_idle_one_freezes() {
     let unsaid = deployments(&[ready(serde_json::Value::Null)]);
     assert!(unsaid.contains("  ready     https://"), "{unsaid}");
 }
+
+#[test]
+fn says_which_servers_a_spread_production_runs_on_its_home_first() {
+    let production = |runs_on: serde_json::Value| -> String {
+        deployments(&[serde_json::from_value(serde_json::json!({
+            "id": "rev_1", "branch": "main", "status": "ready", "production": true,
+            "url": "https://shop.weft.test", "created_at": 0, "runs_on": runs_on
+        }))
+        .unwrap()])
+    };
+    let both = production(serde_json::json!([
+        {"server": "srv_1", "runs_as": "home"}, {"server": "srv_2", "runs_as": "serving"}
+    ]));
+    assert!(both.contains("\n    running on srv_1 and srv_2\n"), "{both}");
+    let three = production(serde_json::json!([
+        {"server": "srv_1", "runs_as": "home"}, {"server": "srv_2", "runs_as": "serving"},
+        {"server": "srv_3", "runs_as": "starting"}, {"server": "srv_4", "runs_as": "leaving"}
+    ]));
+    assert!(three.contains("\n    running on srv_1 and srv_2; srv_3 starting, srv_4 leaving\n"), "{three}");
+    let starting = production(serde_json::json!([
+        {"server": "srv_1", "runs_as": "home"}, {"server": "srv_2", "runs_as": "starting"}
+    ]));
+    assert!(starting.contains("\n    running on srv_1; srv_2 starting\n"), "{starting}");
+    let alone = production(serde_json::json!([]));
+    assert!(!alone.contains("running on"), "{alone}");
+}

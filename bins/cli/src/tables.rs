@@ -1,7 +1,7 @@
 //! The tables the CLI prints for people: projects, servers and deployments, in columns.
 
 use weft_contracts::{
-    AppView, DeploymentStatus, DeploymentView, DomainView, MoveView, ProjectView, ServerView,
+    AppView, DeploymentStatus, DeploymentView, DomainView, MoveView, ProjectView, RunsOnView, ServerView,
 };
 
 pub(crate) fn table(projects: &[ProjectView]) -> String {
@@ -109,6 +109,24 @@ fn forwards(domain: &DomainView) -> Vec<String> {
     }
 }
 
+/// Where a production spread across the team's servers runs (decision 0178): `running on srv_1 and srv_2`, its home
+/// first, then each spread not serving yet or any more: `; srv_3 starting`. None while it runs on its home alone.
+fn runs_on(on: &[RunsOnView]) -> Option<String> {
+    let serves = |r: &&RunsOnView| matches!(r.runs_as.as_str(), "home" | "serving");
+    let serving: Vec<String> = on.iter().filter(serves).map(|r| r.server.clone()).collect();
+    let others: Vec<String> =
+        on.iter().filter(|r| !serves(r)).map(|r| format!("{} {}", r.server, r.runs_as)).collect();
+    let mut line = match serving.split_last() {
+        None => return None,
+        Some((last, [])) => format!("running on {last}"),
+        Some((last, rest)) => format!("running on {} and {last}", rest.join(", ")),
+    };
+    if !others.is_empty() {
+        line.push_str(&format!("; {}", others.join(", ")));
+    }
+    Some(line)
+}
+
 /// A failed build's reason on one line: the last line of its output, usually the error itself, after the build server
 /// it failed on when it failed on one (decision 0094: `built on srv_b: ...`).
 fn failure(error: &str) -> Option<String> {
@@ -138,6 +156,9 @@ pub(crate) fn deployments(list: &[DeploymentView]) -> String {
         let mut row =
             format!("{live} {:<id_width$}  {:<branch_width$}  {status:<8}  {}", d.id, d.branch, d.url);
         if let Some(line) = d.app.as_ref().and_then(sleeping) {
+            row.push_str(&format!("\n    {line}"));
+        }
+        if let Some(line) = runs_on(&d.runs_on) {
             row.push_str(&format!("\n    {line}"));
         }
         if let Some(reason) = d.error.as_deref().and_then(failure) {
