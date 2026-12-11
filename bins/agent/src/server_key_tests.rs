@@ -112,7 +112,9 @@ fn is_the_file_a_new_install_removes() {
     };
     let script = weft_application::install_script(&settings).unwrap();
     assert!(script.contains("WEFT_DATA_DIR=/var/lib/weft\n"));
-    assert!(script.contains(&format!("rm -f /var/lib/weft/{FILE}\n")), "so the install's key wins");
+    // The call key goes with it, so the install's key binds the one this agent makes next (decision 0181).
+    let removes = format!("rm -f /var/lib/weft/{FILE} /var/lib/weft/{}\n", crate::call_signing::FILE);
+    assert!(script.contains(&removes), "so the install's key wins");
 }
 
 /// A control plane that answers `calls` calls, the first handing `handed` over, and keeps what each was signed with.

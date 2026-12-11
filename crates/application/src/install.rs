@@ -200,8 +200,9 @@ WEFT_SETTINGS
 echo "WEFT_ROUTER_URL=http://127.0.0.1:$http_port" >> /etc/weft/agent.env
 chown root:weft /etc/weft/agent.env
 chmod 0640 /etc/weft/agent.env
-# The key an agent kept through a change of the control plane's secret key gives way to this one (decision 0176).
-rm -f /var/lib/weft/server-key
+# The key an agent kept through a change of the control plane's secret key gives way to this one (decision 0176), and
+# the agent makes a new call key, which this install's key binds (decision 0181).
+rm -f /var/lib/weft/server-key /var/lib/weft/call-key
 umask 022
 cat > /etc/weft/router.env <<WEFT_PORTS
 WEFT_DATA_DIR=/var/lib/weft

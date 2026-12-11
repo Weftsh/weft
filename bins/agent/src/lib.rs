@@ -19,6 +19,7 @@ mod build_hooks;
 mod caches;
 mod caches_files;
 mod caches_keep;
+mod call_signing;
 mod claimed;
 mod client;
 pub mod config;
