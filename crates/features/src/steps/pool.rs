@@ -23,7 +23,7 @@ pub(super) const WITHIN: Duration = Duration::from_secs(30);
 #[derive(Debug, Default)]
 pub(crate) struct Pool {
     /// The port every router listens on, each at its own server's address.
-    port: Option<u16>,
+    pub(super) port: Option<u16>,
     pub(super) servers: Vec<Server>,
     /// Where each server keeps its processes' records, by id, for the sampling.
     runs: Arc<Mutex<Vec<(String, PathBuf)>>>,
@@ -45,8 +45,10 @@ impl Drop for Pool {
 #[derive(Debug)]
 pub(super) struct Server {
     pub(super) id: String,
-    /// Its agent's own loop, stopped as the scenario ends.
-    _running: Running,
+    /// Its agent's own loop, stopped as the scenario ends, or when a scenario cuts the server off.
+    pub(super) running: Option<Running>,
+    /// The agent the loop runs, held here too: cut off, its loop stopped, it still runs its apps.
+    _agent: Arc<weft_agent::Agent>,
     pub(super) router: Arc<weft_router::RouterState>,
     pub(super) fetched: Fetches,
     pub(super) data: super::server_data::ServerData,
@@ -132,14 +134,16 @@ pub(super) async fn join_at(
         channel,
     };
     let started = start(world, kit).await;
-    let loop_ = running(world, Arc::new(started.agent));
+    let agent = Arc::new(started.agent);
+    let loop_ = running(world, Arc::clone(&agent));
     let run = started.data.path().join("run");
     let pool = world.pool.get_or_insert_with(Pool::default);
     pool.port = Some(port);
     pool.runs.lock().unwrap().push((id.to_owned(), run));
     pool.servers.push(Server {
         id: id.to_owned(),
-        _running: loop_,
+        running: Some(loop_),
+        _agent: agent,
         router: started.router_state,
         fetched,
         data: started.data,
@@ -191,14 +195,14 @@ fn runs_one(run: &Path, prefix: &str) -> bool {
 }
 
 /// Time passed for the pool's servers too: as they would have in that time, each calls in again, its held claim
-/// answered, so the control plane has heard from it since.
+/// answered, so the control plane has heard from it since; each but one a scenario cut off.
 pub(crate) async fn everyone_calls_in(world: &Weft) {
     let Some(pool) = &world.pool else { return };
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     let now = state.clock.now();
     state.changes.announce(None).await;
     let deadline = Instant::now() + WITHIN;
-    for server in &pool.servers {
+    for server in pool.servers.iter().filter(|server| server.running.is_some()) {
         loop {
             let records = state.servers.list(&TeamId::first()).await.unwrap();
             if records.iter().any(|r| r.id.as_str() == server.id && r.last_seen >= now) {

@@ -177,6 +177,9 @@ The first release, 0.1.0, will hold everything below.
   projects its team has and however many teams there are.
 - Apps keep serving, and previews stay behind sign-in, while the control plane is down; a deploy waits until it is
   back.
+- A server that fails, its agent quiet for half a minute and its router answering nothing from outside, has its apps
+  started at once on the team's other servers that have room, each told once in the activity log. A server only cut
+  off from Weft, its router still answering, keeps them.
 - Tested through outages by `tools/chaos-test.sh` before each release: the control plane down, the bucket out of
   reach, the server cut off from the control plane, and the server restarting with everything on it killed. Every
   visitor is answered until the restart, the apps come back from what the server kept after it, and each part
