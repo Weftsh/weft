@@ -50,6 +50,9 @@ mod restarts;
 mod shipping;
 #[path = "snapshots.rs"]
 mod snapshots;
+#[path = "spreads.rs"]
+mod spreads;
+pub(crate) use spreads::{is_spread, spread_here};
 #[path = "starting.rs"]
 mod starting;
 #[path = "whole_log.rs"]
@@ -190,20 +193,21 @@ impl Apps {
     /// all of them are stopped and the reason is the build's failure.
     /// `replicas` of its web process, each healthy before the build counts as ready: as many as the revision it
     /// replaces runs, so a rolling deploy meets the same load with the same capacity.
-    /// `production` says whose limits they are held to until the routing table says.
+    /// `production` says whose limits they are held to until the routing table says; a spread runs its web alone.
     pub(crate) fn launch(
         &self,
-        project: &str,
-        revision: &str,
+        (project, revision): (&str, &str),
         spec: &DeploySpec,
         replicas: u32,
         production: bool,
+        spread: bool,
     ) -> Result<(), String> {
         let _turn = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
         let key = Upstreams::key(project, revision);
         self.held.launched(key.clone(), production);
         self.replica_states().insert(key, ReplicaState { count: replicas.max(1), ..ReplicaState::default() });
-        let wanted = wanted_processes([(project, revision, spec)], |_, _| replicas.max(1));
+        let mut wanted = wanted_processes([(project, revision, spec)], |_, _| replicas.max(1));
+        wanted.retain(|wanted| wanted.is_web() || !spread);
         for process in &wanted {
             if let Err(reason) = self.start(process) {
                 for started in &wanted {
@@ -248,8 +252,10 @@ impl Apps {
             .collect();
         let load = self.read_load();
         self.scale(table, &web_apps, load.as_ref());
-        let wanted =
+        let mut wanted =
             wanted_processes(specs.iter().map(|(p, r, spec)| (*p, *r, spec)), |p, r| self.replicas_of(p, r));
+        // A spread's crons, workers and jobs run at its home (decision 0178).
+        spreads::web_alone(&mut wanted, &spread_here(table));
         let actual = self.runtime.processes();
         // What went is no longer sent to, while it starts again below.
         if self.follow_running(&actual)

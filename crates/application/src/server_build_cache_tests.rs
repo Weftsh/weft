@@ -56,6 +56,7 @@ fn build(
         log: None,
         pushed: false,
         production: true,
+        release: true,
         image: "localhost/weft-prj_shop",
         toolchain: None,
         settings: None,

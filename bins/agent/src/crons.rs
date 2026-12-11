@@ -112,14 +112,16 @@ impl Crons {
         own_key(&self.data_dir)
     }
 
-    /// Each project's production build, if it was built on this server, with the first host production
-    /// answers on (its platform host comes before its custom domains).
+    /// Each project's production build, if it was built on this server and this is its home, with the first host
+    /// production answers on (its platform host comes before its custom domains).
     fn production_here(&self, table: &RoutingTable) -> Vec<(String, String, String, DeploySpec)> {
         let mut seen = BTreeSet::new();
         // A private project's production too (decision 0167): its router answers this server's own calls to it.
         table
             .every_route()
             .filter(|route| route.environment == RouteEnvironment::Production)
+            // A spread's crons run at its home alone (decision 0178).
+            .filter(|route| route.spread_from.is_none())
             .filter(|route| seen.insert(route.project.clone()))
             .filter_map(|route| {
                 let path = self
@@ -263,5 +265,28 @@ mod tests {
         let crons = Crons::new(data.path().join("missing"), "http://127.0.0.1:1");
         let refused = crons.take(&RoutingTable::default(), (99, 100)).unwrap_err();
         assert!(refused.contains("no cron runs"), "{refused}");
+    }
+
+    #[test]
+    fn runs_the_crons_of_each_production_this_server_is_home_to_and_none_of_a_spread() {
+        let data = TempDir::new("agent-crons-spread");
+        for project in ["prj_1", "prj_2"] {
+            let builds = data.path().join("builds").join(project);
+            std::fs::create_dir_all(&builds).unwrap();
+            let mut spec = DeploySpec::empty(weft_domain::ConfigKind::Vercel);
+            let task = weft_domain::CronTask::Path("/api/tidy".to_owned());
+            spec.crons.push(weft_domain::Cron { task, schedule: "* * * * *".to_owned() });
+            std::fs::write(builds.join("rev_1.deploy.json"), serde_json::to_vec(&spec).unwrap()).unwrap();
+        }
+        let table: RoutingTable = serde_json::from_value(serde_json::json!({"routes": [
+            {"host": "shop.weft.test", "project": "prj_1", "revision": "rev_1", "environment": "production",
+             "spread_from": "srv_home"},
+            {"host": "blog.weft.test", "project": "prj_2", "revision": "rev_1", "environment": "production"}
+        ]}))
+        .unwrap();
+        let due =
+            Crons::new(data.path().to_path_buf(), "http://127.0.0.1:1").take(&table, (99, 100)).unwrap();
+        let hosts: Vec<&str> = due.iter().map(|due| due.host.as_str()).collect();
+        assert_eq!(hosts, ["blog.weft.test"], "shop's crons run at its home alone");
     }
 }

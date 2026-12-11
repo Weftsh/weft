@@ -50,6 +50,7 @@ fn built_with(hooks: Option<&PutHook<'_>>, runner: &ScriptedRunner, routing: &st
         log: None,
         pushed: false,
         production: true,
+        release: true,
         image: "localhost/weft-prj_site",
         toolchain: None,
         settings: None,

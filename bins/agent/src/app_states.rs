@@ -70,6 +70,7 @@ pub(crate) fn serving(
         };
         limits.insert(key, merged);
     }
+    let spreads = crate::apps::spread_here(table);
     let mut serving = Vec::new();
     for ((project, revision), limit) in limits {
         let key = Upstreams::key(project, revision);
@@ -80,6 +81,10 @@ pub(crate) fn serving(
             _ if apps.is_frozen(project, revision) => Awake::Frozen,
             Some("frozen") => Awake::Frozen,
             Some("waking") => Awake::Waking,
+            // A spread runs once a replica listens; until then its home serves its visitors (decision 0178).
+            _ if spreads.contains(&key) && spec.web().is_some() && !apps.listens(project, revision) => {
+                Awake::Waking
+            }
             _ => Awake::Running,
         };
         let app = ServerApp {
