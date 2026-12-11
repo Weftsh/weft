@@ -1,0 +1,72 @@
+# 0185: A server keeps a floor of free disk
+
+Date: 2026-12-11. Status: accepted. Adds to decisions 0017 (freezing and waking), 0036 (building again a revision a
+server lacks), 0047 (an app's own folder, the one part of the server's disk it may change), 0082 (writes to local
+disk, measured and shown) and 0097 (what servers say of the apps they serve).
+
+## Question
+
+An app may write to its own folder on its server (0047), and Weft measures and shows what it wrote (0082), but nothing
+held it back (the threat model's gap 22). One app that writes without end, by a bug or on purpose, fills the server's
+disk, and then every other app on the server fails its writes, its builds fail, its agent cannot keep its records and
+its router cannot keep its minutes. The PRD asks for stateless apps and a warning when one writes to local disk; it
+names no limit. How does one app's writing stay its own problem?
+
+## Decision
+
+Each agent keeps a floor of free disk on the filesystem its data folder is on, where every app's folder, every build,
+snapshot and log of the server is, as Kubernetes' kubelet keeps one for a node (`nodefs.available<10%`,
+`nodefs.inodesFree<5%`, its eviction defaults).
+
+- **The floor**: 10% of the space and 5% of the inodes. `WEFT_DISK_FLOOR` sets the space's percent, from 1 to 50; the
+  inodes' floor is half of it, and at least 1%. Any other value stops the agent as it starts.
+- **Looked at every second**, by `statvfs`, on a thread of its own: a call the kernel answers from memory.
+- **Under the floor, the agent first frees what Weft can make again**: the builds of revisions it no longer routes,
+  made more than an hour ago, run by no process and not waiting to be kept in the team's bucket (0046), oldest first,
+  until the disk is above the floor. A rollback to one builds it again, from the team's bucket or from the same commit,
+  as on a server that never had it (0036).
+- **Then it stops the writer.** It measures each running app's folder (each file changed since its build was kept
+  there, its size and how many, no folder left out as 0082 leaves out caches), and again at its next look, a second on,
+  and stops the app whose folder grew most in what is short (bytes, or files when it is inodes), if any grew at all. It
+  does so at each look while the disk stays under the floor. An app that wrote nothing is never stopped: stopping it
+  frees nothing, since its files are kept.
+- **A stopped app stays stopped, with its files.** The agent writes it down in `<data>/filled-disk.json` before its
+  processes stop, under the lock its turns, freezes and wakes take (`specs/tla/DiskFloor.tla`), so neither its turn,
+  nor the next agent after a restart, nor its restart after a crash starts it again; a freeze of it does nothing and a
+  wake of it fails. Its router answers its visitors 503: "This app was stopped: it was filling its server's disk." The
+  agent writes into the project's logs what it stopped and why.
+- **It says so everywhere a deployment's state is shown.** Its server reports it as `stopped`, which the control plane
+  shows as `failed` with why (`deployments.list` in the API, the MCP tools, `weft deployments list`, the dashboard).
+  A stopped production fails its uptime checks, which mail the team that production is down (0100).
+- **A deploy starts it again**: the new revision runs as any does. Once its revision is no longer routed here, the
+  server forgets it was stopped, so a rollback to it is a person's choice to run it again.
+- **Nothing new starts under the floor**: a build, a one-off command or a command cron claimed while the disk is under
+  it fails at once, saying how full the disk is and what the server keeps free.
+
+## Why
+
+- A floor on the whole disk needs nothing of the filesystem (no quotas, which ext4 and XFS take only when mounted for
+  them, no loop device per app) and nothing a person has to set per app; it is how Kubernetes holds a node.
+- Stopping the app that grew most stops the one doing the harm, and never one whose files are only large: the growth is
+  measured between two looks a second apart, not taken from totals.
+- Keeping its files keeps whatever it meant to keep: a person can read them, move them to the team's bucket and deploy
+  again. Removing them would make a full disk lose data.
+- What Weft can make again goes first, as kubelet removes unused images before it evicts a pod: builds of revisions no
+  longer routed would otherwise pile up on a server for good.
+
+## What this leaves
+
+- **A writer faster than the margin** fills the disk between two looks: 10% of a 25 GB disk is 2.5 GB, written in the
+  two seconds a stop can take only above a gigabyte a second.
+- **A build, a one-off command or a cron already running** when the disk crosses the floor runs on to its time limit.
+  A build that fails or a command that ends has its folder removed; a build that succeeds is kept whole, however
+  large.
+- **A folder deployed by a team with no bucket** cannot be built again once its build is removed: the control plane
+  holds its upload only until its build ends (0096), so a rollback to it does not run on that server, and the folder is
+  deployed again instead. A team with a bucket keeps every build there.
+- **No share of the disk per app**: one app may use all of it above the floor. The PRD names no limit per app, and
+  Kubernetes' per-pod one needs each pod to ask for its storage.
+- **A frozen app's snapshot** is written to the disk where the server keeps them; freezing is not refused under the
+  floor.
+- **The server's page does not show its disk.** What is short shows where it bites: a stopped app's state, a build's
+  failure, and the agent's log.

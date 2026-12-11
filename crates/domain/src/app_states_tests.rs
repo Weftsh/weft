@@ -50,7 +50,7 @@ fn a_frozen_or_waking_app_says_so_and_is_never_idle() {
 
 #[test]
 fn reads_what_it_writes_and_takes_idle_as_running() {
-    for awake in [Awake::Frozen, Awake::Waking, Awake::Running] {
+    for awake in [Awake::Stopped, Awake::Frozen, Awake::Waking, Awake::Running] {
         assert_eq!(Awake::parse(awake.as_str()), Some(awake));
     }
     assert_eq!(Awake::parse("idle"), Some(Awake::Running));
@@ -67,9 +67,20 @@ fn counts_a_servers_apps_by_their_state_now() {
             app(Awake::Running, 5, Some(15)),
             app(Awake::Frozen, 30, Some(15)),
             app(Awake::Frozen, 60, Some(15)),
+            app(Awake::Stopped, 60, Some(15)),
         ],
     };
-    assert_eq!(said.counts(NOW), StateCounts { running: 1, idle: 1, frozen: 2, waking: 0 });
+    assert_eq!(said.counts(NOW), StateCounts { running: 1, idle: 1, frozen: 2, waking: 0, stopped: 1 });
+}
+
+#[test]
+fn an_app_its_server_stopped_for_filling_its_disk_has_failed_and_says_why() {
+    let stopped = app(Awake::Stopped, 120, Some(15));
+    assert_eq!(stopped.state(NOW), AppState::Failed);
+    assert_eq!((stopped.idle_for(NOW), stopped.freezes_in(NOW)), (None, None));
+    assert!(stopped.why().is_some_and(|why| why.contains("disk") && why.contains("Deploy it again")));
+    assert_eq!(app(Awake::Running, 0, None).why(), None);
+    assert_eq!(app(Awake::Frozen, 0, None).why(), None);
 }
 
 #[test]

@@ -44,6 +44,7 @@ pub mod custom_domain;
 pub mod default_routes;
 mod deploy_regex;
 pub mod deploy_spec;
+pub mod disk_floor;
 pub mod disk_writes;
 pub mod dns;
 pub mod dns_challenge;
@@ -159,7 +160,7 @@ pub use app_key::{
     API_VARIABLE, AppAsks, AppKey, AppRefused, KEY_VARIABLE, PLAIN_VARIABLES, PROJECT_VARIABLE,
 };
 pub use app_ports::{APP_PORTS, FIREWALL_TABLE, firewall_rules};
-pub use app_states::{Awake, IDLE_AFTER, Room, ServerApp, ServerApps, StateCounts, most_awake};
+pub use app_states::{Awake, IDLE_AFTER, Room, STOPPED_WHY, ServerApp, ServerApps, StateCounts, most_awake};
 pub use autoscale::{HoldReason, Pool, PoolServer, PoolState, Scaling, ScalingPolicy, still_valid};
 pub use autoscale_load::{AppLoad, Busy, ServerLoad};
 pub use autoscale_spread::spreading;
@@ -198,6 +199,7 @@ pub use deploy_spec::{
     FunctionRule, HeaderRule, ImageSettings, Redirect, Rewrite, RouteCondition, Service, ServiceKind,
     UrlStyle,
 };
+pub use disk_floor::{DiskFloor, DiskFloorError, FreeDisk, Short, Written, grew_most};
 pub use disk_writes::{DiskWrites, MOST_PLACES};
 pub use dns::{RECORD_TTL_SECONDS, Zone, ZoneChange, wanted_zone, zone_changes};
 pub use dns_challenge::{
