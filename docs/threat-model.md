@@ -186,9 +186,10 @@ Each is stated as the code is today, with where it is tracked. "Not tracked" mea
    `docs/self-hosting.md`).
 5. **Bypass tokens never run out**; they work until revoked (0019; no expiry in `crates/contracts/src/bypass.rs`).
    Not tracked as a gap.
-6. **A dead server's apps are not started elsewhere.** A drain needs the server's agent; a server that never comes back
-   keeps its apps and cannot be removed while they are there (`docs/self-hosting.md`, "A server goes offline";
-   `ROADMAP.md`, "For GA").
+6. **A failed server's apps start elsewhere, but an app runs on one server at a time.** Its visitors reach nothing
+   from the moment the server fails until another server serves the app: about a minute and a half at most, and
+   longer for an app no other server has room for (0177; `docs/self-hosting.md`, "A server goes offline"). Replicas
+   across servers are still to come (`ROADMAP.md`, "For GA").
 7. **Weft's own name server needs a control plane up.** Records last 60 s, so visitors stop finding apps by name about
    a minute after the last control plane stops; custom domains and `sslip.io` names are not affected
    (`docs/self-hosting.md`, "The control plane is down").
