@@ -58,6 +58,8 @@ pub struct AppState<S: Stores> {
     pub networks: Arc<S::Networks>,
     /// What a hosted control plane holds back (decision 0088): nothing, self-hosted.
     pub abuse: crate::config::AbuseSettings,
+    /// When each caller, team and server may next call the API (decision 0184): this control plane's own count.
+    pub(crate) api_counts: Arc<crate::api_limits::ApiCounts>,
     /// Stripe and its settings, when the operator bills (decision 0087); `None` charges, asks for and refuses nothing.
     pub(crate) stripe: Option<crate::billing::Billed>,
     pub buckets: crate::buckets::Opener,
@@ -173,6 +175,7 @@ impl<S: Stores> AppState<S> {
             app_states: Arc::new(stores.22),
             networks: Arc::new(stores.23),
             abuse: config.abuse,
+            api_counts: Arc::default(),
             stripe: None,
             buckets: crate::buckets::Opener::S3 { private: config.private_buckets },
             providers: crate::cloud::providers(&config.cloud_apis),
@@ -249,6 +252,7 @@ impl<S: Stores> Clone for AppState<S> {
             app_states: Arc::clone(&self.app_states),
             networks: Arc::clone(&self.networks),
             abuse: self.abuse,
+            api_counts: Arc::clone(&self.api_counts),
             stripe: self.stripe.clone(),
             buckets: self.buckets.clone(),
             providers: self.providers.clone(),

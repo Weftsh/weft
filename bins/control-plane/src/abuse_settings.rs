@@ -1,21 +1,26 @@
 //! `WEFT_SIGN_UP_MIN_ACCOUNT_DAYS`, `WEFT_PROJECTS_PER_DAY` and `WEFT_SERVERS_PER_DAY` (decision 0088): a hosted
-//! control plane's abuse controls, each a whole number of at least 1, and each off when unset.
+//! control plane's abuse controls, each a whole number of at least 1, and each off when unset; and the API's limits
+//! (decision 0184), which every control plane holds callers to.
 
 use weft_domain::allowance::Allowances;
 
+use crate::api_limits::ApiLimits;
 use crate::config::ConfigError;
 
-/// What a hosted control plane holds back; nothing, on a self-hosted one.
+/// What a control plane holds back: on a self-hosted one, only each caller's rate on the API.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct AbuseSettings {
     /// How many days old a GitHub account must be for a team of its own; any, when `None`.
     pub min_account_days: Option<u32>,
     /// How many projects and servers a team may add in a day.
     pub per_day: Allowances,
+    /// How many requests the API takes from each caller, team and server (decision 0184).
+    pub api: ApiLimits,
 }
 
 impl AbuseSettings {
-    /// What the control plane says of them as it starts; nothing when none is set, as on a self-hosted one.
+    /// What the control plane says of the hosted controls as it starts; nothing when none is set, as on a self-hosted
+    /// one. The API's limits say themselves (`ApiLimits::said`).
     pub fn said(&self) -> Option<String> {
         let mut held = Vec::new();
         if let Some(days) = self.min_account_days {
@@ -52,6 +57,7 @@ pub(crate) fn abuse(
             projects: count(get, "WEFT_PROJECTS_PER_DAY")?,
             servers: count(get, "WEFT_SERVERS_PER_DAY")?,
         },
+        api: crate::api_limits::api_limits(get)?,
     };
     if settings.min_account_days.is_some() && !open_sign_up {
         return Err(ConfigError::AgeWithoutSignUp);
@@ -97,7 +103,10 @@ mod tests {
             true,
         );
         let per_day = Allowances { projects: Some(10), servers: Some(3) };
-        assert_eq!(read, Ok(AbuseSettings { min_account_days: Some(30), per_day }));
+        assert_eq!(
+            read,
+            Ok(AbuseSettings { min_account_days: Some(30), per_day, ..AbuseSettings::default() })
+        );
     }
 
     #[test]
@@ -115,6 +124,7 @@ mod tests {
         let all = AbuseSettings {
             min_account_days: Some(30),
             per_day: Allowances { projects: Some(10), servers: Some(1) },
+            api: ApiLimits::default(),
         };
         assert_eq!(
             all.said().as_deref(),

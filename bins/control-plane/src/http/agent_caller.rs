@@ -68,6 +68,9 @@ pub(super) async fn require_agent<S: Stores>(
         if let Some(refusal) = admitted(&state, &called, presented.as_deref()).await {
             return refusal;
         }
+        if let Some(refusal) = super::api_limits::hold_server(&state, &called.key.server) {
+            return refusal;
+        }
         server_key::record(&state, &called).await;
         let caller = AgentCaller { team: called.key.team.clone(), server: Some(called.key.server.clone()) };
         (request, caller, Some(called))

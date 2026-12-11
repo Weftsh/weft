@@ -260,7 +260,8 @@ impl Client {
     pub(crate) fn routes(&self) -> Result<(RoutingTable, Option<String>), ApiError> {
         // Server ids are `srv_` and letters and digits: nothing in one needs escaping in a query.
         let path = format!("/v1/agent/routes?server={}", self.server);
-        let response = self.signed(self.agent.get(format!("{}{path}", self.base)), "GET", &path, b"").call();
+        let url = format!("{}{path}", self.base);
+        let response = self.sent(|| self.signed(self.agent.get(&url), "GET", &path, b"").call());
         let etag = response
             .as_ref()
             .ok()
@@ -272,15 +273,18 @@ impl Client {
 
     /// The team's bucket, if it connected one (decision 0046).
     pub(crate) fn storage(&self) -> Result<AgentStorage, ApiError> {
-        let path = "/v1/agent/storage";
-        self.read(self.signed(self.agent.get(format!("{}{path}", self.base)), "GET", path, b"").call())
+        let (path, url) = ("/v1/agent/storage", format!("{}/v1/agent/storage", self.base));
+        self.read(self.sent(|| self.signed(self.agent.get(&url), "GET", path, b"").call()))
     }
 
     /// A folder uploaded to deploy that the control plane holds (decision 0096), at `path`: at most `bytes` and one
     /// more, given as long as 100 MB takes on a slow link.
     pub(crate) fn folder(&self, path: &str, bytes: u64) -> Result<Vec<u8>, String> {
-        let request = self.signed(self.agent.get(format!("{}{path}", self.base)), "GET", path, b"");
-        let answer = request.config().timeout_global(Some(crate::folder::FETCH_WITHIN)).build().call();
+        let url = format!("{}{path}", self.base);
+        let answer = self.sent(|| {
+            let request = self.signed(self.agent.get(&url), "GET", path, b"");
+            request.config().timeout_global(Some(crate::folder::FETCH_WITHIN)).build().call()
+        });
         let mut answer =
             answer.map_err(|e| format!("cannot reach the control plane at {}: {e}", self.base))?;
         self.heard(answer.headers());
@@ -314,9 +318,12 @@ impl Client {
     }
 
     fn post<B: Serialize, T: DeserializeOwned>(&self, path: &str, body: &B) -> Result<T, ApiError> {
-        let body = json(body)?;
-        let post = self.signed(self.agent.post(format!("{}{path}", self.base)), "POST", path, &body);
-        self.read(post.content_type(JSON).send(&body))
+        let (body, url) = (json(body)?, format!("{}{path}", self.base));
+        self.read(
+            self.sent(|| {
+                self.signed(self.agent.post(&url), "POST", path, &body).content_type(JSON).send(&body)
+            }),
+        )
     }
 
     fn read<T: DeserializeOwned>(
@@ -357,6 +364,9 @@ fn now_ms() -> u64 {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
     u64::try_from(now.as_millis()).unwrap_or(u64::MAX)
 }
+
+#[path = "client_again.rs"]
+mod again;
 
 #[path = "client_challenges.rs"]
 mod challenges;

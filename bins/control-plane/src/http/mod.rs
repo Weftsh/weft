@@ -9,6 +9,7 @@ mod agent_caller;
 mod agent_updates;
 mod alerts;
 mod allowance;
+mod api_limits;
 mod app_key;
 mod app_states;
 mod auth;

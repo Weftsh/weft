@@ -68,3 +68,70 @@ fn one_request(
     (&stream).write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}").unwrap();
     (line.trim_end().to_owned(), headers, body)
 }
+
+#[test]
+fn sends_a_call_the_control_plane_held_back_again_once_its_wait_is_over() {
+    let dir = weft_testkit::TempDir::new("agent-held-back");
+    let listener = std::net::TcpListener::bind(("127.0.0.1", weft_testkit::free_port())).unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let caught =
+        std::thread::spawn(move || answering(&listener, &[held_back(0), held_back(0), ANSWERED.to_owned()]));
+    let client = Client::new(&base, "wsa1.key", "srv_1", (None, None), None, dir.path());
+    client.report_delivery("bgj_1", 1, Ok(200)).unwrap();
+    let lines = caught.join().unwrap();
+    assert_eq!(lines, vec!["POST /v1/agent/deliveries/bgj_1/report HTTP/1.1"; 3], "sent until it was taken");
+}
+
+#[test]
+fn gives_up_on_a_call_whose_wait_is_longer_than_it_waits() {
+    let dir = weft_testkit::TempDir::new("agent-held-back-long");
+    let listener = std::net::TcpListener::bind(("127.0.0.1", weft_testkit::free_port())).unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let longer = again::MOST_WAITED.as_secs() + 1;
+    let caught = std::thread::spawn(move || answering(&listener, &[held_back(longer)]));
+    let client = Client::new(&base, "wsa1.key", "srv_1", (None, None), None, dir.path());
+    let started = std::time::Instant::now();
+    let error = client.renew("job_1").unwrap_err();
+    assert_eq!(error.code, ErrorCode::RateLimited, "{}", error.message);
+    assert!(started.elapsed() < std::time::Duration::from_secs(10), "it did not wait");
+    assert_eq!(caught.join().unwrap().len(), 1);
+}
+
+/// What the control plane answers a call past its server's rate, waiting `seconds`.
+fn held_back(seconds: u64) -> String {
+    let body = r#"{"code":"rate_limited","message":"too many requests from srv_1's agent"}"#;
+    format!(
+        "HTTP/1.1 429 Too Many Requests\r\nretry-after: {seconds}\r\ncontent-type: application/json\r\n\
+         content-length: {}\r\nconnection: close\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+/// An answer that takes a call.
+const ANSWERED: &str = "HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}";
+
+/// Answers the requests `listener` is sent with `answers`, one each, in order: their request lines.
+fn answering(listener: &std::net::TcpListener, answers: &[impl AsRef<str>]) -> Vec<String> {
+    use std::io::{BufRead as _, Read as _, Write as _};
+    answers
+        .iter()
+        .map(|answer| {
+            let (stream, _) = listener.accept().unwrap();
+            let mut reader = std::io::BufReader::new(&stream);
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            let mut length = 0;
+            loop {
+                let mut header = String::new();
+                reader.read_line(&mut header).unwrap();
+                let Some((name, value)) = header.trim_end().split_once(':') else { break };
+                if name.eq_ignore_ascii_case("content-length") {
+                    length = value.trim().parse().unwrap();
+                }
+            }
+            reader.read_exact(&mut vec![0; length]).unwrap();
+            (&stream).write_all(answer.as_ref().as_bytes()).unwrap();
+            line.trim_end().to_owned()
+        })
+        .collect()
+}
