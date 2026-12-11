@@ -312,6 +312,13 @@ The first release, 0.1.0, will hold everything below.
   answers with the server's own key. The agent keeps that key where only it can read it, and once it has used it, the
   install key opens nothing: a copy from the user data, the install's files or a terminal is refused, and Weft logs
   that it was tried. Installing a server again gives it a key that works.
+- Each server's agent makes a key pair of its own when it is installed, kept where only it can read it, and signs every
+  call it makes to Weft with it, over what the call asks and when. The first install key it signs ties the key pair to
+  the server, and from then on neither the install key nor the server's own key opens anything for a call that key pair
+  did not sign: a copy of the agent's key taken from the server, a log or a backup is refused, as is a copy of the
+  install used by anyone after the agent, and a signed call sent again more than five minutes after it was signed, or
+  with another path or body. A server installed before this ties the key pair its agent signs with first. Installing a
+  server again ties the new agent's key pair.
 
 ### Ways in
 

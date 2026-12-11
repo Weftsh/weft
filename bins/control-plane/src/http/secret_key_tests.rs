@@ -97,11 +97,24 @@ pub(super) fn server_key(key: &str) -> String {
 
 /// srv_1 asks for a build with `key`: how it was answered, the build it was handed, and the key handed back to it.
 pub(super) async fn claimed(app: &axum::Router, key: &str) -> (StatusCode, Value, Option<String>) {
-    let request = Request::post("/v1/agent/claim")
-        .header(header::AUTHORIZATION, format!("Bearer {key}"))
-        .header(header::CONTENT_TYPE, "application/json")
-        .body(Body::from(json!({"server": "srv_1"}).to_string()))
-        .unwrap();
+    claimed_as(app, key, None).await
+}
+
+/// A claim for `srv_1` with `key`, signed with `agent`'s key pair at the test clock's time when given (decision 0181).
+pub(super) async fn claimed_as(
+    app: &axum::Router,
+    key: &str,
+    agent: Option<&weft_adapter_crypto::Ed25519Signer>,
+) -> (StatusCode, Value, Option<String>) {
+    let (path, body, bearer) =
+        ("/v1/agent/claim", json!({"server": "srv_1"}).to_string(), format!("Bearer {key}"));
+    let signed = agent.map(|agent| {
+        super::call_signature::tests::sign(agent, "POST", path, body.as_bytes(), &bearer, 1_000)
+    });
+    let request = Request::post(path).header(header::AUTHORIZATION, &bearer);
+    let request =
+        signed.into_iter().flatten().fold(request, |request, (name, value)| request.header(name, value));
+    let request = request.header(header::CONTENT_TYPE, "application/json").body(Body::from(body)).unwrap();
     let response = app.clone().oneshot(request).await.unwrap();
     let status = response.status();
     let handed = response.headers().get(SERVER_KEY_HEADER).map(|value| value.to_str().unwrap().to_owned());
@@ -145,7 +158,8 @@ async fn a_switched_control_plane_answers_an_install_key_made_before_the_switch_
         5,
     );
     let switched = router(state().with_secret_keys(keys(NEW, &[(BEFORE, OLD)])));
-    let (status, _, handed) = claimed(&switched, &install).await;
+    let agent = weft_adapter_crypto::Ed25519Signer::ephemeral();
+    let (status, _, handed) = claimed_as(&switched, &install, Some(&agent)).await;
     assert_eq!((status, handed), (StatusCode::OK, Some(server_key(NEW))));
 }
 

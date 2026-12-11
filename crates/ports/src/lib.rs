@@ -102,7 +102,7 @@ pub use ids::Ids;
 pub use image_builds::{ImageBuild, ImageBuildError, ImageBuilder};
 pub use images::{FetchError, ImageError, ImageFetcher, ImageOptimizer};
 pub use import::{ImportError, ImportedProject, ImportedVariable, Importer};
-pub use install_keys::{InstallAdmission, InstallKeyStore};
+pub use install_keys::{InstallAdmission, InstallKeyStore, OwnAdmission};
 pub use jobs::{JobQueue, JobQueueError};
 pub use keyed::{InService, KeyedRevisions, KeyedServers, ServerOnKey};
 pub use logs::{

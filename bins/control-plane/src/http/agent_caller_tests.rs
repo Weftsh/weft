@@ -2,12 +2,13 @@
 
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
+use weft_adapter_crypto::Ed25519Signer;
 use weft_application::ServerKeys;
 use weft_domain::{ServerId, TeamId};
 use weft_ports::ServerStore;
 
 use super::super::router;
-use super::super::secret_key_tests::claimed;
+use super::super::secret_key_tests::claimed_as;
 use super::super::tests::{TOKEN, call, state};
 
 fn key_for(state: &crate::state::AppState<crate::state::InMemory>, team: &str, server: &str) -> String {
@@ -203,34 +204,52 @@ fn install_key_for(
     keys.issue_install(&TeamId::first(), &ServerId::parse(server).unwrap(), stamp)
 }
 
-/// An install key (decision 0180) is answered with the server's own key, and works, however often its answer is
-/// lost, until that key is used; from then on it is spent, and says how to get the server going again.
+/// An install key (decision 0180) is answered with the server's own key, however often its answer is lost, for the
+/// agent whose key pair its first call was signed with (decision 0181), even once that agent has used the server's own
+/// key; for anyone else it is taken, and says how to get the server going again.
 #[tokio::test]
-async fn an_install_key_works_until_the_servers_own_key_it_hands_over_is_used() {
+async fn an_install_key_works_for_the_agent_that_first_used_it_alone() {
     let (app, state) = waiting_deploy().await;
     let (install, own) = (install_key_for(&state, "srv_1", 5), key_for(&state, "team_default", "srv_1"));
+    let (agent, thief) = (Ed25519Signer::ephemeral(), Ed25519Signer::ephemeral());
     for _ in 0..2 {
-        let (status, _, handed) = claimed(&app, &install).await;
+        let (status, _, handed) = claimed_as(&app, &install, Some(&agent)).await;
         assert_eq!((status, handed.as_deref()), (StatusCode::OK, Some(own.as_str())));
     }
-    let (status, _, handed) = claimed(&app, &own).await;
+    let (status, _, handed) = claimed_as(&app, &own, Some(&agent)).await;
     assert_eq!((status, handed), (StatusCode::OK, None), "the server's own key needs no other");
-    let (status, answer, handed) = claimed(&app, &install).await;
+    let (status, _, handed) = claimed_as(&app, &install, Some(&agent)).await;
+    assert_eq!((status, handed.as_deref()), (StatusCode::OK, Some(own.as_str())), "only its agent signs so");
+    let (status, answer, handed) = claimed_as(&app, &install, Some(&thief)).await;
     assert_eq!((status, handed), (StatusCode::UNAUTHORIZED, None), "{answer}");
-    assert!(answer["message"].as_str().unwrap().contains("install it again"), "{answer}");
-    assert_eq!(claimed(&app, &own).await.0, StatusCode::OK, "the server goes on with its own key");
+    assert!(answer["message"].as_str().unwrap().contains("Install the server again"), "{answer}");
+    assert_eq!(
+        claimed_as(&app, &own, Some(&agent)).await.0,
+        StatusCode::OK,
+        "the server goes on with its own key"
+    );
 }
 
-/// Installing a server again makes a later install key, which works though the server's own key spent the first.
+/// Installing a server again makes a later install key, which binds its new agent's key pair; the older install's key
+/// is spent and the old agent's pair opens nothing.
 #[tokio::test]
 async fn installing_a_server_again_hands_it_a_key_that_works() {
     let (app, state) = waiting_deploy().await;
     let own = key_for(&state, "team_default", "srv_1");
-    assert_eq!(claimed(&app, &install_key_for(&state, "srv_1", 5)).await.0, StatusCode::OK);
-    assert_eq!(claimed(&app, &own).await.0, StatusCode::OK);
-    let (status, _, handed) = claimed(&app, &install_key_for(&state, "srv_1", 6)).await;
+    let (old, new) = (Ed25519Signer::ephemeral(), Ed25519Signer::ephemeral());
+    assert_eq!(claimed_as(&app, &install_key_for(&state, "srv_1", 5), Some(&old)).await.0, StatusCode::OK);
+    assert_eq!(claimed_as(&app, &own, Some(&old)).await.0, StatusCode::OK);
+    let (status, _, handed) = claimed_as(&app, &install_key_for(&state, "srv_1", 6), Some(&new)).await;
     assert_eq!((status, handed.as_deref()), (StatusCode::OK, Some(own.as_str())));
-    assert_eq!(claimed(&app, &install_key_for(&state, "srv_1", 5)).await.0, StatusCode::UNAUTHORIZED);
+    let spent = claimed_as(&app, &install_key_for(&state, "srv_1", 5), Some(&old)).await;
+    assert_eq!(spent.0, StatusCode::UNAUTHORIZED, "{}", spent.1);
+    assert!(spent.1["message"].as_str().unwrap().contains("install it again"), "{}", spent.1);
+    assert_eq!(
+        claimed_as(&app, &own, Some(&old)).await.0,
+        StatusCode::UNAUTHORIZED,
+        "the agent installed over"
+    );
+    assert_eq!(claimed_as(&app, &own, Some(&new)).await.0, StatusCode::OK);
 }
 
 /// An install key changed by hand, or signed by anyone but this control plane, is no key at all.
@@ -245,7 +264,7 @@ async fn refuses_an_install_key_changed_or_signed_by_someone_else() {
     );
     let later = install.replace(".5.", ".6.");
     for key in [later, forged, format!("{install}0"), install.replace("wse1.", "wsa1.")] {
-        let (status, answer, handed) = claimed(&app, &key).await;
+        let (status, answer, handed) = claimed_as(&app, &key, Some(&Ed25519Signer::ephemeral())).await;
         assert_eq!((status, handed), (StatusCode::UNAUTHORIZED, None), "{key}: {answer}");
     }
 }
@@ -262,7 +281,8 @@ async fn a_removed_servers_install_key_reaches_nothing() {
     let (active, draining) = (weft_domain::Standing::Active, weft_domain::Standing::Draining);
     assert!(state.servers.stand(&srv_1, active, draining, false).await.unwrap());
     assert!(state.servers.retire(&srv_1).await.unwrap());
-    let (status, answer, handed) = claimed(&app, &install_key_for(&state, "srv_1", 9)).await;
+    let agent = Ed25519Signer::ephemeral();
+    let (status, answer, handed) = claimed_as(&app, &install_key_for(&state, "srv_1", 9), Some(&agent)).await;
     assert_eq!((status, handed), (StatusCode::FORBIDDEN, None), "{answer}");
     assert!(answer["message"].as_str().unwrap().contains("srv_1 was removed"), "{answer}");
 }

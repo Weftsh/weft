@@ -24,8 +24,9 @@ pub struct MemoryServers(
     pub(crate) Mutex<BTreeMap<ServerId, weft_ports::KeyId>>,
     /// Productions' spreads, by project and server (`crate::spreads`).
     pub(crate) Mutex<BTreeMap<(ProjectId, ServerId), weft_domain::Spread>>,
-    /// How far each server's install keys have gone, by server and team (`crate::install_keys`).
-    pub(crate) Mutex<BTreeMap<(ServerId, TeamId), weft_domain::InstallStamps>>,
+    /// How far each server's install keys have gone and the call key bound to it, by server and team
+    /// (`crate::install_keys`).
+    pub(crate) Mutex<BTreeMap<(ServerId, TeamId), weft_domain::call_key::Binding>>,
 );
 
 /// A placement's key, in the order `placements` lists them: by project, then environment by name.

@@ -9,11 +9,12 @@ use weft_domain::{ServerId, TeamId};
 
 use super::agent::unavailable;
 use super::auth::bearer;
+use super::call_signature;
 use super::failure::Failure;
 use super::same;
 use super::server_key;
 use crate::state::{AppState, Stores};
-use weft_ports::{InstallAdmission, InstallKeyStore};
+use weft_ports::{InstallAdmission, InstallKeyStore, OwnAdmission};
 
 /// The agent behind a request: its team, and its server when its key names one.
 #[derive(Debug, Clone)]
@@ -46,23 +47,30 @@ impl AgentCaller {
     }
 }
 
-/// Agents use their own credentials, so a person's token can never act as a server and the other way round.
+/// Agents use their own credentials, so a person's token can never act as a server and the other way round. A key the
+/// control plane signed for a server also needs the call signed with the key pair its agent keeps, once one is bound to
+/// the server (decision 0181); the operator's token stays theirs alone.
 pub(super) async fn require_agent<S: Stores>(
     State(state): State<AppState<S>>,
-    mut request: Request,
+    request: Request,
     next: Next,
 ) -> Response {
-    let Some(token) = bearer(request.headers()) else { return refused() };
+    let Some(token) = bearer(request.headers()).map(str::to_owned) else { return refused() };
     let operators = state.agent_token.as_deref().is_some_and(|ours| same(token.as_bytes(), ours.as_bytes()));
-    let (caller, called) = if operators {
-        (AgentCaller { team: TeamId::first(), server: None }, None)
-    } else if let Some(called) = server_key::checked(&state, token) {
-        if let Some(refusal) = admitted(&state, &called).await {
+    let (mut request, caller, called) = if operators {
+        (request, AgentCaller { team: TeamId::first(), server: None }, None)
+    } else if let Some(called) = server_key::checked(&state, &token) {
+        let (request, presented) =
+            match call_signature::presented(request, state.clock.now().as_millis()).await {
+                Ok(read) => read,
+                Err(refusal) => return refusal,
+            };
+        if let Some(refusal) = admitted(&state, &called, presented.as_deref()).await {
             return refusal;
         }
         server_key::record(&state, &called).await;
         let caller = AgentCaller { team: called.key.team.clone(), server: Some(called.key.server.clone()) };
-        (caller, Some(called))
+        (request, caller, Some(called))
     } else {
         return refused();
     };
@@ -76,18 +84,27 @@ pub(super) async fn require_agent<S: Stores>(
 
 /// Whether a key the control plane signed may still call, and the answer when it may not. A key is never revoked by
 /// itself: its server is, when it is removed, destroyed or buried, and is asked after on every call, so a removed
-/// server's key stops at once on every control plane. An install key works until the server's own key, which its
-/// answers hand over, has been used (decision 0180); the server's own key, used, spends every install key before it.
-async fn admitted<S: Stores>(state: &AppState<S>, called: &server_key::Called) -> Option<Response> {
+/// server's key stops at once on every control plane. An install key works for the agent whose key pair its first call
+/// bound; the server's own key, signed with that pair, spends every older install key (decisions 0180, 0181). A server
+/// with no pair bound yet, installed before call keys, calls unsigned until its agent first signs.
+async fn admitted<S: Stores>(
+    state: &AppState<S>,
+    called: &server_key::Called,
+    presented: Option<&str>,
+) -> Option<Response> {
     let (server, team) = (&called.key.server, &called.key.team);
     let Some(stamp) = called.install else {
-        return match state.servers.own_key_used(server, team).await {
-            Ok(false) => None,
-            Ok(true) => Some(removed(server)),
+        return match state.servers.own_key_used(server, team, presented).await {
+            Ok(OwnAdmission::Admitted) => None,
+            Ok(OwnAdmission::Retired) => Some(removed(server)),
+            Ok(refused @ (OwnAdmission::Unsigned | OwnAdmission::OtherKey)) => {
+                Some(not_its_agent(server, team, refused))
+            }
             Err(error) => Some(unavailable(error).into_response()),
         };
     };
-    match state.servers.admit(server, team, stamp).await {
+    let Some(key) = presented else { return Some(unsigned_install(server, team)) };
+    match state.servers.admit(server, team, stamp, key).await {
         Ok(InstallAdmission::Accepted) => None,
         Ok(InstallAdmission::Retired) => Some(removed(server)),
         Ok(InstallAdmission::Spent) => {
@@ -96,8 +113,57 @@ async fn admitted<S: Stores>(state: &AppState<S>, called: &server_key::Called) -
             );
             Some(spent(server))
         }
+        Ok(InstallAdmission::Taken) => {
+            eprintln!(
+                "server keys: {server} of {team} called with an install key another agent's key pair took first, \
+                 refused: someone else may hold a copy of the install. Install the server again"
+            );
+            Some(taken(server))
+        }
         Err(error) => Some(unavailable(error).into_response()),
     }
+}
+
+/// The server's own key, from a call not signed by the key pair bound to the server: someone holding a copy of the key,
+/// or the agent of an install since replaced.
+fn not_its_agent(server: &ServerId, team: &TeamId, refused: OwnAdmission) -> Response {
+    let how = if refused == OwnAdmission::Unsigned { "unsigned" } else { "signed with another key pair" };
+    eprintln!("server keys: {server} of {team} called with its own key {how}, refused");
+    Failure::new(
+        ErrorCode::Unauthorized,
+        format!(
+            "this call carries {server}'s key {how}: the key opens nothing without the key pair its agent made when it \
+             was installed. If this is the server's own agent and it lost its data folder, install the server again"
+        ),
+    )
+    .into_response()
+}
+
+/// An install key on a call that is not signed: it works only for the agent whose key pair it binds.
+fn unsigned_install(server: &ServerId, team: &TeamId) -> Response {
+    eprintln!(
+        "server keys: {server} of {team} called with an install key unsigned, refused: its agent is older than the \
+         control plane"
+    );
+    Failure::new(
+        ErrorCode::Unauthorized,
+        "an install key works only on a call signed with the key pair the agent makes (decision 0181): this agent \
+         signs nothing, so it is older than the control plane. Install the server again with this control plane's \
+         release",
+    )
+    .into_response()
+}
+
+/// An install key whose install bound another agent's key pair first.
+fn taken(server: &ServerId) -> Response {
+    Failure::new(
+        ErrorCode::Unauthorized,
+        format!(
+            "this install key for {server} was first used by an agent with another key pair: someone else may hold a \
+             copy of the install. Install the server again"
+        ),
+    )
+    .into_response()
 }
 
 /// An install key that has done its work: someone holds the server's install files, or the server lost its own key.
@@ -132,3 +198,7 @@ fn refused() -> Response {
 #[cfg(test)]
 #[path = "agent_caller_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "agent_caller_keys_tests.rs"]
+mod keys_tests;

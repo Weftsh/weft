@@ -3,7 +3,9 @@ Feature: Installing Weft on a connected server
   agent and router only on a server that can run them: Ubuntu 24.04 or Debian 13, or later, with systemd 254 or
   later (decisions 0016 and 0091). The server's own key is kept the first time Weft connects; after that, Weft
   sends nothing to a server that presents another. The install leaves an install key on the server, which Weft
-  answers with the server's agent key and takes no more once the agent has used that (decision 0180).
+  answers with the server's agent key and takes no more once the agent has used that (decision 0180). The agent
+  makes a key pair of its own and signs every call with it; the first install key it signs binds that key pair to
+  the server, and neither key opens anything for a call the key pair did not sign (decision 0181).
 
   Background:
     Given the control plane is running
@@ -86,16 +88,31 @@ Feature: Installing Weft on a connected server
     But an agent holding that key is refused when it asks for work as srv_2
     And an agent holding that key with one character changed is refused
 
-  Scenario: The key an install leaves on a server stops working once the agent has the server's own key
+  Scenario: The key an install leaves on a server is answered with the server's own key, for its agent alone
     Given the server at 203.0.113.10 runs Ubuntu 24.04 and has Weft's key
     When I run `weft servers install srv_1`
-    Then an agent holding that key is handed the server's own key each time it asks for work as srv_1, until it uses it
+    Then an agent holding that key is handed the server's own key each time it asks for work as srv_1
     When the agent asks for work as srv_1 with the key it was handed
-    Then an agent holding that key is refused, and told to install the server again
+    Then someone else holding that key is refused, and told someone may hold a copy of the install
 
-  Scenario: Installing a server again gives it a key that works
+  Scenario: A copy of the server's own key opens nothing without the key pair its agent made
+    Given the server at 203.0.113.10 runs Ubuntu 24.04 and has Weft's key
+    And I ran `weft servers install srv_1`
+    And the agent asked for work as srv_1 with the key it was handed
+    Then someone holding a copy of the server's own key is refused, whether they sign nothing or sign with a key pair of their own
+    And the server's agent may still ask for work as srv_1
+
+  Scenario: A copy of the key an install leaves works only for the agent that used it first
+    Given the server at 203.0.113.10 runs Ubuntu 24.04 and has Weft's key
+    When I run `weft servers install srv_1`
+    Then an agent holding that key that signs nothing is refused, and told to install the server with this release
+    And an agent holding that key may ask for work as srv_1
+    But someone else holding that key is refused, and told someone may hold a copy of the install
+
+  Scenario: Installing a server again gives it a key that works, and the first install's key opens nothing
     Given the server at 203.0.113.10 runs Ubuntu 24.04 and has Weft's key
     And I ran `weft servers install srv_1`
     And the agent asked for work as srv_1 with the key it was handed
     When I run `weft servers install srv_1`
     Then an agent holding that key may ask for work as srv_1
+    But an agent holding the first install's key is refused, and told to install the server again
