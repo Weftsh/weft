@@ -1,7 +1,8 @@
 Feature: Share links
   A reviewer without GitHub opens a preview with a link someone on the team made: signed by the control plane,
   good for one project's previews until it runs out (seven days unless said, thirty at most). Share links work
-  only for a project that lets them in, and turning them off stops every link at once (decision 0020).
+  only for a project that lets them in, and turning them off stops every link at once (decision 0020). One link can
+  be revoked alone, and the team sees each link it made: the branch, who made it and until when (decision 0186).
 
   Background:
     Given the control plane is running
@@ -41,3 +42,44 @@ Feature: Share links
     When I run `weft share shop --branch feature/login`
     Then the command fails with exit code 6
     And it says "weft access allow shop share-links"
+
+  @pending
+  Scenario: Revoking one share link stops it, in a browser that already opened it too, and the others go on working
+    Given I ran `weft access allow shop share-links`
+    And the server refreshes its routes
+    And I ran `weft share shop --branch feature/login --days 3`
+    And someone opened the share link in a browser
+    And I ran `weft share shop --branch feature/login --days 5`
+    When I revoke the first share link
+    And the server refreshes its routes
+    And someone opens "feature-login--shop.preview.test/" again
+    Then the browser was never shown "The login preview"
+    When someone else opens the first share link in a browser
+    Then the browser was never shown "The login preview"
+    When someone else opens the share link in a browser
+    Then the browser shows "<h1>The login preview</h1>"
+
+  @pending
+  Scenario: The team sees each share link it made, and who revoked one
+    Given I ran `weft access allow shop share-links`
+    And I ran `weft share shop --branch feature/login --days 3`
+    And I ran `weft share shop --branch feature/login --days 5`
+    And I revoked the first share link
+    When I run `weft share-links list shop`
+    Then it prints the first share link's id
+    And it prints "feature/login"
+    And it prints "made by the operator's token"
+    And it prints "revoked by the operator's token"
+    And `weft activity` prints "the operator's token: share-links.revoke"
+
+  @pending
+  Scenario: Revoking a link twice changes nothing, and a link of another project is not found
+    Given I ran `weft access allow shop share-links`
+    And I ran `weft projects create blog --repo acme/blog`
+    And I ran `weft access allow blog share-links`
+    And I ran `weft share shop --branch feature/login`
+    And I revoked the first share link
+    When I revoke the first share link again
+    Then the command succeeds
+    When I revoke the first share link as a link of blog
+    Then the command fails with exit code 5

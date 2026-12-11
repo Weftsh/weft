@@ -340,6 +340,11 @@ The first release, 0.1.0, will hold everything below.
   and `weft deployments list` say why, and a deploy starts the new revision. Nothing new builds or runs while the disk
   is short, and the build or command says why. A self-hosted server's operator sets the floor (`WEFT_DISK_FLOOR`, a
   percent).
+- One share link can be stopped without stopping the others: `weft share-links revoke` (or the Access tab) revokes a
+  link, and every server refuses it within seconds, in a browser that already opened it too. `weft share-links list`
+  shows each link the project has that has not run out: the branch it opens, who made it, until when, and who revoked
+  it. `weft share` prints the new link's id. Links made before this cannot be revoked alone; they run out within 30
+  days, and turning share links off still stops them all.
 
 ### Ways in
 
