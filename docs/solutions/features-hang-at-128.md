@@ -25,6 +25,26 @@ too), and five runs after that commit passed in 26 s.
   (`getaddrinfo` with `AI_ADDRCONFIG`, `getifaddrs`), so a library resolving names on blocking threads is the next thing
   to rule out.
 
+## Again, on 11 December 2026
+
+A local gates run (the default concurrency, not 128) held its features test for 3,504 s in https.feature's "A custom
+domain is served over HTTPS once the server has its certificate", in its step `"shop.example.com" answers over HTTPS`,
+while every other scenario had ended. That step's client (`https_get` in `crates/features/src/steps/https.rs`) waited
+with no limit for the TCP connection, the TLS handshake and the router closing the connection, so which of them never
+came was not seen. Of eight runs of the features test beside four
+busy loops, gdb ready at 360 s, none hung (seven failed on a step since fixed, replicas.feature's ten requests answered
+one after another).
+
+`https_get` now gives the whole request 60 s and then fails, naming how far it got (`no TCP connection`, `no TLS
+handshake`, `sent no request` or `no whole answer`) and what it had read: the next time it fails rather than holding the
+run, and says where to look. The router's side, in `bins/router/src/https.rs`: `edge::open` waits at most 10 s for the
+first bytes, but neither the TLS acceptor (`LazyConfigAcceptor`, `into_stream`) nor hyper's connection sets a limit of
+its own, so a stage that stops on the router's side waits as long as the client does.
+
+A separate slowdown, not a hang, came from the harness itself the same day: its stand-in for the router's load report
+wrote files on the runtime's worker threads, which a busy disk stalled for every scenario at once (CLAUDE.md, "Known
+fixes"). It writes in `spawn_blocking` now.
+
 ## If it hangs again
 
 While it hangs, before killing it:
