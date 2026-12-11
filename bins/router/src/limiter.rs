@@ -3,20 +3,19 @@
 //! the router counts too many at once; past that, the half nearest their due time are forgotten, which hands
 //! each of them back no more than its burst, so a flood from many addresses cannot run the server out of memory.
 
-use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
-use weft_domain::{RateLimit, Timestamp, rate_key};
+use weft_domain::{RateCounts, RateLimit, Timestamp, rate_key};
 
 /// How many addresses a router counts at once.
 pub(crate) const MOST_COUNTED: usize = 100_000;
 
+/// Each project's addresses, and when each one's next request is due, under one lock.
 #[derive(Debug)]
 pub(crate) struct Limiter {
-    counts: Mutex<Counts>,
-    most: usize,
+    counts: Mutex<RateCounts<(String, IpAddr)>>,
 }
 
 impl Default for Limiter {
@@ -25,16 +24,9 @@ impl Default for Limiter {
     }
 }
 
-#[derive(Debug, Default)]
-struct Counts {
-    /// Each project's addresses, and when each one's next request is due.
-    due: HashMap<String, HashMap<IpAddr, Timestamp>>,
-    total: usize,
-}
-
 impl Limiter {
     pub(crate) fn counting_at_most(most: usize) -> Self {
-        Self { counts: Mutex::default(), most: most.max(2) }
+        Self { counts: Mutex::new(RateCounts::counting_at_most(most)) }
     }
 
     /// One request from `visitor` to `project` at `now`, under `limit`: let through, or how long until it may
@@ -46,50 +38,13 @@ impl Limiter {
         limit: &RateLimit,
         now: Timestamp,
     ) -> Result<(), Duration> {
-        let key = rate_key(visitor);
-        let mut counts = self.counts.lock().unwrap_or_else(PoisonError::into_inner);
-        let due = counts.due.get(project).and_then(|addresses| addresses.get(&key)).copied();
-        let next = limit.take(due, now)?;
-        if due.is_none() && counts.total >= self.most {
-            counts.forget(now, self.most / 2);
-        }
-        let addresses = match counts.due.get_mut(project) {
-            Some(addresses) => addresses,
-            None => counts.due.entry(project.to_owned()).or_default(),
-        };
-        if addresses.insert(key, next).is_none() {
-            counts.total += 1;
-        }
-        Ok(())
+        let key = (project.to_owned(), rate_key(visitor));
+        self.counts.lock().unwrap_or_else(PoisonError::into_inner).take(key, limit, now)
     }
 
     #[cfg(test)]
     pub(crate) fn counted(&self) -> usize {
-        self.counts.lock().unwrap_or_else(PoisonError::into_inner).total
-    }
-}
-
-impl Counts {
-    /// Drops every address whose time has passed and, while more than `keep` are left, the ones nearest their
-    /// due time: those that owe the least.
-    fn forget(&mut self, now: Timestamp, keep: usize) {
-        let mut dues: Vec<Timestamp> = self
-            .due
-            .values()
-            .flat_map(|addresses| addresses.values().copied())
-            .filter(|due| *due > now)
-            .collect();
-        let cut = match dues.len().checked_sub(keep + 1) {
-            // The latest of those to forget: everything due after it stays, ties at it going too, so never
-            // more than `keep` stay.
-            Some(nth) => *dues.select_nth_unstable(nth).1,
-            None => now,
-        };
-        for addresses in self.due.values_mut() {
-            addresses.retain(|_, due| *due > cut);
-        }
-        self.due.retain(|_, addresses| !addresses.is_empty());
-        self.total = self.due.values().map(HashMap::len).sum();
+        self.counts.lock().unwrap_or_else(PoisonError::into_inner).counted()
     }
 }
 
