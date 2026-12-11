@@ -136,6 +136,58 @@ async fn answers_the_challenge_then_sends_plain_http_to_https() {
     );
 }
 
+/// The router's own certificates for `dir`'s site, and its HTTPS listener's address.
+async fn listening(dir: &TempDir) -> (std::net::SocketAddr, Arc<TestCa>, Arc<RouterState>) {
+    let authority = Arc::new(TestCa::new().unwrap());
+    let state = state(dir, Arc::clone(&authority), &Arc::new(ManualClock::at(0)));
+    state.issue_certificates().await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let certificates = Arc::clone(state.certificates.as_ref().unwrap());
+    tokio::spawn(crate::https::serve(listener, Arc::clone(&state), certificates));
+    (address, authority, state)
+}
+
+/// The values of `name` in the head of a raw HTTP answer.
+fn header_values(answer: &str, name: &str) -> Vec<String> {
+    let head = answer.split("\r\n\r\n").next().unwrap_or_default();
+    let named = |line: &&str| line.split(':').next().is_some_and(|key| key.eq_ignore_ascii_case(name));
+    head.lines().filter(named).map(|line| line.split_once(':').unwrap().1.trim().to_owned()).collect()
+}
+
+/// A browser that had a name over HTTPS here comes back to it over HTTPS alone (decision 0183): told so on every
+/// answer over TLS, and on none over plain HTTP, where a man in the middle could say anything and browsers ignore it.
+#[tokio::test]
+async fn tells_browsers_to_come_back_over_https_alone_and_only_over_https() {
+    let dir = site();
+    let (address, authority, state) = listening(&dir).await;
+    let answer = https_get(address, "shop.example.com", &authority.root_pem()).await.unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    assert_eq!(header_values(&answer, "strict-transport-security"), ["max-age=63072000"], "{answer}");
+    for (uri, host) in [("/cart", "shop.example.com"), ("/", "shop.weft.test")] {
+        let request = Request::builder().uri(uri).header("host", host).body(Body::empty()).unwrap();
+        let response = router(Arc::clone(&state)).oneshot(request).await.unwrap();
+        assert!(!response.headers().contains_key("strict-transport-security"), "{host}{uri} over plain HTTP");
+    }
+}
+
+/// A deploy that says how long, and for which names, keeps its own word, as on Vercel: no second header beside it.
+#[tokio::test]
+async fn keeps_the_transport_security_a_deploy_sets_itself() {
+    let dir = site();
+    let spec_path = dir.path().join("builds/prj_1/rev_1.deploy.json");
+    let mut spec: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&spec_path).unwrap()).unwrap();
+    let own = "max-age=31536000; includeSubDomains; preload";
+    spec["headers"] = json!([{
+        "source": "/(.*)", "headers": [["Strict-Transport-Security", own]], "when": {"has": [], "missing": []}
+    }]);
+    std::fs::write(&spec_path, spec.to_string()).unwrap();
+    let (address, authority, _state) = listening(&dir).await;
+    let answer = https_get(address, "shop.example.com", &authority.root_pem()).await.unwrap();
+    assert_eq!(header_values(&answer, "strict-transport-security"), [own], "{answer}");
+}
+
 /// An authority that refuses everything, counting what it was asked.
 #[derive(Default)]
 struct Refusing(AtomicUsize);

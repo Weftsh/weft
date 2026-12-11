@@ -3,7 +3,7 @@
 
 use axum::http::{Method, StatusCode, header};
 
-use super::{Inline, NOT_A_PAGE, of, sending_forms_to};
+use super::{Inline, NOT_A_PAGE, TRANSPORT_SECURITY, of, sending_forms_to};
 use crate::http::router;
 use crate::http::session_tests::send;
 use crate::http::tests::state;
@@ -145,4 +145,22 @@ async fn the_control_planes_own_pages_apply_only_their_own_style() {
     let document = send(&app, Method::GET, weft_contracts::openapi::OPENAPI_ROUTE, &[], None).await;
     assert_eq!(document.header(header::X_CONTENT_TYPE_OPTIONS), "nosniff");
     assert_eq!(document.header(header::CONTENT_SECURITY_POLICY), "");
+}
+
+/// A control plane that browsers reach over HTTPS tells them to come back over HTTPS alone, on every answer (pages,
+/// the API, a refusal); one reached over plain HTTP says nothing of it, which a browser would ignore there anyway.
+#[tokio::test]
+async fn tells_browsers_to_use_https_alone_only_where_they_reach_it_over_https() {
+    let mut reached = state();
+    reached.public_url = "https://cp.weft.test".to_owned();
+    let app = router(reached);
+    for path in ["/", "/v1/auth/cli", weft_contracts::openapi::OPENAPI_ROUTE, "/v1/projects"] {
+        let answer = send(&app, Method::GET, path, &[], None).await;
+        assert_eq!(answer.header(header::STRICT_TRANSPORT_SECURITY), TRANSPORT_SECURITY, "{path}");
+    }
+    assert_eq!(TRANSPORT_SECURITY, "max-age=63072000", "two years, the names below it not named");
+    let mut plain = state();
+    plain.public_url = "http://cp.weft.test".to_owned();
+    let answer = send(&router(plain), Method::GET, "/", &[], None).await;
+    assert_eq!(answer.header(header::STRICT_TRANSPORT_SECURITY), "");
 }

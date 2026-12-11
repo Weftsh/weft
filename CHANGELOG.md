@@ -271,6 +271,9 @@ The first release, 0.1.0, will hold everything below.
 ### Security
 
 - The control plane follows no redirect from a vendor's API, so no key or token it sends there reaches another host.
+- A browser that has had an app, a preview or the dashboard over HTTPS is told to come back to that name over HTTPS
+  alone for two years (`Strict-Transport-Security: max-age=63072000`, as Vercel says of a custom domain), so nobody on
+  its network can keep it on plain HTTP. A deploy that sets the header itself keeps its own.
 - Servers are reached over SSH only at public addresses, unless a self-hosted control plane is told otherwise
   (`WEFT_SSH_PRIVATE_ADDRESSES=1`).
 - Every SSH session Weft opens on a server (to install it, rotate or revoke its key, or take itself off) is in the

@@ -1,7 +1,9 @@
 Feature: HTTPS, with certificates issued on the server
   The router on each server serves HTTPS for the hosts whose builds it has, with certificates it gets itself
   from an ACME authority (Let's Encrypt) by answering its HTTP-01 challenges on port 80, and sends plain HTTP
-  to HTTPS once a host has one (decision 0018). No certificate, key or DNS credential leaves the server.
+  to HTTPS once a host has one (decision 0018). No certificate, key or DNS credential leaves the server. Every answer
+  over HTTPS tells the browser to come back to that name over HTTPS alone, as Vercel does, unless the deploy says
+  otherwise (decision 0183).
 
   Background:
     Given the control plane is running
@@ -20,3 +22,8 @@ Feature: HTTPS, with certificates issued on the server
   Scenario: Only names a public authority would issue for are asked for
     When the server's router asks for the certificates it needs
     Then the authority was asked for "shop.example.com" and nothing else
+
+  Scenario: A browser that had a custom domain over HTTPS is told to use HTTPS alone there
+    When the server's router asks for the certificates it needs
+    Then "shop.example.com" answers over HTTPS telling the browser to use HTTPS alone there for two years
+    And plain HTTP to "shop.example.com/cart" tells the browser nothing of the kind
