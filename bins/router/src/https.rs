@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::ConnectInfo;
+use axum::http::{HeaderValue, Response, header};
 use hyper::body::Incoming;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
@@ -27,6 +28,12 @@ use crate::tls::Certificates;
 /// Marks a request that came over TLS.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Secure;
+
+/// What every answer a visitor had over HTTPS here tells the browser, unless the deploy or the app set it themselves
+/// (decision 0183): to come back to this name over HTTPS alone for two years, as Vercel tells it of a custom domain.
+/// It says nothing of the names below this one, which may be served elsewhere, and is never sent over plain HTTP,
+/// where a browser would ignore it.
+pub(crate) const TRANSPORT_SECURITY: &str = "max-age=63072000";
 
 /// How long a connection has for its TLS handshake once its first bytes have come (`edge::open` waits for those): a
 /// client that sends its ClientHello slowly, or never sends its last message, holds no connection open for ever.
@@ -85,13 +92,21 @@ pub async fn serve_until(
                 if passed {
                     request.extensions_mut().insert(Passed);
                 }
-                app.clone().oneshot(request.map(Body::new))
+                let answered = app.clone().oneshot(request.map(Body::new));
+                async move { answered.await.map(strict) }
             });
             crate::serving::connection(stream, service, stop).await;
         });
     }
     drop(listener);
     while connections.join_next().await.is_some() {}
+}
+
+/// `response` with `TRANSPORT_SECURITY`, where the deploy's headers or the app gave it none of its own.
+fn strict(mut response: Response<Body>) -> Response<Body> {
+    let headers = response.headers_mut();
+    headers.entry(header::STRICT_TRANSPORT_SECURITY).or_insert(HeaderValue::from_static(TRANSPORT_SECURITY));
+    response
 }
 
 /// What a visitor's handshake is answered with: the certificate for the name it asks for, and HTTP/1.1.

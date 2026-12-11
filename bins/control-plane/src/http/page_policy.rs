@@ -52,11 +52,21 @@ fn policy(html: &str, domains: &Domains, forms_to: &str) -> HeaderValue {
     HeaderValue::from_str(&policy).unwrap_or(HeaderValue::from_static(NOT_A_PAGE))
 }
 
-/// Every answer says what it is, never to be sniffed as something else; a page with no policy of its own (the
-/// sign-in, report and confirmation pages) is given one read from it.
+/// What a browser that reaches this control plane over HTTPS is told of every answer (decision 0183): to come back
+/// over HTTPS alone for two years, as each server's router tells it of an app's names. Not of the names below this
+/// one, which may be someone else's.
+pub(super) const TRANSPORT_SECURITY: &str = "max-age=63072000";
+
+/// Every answer says what it is, never to be sniffed as something else, and, where browsers reach this control plane
+/// over HTTPS (`WEFT_PUBLIC_URL`), to come back over HTTPS alone; a page with no policy of its own (the sign-in,
+/// report and confirmation pages) is given one read from it.
 pub(super) async fn guard<S: Stores>(State(state): State<AppState<S>>, response: Response) -> Response {
     let (mut parts, body) = response.into_parts();
     parts.headers.entry(header::X_CONTENT_TYPE_OPTIONS).or_insert(HeaderValue::from_static("nosniff"));
+    if state.public_url.starts_with("https://") {
+        let strict = HeaderValue::from_static(TRANSPORT_SECURITY);
+        parts.headers.entry(header::STRICT_TRANSPORT_SECURITY).or_insert(strict);
+    }
     let page = parts
         .headers
         .get(header::CONTENT_TYPE)

@@ -85,6 +85,35 @@ async fn plain_http_is_sent(world: &mut Weft, url: String, to: String) {
     assert_eq!((response.status().as_u16(), location), (308, to.as_str()));
 }
 
+#[then(expr = "{string} answers over HTTPS telling the browser to use HTTPS alone there for two years")]
+async fn tells_the_browser_to_use_https_alone(world: &mut Weft, host: String) {
+    let answer = https_get(world, &host).await;
+    let head = answer.split("\r\n\r\n").next().unwrap_or_default();
+    let told: Vec<&str> = head
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .filter(|(name, _)| name.eq_ignore_ascii_case("strict-transport-security"))
+        .map(|(_, value)| value.trim())
+        .collect();
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    assert_eq!(told, ["max-age=63072000"], "{head}");
+}
+
+#[then(expr = "plain HTTP to {string} tells the browser nothing of the kind")]
+async fn plain_http_tells_nothing(world: &mut Weft, url: String) {
+    use tower::ServiceExt;
+
+    let (host, path) = url.split_once('/').map(|(h, p)| (h, format!("/{p}"))).unwrap();
+    let request = axum::http::Request::builder()
+        .uri(path)
+        .header("host", host)
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let app = weft_router::router(world.router_state.clone().expect("no server is connected"));
+    let response = app.oneshot(request).await.unwrap();
+    assert!(!response.headers().contains_key("strict-transport-security"), "{:?}", response.headers());
+}
+
 #[then(expr = "the authority was asked for {string} and nothing else")]
 fn asked_only_for(world: &mut Weft, host: String) {
     assert_eq!(world.authority.as_ref().unwrap().issued(), [host]);
