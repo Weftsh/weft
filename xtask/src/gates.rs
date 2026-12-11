@@ -4,7 +4,7 @@
 
 use std::path::Path;
 use std::process::Command;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use crate::affected::{self, Plan, Scope};
 use crate::architecture::Architecture;
@@ -72,6 +72,7 @@ fn run_plan(root: &Path, mode: Mode, plan: &Plan) -> Result {
     // The crates held to a coverage floor run their tests once, measured, in the last gate (decision 0113).
     let measured = coverage::chosen(root, mode, &plan.measure)?;
     let names = measured.iter().map(|c| c.name.clone()).collect();
+    let tests_started = SystemTime::now();
     step("tests", || rust_tests::tests(root, &plan.rust.without_all(&names), mode))?;
     if semgrep.is_some() {
         step("Semgrep", || semgrep::finish(semgrep))?;
@@ -93,7 +94,7 @@ fn run_plan(root: &Path, mode: Mode, plan: &Plan) -> Result {
         step("marketing site", || site::gate(root, mode))?;
     }
     if plan.dashboard {
-        step("dashboard", || dashboard::gate(root, mode))?;
+        step("dashboard", || dashboard::gate(root, mode, tests_started))?;
     }
     // Last: in CI it builds the workspace's crates again, instrumented, in the run's own target directory.
     if !measured.is_empty() {
