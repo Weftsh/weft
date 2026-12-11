@@ -3,14 +3,15 @@
 //! has been quiet half a minute, and whose router does not answer from outside, has failed. The moves booked or
 //! staged that leave or take it are cancelled, since neither end can finish them, and each app placed on it goes
 //! where placement would put it, by the store's compare-and-set (`MoveStore::fail_over`), judged as the store holds
-//! things then. An app with nowhere to go stays, waiting for a server.
+//! things then. A move that had switched an app onto it ends in that same compare-and-set, and is told before the
+//! app. An app with nowhere to go stays, waiting for a server.
 
 use core::net::IpAddr;
 
 use weft_domain::failover::{self, Failover, Unanswered};
 use weft_domain::{
-    Activity, EnvTarget, Found, MoveEvent, NoPlacement, Placement, Project, ServerId, ServerRecord, TeamId,
-    Timestamp, points_by_address,
+    Activity, EnvTarget, Found, Move, MoveEvent, NoPlacement, Placement, Project, ServerId, ServerRecord,
+    TeamId, Timestamp, points_by_address,
 };
 use weft_ports::{
     ActivityStore, ActivityStoreError, Clock, DomainStore, DomainStoreError, MoveStore, ProjectStore,
@@ -124,9 +125,7 @@ where
         let cancelled = format!("{} failed: {why}", failed.id);
         for moving in stuck.iter().filter(|m| m.phase.holds_room() && m.touches(&failed.id)) {
             if self.servers.advance(&moving.id, MoveEvent::Cancel, now, Some(&cancelled)).await? {
-                let app = in_words(&projects, &moving.project, moving.environment);
-                let what = format!("stopped moving {app} from {} to {}", moving.from, moving.to);
-                self.log(&failed.team, what, cancelled.clone()).await?;
+                self.stopped(&failed.team, &projects, moving, &cancelled).await?;
             }
         }
         let (placements, moves) = (self.servers.placements().await?, self.servers.moving().await?);
@@ -139,7 +138,11 @@ where
         for step in failover::plan(failed, fleet, &placements, &moves, now) {
             match step {
                 Failover::Move { app, to } => {
+                    let caught = moves.iter().find(|m| caught_by(m, &app));
                     if self.servers.fail_over(&app, &to, failover::cutoff(now), now, &cancelled).await? {
+                        if let Some(moving) = caught {
+                            self.stopped(&failed.team, &projects, moving, &cancelled).await?;
+                        }
                         self.started_again(failed, &app, &to, fleet, &projects, &why).await?;
                         done.moved.push((app, to));
                     }
@@ -173,11 +176,29 @@ where
         self.log(&failed.team, what, detail.join("; ")).await
     }
 
+    /// The entry for a move the failover stopped, booked or staged, or ended after its switch: why, in `cancelled`.
+    async fn stopped(
+        &self,
+        team: &TeamId,
+        projects: &[Project],
+        moving: &Move,
+        cancelled: &str,
+    ) -> Result<(), FailoverError> {
+        let app = in_words(projects, &moving.project, moving.environment);
+        let what = format!("stopped moving {app} from {} to {}", moving.from, moving.to);
+        self.log(team, what, cancelled.to_owned()).await
+    }
+
     async fn log(&self, team: &TeamId, what: String, why: String) -> Result<(), FailoverError> {
         let at = self.clock.now();
         let entry = Activity { team: team.clone(), at, by: WATCHER.to_owned(), what, why, done: true };
         Ok(self.activity.record(entry).await?)
     }
+}
+
+/// Whether `moving` had switched `app` onto the server it is placed on, so that its failover there ends it.
+fn caught_by(moving: &Move, app: &Placement) -> bool {
+    moving.of(app) && moving.to == app.server && moving.phase.after(MoveEvent::Fail).is_some()
 }
 
 /// Asks `server`'s router, through `probe`, for its address on port 80: any answer at all is one. Why none came, when
