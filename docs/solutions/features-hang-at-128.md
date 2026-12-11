@@ -37,9 +37,11 @@ one after another).
 
 `https_get` now gives the whole request 60 s and then fails, naming how far it got (`no TCP connection`, `no TLS
 handshake`, `sent no request` or `no whole answer`) and what it had read: the next time it fails rather than holding the
-run, and says where to look. The router's side, in `bins/router/src/https.rs`: `edge::open` waits at most 10 s for the
-first bytes, but neither the TLS acceptor (`LazyConfigAcceptor`, `into_stream`) nor hyper's connection sets a limit of
-its own, so a stage that stops on the router's side waits as long as the client does.
+run, and says where to look. The router's side, in `bins/router/src/https.rs`: `edge::open` waited at most 10 s for the
+first bytes, but neither the TLS acceptor (`LazyConfigAcceptor`, `into_stream`) nor hyper's connection set a limit of
+its own, so a handshake or a request head that stopped half way was waited for as long as the client waited. Since
+then (docs/e2e.md flow 179) the handshake is given 10 s after the first bytes and each request's head 30 s, and the
+router closes the connection when either runs out; an answer the router is still making has no limit of its own.
 
 A separate slowdown, not a hang, came from the harness itself the same day: its stand-in for the router's load report
 wrote files on the runtime's worker threads, which a busy disk stalled for every scenario at once (CLAUDE.md, "Known

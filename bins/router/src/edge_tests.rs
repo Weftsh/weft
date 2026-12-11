@@ -224,3 +224,21 @@ async fn sends_a_plain_request_for_an_app_on_another_server_on_with_who_sent_it_
     let (status, _) = visit(&edge, "/cart", [127, 0, 0, 1]).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "a request an edge server sent here is not sent on again");
 }
+
+/// A slow client connects and says nothing, to hold the connection open.
+#[tokio::test]
+async fn closes_a_connection_that_says_nothing_once_its_moment_has_passed() {
+    let dir = server(&json!({"routes": [shop()]}), None);
+    let state = RouterState::new(dir.path());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let _client = TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
+    let (stream, peer) = listener.accept().await.unwrap();
+    let within = Duration::from_millis(300);
+    let started = std::time::Instant::now();
+    let opened =
+        tokio::time::timeout(Duration::from_secs(5), super::open_within(&state, stream, peer, within))
+            .await
+            .expect("the router gave the connection up");
+    assert!(opened.is_none());
+    assert!(started.elapsed() >= within, "{:?}", started.elapsed());
+}
