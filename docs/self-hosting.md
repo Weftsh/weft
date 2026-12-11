@@ -18,7 +18,8 @@ server, waits for it to come online, and says where the dashboard is and how to 
 under `<address>.sslip.io`, which reaches the server with no DNS to set up, unless `WEFT_DOMAIN` names a domain of
 your own. Settings go after `sudo`: `... | sudo WEFT_DOMAIN=example.com bash`. Running it again keeps the token, the
 key, the data, the ports and any line of your own in `/etc/weft/control-plane.env`. The control plane answers over
-plain HTTP until it is put behind HTTPS and `WEFT_PUBLIC_URL` names that address (decision 0060).
+plain HTTP until it is put behind HTTPS and `WEFT_PUBLIC_URL` names that address (decision 0060); from then on every
+answer tells browsers to come back to it over HTTPS alone (decision 0183).
 
 ## Upgrading, and going back
 
