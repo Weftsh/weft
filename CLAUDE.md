@@ -535,6 +535,10 @@ down gets paid for again.
   scenarios share one runtime), which does not grow with an app's queue, so four waiting on a 0.1 s app never read as
   twice its calm speed. Hold such a scenario to a queue that outweighs it (0.25 s an answer, six waiting); the step that
   counts an app's processes says what the agent remembered and the router reported when it fails, which found it.
+- A features scenario that stops the control plane failed once with "something still answers at 127.0.0.1:<port>": the
+  socket holding its port while down set `SO_REUSEADDR`, and Linux lets two sockets that set it share a port while
+  neither listens, so any listener bound to that port by number (Rust's std sets it on every one) took it. A socket
+  that holds a port sets `SO_REUSEPORT` alone (`hold` in `crates/features/src/steps/down.rs`).
 
 ## Map
 
