@@ -1,6 +1,8 @@
+use std::collections::BTreeSet;
+
 use weft_domain::{
     CustomDomain, MinuteTotals, Move, MoveCause, MoveId, MovePhase, PoolServer, ServerId, ServerLabel,
-    Standing, TeamId,
+    Spread, SpreadPhase, Standing, TeamId,
 };
 
 use super::*;
@@ -94,7 +96,7 @@ fn read(rows: Vec<(ProjectId, MetricRow)>, placements: Vec<Placement>, records: 
     let mut pool = pool(&["srv_a", "srv_b"]);
     let whereabouts = Whereabouts { placements, ..Whereabouts::default() };
     let names = BTreeMap::from([(project("prj_shop"), "shop".to_owned())]);
-    let minutes = Minutes { rows, environments: BTreeMap::new(), names };
+    let minutes = Minutes { rows, names, ..Minutes::default() };
     add_loads(&mut pool, records, &whereabouts, &minutes, &ScalingPolicy::default(), now());
     pool
 }
@@ -193,7 +195,7 @@ fn tells_a_projects_production_from_its_previews_by_each_revisions_environment()
         (shop.clone(), row("rev_2", "srv_b", 14, 3, 1, Some(1))),
         (shop, row("rev_3", "srv_b", 14, 99, 1, Some(1))),
     ];
-    let minutes = Minutes { rows, environments, names: BTreeMap::new() };
+    let minutes = Minutes { rows, environments, ..Minutes::default() };
     let records = [record("srv_a", Some(2)), record("srv_b", Some(2))];
     add_loads(&mut pool, &records, &whereabouts, &minutes, &ScalingPolicy::default(), now());
     let [a, b] = loads(&pool).try_into().unwrap();
@@ -237,6 +239,57 @@ fn moves_no_production_a_custom_domain_pins_nor_an_app_already_moving() {
     );
     let movable: Vec<bool> = pool.servers[0].load.apps.iter().map(|a| a.movable).collect();
     assert_eq!(movable, [false, true, false]);
+    // A pinned production spreads, its home sending on what it cannot serve (decision 0178); previews never do.
+    let may_spread: Vec<bool> = pool.servers[0].load.apps.iter().map(|a| a.may_spread).collect();
+    assert_eq!(may_spread, [true, false, false]);
+}
+
+/// A spread is one of its server's apps, with the room it holds and the CPU it used there, never moved (decision
+/// 0178); a private production never spreads.
+#[test]
+fn reads_each_spread_as_an_app_of_its_server_and_spreads_no_private_production() {
+    let shop = project("prj_shop");
+    let spread = Spread {
+        team: TeamId::first(),
+        project: shop.clone(),
+        server: server_id("srv_b"),
+        memory_mb: 768,
+        phase: SpreadPhase::Serving,
+        made_at: now(),
+        left_at: None,
+    };
+    let rows = vec![
+        (shop.clone(), row("rev_1", "srv_a", 14, 30, 1_000, Some(300))),
+        (shop.clone(), row("rev_1", "srv_b", 14, 20, 1_000, Some(200))),
+    ];
+    let whereabouts = Whereabouts {
+        placements: vec![
+            placed("prj_shop", EnvTarget::Production, "srv_a"),
+            placed("prj_blog", EnvTarget::Production, "srv_b"),
+        ],
+        spreads: vec![spread],
+        ..Whereabouts::default()
+    };
+    let records = [record("srv_a", Some(2)), record("srv_b", Some(2))];
+    let names = BTreeMap::from([(shop, "shop".to_owned())]);
+    let private = BTreeSet::from([project("prj_blog")]);
+    let minutes = Minutes { rows, names, private, ..Minutes::default() };
+    let mut pool = pool(&["srv_a", "srv_b"]);
+    add_loads(&mut pool, &records, &whereabouts, &minutes, &ScalingPolicy::default(), now());
+    let [a, b] = loads(&pool).try_into().unwrap();
+    let line = |app: &AppLoad| {
+        (app.name.clone(), app.memory_mb, app.cpu_ms, app.spread, app.movable, app.may_spread)
+    };
+    assert_eq!(line(&a.apps[0]), ("shop's production".to_owned(), 512, 300, false, true, true));
+    let lines: Vec<_> = b.apps.iter().map(line).collect();
+    assert_eq!(
+        lines,
+        [
+            ("prj_blog's production".to_owned(), 512, 0, false, true, false),
+            ("shop's production".to_owned(), 768, 200, true, false, true),
+        ]
+    );
+    assert_eq!(b.apps[1].requests.last(), Some(&50), "its requests are its production's, wherever they ran");
 }
 
 #[test]

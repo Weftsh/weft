@@ -10,6 +10,7 @@ pub mod alerts;
 pub mod allowances;
 mod api_functions;
 pub mod app_keys;
+mod autoscale_spreads;
 pub mod autoscaling;
 pub mod background_jobs;
 pub mod billing;

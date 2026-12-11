@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use weft_domain::moves::with_bookings;
 use weft_domain::spreads::with_spreads;
 use weft_domain::{
-    CloudAccount, CloudServer, Connection, EdgeRecord, EnvTarget, Job, Need, Placement, Pool, PoolServer,
-    PoolState, ProjectId, ServerId, ServerLoad, ServerRecord, Standing, Timestamp, capacities, place,
+    CloudServer, Connection, EdgeRecord, EnvTarget, Job, Need, Placement, Pool, PoolServer, PoolState,
+    ProjectId, ServerId, ServerLoad, ServerRecord, Standing, Timestamp, capacities, place,
 };
 
 use crate::placing::app_of;
@@ -21,15 +21,17 @@ pub struct Waiting<'a> {
     pub stranded: &'a [Placement],
 }
 
-/// The pool as the autoscaler sees it in `account`: online servers with what their apps set aside (and the room
-/// a booked move holds), and the servers Weft made there that have not called in yet. Only those Weft made may be
-/// removed, and only they count against the account's limit. An app moving off a server counts as one of its apps
+/// The pool as the autoscaler sees it in a cloud account Weft may make `max_servers` in (none, for a team with no
+/// cloud): online servers with what their apps set aside (and the room a booked move holds), and the servers Weft
+/// made there that have not called in yet. Only those Weft made may be removed, and only they count against the
+/// account's limit. An app moving off a server counts as one of its apps
 /// until its move is over, and a pinned production that moved off it for as long as it forwards its domains, so
 /// the server is not destroyed while it still forwards (decision 0071); a server running a pinned production keeps
 /// its apps. A server the team's `edge` names is kept as well (decision 0086). A spread holds its room and counts as
-/// one of its server's apps until it is gone (decision 0178).
+/// one of its server's apps until it is gone (decision 0178), and a server takes spreads where it takes productions and
+/// its agent says it takes spreads.
 pub fn pool_of(
-    account: &CloudAccount,
+    max_servers: u32,
     made: &[CloudServer],
     records: &[ServerRecord],
     whereabouts: &Whereabouts,
@@ -65,7 +67,8 @@ pub fn pool_of(
             memory_total_mb: c.memory_total_mb,
             memory_reserved_mb: c.memory_reserved_mb,
             apps: u32::try_from(apps_on(&c.id, whereabouts)).unwrap_or(u32::MAX),
-            takes_spreads: false,
+            takes_spreads: record.takes_spreads
+                && record.labels.contains(&Need::for_environment(EnvTarget::Production).label),
             load: ServerLoad::default(),
         })
         .collect();
@@ -85,7 +88,7 @@ pub fn pool_of(
     let fixed = servers.iter().filter(|s| !s.removable).count();
     let gone_quiet = made.iter().filter(|m| !servers.iter().any(|s| s.id == m.id)).count();
     // `decide` compares the whole pool with the limit; the account's limit is on the servers Weft made.
-    let limit = (account.max_servers as usize + fixed).saturating_sub(gone_quiet);
+    let limit = (max_servers as usize + fixed).saturating_sub(gone_quiet);
     let mut unplaceable: BTreeMap<(ProjectId, EnvTarget), u64> = BTreeMap::new();
     for app in waiting.jobs.iter().map(app_of) {
         let placed = placements.iter().any(|p| p.project == app.0 && p.environment == app.1);
@@ -102,7 +105,9 @@ pub fn pool_of(
         }
     }
     let waiting_mb = unplaceable.values().sum();
-    Pool { servers, waiting_mb, max_servers: u32::try_from(limit).unwrap_or(u32::MAX), spreads: Vec::new() }
+    let in_pool = |server: &ServerId| servers.iter().any(|s| &s.id == server);
+    let spreads = spreads.iter().filter(|s| in_pool(&s.server)).cloned().collect();
+    Pool { servers, waiting_mb, max_servers: u32::try_from(limit).unwrap_or(u32::MAX), spreads }
 }
 
 /// The apps placed on `server`, with those moving off it whose move is not over, those it still forwards for, and the
