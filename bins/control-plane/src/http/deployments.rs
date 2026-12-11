@@ -170,13 +170,16 @@ async fn runs_on<S: Stores>(
     Ok(std::iter::once(home).chain(spread).collect())
 }
 
-/// Whether `server` runs `live` of `project` as far as its last fresh word goes: listed, and not waking (a spread
-/// waking has no replica listening yet). A server with no fresh word is taken at the store's word, as serving.
+/// Whether `server` runs `live` of `project` as far as its last fresh word goes: listed, not waking (a spread waking
+/// has no replica listening yet) and not stopped for filling its disk (decision 0185). A server with no fresh word is
+/// taken at the store's word, as serving.
 fn runs_live(words: &[ServerApps], server: &ServerId, project: &ProjectId, live: &RevisionId) -> bool {
     let Some(word) = words.iter().find(|w| w.server == *server) else { return true };
-    word.apps
-        .iter()
-        .any(|app| app.project == *project && app.revision == live.as_str() && app.awake != Awake::Waking)
+    word.apps.iter().any(|app| {
+        app.project == *project
+            && app.revision == live.as_str()
+            && !matches!(app.awake, Awake::Waking | Awake::Stopped)
+    })
 }
 
 /// Why `revision` has not started building, when it is waiting and no server can take it now: what placement

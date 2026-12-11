@@ -22,7 +22,8 @@ pub struct SeenApp {
 pub struct ReportedApp {
     pub project: String,
     pub revision: String,
-    /// `running`, `idle`, `frozen` or `waking`, when the agent said it.
+    /// `running`, `idle`, `frozen`, `waking` or `stopped` (for filling the server's disk, decision 0185), when the
+    /// agent said it.
     pub state: String,
     /// When someone last opened it, as its router says; absent when its router has not seen it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -43,7 +44,7 @@ pub struct AppsReport {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct AppView {
     /// `running`, `idle` (nobody has opened it for a minute, and it freezes when its time is up), `frozen` (the next
-    /// visit wakes it) or `waking`.
+    /// visit wakes it), `waking`, or `failed` (its server stopped it, and `why` says so).
     pub state: String,
     /// The server that says so.
     pub server: String,
@@ -56,6 +57,9 @@ pub struct AppView {
     /// For an idle app, how long until it freezes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub freezes_in_seconds: Option<u64>,
+    /// Why it has failed, and what starts it again: its server stopped it for filling its disk (decision 0185).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
 }
 
 impl AppView {
@@ -68,6 +72,7 @@ impl AppView {
             last_visit: app.last_visit.filter(|_| may_freeze).map(Timestamp::as_millis),
             freeze_after_seconds: app.freeze_after.map(|after| after.as_secs()),
             freezes_in_seconds: app.freezes_in(now).map(|left| left.as_secs()),
+            why: app.why().map(str::to_owned),
         }
     }
 }
@@ -76,8 +81,8 @@ fn zero(count: &u32) -> bool {
     *count == 0
 }
 
-/// How many of a server's apps run, idle, sleep or wake, as it last said (decision 0097); a state none is in is left
-/// out.
+/// How many of a server's apps run, idle, sleep, wake or were stopped for filling its disk, as it last said (decisions
+/// 0097 and 0185); a state none is in is left out.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct StatesView {
     #[serde(default, skip_serializing_if = "zero")]
@@ -88,18 +93,28 @@ pub struct StatesView {
     pub frozen: u32,
     #[serde(default, skip_serializing_if = "zero")]
     pub waking: u32,
+    #[serde(default, skip_serializing_if = "zero")]
+    pub stopped: u32,
 }
 
 impl From<StateCounts> for StatesView {
     fn from(counts: StateCounts) -> Self {
-        Self { running: counts.running, idle: counts.idle, frozen: counts.frozen, waking: counts.waking }
+        let StateCounts { running, idle, frozen, waking, stopped } = counts;
+        Self { running, idle, frozen, waking, stopped }
     }
 }
 
 impl StatesView {
     /// `1 running, 2 frozen`; empty when it serves nothing.
     pub fn said(&self) -> String {
-        [(self.running, "running"), (self.idle, "idle"), (self.frozen, "frozen"), (self.waking, "waking")]
+        let states = [
+            (self.running, "running"),
+            (self.idle, "idle"),
+            (self.frozen, "frozen"),
+            (self.waking, "waking"),
+            (self.stopped, "stopped for filling the disk"),
+        ];
+        states
             .into_iter()
             .filter(|(count, _)| *count > 0)
             .map(|(count, state)| format!("{count} {state}"))
@@ -165,5 +180,25 @@ mod tests {
         assert_eq!(StatesView::default().said(), "");
         let json = serde_json::to_value(&states).unwrap();
         assert_eq!(json, serde_json::json!({"running": 1, "frozen": 2}));
+        let stopped = StatesView { running: 2, stopped: 1, ..StatesView::default() };
+        assert_eq!(stopped.said(), "2 running, 1 stopped for filling the disk");
+    }
+
+    #[test]
+    fn an_app_its_server_stopped_for_filling_its_disk_shows_as_failed_and_says_why() {
+        let server = ServerId::parse("srv_1").unwrap();
+        let app = ServerApp {
+            project: weft_domain::ProjectId::parse("prj_1").unwrap(),
+            revision: "rev_1".to_owned(),
+            awake: weft_domain::Awake::Stopped,
+            last_visit: None,
+            freeze_after: None,
+        };
+        let view = AppView::of(&server, &app, Timestamp::from_millis(0));
+        assert_eq!(view.state, "failed");
+        assert_eq!(view.why.as_deref(), Some(weft_domain::STOPPED_WHY));
+        let running = ServerApp { awake: weft_domain::Awake::Running, ..app };
+        let json = serde_json::to_value(AppView::of(&server, &running, Timestamp::from_millis(0))).unwrap();
+        assert!(json.get("why").is_none(), "a running app says no why: {json}");
     }
 }

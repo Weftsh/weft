@@ -256,8 +256,15 @@
             "type": "string"
           },
           "state": {
-            "description": "`running`, `idle` (nobody has opened it for a minute, and it freezes when its time is up), `frozen` (the next\nvisit wakes it) or `waking`.",
+            "description": "`running`, `idle` (nobody has opened it for a minute, and it freezes when its time is up), `frozen` (the next\nvisit wakes it), `waking`, or `failed` (its server stopped it, and `why` says so).",
             "type": "string"
+          },
+          "why": {
+            "description": "Why it has failed, and what starts it again: its server stopped it for filling its disk (decision 0185).",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -3303,7 +3310,7 @@
         "type": "object"
       },
       "StatesView": {
-        "description": "How many of a server's apps run, idle, sleep or wake, as it last said (decision 0097); a state none is in is left\nout.",
+        "description": "How many of a server's apps run, idle, sleep, wake or were stopped for filling its disk, as it last said (decisions\n0097 and 0185); a state none is in is left out.",
         "properties": {
           "frozen": {
             "format": "int32",
@@ -3316,6 +3323,11 @@
             "type": "integer"
           },
           "running": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "stopped": {
             "format": "int32",
             "minimum": 0,
             "type": "integer"

@@ -383,7 +383,7 @@ impl Apps {
                 published.entry(id.clone()).or_insert(generation);
             }
         }
-        down::send(&self.data_dir, &Upstreams { upstreams, generation })?;
+        down::send(&self.data_dir, &Upstreams { upstreams, generation, ..Upstreams::default() })?;
         Ok(generation)
     }
 }

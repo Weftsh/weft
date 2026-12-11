@@ -155,7 +155,7 @@ pub(crate) fn deployments(list: &[DeploymentView]) -> String {
         let live = if d.production { "*" } else { " " };
         let mut row =
             format!("{live} {:<id_width$}  {:<branch_width$}  {status:<8}  {}", d.id, d.branch, d.url);
-        if let Some(line) = d.app.as_ref().and_then(sleeping) {
+        if let Some(line) = d.app.as_ref().and_then(app_note) {
             row.push_str(&format!("\n    {line}"));
         }
         if let Some(line) = runs_on(&d.runs_on) {
@@ -199,9 +199,11 @@ pub(crate) fn deployments(list: &[DeploymentView]) -> String {
     lines.join("\n")
 }
 
-/// When an idle app freezes, or that a frozen one wakes on the next visit (decision 0097).
-fn sleeping(app: &AppView) -> Option<String> {
+/// When an idle app freezes, that a frozen one wakes on the next visit (decision 0097), or why its server stopped it
+/// (decision 0185).
+fn app_note(app: &AppView) -> Option<String> {
     match app.state.as_str() {
+        "failed" => app.why.clone(),
         "frozen" => Some("frozen: the next visit wakes it".to_owned()),
         "idle" => {
             let (after, left) = (app.freeze_after_seconds?, app.freezes_in_seconds?);

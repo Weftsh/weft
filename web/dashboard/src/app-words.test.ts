@@ -1,27 +1,38 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { fits, inStates, runsOn, sleeping } from "./app-words.ts";
+import { appNote, fits, inStates, runsOn } from "./app-words.ts";
 
 const idle = (freezesIn: number) =>
   ({ state: "idle", server: "srv_1", freeze_after_seconds: 900, freezes_in_seconds: freezesIn }) as const;
 
 test("an idle app says how long nobody has opened it and when it freezes, as the CLI does", () => {
-  assert.equal(sleeping(idle(660)), "Idle for 4 minutes: freezes in 11 unless someone opens it.");
-  assert.equal(sleeping(idle(840)), "Idle for 1 minute: freezes in 14 unless someone opens it.");
-  assert.equal(sleeping(idle(30)), "Idle for 14 minutes: freezes within a minute unless someone opens it.");
-  assert.equal(sleeping(idle(0)), "Idle for 15 minutes: freezes now unless someone opens it.");
+  assert.equal(appNote(idle(660)), "Idle for 4 minutes: freezes in 11 unless someone opens it.");
+  assert.equal(appNote(idle(840)), "Idle for 1 minute: freezes in 14 unless someone opens it.");
+  assert.equal(appNote(idle(30)), "Idle for 14 minutes: freezes within a minute unless someone opens it.");
+  assert.equal(appNote(idle(0)), "Idle for 15 minutes: freezes now unless someone opens it.");
 });
 
 test("a frozen app says the next visit wakes it, and one that runs or wakes says nothing more", () => {
-  assert.equal(sleeping({ state: "frozen", server: "srv_1" }), "Frozen: the next visit wakes it.");
-  assert.equal(sleeping({ state: "running", server: "srv_1" }), undefined);
-  assert.equal(sleeping({ state: "waking", server: "srv_1" }), undefined);
-  assert.equal(sleeping({ state: "idle", server: "srv_1" }), undefined, "its server did not say when it freezes");
+  assert.equal(appNote({ state: "frozen", server: "srv_1" }), "Frozen: the next visit wakes it.");
+  assert.equal(appNote({ state: "running", server: "srv_1" }), undefined);
+  assert.equal(appNote({ state: "waking", server: "srv_1" }), undefined);
+  assert.equal(appNote({ state: "idle", server: "srv_1" }), undefined, "its server did not say when it freezes");
+});
+
+test("an app its server stopped for filling its disk says why, as the CLI does", () => {
+  const why =
+    "its server stopped it: it was writing while the server's disk was nearly full. Deploy it again to start it";
+  assert.equal(
+    appNote({ state: "failed", server: "srv_1", why }),
+    "Its server stopped it: it was writing while the server's disk was nearly full. Deploy it again to start it.",
+  );
+  assert.equal(appNote({ state: "failed", server: "srv_1" }), undefined, "an older control plane said no why");
 });
 
 test("a server says only the states its apps are in", () => {
   assert.equal(inStates({ running: 1, frozen: 2 }), "1 running, 2 frozen");
+  assert.equal(inStates({ running: 2, stopped: 1 }), "2 running, 1 stopped for filling the disk");
   assert.equal(inStates({ idle: 1, waking: 1 }), "1 idle, 1 waking");
   assert.equal(inStates({}), "");
 });
