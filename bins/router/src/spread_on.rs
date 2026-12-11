@@ -79,10 +79,12 @@ fn serves(state: &RouterState, route: &HostRoute) -> bool {
 pub(crate) fn sends_here(state: &RouterState, headers: &HeaderMap, id: &str) -> bool {
     let Some(host) = headers.get(header::HOST).and_then(|host| host.to_str().ok()) else { return false };
     let host = host.split(':').next().unwrap_or(host);
-    state.table(|table| {
+    let names = |table: &crate::firewall::Loaded| {
         let route = table.routes.iter().find(|route| route.host.eq_ignore_ascii_case(host));
         route.is_some_and(|route| route.servers.iter().any(|server| server.id == id))
-    })
+    };
+    // A server the table does not name is looked for again in a change another caller is reading, which may name it.
+    state.table(names) || state.fresh_table(names)
 }
 
 /// An authority's challenge for `host` this router has no answer to: tried on each of its app's other servers in turn,

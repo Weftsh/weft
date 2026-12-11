@@ -130,20 +130,22 @@ impl tower::Service<Uri> for Paced {
             let address = uri.authority().map_or_else(String::new, ToString::to_string);
             let opening = openings.open(&address).await;
             let io = tower::ServiceExt::oneshot(http, uri).await?;
-            Ok(Opened { io, opening: Some(opening) })
+            Ok(Opened { io, opening: Some(opening), at: Instant::now() })
         })
     }
 }
 
-/// A connection to an app, counted as new until the app first answers on it, or it ends.
+/// A connection to an app, counted as new until the app first answers on it, or it ends; and when it was opened, so a
+/// request it fails is known to have found it kept ([`crate::again`]).
 pub(crate) struct Opened {
     io: TokioIo<TcpStream>,
     opening: Option<Opening>,
+    at: Instant,
 }
 
 impl Connection for Opened {
     fn connected(&self) -> Connected {
-        self.io.connected()
+        self.io.connected().extra(crate::again::OpenedAt(self.at))
     }
 }
 

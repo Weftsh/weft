@@ -139,6 +139,12 @@ impl RouterState {
         read(&self.routes.current(&self.data_dir.join("routes.json")))
     }
 
+    /// Reads the newest routes.json as `table` does, but waits for another caller reading a change: for a caller the
+    /// table before it misleads (a peer the change adds, turned away).
+    pub(crate) fn fresh_table<R>(&self, read: impl FnOnce(&Loaded) -> R) -> R {
+        read(&self.routes.fresh(&self.data_dir.join("routes.json")))
+    }
+
     /// The addresses whose `X-Forwarded-For` names the visitor: the proxies in front of this router, and the team's
     /// servers forwarding here for apps that moved here (decision 0071).
     pub(crate) fn trusted(&self) -> Vec<weft_domain::IpNet> {

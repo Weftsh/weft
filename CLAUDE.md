@@ -528,8 +528,9 @@ down gets paid for again.
   the app. The router reads a changed routes.json in one request at a time, and the others meanwhile use the table
   before the change (`Watched::current`), which lacks a name the change adds. A name the table lacks is looked for again
   in the change, waited for (`match_route`, `bins/router/src/matching.rs`). A step that times out on a count: print what
-  each early-finished request was answered before suspecting the count.
-
+  each early-finished request was answered before suspecting the count. The same table turned away, over the channel
+  between routers, a peer the change adds: a spread answered 503, its router logging "tls handshake eof". A router reads
+  its peers from the newest table (`State::fresh_table`).
 - A features scenario that judges latency (replicas.feature, decision 0170) passed alone, and beside six CPU burners,
   and failed every full run: a full run adds a quarter to half a second to every answer on the router's side (its
   scenarios share one runtime), which does not grow with an app's queue, so four waiting on a 0.1 s app never read as
@@ -542,6 +543,19 @@ down gets paid for again.
   socket holding its port while down set `SO_REUSEADDR`, and Linux lets two sockets that set it share a port while
   neither listens, so any listener bound to that port by number (Rust's std sets it on every one) took it. A socket
   that holds a port sets `SO_REUSEPORT` alone (`hold` in `crates/features/src/steps/down.rs`).
+- A features scenario under load had a function answer 502 "This app is not answering" between two answered requests,
+  the router logging "connection closed before message completed": its pool handed the request a connection the app
+  (Node, which closes one idle five seconds) closed as it arrived. A bodyless request whose method may be repeated is
+  sent again on a new connection when one opened before it closes under it (`bins/router/src/again.rs`); to see such a
+  close, an app that answers each connection once and closes it as the next request arrives (`again_tests.rs`).
+- A gates run's features test took 290 s where it takes 25, two agents failing "cannot reach the control plane ...
+  timeout: global" (their 50 s limit), while a grep of mine kept the disk busy: the harness's stand-in for the router's
+  load report wrote `load.json` on the runtime's four worker threads, which every scenario and control plane share, ten
+  times a second per server, and gdb caught the workers in `std::fs::rename` under `report_load`. It writes in
+  `spawn_blocking` now, as the router does (`crates/features/src/steps/builds.rs`); beside a grep of the scratchpad and a
+  writer syncing each 4 KB block, a run took 356 s before and 93 s after. To find what holds a runtime's workers: `gdb
+  -batch -p <pid> -ex 'thread apply all bt 15'` every few seconds, read for the workers: the first four threads after the
+  test's, all named `tokio-rt-worker` (threads they start take the name too). Run nothing disk-heavy beside the gates.
 
 ## Map
 

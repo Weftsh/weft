@@ -8,19 +8,23 @@ use std::net::{IpAddr, SocketAddr};
 use weft_contracts::{CallServer, RoutingTable};
 use weft_domain::canonical;
 
+use crate::firewall::Loaded;
 use crate::state::RouterState;
 
 /// The key the router of the server at `address` proves itself with, by this router's table.
 pub(crate) fn key_at(state: &RouterState, address: IpAddr) -> Option<String> {
     let address = canonical(address);
-    state.table(|table| listed(table).find(|server| canonical(server.address) == address).map(key))
+    let find = |table: &Loaded| listed(table).find(|server| canonical(server.address) == address).map(key);
+    // A server the table lacks is looked for again in a change another caller is reading, which may add it.
+    state.table(find).or_else(|| state.fresh_table(find))
 }
 
 /// Whether the server `id` forwards visitors to this one, by this router's table: a move's old server, or an edge server.
 pub(crate) fn forwards_here(state: &RouterState, id: &str) -> bool {
-    state.table(|table| {
+    let forwards = |table: &Loaded| {
         listed(table).any(|server| server.id == id && table.forwarders.contains(&server.address))
-    })
+    };
+    state.table(forwards) || state.fresh_table(forwards)
 }
 
 /// The forwarders this router believes about a visitor by their address alone: those its table lists no key for.

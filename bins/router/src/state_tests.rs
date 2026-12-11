@@ -89,6 +89,37 @@ fn a_request_finds_the_name_a_change_another_is_reading_adds() {
     assert!(unknown.is_none(), "a name the newest table lacks is still unknown");
 }
 
+/// A peer a change to routes.json adds is let in over the channel while another caller reads the change. The table
+/// before it lists no peer, so the router taking the channel had no config to take it with and closed the connection
+/// in the handshake, and a spread's request sent on to its home was answered "not ready" by the spread
+/// (spreads.feature, in a features run under load).
+#[test]
+fn lets_in_over_the_channel_a_peer_a_change_another_is_reading_adds() {
+    use crate::crossing::tests::{THERE, key, router_at};
+
+    let dir = weft_testkit::TempDir::new("router-state");
+    let routes = dir.path().join("routes.json");
+    std::fs::write(&routes, r#"{"routes": []}"#).unwrap();
+    let (own, _) = key(&dir);
+    let state = router_at(&dir, 1, Some(&own));
+    assert!(crate::crossing::listening(&state).is_none(), "no peer is listed yet");
+
+    let there = weft_testkit::TempDir::new("router-state");
+    let (_, peer) = key(&there);
+    let table =
+        serde_json::json!({"routes": [], "routers": [{"id": "srv_2", "address": THERE, "router_key": peer}]});
+    std::fs::write(&routes, table.to_string()).unwrap();
+    let reading = state.routes.hold_reading();
+    let (sent, answer) = mpsc::channel();
+    std::thread::scope(|scope| {
+        scope.spawn(|| sent.send(crate::crossing::listening(&state).is_some()).unwrap());
+        let early = answer.recv_timeout(Duration::from_millis(200));
+        drop(reading);
+        let taken = early.unwrap_or_else(|_| answer.recv().unwrap());
+        assert!(taken, "the peer the change adds is let in");
+    });
+}
+
 /// Has the routing table in `dir` name `keys` as a control plane changing its secret key does (decision 0176): the
 /// first the one it signs with, in `key` and sign-in's, and every one in `keys`; one key alone is named as a
 /// settled control plane names it, with no `keys`.
