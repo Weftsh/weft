@@ -124,10 +124,9 @@ async fn a_spread_runs_its_production_from_its_home_and_is_named_by_the_home_onc
     let domain = plane.route("srv_2", "shop.example.com").await.expect("and answers on its custom domain");
     assert_eq!(domain["spread_from"], "srv_1");
     let home = plane.route("srv_1", "shop.weft.test").await.unwrap();
-    assert!(
-        home.get("spread_from").is_none() && home.get("servers").is_none(),
-        "not while it starts: {home}"
-    );
+    assert!(home.get("spread_from").is_none(), "{home}");
+    let starting = json!([{"id": "srv_2", "address": "203.0.113.2"}]);
+    assert_eq!(home["servers"], starting, "running nothing while it starts: believed, never sent to");
 
     plane.says("srv_2", "waking").await;
     assert_eq!(plane.phase().await, Some(SpreadPhase::Starting), "not yet up");

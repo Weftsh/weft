@@ -35,17 +35,19 @@ several servers running one app?
   the release command again. Previews do not spread. A preview is one person's to look at, and a busy server's preview
   moves (decision 0093). A private project does not spread either: its callers reach it at one server (decision 0167).
 - **A spread starts, serves, leaves and is gone** (`crates/domain/src/spreads.rs`, the `SpreadStore` port):
-  - **Starting**: only its own server's routing table names it, so its agent takes the build and starts the app.
+  - **Starting**: its own server's routing table names it the app's, so its agent takes the build and starts the app.
+    The tables of the app's other servers name it running nothing: no router sends to it, but each believes the
+    visitor it sends on while its replicas start.
   - **Serving**: its agent has said the current revision runs there (decision 0097), and the store has made it serving
     by a compare-and-set. Weft's names now point at it, and the routers of the app's other servers may send to it.
-  - **Leaving**: the names and the other routers' tables have stopped pointing at it, but it still runs and still
-    serves whatever reaches it.
+  - **Leaving**: the names have stopped pointing at it and the other routers' tables name it running nothing again, so
+    none sends to it, but it still runs and still serves whatever reaches it.
   - **Gone**: once nothing can still send to it. The pass that first publishes the app's names without its server
     records when (`left_at`; where Weft publishes no names, the pass that first sees it leaving records it, as a move's
     `names_at` is). It is gone once `LEAVE_WINDOW` (a move's forwarding window, ten minutes, well past a resolver's
     minute, `RECORD_TTL_SECONDS`) has run from then and every other server of the app has called in since, so each of
-    their routers has fetched a table without it. Only then does its routing table drop it, and its agent stop the
-    app. The store refuses to make a spread gone whose names have not left it.
+    their routers has fetched a table that sends it nothing. Only then does its routing table drop it, and its agent
+    stop the app. The store refuses to make a spread gone whose names have not left it.
 - **The autoscaler spreads the busiest production of a busy server.** A server is busy by decision 0093's signals,
   now also when it serves one app alone, if that app is a production that may spread and the server's own agent takes
   spreads. A server whose agent is from before spreads is not busy for one app alone: a server added for it would run
@@ -79,17 +81,18 @@ several servers running one app?
   home stays named when none is left. A custom domain whose record is a CNAME to the app's name follows it. One at its
   apex, whose record is an A record, reaches the home alone, which sends on what it cannot serve. Under edge mode
   (decision 0086) the edge server passes connections to the app's servers in turn.
-- **A router sends on what its own replicas cannot serve now.** Each server's routing table names, for a production
-  it runs, the app's other serving servers and the revision each one's agent says runs there. The home is named first.
-  A router whose own replicas of the routed revision are not up sends the request on to one of those servers that
-  runs that revision. Its replicas may not be up because the spread is still starting, a deploy's new revision is not
-  started there yet, or the app is restarting. The request goes over the channel between the team's routers (decision
-  0167): TLS 1.3 on the router's HTTPS port, each end pinned to the other's router key, the visitor in
-  `x-weft-hop-visitor`. The receiving router believes the visitor only from a server its own table names as running
-  the same app. A request is sent on once at most: one that arrived over the channel is served where it lands, or held
-  there while the app starts, as a wake holds it, and never sent on again. A WebSocket sent on stays on that one
-  connection, and so on that server, until it closes: sticky. Load between servers is shared by the names. Each
-  server's router shares its own load among its replicas, as before (decision 0035).
+- **A router sends on what its own replicas cannot serve now.** Each server's routing table names, for a production it
+  runs, the app's other serving servers and the revision each one's agent says runs there. The home is named first. A
+  router whose own replicas of the routed revision are not up sends the request on to one of those servers that runs
+  that revision. Its replicas may not be up because the spread is still starting, a deploy's new revision is not started
+  there yet, or the app is restarting. The request goes over the channel between the team's routers (decision 0167): TLS
+  1.3 on the router's HTTPS port, each end pinned to the other's router key, the visitor in `x-weft-hop-visitor`. The
+  receiving router believes the visitor only from a server its own table names as running the same app, among its
+  servers, by the key it proved itself with; a spread starting or leaving is named there too, running nothing. A request
+  is sent on once at most: one that arrived over the channel is served where it lands, or held there while the app
+  starts, as a wake holds it, and never sent on again. A WebSocket sent on stays on that one connection, and so on that
+  server, until it closes: sticky. Load between servers is shared by the names. Each server's router shares its own load
+  among its replicas, as before (decision 0035).
 - **Deploys roll server by server.** A new revision goes live once its home has built and started it, as before. Each
   spread then takes the build and starts it. Until its replicas of the new revision pass their health check, its
   router sends that revision's requests to a server running it, the home first. Then its old replicas stop, as on the
