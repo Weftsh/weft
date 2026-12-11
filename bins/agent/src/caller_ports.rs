@@ -61,20 +61,48 @@ impl Callers {
     /// How `revision`'s processes call the team's other apps: its port, given now if it has none (never one of
     /// `taken`, another revision's, or one the router or anything else listens on), once the router listens on it for
     /// `revision`; and the hosts file. Why not, when the router does not listen in time.
+    ///
+    /// Something else may take the port between its giving and the router's listening (another program on the
+    /// server), and then the router never can: a port the router does not hold in time and nothing leaves free is
+    /// given up, once, for another. A free port the router has not taken means the router is not listening, which
+    /// another port would not change.
     pub(crate) fn calls(&self, revision: &str, taken: &BTreeSet<u16>) -> Result<ProcessCalls, String> {
-        let port = self.give(revision, taken)?;
         let hosts = self.hosts()?;
-        let started = Instant::now();
-        while !self.router_holds().ports.iter().any(|held| held.port == port && held.revision == revision) {
-            if started.elapsed() >= self.router_wait {
+        let mut port = self.give(revision, taken)?;
+        let mut again = true;
+        while !self.router_listens(revision, port) {
+            if !std::mem::take(&mut again) || crate::app_ports::free(port) {
                 return Err(format!(
                     "the router did not listen for its calls on port {port} within {}s",
                     self.router_wait.as_secs()
                 ));
             }
-            std::thread::sleep(Duration::from_millis(25));
+            self.forget(revision, port)?;
+            port = self.give(revision, taken)?;
         }
         Ok(ProcessCalls { port, hosts })
+    }
+
+    /// Whether the router comes to say it listens on `port` for `revision` within the wait.
+    fn router_listens(&self, revision: &str, port: u16) -> bool {
+        let started = Instant::now();
+        while !self.router_holds().ports.iter().any(|held| held.port == port && held.revision == revision) {
+            if started.elapsed() >= self.router_wait {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        true
+    }
+
+    /// Takes back `revision`'s port while it is still `port`, so the next `give` chooses afresh.
+    fn forget(&self, revision: &str, port: u16) -> Result<(), String> {
+        let mut given = self.given();
+        if given.get(revision) != Some(&port) {
+            return Ok(());
+        }
+        given.remove(revision);
+        self.list(&given)
     }
 
     /// `revision`'s port, given now if it has none, and listed for the router.
