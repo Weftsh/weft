@@ -83,7 +83,8 @@ backoff), and the store's rules are the model's.
 - The PRD's "Jobs API with retries, queued in Postgres" is this. "Durable multi-step workflows" are later.
 - Jobs run in production only; a preview's code cannot queue them.
 - An app's key cannot be revoked on its own yet: like a server's key, it changes only with `WEFT_SECRET_KEY`, which
-  changes every key.
+  changes every key. (Since decision 0176, a change of `WEFT_SECRET_KEY` gives each app its new key with its next
+  deploy, the old one accepted until the change ends.)
 
 ## What this leaves for later
 

@@ -12,7 +12,7 @@ not be settled by reading the repo, and says what would settle it. Keep it true:
 
 | Asset | Where it lives | How it is kept |
 | --- | --- | --- |
-| `WEFT_SECRET_KEY` | The control plane's environment; `install/self-host.sh` writes it to `/etc/weft/control-plane.env` under `umask 077` | Never in the database (0006). It seals every secret below, and keys derived from it sign every server's key (`wsa1.`, 0041, `crates/domain/src/server_key.rs`), every app's key (`wak1.`, 0057, `crates/domain/src/app_key.rs`), preview grants and share links (0014, 0020). It cannot be changed whole yet (section 5, decision 0176). |
+| `WEFT_SECRET_KEY` | The control plane's environment; `install/self-host.sh` writes it to `/etc/weft/control-plane.env` under `umask 077` | Never in the database (0006). It seals every secret below, and keys derived from it sign every server's key (`wsa1.`, 0041, `crates/domain/src/server_key.rs`), every app's key (`wak1.`, 0057, `crates/domain/src/app_key.rs`), preview grants and share links (0014, 0020). It is changed in three restarts of the control plane, or one command on a self-hosted install (0176), with what is left to end the change in section 5. |
 | The operator's token (`WEFT_TOKEN`) and `WEFT_AGENT_TOKEN` | `/etc/weft/control-plane.env`; the token also in `/etc/weft/token`, root alone (`docs/self-hosting.md`) | The operator's token acts for the first team and alone runs the operator's operations (the agent rollout and halt, 0069). `WEFT_AGENT_TOKEN` may act as any server and is not held to the removed-server check (0063). |
 | Sealed secrets | Postgres | XChaCha20-Poly1305, bound to what they belong to: variables (project and name, 0006), servers' SSH private keys (0070), cloud tokens (team and provider, 0041), the bucket secret (team, endpoint, bucket and key id, 0046), idempotency answers (0031), MCP authorization codes (0161). |
 | Token and session digests | Postgres | Sessions, personal, agent and MCP tokens, and bypass tokens are kept as digests only (0009, 0013, 0161). |
@@ -174,12 +174,12 @@ not be settled by reading the repo, and says what would settle it. Keep it true:
 
 Each is stated as the code is today, with where it is tracked. "Not tracked" means no record of it was found.
 
-1. **`WEFT_SECRET_KEY` cannot be changed whole yet.** A control plane holds the next key beside it
-   (`WEFT_SECRET_KEY_NEXT`, then `WEFT_SECRET_KEY_BEFORE`), seals every value again under the new one, and refuses to
-   start holding no key a value is under. Servers' and apps' keys stay signed under the old key, so ending the change
-   still makes them invalid. Tracked: `docs/self-hosting.md`, "A secret has leaked"; 0006 ("Key rotation"); 0041.
-   Decision 0176 changes it in three restarts with nothing lost, modelled in `specs/tla/SecretKey.tla`; the servers'
-   and apps' part is being built.
+1. **A change of `WEFT_SECRET_KEY` waits on people to end.** Values are sealed again and servers handed new keys by
+   themselves, but a deployment in service built before the change keeps an app key under the old one until its team
+   or the operator deploys it again, and ending the change before then cuts it off from Weft's API and its jobs
+   (`weft secret-key status` lists them).
+   A copy of the database taken before the change still opens under the old key. Values are not kept in an outside
+   key store. Tracked: 0176, "What this leaves for later".
 2. **A server's key cannot be changed alone**; removing the server stops it (0041, "Consequences"; 0063).
 3. **An app's own key cannot be revoked alone** (0057; `docs/self-hosting.md`).
 4. **One share link cannot be stopped alone**: `weft access deny <project> share-links` stops them all (0020;

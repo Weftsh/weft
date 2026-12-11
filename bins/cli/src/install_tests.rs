@@ -150,10 +150,12 @@ fn self_host_is_read_whole_before_any_of_it_runs() {
     let script = std::fs::read_to_string(SELF_HOST).unwrap();
     let checked = Command::new("bash").arg("-n").arg(SELF_HOST).output().unwrap();
     assert!(checked.status.success(), "{}", said(&checked));
-    assert!(
-        script.ends_with("\nself_host </dev/null\n"),
-        "piped into bash, nothing it runs reads the rest of it"
-    );
+    // Piped into bash, the last thing it reads is one command, read whole before any of it runs.
+    let last = &script[in_self_host(&script, "\ncase \"${1:-}\" in\n")..];
+    assert!(last.ends_with("\nesac\n"), "{last}");
+    for command in ["'') self_host </dev/null ;;", "rotate-secret-key) rotate_secret_key </dev/null ;;"] {
+        assert!(last.contains(command), "nothing it runs reads the rest of it: {command}");
+    }
     assert!(script.contains("set -euo pipefail\n"));
 }
 
@@ -183,7 +185,8 @@ fn self_host_keeps_its_secrets_off_command_lines_and_out_of_other_hands() {
             || line.starts_with("WEFT_API_URL=\"$api\" WEFT_TOKEN=\"$token\" weft ")
             || line.starts_with("ALTER ROLE weft LOGIN PASSWORD")
             || line.starts_with("echo \"postgres://weft:$password@")
-            || line.starts_with("token=\"${token:-");
+            || line.starts_with("token=\"${token:-")
+            || line.starts_with("if [ -z \"$token\" ] ||");
         assert!(kept, "a secret where `ps` or a log could see it: {line}");
     }
     assert!(script.contains("od -An -N32 -tx1 /dev/urandom"), "secrets from the kernel's randomness");
@@ -364,3 +367,6 @@ fn a_release_waits_on_the_conformance_upgrade_and_load_suites() {
         assert!(HEAVY_WORKFLOW.contains(&format!("\n  {job}:\n")), "heavy.yml has no job {job}");
     }
 }
+
+#[path = "self_host_tests.rs"]
+mod self_host_tests;

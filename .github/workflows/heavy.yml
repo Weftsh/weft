@@ -32,8 +32,8 @@
 # - Timed: this commit published as a release and installed on a fresh runner of its own for each part, as a person's
 #   server has it: connected over SSH with its agent calling in under 2 minutes; connected the same way with a Next.js
 #   app live under 5 and a change to it live under 3 more; and self-hosted with a first deploy answering under 10,
-#   then upgraded and put back by running the script again, with every visitor to the site answered
-#   (tools/timed-test.sh, decisions 0123 and 0175). The Next.js and self-host parts run again on GitHub's arm64 runner,
+#   then upgraded and put back by running the script again, and its secret key changed by running it with
+#   rotate-secret-key, with every visitor to the site answered (tools/timed-test.sh, decisions 0123, 0175 and 0176). The Next.js and self-host parts run again on GitHub's arm64 runner,
 #   for arm64 servers. Each part's logs and times are kept as an artifact.
 # - VMs: this commit built as a release and installed over SSH on a fresh virtual machine of each supported system
 #   (Ubuntu 24.04 and 26.04, Debian 13), made with QEMU and KVM from the system's own cloud image; an app deployed to

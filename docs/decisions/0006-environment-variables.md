@@ -33,7 +33,8 @@ they kept, and when does a change reach an app?
 
 ## What this leaves for later
 
-- Key rotation (re-seal every value under a new key, using the version byte).
+- Key rotation (re-seal every value under a new key, using the version byte). Since decision 0176, a control plane
+  holds the key before or the next one beside its own and seals every value again under the one it uses.
 - Per-server keys for the agent connection (decision 0003): until then the values cross it under the
   shared agent token, over HTTPS in production.
 - A development environment for `env pull` on a laptop, and per-branch overrides.

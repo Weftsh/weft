@@ -269,6 +269,10 @@ The first release, 0.1.0, will hold everything below.
   change of the secret key stands: the keys it holds, the values still under the key before, the servers that have not
   called in on the new key and the deployments to deploy again, and once nothing is left, that
   `WEFT_SECRET_KEY_BEFORE` may go.
+- A self-hosted Weft changes its secret key in one command: `self-host.sh rotate-secret-key` switches the control plane
+  to a new key with the old one still accepted, waits for every value to be sealed again and every server to call in,
+  and removes the old key once nothing is left under it. What it waits on people for, a deployment to deploy again or a
+  server to bring back, it names; run again, it carries on from there.
 
 ### Ways in
 

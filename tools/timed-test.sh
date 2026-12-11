@@ -8,7 +8,8 @@
 #   sudo tools/timed-test.sh ssh-install   on a fresh server: a control plane installs Weft on it over SSH
 #   sudo tools/timed-test.sh first-live    the same, then a Next.js app (tools/timed/next-app) deployed and changed
 #   sudo tools/timed-test.sh self-host     on a fresh server: install/self-host.sh, then a first deploy, then the
-#                                          script again to upgrade to 0.0.2 and to go back to 0.0.1
+#                                          script again to upgrade to 0.0.2, to go back to 0.0.1, and to change
+#                                          the secret key
 #
 # Each timed part installs Weft on the machine it runs on, as root, as systemd services, so it needs a fresh Ubuntu or
 # Debian server: GitHub's runners are one, and each part runs on a runner of its own. It refuses a machine with Weft on
@@ -24,7 +25,9 @@
 # self-host runs install/self-host.sh as its first line says, then deploys a folder with the weft command it
 # installed; the clock runs from the script's start to the site answering through the router. Then, untimed, it runs
 # the script again as a self-hoster upgrades, naming 0.0.2, and again naming 0.0.1 to go back (decision 0175), with a
-# visitor asking for the site throughout, every answer counted. Logs and each step's time go to target/timed-test/log.
+# visitor asking for the site throughout, every answer counted. Then it changes the secret key with the script's
+# rotate-secret-key (decision 0176), once to switch and again, after the site is deployed again, to end the change,
+# visitors on the site throughout. Logs and each step's time go to target/timed-test/log.
 # Needs git, python3, openssl, curl and ss, and sshd for ssh-install.
 set -eEuo pipefail
 PART=${1:-}
@@ -260,8 +263,8 @@ holds "Then the site answers on its address, under 10 minutes after self-hosting
 # Then the self-hoster's upgrade and going back (decision 0175): the script run again as its first line says, naming
 # the next release, then the one before, each one command, with visitors on the site throughout. Untimed: a person's
 # upgrade waits on nothing but apt and the download, which the first install timed.
-holds "Given a self-hosted Weft serving a site, with visitors on it"
-python3 - "$http_port" "hello.$domain" "$R/visitors-stop" "$LOG/visitors.json" << 'PY' &
+visitors() { # <name>: a visitor asking for the site every 20 ms until told to stop, each answer counted in <name>.json
+  python3 - "$http_port" "hello.$domain" "$R/$1-stop" "$LOG/$1.json" << 'PY' &
 import json, os, sys, time, urllib.request
 port, host, stop, out = sys.argv[1:5]
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -278,8 +281,22 @@ while not os.path.exists(stop):
     time.sleep(0.02)
 json.dump({"answered": answered, "failed": failed}, open(out, "w"))
 PY
-VISITORS=$!
-PIDS+=($VISITORS)
+  VISITORS=$!
+  PIDS+=($VISITORS)
+}
+answered() { # <name>: the visitor told to stop, and every request it made answered
+  touch "$R/$1-stop" && wait "$VISITORS"
+  python3 - "$LOG/$1.json" << 'PY' || fail "visitors went unanswered (log in $LOG/$1.json)"
+import json, sys
+seen = json.load(open(sys.argv[1]))
+print("  visitors answered:", seen["answered"], "; not answered:", len(seen["failed"]))
+for when, what in seen["failed"][:20]:
+    print(f"    {when:.3f} {what}")
+sys.exit(1 if seen["failed"] or not seen["answered"] else 0)
+PY
+}
+holds "Given a self-hosted Weft serving a site, with visitors on it"
+visitors visitors
 token=$(cat /etc/weft/token)
 self_host_again() { # <version>: the script run again, naming it
   WEFT_VERSION=$1 WEFT_RELEASES_URL=http://127.0.0.1:$WWW bash "$ROOT/install/self-host.sh" 2>&1 |
@@ -313,13 +330,45 @@ answers || fail "the site stopped answering on $VERSION"
 [ "$(cat /etc/weft/token)" = "$token" ] || fail "the operator's token changed"
 say "back on $VERSION in $(since "$start") s"
 holds "Then its control plane, agent and router run the release before, and the site answers to the same token"
-touch "$R/visitors-stop" && wait "$VISITORS"
-python3 - "$LOG/visitors.json" << 'PY' || fail "visitors went unanswered (log in $LOG/visitors.json)"
-import json, sys
-seen = json.load(open(sys.argv[1]))
-print("  visitors answered:", seen["answered"], "; not answered:", len(seen["failed"]))
-for when, what in seen["failed"][:20]:
-    print(f"    {when:.3f} {what}")
-sys.exit(1 if seen["failed"] or not seen["answered"] else 0)
-PY
+answered visitors
 holds "And every visitor was answered, through the upgrade and going back"
+
+# Then its secret key changed (decision 0176): the same script with rotate-secret-key, run once to switch, the site
+# deployed again as it says, and run again to end the change, with visitors on the site throughout. Untimed.
+weft env set hello GREETING hello > /dev/null
+holds "Given a self-hosted Weft serving a site, with a variable set and visitors on it"
+visitors visitors-rekey
+settings=/etc/weft/control-plane.env server=$(cat /etc/weft/server)
+key_was=$(setting WEFT_SECRET_KEY $settings)
+rekey() { # <n>: the script with rotate-secret-key, what it said in a log of its own
+  bash "$ROOT/install/self-host.sh" rotate-secret-key 2>&1 | stamped > "$LOG/rotate-secret-key-$1.log"
+}
+standing() { weft secret-key status --json | python3 -c 'import json, sys; print(json.load(sys.stdin)["phase"])'; }
+start=$(now)
+rekey 1
+holds "When its secret key is changed by running the self-host script with rotate-secret-key"
+key=$(setting WEFT_SECRET_KEY $settings)
+[ -n "$key" ] && [ "$key" != "$key_was" ] || fail "WEFT_SECRET_KEY did not change"
+[ "$(setting WEFT_SECRET_KEY_BEFORE $settings)" = "$key_was" ] || fail "the key before is not kept beside the new one"
+[ "$(standing)" = switched ] || fail "the control plane is not switched to the new key"
+grep -q "hello" "$LOG/rotate-secret-key-1.log" || fail "the script did not name the site's deployment to deploy again"
+holds "Then its control plane seals under a new key beside the old one, and names the site's deployment to deploy again"
+weft deploy hello --folder "$R/site" 2>&1 | stamped >> "$LOG/deploy.log"
+nothing_left() { weft secret-key status --json | python3 -c '
+import json, sys
+s = json.load(sys.stdin)
+sys.exit(1 if s["values"] or s["servers"] or s["deployments"] else 0)'; }
+wait_for "nothing left under the key before" 300 nothing_left
+rekey 2
+holds "When the site is deployed again and the script is run once more"
+[ "$(setting WEFT_SECRET_KEY $settings)" = "$key" ] || fail "WEFT_SECRET_KEY changed again"
+[ -z "$(setting WEFT_SECRET_KEY_BEFORE $settings)" ] || fail "the key before was not removed"
+[ "$(standing)" = settled ] || fail "the control plane is not settled on the new key"
+weft env pull hello --environment production | grep -qx "GREETING=hello" || fail "the variable did not read back"
+[ -s /var/lib/weft/server-key ] || fail "this server's agent kept no key of its own"
+wait_for "this server online on its new key" 60 online
+answers || fail "the site stopped answering"
+say "the secret key changed in $(since "$start") s"
+holds "Then the key before is gone, the variable reads back, and this server is online on its new key"
+answered visitors-rekey
+holds "And every visitor was answered, through the change of key"

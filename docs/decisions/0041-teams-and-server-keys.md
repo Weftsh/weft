@@ -74,8 +74,9 @@ machine still billed, `must-fail-crossteam`). The fifth, open sign-up, is done t
 ## Consequences
 
 - A key is not revoked on its own. A cloud server that is destroyed takes its key with it, and a retired
-  server is placed nothing. Rotating every key means a new `WEFT_SECRET_KEY`, and every server installed again. A key
-  for one server that can be rotated alone comes with the mTLS connection the PRD asks for, whose client
+  server is placed nothing. Rotating every key means a new `WEFT_SECRET_KEY`, and every server installed again. (Since
+  decision 0176, a new `WEFT_SECRET_KEY` comes in three restarts of the control plane, each server handed its new key
+  as it calls in, none installed again.) A key for one server that can be rotated alone comes with the mTLS connection the PRD asks for, whose client
   certificate carries the same two names.
 - A control plane that keeps nothing (no database, no `WEFT_SECRET_KEY`) signs under a key of its own life,
   so its servers' keys stop working when it restarts, as everything else it kept does.

@@ -30,7 +30,9 @@ change the key without losing a value, refusing a server, or taking an app down?
      `WEFT_SECRET_KEY_BEFORE`.
 
   A control plane that is alone on its database skips the first step: nothing else needs to accept the new key first.
-  `weft-self-host rotate-secret-key` does steps 2 and 3 for a self-hosted install, waiting for the status in between.
+  `self-host.sh rotate-secret-key` (`curl ... | sudo bash -s rotate-secret-key`) does steps 2 and 3 for a self-hosted
+  install, waiting for the status in between. What waits on people (a deployment to deploy again, a server offline)
+  it names and leaves switched; run again, it carries on and ends the change once nothing is left.
 - **A switched control plane seals every value again.** A pass every 30 seconds reads each kind of sealed value a
   page at a time. It opens what is under the old key, seals it under the new one and writes it back. The write is a
   compare-and-set on the bytes it read, so a value a person changed in between keeps their change.
