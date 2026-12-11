@@ -1,7 +1,8 @@
 //! Moving an app from one server to another, as `specs/tla/Moves.tla` models it (decision 0071): booked onto the
 //! target, its build staged there, handed over by the server it leaves, switched by compare-and-set, started on the
-//! target, then done once the leaving router's forwarding window has passed. `TRANSITIONS` is mirrored 1:1 by the
-//! model's `Transitions`, and a conformance test fails if the two differ.
+//! target, then done once the leaving router's forwarding window has passed. A move whose target fails after the
+//! switch is ended by the failover that starts the app elsewhere (decision 0177). `TRANSITIONS` is mirrored 1:1 by
+//! the model's `Transitions`, and a conformance test fails if the two differ.
 //!
 //! A move holds room on its target from its booking until the switch, so nothing placed meanwhile takes it; a
 //! server moves one app off it and takes one app moving onto it at a time, until that app runs on its target.
@@ -33,7 +34,9 @@ pub enum MovePhase {
     /// Running on the target; the server it left forwards until the window passes.
     Started,
     Done,
-    /// It never switched: the app stays where it was.
+    /// It did not finish: before the switch, the app stays where it was; after it, its target failed and the
+    /// failover started it on another server. A cancelled move is stored as one whichever it was, so a release before
+    /// the failover ended any reads it back.
     Cancelled,
 }
 
@@ -45,6 +48,8 @@ pub enum MoveEvent {
     Switch,
     Start,
     End,
+    /// The target failed after the switch, and the failover starts the app elsewhere.
+    Fail,
 }
 
 use MoveEvent as E;
@@ -58,7 +63,9 @@ pub const TRANSITIONS: &[(MovePhase, MoveEvent, MovePhase)] = &[
     (P::Staged, E::Cancel, P::Cancelled),
     (P::Staged, E::Switch, P::Switched),
     (P::Switched, E::Start, P::Started),
+    (P::Switched, E::Fail, P::Cancelled),
     (P::Started, E::End, P::Done),
+    (P::Started, E::Fail, P::Cancelled),
 ];
 
 impl MovePhase {
@@ -111,6 +118,7 @@ impl MoveEvent {
             Self::Switch => "switch",
             Self::Start => "start",
             Self::End => "end",
+            Self::Fail => "fail",
         }
     }
 }

@@ -23,6 +23,18 @@ pub(crate) struct Serving {
 #[derive(Debug)]
 pub(crate) struct Down(tokio::net::TcpSocket);
 
+/// A socket bound to `address` beside the control plane's listener, sharing its port (`SO_REUSEPORT`), to hold it
+/// while the control plane is down. Never with `SO_REUSEADDR`: Linux lets two sockets that both set it share a port
+/// while neither listens, and every listener Rust's standard library binds sets it, so any listener bound to the port
+/// by number could take it while the control plane was down, and answer (once, "something still answers"). `weft
+/// dev` hands its app such a port, from a bind to port 0 that it lets go of.
+fn hold(address: std::net::SocketAddr) -> tokio::net::TcpSocket {
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.set_reuseport(true).unwrap();
+    socket.bind(address).expect("the control plane's port could not be held beside it");
+    socket
+}
+
 /// A listener for a control plane that may go down. It shares its port (`SO_REUSEPORT`), so the socket that holds the
 /// port while it is down is bound beside it before it stops, and the port is never free: once it was, between the
 /// listener going and that socket's bind, and another scenario binding port 0 was given it. Linux gives port 0 only
@@ -68,10 +80,7 @@ async fn goes_down(world: &mut Weft) {
 /// Stops the control plane, holding its port so nothing else is given it.
 async fn stop(world: &mut Weft) {
     let address = address(world);
-    let socket = tokio::net::TcpSocket::new_v4().unwrap();
-    socket.set_reuseaddr(true).unwrap();
-    socket.set_reuseport(true).unwrap();
-    socket.bind(address).expect("the control plane's port could not be held beside it");
+    let socket = hold(address);
     let serving = world.serving.take().expect("the control plane is not running");
     let _ = serving.stop.send(());
     tokio::time::timeout(Duration::from_secs(15), serving.served)
@@ -106,3 +115,7 @@ pub(crate) async fn started_again(world: &mut Weft, state: AppState<InMemory>) {
     world.control_plane = Some(Box::new(state));
     comes_back(world).await;
 }
+
+#[cfg(test)]
+#[path = "down_tests.rs"]
+mod tests;
