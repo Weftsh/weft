@@ -37,7 +37,7 @@ Feature: An app gets more replicas when its traffic grows
     Then the server runs one process for shop
     When 10 requests to shop.weft.test are answered one after another
     And the server takes its next turn
-    And 20 requests to shop.weft.test arrive 6 at a time
+    And 40 requests to shop.weft.test arrive 7 at a time
     And the server takes its next turn
     Then the server runs two processes for shop
     And every request was answered

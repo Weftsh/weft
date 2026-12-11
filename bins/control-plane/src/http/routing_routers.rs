@@ -18,7 +18,8 @@ pub(super) fn routers(table: &RoutingTable, records: &[ServerRecord]) -> Vec<Cal
         Some(RouteMove::Forwarding { to, .. }) => Some(to),
         _ => None,
     }));
-    traded.extend(table.edge.iter().flat_map(|edge| edge.passes.iter().map(|pass| pass.to)));
+    let passes = table.edge.iter().flat_map(|edge| &edge.passes);
+    traded.extend(passes.flat_map(|pass| std::iter::once(pass.to).chain(pass.also.iter().copied())));
     traded.extend(table.every_route().flat_map(|route| route.servers.iter().map(|server| server.address)));
     // One server an address: a router finds a key by the address a connection comes from, so a removed server whose
     // address the cloud gave to the next would otherwise stand beside it with a key nobody holds.
@@ -81,18 +82,23 @@ mod tests {
             server("srv_to", [198, 51, 100, 2], Some("b2")),
             server("srv_passed", [198, 51, 100, 3], Some("c3")),
             server("srv_else", [198, 51, 100, 4], Some("d4")),
+            server("srv_spread", [198, 51, 100, 5], Some("e5")),
         ];
+        // The edge passes a spread production's visitors to srv_spread in turn too (decision 0178).
+        let mut spread = EdgePass::to("a.weft.test", IpAddr::from([198, 51, 100, 3]));
+        spread.also = vec![IpAddr::from([198, 51, 100, 5])];
         let table = RoutingTable {
             routes: vec![moving([198, 51, 100, 2])],
             forwarders: vec![IpAddr::from([198, 51, 100, 1])],
-            edge: Some(EdgeRole {
-                address: IpAddr::from([203, 0, 113, 50]),
-                passes: vec![EdgePass::to("a.weft.test", IpAddr::from([198, 51, 100, 3]))],
-            }),
+            edge: Some(EdgeRole { address: IpAddr::from([203, 0, 113, 50]), passes: vec![spread] }),
             ..RoutingTable::default()
         };
         let named: Vec<_> = routers(&table, &records).into_iter().map(|router| router.id).collect();
-        assert_eq!(named, ["srv_from", "srv_passed", "srv_to"], "never a server it trades nothing with");
+        assert_eq!(
+            named,
+            ["srv_from", "srv_passed", "srv_spread", "srv_to"],
+            "never a server it trades nothing with"
+        );
         let from = routers(&table, &records).into_iter().find(|router| router.id == "srv_from").unwrap();
         assert_eq!(from.router_key, format!("ed25519:{}", "a1".repeat(32)));
         assert_eq!(from.address, IpAddr::from([198, 51, 100, 1]));

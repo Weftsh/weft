@@ -8,7 +8,7 @@ use std::time::Duration;
 use cucumber::{given, then, when};
 use weft_contracts::{AgentHello, EdgePass, RoutingTable};
 use weft_domain::TeamId;
-use weft_ports::CloudStore;
+use weft_ports::{CloudStore, SpreadStore};
 
 use super::placement::agent_call;
 use super::projects::weft;
@@ -19,9 +19,10 @@ use crate::world::{TOKEN, Weft};
 struct Says {
     edge_ready: bool,
     router_down: bool,
+    spreads: bool,
 }
 
-const WORKS: Says = Says { edge_ready: true, router_down: false };
+const WORKS: Says = Says { edge_ready: true, router_down: false, spreads: false };
 
 async fn call_in(world: &Weft, server: &str, memory_mb: u64, says: Says) {
     let hello = AgentHello {
@@ -41,7 +42,7 @@ async fn call_in(world: &Weft, server: &str, memory_mb: u64, says: Says) {
         moves: Vec::new(),
         runs: false,
         builds_ahead: false,
-        spreads: false,
+        spreads: says.spreads,
         plain_processes: false,
         router_key: Some(router_key(memory_mb)),
         bucket_away: None,
@@ -76,10 +77,57 @@ fn it_carries(world: &mut Weft, address: String) {
 
 #[then(regex = r"^it passes (\S+) to (\S+)$")]
 fn it_passes(world: &mut Weft, host: String, to: String) {
+    passes(world, &EdgePass::to(host, to.parse().unwrap()));
+}
+
+/// Spread as the autoscaler spreads a busy production, and made serving as the spread's agent reports it running.
+#[given(regex = r"^shop's production serves on the (\d+) MB server too$")]
+async fn serves_on_too(world: &mut Weft, memory_mb: u64) {
+    let server = of(world, memory_mb);
+    super::spreads::spread_to(world, &server).await;
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let project = super::spreads::shop(world).await;
+    let id = weft_domain::ServerId::parse(&server).unwrap();
+    let served = state.servers.advance_spread(&project, &id, weft_domain::SpreadEvent::Serve).await.unwrap();
+    assert!(served, "shop's spread to {server} did not start serving");
+    state.changes.announce(Some(&TeamId::first())).await;
+}
+
+/// Spread as the autoscaler spreads a busy production, its agent not yet saying it runs there.
+#[given(regex = r"^shop's production starts on the (\d+) MB server too$")]
+async fn starts_on_too(world: &mut Weft, memory_mb: u64) {
+    let server = of(world, memory_mb);
+    super::spreads::spread_to(world, &server).await;
+}
+
+/// The spread on the server made serving, as its agent reports it running, then ended as the autoscaler ends it.
+#[when(regex = r"^shop's production serves on the (\d+) MB server, and then leaves it$")]
+async fn serves_then_leaves(world: &mut Weft, memory_mb: u64) {
+    let id = weft_domain::ServerId::parse(&of(world, memory_mb)).unwrap();
+    let project = super::spreads::shop(world).await;
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    for event in [weft_domain::SpreadEvent::Serve, weft_domain::SpreadEvent::End] {
+        let moved = state.servers.advance_spread(&project, &id, event).await.unwrap();
+        assert!(moved, "shop's spread to {id} did not take {event:?}");
+    }
+    state.changes.announce(Some(&TeamId::first())).await;
+}
+
+#[then(regex = r"^it passes (\S+) to (\S+), then (\S+), in turn$")]
+fn it_passes_in_turn(world: &mut Weft, host: String, to: String, then: String) {
+    let pass = EdgePass { also: vec![then.parse().unwrap()], ..EdgePass::to(host, to.parse().unwrap()) };
+    passes(world, &pass);
+}
+
+#[then(regex = r"^it passes (\S+) to (\S+), answering its own turn$")]
+fn it_passes_with_its_own_turn(world: &mut Weft, host: String, to: String) {
+    passes(world, &EdgePass { here: true, ..EdgePass::to(host, to.parse().unwrap()) });
+}
+
+fn passes(world: &Weft, pass: &EdgePass) {
     let table = world.routing_table.as_ref().expect("no server asked for its routing table");
     let role = table.edge.as_ref().unwrap_or_else(|| panic!("not an edge server: {table:?}"));
-    let pass = EdgePass::to(host, to.parse().unwrap());
-    assert!(role.passes.contains(&pass), "{pass:?} in {:?}", role.passes);
+    assert!(role.passes.contains(pass), "{pass:?} in {:?}", role.passes);
 }
 
 #[then(
@@ -131,14 +179,24 @@ fn sizes(list: &str) -> Vec<u64> {
 
 #[given(regex = r"^the servers Weft made in hetzner have called in with (.+) MB$")]
 async fn made_and_called_in(world: &mut Weft, list: String) {
-    for memory_mb in sizes(&list) {
+    made(world, &list, WORKS).await;
+}
+
+/// Agents that take spreads (decision 0178).
+#[given(regex = r"^the servers Weft made in hetzner have called in with (.+) MB, taking spreads$")]
+async fn made_taking_spreads(world: &mut Weft, list: String) {
+    made(world, &list, Says { spreads: true, ..WORKS }).await;
+}
+
+async fn made(world: &mut Weft, list: &str, says: Says) {
+    for memory_mb in sizes(list) {
         let command = "weft servers create hetzner";
         let outcome = weft(world, command, TOKEN).await;
         assert_eq!(outcome.code, 0, "{outcome:?}");
         world.history.push((command.to_owned(), outcome));
         let id = super::clouds::created(world);
         world.other_servers.push((id.clone(), memory_mb));
-        call_in(world, &id, memory_mb, WORKS).await;
+        call_in(world, &id, memory_mb, says).await;
     }
 }
 
@@ -151,12 +209,12 @@ async fn a_server_at_with(world: &mut Weft, address: String, memory_mb: u64) {
 
 #[given(regex = r"^the (\d+) MB server's agent cannot add an edge address to its server$")]
 async fn cannot_add_the_address(world: &mut Weft, memory_mb: u64) {
-    call_in(world, &of(world, memory_mb), memory_mb, Says { edge_ready: false, router_down: false }).await;
+    call_in(world, &of(world, memory_mb), memory_mb, Says { edge_ready: false, ..WORKS }).await;
 }
 
 #[when(regex = r"^the (\d+) MB server's agent says its router is down$")]
 async fn router_down(world: &mut Weft, memory_mb: u64) {
-    call_in(world, &of(world, memory_mb), memory_mb, Says { edge_ready: true, router_down: true }).await;
+    call_in(world, &of(world, memory_mb), memory_mb, Says { router_down: true, ..WORKS }).await;
 }
 
 #[when(regex = r"^the (\d+) MB server's agent calls in$")]

@@ -113,6 +113,33 @@ Feature: Edge mode: one address for every app of a team, which survives a server
     And the 8192 MB server's routing table believes the visitor's address from the 4096 and 2048 MB servers
     And the 8192 MB server's routing table knows the 4096 and 2048 MB servers' routers by their keys
 
+  Scenario: The edge servers pass a spread production's visitors to each of its servers in turn
+    Given the servers Weft made in hetzner have called in with 4096 and 2048 MB, taking spreads
+    And a server at 95.217.0.10 with 8192 MB is connected
+    And I ran `weft deploy shop`
+    And the server took its next job
+    And I ran `weft edge enable --cloud hetzner`
+    And shop's production serves on the 2048 MB server too
+    When the 4096 MB server asks for its routing table
+    Then it passes shop.weft.test to 95.217.0.10, then 198.51.100.2, in turn
+    And it passes main--shop.preview.test to 95.217.0.10, then 198.51.100.2, in turn
+    When the 2048 MB server asks for its routing table
+    Then it passes shop.weft.test to 95.217.0.10, answering its own turn
+    And it passes main--shop.preview.test to 95.217.0.10, answering its own turn
+
+  Scenario: An edge server whose spread starts or leaves passes the production's visitors to the servers serving it
+    Given the servers Weft made in hetzner have called in with 4096 and 2048 MB, taking spreads
+    And a server at 95.217.0.10 with 8192 MB is connected
+    And I ran `weft deploy shop`
+    And the server took its next job
+    And I ran `weft edge enable --cloud hetzner`
+    And shop's production starts on the 2048 MB server too
+    When the 2048 MB server asks for its routing table
+    Then it passes shop.weft.test to 95.217.0.10
+    When shop's production serves on the 2048 MB server, and then leaves it
+    And the 2048 MB server asks for its routing table
+    Then it passes shop.weft.test to 95.217.0.10
+
   Scenario: A custom domain's record points at the edge address
     Given the servers Weft made in hetzner have called in with 4096 and 2048 MB
     And I ran `weft edge enable --cloud hetzner`

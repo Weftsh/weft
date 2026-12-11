@@ -47,14 +47,14 @@ async fn connected_from_before(world: &mut Weft, id: String, memory_mb: u64, cpu
     super::autoscaling_load::calls_in(world, &id, memory_mb, cpus).await;
 }
 
-async fn shop(world: &Weft) -> ProjectId {
+pub(super) async fn shop(world: &Weft) -> ProjectId {
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     state.projects().get(&TeamId::first(), "shop").await.unwrap().id
 }
 
 /// Spread as the autoscaler spreads a busy server's production, by the store's compare-and-set, and made known to the
 /// team's held claims as it makes one known.
-async fn spread_to(world: &Weft, to: &str) {
+pub(super) async fn spread_to(world: &Weft, to: &str) {
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     let now = state.clock.now();
     let spread = Spread {
