@@ -13,7 +13,7 @@ Each phase ends at a gate: the thing that must be true before the next one start
 | 1. Core deploy | Control plane, SSH install, agent, router, domains, TLS, the contract, CLI, GitHub App, builds on customer servers | A server connected to a live URL in under 5 minutes | Built; run end to end by hand ([e2e](docs/e2e.md)) |
 | 2. Previews and lifecycle | Protected previews, freeze and wake, rollback, logs, the dashboard, MCP, the agent skill, bring-your-own S3 | Every v1 scenario green | Built; every scenario in `specs/features` passes in CI |
 | 3. Hosted beta | Per-server billing, managed DNS, signed staged agent updates, autoscaling on DigitalOcean, Hetzner and Vultr, self-hosting | 30 days on staging with chaos runs passing | Built; staging and its 30 days are next |
-| 4. GA | External pentest, upgrade tests from two releases back, docs and llms.txt, replicas across servers, launch | Launch | Docs and llms.txt, the upgrade test from two releases back, and going back a release in one command ([0175](docs/decisions/0175-going-back-a-release.md)), built; the rest to come |
+| 4. GA | External pentest, upgrade tests from two releases back, docs and llms.txt, replicas across servers, launch | Launch | Docs and llms.txt, the upgrade test from two releases back, going back a release in one command ([0175](docs/decisions/0175-going-back-a-release.md)), and replicas across servers, a busy production spreading over the team's servers ([0178](docs/decisions/0178-a-busy-production-spreads-across-servers.md)), built; the pentest and launch to come |
 
 ## Left to do
 
@@ -23,10 +23,11 @@ Each phase ends at a gate: the thing that must be true before the next one start
   rather than snapshotted, and an app from a Dockerfile runs only under runc.
 - **Real-vendor contracts**: each port's contract against the real vendor runs on demand, and OpenSSH's needs nothing;
   the bucket, cloud, DNS, Stripe and GitHub ones wait on the maintainer's secrets.
-- **For GA**: replicas of one app across servers, with the encrypted mesh between a team's servers the PRD names for
-  them, and load balancing between servers (a failed server's apps already start on the team's other servers,
-  [0177](docs/decisions/0177-a-failed-servers-apps-start-elsewhere.md)); the threat model
-  ([written](docs/threat-model.md), waiting for review); and an external pentest. The runbooks for going back and
+- **For GA**: the threat model ([written](docs/threat-model.md), waiting for review) and an external pentest.
+  Replicas across servers are built: a busy production spreads over the team's servers, its routers sending on to
+  each other over the channel between them, encrypted and each end proven by its key
+  ([0178](docs/decisions/0178-a-busy-production-spreads-across-servers.md)), and a failed server's apps start on the
+  team's other servers ([0177](docs/decisions/0177-a-failed-servers-apps-start-elsewhere.md)). The runbooks for going back and
   for incidents are written ([the guide](docs/guide.md#going-back),
   [self-hosting](docs/self-hosting.md#when-something-goes-wrong)) and were walked through by hand (`docs/e2e.md`, 164).
 - **Run against the real services**: GitHub sign-in and the GitHub App, a real cloud, Vercel's API, ACME, Stripe and

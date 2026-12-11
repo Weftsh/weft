@@ -57,6 +57,12 @@ changes ([self-hosting](self-hosting.md#changing-the-secret-key)), each server i
 app is given one with its next deploy. `WEFT_AGENT_TOKEN` is the operator's own, for an agent started by hand ([self-hosting](self-hosting.md)), and is
 never written onto a server.
 
+No app, build or one-off command reaches the cloud's metadata service, at 169.254.169.254 (and AWS's and Google
+Cloud's IPv6 addresses), where a server Weft makes keeps its agent key and a server in AWS, Google Cloud or Azure its
+instance's own credentials (decision 0179). An app that needs credentials for its cloud is given them as variables, as
+on Vercel. A server that runs apps as plain processes (`WEFT_RUNTIME=processes`) gives them no network of their own, so
+there they still reach it.
+
 ### Several servers
 
 With several servers, each app (a project's production, or its previews) is placed on the one with the most
