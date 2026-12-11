@@ -1,11 +1,14 @@
 //! A revision built again on a server that lacks its build (decision 0036): a server whose data folder is new,
-//! or a server an app moves to (decision 0071). The server says which routed revisions it has no build for; each
-//! is built again there from the commit it was first built from, so it is the same code, and the deployment is
-//! left as it is. Only a ready revision of an app placed on that server, or moving to it with room held there, is
-//! rebuilt, and only that server may take the job, so `specs/tla/Placement.tla`'s "built where placed" still
-//! holds: the move places it there once it switches.
+//! or a server an app moves to (decision 0071), or one a production spreads to (decision 0178). The server says
+//! which routed revisions it has no build for; each is built again there from the commit it was first built from,
+//! so it is the same code, and the deployment is left as it is. Only a ready revision of an app placed on that
+//! server, moving to it with room held there, or of a production whose spread runs there, is rebuilt, and only that
+//! server may take the job, so `specs/tla/Placement.tla`'s "built where placed" still holds: the move places it
+//! there once it switches, and a spread runs only what its home was built from.
 
-use weft_domain::{Job, JobId, JobKind, Lease, Project, Rebuild, RevisionId, RevisionStatus, ServerId};
+use weft_domain::{
+    EnvTarget, Job, JobId, JobKind, Lease, Project, Rebuild, RevisionId, RevisionStatus, ServerId,
+};
 use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore, ServerStore, SpreadStore};
 
 use crate::builds::{BuildError, Builds};
@@ -23,7 +26,8 @@ impl<
 > Builds<'_, Q, D, S, I, C>
 {
     /// A build of `revision` again, for `server` alone, which lacks it in the data folder `folder`. None when
-    /// it is not a ready revision of an app placed on `server` or moving to it with room held there, its commit is not known (a deploy from before
+    /// it is not a ready revision of an app placed on `server`, moving to it with room held there or, for production,
+    /// spread to it, its commit is not known (a deploy from before
     /// commits were kept: deploy again), or `folder` is not a plain name. Asking again from the same folder
     /// yields the same job while it is queued or running, and in the round it gave up in; a rebuild that gave
     /// up is queued again in the next round (decision 0039).
@@ -56,7 +60,15 @@ impl<
                     && &m.to == server
             }))
         };
-        if !placed_here && !arriving().await? {
+        // A production spread to `server` runs its web processes there (decision 0178): that server builds it too.
+        let spread_here = || async {
+            let spreads = self.servers.spreads_of(std::slice::from_ref(&project.id)).await?;
+            Ok::<_, BuildError>(
+                environment == EnvTarget::Production
+                    && spreads.iter().any(|s| &s.server == server && s.phase.runs()),
+            )
+        };
+        if !placed_here && !arriving().await? && !spread_here().await? {
             return Ok(None);
         }
         let id =
