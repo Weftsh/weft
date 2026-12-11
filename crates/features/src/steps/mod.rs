@@ -29,6 +29,7 @@ mod connect;
 mod crons;
 mod crossing;
 mod deployments;
+pub(crate) mod disk_floor;
 mod disk_writes;
 mod dockerfile;
 mod domain_checks;

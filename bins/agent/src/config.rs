@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use weft_domain::ServerId;
+use weft_domain::{DiskFloor, DiskFloorError, ServerId};
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Config {
@@ -57,6 +57,9 @@ pub struct Config {
     /// The runtime service beside the agent (`WEFT_RUNTIME_SOCKET`, decision 0132), which runs its apps as root so
     /// they can be snapshotted; none where the agent's own runtime runs them all.
     pub runtime_socket: Option<PathBuf>,
+    /// The floor of free disk the agent keeps (`WEFT_DISK_FLOOR`, decision 0185): a percent of the space, from 1 to
+    /// 50, 10 unset; the inodes' floor is half of it.
+    pub disk_floor: DiskFloor,
 }
 
 /// What apps run in.
@@ -89,6 +92,8 @@ pub enum ConfigError {
     BadRuntime(String),
     #[error("WEFT_PUBLIC_ADDRESS is an IPv4 or IPv6 address, not `{0}`")]
     BadAddress(String),
+    #[error("WEFT_DISK_FLOOR: {0}")]
+    BadDiskFloor(DiskFloorError),
 }
 
 /// Everything but the token, which a `{:?}` in a log or an error must never print.
@@ -167,7 +172,16 @@ impl Config {
             github_api: or_default(get("WEFT_GITHUB_API"), weft_adapter_toolchains::GITHUB_API),
             cert_file: get("SSL_CERT_FILE").filter(|v| !v.is_empty()).map(PathBuf::from),
             runtime_socket: get("WEFT_RUNTIME_SOCKET").filter(|v| !v.is_empty()).map(PathBuf::from),
+            disk_floor: disk_floor(get("WEFT_DISK_FLOOR"))?,
         })
+    }
+}
+
+/// `WEFT_DISK_FLOOR`, or the default floor where it is unset or empty.
+fn disk_floor(value: Option<String>) -> Result<DiskFloor, ConfigError> {
+    match value.filter(|value| !value.trim().is_empty()) {
+        None => Ok(DiskFloor::DEFAULT),
+        Some(value) => DiskFloor::parse(&value).map_err(ConfigError::BadDiskFloor),
     }
 }
 
@@ -231,6 +245,23 @@ mod tests {
         };
         assert_eq!(with("3072").map(|c| c.memory_mb), Ok(Some(3072)));
         assert_eq!(with("3 GB"), Err(ConfigError::BadMemory));
+    }
+
+    #[test]
+    fn keeps_the_disk_floor_it_is_told_to_and_refuses_one_that_is_not_a_percent() {
+        let base = [
+            ("WEFT_CONTROL_PLANE", "https://cp.example"),
+            ("WEFT_AGENT_TOKEN", "t"),
+            ("WEFT_SERVER_ID", "s"),
+        ];
+        assert_eq!(Config::from_env(env(&base)).map(|c| c.disk_floor), Ok(DiskFloor::DEFAULT));
+        let with = |floor: &'static str| {
+            let mut pairs = base.to_vec();
+            pairs.push(("WEFT_DISK_FLOOR", floor));
+            Config::from_env(env(&pairs)).map(|c| c.disk_floor.space_percent())
+        };
+        assert_eq!(with("20%"), Ok(20));
+        assert!(matches!(with("90"), Err(ConfigError::BadDiskFloor(_))));
     }
 
     #[test]

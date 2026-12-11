@@ -6,12 +6,12 @@
 //! (`weft_application::plan_processes`), so a new production revision is listening before the old one
 //! stops. The router learns where each app listens from `<data>/upstreams.json`.
 //!
-//! Each revision's variables (the project's, for its environment, when it was built) are kept beside its
-//! build in `<revision>.env.json`, readable by the agent's user only, so a process restarted after a crash
-//! or a rollback runs with the values it was built with, as on Vercel.
+//! Each revision's variables are kept beside its build (`env_files`), so a process restarted after a crash or a
+//! rollback runs with the values it was built with, as on Vercel.
 //!
 //! Idle apps are frozen and woken as the router asks (`freezing`), from a snapshot where the runtime can take
 //! one (`snapshots`); the reconcile loop leaves a frozen app stopped, and forgets snapshots nothing will restore.
+//! An app the disk floor stopped (`filled`, decision 0185) stays stopped, with its files, until a deploy.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -23,6 +23,8 @@ use weft_contracts::{AgentLogLine, RoutingTable, Upstreams};
 use weft_domain::{DeploySpec, Timestamp};
 use weft_ports::{Clock, ProcessStatus, Runtime};
 
+#[path = "app_set.rs"]
+mod app_set;
 #[path = "build_logs.rs"]
 pub(crate) mod build_logs;
 #[path = "caller_ports.rs"]
@@ -32,6 +34,10 @@ mod calling;
 #[path = "down.rs"]
 mod down;
 pub(crate) use down::leave_out_the_unanswered;
+#[path = "env_files.rs"]
+mod env_files;
+#[path = "filled.rs"]
+mod filled;
 #[path = "freezing.rs"]
 mod freezing;
 #[path = "limits.rs"]
@@ -61,7 +67,7 @@ mod whole_log;
 use replicas::{Published, ReplicaState, Retiring};
 use restarts::Crashes;
 
-use freezing::FrozenApps;
+use app_set::AppSet;
 use limits::Held;
 use snapshots::Snapshots;
 
@@ -82,7 +88,9 @@ pub(crate) struct Apps {
     /// Lines the agent writes itself (how a cron call went), sent with the processes' output.
     notes: Notes,
     /// The apps frozen on this server, kept on disk.
-    frozen: FrozenApps,
+    frozen: AppSet,
+    /// The apps the disk floor stopped, kept on disk until no table routes them (decision 0185).
+    filled: AppSet,
     /// Their processes' snapshots, where the runtime can take them.
     snapshots: Snapshots,
     /// Held while processes are started or stopped, so launching, reconciling, freezing and waking take
@@ -125,7 +133,8 @@ impl Apps {
         // What the agent before this one ran and sent: its processes are taken over as they are.
         let remembered = remembered::load(&data_dir);
         Self {
-            frozen: FrozenApps::load(&data_dir),
+            frozen: AppSet::load(&data_dir, "frozen.json"),
+            filled: AppSet::load(&data_dir, "filled-disk.json"),
             callers: caller_ports::Callers::load(&data_dir),
             snapshots: Snapshots::new(&data_dir),
             changes: Mutex::new(()),
@@ -203,6 +212,11 @@ impl Apps {
         spread: bool,
     ) -> Result<(), String> {
         let _turn = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.is_stopped(project, revision) {
+            return Err(format!(
+                "{project}/{revision} was stopped for filling this server's disk: deploy again"
+            ));
+        }
         let key = Upstreams::key(project, revision);
         self.held.launched(key.clone(), production);
         self.replica_states().insert(key, ReplicaState { count: replicas.max(1), ..ReplicaState::default() });
@@ -219,7 +233,7 @@ impl Apps {
         self.write_upstreams().map(|_| ())
     }
 
-    /// Runs what the routing table points at and nothing else, leaving frozen apps stopped. Returns what
+    /// Runs what the routing table points at and nothing else, leaving frozen and stopped apps so. Returns what
     /// went wrong, for the log; a process that cannot start is tried again next time.
     pub(crate) fn reconcile(&self, table: &RoutingTable) -> Vec<String> {
         let _turn = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
@@ -227,8 +241,10 @@ impl Apps {
             table.every_route().map(|r| (r.project.as_str(), r.revision.as_str())).collect();
         let mut problems = Vec::new();
         let keys = routed.iter().map(|(project, revision)| Upstreams::key(project, revision)).collect();
-        if let Err(reason) = self.frozen.keep_only(&keys) {
-            problems.push(reason);
+        for kept in [&self.frozen, &self.filled] {
+            if let Err(reason) = kept.keep_only(&keys) {
+                problems.push(reason);
+            }
         }
         let frozen =
             |id: &str| split_id(id).is_some_and(|(project, revision, _)| self.is_frozen(project, revision));
@@ -239,7 +255,9 @@ impl Apps {
         // A revision built on another server has no deploy spec here, and nothing to run here.
         let specs: Vec<(&str, &str, DeploySpec)> = routed
             .into_iter()
-            .filter(|(project, revision)| !self.is_frozen(project, revision))
+            .filter(|(project, revision)| {
+                !self.is_frozen(project, revision) && !self.is_stopped(project, revision)
+            })
             .filter(|(project, revision)| !held_back.contains(&Upstreams::key(project, revision)))
             .filter_map(|(project, revision)| Some((project, revision, self.spec(project, revision)?)))
             .collect();
@@ -297,37 +315,6 @@ impl Apps {
         problems
     }
 
-    /// Keeps a revision's variables for its processes, written atomically and readable by this user only.
-    pub(crate) fn save_env(
-        &self,
-        project: &str,
-        revision: &str,
-        env: &BTreeMap<String, String>,
-    ) -> Result<(), String> {
-        let path = self.env_file(project, revision);
-        let temp = path.with_extension("json.tmp");
-        let written = serde_json::to_vec(env).map_err(std::io::Error::other).and_then(|json| {
-            let mut options = std::fs::OpenOptions::new();
-            options.write(true).create(true).truncate(true);
-            #[cfg(unix)]
-            std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-            std::io::Write::write_all(&mut options.open(&temp)?, &json)?;
-            std::fs::rename(&temp, &path)
-        });
-        written.map_err(|e| format!("cannot keep the build's variables: {e}"))
-    }
-
-    pub(crate) fn env(&self, project: &str, revision: &str) -> BTreeMap<String, String> {
-        std::fs::read(self.env_file(project, revision))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
-    }
-
-    fn env_file(&self, project: &str, revision: &str) -> PathBuf {
-        self.data_dir.join("builds").join(project).join(format!("{revision}.env.json"))
-    }
-
     pub(crate) fn spec(&self, project: &str, revision: &str) -> Option<DeploySpec> {
         let path = self.data_dir.join("builds").join(project).join(format!("{revision}.deploy.json"));
         serde_json::from_slice(&std::fs::read(path).ok()?).ok()
@@ -383,7 +370,7 @@ impl Apps {
                 published.entry(id.clone()).or_insert(generation);
             }
         }
-        down::send(&self.data_dir, &Upstreams { upstreams, generation, ..Upstreams::default() })?;
+        down::send(&self.data_dir, &Upstreams { upstreams, generation, filled_disk: self.stopped_apps() })?;
         Ok(generation)
     }
 }

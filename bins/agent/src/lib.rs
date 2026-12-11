@@ -27,6 +27,7 @@ mod cron_commands;
 mod crons;
 mod deliveries;
 mod disk;
+mod disk_floor;
 mod edge;
 mod equip;
 mod folder;
@@ -131,6 +132,8 @@ pub struct Agent {
     states: app_states::StatesSent,
     /// What the caches of the apps built here sent to the team's bucket (decision 0106).
     caches: caches::Caches,
+    /// The floor of free disk kept on this server (decision 0185).
+    floor: Arc<disk_floor::FloorWatch>,
 }
 
 impl std::fmt::Debug for Agent {
@@ -172,6 +175,8 @@ impl Agent {
         let deliverer = Arc::new(deliveries::Deliverer::new(config.data_dir.clone(), &config.router));
         let (etag, working, shipping) = (Mutex::default(), Mutex::default(), Mutex::default());
         let (buckets, keeping) = (Box::new(shelf::s3) as shelf::Opener, keeping::Keeping::default());
+        let floor =
+            Arc::new(disk_floor::FloorWatch::of_this_server(config.data_dir.clone(), config.disk_floor));
         Self {
             config,
             client,
@@ -190,6 +195,7 @@ impl Agent {
             disk: disk::DiskWatch::default(),
             states: app_states::StatesSent::default(),
             caches: caches::Caches::default(),
+            floor,
         }
     }
 

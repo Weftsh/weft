@@ -1,8 +1,9 @@
 //! The agent as it runs on a server (decision 0043): claims held by the control plane until there is work or the
 //! routing table moves, crons checked every second, the apps reconciled and their log lines sent every second,
-//! background jobs claimed and delivered as they come due, and new previews smoke-tested once routed here, each on
-//! a thread of its own, so a held claim delays none of them. A loop that panics stops the others, so the agent
-//! leaves and systemd starts it again, rather than running on with no loop left to call the control plane.
+//! background jobs claimed and delivered as they come due, new previews smoke-tested once routed here, and the disk
+//! looked at every second against its floor (decision 0185), each on a thread of its own, so a held claim delays none
+//! of them. A loop that panics stops the others, so the agent leaves and systemd starts it again, rather than running
+//! on with no loop left to call the control plane.
 
 use std::panic::AssertUnwindSafe;
 use std::sync::TryLockError;
@@ -56,7 +57,8 @@ impl Agent {
             });
         };
         let deliveries = || self.deliver_jobs_until(stop);
-        together(stop, &[&jobs, &crons, &house, &previews, &deliveries])
+        let floor = || every_second(stop, || self.look_at_disk());
+        together(stop, &[&jobs, &crons, &house, &previews, &deliveries, &floor])
     }
 
     fn run_jobs_until(&self, stop: &AtomicBool) {

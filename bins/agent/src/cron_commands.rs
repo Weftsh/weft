@@ -61,7 +61,11 @@ impl OneOff {
             return;
         }
         let started = Instant::now();
-        let ran = self.run_in_copy(project, revision, command, &env, &copy, &log);
+        // Under the disk floor nothing new starts (decision 0185).
+        let ran = match self.floor.refusal() {
+            Some(refusal) => Err(refusal),
+            None => self.run_in_copy(project, revision, command, &env, &copy, &log),
+        };
         let _ = crate::tree::remove(&copy);
         let said = ended(command, ran, started.elapsed(), self.timeout);
         if let Err(error) = append(&log, &redact(&said, secrets(&env))) {

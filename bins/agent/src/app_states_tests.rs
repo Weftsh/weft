@@ -117,6 +117,18 @@ fn what_the_agent_froze_wins_over_the_routers_older_word() {
 }
 
 #[test]
+fn says_an_app_it_stopped_for_filling_its_disk_in_the_word_the_control_plane_reads() {
+    let data = TempDir::new("agent-states-filled");
+    build(&data, "prj_1", "rev_1", &[ServiceKind::Web]);
+    std::fs::write(data.path().join("filled-disk.json"), r#"["prj_1/rev_1"]"#).unwrap();
+    let table = table(&json!([route("shop.weft.test", "prj_1", "rev_1", None)]));
+    let seen = load(&[("prj_1/rev_1", "open", NOW)]);
+    let serving = serving(&apps(&data), &table, Some(&seen), Timestamp::from_millis(NOW));
+    assert_eq!(serving[0].state, "stopped");
+    assert_eq!(weft_domain::Awake::parse(&serving[0].state), Some(weft_domain::Awake::Stopped));
+}
+
+#[test]
 fn says_what_the_router_says_of_an_app_it_is_freezing_or_waking() {
     let data = TempDir::new("agent-states-router");
     build(&data, "prj_1", "rev_1", &[ServiceKind::Web]);

@@ -228,3 +228,23 @@ async fn answers_in_the_visitors_http_version_whatever_the_app_speaks() {
     assert_eq!(response.version(), Version::HTTP_11);
     assert_eq!(response.into_body().collect().await.unwrap().to_bytes(), "hello");
 }
+
+/// An app its server stopped for filling the disk (decision 0185) is answered 503 with why, a visitor and an uptime
+/// check alike, and never sent its request, though its address is still listed.
+#[tokio::test]
+async fn answers_for_an_app_stopped_for_filling_its_disk_and_never_reaches_it() {
+    let dir = data(Some(&echo_app().await), None);
+    let upstreams: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.path().join("upstreams.json")).unwrap()).unwrap();
+    let mut stopped = upstreams;
+    stopped["filled_disk"] = json!(["prj_1/rev_1"]);
+    std::fs::write(dir.path().join("upstreams.json"), stopped.to_string()).unwrap();
+    let (status, headers, body) = send(&dir, request("GET", "/orders", "")).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body, "This app was stopped: it was filling its server's disk.\n");
+    assert_eq!(headers["cache-control"], "no-store");
+    assert!(headers.get("retry-after").is_none(), "nothing starts it again but a deploy");
+    let mut check = request("GET", "/", "");
+    check.headers_mut().insert("user-agent", weft_domain::UPTIME_USER_AGENT.parse().unwrap());
+    assert_eq!(send(&dir, check).await.0, StatusCode::SERVICE_UNAVAILABLE);
+}

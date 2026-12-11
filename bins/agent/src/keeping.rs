@@ -34,6 +34,11 @@ impl Keeping {
     }
 }
 
+/// Whether the build of `project`'s `revision` waits to be kept in the team's bucket, which it must be before it goes.
+pub(crate) fn waits(data_dir: &Path, project: &str, revision: &str) -> bool {
+    note(data_dir, project, revision).is_file()
+}
+
 /// Where a build waiting to be kept is noted.
 fn note(data_dir: &Path, project: &str, revision: &str) -> PathBuf {
     data_dir.join("keeping").join(project).join(format!("{revision}.json"))

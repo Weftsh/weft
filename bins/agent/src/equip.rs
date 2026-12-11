@@ -46,6 +46,21 @@ impl Agent {
         self
     }
 
+    /// The same agent, reading how full its disk is with `gauge` (decision 0185): `statvfs` on a server; a test says
+    /// what is free, or `None` to keep the floor out of it.
+    #[must_use]
+    pub fn with_disk(
+        mut self,
+        gauge: impl Fn(&std::path::Path) -> Option<weft_domain::FreeDisk> + Send + Sync + 'static,
+    ) -> Self {
+        self.floor = Arc::new(crate::disk_floor::FloorWatch::new(
+            self.config.data_dir.clone(),
+            self.config.disk_floor,
+            Arc::new(gauge),
+        ));
+        self
+    }
+
     /// The agent as it runs on a server: code from git, apps in containers where runc can make them (decision
     /// 0047), each build command in a container of its own beside them (decision 0062), Dockerfiles built with
     /// buildah where it is installed (decision 0077), as are the systems Jekyll and Middleman sites build on (decision

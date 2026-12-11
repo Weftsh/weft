@@ -47,6 +47,7 @@ pub(crate) fn stranded<R: Runtime + Send + Sync + 'static>(data: &TempDir, runti
         github_api: String::new(),
         cert_file: None,
         runtime_socket: None,
+        disk_floor: weft_domain::DiskFloor::DEFAULT,
     };
     Agent::new(
         config,
@@ -54,6 +55,7 @@ pub(crate) fn stranded<R: Runtime + Send + Sync + 'static>(data: &TempDir, runti
         Box::new(ScriptedRunner::default()),
         Box::new(runtime),
     )
+    .with_disk(|_| None)
 }
 
 #[test]

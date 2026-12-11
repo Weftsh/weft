@@ -52,6 +52,10 @@ impl Agent {
     /// A build job (or a run, decision 0083), its output logged beside it and sent on as it is printed (decision 0053). Why it failed is
     /// redacted as its log is: it ends with what the build or the app printed, and it is kept on the deployment.
     pub(crate) fn work(&self, job: &AssignedJob, worked: &mut Worked) -> Result<(), String> {
+        // Under the disk floor nothing new starts (decision 0185).
+        if let Some(refusal) = self.floor.refusal() {
+            return Err(refusal);
+        }
         let Work::Build { project, revision, env, .. } = &job.work else {
             return self.run_command(job, worked);
         };

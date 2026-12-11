@@ -242,6 +242,10 @@ impl<'a> Target<'a> {
 
     /// The app, with `path` and `query`.
     pub(crate) async fn to_app(&self, path: &str, query: Option<&str>, request: Request) -> Response {
+        // An app stopped for filling the disk stays stopped, whoever asks (decision 0185).
+        if self.state.filled_disk(self.route) {
+            return waking::filled_disk();
+        }
         // A frozen app is woken first; the guard keeps it from being frozen until its answer has gone back.
         let in_flight = match &self.state.lifecycle {
             None => None,

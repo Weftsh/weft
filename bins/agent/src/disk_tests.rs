@@ -96,8 +96,13 @@ fn stops_looking_at_its_most_entries() {
         file(data.path(), &format!("f{n}"), 1, now);
     }
     let since = now - Duration::from_secs(60);
-    assert_eq!(walk(data.path(), since, false, 4).files, 4);
-    assert_eq!(walk(data.path(), since, false, 100).files, 10);
+    let files = |most| {
+        let mut files = 0;
+        walk(data.path(), since, most, |_| true, |_, _| files += 1);
+        files
+    };
+    assert_eq!(files(4), 4);
+    assert_eq!(files(100), 10);
 }
 
 #[test]

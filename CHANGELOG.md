@@ -334,6 +334,12 @@ The first release, 0.1.0, will hold everything below.
   9). What it refuses is not done; a server's agent waits that long and sends it again. A self-hosted control plane's
   operator sets each (`WEFT_API_LIMIT`, `WEFT_TEAM_API_LIMIT`, `WEFT_APP_API_LIMIT` and `WEFT_SERVER_API_LIMIT`, as
   `1200/60` or `off`), and the operator's own token is never held back.
+- One app cannot fill its server's disk and take the other apps down with it: the server keeps 10% of its disk's space
+  and 5% of its inodes free. When it runs short, it first removes builds no address serves any more, oldest first, and
+  then stops the app that wrote the most, keeping its files. Its visitors are answered 503 with why, its project's log
+  and `weft deployments list` say why, and a deploy starts the new revision. Nothing new builds or runs while the disk
+  is short, and the build or command says why. A self-hosted server's operator sets the floor (`WEFT_DISK_FLOOR`, a
+  percent).
 
 ### Ways in
 

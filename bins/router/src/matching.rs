@@ -39,6 +39,13 @@ impl RouterState {
         replicas.is_some_and(|replicas| !replicas.is_empty())
     }
 
+    /// Whether the agent stopped the app serving `route` for filling its server's disk (decision 0185), as the
+    /// newest upstreams.json says: nothing wakes it until a deploy.
+    pub(crate) fn filled_disk(&self, route: &HostRoute) -> bool {
+        let known = self.upstreams.fresh(&self.data_dir.join("upstreams.json"));
+        known.filled_disk.contains(&Upstreams::key(&route.project, &route.revision))
+    }
+
     /// The healthy replica of the app serving `route` with the fewest requests in flight, from the newest
     /// upstreams.json, held as busy until the guard is dropped; none while it starts. Chosen and counted while
     /// `choosing` is held, from the upstreams as last read (a change is read before, outside it), so a load report
