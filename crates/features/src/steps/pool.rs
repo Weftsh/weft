@@ -36,6 +36,10 @@ pub(crate) struct Pool {
     /// Requests arriving at a server until a step stops them, and what each was answered.
     pub(super) traffic: Option<(Arc<AtomicBool>, tokio::task::JoinHandle<()>)>,
     pub(super) answered: Arc<Mutex<Vec<(u16, String)>>>,
+    /// The ports of the routers of servers a scenario failed, each held by a socket bound beside its router before
+    /// it stopped and never listening: a connection there is refused, as at a failed server, and no other scenario's
+    /// listener is given the port, as one binding port 0 was once the router let go of it.
+    pub(super) held: Vec<tokio::net::TcpSocket>,
 }
 
 impl Drop for Pool {
@@ -47,6 +51,8 @@ impl Drop for Pool {
 #[derive(Debug)]
 pub(super) struct Server {
     pub(super) id: String,
+    /// Its address on the loopback, where its router listens on the pool's port.
+    pub(super) address: IpAddr,
     /// Its agent's own loop, stopped as the scenario ends, or when a scenario cuts the server off.
     pub(super) running: Option<Running>,
     /// The agent the loop runs, held here too: cut off, its loop stopped, it still runs its apps.
@@ -121,8 +127,8 @@ pub(super) async fn join_at(
     channel: Option<std::net::SocketAddr>,
 ) {
     let port = world.pool.as_ref().and_then(|p| p.port);
-    let listener = tokio::net::TcpListener::bind((address, port.unwrap_or(0)))
-        .await
+    // Shared, so a scenario that fails the server holds its port as its router stops (`failover.rs`).
+    let listener = super::down::shared_listener(std::net::SocketAddr::new(address, port.unwrap_or(0)))
         .unwrap_or_else(|e| panic!("{id}'s router cannot listen at {address}: {e}"));
     let port = listener.local_addr().unwrap().port();
     let (fetched, reach) = (Fetches::default(), Arc::new(AtomicBool::new(true)));
@@ -152,6 +158,7 @@ pub(super) async fn join_at(
     pool.runs.lock().unwrap().push((id.to_owned(), run));
     pool.servers.push(Server {
         id: id.to_owned(),
+        address,
         running: Some(loop_),
         _agent: agent,
         router: started.router_state,

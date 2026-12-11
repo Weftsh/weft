@@ -28,11 +28,15 @@ pub(crate) struct Down(tokio::net::TcpSocket);
 /// while neither listens, and every listener Rust's standard library binds sets it, so any listener bound to the port
 /// by number could take it while the control plane was down, and answer (once, "something still answers"). `weft
 /// dev` hands its app such a port, from a bind to port 0 that it lets go of.
-fn hold(address: std::net::SocketAddr) -> tokio::net::TcpSocket {
-    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+pub(crate) fn hold(address: std::net::SocketAddr) -> tokio::net::TcpSocket {
+    let socket = socket_for(address);
     socket.set_reuseport(true).unwrap();
-    socket.bind(address).expect("the control plane's port could not be held beside it");
+    socket.bind(address).unwrap_or_else(|e| panic!("{address} could not be held beside its listener: {e}"));
     socket
+}
+
+fn socket_for(address: std::net::SocketAddr) -> tokio::net::TcpSocket {
+    if address.is_ipv4() { tokio::net::TcpSocket::new_v4() } else { tokio::net::TcpSocket::new_v6() }.unwrap()
 }
 
 /// A listener for a control plane that may go down. It shares its port (`SO_REUSEPORT`), so the socket that holds the
@@ -40,10 +44,16 @@ fn hold(address: std::net::SocketAddr) -> tokio::net::TcpSocket {
 /// listener going and that socket's bind, and another scenario binding port 0 was given it. Linux gives port 0 only
 /// ports nothing holds, so no other socket shares this one.
 pub(crate) fn listener() -> tokio::net::TcpListener {
-    let socket = tokio::net::TcpSocket::new_v4().unwrap();
-    socket.set_reuseport(true).unwrap();
-    socket.bind(std::net::SocketAddr::from(([127, 0, 0, 1], 0))).unwrap();
-    socket.listen(1024).unwrap()
+    shared_listener(std::net::SocketAddr::from(([127, 0, 0, 1], 0))).unwrap()
+}
+
+/// A listener at `address` that shares its port (`SO_REUSEPORT`) with a socket `hold` binds beside it before it
+/// stops: the control plane's, or a router of the pool's that a scenario fails.
+pub(crate) fn shared_listener(address: std::net::SocketAddr) -> std::io::Result<tokio::net::TcpListener> {
+    let socket = socket_for(address);
+    socket.set_reuseport(true)?;
+    socket.bind(address)?;
+    socket.listen(1024)
 }
 
 /// Serves `state` on `listener` until a scenario stops it. A scenario that never does leaves it serving, as a
