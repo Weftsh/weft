@@ -60,14 +60,16 @@ fn router_load(world: &Weft) -> weft_contracts::RouterLoad {
         .unwrap_or_default()
 }
 
-/// An HTTP server on `$PORT` that answers one request at a time, each after a quarter of a second: long enough that
-/// six waiting outweigh what a busy test run adds to every answer (a quarter to half a second, seen in a full run).
+/// An HTTP server on `$PORT` that answers one request at a time, each after 0.3 s: long enough that seven waiting
+/// (2.1 s) take twice any calm speed the agent can learn, however busy the run was as it learnt it. It learns from
+/// ten answers in the router's last ten seconds, so a calm answer it learns from takes about a second at most, and a
+/// run can be busy as it learns and idle as requests wait (a calm of 0.8 s, then six waiting at 1.47 s, in one).
 fn one_at_a_time() -> String {
     r#"import http.server, os, time
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        time.sleep(0.25)
+        time.sleep(0.3)
         body = ("one at a time at " + self.path).encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/plain")
@@ -112,7 +114,10 @@ async fn answered_one_after_another(world: &mut Weft, count: u64, host: String) 
     answers_reported(world, &sent, enough).await;
 }
 
-/// `clients` each sending a request as soon as its last is answered, until `count` have been sent.
+/// `clients` each sending a request as soon as its last is answered, until `count` have been sent; then waits until
+/// the router counts at least ten answers (what the agent believes, decision 0170) with a replica as busy as
+/// `clients`. Send enough that their answers outlast the router's ten seconds, so what it counts then is theirs
+/// alone, not the calm answers before them.
 #[when(regex = r"^(\d+) requests to (\S+) arrive (\d+) at a time$")]
 async fn requests_at_a_time(world: &mut Weft, count: u64, host: String, clients: u32) {
     let state = world.router_state.clone().expect("no server is connected");
@@ -143,8 +148,11 @@ async fn requests_at_a_time(world: &mut Weft, count: u64, host: String, clients:
     for answer in answered {
         world.requests.push(tokio::spawn(async move { answer }));
     }
-    answers_reported(world, &said, |answers| answers.answered >= count && answers.busiest_replica >= clients)
-        .await;
+    let counted = count.min(weft_domain::MIN_ANSWERED);
+    answers_reported(world, &said, |answers| {
+        answers.answered >= counted && answers.busiest_replica >= clients
+    })
+    .await;
 }
 
 pub(crate) async fn take_a_turn(world: &mut Weft) {
