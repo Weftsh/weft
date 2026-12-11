@@ -244,6 +244,10 @@ mod secret_key_tests;
 mod analytics_tests;
 
 #[cfg(test)]
+#[path = "heartbeat_tests.rs"]
+mod heartbeat_tests;
+
+#[cfg(test)]
 mod alerts_tests;
 
 #[cfg(test)]

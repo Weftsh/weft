@@ -127,17 +127,18 @@ impl Meter {
     }
 
     /// The minute in progress at `now_ms` and the four before it, by app, with what the router before this one
-    /// counted in them; older minutes are forgotten.
+    /// counted in them; older minutes are forgotten once they are kept, never before: a clock read again after
+    /// `keep_ended` may already be past a minute it has not handed over.
     pub(crate) fn report(&self, now_ms: u64) -> Vec<RouterMinute> {
         let oldest = (now_ms - now_ms % MINUTE_MS).saturating_sub(MINUTES_BEFORE * MINUTE_MS);
         let mut minutes = self.minutes();
-        minutes.retain(|(minute, _), _| *minute >= oldest);
+        minutes.retain(|(minute, _), counted| *minute >= oldest || !counted.kept);
         let mut report: BTreeMap<(u64, String), MinuteTotals> = BTreeMap::new();
         let carried = self.before.lock().unwrap_or_else(PoisonError::into_inner).clone();
         for before in carried.iter().filter(|before| before.minute >= oldest) {
             report.insert((before.minute, before.app.clone()), before.totals);
         }
-        for ((minute, app), counted) in minutes.iter() {
+        for ((minute, app), counted) in minutes.iter().filter(|((minute, _), _)| *minute >= oldest) {
             let totals = report.entry((*minute, app.clone())).or_default();
             *totals = totals.plus(counted.all.totals);
         }

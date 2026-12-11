@@ -44,3 +44,7 @@ happens to the apps?
 - A team learns of an offline server from the activity log, the dashboard and the CLI, without watching the Servers
   page; a notification by email or chat comes with notifications, not in v1.
 - `servers` gets one column, `offline_since` (migration 0044), which only the offline loop writes.
+- **What counts as a call** (11 December 2026): every claim, and every renewal of a job's lease. An agent runs a
+  job on its claiming thread, so it claims nothing until the job ends, and renews the lease every ten seconds with the
+  same hello a claim sends. Until then only claims counted, so a server in the middle of a build longer than a minute
+  read offline and its team was told it had gone (e2e flow 166).

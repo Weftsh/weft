@@ -118,6 +118,12 @@ cleanup() {
     journalctl -u weft-agent --no-pager -o short-precise 2> /dev/null | tail -n 30
     echo "--- what the installs said of the router"
     grep -h "router" "$LOG"/install.log "$LOG"/self-host*.log 2> /dev/null | tail -n 20
+    # An install that stops before the router is in place says why only in its own log, and the control plane's.
+    for said in "$LOG"/install.log "$LOG"/self-host*.log "$LOG"/control-plane.log "$LOG"/sshd.log; do
+      [ -s "$said" ] || continue
+      echo "--- the last lines of $(basename "$said")"
+      tail -n 30 "$said"
+    done
   fi
   # What the install left, taken off as a person would (decision 0063), and the control plane self-host started.
   [ ! -x /usr/local/bin/weft-uninstall ] || /usr/local/bin/weft-uninstall > "$LOG/uninstall.log" 2>&1
