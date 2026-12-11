@@ -56,6 +56,7 @@ pub mod runtime;
 pub mod sealed;
 pub mod secrets;
 pub mod servers;
+pub mod share_links;
 pub mod signatures;
 pub mod source;
 pub mod spreads;
@@ -122,6 +123,7 @@ pub use runtime::{ImageProcess, ProcessCalls, ProcessSpec, ProcessStatus, Runtim
 pub use sealed::{SealedAt, SealedKind, SealedStoreError, SealedValue, SealedValues};
 pub use secrets::{KeyId, MessageAuth, OpenError, Sealer, SshKeyPair, SshKeys, Tokens};
 pub use servers::{ServerStore, ServerStoreError};
+pub use share_links::{ShareLinkStore, ShareLinkStoreError};
 pub use signatures::{SignatureCheck, Signer};
 pub use source::{Fetched, Source, SourceError};
 pub use spreads::SpreadStore;

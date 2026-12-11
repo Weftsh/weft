@@ -37,6 +37,7 @@ mod rollouts;
 mod sealed;
 mod server_rows;
 mod servers;
+mod share_links;
 mod spreads;
 mod storage;
 mod uploads;

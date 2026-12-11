@@ -32,6 +32,9 @@ pub struct AccessPolicy {
     /// No public address: its names are not published and the router serves no visitor on them; only its private
     /// networks reach it (decision 0167).
     pub private: bool,
+    /// The ids of this project's revoked share links, as its servers' routing tables name them (decision 0186): never
+    /// kept with the project.
+    pub revoked_links: BTreeSet<String>,
 }
 
 impl Default for AccessPolicy {
@@ -45,6 +48,7 @@ impl Default for AccessPolicy {
             bypass_tokens: false,
             protect_production: false,
             private: false,
+            revoked_links: BTreeSet::new(),
         }
     }
 }
@@ -99,8 +103,16 @@ pub struct BypassToken {
 pub enum Visitor {
     Anonymous,
     GitHub(GitHubIdentity),
-    ShareLink { project: ProjectId, expires_at: Timestamp },
-    BypassToken { project: ProjectId, scope: TokenScope },
+    /// A link the control plane signed: its id, for a link made since decision 0186, names it if it is revoked.
+    ShareLink {
+        project: ProjectId,
+        expires_at: Timestamp,
+        id: Option<String>,
+    },
+    BypassToken {
+        project: ProjectId,
+        scope: TokenScope,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -122,6 +134,8 @@ pub enum Denied {
     ShareLinksOff,
     #[error("this share link has expired")]
     LinkExpired,
+    #[error("this share link was revoked")]
+    LinkRevoked,
     #[error("bypass tokens are turned off for this project")]
     BypassTokensOff,
     #[error("this token does not reach production")]
@@ -151,11 +165,13 @@ pub fn decide(
     match visitor {
         Visitor::Anonymous => Decision::SignIn,
         Visitor::GitHub(identity) => github(policy, identity),
-        Visitor::ShareLink { project: for_project, expires_at } => {
+        Visitor::ShareLink { project: for_project, expires_at, id } => {
             if !policy.share_links {
                 Decision::Deny(Denied::ShareLinksOff)
             } else if for_project != project {
                 Decision::Deny(Denied::WrongProject)
+            } else if id.as_ref().is_some_and(|id| policy.revoked_links.contains(id)) {
+                Decision::Deny(Denied::LinkRevoked)
             } else if now >= *expires_at {
                 Decision::Deny(Denied::LinkExpired)
             } else {

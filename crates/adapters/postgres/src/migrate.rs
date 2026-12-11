@@ -78,6 +78,7 @@ const MIGRATIONS: &[(i32, &str, &str)] = &[
     (71, "spread_servers", include_str!("../migrations/0071_spread_servers.sql")),
     (72, "install_keys", include_str!("../migrations/0072_install_keys.sql")),
     (73, "call_keys", include_str!("../migrations/0073_call_keys.sql")),
+    (74, "share_links", include_str!("../migrations/0074_share_links.sql")),
 ];
 
 /// An arbitrary, fixed key for `pg_advisory_xact_lock`: "weft" in ASCII.

@@ -290,6 +290,7 @@ fn shared(state: &RouterState, route: &HostRoute, policy: &AccessPolicy, text: &
     let visitor = Visitor::ShareLink {
         project: ProjectId::parse(&link.project).ok()?,
         expires_at: weft_domain::Timestamp::from_millis(link.expires_at),
+        id: None,
     };
     let decided = decide(policy, &project, Environment::Preview, &visitor, state.clock.now());
     matches!(decided, Decision::Allow(_)).then_some(link)
