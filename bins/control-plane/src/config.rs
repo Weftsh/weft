@@ -174,6 +174,8 @@ pub enum ConfigError {
     BadStripe(&'static str, &'static str),
     #[error("{0} `{1}` is not a whole number of at least 1")]
     BadCount(&'static str, String),
+    #[error("{0} `{1}` is not requests in seconds, such as 1200/60, or `off`")]
+    BadLimit(&'static str, String),
     #[error(
         "WEFT_SIGN_UP_MIN_ACCOUNT_DAYS needs WEFT_OPEN_SIGN_UP=1: closed to sign-up, no team is ever made for anyone"
     )]

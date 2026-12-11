@@ -32,6 +32,9 @@ pub(super) async fn require_token<S: Stores>(
         Ok(found) => found,
         Err(refused) => return refused,
     };
+    if let Some(refused) = super::api_limits::hold_caller(&state, &team, &caller) {
+        return refused;
+    }
     request.extensions_mut().insert(caller);
     request.extensions_mut().insert(Team(team.clone()));
     let writes = !matches!(*request.method(), Method::GET | Method::HEAD);

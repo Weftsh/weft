@@ -287,6 +287,7 @@ async fn serve<S: Stores>(state: AppState<S>, config: &Config, telemetry: Events
     if let Some(said) = config.abuse.said() {
         eprintln!("{said}");
     }
+    eprintln!("{}", config.abuse.api.said());
     if let Some(keys) = &state.secret_keys {
         // Stops before serving when it holds no key some sealed value is under (decision 0176).
         let standing = weft_control_plane::rekeying::standing(&state, &keys.sealer)

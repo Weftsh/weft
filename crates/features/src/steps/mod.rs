@@ -8,6 +8,7 @@ pub(crate) mod agent_updates;
 mod agents;
 pub(crate) mod alerts;
 mod api_functions;
+mod api_limits;
 mod app_sdk;
 mod app_states;
 pub(crate) mod apps;

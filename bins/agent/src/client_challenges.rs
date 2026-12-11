@@ -11,8 +11,10 @@ impl Client {
     pub(crate) fn publish_challenge(&self, name: &str, value: &str) -> Result<(), ApiError> {
         let path = weft_contracts::challenges::KEEP_ROUTE.1;
         let body = json(&self.challenge(name, value))?;
-        let put = self.signed(self.agent.put(format!("{}{path}", self.base)), "PUT", path, &body);
-        let _: weft_contracts::challenges::ChallengeKept = self.read(put.content_type(JSON).send(&body))?;
+        let url = format!("{}{path}", self.base);
+        let answer = self
+            .sent(|| self.signed(self.agent.put(&url), "PUT", path, &body).content_type(JSON).send(&body));
+        let _: weft_contracts::challenges::ChallengeKept = self.read(answer)?;
         Ok(())
     }
 
@@ -20,9 +22,12 @@ impl Client {
     pub(crate) fn take_back_challenge(&self, name: &str, value: &str) -> Result<(), ApiError> {
         let path = weft_contracts::challenges::TAKE_BACK_ROUTE.1;
         let body = json(&self.challenge(name, value))?;
-        let request = self.agent.delete(format!("{}{path}", self.base)).force_send_body();
-        let request = self.signed(request, "DELETE", path, &body).content_type(JSON);
-        let mut response = request.send(&body).map_err(|e| {
+        let url = format!("{}{path}", self.base);
+        let answer = self.sent(|| {
+            let request = self.agent.delete(&url).force_send_body();
+            self.signed(request, "DELETE", path, &body).content_type(JSON).send(&body)
+        });
+        let mut response = answer.map_err(|e| {
             ApiError::new(
                 ErrorCode::Unavailable,
                 format!("cannot reach the control plane at {}: {e}", self.base),

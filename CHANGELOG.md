@@ -328,6 +328,12 @@ The first release, 0.1.0, will hold everything below.
 - A team cannot keep a custom domain from the team that owns it: whoever proves in DNS that a domain another team holds
   is theirs, with a TXT record bound to their own team, takes it, and a record one team makes proves nothing for
   another.
+- One caller cannot take Weft's API from everyone else: it takes at most 1,200 requests a minute from each person and
+  agent token, 6,000 from each team's people and agent tokens together, 6,000 from each app's own key and 6,000 from
+  each server's agent, and tells whoever sends more how many seconds to wait (`429` with `Retry-After`; the CLI exits
+  9). What it refuses is not done; a server's agent waits that long and sends it again. A self-hosted control plane's
+  operator sets each (`WEFT_API_LIMIT`, `WEFT_TEAM_API_LIMIT`, `WEFT_APP_API_LIMIT` and `WEFT_SERVER_API_LIMIT`, as
+  `1200/60` or `off`), and the operator's own token is never held back.
 
 ### Ways in
 
