@@ -37,7 +37,7 @@ where
 }
 
 /// The record `domain` needs once production runs on `to`, in words.
-fn repoint(domain: &CustomDomain, to: &ServerId, address: Option<IpAddr>) -> String {
+pub(crate) fn repoint(domain: &CustomDomain, to: &ServerId, address: Option<IpAddr>) -> String {
     match address {
         Some(IpAddr::V4(address)) => format!("point {domain}'s A record at {to}'s address, {address}"),
         Some(IpAddr::V6(address)) => format!("point {domain}'s AAAA record at {to}'s address, {address}"),

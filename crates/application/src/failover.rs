@@ -1,0 +1,206 @@
+//! A failed server's apps started on its team's other servers (decision 0177, `specs/tla/ServerFailover.tla`). Every
+//! control plane passes every ten seconds, after its first minute, with no lock between them: a server whose agent
+//! has been quiet half a minute, and whose router does not answer from outside, has failed. The moves booked or
+//! staged that leave or take it are cancelled, since neither end can finish them, and each app placed on it goes
+//! where placement would put it, by the store's compare-and-set (`MoveStore::fail_over`), judged as the store holds
+//! things then. An app with nowhere to go stays, waiting for a server.
+
+use core::net::IpAddr;
+
+use weft_domain::failover::{self, Failover};
+use weft_domain::{
+    Activity, EnvTarget, Found, MoveEvent, NoPlacement, Placement, Project, ServerId, ServerRecord, TeamId,
+    Timestamp, points_by_address,
+};
+use weft_ports::{
+    ActivityStore, ActivityStoreError, Clock, DomainStore, DomainStoreError, MoveStore, ProjectStore,
+    ProjectStoreError, ServerStore, ServerStoreError, UptimeProbe,
+};
+
+use crate::moving::in_words;
+use crate::moving_words::repoint;
+use crate::offline::WATCHER;
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum FailoverError {
+    #[error("failed servers cannot be looked at right now: {0}")]
+    Unavailable(String),
+}
+
+impl From<ServerStoreError> for FailoverError {
+    fn from(error: ServerStoreError) -> Self {
+        Self::Unavailable(error.to_string())
+    }
+}
+
+impl From<ProjectStoreError> for FailoverError {
+    fn from(error: ProjectStoreError) -> Self {
+        Self::Unavailable(error.to_string())
+    }
+}
+
+impl From<DomainStoreError> for FailoverError {
+    fn from(error: DomainStoreError) -> Self {
+        Self::Unavailable(error.to_string())
+    }
+}
+
+impl From<ActivityStoreError> for FailoverError {
+    fn from(error: ActivityStoreError) -> Self {
+        Self::Unavailable(error.to_string())
+    }
+}
+
+/// What one pass did with a server it found failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FailedOver {
+    pub server: ServerId,
+    pub team: TeamId,
+    /// Each app this control plane started elsewhere, and where: another's compare-and-set may have taken the rest.
+    pub moved: Vec<(Placement, ServerId)>,
+    /// Each app left on it for want of a server fit for it, and why.
+    pub stayed: Vec<(Placement, NoPlacement)>,
+}
+
+#[derive(Debug)]
+pub struct FailingOver<'a, S: ?Sized, P: ?Sized, A: ?Sized, D: ?Sized, U: ?Sized, C: ?Sized> {
+    pub servers: &'a S,
+    pub projects: &'a P,
+    pub activity: &'a A,
+    /// Custom domains: a production one reaches by an address is told which record to point where (decision 0071).
+    pub domains: &'a D,
+    /// Whether this control plane publishes Weft's names, so a domain under its zone follows production by a CNAME.
+    pub published: bool,
+    /// What asks a quiet server's router from outside, as a visitor's request would come.
+    pub probe: &'a U,
+    pub clock: &'a C,
+    /// When this control plane started: it fails nothing over in its first minute (`failover::FAILOVER_GRACE`).
+    pub started: Timestamp,
+}
+
+impl<S, P, A, D, U, C> FailingOver<'_, S, P, A, D, U, C>
+where
+    S: ServerStore + MoveStore + ?Sized,
+    P: ProjectStore + ?Sized,
+    A: ActivityStore + ?Sized,
+    D: DomainStore + ?Sized,
+    U: UptimeProbe + ?Sized,
+    C: Clock + ?Sized,
+{
+    /// One pass over every server that is not retired: each that has failed, and holds an app or a move that holds
+    /// room, has its moves cancelled and its apps started elsewhere.
+    pub async fn pass(&self) -> Result<Vec<FailedOver>, FailoverError> {
+        let now = self.clock.now();
+        if failover::in_grace(self.started, now) {
+            return Ok(Vec::new());
+        }
+        let fleet = self.servers.fleet(Timestamp::from_millis(0)).await?;
+        let quiet: Vec<&ServerRecord> = fleet.iter().filter(|s| failover::quiet(s, now)).collect();
+        if quiet.is_empty() {
+            return Ok(Vec::new());
+        }
+        let (placements, moves) = (self.servers.placements().await?, self.servers.moving().await?);
+        let mut passed = Vec::new();
+        for server in quiet {
+            let holds = placements.iter().any(|p| p.server == server.id)
+                || moves.iter().any(|m| m.phase.holds_room() && m.touches(&server.id));
+            if holds && !self.router_answers(server).await {
+                passed.push(self.fail_over(server, &fleet, now).await?);
+            }
+        }
+        Ok(passed)
+    }
+
+    /// Whether `server`'s router answers a request to its address on port 80, any answer at all; never, for a server
+    /// whose agent did not say where it is reached.
+    async fn router_answers(&self, server: &ServerRecord) -> bool {
+        let Some(address) = server.address else { return false };
+        let url = match address {
+            IpAddr::V4(address) => format!("http://{address}/"),
+            IpAddr::V6(address) => format!("http://[{address}]/"),
+        };
+        matches!(self.probe.check(&url).await, Found::Answered { .. })
+    }
+
+    async fn fail_over(
+        &self,
+        failed: &ServerRecord,
+        fleet: &[ServerRecord],
+        now: Timestamp,
+    ) -> Result<FailedOver, FailoverError> {
+        let projects = self.projects.list(&failed.team).await?;
+        let why = why_failed(failed, now);
+        let stuck = self.servers.moving().await?;
+        for moving in stuck.iter().filter(|m| m.phase.holds_room() && m.touches(&failed.id)) {
+            let cancelled = format!("{} failed: {why}", failed.id);
+            if self.servers.advance(&moving.id, MoveEvent::Cancel, now, Some(&cancelled)).await? {
+                let app = in_words(&projects, &moving.project, moving.environment);
+                let what = format!("stopped moving {app} from {} to {}", moving.from, moving.to);
+                self.log(&failed.team, what, cancelled).await?;
+            }
+        }
+        let (placements, moves) = (self.servers.placements().await?, self.servers.moving().await?);
+        let mut done = FailedOver {
+            server: failed.id.clone(),
+            team: failed.team.clone(),
+            moved: Vec::new(),
+            stayed: Vec::new(),
+        };
+        for step in failover::plan(failed, fleet, &placements, &moves, now) {
+            match step {
+                Failover::Move { app, to } => {
+                    if self.servers.fail_over(&app, &to, failover::cutoff(now), now).await? {
+                        self.started_again(failed, &app, &to, fleet, &projects, &why).await?;
+                        done.moved.push((app, to));
+                    }
+                }
+                Failover::Stay { app, why } => done.stayed.push((app, why)),
+            }
+        }
+        Ok(done)
+    }
+
+    /// The entry for `app` started again on `to`: why its server failed and, for a production, each custom domain
+    /// that reaches it by an address and the record its owner now points at `to`.
+    async fn started_again(
+        &self,
+        failed: &ServerRecord,
+        app: &Placement,
+        to: &ServerId,
+        fleet: &[ServerRecord],
+        projects: &[Project],
+        why: &str,
+    ) -> Result<(), FailoverError> {
+        let words = in_words(projects, &app.project, app.environment);
+        let what = format!("started {words} again on {to}: {} stopped answering", failed.id);
+        let mut detail = vec![why.to_owned()];
+        if app.environment == EnvTarget::Production {
+            let address = fleet.iter().find(|s| &s.id == to).and_then(|s| s.address);
+            let domains = self.domains.list(&app.project).await?;
+            let by_address = domains.iter().filter(|d| points_by_address(d, self.published));
+            detail.extend(by_address.map(|domain| repoint(domain, to, address)));
+        }
+        self.log(&failed.team, what, detail.join("; ")).await
+    }
+
+    async fn log(&self, team: &TeamId, what: String, why: String) -> Result<(), FailoverError> {
+        let at = self.clock.now();
+        let entry = Activity { team: team.clone(), at, by: WATCHER.to_owned(), what, why, done: true };
+        Ok(self.activity.record(entry).await?)
+    }
+}
+
+/// Why `failed` counts as failed at `now`, in words.
+fn why_failed(failed: &ServerRecord, now: Timestamp) -> String {
+    let quiet = now.since(failed.last_seen).as_secs();
+    match failed.address {
+        Some(_) => format!("its agent has not called for {quiet} s and its router did not answer"),
+        None => {
+            format!("its agent has not called for {quiet} s, and it never said where its router is reached")
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "failover_tests.rs"]
+mod tests;
