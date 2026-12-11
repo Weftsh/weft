@@ -543,6 +543,12 @@ down gets paid for again.
   sends on until the router counts three more than the agent needs, the middle one under 0.8 s (`CALM_UNDER`). That
   scenario's failure message reads the router ten seconds after the agent's turn, so it says nothing of what the turn
   read: print apps.json and load.json right after `the server takes its next turn` to see that.
+- A gVisor test failed with "chown: changing ownership of '/tmp/weft-gvisor-runtime-28894-0/run/state/null-netns': Operation
+  not permitted" in a folder made at 06:19, hours before the run: runsc 20261207.2 mounts a network namespace at `null-netns`
+  in its state folder, which nothing took down, so every test's folder stayed (1,016 in a day), and a test whose process id
+  came round again was handed that folder, mount and all, as `TempDir` ignored a removal that failed. `TempDir` now takes
+  down what is mounted inside it, lazily, before removing it, and passes over a name it cannot clear
+  (`crates/testkit/src/temp_dir.rs`). `grep -c null-netns /proc/self/mountinfo` after a run should not grow.
 - A features scenario that stops the control plane failed once with "something still answers at 127.0.0.1:<port>": the
   socket holding its port while down set `SO_REUSEADDR`, and Linux lets two sockets that set it share a port while
   neither listens, so any listener bound to that port by number (Rust's std sets it on every one) took it. A socket
