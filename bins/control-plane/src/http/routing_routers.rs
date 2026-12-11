@@ -1,6 +1,6 @@
 //! The routers a server trades visitors with outside calls, in its routing table (decision 0167): the team's servers
-//! forwarding here (a move's source, an edge server) and those it forwards to (a move's target, a server its edge
-//! passes to), each with its router's address and key, so a forwarded visitor goes over the channel between them and an
+//! forwarding here (a move's source, an edge server), those it forwards to (a move's target, a server its edge passes
+//! to) and the other servers serving a production it runs (decision 0178), each with its router's address and key, so a forwarded visitor goes over the channel between them and an
 //! edge server's PROXY header is signed with its key. A server whose agent has said no key is left out, and believed by
 //! its address alone, as routers were before keys.
 
@@ -18,6 +18,7 @@ pub(super) fn routers(table: &RoutingTable, records: &[ServerRecord]) -> Vec<Cal
         _ => None,
     }));
     traded.extend(table.edge.iter().flat_map(|edge| edge.passes.iter().map(|pass| pass.to)));
+    traded.extend(table.every_route().flat_map(|route| route.servers.iter().map(|server| server.address)));
     let mut routers: Vec<CallServer> = records
         .iter()
         .filter_map(|record| {
@@ -58,6 +59,8 @@ mod tests {
             environment: RouteEnvironment::Production,
             freeze_after_seconds: None,
             moving: Some(RouteMove::Forwarding { id: "mov_1".to_owned(), to: IpAddr::from(to) }),
+            spread_from: None,
+            servers: Vec::new(),
         }
     }
 
@@ -94,6 +97,24 @@ mod tests {
         let table =
             RoutingTable { forwarders: vec![IpAddr::from([198, 51, 100, 1])], ..RoutingTable::default() };
         assert_eq!(routers(&table, &records), Vec::new());
+    }
+
+    #[test]
+    fn names_every_other_server_serving_a_production_it_runs() {
+        let records = [
+            server("srv_home", [198, 51, 100, 1], Some("a1")),
+            server("srv_else", [198, 51, 100, 4], Some("d4")),
+        ];
+        let mut route = moving([198, 51, 100, 9]);
+        route.moving = None;
+        route.servers = vec![weft_contracts::RouteServer {
+            id: "srv_home".to_owned(),
+            address: IpAddr::from([198, 51, 100, 1]),
+            runs: vec!["rev_1".to_owned()],
+        }];
+        let table = RoutingTable { routes: vec![route], ..RoutingTable::default() };
+        let named: Vec<_> = routers(&table, &records).into_iter().map(|router| router.id).collect();
+        assert_eq!(named, ["srv_home"], "the home its router sends on to, with its key");
     }
 
     #[test]

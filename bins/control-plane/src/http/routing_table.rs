@@ -21,6 +21,7 @@ use super::routing_calls::calls;
 use super::routing_edge::EdgeParts;
 use super::routing_moves::Parts;
 use super::routing_routers::routers;
+use super::routing_spreads::SpreadParts;
 use crate::state::{AppState, Stores};
 
 pub(super) async fn routes<S: Stores>(
@@ -52,7 +53,8 @@ pub(super) fn tagged<S: Stores>(state: &AppState<S>, table: &RoutingTable) -> (V
 /// move, or forwarded on from it once moved, on a custom domain on its address (decision 0071). Everything in it is
 /// the team's own (decision 0041), and read in as many reads however many projects the team has and however many
 /// servers ask (decision 0162). A private project's routes are kept apart, with the team's networks and the apps in
-/// them, for calls inside those networks (decision 0167).
+/// them, for calls inside those networks (decision 0167). A production spread across the team's servers is routed on
+/// each of them, each route naming the app's other serving servers (decision 0178).
 pub(super) async fn table_for<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
@@ -62,9 +64,12 @@ pub(super) async fn table_for<S: Stores>(
     let placements = state.servers.placements_of(&ids).await.map_err(unavailable)?;
     let parts = Parts::of(state, team, asking).await?;
     let edge = EdgeParts::of(state, team, asking).await?;
+    let open = projects.iter().filter(|p| !p.access.private).map(|p| p.id.clone()).collect();
+    let spreads = SpreadParts::of(state, team, asking, &placements, &open).await?;
     let serves = |project: &ProjectId, environment: EnvTarget| {
         let Some(asking) = asking else { return true };
         parts.part(project, environment).is_some()
+            || spreads.runs(project, environment)
             || placements
                 .iter()
                 .find(|p| &p.project == project && p.environment == environment)
@@ -80,6 +85,7 @@ pub(super) async fn table_for<S: Stores>(
     }
     let Sorted { mut routes, private, mut elsewhere, live_of } = sorted;
     on_domains(domains, &projects, &live_of, edge.passes(), &mut routes, &mut elsewhere);
+    spreads.mark(&mut routes);
     let networks = state.networks.of_team(team).await.map_err(unavailable)?;
     // The team's servers are read only for a team with a network, which alone carries calls between them.
     let servers =
@@ -89,8 +95,12 @@ pub(super) async fn table_for<S: Stores>(
     let key = Some(state.signer.public_key());
     // While the secret key changes, a grant signed under either key is good at every router (decision 0176).
     let keys = state.secret_keys.as_ref().map(|keys| keys.signer.public_keys()).filter(|keys| keys.len() > 1);
-    // The team's servers, as the moves or the edge read them: none were read while neither touches this server.
-    let records = if parts.records.is_empty() { edge.records.clone() } else { parts.records };
+    // The team's servers, as the moves, the edge or the spreads read them: none were read while none touches this
+    // server.
+    let records = [parts.records, edge.records.clone(), spreads.records]
+        .into_iter()
+        .find(|records| !records.is_empty())
+        .unwrap_or_default();
     let (edge, forwarders) = edge.role(&elsewhere, &placements, parts.forwarders);
     let wildcard = state.wildcard().offered_to(team, &state.domains.previews);
     let mut table = RoutingTable {
@@ -170,6 +180,8 @@ impl Sorted {
                 },
                 freeze_after_seconds,
                 moving,
+                spread_from: None,
+                servers: Vec::new(),
             });
         }
         if let Some(live) = &list.production {
@@ -210,6 +222,8 @@ fn on_domains(
                 environment: RouteEnvironment::Production,
                 freeze_after_seconds: *freeze_after_seconds,
                 moving: moving.clone(),
+                spread_from: None,
+                servers: Vec::new(),
             });
         }
     }

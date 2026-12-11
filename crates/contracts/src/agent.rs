@@ -86,6 +86,10 @@ pub struct AgentHello {
     /// handed a prebuild.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub builds_ahead: bool,
+    /// The agent runs a production as a spread of its home (decision 0178): only such a server is spread to, and only
+    /// such a server's one app makes it busy enough to spread from.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub spreads: bool,
     /// The agent runs apps as plain processes (decision 0167): in no network of their own, so no private network
     /// reaches them. Absent from an agent that runs them in containers, and from one before private networks.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -189,6 +193,16 @@ pub struct HostRoute {
     /// The asking server's part in moving this route's app, while it moves (decision 0071).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub moving: Option<crate::RouteMove>,
+    /// The app's home, where the asking server runs this production as a spread of it (decision 0178): run its web
+    /// processes alone, since only the home runs its crons, workers, jobs and release command. Absent on the home,
+    /// and for every app that does not spread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spread_from: Option<String>,
+    /// The app's other servers serving this production (decision 0178), the home first: a router whose own replicas
+    /// of the routed revision are not up sends a visitor's request on, once, to one that runs it. Empty while the
+    /// production runs on one server.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub servers: Vec<crate::RouteServer>,
 }
 
 /// What every router should serve: production for each project, and the latest ready build of each branch;

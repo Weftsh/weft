@@ -57,6 +57,7 @@ pub(super) async fn ask_for_work(world: &mut Weft, server: &str) -> Claimed {
         moves: Vec::new(),
         runs: false,
         builds_ahead: world.build_servers.iter().any(|id| id == server),
+        spreads: false,
         plain_processes: false,
         router_key: None,
         bucket_away: None,

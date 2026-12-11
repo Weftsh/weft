@@ -15,6 +15,8 @@ fn route() -> HostRoute {
         environment: RouteEnvironment::Production,
         freeze_after_seconds: Some(60),
         moving: None,
+        spread_from: None,
+        servers: Vec::new(),
     }
 }
 

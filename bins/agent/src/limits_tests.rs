@@ -9,6 +9,8 @@ fn route(revision: &str, environment: RouteEnvironment) -> HostRoute {
         environment,
         freeze_after_seconds: None,
         moving: None,
+        spread_from: None,
+        servers: Vec::new(),
     }
 }
 

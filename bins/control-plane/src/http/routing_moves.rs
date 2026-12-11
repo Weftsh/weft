@@ -101,6 +101,8 @@ impl Parts {
                 environment: RouteEnvironment::Production,
                 freeze_after_seconds,
                 moving: Some(part.clone()),
+                spread_from: None,
+                servers: Vec::new(),
             })
             .collect()
     }

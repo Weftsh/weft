@@ -66,6 +66,7 @@ async fn claim(world: &Weft) -> Claimed {
         moves: Vec::new(),
         runs: true,
         builds_ahead: false,
+        spreads: false,
         plain_processes: false,
         router_key: None,
         bucket_away: None,
