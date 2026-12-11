@@ -7,7 +7,7 @@ Feature: Weft is quick to set up
   server meets it: apt's packages downloaded, Postgres installed, and an app's Node and npm packages fetched from the
   internet and built on the server from nothing. A self-hoster then moves to the next release, and back to the one
   before, by running the same script again with the release named, while visitors keep asking for the site (decision
-  0175); that part is not timed.
+  0175), and changes its secret key with the same script (decision 0176); those parts are not timed.
 
   This is run by tools/timed-test.sh, in the heavy suites (decision 0123), not with the other features: it installs
   Weft on the machine it runs on, as systemd services, so it needs a fresh server of its own, as each of GitHub's
@@ -42,3 +42,11 @@ Feature: Weft is quick to set up
     When it is put back by running the self-host script again, naming the release before
     Then its control plane, agent and router run the release before, and the site answers to the same token
     And every visitor was answered, through the upgrade and going back
+
+  Scenario: A self-hosted Weft changes its secret key with one command, every visitor answered
+    Given a self-hosted Weft serving a site, with a variable set and visitors on it
+    When its secret key is changed by running the self-host script with rotate-secret-key
+    Then its control plane seals under a new key beside the old one, and names the site's deployment to deploy again
+    When the site is deployed again and the script is run once more
+    Then the key before is gone, the variable reads back, and this server is online on its new key
+    And every visitor was answered, through the change of key

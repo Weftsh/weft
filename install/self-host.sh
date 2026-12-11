@@ -14,6 +14,8 @@
 #   WEFT_LISTEN        where the control plane listens (default: every address, on 4700 or the next free port)
 #   WEFT_PUBLIC_URL    where browsers and agents reach the control plane (default: http://<address>:<port>)
 #   WEFT_RELEASES_URL  where releases are: <url>/v<version>/<file> (a mirror, or a folder as a file:// URL)
+# With `rotate-secret-key` it changes the secret key that seals what the control plane keeps (decision 0176), and
+# installs nothing: `curl -fsSL .../self-host.sh | sudo bash -s rotate-secret-key`.
 set -euo pipefail
 
 fail() {
@@ -260,10 +262,16 @@ WantedBy=multi-user.target
 WEFT_UNIT
 }
 
-start_control_plane() {
-  local host="${listen%:*}" _
-  [ "$host" = 0.0.0.0 ] && host=127.0.0.1
+# The control plane's address on this server, for the weft command: where it listens, 127.0.0.1 for every address.
+control_plane_api() {
+  local host="${listen%:*}"
+  if [ "$host" = 0.0.0.0 ]; then host=127.0.0.1; fi
   api="http://$host:${listen##*:}"
+}
+
+start_control_plane() {
+  local _
+  control_plane_api
   systemctl daemon-reload
   systemctl enable weft-control-plane >/dev/null 2>&1
   systemctl restart weft-control-plane
@@ -367,4 +375,97 @@ WARNING
   esac
 }
 
-self_host </dev/null
+# Writes the secret keys into the settings, readable by root alone, every other line kept where it was: `key` in
+# WEFT_SECRET_KEY, and `before` in WEFT_SECRET_KEY_BEFORE beside it when given, with no WEFT_SECRET_KEY_NEXT.
+write_secret_keys() {
+  local key="$1" before="$2" line
+  umask 077
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      WEFT_SECRET_KEY=*)
+        echo "WEFT_SECRET_KEY=$key"
+        if [ -n "$before" ]; then echo "WEFT_SECRET_KEY_BEFORE=$before"; fi
+        ;;
+      WEFT_SECRET_KEY_NEXT=* | WEFT_SECRET_KEY_BEFORE=*) ;;
+      *) printf '%s\n' "$line" ;;
+    esac
+  done < "$env_file" > "$env_file.new"
+  mv "$env_file.new" "$env_file"
+  umask 022
+}
+
+# Where a change of the secret key stands, as the control plane says it: its answer on one line, no spaces.
+key_status() {
+  cli secret-key status | tr -d ' \n'
+}
+
+# Changes the control plane's secret key (decision 0176) for a control plane alone on its database, as this script
+# installs one: the new key in WEFT_SECRET_KEY and the old in WEFT_SECRET_KEY_BEFORE, so values are sealed again and
+# servers handed new keys with the old still accepted; then, once `weft secret-key status` says nothing is left under
+# the old key, the old key gone. What waits on people (a deployment to deploy again, a server to bring back) it
+# names and leaves switched; run again, it carries on from there. A key in WEFT_SECRET_KEY_NEXT is the one it moves to.
+rotate_secret_key() {
+  [ "$(id -u)" -eq 0 ] || fail "run this as root: curl -fsSL .../self-host.sh | sudo bash -s rotate-secret-key"
+  [ -f "$env_file" ] || fail "Weft is not self-hosted here: there is no $env_file"
+  local key next before status new _
+  token="$(kept WEFT_TOKEN)"
+  listen="$(kept WEFT_LISTEN)"
+  key="$(kept WEFT_SECRET_KEY)"
+  next="$(kept WEFT_SECRET_KEY_NEXT)"
+  before="$(kept WEFT_SECRET_KEY_BEFORE)"
+  if [ -z "$token" ] || [ -z "$listen" ] || [ -z "$key" ]; then
+    fail "$env_file lacks WEFT_TOKEN, WEFT_LISTEN or WEFT_SECRET_KEY: run this script without rotate-secret-key first"
+  fi
+  [ -z "$next" ] || [ -z "$before" ] || fail "$env_file names both WEFT_SECRET_KEY_NEXT and WEFT_SECRET_KEY_BEFORE:" \
+    "keep the one the change is at, as decision 0176 says"
+  control_plane_api
+  # A release that knows the change answers this; one before it would start on the new key with every value sealed
+  # under the old one unread.
+  key_status >/dev/null 2>&1 || fail "the control plane on $api did not say where its secret key stands: upgrade" \
+    "Weft first (this script with WEFT_VERSION), then run this again"
+  if [ -z "$before" ]; then
+    new="${next:-$(random_hex)}"
+    say "Switching the control plane to a new secret key, with the key before still accepted"
+    write_secret_keys "$new" "$key"
+    start_control_plane
+  else
+    say "The control plane is switched to a new secret key already: carrying on"
+    case "$(key_status)" in *'"phase":"switched"'*) ;; *) start_control_plane ;; esac
+  fi
+  say "Waiting for the values under the key before to be sealed again, and the servers to call in"
+  for _ in $(seq 60); do
+    status="$(key_status)"
+    case "$status" in *'"may_end":true'* | *'"values":[],"servers":[]'*) break ;; esac
+    sleep 2
+  done
+  case "$status" in
+    *'"may_end":true'*)
+      say "Nothing is left under the key before: removing it"
+      write_secret_keys "$(kept WEFT_SECRET_KEY)" ''
+      start_control_plane
+      WEFT_API_URL="$api" WEFT_TOKEN="$token" weft secret-key status
+      cat <<DONE
+
+The secret key is changed, and the key before is no longer accepted: preview sign-ins made before it changed sign in
+again, and share links made before it are made again.
+DONE
+      ;;
+    *)
+      echo
+      WEFT_API_URL="$api" WEFT_TOKEN="$token" weft secret-key status
+      cat <<LEFT
+
+The control plane seals and signs under the new key and still accepts the key before, so everything goes on working.
+Once what is listed above is done, run this again to remove the key before:
+  curl -fsSL https://github.com/Weftsh/weft/releases/latest/download/self-host.sh | sudo bash -s rotate-secret-key
+LEFT
+      ;;
+  esac
+}
+
+# Read whole before any of it runs: piped into bash, nothing it runs reads the rest of it.
+case "${1:-}" in
+  '') self_host </dev/null ;;
+  rotate-secret-key) rotate_secret_key </dev/null ;;
+  *) fail "no command $1: run this with none to install or upgrade Weft, or with rotate-secret-key" ;;
+esac

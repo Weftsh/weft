@@ -52,8 +52,9 @@ signed by the control plane: it acts as that server and no other, and sees only 
 0041). Each build and app gets one too, `WEFT_TOKEN`, naming its team, project and environment, beside
 `WEFT_API_URL` and `WEFT_PROJECT`: it is how an app queues its own background jobs (`weft jobs enqueue --path
 /api/email --payload '{...}'` run in production, or a POST to the API) and keeps its files (`weft blobs`), and the API
-refuses it everything else (decisions 0057 and 0058). Both kinds are signed under keys derived from `WEFT_SECRET_KEY`, so they last
-as long as it does. `WEFT_AGENT_TOKEN` is the operator's own, for an agent started by hand ([self-hosting](self-hosting.md)), and is
+refuses it everything else (decisions 0057 and 0058). Both kinds are signed under keys derived from `WEFT_SECRET_KEY`: when it
+changes ([self-hosting](self-hosting.md#changing-the-secret-key)), each server is handed a new key as it calls in, and each
+app is given one with its next deploy. `WEFT_AGENT_TOKEN` is the operator's own, for an agent started by hand ([self-hosting](self-hosting.md)), and is
 never written onto a server.
 
 ### Several servers

@@ -36,6 +36,32 @@ new release's, so no visitor is refused. The control plane names its own release
 to it by itself, in stages, as below. This is not the kill switch: `weft agents halt` sends servers back to the
 release they ran before, with the control plane left where it is.
 
+## Changing the secret key
+
+`WEFT_SECRET_KEY` seals every secret Weft keeps and signs every server's and app's key. To change it, run the script
+with `rotate-secret-key`:
+
+```sh
+curl -fsSL https://github.com/Weftsh/weft/releases/latest/download/self-host.sh | sudo bash -s rotate-secret-key
+```
+
+It makes a new key, writes it to `/etc/weft/control-plane.env` with the old one beside it in `WEFT_SECRET_KEY_BEFORE`,
+and restarts the control plane. The control plane seals every value again under the new key, hands each server its
+new key as it calls in, and gives each app its new key with its next deploy, while it still accepts the old one, so
+apps keep serving and nothing that worked stops. Once `weft secret-key status` says nothing is left under the old
+key, the script removes it and restarts the control plane again. It names what only people can do, and leaves the
+change there: a deployment in service built before the change, to deploy again (until the change ends it keeps Weft's
+API and its jobs, and after it, it loses them), or a server that is offline, to bring back. Run the command again once
+they are done, and it ends the change. Preview sign-ins and share links made before the change stop working when it
+ends: people sign in again, and links are made again.
+
+The script is for a control plane alone on its database, as it installs one. With several on one database, change
+them by hand in three restarts of each (decision 0176): first the new key in `WEFT_SECRET_KEY_NEXT` on every one; then,
+on every one, the new key in `WEFT_SECRET_KEY` and the old in `WEFT_SECRET_KEY_BEFORE`; then, once `weft secret-key
+status` says nothing is left, without `WEFT_SECRET_KEY_BEFORE`. A control plane that holds no key some value is sealed
+under does not start, and says which setting would open it. If that key is truly lost, `WEFT_SECRET_KEY_LOST=1` starts
+it anyway: those values stay unread, and `weft secret-key status` counts them, to be set again at their source.
+
 ## From the source
 
 From the source, everything runs on one machine: the control plane, an agent that builds deploys, and the router that serves
@@ -314,4 +340,4 @@ its own and the wildcard is asked for again an hour later ([the guide](guide.md#
 | GitHub's OAuth secret, the GitHub App's key or the webhook secret | Make a new one in the app's settings on GitHub, put it in `/etc/weft/control-plane.env` (the App's key is the file `WEFT_GITHUB_APP_KEY` names), restart the control plane, then delete the old one on GitHub |
 | A key the operator gave the control plane (SMTP, Stripe, Web Risk, PostHog, Cloudflare, Route 53) | Make a new one with its provider, put it in `/etc/weft/control-plane.env`, restart the control plane, then delete the old one |
 | An app's own key (`WEFT_TOKEN` in an app) | Production's reaches only its own project's background jobs and files, and a preview's reaches neither; it cannot yet be revoked alone (decisions 0057, 0058) |
-| `WEFT_SECRET_KEY` | It seals every secret Weft keeps and signs every server's and app's key, and cannot yet be changed without every sealed value becoming unreadable: treat it as a leak of each secret in the database, and replace each at its source as above |
+| `WEFT_SECRET_KEY` | It seals every secret Weft keeps and signs every server's and app's key. Change it ([Changing the secret key](#changing-the-secret-key)): once the change ends, the old key opens and signs nothing Weft holds. A copy of the database taken before then still opens under it, so treat it as a leak of each secret in the database as well, and replace each at its source as above |
