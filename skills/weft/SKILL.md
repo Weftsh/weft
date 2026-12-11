@@ -18,9 +18,10 @@ previews). Add `--json` to any command to read its answer; exit codes say what h
 (`weft whoami` says what it reaches: ask your person for a wider one rather than another way round), 5 no such thing,
 6 it conflicts with what is there (a name taken, a server that still runs apps), 7 the control plane is
 unreachable: try again, 8 it needs the team's plan on a hosted control plane (ask your person to run
-`weft billing checkout`: paying is a person's, never an agent's), 9 the team has added as many projects or servers
-in the last 24 hours as the control plane allows (it says when the next can be added: tell your person, and do not
-retry before then).
+`weft billing checkout`: paying is a person's, never an agent's), 9 held back: the team has added as many projects or
+servers in the last 24 hours as the control plane allows (it says when the next can be added: tell your person, and do
+not retry before then), or you sent more calls than the control plane takes a minute (it says how many seconds to wait:
+wait that long, then go on, calling less often).
 
 ## The loop: deploy, read, fix, redeploy, test
 
