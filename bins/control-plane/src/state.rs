@@ -132,6 +132,8 @@ pub struct AppState<S: Stores> {
     /// The values of DNS-01 challenges this control plane's publisher holds, as its last names pass left them: what
     /// an agent asking for one to be published waits on.
     pub(crate) challenges_published: Arc<tokio::sync::watch::Sender<weft_domain::Challenges>>,
+    /// The apps failed servers hold for want of a server, as the last failover pass left them (decision 0177).
+    pub(crate) stranded: Arc<crate::stranded::Stranded>,
 }
 
 impl<S: Stores> AppState<S> {
@@ -211,6 +213,7 @@ impl<S: Stores> AppState<S> {
             names_published: Arc::default(),
             preview_wildcard: config.preview_wildcard,
             challenges_published: Arc::new(tokio::sync::watch::Sender::new(weft_domain::Challenges::new())),
+            stranded: Arc::default(),
         }
     }
 }
@@ -281,6 +284,7 @@ impl<S: Stores> Clone for AppState<S> {
             names_published: Arc::clone(&self.names_published),
             preview_wildcard: self.preview_wildcard,
             challenges_published: Arc::clone(&self.challenges_published),
+            stranded: Arc::clone(&self.stranded),
         }
     }
 }

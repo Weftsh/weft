@@ -6,11 +6,12 @@
 use std::collections::BTreeMap;
 
 use weft_domain::{
-    AppLoad, EnvTarget, Placement, Pool, PoolState, ProjectId, ScalingPolicy, ServerLoad, ServerRecord,
-    Timestamp,
+    AppLoad, EnvTarget, Placement, Pool, PoolState, Project, ProjectId, ScalingPolicy, ServerLoad,
+    ServerRecord, Timestamp,
 };
-use weft_ports::{MINUTE_MS, MetricRow};
+use weft_ports::{DeploymentStore, MINUTE_MS, MetricRow, MetricStore};
 
+use crate::autoscaling::AutoscaleError;
 use crate::whereabouts::Whereabouts;
 
 /// How long after a minute ends it is read as whole: an agent sends a minute again as it grows, on each of its
@@ -27,6 +28,32 @@ pub struct Minutes {
     pub environments: BTreeMap<String, EnvTarget>,
     /// Each project's name, for the activity log.
     pub names: BTreeMap<ProjectId, String>,
+}
+
+impl Minutes {
+    /// The team's minutes the autoscaler weighs (decision 0093): those of its apps placed on servers, over the window
+    /// it reads, with the environment of each revision of a project whose production and previews are both placed.
+    pub(crate) async fn read<Me: MetricStore, Dp: DeploymentStore>(
+        (metrics, deployments): (&Me, &Dp),
+        policy: &ScalingPolicy,
+        projects: &[Project],
+        whereabouts: &Whereabouts,
+        now: Timestamp,
+    ) -> Result<Self, AutoscaleError> {
+        let placed = |id: &ProjectId| whereabouts.placements.iter().any(|p| &p.project == id);
+        let ours: Vec<ProjectId> = projects.iter().map(|p| p.id.clone()).filter(|id| placed(id)).collect();
+        if ours.is_empty() {
+            return Ok(Self::default());
+        }
+        let rows = metrics.read_projects(&ours, window_start(policy, now)).await?;
+        let mut environments = BTreeMap::new();
+        for project in both_placed(&whereabouts.placements).iter().filter(|p| ours.contains(p)) {
+            let revisions = deployments.revisions(project).await?;
+            environments.extend(revisions.into_iter().map(|r| (r.id.to_string(), r.environment)));
+        }
+        let names = projects.iter().map(|p| (p.id.clone(), p.name.to_string())).collect();
+        Ok(Self { rows, environments, names })
+    }
 }
 
 /// When the first of the `trend_minutes` whole minutes the autoscaler reads at `now` began, in milliseconds since

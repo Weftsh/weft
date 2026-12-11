@@ -1,16 +1,24 @@
 //! The pool as the autoscaler sees it (`weft_domain::autoscale`): each server with what its apps set aside, whether
 //! Weft may remove it and whether its apps may move, built from what agents report and where apps are.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 use weft_domain::moves::with_bookings;
 use weft_domain::{
-    CloudAccount, CloudServer, Connection, EdgeRecord, EnvTarget, Job, Need, Pool, PoolServer, PoolState,
-    ProjectId, ServerId, ServerLoad, ServerRecord, Standing, Timestamp, capacities, place,
+    CloudAccount, CloudServer, Connection, EdgeRecord, EnvTarget, Job, Need, Placement, Pool, PoolServer,
+    PoolState, ProjectId, ServerId, ServerLoad, ServerRecord, Standing, Timestamp, capacities, place,
 };
 
 use crate::placing::app_of;
 use crate::whereabouts::Whereabouts;
+
+/// What waits for a server: the builds of apps placed nowhere yet, and the apps failed servers hold for want of a
+/// server fit for them (decision 0177). Each counts only while no server of the pool has room for it.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Waiting<'a> {
+    pub jobs: &'a [Job],
+    pub stranded: &'a [Placement],
+}
 
 /// The pool as the autoscaler sees it in `account`: online servers with what their apps set aside (and the room
 /// a booked move holds), and the servers Weft made there that have not called in yet. Only those Weft made may be
@@ -24,7 +32,7 @@ pub fn pool_of(
     records: &[ServerRecord],
     whereabouts: &Whereabouts,
     edge: Option<&EdgeRecord>,
-    waiting: &[Job],
+    waiting: Waiting<'_>,
     now: Timestamp,
 ) -> Pool {
     let Whereabouts { placements, moving, pinned, .. } = whereabouts;
@@ -74,15 +82,22 @@ pub fn pool_of(
     let gone_quiet = made.iter().filter(|m| !servers.iter().any(|s| s.id == m.id)).count();
     // `decide` compares the whole pool with the limit; the account's limit is on the servers Weft made.
     let limit = (account.max_servers as usize + fixed).saturating_sub(gone_quiet);
-    let mut unplaceable: BTreeSet<(ProjectId, EnvTarget)> = BTreeSet::new();
-    for app in waiting.iter().map(app_of) {
+    let mut unplaceable: BTreeMap<(ProjectId, EnvTarget), u64> = BTreeMap::new();
+    for app in waiting.jobs.iter().map(app_of) {
         let placed = placements.iter().any(|p| p.project == app.0 && p.environment == app.1);
-        if !placed && place(&Need::for_environment(app.1), &room).is_err() {
-            unplaceable.insert(app);
+        let need = Need::for_environment(app.1);
+        if !placed && place(&need, &room).is_err() {
+            unplaceable.insert(app, need.memory_mb);
         }
     }
-    let waiting_mb =
-        unplaceable.iter().map(|(_, environment)| Need::for_environment(*environment).memory_mb).sum();
+    // A failed server is offline, so the room it has is no room: its apps count as builds placed nowhere do.
+    for app in waiting.stranded {
+        let need = Need { memory_mb: app.memory_mb, ..Need::for_environment(app.environment) };
+        if place(&need, &room).is_err() {
+            unplaceable.insert((app.project.clone(), app.environment), need.memory_mb);
+        }
+    }
+    let waiting_mb = unplaceable.values().sum();
     Pool { servers, waiting_mb, max_servers: u32::try_from(limit).unwrap_or(u32::MAX) }
 }
 
@@ -94,3 +109,7 @@ fn apps_on(server: &ServerId, whereabouts: &Whereabouts) -> usize {
     let leaving = leaving.filter(|m| !placements.iter().any(|p| m.of(p) && &p.server == server)).count();
     placed + leaving + lingering.iter().filter(|l| &l.from == server).count()
 }
+
+#[cfg(test)]
+#[path = "pool_tests.rs"]
+mod tests;

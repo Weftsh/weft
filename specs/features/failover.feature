@@ -26,3 +26,20 @@ Feature: A failed server's apps start elsewhere
     And a minute passes
     And Weft looks for failed servers
     Then shop's production is still served by srv_1
+
+  Scenario: A failed server's app with nowhere to go waits for a server, which the autoscaler adds
+    Given srv_1 with 1024 MB runs shop's production
+    And srv_2 with 1024 MB is connected
+    And I ran `weft servers label srv_2 preview`
+    And I ran `weft clouds connect hetzner --region fsn1 --max-servers 2` with the hetzner token "provider-token"
+    When srv_1 fails
+    And a minute passes
+    And Weft looks for failed servers
+    And the autoscaler looks at the pool
+    And I run `weft activity`
+    Then it prints "autoscaler: added srv_"
+    And it prints "apps waiting for a server need 512 MB"
+    When the server Weft made calls in with 1024 MB
+    And Weft looks for failed servers
+    And I run `weft activity`
+    Then it prints "started shop's production again on srv_"
