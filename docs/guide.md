@@ -56,9 +56,13 @@ refuses it everything else (decisions 0057 and 0058). Both kinds are signed unde
 changes ([self-hosting](self-hosting.md#changing-the-secret-key)), each server is handed a new key as it calls in, and each
 app is given one with its next deploy. `WEFT_AGENT_TOKEN` is the operator's own, for an agent started by hand ([self-hosting](self-hosting.md)), and is
 never written onto a server. A server's install script carries only an install key, which its agent trades for the
-server's own key at its first call and which is refused from then on, so a copy of the script, or a cloud's user data,
-opens nothing once its server is up. Each install, by hand or by Weft, takes a script fetched for it; one fetched and
-never run works until a later install's agent has called with the server's own key (decision 0180).
+server's own key at its first call. The agent also makes a key pair of its own as it starts, kept where only it can
+read it, and signs every call with it; that first call ties the key pair to the server, and from then on neither key
+opens anything for a call the key pair did not sign. So a copy of the script, a cloud's user data, or the server's own
+key read from its disk opens nothing once its server is up, and a copy used first leaves the server's own agent
+refused, which the control plane logs: install the server again. Each install, by hand or by Weft, takes a script
+fetched for it; one fetched and never run works until a later install's agent has called with the server's own key
+(decisions 0180 and 0181).
 
 No app, build or one-off command reaches the cloud's metadata service, at 169.254.169.254 (and AWS's and Google
 Cloud's IPv6 addresses), where a server Weft makes keeps the install key it started with and a server in AWS, Google
