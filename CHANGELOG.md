@@ -203,7 +203,9 @@ The first release, 0.1.0, will hold everything below.
 - A production that keeps its server busy spreads to another of the team's servers, cloud connected or not: its web
   processes run on both, its names point at both, and a router that cannot serve a request yet sends it on to the
   other over the encrypted channel between the team's routers. Crons, workers and jobs stay on the app's first
-  server, and a server the app spreads to builds it from the same commit when the team has no bucket. Once the app is
+  server, and a server the app spreads to builds it from the same commit when the team has no bucket. A deploy rolls
+  across them, each server sending visitors on to one that runs the new revision until it runs it too, and when the
+  app's first server fails, one it spreads to becomes its home and keeps serving, with nothing to build. Once the app is
   quiet, or its server is drained, the spread leaves: the names stop pointing at it, it serves what still reaches it
   for ten minutes, then it stops. Previews and private projects never spread. `weft servers list` says which apps a server runs as spreads, and `weft deployments list`
   and the dashboard which servers production runs on.

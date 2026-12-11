@@ -99,9 +99,13 @@ several servers running one app?
   server, until it closes: sticky. Load between servers is shared by the names. Each server's router shares its own load
   among its replicas, as before (decision 0035).
 - **Deploys roll server by server.** A new revision goes live once its home has built and started it, as before. Each
-  spread then takes the build and starts it. Until its replicas of the new revision pass their health check, its
-  router sends that revision's requests to a server running it, the home first. Then its old replicas stop, as on the
-  home (`plan_processes`).
+  spread's table then names it, and the spread takes the build and starts it. Its old replicas, which its router no
+  longer sends anything to, go out of service as the table moves on, as the home's do (`plan_processes`): unpublished,
+  then stopped once drained. Until its replicas of the new revision pass their health check, its router sends that
+  revision's requests to a server running it, the home first. A spread that cannot build the revision yet (the team has
+  no bucket and the repository is out of its reach) sends every request on meanwhile, and asks for the build again in
+  the next ten-minute round (decision 0039). `spreads.feature` holds both: a deploy rolling across a spread, and a
+  failed home's spread becoming its home.
 - **A drain ends the server's spreads in the same transaction.** One still starting ends at once, and one serving
   leaves. A draining server's own placements move as before (decision 0071).
 - **A failover drops the spreads on a failed server**, which answer nothing and so leave nothing. When the failed
