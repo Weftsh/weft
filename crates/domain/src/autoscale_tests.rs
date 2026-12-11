@@ -13,12 +13,13 @@ fn server(id: &str, state: PoolState, total: u64, reserved: u64, apps: u32) -> P
         memory_total_mb: total,
         memory_reserved_mb: reserved,
         apps,
+        takes_spreads: false,
         load: ServerLoad::default(),
     }
 }
 
 fn pool(servers: Vec<PoolServer>, waiting_mb: u64, max_servers: u32) -> Pool {
-    Pool { servers, waiting_mb, max_servers }
+    Pool { servers, waiting_mb, max_servers, spreads: Vec::new() }
 }
 
 fn id(s: &str) -> ServerId {

@@ -65,6 +65,7 @@ pub fn pool_of(
             memory_total_mb: c.memory_total_mb,
             memory_reserved_mb: c.memory_reserved_mb,
             apps: u32::try_from(apps_on(&c.id, whereabouts)).unwrap_or(u32::MAX),
+            takes_spreads: false,
             load: ServerLoad::default(),
         })
         .collect();
@@ -78,6 +79,7 @@ pub fn pool_of(
         memory_total_mb: 0,
         memory_reserved_mb: 0,
         apps: 0,
+        takes_spreads: false,
         load: ServerLoad::default(),
     }));
     let fixed = servers.iter().filter(|s| !s.removable).count();
@@ -100,7 +102,7 @@ pub fn pool_of(
         }
     }
     let waiting_mb = unplaceable.values().sum();
-    Pool { servers, waiting_mb, max_servers: u32::try_from(limit).unwrap_or(u32::MAX) }
+    Pool { servers, waiting_mb, max_servers: u32::try_from(limit).unwrap_or(u32::MAX), spreads: Vec::new() }
 }
 
 /// The apps placed on `server`, with those moving off it whose move is not over, those it still forwards for, and the

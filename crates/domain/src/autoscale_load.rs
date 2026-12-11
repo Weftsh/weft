@@ -4,9 +4,12 @@
 //! that took an app does not read as a surge.
 //!
 //! A server is busy when its apps' load stays high for `sustained_minutes` in a row, or when the rate its apps'
-//! requests are rising at would take its CPU past the high watermark within `forecast_minutes`. Only a server running
-//! two or more apps, one of which may move, counts: in v1 an app runs on one server, so one app that fills its server
-//! is its replicas' work there, and adding a server would not help it.
+//! requests are rising at would take its CPU past the high watermark within `forecast_minutes`. Only a server that
+//! something would relieve counts: one whose agent takes spreads running a production that may spread to another
+//! server (decision 0178), or two or more apps, one of which may move. One preview, or one private production, that
+//! fills its server is its replicas' work there, and adding a server would not help it; nor would it help a production
+//! on a server whose agent is from before spreads, since a server added for it would run the same release or one later,
+//! but nothing could be spread from it.
 
 use crate::autoscale::{PoolServer, PoolState, ScalingPolicy};
 use crate::env::EnvTarget;
@@ -39,12 +42,24 @@ pub struct AppLoad {
     pub memory_mb: u64,
     /// Whether it may move: not a production a custom domain reaches by this server's address (decision 0071).
     pub movable: bool,
+    /// Whether it may spread to another server (decision 0178): only ever a production anyone may reach, not moving.
+    pub may_spread: bool,
+    /// Whether it runs here as a spread of a production whose home is another server: it never moves, and counts as
+    /// one of the server's apps.
+    pub spread: bool,
     /// Its requests each minute, wherever it ran.
     pub requests: Vec<u64>,
     /// How long 95 in 100 of its answers took each minute, in microseconds, wherever it ran.
     pub p95_us: Vec<u64>,
     /// The CPU time it used on this server over the last `sustained_minutes`, in milliseconds.
     pub cpu_ms: u64,
+}
+
+impl AppLoad {
+    /// Whether it may spread to another server: a production that may (decision 0178).
+    pub fn spreads(&self) -> bool {
+        self.may_spread && self.environment == EnvTarget::Production
+    }
 }
 
 /// Why a server is busy, with the figures that say so.
@@ -60,10 +75,13 @@ pub enum Busy {
     Rising { now: u64, then: u64, cpus: u32 },
 }
 
-/// Whether `server` is busy, and why: only an active server running two or more apps, one of which may move.
+/// Whether `server` is busy, and why: only an active server whose agent takes spreads running a production that may
+/// spread, or one running two or more apps, one of which may move.
 pub fn busy(server: &PoolServer, policy: &ScalingPolicy) -> Option<Busy> {
     let load = &server.load;
-    if server.state != PoolState::Active || load.apps.len() < 2 || !load.apps.iter().any(|a| a.movable) {
+    let moves = load.apps.len() >= 2 && load.apps.iter().any(|a| a.movable);
+    let spreads = server.takes_spreads && load.apps.iter().any(AppLoad::spreads);
+    if server.state != PoolState::Active || !(moves || spreads) {
         return None;
     }
     let sustained = usize::from(policy.sustained_minutes.max(1));

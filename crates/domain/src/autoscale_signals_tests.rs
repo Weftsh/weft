@@ -19,7 +19,12 @@ fn project(s: &str) -> ProjectId {
 const NOW: Timestamp = Timestamp::from_millis(10_000_000);
 
 fn decide_now(servers: Vec<PoolServer>, max_servers: u32) -> Scaling {
-    decide(&ScalingPolicy::default(), &Pool { servers, waiting_mb: 0, max_servers }, None, NOW)
+    decide(
+        &ScalingPolicy::default(),
+        &Pool { servers, waiting_mb: 0, max_servers, spreads: vec![] },
+        None,
+        NOW,
+    )
 }
 
 /// A server whose two apps used 85%, 90% and 95% of its two processors, prj_a the most.
@@ -55,7 +60,7 @@ fn adds_a_server_for_a_busy_one_when_no_quiet_server_has_room_then_moves_an_app_
     let warm = loaded("s2", 2, &[50, 50, 50], vec![steady("prj_c", cpu(150, 2), 100)]);
     let servers = vec![busy_one(), warm];
     assert_eq!(decide_now(servers.clone(), 3), Scaling::ScaleOut);
-    let pool = Pool { servers: servers.clone(), waiting_mb: 0, max_servers: 3 };
+    let pool = Pool { servers: servers.clone(), waiting_mb: 0, max_servers: 3, spreads: vec![] };
     assert_eq!(
         explain(&Scaling::ScaleOut, &ScalingPolicy::default(), &pool),
         "apps set aside 1536 of 8192 MB on active servers (18%); s1's apps used 85%, 90% and 95% of its 2 processors \
@@ -73,16 +78,24 @@ fn adds_a_server_for_a_busy_one_when_no_quiet_server_has_room_then_moves_an_app_
 
 #[test]
 fn cools_down_before_moving_another_app() {
-    let pool =
-        Pool { servers: vec![busy_one(), loaded("s2", 2, &[], vec![])], waiting_mb: 0, max_servers: 3 };
+    let pool = Pool {
+        servers: vec![busy_one(), loaded("s2", 2, &[], vec![])],
+        waiting_mb: 0,
+        max_servers: 3,
+        spreads: vec![],
+    };
     let decided = decide(&ScalingPolicy::default(), &pool, Some(NOW), NOW);
     assert_eq!(decided, Scaling::Hold(HoldReason::CoolingDown));
 }
 
 #[test]
 fn says_which_server_is_busy_and_where_its_app_goes() {
-    let pool =
-        Pool { servers: vec![busy_one(), loaded("s2", 2, &[], vec![])], waiting_mb: 0, max_servers: 3 };
+    let pool = Pool {
+        servers: vec![busy_one(), loaded("s2", 2, &[], vec![])],
+        waiting_mb: 0,
+        max_servers: 3,
+        spreads: vec![],
+    };
     assert_eq!(
         explain(&relieve("s2", "prj_a"), &ScalingPolicy::default(), &pool),
         "s1's apps used 85%, 90% and 95% of its 2 processors in the last 3 minutes, above 80%; s2 is quiet and has \
@@ -140,38 +153,38 @@ fn keeps_a_quiet_server_whose_processors_the_rest_still_need() {
 fn rejects_a_stale_move_once_its_target_drains_or_its_app_has_gone() {
     let decided = relieve("s2", "prj_a");
     let target = loaded("s2", 2, &[], vec![]);
-    let valid = Pool { servers: vec![busy_one(), target.clone()], waiting_mb: 0, max_servers: 3 };
+    let valid =
+        Pool { servers: vec![busy_one(), target.clone()], waiting_mb: 0, max_servers: 3, spreads: vec![] };
     assert!(still_valid(&decided, &valid));
     let draining = PoolServer { state: PoolState::Draining, ..target.clone() };
-    assert!(!still_valid(&decided, &Pool { servers: vec![busy_one(), draining], ..valid }));
+    assert!(!still_valid(&decided, &Pool { servers: vec![busy_one(), draining], ..valid.clone() }));
     let mut moved = busy_one();
     moved.load.apps.retain(|a| a.project != project("prj_a"));
-    assert!(!still_valid(&decided, &Pool { servers: vec![moved, target.clone()], ..valid }));
+    assert!(!still_valid(&decided, &Pool { servers: vec![moved, target.clone()], ..valid.clone() }));
     let full = PoolServer { memory_reserved_mb: 3_800, ..target };
     assert!(!still_valid(&decided, &Pool { servers: vec![busy_one(), full], ..valid }));
 }
 
 fn any_load() -> impl Strategy<Value = PoolServer> {
-    let one = (0..3u8, 0..400_000u64, prop::collection::vec(0..2_000u64, 15), any::<bool>());
+    let one = (0..3u8, 0..400_000u64, prop::collection::vec(0..2_000u64, 15), any::<bool>(), any::<bool>());
     let apps = prop::collection::vec(one, 0..4);
     let state = 0..3u8;
-    (state, 1..3u32, prop::collection::vec(0..130u64, 15), apps, 512..8192u64, any::<bool>()).prop_map(
-        |(state, cpus, percents, apps, total, edge)| {
-            let apps: Vec<_> = apps
-                .into_iter()
-                .map(|(p, cpu_ms, requests, movable)| {
-                    let mut app = app(&format!("prj_{p}"), cpu_ms, requests.clone(), requests);
-                    app.movable = movable;
-                    app
-                })
-                .collect();
-            let reserved = (512 * u64::try_from(apps.len()).unwrap()).min(total);
-            let mut server = loaded("s0", cpus, &percents, apps);
-            server.state =
-                [PoolState::Provisioning, PoolState::Active, PoolState::Draining][usize::from(state)];
-            PoolServer { memory_total_mb: total, memory_reserved_mb: reserved, edge, ..server }
-        },
-    )
+    let server = (state, 1..3u32, prop::collection::vec(0..130u64, 15), apps, 512..8192u64, any::<bool>());
+    (server, any::<bool>()).prop_map(|((state, cpus, percents, apps, total, edge), takes_spreads)| {
+        let apps: Vec<_> = apps
+            .into_iter()
+            .map(|(p, cpu_ms, requests, movable, may_spread)| {
+                let mut app = app(&format!("prj_{p}"), cpu_ms, requests.clone(), requests);
+                app.movable = movable;
+                app.may_spread = may_spread;
+                app
+            })
+            .collect();
+        let reserved = (512 * u64::try_from(apps.len()).unwrap()).min(total);
+        let mut server = loaded("s0", cpus, &percents, apps);
+        server.state = [PoolState::Provisioning, PoolState::Active, PoolState::Draining][usize::from(state)];
+        PoolServer { memory_total_mb: total, memory_reserved_mb: reserved, edge, takes_spreads, ..server }
+    })
 }
 
 proptest! {
@@ -187,7 +200,7 @@ proptest! {
             .enumerate()
             .map(|(i, s)| PoolServer { id: id(&format!("s{i}")), ..s })
             .collect();
-        let pool = Pool { servers, waiting_mb: 0, max_servers };
+        let pool = Pool { servers, waiting_mb: 0, max_servers, spreads: vec![] };
         let last = if cooled { None } else { Some(NOW) };
         let decision = decide(&ScalingPolicy::default(), &pool, last, NOW);
         prop_assert!(still_valid(&decision, &pool), "{decision:?} on {pool:?}");

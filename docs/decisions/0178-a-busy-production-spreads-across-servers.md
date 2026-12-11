@@ -47,18 +47,26 @@ several servers running one app?
     their routers has fetched a table without it. Only then does its routing table drop it, and its agent stop the
     app. The store refuses to make a spread gone whose names have not left it.
 - **The autoscaler spreads the busiest production of a busy server.** A server is busy by decision 0093's signals,
-  now also when it serves one app alone. Its busiest production may then spread to one of the team's servers that is:
+  now also when it serves one app alone, if that app is a production that may spread and the server's own agent takes
+  spreads. A server whose agent is from before spreads is not busy for one app alone: a server added for it would run
+  its release or a later one, but nothing could spread from it, so the autoscaler would add servers it could never
+  use. Its busiest production may then spread to one of the team's servers that is:
   - quiet, active, labelled `prod`, with room for the app, and not draining;
   - not already running the app;
   - running an agent that says it takes spreads (`spreads` in its hello).
 
   One spread is made per pass, then the policy's cooldown passes before the next. With no such server and a cloud
   connected, the autoscaler adds one (decision 0025), and the next pass spreads onto it. A team with no cloud
-  connected still spreads across the servers it has; nothing adds servers for it. The newest spread ends once every
-  server running the app has been under the low watermark for the policy's sustained window and its requests are
-  not forecast to rise. Each spread and each end writes one entry to the team's activity log, by "weft":
-  - "spread shop's production to srv_b: srv_a busy (CPU 91% for 3 checks)";
-  - "shop's production left srv_b: its servers have been quiet for 3 checks".
+  connected still spreads across the servers it has, and ends spreads; nothing adds, moves or removes servers for it.
+  A team whose cloud account has its autoscaler off gets no spreads either, and one in dry run only reads what the
+  autoscaler would spread. The newest spread ends once every server running the app has been under the low watermark
+  for the policy's sustained window and its requests are not forecast to rise. Each spread and each end writes one
+  entry to the team's activity log, by `autoscaler` as its other changes are, what it did and why:
+  - "spreading shop's production from srv_a to srv_b", because "srv_a's apps used 85%, 90% and 95% of its 2
+    processors in the last 3 minutes, above 80%; srv_b is quiet and has room for it";
+  - "shop's production leaves srv_b" (or, for one still starting, "stopped spreading shop's production to srv_b"),
+    because "shop's production's servers (srv_a and srv_b) used no more than 30% of their processors in each of the
+    last 3 minutes, and its requests are not rising".
 - **Each change is one compare-and-set in the store**, judged as the store holds things then, under the lock the moves
   take. A spread is made only where it would still be made: not on the home, not on a draining or failed server, not
   where the app already runs, and only with the target's room counted again, beside its placements, its other spreads

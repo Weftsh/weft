@@ -4,6 +4,7 @@ use crate::autoscale::{
     HoldReason, Pool, PoolServer, PoolState, Scaling, ScalingPolicy, above, active_memory, has_spare,
 };
 use crate::autoscale_load::{Busy, busy, cpu_used};
+use crate::autoscale_spread::{production_on, servers_of};
 
 /// Why `decision` was made, with the figures that decided it, for the activity log.
 pub fn explain(decision: &Scaling, policy: &ScalingPolicy, pool: &Pool) -> String {
@@ -38,10 +39,25 @@ pub fn explain(decision: &Scaling, policy: &ScalingPolicy, pool: &Pool) -> Strin
             };
             format!("{waiting}{pressure}{why}{limit}")
         }
-        Scaling::Relieve { from, to, .. } => {
+        Scaling::Relieve { from, to, .. } | Scaling::Spread { from, to, .. } => {
             let server = pool.servers.iter().find(|s| &s.id == from);
             let why = server.and_then(|s| busy(s, policy).map(|why| busy_words(s, &why, policy)));
             format!("{}; {to} is quiet and has room for it", why.unwrap_or_else(|| format!("{from} is busy")))
+        }
+        Scaling::EndSpread { project, .. } => {
+            let on = servers_of(pool, project);
+            let name = on
+                .first()
+                .and_then(|s| production_on(s, project))
+                .map_or("its production", |a| a.name.as_str());
+            let ids: Vec<String> = on.iter().map(|s| s.id.to_string()).collect();
+            format!(
+                "{name}'s servers ({}) used no more than {}% of their processors in each of the last {} minutes, and \
+                 its requests are not rising",
+                listed(&ids),
+                policy.low_watermark,
+                policy.sustained_minutes
+            )
         }
         Scaling::Drain(_) => format!("{load}, below {}%{}", policy.low_watermark, pool_cpu(policy, pool)),
         Scaling::Destroy(id) => format!("{id} is draining and runs no apps"),

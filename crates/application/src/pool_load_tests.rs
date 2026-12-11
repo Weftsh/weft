@@ -79,10 +79,11 @@ fn pool(ids: &[&str]) -> Pool {
             memory_total_mb: 4096,
             memory_reserved_mb: 0,
             apps: 0,
+            takes_spreads: false,
             load: ServerLoad::default(),
         })
         .collect();
-    Pool { servers, waiting_mb: 0, max_servers: 5 }
+    Pool { servers, waiting_mb: 0, max_servers: 5, spreads: Vec::new() }
 }
 
 fn loads(pool: &Pool) -> Vec<ServerLoad> {
