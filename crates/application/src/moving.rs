@@ -352,13 +352,7 @@ where
         project: &weft_domain::ProjectId,
         environment: EnvTarget,
     ) -> Result<String, MoveError> {
-        let projects: Vec<Project> = self.projects.list(self.team).await?;
-        let name =
-            projects.iter().find(|p| &p.id == project).map_or(project.to_string(), |p| p.name.to_string());
-        Ok(match environment {
-            EnvTarget::Production => format!("{name}'s production"),
-            EnvTarget::Preview => format!("{name}'s previews"),
-        })
+        Ok(in_words(&self.projects.list(self.team).await?, project, environment))
     }
 
     pub(crate) async fn log(&self, by: &str, what: String, why: String) -> Result<(), MoveError> {
@@ -371,6 +365,16 @@ where
             done: true,
         };
         Ok(self.activity.record(entry).await?)
+    }
+}
+
+/// An app in a person's words, `shop's production` or `shop's previews`, by its project's name among `projects`, or
+/// its id where the project is gone.
+pub(crate) fn in_words(projects: &[Project], project: &ProjectId, environment: EnvTarget) -> String {
+    let name = projects.iter().find(|p| &p.id == project).map_or(project.to_string(), |p| p.name.to_string());
+    match environment {
+        EnvTarget::Production => format!("{name}'s production"),
+        EnvTarget::Preview => format!("{name}'s previews"),
     }
 }
 

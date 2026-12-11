@@ -32,7 +32,7 @@ to go, the failed server coming back, and the crons of an app that has moved?
   its apps keep their last state, and its team is told once that it went offline.
 - **Its apps start elsewhere, one at a time.** That is every app placed on the server, production and previews. Each
   goes where placement would put it (decision 0024): the team's server with the most free memory that takes its label,
-  stands active and whose agent is calling. Each move is one compare-and-set in the store, `ServerStore::fail_over`,
+  stands active and whose agent is calling. Each move is one compare-and-set in the store, `MoveStore::fail_over`,
   judged as the store holds things then, not as the control plane read them. It moves the placement only if all of
   these hold:
   - the app is still placed on the failed server;
@@ -42,8 +42,13 @@ to go, the failed server coming back, and the crons of an app that has moved?
   - no move of the app is under way.
 
   The placement then records when it moved. In Postgres this runs under the advisory lock the moves take, in one
-  transaction. Before any of it, the control plane cancels every move booked or staged that leaves or takes the
-  failed server, since neither end can finish it.
+  transaction, with the failed server's row locked too: an agent's call takes no advisory lock, so the row lock is
+  what makes it land wholly before or after the check. Before any of it, the control plane cancels every move booked
+  or staged that leaves or takes the failed server, since neither end can finish it. A drain whose target failed goes
+  on to another server; one off the failed server ends with its apps started elsewhere.
+- **A production that a custom domain reaches by the failed server's address starts elsewhere too.** It cannot serve
+  where it is. Only the domain's owner can point the domain at the new server, so the entry for that app says which
+  record to point where, as a drain's does (decision 0071).
 - **The names follow at once.** A failover announces a change for the team, which starts a DNS pass at once (rather
   than within its thirty seconds) and wakes the team's held claims. So the target's agent takes the app straight
   away. It gets the app's build from the team's bucket, or builds it again from the same commit (decisions 0036 and
@@ -107,7 +112,7 @@ Five naive versions must break:
 
 - Decision 0074 holds only for a server that is cut off: its apps keep their last state. A failed server's apps start
   elsewhere.
-- `ServerStore` gains `fail_over`. No column is added: a failover moves a placement and records when.
+- `MoveStore` gains `fail_over`. No column is added: a failover moves a placement and records when.
 - Crons no longer run on time while a server's agent cannot reach the control plane, whether the control plane is
   down or the server is cut off: each missed one is called once when the agent reaches it again, if the app is still
   placed on that server. Before, they ran on time from the last table, which a failover would make wrong.
