@@ -1,6 +1,7 @@
 //! `https.feature`: the router's HTTPS, with a client that trusts only the test authority's root.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use cucumber::{then, when};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -12,8 +13,26 @@ async fn asks_for_certificates(world: &mut Weft) {
     world.router_state.clone().expect("no server is connected").issue_certificates().await;
 }
 
+/// How long a `GET` over HTTPS has, from its connection to the end of its answer: far past what one takes under load, so
+/// a router that never answers fails the step saying how far it got, where it once held the whole run for an hour.
+const ANSWERED_WITHIN: Duration = Duration::from_secs(60);
+
 /// `GET /` for `host` on the server's HTTPS listener, trusting only the test authority.
 pub(super) async fn https_get(world: &Weft, host: &str) -> String {
+    let mut got = Vec::new();
+    let mut stage = "no TCP connection";
+    match tokio::time::timeout(ANSWERED_WITHIN, get(world, host, &mut got, &mut stage)).await {
+        Ok(()) => String::from_utf8(got).expect("the answer is not UTF-8"),
+        Err(_) => panic!(
+            "GET https://{host}/ had {stage} after {} s; read so far: {:?}",
+            ANSWERED_WITHIN.as_secs(),
+            String::from_utf8_lossy(&got)
+        ),
+    }
+}
+
+/// The request `https_get` makes, saying in `stage` how far it got and keeping in `got` what it has read.
+async fn get(world: &Weft, host: &str, got: &mut Vec<u8>, stage: &mut &'static str) {
     let authority = world.authority.as_ref().expect("the server does not serve HTTPS");
     let mut roots = rustls::RootCertStore::empty();
     for cert in rustls::pki_types::pem::PemObject::pem_slice_iter(authority.root_pem().as_bytes()) {
@@ -26,14 +45,22 @@ pub(super) async fn https_get(world: &Weft, host: &str) -> String {
         .with_root_certificates(roots)
         .with_no_client_auth();
     let stream = tokio::net::TcpStream::connect(world.https.unwrap()).await.unwrap();
+    *stage = "no TLS handshake";
     let name = rustls::pki_types::ServerName::try_from(host.to_owned()).unwrap();
     let connector = tokio_rustls::TlsConnector::from(Arc::new(config));
     let mut stream = connector.connect(name, stream).await.expect("no TLS handshake for that name");
+    *stage = "sent no request";
     let request = format!("GET / HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
     stream.write_all(request.as_bytes()).await.unwrap();
-    let mut answer = String::new();
-    stream.read_to_string(&mut answer).await.unwrap();
-    answer
+    *stage = "no whole answer";
+    let mut buffer = [0u8; 4096];
+    loop {
+        let read = stream.read(&mut buffer).await.unwrap();
+        if read == 0 {
+            return;
+        }
+        got.extend_from_slice(buffer.get(..read).unwrap());
+    }
 }
 
 #[then(expr = "{string} answers over HTTPS with {string}")]
