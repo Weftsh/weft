@@ -2,6 +2,8 @@
 //! control plane hands the server its key under the new key in the answer to a call made with its old one. The agent
 //! keeps it in its data folder before it uses it, and starts with it from then on in place of the install's
 //! `WEFT_AGENT_TOKEN`, which it cannot write; a new install removes the kept one, so the install's key wins again.
+//! An install's key is an install key (decision 0180), which works only until the server's own key is used: the
+//! control plane answers it with that key, which the agent keeps and uses the same way.
 
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
@@ -65,10 +67,13 @@ impl ServerKey {
     }
 }
 
-/// Whether two keys name the same team and server: a key for anyone else is never this server's.
+/// Whether `new` is a server's own key for the team and server the key it holds names, the server's own key or its
+/// install key: a key for anyone else is never this server's, and an install key never takes the place of its own.
 fn same_holder(held: &str, new: &str) -> bool {
-    let holder = |key: &str| weft_domain::ServerKey::read(key).map(|(named, _)| named);
-    holder(held).is_some_and(|held| holder(new).as_ref() == Some(&held))
+    let own = |key: &str| weft_domain::ServerKey::read(key).map(|(named, _)| named);
+    let installs = |key: &str| weft_domain::InstallKey::read(key).map(|(install, _)| install.holder());
+    let held = own(held).or_else(|| installs(held));
+    held.is_some_and(|held| own(new).as_ref() == Some(&held))
 }
 
 /// Writes `key` whole to a file beside `file` that the agent alone can read, then moves it into place, so a stop at any
