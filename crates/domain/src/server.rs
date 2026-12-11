@@ -50,6 +50,10 @@ pub struct ServerRecord {
     /// container and no network of their own, so no private network reaches them and they reach every port on the
     /// server.
     pub plain_processes: bool,
+    /// Whether its agent said, when it last called, that it takes spreads (decision 0178): it starts a production's
+    /// web processes for visitors alone, with none of its crons, workers or release command. Only such a server is
+    /// spread to.
+    pub takes_spreads: bool,
     /// The public half of its router's own key (`ed25519:<hex>`), as its agent last said (decision 0167): the team's
     /// other routers pin it in the channel that carries calls between their apps. `None` from an agent that does not
     /// say, whose server no call reaches from another.
@@ -94,6 +98,8 @@ pub struct AgentReport {
     /// Whether the agent runs apps as plain processes (decision 0167). An agent that does not say is taken to run
     /// them in containers.
     pub plain_processes: bool,
+    /// Whether the agent takes spreads (decision 0178). An agent that does not say takes none.
+    pub takes_spreads: bool,
     /// The public half of its router's key (decision 0167); `None` from an agent that does not say.
     pub router_key: Option<String>,
     /// Why the team's bucket does not answer it (decision 0169), while that is so; `None` when it answers, or the
@@ -115,6 +121,7 @@ impl AgentReport {
             edge_ready: false,
             builds_ahead: false,
             plain_processes: false,
+            takes_spreads: false,
             router_key: None,
             bucket_away: None,
         }
@@ -174,6 +181,7 @@ impl ServerRecord {
             edge_ready: report.edge_ready,
             builds_ahead: report.builds_ahead,
             plain_processes: report.plain_processes,
+            takes_spreads: report.takes_spreads,
             router_key: report.router_key.clone(),
             offline_since: None,
             bucket_away: None,

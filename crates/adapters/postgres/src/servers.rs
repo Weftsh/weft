@@ -55,9 +55,9 @@ impl ServerStore for PgStores {
     ) -> Result<bool, ServerStoreError> {
         let done = sqlx::query(
             "INSERT INTO servers (id, team, agent_version, first_seen, last_seen, memory_mb, address, updates_itself, \
-             router_down, edge_ready, cpus, builds_ahead, router_key, plain_processes, bucket_away_since, \
+             router_down, edge_ready, cpus, builds_ahead, router_key, plain_processes, takes_spreads, bucket_away_since, \
              bucket_away_why) \
-             VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, \
+             VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $15, \
              CASE WHEN $14::text IS NULL THEN NULL ELSE $4 END, $14) \
              ON CONFLICT (id) DO UPDATE SET agent_version = EXCLUDED.agent_version, \
              last_seen = EXCLUDED.last_seen, memory_mb = EXCLUDED.memory_mb, cpus = EXCLUDED.cpus, \
@@ -65,6 +65,7 @@ impl ServerStore for PgStores {
              updates_itself = EXCLUDED.updates_itself, router_down = EXCLUDED.router_down, \
              edge_ready = EXCLUDED.edge_ready, builds_ahead = EXCLUDED.builds_ahead, \
              router_key = EXCLUDED.router_key, plain_processes = EXCLUDED.plain_processes, \
+             takes_spreads = EXCLUDED.takes_spreads, \
              bucket_away_since = CASE WHEN EXCLUDED.bucket_away_why IS NULL THEN NULL \
              ELSE COALESCE(servers.bucket_away_since, EXCLUDED.bucket_away_since) END, \
              bucket_away_why = EXCLUDED.bucket_away_why \
@@ -84,6 +85,7 @@ impl ServerStore for PgStores {
         .bind(&report.router_key)
         .bind(report.plain_processes)
         .bind(&report.bucket_away)
+        .bind(report.takes_spreads)
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;
