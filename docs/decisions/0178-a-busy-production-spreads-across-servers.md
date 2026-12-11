@@ -1,0 +1,140 @@
+# 0178: A busy production spreads across the team's servers
+
+Date: 2026-12-11. Status: accepted. Builds the second half of the PRD's Phase 4 with the channel between a team's
+routers (decision 0167) in place of a WireGuard mesh. Changes decision 0093's relief for a production: a busy server's
+production gets a spread rather than a move. Previews still move. Keeps decision 0024's placement as the app's home.
+
+## Question
+
+The PRD (Phase 4): "in v1 an app's replicas share one server, and from Phase 4 they spread across servers"; "Level 2,
+servers. When a server crosses its threshold, the autoscaler adds a server. In v1 whole apps move to it; from Phase 4
+new replicas of the busiest apps land there"; "Cross-server routing (Phase 4). A team's servers join an encrypted
+WireGuard mesh. Every router holds the same routing table (replica locations and health, pushed over the agent
+connection) and can forward any request to a healthy replica on any server". And its rules: "Workers default to one
+replica; cron jobs run on an elected leader so they never run twice. WebSockets get sticky routing. Deploys roll
+replica by replica behind health checks."
+
+Until now an app ran on one server, its placement (decision 0024). Its replicas, added by the agent as load grew
+(decisions 0035 and 0170), shared that server. When the server itself was busy, the autoscaler could move one of its
+apps to a quiet server (decision 0093), which helped only a server with two apps or more. One app that filled its
+server had nowhere to grow.
+
+So what runs where once an app is on several servers? Which server builds it and runs its crons, workers and jobs? How
+do visitors reach every server, and what happens when a router gets a request its own replicas cannot serve yet?
+How does a spread end without refusing a visitor? And what happens when a server drains, dies or is deployed to with
+several servers running one app?
+
+## Decision
+
+- **A production keeps one home and gains spreads.** Its placement stays where it is and is its home. The home builds
+  its revisions. It is the elected leader, the only server where the production's crons run, its workers, its
+  background jobs and a person's one-off commands. Electing it is what placement already does: one row in the store,
+  moved only by a compare-and-set (decisions 0024, 0071 and 0177). A spread is the same production's web processes on
+  another of the team's servers, for visitors only. Its agent takes the revision's build from the team's bucket, or
+  builds it again from the same commit as a server that lacks a build does (decisions 0036 and 0039), and does not run
+  the release command again. Previews do not spread. A preview is one person's to look at, and a busy server's preview
+  moves (decision 0093). A private project does not spread either: its callers reach it at one server (decision 0167).
+- **A spread starts, serves, leaves and is gone** (`crates/domain/src/spreads.rs`, the `SpreadStore` port):
+  - **Starting**: only its own server's routing table names it, so its agent takes the build and starts the app.
+  - **Serving**: its agent has said the current revision runs there (decision 0097), and the store has made it serving
+    by a compare-and-set. Weft's names now point at it, and the routers of the app's other servers may send to it.
+  - **Leaving**: the names and the other routers' tables have stopped pointing at it, but it still runs and still
+    serves whatever reaches it.
+  - **Gone**: once nothing can still send to it. That is a resolver's minute past the names (`RECORD_TTL_SECONDS`),
+    and every other router of the app having fetched a table without it. Only then does its routing table drop it, and
+    its agent stop the app.
+- **The autoscaler spreads the busiest production of a busy server.** A server is busy by decision 0093's signals,
+  now also when it serves one app alone. Its busiest production may then spread to one of the team's servers that is:
+  - quiet, active, labelled `prod`, with room for the app, and not draining;
+  - not already running the app;
+  - running an agent that says it takes spreads (`spreads` in its hello).
+
+  One spread is made per pass, then the policy's cooldown passes before the next. With no such server and a cloud
+  connected, the autoscaler adds one (decision 0025), and the next pass spreads onto it. A team with no cloud
+  connected still spreads across the servers it has; nothing adds servers for it. The newest spread ends once every
+  server running the app has been under the low watermark for the policy's sustained window and its requests are
+  not forecast to rise. Each spread and each end writes one entry to the team's activity log, by "weft":
+  - "spread shop's production to srv_b: srv_a busy (CPU 91% for 3 checks)";
+  - "shop's production left srv_b: its servers have been quiet for 3 checks".
+- **Each change is one compare-and-set in the store**, judged as the store holds things then, under the lock the moves
+  take. A spread is made only where it would still be made: not on the home, not on a draining or failed server, not
+  where the app already runs, and only with the target's room counted again, beside its placements, its other spreads
+  and its booked moves. A spread counts against its server's room as a placement does. No move takes an app to a
+  server that spreads it, and no spread lands where a move holds room.
+- **Names point at every server serving the app.** Weft's names for a production list the home and every serving
+  spread whose agent is calling (decision 0050's zone already holds several addresses for a name), so resolvers share
+  visitors between them. A server quiet as long as a failover waits drops out of the names (decision 0177), and the
+  home stays named when none is left. A custom domain whose record is a CNAME to the app's name follows it. One at its
+  apex, whose record is an A record, reaches the home alone, which sends on what it cannot serve. Under edge mode
+  (decision 0086) the edge server passes connections to the app's servers in turn.
+- **A router sends on what its own replicas cannot serve now.** Each server's routing table names, for a production
+  it runs, the app's other serving servers and the revision each one's agent says runs there. The home is named first.
+  A router whose own replicas of the routed revision are not up sends the request on to one of those servers that
+  runs that revision. Its replicas may not be up because the spread is still starting, a deploy's new revision is not
+  started there yet, or the app is restarting. The request goes over the channel between the team's routers (decision
+  0167): TLS 1.3 on the router's HTTPS port, each end pinned to the other's router key, the visitor in
+  `x-weft-hop-visitor`. The receiving router believes the visitor only from a server its own table names as running
+  the same app. A request is sent on once at most: one that arrived over the channel is served where it lands, or held
+  there while the app starts, as a wake holds it, and never sent on again. A WebSocket sent on stays on that one
+  connection, and so on that server, until it closes: sticky. Load between servers is shared by the names. Each
+  server's router shares its own load among its replicas, as before (decision 0035).
+- **Deploys roll server by server.** A new revision goes live once its home has built and started it, as before. Each
+  spread then takes the build and starts it. Until its replicas of the new revision pass their health check, its
+  router sends that revision's requests to a server running it, the home first. Then its old replicas stop, as on the
+  home (`plan_processes`).
+- **A drain ends the server's spreads in the same transaction.** One still starting ends at once, and one serving
+  leaves. A draining server's own placements move as before (decision 0071).
+- **A failover drops the spreads on a failed server**, which answer nothing and so leave nothing. When the failed
+  server was the home, the failover makes a serving spread the new home, ending that spread in the same
+  compare-and-set (decision 0177's `fail_over`). The app is then already running and serving there, so no visitor waits
+  for a build, and the new home's agent takes over its crons and workers on its next table. Only with no serving spread
+  is the app placed anew, as before.
+- **The encrypted mesh is the channel between routers, not WireGuard.** The PRD names WireGuard. Every server already
+  has a router key, and every router already reaches every other of its team's routers on its HTTPS port, encrypted
+  and each end proven by its key (decision 0167). WireGuard would need a kernel module or `wireguard-go` run with
+  `CAP_NET_ADMIN`, while an agent need not be root (decision 0078). It would need a UDP port opened in each server's
+  firewall, including the locked-down ones Weft makes (decision 0108). And it would need keys handed out and rotated
+  beside the router keys that already are. What a user gets is what the PRD promises: every router can send any
+  request it cannot serve to a healthy replica on another of the team's servers, over an encrypted, mutually
+  authenticated link. Each router holds the part of the team's table it needs: the apps it runs and every server
+  running them. A router that runs no replica of an app never gets the app's requests, since the names do not point
+  at it.
+- **What shows.** The servers list says which apps run there as spreads ("shop (spread from srv_a)"). A deployment says
+  every server it runs on ("running on srv_a and srv_b"). The dashboard's servers page and the project's overview say
+  the same.
+
+`specs/tla/Spreads.tla` models it: one app whose home is A, spread to B and C and ended by a control plane that decides
+on what it read and applies later, a server draining, any one server dying and the failover moving a dead home, a
+deploy, and a request reaching a server by stale names and passed on by routers acting on stale tables. TLC holds
+these claims:
+
+- `HomeNeverSpread`: the home never holds a spread of its own app.
+- `NoSpreadWhileDraining`: a draining server holds no spread starting or serving.
+- `NeverSentTwice`: a request is sent on at most once.
+- `NeverRefusedAfterGone`: no request is refused by a server whose spread has gone.
+- `EveryRequestEnds`: every request ends: answered, refused, or lost with a server that died.
+- `SettlesWhereStored`: in the end the app runs where the store says and nowhere else.
+- `StepsInTable`: a spread's phase changes only by the model's table, which the domain's mirrors.
+
+Six naive versions must break:
+
+- `unchecked`: the store spreads where the plane chose without checking again.
+- `abrupt`: a serving spread is gone at once, with no leaving.
+- `early`: a leaving spread is gone while a name or a router may still send to it.
+- `keep`: a drain leaves its server's spreads serving.
+- `kept`: a failover makes a spread's server the home and keeps the spread.
+- `again`: a router sends on a request another router sent it.
+
+## Consequences
+
+- An app can grow past one server. The PRD's two levels now both hold: replicas on a server first, as the agent adds
+  them, then spreads across servers as a server crosses its threshold.
+- A production with spreads costs a build fetched, or made again, on each server it spreads to. Its crons, workers,
+  background jobs and one-off commands still run once, at its home.
+- A server's memory counts its spreads. A server full of spreads takes no new placement, and its spreads leave when it
+  drains.
+- An agent from before this decision says nothing of spreads in its hello, so no spread is made on its server. Going
+  back a release (decision 0175) ends nothing by itself. A spread on a server whose agent went back stops being
+  served once its agent stops saying it runs the app, and the autoscaler's next pass ends it.
+- An apex custom domain without edge mode gains from a spread only what its home sends on.
+- `SpreadStore` is a new port with a fake, a contract suite and a Postgres table. Its migration only adds.
