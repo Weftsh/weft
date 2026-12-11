@@ -370,27 +370,10 @@ fn a_move_whose_target_stops_calling_in_is_cancelled_before_the_switch() {
     assert!(block_on(world.servers.moving()).unwrap().is_empty(), "the drain stopped: nothing booked again");
 }
 
-/// A rebuild for the target that fails is its stage failing; one for any other server or app moves nothing.
-#[test]
-fn a_rebuild_that_fails_on_the_target_cancels_the_move_it_was_for() {
-    let world = pool();
-    let docs = world.drain("srv_1").unwrap().moving.unwrap().id;
-    let failed = |on: &str, project: &str, environment| {
-        let project = ProjectId::parse(project).unwrap();
-        block_on(world.moving().stage_failed(&server(on), &project, environment, "npm ci failed")).unwrap()
-    };
-    assert!(!failed("srv_1", "docs", EnvTarget::Production), "srv_1 is the server docs leaves");
-    assert!(!failed("srv_2", "docs", EnvTarget::Preview), "docs's previews are not moving");
-    assert!(!failed("srv_2", "shop", EnvTarget::Production), "shop is not moving");
-    assert_eq!(world.phase(&docs), MovePhase::Booked);
-    assert!(failed("srv_2", "docs", EnvTarget::Production));
-    let cancelled = block_on(world.servers.find_move(&docs)).unwrap().unwrap();
-    assert_eq!(cancelled.why.as_deref(), Some("srv_2 could not stage its build: npm ci failed"));
-    assert!(!failed("srv_2", "docs", EnvTarget::Production), "cancelled already");
-}
-
 #[path = "lingering_tests.rs"]
 mod lingering_forwards;
+#[path = "moving_spreads_tests.rs"]
+mod spreads;
 #[path = "moving_stops_tests.rs"]
 mod stops;
 #[path = "moving_undrain_tests.rs"]

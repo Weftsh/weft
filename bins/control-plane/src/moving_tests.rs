@@ -1,0 +1,76 @@
+//! Which teams the moves loop takes a turn for.
+
+use weft_domain::{EnvTarget, MoveCause, MoveId, MovePhase, ProjectId, ServerId, ServerLabel};
+
+use super::*;
+
+fn team(id: &str) -> TeamId {
+    TeamId::parse(id).unwrap()
+}
+
+fn server(team_id: &str, id: &str, standing: Standing) -> ServerRecord {
+    ServerRecord {
+        id: ServerId::parse(id).unwrap(),
+        team: team(team_id),
+        agent_version: "0.1.0".to_owned(),
+        first_seen: Timestamp::from_millis(0),
+        last_seen: Timestamp::from_millis(0),
+        memory_mb: Some(4096),
+        cpus: Some(2),
+        address: None,
+        standing,
+        labels: ServerLabel::every(),
+        updates_itself: false,
+        router_down: false,
+        edge_ready: false,
+        builds_ahead: false,
+        plain_processes: false,
+        takes_spreads: true,
+        router_key: None,
+        offline_since: None,
+        bucket_away: None,
+    }
+}
+
+fn moving(team_id: &str, phase: MovePhase) -> Move {
+    Move {
+        id: MoveId::parse("mov_1").unwrap(),
+        team: team(team_id),
+        project: ProjectId::parse("shop").unwrap(),
+        environment: EnvTarget::Production,
+        from: ServerId::parse("srv_1").unwrap(),
+        to: ServerId::parse("srv_2").unwrap(),
+        memory_mb: 512,
+        phase,
+        cause: MoveCause::Drain,
+        booked_at: Timestamp::from_millis(0),
+        changed_at: Timestamp::from_millis(0),
+        names_at: None,
+        why: None,
+    }
+}
+
+fn spread(team_id: &str, phase: SpreadPhase) -> Spread {
+    Spread {
+        team: team(team_id),
+        project: ProjectId::parse("shop").unwrap(),
+        server: ServerId::parse("srv_2").unwrap(),
+        memory_mb: 512,
+        phase,
+        made_at: Timestamp::from_millis(0),
+        left_at: None,
+    }
+}
+
+#[test]
+fn takes_a_turn_for_each_team_moving_draining_or_with_a_spread_leaving() {
+    let moves = [moving("team_moving", MovePhase::Booked), moving("team_moved", MovePhase::Done)];
+    let fleet = [
+        server("team_draining", "srv_d", Standing::Draining),
+        server("team_still", "srv_s", Standing::Active),
+    ];
+    let spreads =
+        [spread("team_leaving", SpreadPhase::Leaving), spread("team_serving", SpreadPhase::Serving)];
+    let teams: Vec<String> = moving_teams(&moves, &fleet, &spreads).iter().map(ToString::to_string).collect();
+    assert_eq!(teams, ["team_draining", "team_leaving", "team_moving"]);
+}

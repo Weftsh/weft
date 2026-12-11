@@ -1,5 +1,5 @@
 //! Where a drain stops: an app that fits nowhere, and, on the autoscaler's drain alone, a production a custom domain
-//! pins to its server.
+//! pins to its server; and a move whose target cannot stage its build.
 
 use std::time::Duration;
 
@@ -68,4 +68,23 @@ fn the_autoscalers_drain_stops_at_a_production_a_custom_domain_pins_and_a_person
         Some("shop".to_owned()),
         "a person's drain moves it"
     );
+}
+
+/// A rebuild for the target that fails is its stage failing; one for any other server or app moves nothing.
+#[test]
+fn a_rebuild_that_fails_on_the_target_cancels_the_move_it_was_for() {
+    let world = pool();
+    let docs = world.drain("srv_1").unwrap().moving.unwrap().id;
+    let failed = |on: &str, project: &str, environment| {
+        let project = ProjectId::parse(project).unwrap();
+        block_on(world.moving().stage_failed(&server(on), &project, environment, "npm ci failed")).unwrap()
+    };
+    assert!(!failed("srv_1", "docs", EnvTarget::Production), "srv_1 is the server docs leaves");
+    assert!(!failed("srv_2", "docs", EnvTarget::Preview), "docs's previews are not moving");
+    assert!(!failed("srv_2", "shop", EnvTarget::Production), "shop is not moving");
+    assert_eq!(world.phase(&docs), MovePhase::Booked);
+    assert!(failed("srv_2", "docs", EnvTarget::Production));
+    let cancelled = block_on(world.servers.find_move(&docs)).unwrap().unwrap();
+    assert_eq!(cancelled.why.as_deref(), Some("srv_2 could not stage its build: npm ci failed"));
+    assert!(!failed("srv_2", "docs", EnvTarget::Production), "cancelled already");
 }
