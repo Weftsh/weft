@@ -8,7 +8,7 @@ use weft_application::{
     SshKey,
 };
 use weft_domain::{CloudKind, OurDomains, TeamId};
-use weft_ports::{Clock, Ids, Sealer, SshKeys, Tokens};
+use weft_ports::{Clock, Ids, MessageAuth, Sealer, SshKeys, Tokens};
 
 use crate::cloud::Cloud;
 use crate::shell::Shell;
@@ -17,6 +17,17 @@ use crate::state::{AbuseOf, AppState, AutoscalingOf, MovingOf, Stores};
 /// The SSH sessions one request opens on one of a team's servers, each in the team's audit trail under who asked
 /// (decision 0016). The use cases that reach a server over SSH take nothing else, so no session goes unwritten.
 pub(crate) type Ssh<'a, S> = Audited<'a, Shell, <S as Stores>::Activity, dyn Clock>;
+
+/// A project's custom domains, with what proves one another team holds (decision 0182).
+pub(crate) type CustomDomainsOf<'a, S> = CustomDomains<
+    'a,
+    <S as Stores>::Domains,
+    <S as Stores>::Projects,
+    crate::domain_checks::HeldResolver,
+    <S as Stores>::Activity,
+    dyn MessageAuth,
+    dyn Clock,
+>;
 
 impl<S: Stores> AppState<S> {
     /// Whether this control plane offers its servers the previews wildcard (decision 0101): only once it publishes
@@ -104,11 +115,17 @@ impl<S: Stores> AppState<S> {
         }
     }
 
-    pub fn custom_domains(&self) -> CustomDomains<'_, S::Domains, S::Projects> {
+    /// A project's custom domains; one another team holds moves here once DNS holds this team's proof
+    /// (decision 0182), read by the resolver the domain checks ask.
+    pub fn custom_domains(&self) -> CustomDomainsOf<'_, S> {
         CustomDomains {
             domains: &self.custom_domains,
             projects: &self.projects,
             platform_domains: [&self.domains.platform, &self.domains.previews],
+            resolver: self.domain_checks.as_ref().map(crate::domain_checks::DomainChecking::resolver),
+            proofs: &*self.domain_proofs,
+            activity: &*self.activity,
+            clock: &*self.clock,
         }
     }
 

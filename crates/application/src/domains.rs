@@ -1,7 +1,14 @@
-//! A project's custom domains: production answers on each, as well as on its own URL.
+//! A project's custom domains: production answers on each, as well as on its own URL. A domain another team's project
+//! holds moves to the team that proves in DNS that it is its own (decision 0182).
 
-use weft_domain::{CustomDomain, DomainError, Project};
-use weft_ports::{DomainStore, DomainStoreError, ProjectStore};
+use weft_domain::domain_proof::{self, ProofRecord};
+use weft_domain::{Activity, CustomDomain, DomainError, Project};
+use weft_ports::{
+    ActivityStore, Clock, DomainResolver, DomainStore, DomainStoreError, MessageAuth, ProjectStore,
+};
+
+/// How many times an add reads again a domain that changed hands while it was being moved.
+const TRIES: usize = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DomainsError {
@@ -9,123 +16,152 @@ pub enum DomainsError {
     Invalid(#[from] DomainError),
     #[error("{domain} already belongs to {owner}: remove it there first")]
     Taken { domain: CustomDomain, owner: String },
+    #[error(
+        "{domain} belongs to a project of another team. If the domain is yours, make the record TXT {} {} at the DNS \
+         provider for {}, then add it again: it moves to {project}",
+        record.name,
+        record.value,
+        record.zone
+    )]
+    Unproven { domain: CustomDomain, project: String, record: Box<ProofRecord> },
+    #[error(
+        "{domain} belongs to a project of another team, and DNS could not be asked for the record TXT {} {} that \
+         proves it is yours: {why}",
+        record.name,
+        record.value
+    )]
+    ProofUnread { domain: CustomDomain, record: Box<ProofRecord>, why: String },
     #[error("{0} is private: it has no public address, so it can have no domain")]
     Private(String),
     #[error("domains are unavailable right now: {0}")]
     Unavailable(String),
 }
 
+fn unavailable(error: impl std::fmt::Display) -> DomainsError {
+    DomainsError::Unavailable(error.to_string())
+}
+
 /// The ports domain use cases need, and the platform's own domains, which no project may claim.
 #[derive(Debug)]
-pub struct Domains<'a, D, P> {
+pub struct Domains<'a, D, P, R, A, M: ?Sized, C: ?Sized> {
     pub domains: &'a D,
     pub projects: &'a P,
     pub platform_domains: [&'a str; 2],
+    /// Asks DNS for the record that proves a domain another team holds (decision 0182); with none, nothing is asked
+    /// and such a domain stays where it is.
+    pub resolver: Option<R>,
+    /// Signs a team's proof of a domain, under a key derived for `domain_proof::PURPOSE`.
+    pub proofs: &'a M,
+    /// Where the team a domain leaves is told.
+    pub activity: &'a A,
+    pub clock: &'a C,
 }
 
-impl<D: DomainStore, P: ProjectStore> Domains<'_, D, P> {
+impl<D, P, R, A, M, C> Domains<'_, D, P, R, A, M, C>
+where
+    D: DomainStore,
+    P: ProjectStore,
+    R: DomainResolver,
+    A: ActivityStore,
+    M: MessageAuth + ?Sized,
+    C: Clock + ?Sized,
+{
     /// Production answers on `text` as well, unless the project is private (decision 0167): a private project has
-    /// no public address to give it.
+    /// no public address to give it. A domain another project of this team holds stays there; one another team's
+    /// project holds moves here once DNS holds this team's proof of it (decision 0182).
     pub async fn add(&self, project: &Project, text: &str) -> Result<CustomDomain, DomainsError> {
         let domain = CustomDomain::parse(text, &self.platform_domains)?;
         if project.access.private {
             return Err(DomainsError::Private(project.name.to_string()));
         }
-        match self.domains.add(&project.id, &domain).await {
-            Ok(()) => Ok(domain),
-            Err(DomainStoreError::Taken { project: owner, .. }) => {
-                let owner = if owner == project.id {
-                    project.name.to_string()
-                } else {
-                    let found = self
-                        .projects
-                        .by_id(&owner)
-                        .await
-                        .map_err(|e| DomainsError::Unavailable(e.to_string()))?;
-                    // A project of another team stays nameless.
-                    found
-                        .filter(|p| p.team == project.team)
-                        .map_or_else(|| "another project".to_owned(), |p| p.name.to_string())
-                };
-                Err(DomainsError::Taken { domain, owner })
+        let mut proven = false;
+        for _ in 0..TRIES {
+            let holder = match self.domains.add(&project.id, &domain).await {
+                Ok(()) => return Ok(domain),
+                Err(DomainStoreError::Taken { project: holder, .. }) => holder,
+                Err(DomainStoreError::Unavailable(detail)) => return Err(DomainsError::Unavailable(detail)),
+            };
+            if holder == project.id {
+                return Err(DomainsError::Taken { domain, owner: project.name.to_string() });
             }
-            Err(DomainStoreError::Unavailable(detail)) => Err(DomainsError::Unavailable(detail)),
+            let held_by = self.projects.by_id(&holder).await.map_err(unavailable)?;
+            if let Some(ours) = held_by.as_ref().filter(|held_by| held_by.team == project.team) {
+                return Err(DomainsError::Taken { domain, owner: ours.name.to_string() });
+            }
+            // Another team's, or a project no longer there: it moves to the team that proves the domain is its own.
+            if !proven {
+                self.prove(project, &domain).await?;
+                proven = true;
+            }
+            if self.domains.move_to(&domain, &holder, &project.id).await.map_err(unavailable)? {
+                self.tell_it_left(held_by.as_ref(), &domain, project).await?;
+                return Ok(domain);
+            }
+            // It changed hands since it was read (removed, or moved again): read it again.
         }
+        Err(DomainsError::Unavailable(format!(
+            "{domain} changed hands {TRIES} times while it was being moved here: add it again"
+        )))
+    }
+
+    /// Whether DNS holds `project`'s team's proof of `domain`, at `_weft.<domain>`.
+    async fn prove(&self, project: &Project, domain: &CustomDomain) -> Result<(), DomainsError> {
+        let tag = self.proofs.sign(&domain_proof::message(&project.team, domain));
+        let record = ProofRecord::new(domain, &tag)
+            .map(Box::new)
+            .ok_or_else(|| unavailable("the key that signs proofs signs too little"))?;
+        let Some(resolver) = &self.resolver else {
+            let why = "this control plane asks DNS nothing (custom domains are not checked)".to_owned();
+            return Err(DomainsError::ProofUnread { domain: domain.clone(), record, why });
+        };
+        match resolver.txt(&record.host).await {
+            Ok(values) if record.found_in(&values) => Ok(()),
+            Ok(_) => Err(DomainsError::Unproven {
+                domain: domain.clone(),
+                project: project.name.to_string(),
+                record,
+            }),
+            Err(why) => Err(DomainsError::ProofUnread { domain: domain.clone(), record, why }),
+        }
+    }
+
+    /// The team whose project held `domain` is told it left, and why, never to whom.
+    async fn tell_it_left(
+        &self,
+        held_by: Option<&Project>,
+        domain: &CustomDomain,
+        to: &Project,
+    ) -> Result<(), DomainsError> {
+        let Some(held_by) = held_by else { return Ok(()) };
+        let entry = Activity {
+            team: held_by.team.clone(),
+            at: self.clock.now(),
+            by: "weft".to_owned(),
+            what: format!("moved {domain} from {} to a project of another team", held_by.name),
+            why: format!(
+                "that team proved in DNS that the domain is its own: _weft.{domain} holds its proof (decision 0182)"
+            ),
+            done: true,
+        };
+        self.activity.record(entry).await.map_err(|error| {
+            DomainsError::Unavailable(format!(
+                "{domain} moved to {}, but the team it left could not be told: {error}",
+                to.name
+            ))
+        })
     }
 
     /// Whether the project had the domain.
     pub async fn remove(&self, project: &Project, text: &str) -> Result<bool, DomainsError> {
         let domain = CustomDomain::parse(text, &[])?;
-        self.domains.remove(&project.id, &domain).await.map_err(|e| DomainsError::Unavailable(e.to_string()))
+        self.domains.remove(&project.id, &domain).await.map_err(unavailable)
     }
 
     pub async fn list(&self, project: &Project) -> Result<Vec<CustomDomain>, DomainsError> {
-        self.domains.list(&project.id).await.map_err(|e| DomainsError::Unavailable(e.to_string()))
+        self.domains.list(&project.id).await.map_err(unavailable)
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use weft_adapter_fakes::{MemoryDomains, MemoryProjects};
-    use weft_domain::{ProjectId, ProjectSlug, RepoRef, TeamId, Timestamp};
-    use weft_testkit::block_on;
-
-    use super::*;
-
-    fn project(id: &str, name: &str) -> Project {
-        Project {
-            id: ProjectId::parse(id).unwrap(),
-            team: TeamId::first(),
-            name: ProjectSlug::parse(name).unwrap(),
-            repo: RepoRef::parse("acme/shop").unwrap(),
-            root: None,
-            access: weft_domain::AccessPolicy::default(),
-            freeze: weft_domain::FreezePolicy::default(),
-            firewall: weft_domain::Firewall::default(),
-            production_branch: "main".to_owned(),
-            imported_from: None,
-            build: Default::default(),
-            created_at: Timestamp::from_millis(0),
-        }
-    }
-
-    #[test]
-    fn names_the_project_a_domain_already_belongs_to_only_within_its_team() {
-        let (domains, projects) = (MemoryDomains::default(), MemoryProjects::default());
-        let (shop, blog) = (project("prj_shop", "shop"), project("prj_blog", "blog"));
-        let mut theirs = project("prj_theirs", "theirs");
-        theirs.team = TeamId::parse("team_other").unwrap();
-        for project in [&shop, &blog, &theirs] {
-            block_on(projects.create(project.clone())).unwrap();
-        }
-        let use_case =
-            Domains { domains: &domains, projects: &projects, platform_domains: ["weft.sh", "weft.page"] };
-        block_on(use_case.add(&shop, "WWW.Shop.Example")).unwrap();
-        let taken = block_on(use_case.add(&blog, "www.shop.example")).unwrap_err();
-        assert_eq!(taken.to_string(), "www.shop.example already belongs to shop: remove it there first");
-        let taken = block_on(use_case.add(&theirs, "www.shop.example")).unwrap_err();
-        assert_eq!(
-            taken.to_string(),
-            "www.shop.example already belongs to another project: remove it there first",
-            "another team's project is never named"
-        );
-        assert!(matches!(
-            block_on(use_case.add(&blog, "blog.weft.sh")),
-            Err(DomainsError::Invalid(DomainError::Platform(_)))
-        ));
-        assert!(block_on(use_case.remove(&shop, "www.shop.example")).unwrap());
-        assert!(block_on(use_case.list(&shop)).unwrap().is_empty());
-    }
-
-    #[test]
-    fn gives_a_private_project_no_domain() {
-        let (domains, projects) = (MemoryDomains::default(), MemoryProjects::default());
-        let mut api = project("prj_api", "api");
-        api.access.private = true;
-        let use_case =
-            Domains { domains: &domains, projects: &projects, platform_domains: ["weft.sh", "weft.page"] };
-        let refused = block_on(use_case.add(&api, "api.example.com")).unwrap_err();
-        assert_eq!(refused.to_string(), "api is private: it has no public address, so it can have no domain");
-        assert!(block_on(use_case.list(&api)).unwrap().is_empty(), "nothing kept");
-    }
-}
+#[path = "domains_tests.rs"]
+mod tests;

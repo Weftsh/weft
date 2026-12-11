@@ -6,10 +6,12 @@ Feature: Custom domains
   no names, an A record to the server production runs on. Each domain then says where it stands, checked from
   outside as a visitor's browser finds it (decision 0098): no record yet, pointed somewhere else (named, Vercel
   by its own names), waiting for its certificate, live, live over HTTP under a name no authority issues
-  certificates for, or through Cloudflare, which Weft cannot see past (decision 0102).
+  certificates for, or through Cloudflare, which Weft cannot see past (decision 0102). A domain another team's
+  project holds moves to the team that proves in DNS that it is its own, with a TXT record no other team's record
+  stands in for (decision 0182).
 
   Background:
-    Given the control plane is running
+    Given the control plane is running with GitHub sign-in
     And I ran `weft projects create shop --repo acme/shop`
 
   Scenario: Production answers on an added domain
@@ -26,6 +28,32 @@ Feature: Custom domains
     And I ran `weft domains add shop www.shop.example`
     When I run `weft domains add blog WWW.Shop.Example`
     Then the command fails with exit code 6 saying "www.shop.example already belongs to shop"
+
+  Scenario: A domain another team holds moves to the team that proves in DNS it is its own
+    Given octocat is a member of another team
+    And octocat ran `weft login` and signed in with GitHub in the browser
+    And `weft projects create theirs --repo other/theirs` with their saved token succeeds
+    And `weft domains add theirs www.shop.example` with their saved token succeeds
+    When I run `weft domains add shop www.shop.example`
+    Then the command fails with exit code 6 saying "www.shop.example belongs to a project of another team"
+    And the command fails with exit code 6 saying "make the record TXT _weft.www weft-verify="
+    And the command fails with exit code 6 saying "at the DNS provider for shop.example, then add it again"
+    When DNS holds the TXT record it said to make
+    And I run `weft domains add shop www.shop.example`
+    Then `weft domains list shop` shows "www.shop.example"
+    And `weft domains list theirs` with their saved token does not say "www.shop.example"
+    And `weft activity` with their saved token says "moved www.shop.example from theirs to a project of another team"
+    And `weft domains add theirs www.shop.example` with their saved token fails with exit code 6
+
+  Scenario: A domain another team holds stays where it is while DNS gives no answer
+    Given octocat is a member of another team
+    And octocat ran `weft login` and signed in with GitHub in the browser
+    And `weft projects create theirs --repo other/theirs` with their saved token succeeds
+    And `weft domains add theirs www.shop.example` with their saved token succeeds
+    And DNS gives no answer for "_weft.www.shop.example": "the resolver did not answer within 2 seconds"
+    When I run `weft domains add shop www.shop.example`
+    Then the command fails with exit code 7 saying "the resolver did not answer within 2 seconds"
+    And `weft domains list theirs` with their saved token says "www.shop.example"
 
   Scenario: The platform's own domains cannot be claimed
     When I run `weft domains add shop blog.weft.test`

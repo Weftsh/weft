@@ -15,6 +15,8 @@ use weft_ports::{KeyId, MessageAuth, Sealer, Signer};
 const SERVER_KEYS: &str = "weft server keys v1";
 /// And apps' keys, apart from servers' (decision 0057).
 const APP_KEYS: &str = "weft app keys v1";
+/// And the proofs a team publishes that a custom domain is its own (decision 0182).
+const DOMAIN_PROOFS: &str = weft_domain::domain_proof::PURPOSE;
 
 pub const KEY: &str = "WEFT_SECRET_KEY";
 pub const NEXT: &str = "WEFT_SECRET_KEY_NEXT";
@@ -45,6 +47,7 @@ pub struct SecretKeys {
     pub sealer: Arc<KeyRing<dyn Sealer>>,
     pub server_keys: Arc<KeyRing<dyn MessageAuth>>,
     pub app_keys: Arc<KeyRing<dyn MessageAuth>>,
+    pub domain_proofs: Arc<KeyRing<dyn MessageAuth>>,
     pub signer: Arc<KeyRing<dyn Signer>>,
     /// The operator said to start though some values are under no key it holds (`WEFT_SECRET_KEY_LOST`): they stay
     /// as they are, unread, and are counted.
@@ -65,6 +68,7 @@ struct Derived {
     sealer: XChaChaSealer,
     servers: HmacSha256,
     apps: HmacSha256,
+    proofs: HmacSha256,
     signer: Ed25519Signer,
 }
 
@@ -76,6 +80,7 @@ impl Derived {
             sealer: XChaChaSealer::from_hex(hex).map_err(malformed)?,
             servers: HmacSha256::derived_from(hex, SERVER_KEYS),
             apps: HmacSha256::derived_from(hex, APP_KEYS),
+            proofs: HmacSha256::derived_from(hex, DOMAIN_PROOFS),
             signer: Ed25519Signer::derived_from(hex).map_err(malformed)?,
         })
     }
@@ -118,6 +123,7 @@ impl SecretKeys {
             sealer: Arc::new(ring(phase, own.sealer(), other.map(Split::sealer))),
             server_keys: Arc::new(ring(phase, own.servers(), other.map(Split::servers))),
             app_keys: Arc::new(ring(phase, own.apps(), other.map(Split::apps))),
+            domain_proofs: Arc::new(ring(phase, own.proofs(), other.map(Split::proofs))),
             signer: Arc::new(ring(phase, own.signer(), other.map(Split::signer))),
             lost,
             recorded: Recorded::default(),
@@ -157,6 +163,7 @@ struct Split {
     sealer: Arc<dyn Sealer>,
     servers: Arc<dyn MessageAuth>,
     apps: Arc<dyn MessageAuth>,
+    proofs: Arc<dyn MessageAuth>,
     signer: Arc<dyn Signer>,
 }
 
@@ -167,6 +174,7 @@ impl Split {
             sealer: Arc::new(derived.sealer),
             servers: Arc::new(derived.servers),
             apps: Arc::new(derived.apps),
+            proofs: Arc::new(derived.proofs),
             signer: Arc::new(derived.signer),
         }
     }
@@ -181,6 +189,10 @@ impl Split {
 
     fn apps(&self) -> Keyed<dyn MessageAuth> {
         Keyed::new(self.id.clone(), Arc::clone(&self.apps))
+    }
+
+    fn proofs(&self) -> Keyed<dyn MessageAuth> {
+        Keyed::new(self.id.clone(), Arc::clone(&self.proofs))
     }
 
     fn signer(&self) -> Keyed<dyn Signer> {

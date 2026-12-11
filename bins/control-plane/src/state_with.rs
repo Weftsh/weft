@@ -25,6 +25,7 @@ impl<S: Stores> AppState<S> {
         self.sealer = Arc::clone(&keys.sealer) as Arc<dyn weft_ports::Sealer>;
         self.server_keys = Arc::clone(&keys.server_keys) as Arc<dyn MessageAuth>;
         self.app_keys = Arc::clone(&keys.app_keys) as Arc<dyn MessageAuth>;
+        self.domain_proofs = Arc::clone(&keys.domain_proofs) as Arc<dyn MessageAuth>;
         self.signer = Arc::clone(&keys.signer) as Arc<dyn Signer>;
         self.secret_keys = Some(Arc::new(keys));
         self

@@ -66,7 +66,13 @@ impl<T: CertificateProbe> ProbeCertificates for T {
 }
 
 /// The ports over what the control plane holds.
-struct HeldResolver(Arc<dyn ResolveDomains>);
+pub struct HeldResolver(Arc<dyn ResolveDomains>);
+
+impl std::fmt::Debug for HeldResolver {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("HeldResolver")
+    }
+}
 
 impl DomainResolver for HeldResolver {
     async fn resolve(&self, domain: &str) -> Result<Resolved, String> {
@@ -120,6 +126,11 @@ impl DomainChecking {
         private_published: bool,
     ) -> Self {
         Self { resolver: Arc::new(resolver), probe: Arc::new(probe), private_published, kept: Arc::default() }
+    }
+
+    /// The resolver the checks ask, which also reads the record that proves a domain is a team's (decision 0182).
+    pub fn resolver(&self) -> HeldResolver {
+        HeldResolver(Arc::clone(&self.resolver))
     }
 
     /// Where each of `domains` stands, in the same order, for a production named `host` and reached at `reached`:

@@ -36,6 +36,23 @@ fn dns_gives_no_answer(world: &mut Weft, domain: String, why: String) {
     resolver(world).fail(&domain, &why);
 }
 
+/// Makes the record the last command said to make, "TXT <name> <value> at the DNS provider for <zone>", at its zone.
+#[when("DNS holds the TXT record it said to make")]
+fn dns_holds_the_record(world: &mut Weft) {
+    let last = world.last();
+    let said: Vec<&str> = last.stderr.split_whitespace().collect();
+    let after = |word: &str, by: usize| {
+        let at = said
+            .iter()
+            .position(|said| *said == word)
+            .unwrap_or_else(|| panic!("no {word}: {}", last.stderr));
+        said.get(at + by).copied().unwrap_or_default()
+    };
+    let (name, value, zone) = (after("TXT", 1), after("TXT", 2), after("provider", 2).trim_end_matches(','));
+    let host = format!("{name}.{zone}");
+    resolver(world).answer_txt(&host, &[value]);
+}
+
 #[when(regex = r#"^HTTPS at ([0-9a-f.:]+) answers with a certificate for "([^"]+)"$"#)]
 fn https_answers(world: &mut Weft, address: IpAddr, domain: String) {
     certificates(world).serve(address, &[domain.as_str()]);

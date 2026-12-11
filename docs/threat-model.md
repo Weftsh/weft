@@ -132,7 +132,7 @@ not be settled by reading the repo, and says what would settle it. Keep it true:
 | Reading another team's private repository | An installation is linked by a fresh GitHub sign-in of an admin; a token for one repository, checked against what GitHub answered (0045) | `the_setup_url_links_nothing_until_github_says_who_is_signing_in`, `a_push_from_another_teams_installation_deploys_nothing_of_this_team` (`bins/control-plane/src/http/github_tests.rs`); `refuses_and_revokes_a_token_for_the_same_name_in_the_installations_own_account` (`crates/adapters/github/src/app_tests.rs`); `github-app.feature`, "Another team's project from the same repository gets no token" | — |
 | A team's server opening another team's previews | Grants are signed by the control plane; servers hold only the public half (0014) | `refuses_a_grant_another_key_signed` (`bins/router/src/serve_session_tests.rs`) | — |
 | A sealed value moved to another team's row | Sealed with its owner as context (0006, 0046) | `refuses_to_open_under_another_context`, `refuses_to_open_what_was_changed` (`crates/testkit/src/sealer.rs`) | — |
-| Taking another team's names | Project names are unique on the platform (0041); a custom domain belongs to one project; the platform's own names cannot be added | `domains.feature`, "A domain belongs to one project" and "The platform's own domains cannot be claimed" | No proof of owning a custom domain is asked for: the first project to add a name holds it (section 5). |
+| Taking another team's names | Project names are unique on the platform (0041); a custom domain belongs to one project; the platform's own names cannot be added; a domain another team's project holds moves to the team that proves it in DNS with a TXT record bound to that team, by one compare-and-set from the project read (0182; `crates/application/src/domains.rs`; `specs/tla/DomainProof.tla`) | `domains.feature`, "A domain belongs to one project", "The platform's own domains cannot be claimed", "A domain another team holds moves to the team that proves in DNS it is its own" and "A domain another team holds stays where it is while DNS gives no answer"; `shows_each_team_its_own_record_and_one_proves_nothing_for_another`, `reads_again_a_domain_that_changed_hands_and_gives_up_after_three_tries` (`crates/application/src/domains_tests.rs`); `of_many_moves_from_one_holder_at_once_one_moves_the_domain` (`crates/adapters/postgres/src/tests_domains.rs`) | The first project to add a free name holds it until its owner proves it (section 5). |
 | Sign-up abuse on a hosted control plane | Account age, daily allowances, reports and takedown, on a control plane open to sign-up, a name that reads like a brand's sign-in page refused (0088, 0089); team ids under `team_gh_` | `abuse-controls.feature` scenarios; `sign-up.feature`, "Someone whose GitHub login is "default" gets a team of their own, never the first team"; `specs/tla/SignUp.tla` | Each is off until the operator sets it (0088). |
 
 ### 4.7 Control plane and vendors
@@ -213,8 +213,10 @@ Each is stated as the code is today, with where it is tracked. "Not tracked" mea
     and acts as the server; the agent is then refused, and the control plane logs that someone may hold a copy of the
     install (seconds, on an install that runs). A script made and never run keeps a key that works until a later
     install of that server is used. The fix is installing again.
-14. **A custom domain needs no proof of ownership**: on a shared control plane, one team can hold a name another team
-    owns until it is removed. Not tracked. Whether anything else stops it being served was not settled.
+14. **A free custom domain is held by the first project to add it until its owner proves it** (0182): on a shared
+    control plane, a team can add a name another team owns, and holds it until the owner makes the TXT record
+    `weft domains add` shows and adds the name again, with no operator asked. A domain whose DNS publishes two teams'
+    records can be moved by each in turn until its owner removes the one it does not want.
 15. **The control plane's refusals and reads are not in the activity log** (0029). The PRD's "every allow and deny" is
     met for previews (0059), not for the API.
 16. **Previews and the Public Suffix List**: the hosted previews domain is "to be" on the list (0173); whether it is

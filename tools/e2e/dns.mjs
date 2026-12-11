@@ -4,6 +4,7 @@
 // internet. Nothing is answered until a test sets it, as an owner would make a record:
 //   POST /_stand-in/records  {"name": "www.shop.example.com", "cname": "shop.weft.localhost"}
 //   POST /_stand-in/records  {"name": "shop.example.com", "a": ["127.0.0.1"]}        (and "aaaa": [...])
+//   POST /_stand-in/records  {"name": "_weft.shop.example.com", "txt": ["weft-verify=..."]}   (TXT, decision 0182)
 //   POST /_stand-in/records  {"name": "down.example.com", "servfail": true}         (DNS gives no answer either way)
 //   POST /_stand-in/records  {"name": "www.shop.example.com"}                         (takes the record away)
 // A name with no record is answered NXDOMAIN; a CNAME is answered with the records of where it leads, where this
@@ -18,7 +19,7 @@ import net from "node:net";
 const [dnsPort = "5354", httpPort = "4708"] = process.argv.slice(2);
 const records = new Map();
 const asked = [];
-const TYPES = { 1: "A", 5: "CNAME", 28: "AAAA" };
+const TYPES = { 1: "A", 5: "CNAME", 16: "TXT", 28: "AAAA" };
 
 const key = (name) => name.replace(/\.$/, "").toLowerCase();
 
@@ -45,6 +46,17 @@ function rr(name, type, data) {
   head.writeUInt32BE(60, 4);
   head.writeUInt16BE(data.length, 8);
   return Buffer.concat([encodeName(name), head, data]);
+}
+
+/** A TXT record's data: the value as character-strings of 255 bytes at most, as DNS carries a long one. */
+function text(value) {
+  const bytes = Buffer.from(value, "utf8");
+  const strings = [];
+  for (let at = 0; at < bytes.length || strings.length === 0; at += 255) {
+    const piece = bytes.subarray(at, at + 255);
+    strings.push(Buffer.from([piece.length]), piece);
+  }
+  return Buffer.concat(strings);
 }
 
 function address(text, family) {
@@ -75,6 +87,7 @@ function answers(name, type) {
     }
     if (type === 1) for (const a of record.a ?? []) found.push(rr(at, 1, address(a, 4)));
     if (type === 28) for (const a of record.aaaa ?? []) found.push(rr(at, 28, address(a, 6)));
+    if (type === 16) for (const value of record.txt ?? []) found.push(rr(at, 16, text(value)));
     return { code: 0, found };
   }
   return { code: 2, found: [] };

@@ -127,6 +127,9 @@ The first release, 0.1.0, will hold everything below.
   screenshot; share links for reviewers without GitHub, and bypass tokens for CI and coding agents.
 - Production on your own domain, with HTTPS certificates each server gets for itself, a check of the DNS record it
   needs, and rollbacks and promotes in one command.
+- A domain another team has added is yours once you prove it in DNS: `weft domains add` says the TXT record to make
+  at `_weft.<domain>`, and added again with it in place, the domain moves to your project. The team it leaves is told
+  it moved, and never to whom.
 - `weft deploy --folder` deploys a folder from your machine; `weft dev` runs an app locally with its preview's
   variables; `weft run` runs a one-off command beside a deployment.
 - Changing a variable deploys again what each environment runs, so it takes the new value (`--no-redeploy` waits for
@@ -319,6 +322,9 @@ The first release, 0.1.0, will hold everything below.
   install used by anyone after the agent, and a signed call sent again more than five minutes after it was signed, or
   with another path or body. A server installed before this ties the key pair its agent signs with first. Installing a
   server again ties the new agent's key pair.
+- A team cannot keep a custom domain from the team that owns it: whoever proves in DNS that a domain another team holds
+  is theirs, with a TXT record bound to their own team, takes it, and a record one team makes proves nothing for
+  another.
 
 ### Ways in
 
