@@ -24,6 +24,8 @@ pub(super) const WITHIN: Duration = Duration::from_secs(30);
 pub(crate) struct Pool {
     /// The port every router listens on, each at its own server's address.
     pub(super) port: Option<u16>,
+    /// The port every router serves HTTPS and takes the channel from the team's others on, where they do.
+    pub(super) https_port: Option<u16>,
     pub(super) servers: Vec<Server>,
     /// Where each server keeps its processes' records, by id, for the sampling.
     runs: Arc<Mutex<Vec<(String, PathBuf)>>>,
@@ -51,6 +53,8 @@ pub(super) struct Server {
     _agent: Arc<weft_agent::Agent>,
     pub(super) router: Arc<weft_router::RouterState>,
     pub(super) fetched: Fetches,
+    /// Whether the scenario's repositories are in its reach: a scenario takes them out of one server's alone.
+    pub(super) reach: Arc<AtomicBool>,
     pub(super) data: super::server_data::ServerData,
 }
 
@@ -67,10 +71,11 @@ impl Fetches {
     }
 }
 
-/// The scenario's repositories as one server reads them, each fetch written down.
+/// The scenario's repositories as one server reads them, each fetch written down, none while out of its reach.
 struct Recorded {
     source: Box<dyn Source + Send + Sync>,
     fetched: Fetches,
+    reach: Arc<AtomicBool>,
 }
 
 impl Source for Recorded {
@@ -82,6 +87,9 @@ impl Source for Recorded {
         token: Option<&RepoToken>,
         into: &Path,
     ) -> Result<Fetched, SourceError> {
+        if !self.reach.load(Ordering::SeqCst) {
+            return Err(SourceError::Failed(format!("{repo} is out of this server's reach")));
+        }
         let got = self.source.fetch(repo, branch, commit, token, into)?;
         self.fetched.0.lock().unwrap().push((commit.map(str::to_owned), got.commit.clone()));
         Ok(got)
@@ -117,7 +125,7 @@ pub(super) async fn join_at(
         .await
         .unwrap_or_else(|e| panic!("{id}'s router cannot listen at {address}: {e}"));
     let port = listener.local_addr().unwrap().port();
-    let fetched = Fetches::default();
+    let (fetched, reach) = (Fetches::default(), Arc::new(AtomicBool::new(true)));
     let source: Box<dyn Source + Send + Sync> = match world.repositories.clone() {
         Some(repositories) => Box::new(repositories),
         None => Box::new(repository(world)),
@@ -125,15 +133,17 @@ pub(super) async fn join_at(
     let kit = Kit {
         id: id.to_owned(),
         memory_mb: Some(memory_mb),
+        cpus: world.processors.iter().find(|(server, _)| server == id).map(|(_, cpus)| *cpus),
         address: Some(address),
         listener: Some(listener),
         forwarder: Some(weft_router::Forwarder::plain(port)),
         authority: channel.map(|_| Arc::new(weft_adapter_fakes::TestCa::new().unwrap())),
-        source: Box::new(Recorded { source, fetched: fetched.clone() }),
+        source: Box::new(Recorded { source, fetched: fetched.clone(), reach: Arc::clone(&reach) }),
         calls: world.apps_have_networks,
         channel,
     };
     let started = start(world, kit).await;
+    let started_https = started.https;
     let agent = Arc::new(started.agent);
     let loop_ = running(world, Arc::clone(&agent));
     let run = started.data.path().join("run");
@@ -146,8 +156,12 @@ pub(super) async fn join_at(
         _agent: agent,
         router: started.router_state,
         fetched,
+        reach,
         data: started.data,
     });
+    if let Some(https) = started_https {
+        pool.https_port.get_or_insert(https.port());
+    }
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     let deadline = Instant::now() + WITHIN;
     loop {
@@ -181,6 +195,11 @@ pub(super) async fn watch(world: &mut Weft) {
             std::thread::sleep(Duration::from_millis(2));
         }
     });
+}
+
+/// Whether the server `id` runs a process of the project `project` (its id) now.
+pub(super) fn runs_a_process_of(world: &Weft, id: &str, project: &str) -> bool {
+    runs_one(&server(world, id).data.path().join("run"), &format!("{project}."))
 }
 
 /// Whether the process runtime keeps a record in `run` of a process whose id starts with `prefix`: written as it

@@ -1,0 +1,265 @@
+//! `spreads.feature`: a busy production spread across the team's real servers (decision 0178), each its agent and its
+//! router at an address of its own on the loopback (`pool.rs`), every router serving HTTPS and taking the channel from
+//! the team's others on the one port they share, so a spread's router sends on for real what it cannot serve yet. The
+//! team has no bucket, so a spread's server builds the production again from its commit.
+
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+use cucumber::{given, then, when};
+use weft_contracts::{HostRoute, RouteEnvironment, RoutingTable};
+use weft_domain::{EnvTarget, ProjectId, ServerId, Spread, SpreadPhase, TeamId};
+use weft_ports::{Clock as _, ServerStore, SpreadStore};
+
+use super::builds::{answer_from, ask};
+use super::moves::{ANSWER, SHOP, deploy_shop};
+use super::pool::{WITHIN, join_at, pool, runs_a_process_of, server};
+use super::projects::weft;
+use crate::world::{TOKEN, Weft};
+
+/// A server whose agent takes spreads joins the pool at the next address on the loopback, saying its processors.
+async fn joins(world: &mut Weft, id: &str, memory_mb: u64, cpus: u32) {
+    let count = world.pool.as_ref().map_or(0, |p| p.servers.len());
+    let address = IpAddr::V4(Ipv4Addr::new(127, 0, 0, u8::try_from(count + 1).unwrap()));
+    // The first router's HTTPS port, which every router after it shares, as on servers.
+    let port = world.pool.as_ref().and_then(|p| p.https_port).unwrap_or_else(weft_testkit::free_port);
+    world.processors.retain(|(server, _)| server != id);
+    world.processors.push((id.to_owned(), cpus));
+    join_at(world, id, memory_mb, address, Some(SocketAddr::new(address, port))).await;
+}
+
+#[given(regex = r"^(srv_\d+) with (\d+) MB and (\d+) processors runs shop's production, taking spreads$")]
+async fn runs_shop_taking_spreads(world: &mut Weft, id: String, memory_mb: u64, cpus: u32) {
+    joins(world, &id, memory_mb, cpus).await;
+    deploy_shop(world, &id).await;
+}
+
+#[given(regex = r"^(srv_\d+) with (\d+) MB and (\d+) processors is connected, taking spreads$")]
+async fn connected_taking_spreads(world: &mut Weft, id: String, memory_mb: u64, cpus: u32) {
+    joins(world, &id, memory_mb, cpus).await;
+}
+
+/// An agent from before spreads, played through the agent API: its hello says nothing of them.
+#[given(regex = r"^(srv_\d+) with (\d+) MB and (\d+) processors is connected$")]
+async fn connected_from_before(world: &mut Weft, id: String, memory_mb: u64, cpus: u32) {
+    super::autoscaling_load::calls_in(world, &id, memory_mb, cpus).await;
+}
+
+async fn shop(world: &Weft) -> ProjectId {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    state.projects().get(&TeamId::first(), "shop").await.unwrap().id
+}
+
+/// Spread as the autoscaler spreads a busy server's production, by the store's compare-and-set, and made known to the
+/// team's held claims as it makes one known.
+async fn spread_to(world: &Weft, to: &str) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let now = state.clock.now();
+    let spread = Spread {
+        team: TeamId::first(),
+        project: shop(world).await,
+        server: ServerId::parse(to).unwrap(),
+        memory_mb: 512,
+        phase: SpreadPhase::Starting,
+        made_at: now,
+        left_at: None,
+    };
+    let made = state.servers.spread(spread, weft_domain::failover::cutoff(now)).await.unwrap();
+    assert!(made, "the store refused to spread shop's production to {to}");
+    state.changes.announce(Some(&TeamId::first())).await;
+}
+
+#[given(regex = r"^shop's production spreads to (srv_\d+)$")]
+async fn spreads_to(world: &mut Weft, to: String) {
+    spread_to(world, &to).await;
+    let home = home(world).await;
+    eventually_served(world, &home, &[to.as_str()]).await;
+}
+
+/// The spread's server cannot fetch the repository, so it builds nothing and runs nothing of shop's, while its
+/// router's table names shop's production with its home running it.
+#[given(regex = r"^shop's production spreads to (srv_\d+), which has not started it yet$")]
+async fn spreads_unstarted(world: &mut Weft, to: String) {
+    server(world, &to).reach.store(false, Ordering::SeqCst);
+    spread_to(world, &to).await;
+    let home = home(world).await;
+    let deadline = Instant::now() + WITHIN;
+    loop {
+        let named = route(world, &to).await.is_some_and(|r| {
+            r.spread_from.as_deref() == Some(home.as_str())
+                && r.servers.iter().any(|s| s.id == home && s.runs(&r.revision))
+        });
+        // The home believes a visitor the spread sends on only once its own table names the spread (decision 0178).
+        let believed = route(world, &home).await.is_some_and(|r| r.servers.iter().any(|s| s.id == to));
+        if named && believed {
+            break;
+        }
+        assert!(Instant::now() < deadline, "{to}'s and {home}'s tables never named each other for shop");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(!runs_a_process_of(world, &to, shop(world).await.as_str()), "{to} started shop");
+}
+
+#[when(regex = r"^a visitor asks (srv_\d+)'s router for shop$")]
+async fn a_visitor_asks(world: &mut Weft, id: String) {
+    let visitor = SocketAddr::from(([203, 0, 113, 9], 50_000));
+    let router = Arc::clone(&server(world, &id).router);
+    let (status, _, body) = answer_from(router, Some(visitor), ("GET", ""), &format!("{SHOP}/"), &[]).await;
+    let answered = Arc::clone(&pool(world).answered);
+    answered.lock().unwrap().push((status, body));
+}
+
+#[then(regex = r#"^(srv_\d+) answers the visitor "([^"]+)", while (srv_\d+) runs no process of shop's$"#)]
+async fn answered_by(world: &mut Weft, by: String, text: String, idle: String) {
+    let last = pool(world).answered.lock().unwrap().last().cloned();
+    assert_eq!(last, Some((200, text)), "what the visitor was answered");
+    let project = shop(world).await;
+    assert!(runs_a_process_of(world, &by, project.as_str()), "{by} runs no process of shop's");
+    assert!(!runs_a_process_of(world, &idle, project.as_str()), "{idle} runs shop");
+}
+
+/// The server shop's production is placed on: its home.
+async fn home(world: &Weft) -> String {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let project = shop(world).await;
+    let placements = state.servers.placements().await.unwrap();
+    let home = placements.iter().find(|p| p.project == project && p.environment == EnvTarget::Production);
+    home.map(|p| p.server.to_string()).expect("shop's production is placed nowhere")
+}
+
+/// Whether shop's production is placed on `home` and spread to `spreads` alone, each serving or leaving, and each of
+/// those servers runs a process of it and answers for it.
+async fn served(world: &Weft, home: &str, spreads: &[&str]) -> Result<(), String> {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let shop = state.projects().get(&TeamId::first(), "shop").await.unwrap();
+    let (project, public) = (shop.id, !shop.access.private);
+    let placed = self::home(world).await;
+    if placed != home {
+        return Err(format!("shop's production is placed on {placed}"));
+    }
+    let all = state.servers.spreads_of(std::slice::from_ref(&project)).await.unwrap();
+    let running: Vec<(String, SpreadPhase)> =
+        all.iter().filter(|s| s.phase.runs()).map(|s| (s.server.to_string(), s.phase)).collect();
+    let serving = |id: &&str| {
+        running
+            .iter()
+            .any(|(on, phase)| on == id && matches!(phase, SpreadPhase::Serving | SpreadPhase::Leaving))
+    };
+    if running.len() != spreads.len() || !spreads.iter().all(serving) {
+        return Err(format!("shop's production runs as spreads on {running:?}"));
+    }
+    for id in std::iter::once(home).chain(spreads.iter().copied()) {
+        if !runs_a_process_of(world, id, project.as_str()) {
+            return Err(format!("{id} runs no process of shop's"));
+        }
+        // A private project has no public name for a router to serve (decision 0167).
+        let answer = ask(Arc::clone(&server(world, id).router), &format!("{SHOP}/"), &[]).await;
+        if public && answer != (200, ANSWER.to_owned()) {
+            return Err(format!("{id}'s router answered {answer:?}"));
+        }
+    }
+    let others = pool(world).servers.iter().map(|s| s.id.as_str()).filter(|id| *id != home);
+    let strays: Vec<&str> =
+        others.filter(|id| !spreads.contains(id) && runs_a_process_of(world, id, project.as_str())).collect();
+    if !strays.is_empty() {
+        return Err(format!("{strays:?} still run a process of shop's"));
+    }
+    Ok(())
+}
+
+async fn eventually_served(world: &Weft, home: &str, spreads: &[&str]) {
+    let deadline = Instant::now() + WITHIN;
+    while let Err(why) = served(world, home, spreads).await {
+        if Instant::now() > deadline {
+            let activity = weft_activity(world).await;
+            panic!("{why}; the activity log says:\n{activity}");
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+async fn weft_activity(world: &Weft) -> String {
+    weft(world, "weft activity", TOKEN).await.stdout
+}
+
+#[then(regex = r"^shop's production is served by (srv_\d+) and (srv_\d+)$")]
+async fn served_by_both(world: &mut Weft, home: String, spread: String) {
+    eventually_served(world, &home, &[spread.as_str()]).await;
+}
+
+#[then(regex = r"^shop's production is served by (srv_\d+) alone$")]
+async fn served_alone(world: &mut Weft, home: String) {
+    eventually_served(world, &home, &[]).await;
+}
+
+/// shop's production route in the routing table `id`'s agent last wrote for its router.
+async fn route(world: &Weft, id: &str) -> Option<HostRoute> {
+    let project = shop(world).await;
+    let text = std::fs::read(server(world, id).data.path().join("routes.json")).ok()?;
+    let table: RoutingTable = serde_json::from_slice(&text).ok()?;
+    table
+        .every_route()
+        .find(|r| r.project == project.as_str() && r.environment == RouteEnvironment::Production)
+        .cloned()
+}
+
+#[then(regex = r"^(srv_\d+)'s routing table says it runs shop's production as a spread from (srv_\d+)$")]
+async fn table_says_spread_from(world: &mut Weft, id: String, home: String) {
+    let found = route(world, &id).await.expect("its table has no route for shop's production");
+    assert_eq!(found.spread_from.as_deref(), Some(home.as_str()), "{found:?}");
+    assert!(found.servers.iter().any(|s| s.id == home && s.runs(&found.revision)), "{found:?}");
+}
+
+#[then(regex = r"^(srv_\d+)'s routing table says shop's production also runs on (srv_\d+)$")]
+async fn table_says_also_runs(world: &mut Weft, id: String, spread: String) {
+    let found = route(world, &id).await.expect("its table has no route for shop's production");
+    assert_eq!(found.spread_from, None, "{id} is shop's home: {found:?}");
+    assert!(found.servers.iter().any(|s| s.id == spread && s.runs(&found.revision)), "{found:?}");
+}
+
+#[then(regex = r#"^`weft servers list` says "([^"]+)" under (srv_\d+)$"#)]
+async fn the_list_says_under(world: &mut Weft, text: String, id: String) {
+    let lines = super::moves::under(world, &id).await;
+    // Each line names an app, then what runs of it and how much room is left, each after a semicolon.
+    let named = lines.iter().any(|line| line.split("; ").next() == Some(text.as_str()));
+    assert!(named, "under {id}: {lines:?}");
+}
+
+#[then(regex = r"^`weft servers list` says nothing of shop under (srv_\d+)$")]
+async fn the_list_says_nothing_under(world: &mut Weft, id: String) {
+    let lines = super::moves::under(world, &id).await;
+    assert!(!lines.iter().any(|line| line.contains("shop")), "under {id}: {lines:?}");
+}
+
+#[then(regex = r"^`weft deployments list shop` says its production is running on (.+)$")]
+async fn deployments_say_running_on(world: &mut Weft, servers: String) {
+    let outcome = weft(world, "weft deployments list shop", TOKEN).await;
+    assert_eq!(outcome.code, 0, "{outcome:?}");
+    assert!(outcome.stdout.contains(&format!("running on {servers}")), "{}", outcome.stdout);
+}
+
+#[then("`weft activity` says nothing of spreading")]
+async fn activity_says_nothing_of_spreading(world: &mut Weft) {
+    let outcome = weft(world, "weft activity", TOKEN).await;
+    assert!(!outcome.stdout.contains("spread"), "{}", outcome.stdout);
+}
+
+/// One pass of Weft's names, as its loop makes one, into a zone in memory.
+#[when("Weft publishes its names")]
+async fn publishes_its_names(world: &mut Weft) {
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    let dns = weft_adapter_fakes::MemoryDns::default();
+    weft_control_plane::names::publish_once(state, &dns, false).await.unwrap();
+}
+
+/// One turn of the moves loop, as its timer takes one, and what changed made known to the team's held claims.
+#[when("Weft takes its moves a step")]
+async fn takes_its_moves_a_step(world: &mut Weft) {
+    let state = world.control_plane.clone().expect("the control plane is not running");
+    for (_, turn) in weft_control_plane::moving::step_every_team(&state).await {
+        turn.expect("the moves loop could not take its turn");
+    }
+    state.changes.announce(Some(&TeamId::first())).await;
+}
