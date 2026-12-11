@@ -68,11 +68,37 @@ fn honours_a_share_link_only_while_it_lasts_and_only_for_its_project() {
     let link = |id: &str, expires| Visitor::ShareLink {
         project: project(id),
         expires_at: Timestamp::from_millis(expires),
+        id: None,
     };
     assert_eq!(preview(&policy, &link("p1", 2_000)), Decision::Allow(AllowedBy::ShareLink));
     assert_eq!(preview(&policy, &link("p1", 1_000)), Decision::Deny(Denied::LinkExpired));
     assert_eq!(preview(&policy, &link("p2", 2_000)), Decision::Deny(Denied::WrongProject));
     assert_eq!(preview(&AccessPolicy::default(), &link("p1", 2_000)), Decision::Deny(Denied::ShareLinksOff));
+}
+
+#[test]
+fn refuses_a_revoked_share_link_and_lets_the_projects_others_in() {
+    let revoked: BTreeSet<String> = ["shl_gone".to_owned()].into();
+    let policy = AccessPolicy { share_links: true, revoked_links: revoked, ..AccessPolicy::default() };
+    let link = |of: &str, id: Option<&str>| Visitor::ShareLink {
+        project: project(of),
+        expires_at: Timestamp::from_millis(2_000),
+        id: id.map(str::to_owned),
+    };
+    assert_eq!(preview(&policy, &link("p1", Some("shl_gone"))), Decision::Deny(Denied::LinkRevoked));
+    assert_eq!(preview(&policy, &link("p1", Some("shl_kept"))), Decision::Allow(AllowedBy::ShareLink));
+    assert_eq!(
+        preview(&policy, &link("p1", None)),
+        Decision::Allow(AllowedBy::ShareLink),
+        "a link made before links had ids is judged by its end alone"
+    );
+    assert_eq!(
+        preview(&policy, &link("p2", Some("shl_gone"))),
+        Decision::Deny(Denied::WrongProject),
+        "another project's link is never this one's, whatever its id"
+    );
+    let off = AccessPolicy { share_links: false, ..policy };
+    assert_eq!(preview(&off, &link("p1", Some("shl_kept"))), Decision::Deny(Denied::ShareLinksOff));
 }
 
 #[test]

@@ -1,0 +1,130 @@
+//! The share links each project's team made (decision 0186): a record of each, never the link itself.
+
+use weft_domain::{ProjectId, Revocation, ShareLinkRecord, Timestamp};
+use weft_ports::{ShareLinkStore, ShareLinkStoreError};
+
+use crate::{PgStores, corrupt, millis, timestamp};
+
+macro_rules! columns {
+    () => {
+        "id, branch, made_by, made_at, expires_at, revoked_by, revoked_at"
+    };
+}
+
+type Row = (String, String, String, i64, i64, Option<String>, Option<i64>);
+
+fn unavailable(error: impl std::fmt::Display) -> ShareLinkStoreError {
+    ShareLinkStoreError::Unavailable(error.to_string())
+}
+
+fn read(
+    (id, branch, made_by, made_at, expires_at, revoked_by, revoked_at): Row,
+) -> Result<ShareLinkRecord, ShareLinkStoreError> {
+    let revoked = match (revoked_by, revoked_at) {
+        (Some(by), Some(at)) => Some(Revocation { by, at: timestamp(at) }),
+        (None, None) => None,
+        _ => return Err(unavailable(corrupt("share_links", format!("{id} is half revoked")))),
+    };
+    Ok(ShareLinkRecord {
+        id,
+        branch,
+        made_by,
+        made_at: timestamp(made_at),
+        expires_at: timestamp(expires_at),
+        revoked,
+    })
+}
+
+impl ShareLinkStore for PgStores {
+    async fn add(&self, project: &ProjectId, link: ShareLinkRecord) -> Result<(), ShareLinkStoreError> {
+        sqlx::query(
+            "INSERT INTO share_links (id, project, branch, made_by, made_at, expires_at) \
+             VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(&link.id)
+        .bind(project.as_str())
+        .bind(&link.branch)
+        .bind(&link.made_by)
+        .bind(millis(link.made_at))
+        .bind(millis(link.expires_at))
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn list(
+        &self,
+        project: &ProjectId,
+        ends_after: Timestamp,
+    ) -> Result<Vec<ShareLinkRecord>, ShareLinkStoreError> {
+        let rows: Vec<Row> = sqlx::query_as(concat!(
+            "SELECT ",
+            columns!(),
+            " FROM share_links WHERE project = $1 AND expires_at > $2 ORDER BY made_at DESC, id DESC"
+        ))
+        .bind(project.as_str())
+        .bind(millis(ends_after))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter().map(read).collect()
+    }
+
+    /// One conditional update: of two revocations at once, the second waits on the first's row lock, finds the link
+    /// revoked and changes nothing, so both read back the first.
+    async fn revoke(
+        &self,
+        project: &ProjectId,
+        id: &str,
+        by: &str,
+        at: Timestamp,
+    ) -> Result<Option<ShareLinkRecord>, ShareLinkStoreError> {
+        sqlx::query(
+            "UPDATE share_links SET revoked_by = $3, revoked_at = $4 \
+             WHERE project = $1 AND id = $2 AND revoked_at IS NULL",
+        )
+        .bind(project.as_str())
+        .bind(id)
+        .bind(by)
+        .bind(millis(at))
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        let row: Option<Row> = sqlx::query_as(concat!(
+            "SELECT ",
+            columns!(),
+            " FROM share_links WHERE project = $1 AND id = $2"
+        ))
+        .bind(project.as_str())
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        row.map(read).transpose()
+    }
+
+    async fn revoked(
+        &self,
+        projects: &[ProjectId],
+        ends_after: Timestamp,
+    ) -> Result<Vec<(ProjectId, String)>, ShareLinkStoreError> {
+        let ids: Vec<&str> = projects.iter().map(ProjectId::as_str).collect();
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT project, id FROM share_links \
+             WHERE project = ANY($1) AND revoked_at IS NOT NULL AND expires_at > $2 ORDER BY project, id",
+        )
+        .bind(&ids)
+        .bind(millis(ends_after))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter()
+            .map(|(project, id)| {
+                let project =
+                    ProjectId::parse(&project).map_err(|e| unavailable(corrupt("share_links", e)))?;
+                Ok((project, id))
+            })
+            .collect()
+    }
+}

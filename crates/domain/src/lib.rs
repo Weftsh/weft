@@ -109,6 +109,7 @@ pub mod server;
 pub mod server_key;
 pub mod server_phase;
 pub mod session;
+pub mod share_links;
 pub mod sign_up;
 pub mod site_program;
 pub mod smoke;
@@ -278,6 +279,7 @@ pub use server_phase::{
     BOOT_DEADLINE, RESERVATION_SETTLES, ServerEvent, ServerPhase, lost, machine_name, phase_of, unsettled,
 };
 pub use session::{Revocations, SESSION_LENGTH, Session, SessionCheck, check_session};
+pub use share_links::{REVOKED_NAMED_FOR, Revocation, ShareLinkRecord};
 pub use sign_up::{TooNew, old_enough};
 pub use site_program::{ProgramAsk, ProgramVersion, ProgramVersionError, SiteProgram};
 pub use smoke::{InvalidScreenshotToken, LONGEST_SMOKE_NOTE, SCREENSHOT_PATH, ScreenshotToken, SmokeTest};

@@ -32,6 +32,8 @@ mod install_keys;
 mod networks;
 #[path = "tests_offline.rs"]
 mod offline;
+#[path = "tests_share_links.rs"]
+mod share_links;
 #[path = "tests_spreads.rs"]
 mod spreads;
 #[path = "tests_uploads.rs"]
