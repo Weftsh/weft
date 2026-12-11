@@ -47,6 +47,7 @@ pub mod deploy_spec;
 pub mod disk_writes;
 pub mod dns;
 pub mod dns_challenge;
+pub mod domain_proof;
 pub mod domain_record;
 pub mod domain_status;
 pub mod edge;

@@ -72,7 +72,8 @@ pub fn points_by_address(domain: &CustomDomain, published: bool) -> bool {
     !published || name_in_zone(domain) == "@"
 }
 
-fn name_in_zone(domain: &CustomDomain) -> &str {
+/// Its name in its zone, as DNS providers ask for it: `www` for www.shop.example, `@` for the zone itself.
+pub(crate) fn name_in_zone(domain: &CustomDomain) -> &str {
     domain.as_str().strip_suffix(domain.zone()).and_then(|rest| rest.strip_suffix('.')).unwrap_or("@")
 }
 
