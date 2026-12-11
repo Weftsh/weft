@@ -207,7 +207,8 @@ The first release, 0.1.0, will hold everything below.
   quiet, or its server is drained, the spread leaves: the names stop pointing at it, it serves what still reaches it
   for ten minutes, then it stops. Previews and private projects never spread. `weft servers list` says which apps a server runs as spreads, and `weft deployments list`
   and the dashboard which servers production runs on.
-- Edge mode: one stable address held by two cloud servers, failing over between them.
+- Edge mode: one stable address held by two cloud servers, failing over between them. A production spread across
+  servers shares the edge's visitors too: each connection goes to the next server serving it, in turn.
 - Agents update themselves to signed releases in stages, with a kill switch, and the router moves to each new
   release without refusing a visitor, as it does when a server is installed again (servers installed before this need
   installing again once). Every release is

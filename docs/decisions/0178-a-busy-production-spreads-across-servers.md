@@ -80,7 +80,12 @@ several servers running one app?
   visitors between them. A server quiet as long as a failover waits drops out of the names (decision 0177), and the
   home stays named when none is left. A custom domain whose record is a CNAME to the app's name follows it. One at its
   apex, whose record is an A record, reaches the home alone, which sends on what it cannot serve. Under edge mode
-  (decision 0086) the edge server passes connections to the app's servers in turn.
+  (decision 0086) the edge servers pass its connections to the app's servers in turn: the home first, then each serving
+  spread whose agent is calling, an edge server that serves the app taking its own turns. An edge server whose spread
+  is still starting, or already leaving, takes none: it passes every connection on, as no name or router sends to such
+  a spread. A plain request on port 80 takes its turn the same way, and a request that came in over TLS on its turn
+  here is answered here. Only an edge server whose agent takes spreads is told of the others; one from before them
+  passes everything to the home.
 - **A router sends on what its own replicas cannot serve now.** Each server's routing table names, for a production it
   runs, the app's other serving servers and the revision each one's agent says runs there. The home is named first. A
   router whose own replicas of the routed revision are not up sends the request on to one of those servers that runs

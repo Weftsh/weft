@@ -176,7 +176,9 @@ With servers in a connected account, edge mode gives every app one address that 
 Reserved IP on DigitalOcean or Vultr) and puts it on the two servers there with the most room. The holder
 answers at it, the standby takes it when the holder goes offline or its router stops, and Weft's names point at
 it. A connection for an app on another of your servers is passed on whole by the holder, its TLS untouched, with
-a PROXY header naming the visitor, so that app's firewall and access log see who it was. `weft edge` says who
+a PROXY header naming the visitor, so that app's firewall and access log see who it was. A production spread across
+servers (above) is passed to each server serving it in turn, connection by connection, and an edge server that runs it
+answers its own turns. `weft edge` says who
 holds it; `weft edge disable` points every name back at its own server and gives the address back two minutes
 later, and the account cannot be disconnected until it has. The Servers page in the dashboard does the same.
 

@@ -51,6 +51,7 @@ mod report;
 mod router_links;
 mod routing_calls;
 mod routing_edge;
+mod routing_edge_spreads;
 mod routing_moves;
 mod routing_routers;
 mod routing_spreads;

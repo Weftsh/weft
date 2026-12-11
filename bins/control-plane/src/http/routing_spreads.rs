@@ -30,22 +30,34 @@ pub(super) struct SpreadParts {
     pub(super) records: Vec<ServerRecord>,
 }
 
+/// The spreads of `team`'s projects that `open` names, for a table `asking` asks for; none for a table no server asks
+/// for. A private project never spreads (decision 0167): were a spread of one left over, it would run nowhere but its
+/// home.
+pub(super) async fn team_spreads<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    asking: Option<&ServerId>,
+    open: &BTreeSet<ProjectId>,
+) -> Result<Vec<Spread>, Failure> {
+    if asking.is_none() {
+        return Ok(Vec::new());
+    }
+    let spreads: Vec<Spread> = state.servers.spreads().await.map_err(unavailable)?;
+    Ok(spreads.into_iter().filter(|s| &s.team == team && open.contains(&s.project)).collect())
+}
+
 impl SpreadParts {
-    /// What `asking` does in each spread production of `team`'s that it runs, with `placements` its homes; `open`
-    /// says which projects are not private, since a private one never spreads (decision 0167): were a spread of one
-    /// left over, it would run nowhere but its home. Nothing for a table no server asks for.
+    /// What `asking` does in each of `team`'s `spreads` (`team_spreads`) that it runs, with `placements` their homes.
+    /// Nothing for a table no server asks for.
     pub(super) async fn of<S: Stores>(
         state: &AppState<S>,
         team: &TeamId,
         asking: Option<&ServerId>,
         placements: &[Placement],
-        open: &BTreeSet<ProjectId>,
+        spreads: &[Spread],
     ) -> Result<Self, Failure> {
         let Some(asking) = asking else { return Ok(Self::default()) };
-        let spreads: Vec<Spread> = state.servers.spreads().await.map_err(unavailable)?;
-        let spreads: Vec<Spread> =
-            spreads.into_iter().filter(|s| &s.team == team && open.contains(&s.project)).collect();
-        let homes = touched(asking, placements, &spreads);
+        let homes = touched(asking, placements, spreads);
         if homes.is_empty() {
             return Ok(Self::default());
         }
@@ -53,7 +65,7 @@ impl SpreadParts {
         let records = state.servers.list(team).await.map_err(unavailable)?;
         let since = Timestamp::from_millis(now.as_millis().saturating_sub(FRESH_MS));
         let words = state.app_states.read(team, since).await?;
-        Ok(parted(asking, &homes, &spreads, records, &words, now))
+        Ok(parted(asking, &homes, spreads, records, &words, now))
     }
 
     /// Whether the asking server runs `project`'s `environment` as a spread.
