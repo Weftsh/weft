@@ -1,0 +1,117 @@
+# 0177: A failed server's apps start on the team's other servers
+
+Date: 2026-12-11. Status: accepted. Changes decision 0074's "moving its apps elsewhere is a person's choice, never
+Weft's on its own" for a server that has failed, and keeps it for one that is only cut off from the control plane; and
+changes decisions 0012 and 0095 for an agent that cannot reach the control plane, which no longer fires crons from
+the last routing table it fetched.
+
+## Question
+
+The PRD, among its acceptance criteria (Phase 4): "When a server fails, DNS stops sending traffic to it within seconds
+and its replicas restart elsewhere." Until now nothing happened when a server failed. Its team was told once that it
+had gone offline (decision 0074). Its apps stayed placed on it and Weft's names kept pointing at it, so its visitors
+were sent to a machine that did not answer until a person drained it (decision 0071), and a drain moves an app only
+once the server it leaves has handed it over, which a dead server never does.
+
+Decision 0074 kept apps where they were for a good reason: a server whose agent cannot reach the control plane is
+often still serving, and moving its apps would take them down to fix nothing. So how does Weft tell a server that has
+failed from one that is only cut off? How fast does it act? What happens with two control planes, an app with nowhere
+to go, the failed server coming back, and the crons of an app that has moved?
+
+## Decision
+
+- **A server has failed when two things are true.** First, its agent has not called for `FAIL_AFTER`, thirty seconds
+  (`crates/domain/src/failover.rs`). A healthy agent calls at least every twenty seconds: its claim is held at most
+  that long (`MAX_HOLD_SECONDS`), and while it builds it renews its lease every ten (decision 0074, "What counts as a
+  call"). Second, its router does not answer the control plane: a request to its address on port 80, from outside, as
+  a visitor's would come, given `CHECK_TIMEOUT` (decision 0055). Any answer counts as an answer, even an error, since
+  it is the router that sends it. A server whose agent never said where it is reached has no name pointing at it, so
+  it is judged on its agent's silence alone.
+
+  A server whose agent is quiet but whose router answers is cut off, not failed. Decision 0074 still holds for it:
+  its apps keep their last state, and its team is told once that it went offline.
+- **Its apps start elsewhere, one at a time.** That is every app placed on the server, production and previews. Each
+  goes where placement would put it (decision 0024): the team's server with the most free memory that takes its label,
+  stands active and whose agent is calling. Each move is one compare-and-set in the store, `ServerStore::fail_over`,
+  judged as the store holds things then, not as the control plane read them. It moves the placement only if all of
+  these hold:
+  - the app is still placed on the failed server;
+  - that server's agent has still not called since the cutoff, and the server is not retired;
+  - the target stands active, is the same team's, and its agent has called since the cutoff;
+  - the target still has room for the app, counting what is placed on it and what booked moves hold there;
+  - no move of the app is under way.
+
+  The placement then records when it moved. In Postgres this runs under the advisory lock the moves take, in one
+  transaction. Before any of it, the control plane cancels every move booked or staged that leaves or takes the
+  failed server, since neither end can finish it.
+- **The names follow at once.** A failover announces a change for the team, which starts a DNS pass at once (rather
+  than within its thirty seconds) and wakes the team's held claims. So the target's agent takes the app straight
+  away. It gets the app's build from the team's bucket, or builds it again from the same commit (decisions 0036 and
+  0039), and its router serves it. The record changes within seconds of the judgement. Resolvers that kept the old
+  answer follow within the record's minute (`RECORD_TTL_SECONDS`). From the moment the server stops answering, its
+  visitors reach the app elsewhere in about a minute and a half at most: half a minute to judge, at most ten seconds
+  for the next pass, and a minute of resolvers.
+- **Every control plane looks every ten seconds, but not in its first minute.** The pass needs no lock between
+  control planes, since the store decides. A control plane that has just started fails nothing over for a minute.
+  After an outage of every control plane, every agent has been quiet, and in that minute each one that can call has
+  called. Without the wait, the first pass after an outage would read every server as failed. The router probe
+  would still save most of them, but not one whose router happened to be restarting.
+- **Each move is told once.** Each failover writes one entry to the team's activity log, by "weft", from the control
+  plane whose compare-and-set took. For example: "shop's production started again on srv_b: srv_a stopped answering"
+  (detail: "its agent has not called for 34 s and its router did not answer"). It also sends an `app_failed_over`
+  analytics event. The offline entry that follows (decision 0074) says what became of the server's apps: "its apps
+  were started again on the team's other servers", or "its apps stay on it until it is back, or another server has
+  room for them".
+- **An app with nowhere to go stays.** With no server of the team fit for it, the app stays placed on the failed
+  server and counts as waiting for a server. Where the team has connected a cloud, the autoscaler adds one (decision
+  0025), and the next pass starts the app there. The offline entry says the app waits.
+- **A failed server that comes back finds its apps gone.** Its agent's next routing table no longer places them on it,
+  so it stops them, as it stops any app placed elsewhere. Its router answers a visitor whose resolver still holds the
+  old address as for any name it does not route, until that resolver asks again. What an app wrote to its own folder
+  on the failed server stays there: the dashboard already warns that such data is kept nowhere else (decision 0082).
+- **Crons fire only from a routing table fetched in the same check: late rather than twice.** Until now an agent that
+  could not reach the control plane fired crons from the last table it had (decision 0012), which was safe because
+  production never moved while the control plane was out of reach. Now it can move while one server is cut off, and
+  that server would go on firing its old apps' crons beside the server that runs them now, for as long as it stayed
+  cut off. An agent now fires a production's crons, path or command (decision 0095), only when the table it fetched
+  for that check places the production on its own server. When it cannot fetch one, it fires none and leaves its
+  watermark where it was, so the next check that fetches a table covers the minutes it missed and calls each cron
+  due in them once, as a server that was down does when it is back (decision 0012). While the control plane is down,
+  crons are called late, once it is back, rather than on time; a server that was cut off and whose apps moved calls
+  none of theirs. Background jobs need nothing: each delivery is claimed from the control plane under a lease
+  (decision 0057).
+- **Two copies may run for a while.** A server that cannot reach the control plane, and whose router nobody can reach
+  either, may still be running its apps' processes, workers included. Nothing can stop them from outside. Its agent
+  stops them once it reaches the control plane again.
+
+`specs/tla/ServerFailover.tla` models it: two control planes, server A holding both apps, B and C with room for one
+each. A's agent dies or is cut off and comes back, its router stops and answers again, and every control plane may go
+down. TLC holds these claims:
+
+- `NeverRoomExceeded`: no server holds more than it has room for.
+- `NeverWhileCalling`: no app is failed over off a server whose agent the store holds as calling.
+- `NeverAfterAnOutage`: no app is failed over off a server that was quiet only because the control planes were down.
+- `OnceEach`: an app is moved off A once at most.
+- `NoDoubleCron`: no two servers fire an app's crons at the same moment.
+- `OffAInTheEnd`: once A stays dead with its router silent, every app ends up off it.
+
+Five naive versions must break:
+
+- `stale`: the store takes the plane's read of who is quiet.
+- `unlocked`: the store does not check where the app is.
+- `roomless`: the store does not count room again.
+- `lasttable`: a cut-off agent fires from its last table.
+- `nograce`: a control plane fails over as soon as it is back.
+
+## Consequences
+
+- Decision 0074 holds only for a server that is cut off: its apps keep their last state. A failed server's apps start
+  elsewhere.
+- `ServerStore` gains `fail_over`. No column is added: a failover moves a placement and records when.
+- Crons no longer run on time while a server's agent cannot reach the control plane, whether the control plane is
+  down or the server is cut off: each missed one is called once when the agent reaches it again, if the app is still
+  placed on that server. Before, they ran on time from the last table, which a failover would make wrong.
+- A team with one server, or with no room on its others, gains nothing until the autoscaler adds a server or a person
+  does.
+- Replicas of one app across servers, and routers sending requests between servers, are Phase 4's other half. They
+  are not part of this decision.

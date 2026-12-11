@@ -1,6 +1,7 @@
 # 0074: An offline server is told once, and its apps keep their last state
 
-Date: 2026-12-05. Status: accepted.
+Date: 2026-12-05. Status: accepted; changed by decision 0177 for a server that has failed (its agent quiet and its router
+not answering): its apps start on the team's other servers.
 
 ## Question
 
