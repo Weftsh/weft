@@ -26,7 +26,10 @@ to go, the failed server coming back, and the crons of an app that has moved?
   call"). Second, its router does not answer the control plane: a request to its address on port 80, from outside, as
   a visitor's would come, given `CHECK_TIMEOUT` (decision 0055). Any answer counts as an answer, even an error, since
   it is the router that sends it. A server whose agent never said where it is reached has no name pointing at it, so
-  it is judged on its agent's silence alone.
+  it is judged on its agent's silence alone. The request goes only to a public address, as uptime's checks do, or to
+  the one `WEFT_UPTIME_VIA` names, for an operator whose control plane and servers share a network: what an agent
+  says of its address must not turn the control plane on its own network. A server at any other private address
+  has no name pointing at it either, and is judged as one that never said.
 
   A server whose agent is quiet but whose router answers is cut off, not failed. Decision 0074 still holds for it:
   its apps keep their last state, and its team is told once that it went offline.
@@ -62,7 +65,7 @@ to go, the failed server coming back, and the crons of an app that has moved?
   called. Without the wait, the first pass after an outage would read every server as failed. The router probe
   would still save most of them, but not one whose router happened to be restarting.
 - **Each move is told once.** Each failover writes one entry to the team's activity log, by "weft", from the control
-  plane whose compare-and-set took. For example: "shop's production started again on srv_b: srv_a stopped answering"
+  plane whose compare-and-set took. For example: "started shop's production again on srv_b: srv_a stopped answering"
   (detail: "its agent has not called for 34 s and its router did not answer"). It also sends an `app_failed_over`
   analytics event. The offline entry that follows (decision 0074) says what became of the server's apps: "its apps
   were started again on the team's other servers", or "its apps stay on it until it is back, or another server has

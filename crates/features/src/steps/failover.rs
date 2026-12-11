@@ -1,0 +1,70 @@
+//! `failover.feature` (decision 0177): a server of the pool failing for real, its agent's loop, its apps and its
+//! router stopped, or only cut off, its loop stopped while its apps and router run on; and the control plane's
+//! failover pass run once, asking each quiet server's router at its own address with the real probe.
+
+use std::net::{IpAddr, Ipv4Addr};
+use std::time::Duration;
+
+use cucumber::when;
+use weft_adapter_fetch::HttpProbe;
+use weft_domain::{Found, Timestamp};
+use weft_ports::UptimeProbe;
+
+use super::pool::{everyone_calls_in, pool};
+use crate::world::Weft;
+
+/// When the scenario's control plane started, by its clock (`ManualClock::at(1_000)`): a pass a minute after it
+/// judges servers, where one in its first minute leaves them be.
+const STARTED: Timestamp = Timestamp::from_millis(1_000);
+
+/// The pool's routers, asked as the control plane asks a server's router: at the address its agent gave, which here
+/// is on the loopback, on the one port the pool's routers share where a server's router takes port 80.
+struct AtThePoolsPort {
+    probe: HttpProbe,
+    port: u16,
+}
+
+impl UptimeProbe for AtThePoolsPort {
+    async fn check(&self, url: &str) -> Found {
+        let Some(at) = url.strip_suffix('/') else { panic!("the control plane asked a router at {url}") };
+        self.probe.check(&format!("{at}:{}/", self.port)).await
+    }
+}
+
+/// Every server of the pool fails at once: its agent's loop stops, and with the agent its apps, and its router stops
+/// listening, so a connection to it is refused.
+#[when(regex = r"^(srv_\d+) fails$")]
+async fn fails(world: &mut Weft, id: String) {
+    let pool = world.pool.as_mut().expect("no servers of this scenario's are running");
+    let at = pool.servers.iter().position(|s| s.id == id).unwrap_or_else(|| panic!("{id} is not running"));
+    let server = pool.servers.remove(at);
+    // Its loop's thread may take a moment to end, which the runtime's own threads must not wait on.
+    tokio::task::spawn_blocking(move || drop(server)).await.unwrap();
+}
+
+/// Its agent stops calling, as one whose network to the control plane is cut does, while its apps run on and its
+/// router answers.
+#[when(regex = r"^(srv_\d+) can no longer reach the control plane$")]
+async fn cut_off(world: &mut Weft, id: String) {
+    let pool = world.pool.as_mut().expect("no servers of this scenario's are running");
+    let server =
+        pool.servers.iter_mut().find(|s| s.id == id).unwrap_or_else(|| panic!("{id} is not running"));
+    let running = server.running.take().unwrap_or_else(|| panic!("{id} was already cut off"));
+    tokio::task::spawn_blocking(move || drop(running)).await.unwrap();
+}
+
+#[when("a minute passes")]
+async fn a_minute_passes(world: &mut Weft) {
+    world.clock.as_ref().expect("the control plane is not running").advance(Duration::from_secs(60));
+    everyone_calls_in(world).await;
+}
+
+/// One pass of the control plane's failover loop, as it runs every ten seconds.
+#[when("Weft looks for failed servers")]
+async fn weft_looks_for_failed_servers(world: &mut Weft) {
+    let port = pool(world).port.expect("no router of the pool's listens");
+    let routers: Vec<IpAddr> = (1..=u8::MAX).map(|n| IpAddr::V4(Ipv4Addr::new(127, 0, 0, n))).collect();
+    let probe = AtThePoolsPort { probe: HttpProbe::trusting(routers, Duration::from_secs(5)).unwrap(), port };
+    let state = world.control_plane.as_ref().expect("the control plane is not running");
+    weft_control_plane::failover::fail_over_every_failed_server(state, &probe, STARTED).await.unwrap();
+}

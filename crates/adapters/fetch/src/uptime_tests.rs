@@ -95,3 +95,20 @@ fn takes_only_an_address_to_send_checks_to() {
     }
     assert!(HttpProbe::via("http://127.0.0.1:8080").is_ok());
 }
+
+/// A server's router, asked at its own address by a probe made from `WEFT_UPTIME_VIA`'s: the request goes to that
+/// address, not to `via`, and the address `via` named is still trusted.
+#[test]
+fn asks_each_address_itself_once_direct() {
+    run(async {
+        let (address, heads) = one_request(false);
+        let probe = HttpProbe::via("http://127.0.0.1:1").unwrap().direct();
+        let found = probe.check(&format!("http://{address}/")).await;
+        assert_eq!(found, Found::Answered { status: 204, took_ms: found.took_ms() });
+        let head = heads.recv().unwrap().to_ascii_lowercase();
+        assert!(head.contains(&format!("host: {address}\r\n")), "{head}");
+        let public_only = HttpProbe::new().unwrap().direct();
+        let found = public_only.check(&format!("http://{address}/")).await;
+        assert!(matches!(&found, Found::Failed { why, .. } if why.contains("private")), "{found:?}");
+    });
+}

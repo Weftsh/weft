@@ -16,6 +16,7 @@ pub mod domain_check_settings;
 pub mod domain_checks;
 pub mod edge;
 pub mod egress;
+pub mod failover;
 #[cfg(test)]
 mod fixtures;
 mod github;

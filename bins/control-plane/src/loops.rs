@@ -24,7 +24,8 @@ pub struct Loops {
 
 impl Loops {
     /// Every loop the control plane runs beside its API, as its settings call for, started; each server's
-    /// production checked from outside through `probe`. DNS's loop is started where its publisher is chosen.
+    /// production checked from outside through `probe`, and each quiet server's router asked through it too. DNS's
+    /// loop is started where its publisher is chosen.
     pub fn of<S: Stores>(state: &AppState<S>, probe: HttpProbe) -> Self {
         let mut loops = Self::default();
         loops.start("autoscaler", crate::autoscaler::run(state.clone()));
@@ -39,6 +40,7 @@ impl Loops {
         if state.mails() {
             loops.start("alerts", crate::alerts::run(state.clone()));
         }
+        loops.start("failover", crate::failover::run(state.clone(), probe.direct()));
         loops.start("uptime", crate::uptime::run(state.clone(), probe));
         if state.reputation.is_some() {
             loops.start("reputation", crate::reputation::run(state.clone()));

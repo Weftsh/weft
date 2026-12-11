@@ -36,6 +36,7 @@ pub(crate) mod down;
 mod edge;
 mod env;
 mod equipped;
+mod failover;
 mod firewall;
 mod folder_deploys;
 mod frameworks;
