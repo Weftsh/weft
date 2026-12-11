@@ -53,12 +53,13 @@ fn starts_an_app_whose_move_switched_onto_a_failed_server_elsewhere_and_stops_th
         assert_eq!(world.placed(), ["shop production on srv_c"], "srv_a is draining, so srv_c takes it");
         assert_eq!(world.phase(&id), MovePhase::Cancelled, "{events:?}");
         let told = world.told();
-        let last_two = told.get(told.len() - 2..).unwrap();
+        let last_three = told.get(told.len() - 3..).unwrap();
         assert_eq!(
-            last_two,
+            last_three,
             [
                 format!("weft: stopped moving shop's production from srv_a to srv_b (srv_b failed: {WHY})"),
                 format!("weft: started shop's production again on srv_c: srv_b stopped answering ({WHY})"),
+                offline_entry("srv_b", 31, "connection timed out"),
             ],
             "{told:?}"
         );

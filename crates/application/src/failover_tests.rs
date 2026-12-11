@@ -136,6 +136,15 @@ impl World {
     }
 }
 
+/// What `server`'s team is told once a failover's move took, its agent quiet `quiet` seconds, its router not reached
+/// for `why`: an alert, written after what became of its apps.
+fn offline_entry(server: &str, quiet: u64, why: &str) -> String {
+    format!(
+        "weft: {server} went offline and its router was not reached: any apps it ran were started again on the team's \
+         other servers (its agent has not called for {quiet} s; {why})"
+    )
+}
+
 /// srv_a reached at 203.0.113.1 running shop's production and previews, srv_b at 198.51.100.2 with room.
 fn two_servers() -> World {
     let world = World::new();
@@ -159,15 +168,20 @@ fn starts_a_failed_servers_apps_on_the_teams_other_servers_once() {
         world.told(),
         [
             "weft: started shop's production again on srv_b: srv_a stopped answering (its agent has not called for 31 s \
-             and its router was not reached: connection timed out)",
+             and its router was not reached: connection timed out)"
+                .to_owned(),
             "weft: started shop's previews again on srv_b: srv_a stopped answering (its agent has not called for 31 s \
-             and its router was not reached: connection timed out)",
+             and its router was not reached: connection timed out)"
+                .to_owned(),
+            offline_entry("srv_a", 31, "connection timed out"),
         ]
     );
+    let told = passed[0].told.as_ref().map(|t| format!("{}: {} ({})", t.by, t.what, t.why));
+    assert_eq!(told, Some(offline_entry("srv_a", 31, "connection timed out")), "the pass says what it told");
     world.later(10, &[("srv_b", Some("198.51.100.2"))]);
     assert!(world.pass().is_empty(), "srv_a holds nothing now, so it is not asked again");
     assert_eq!(world.routers.asked.lock().unwrap().len(), 1);
-    assert_eq!(world.told().len(), 2);
+    assert_eq!(world.told().len(), 3);
 }
 
 #[test]
@@ -215,6 +229,8 @@ fn judges_a_server_that_never_said_where_it_is_reached_on_its_agent_alone() {
         [
             "weft: started shop's production again on srv_b: srv_a stopped answering (its agent has not called for 45 s, \
           and it never said where its router is reached)"
+                .to_owned(),
+            offline_entry("srv_a", 45, "it never said where its router is reached"),
         ]
     );
 }
@@ -286,7 +302,7 @@ fn cancels_a_move_booked_off_a_failed_server_and_starts_the_app_at_once() {
     let moves = block_on(world.servers.moving()).unwrap();
     assert!(moves.iter().all(|m| m.phase == MovePhase::Cancelled), "{moves:?}");
     let told = world.told();
-    assert_eq!(told.len(), 4, "{told:?}");
+    assert_eq!(told.len(), 5, "two moves stopped, two apps started and srv_a offline: {told:?}");
     assert_eq!(
         told[1],
         "weft: stopped moving shop's previews from srv_a to srv_b (srv_a failed: its agent has not called for 31 s \
@@ -347,3 +363,6 @@ mod caught;
 
 #[path = "failover_spreads_tests.rs"]
 mod spreads;
+
+#[path = "failover_told_tests.rs"]
+mod told;

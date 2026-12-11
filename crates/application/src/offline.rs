@@ -7,8 +7,10 @@
 //! serving them; one whose router was not reached has had them started on the team's other servers by the failover
 //! pass, or keeps them placed on it while no other server takes them, and the entry says why it was not reached.
 
+use weft_domain::failover::Unanswered;
 use weft_domain::{
-    Activity, OFFLINE_AFTER, OfflineApps, ServerId, ServerRecord, Tell, Timestamp, came_back, went_offline,
+    Activity, OFFLINE_AFTER, OfflineApps, Placement, ServerId, ServerRecord, Tell, Timestamp, came_back,
+    went_offline,
 };
 use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, Clock, ServerStore, ServerStoreError, UptimeProbe,
@@ -108,11 +110,20 @@ impl<S: ServerStore, A: ActivityStore + AlertStore, U: UptimeProbe + ?Sized, C: 
     /// says is never what failed to be read.
     async fn apps_of(&self, server: &ServerRecord) -> Result<OfflineApps, OfflineError> {
         let Err(unanswered) = ask_router(self.probe, server).await else { return Ok(OfflineApps::Serving) };
-        let placements = self.servers.placements().await?;
-        Ok(match placements.iter().any(|p| p.server == server.id) {
-            true => OfflineApps::Waiting(unanswered),
-            false => OfflineApps::StartedElsewhere(unanswered),
-        })
+        Ok(not_reached(&self.servers.placements().await?, &server.id, unanswered))
+    }
+}
+
+/// What became of the apps of `server`, its router not reached for `unanswered`: waiting on it while `placements`
+/// still put one there, else started on the team's other servers.
+pub(crate) fn not_reached(
+    placements: &[Placement],
+    server: &ServerId,
+    unanswered: Unanswered,
+) -> OfflineApps {
+    match placements.iter().any(|p| &p.server == server) {
+        true => OfflineApps::Waiting(unanswered),
+        false => OfflineApps::StartedElsewhere(unanswered),
     }
 }
 

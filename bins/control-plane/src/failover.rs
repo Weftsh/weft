@@ -1,8 +1,9 @@
 //! The failover loop (decision 0177, `specs/tla/ServerFailover.tla`): every ten seconds, on every control plane that
 //! runs, with no lock between them, since each app's move is a compare-and-set in the store. A server whose agent
 //! has been quiet half a minute and whose router does not answer from outside has its apps started on its team's
-//! other servers (by the use case, which writes each to the team's activity log); here, the team's held claims and
-//! DNS are woken at once, and each app started again is sent as an analytics event.
+//! other servers (by the use case, which writes each to the team's activity log, and tells the team the server went
+//! offline when no look has); here, the team's held claims and DNS are woken at once, and each app started again, and
+//! each server told offline, is sent as an analytics event.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
@@ -13,6 +14,7 @@ use weft_application::{FailedOver, FailingOver};
 use weft_domain::Timestamp;
 use weft_ports::{Clock, UptimeProbe};
 
+use crate::offline::SERVER_OFFLINE;
 use crate::state::{AppState, Stores};
 
 /// How often failed servers are looked for: with half a minute to judge and a minute of resolvers, a failed server's
@@ -54,8 +56,9 @@ impl<S: Stores> AppState<S> {
 }
 
 /// One pass: each failed server and what became of its apps. A team that had an app started elsewhere, or a spread
-/// dropped, has its held claims and DNS woken at once, and each app is sent as an analytics event; the apps left for
-/// want of a server are kept for the autoscaler, which counts them as waiting for one.
+/// dropped, has its held claims and DNS woken at once, and each app is sent as an analytics event, as is a server it
+/// told offline (the offline loop's event); the apps left for want of a server are kept for the autoscaler, which
+/// counts them as waiting for one.
 pub async fn fail_over_every_failed_server<S: Stores, U: UptimeProbe>(
     state: &AppState<S>,
     probe: &U,
@@ -76,6 +79,10 @@ pub async fn fail_over_every_failed_server<S: Stores, U: UptimeProbe>(
             ]);
             state.capture(&failed.team, APP_FAILED_OVER, properties);
         }
+        if failed.told.is_some() {
+            let properties = BTreeMap::from([("server".to_owned(), failed.server.to_string())]);
+            state.capture(&failed.team, SERVER_OFFLINE, properties);
+        }
     }
     Ok(passed)
 }
@@ -94,6 +101,9 @@ pub async fn run<S: Stores>(state: AppState<S>, probe: HttpProbe) {
                             "failover: {}: {} failed: {}'s {} started again on {to}",
                             failed.team, failed.server, app.project, app.environment
                         );
+                    }
+                    if let Some(entry) = failed.told {
+                        eprintln!("servers: {}: {}: {}", entry.team, entry.what, entry.why);
                     }
                 }
             }
