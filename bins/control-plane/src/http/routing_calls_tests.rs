@@ -54,25 +54,14 @@ fn placed(project: &Project, environment: EnvTarget, server: &str) -> Placement 
 
 /// One of the team's servers, at `address` with its router's `key` as its agent last said.
 fn server(id: &str, address: Option<&str>, key: Option<&str>) -> ServerRecord {
+    let mut report = weft_domain::AgentReport::new("0.3.0", Some(2048));
+    report.cpus = Some(2);
+    report.address = address.map(|a| a.parse().unwrap());
+    report.router_key = key.map(str::to_owned);
+    let (id, team) = (ServerId::parse(id).unwrap(), TeamId::parse("team_a").unwrap());
     ServerRecord {
-        id: ServerId::parse(id).unwrap(),
-        team: TeamId::parse("team_a").unwrap(),
-        agent_version: "0.3.0".to_owned(),
-        first_seen: Timestamp::from_millis(0),
-        last_seen: Timestamp::from_millis(0),
-        memory_mb: Some(2048),
-        cpus: Some(2),
-        address: address.map(|a| a.parse().unwrap()),
-        standing: weft_domain::Standing::Active,
         labels: BTreeSet::new(),
-        updates_itself: false,
-        router_down: false,
-        edge_ready: false,
-        builds_ahead: false,
-        plain_processes: false,
-        router_key: key.map(str::to_owned),
-        offline_since: None,
-        bucket_away: None,
+        ..ServerRecord::new(id, team, &report, Timestamp::from_millis(0))
     }
 }
 

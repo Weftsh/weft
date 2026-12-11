@@ -34,30 +34,19 @@ mod tests {
     use std::collections::BTreeSet;
 
     use weft_contracts::{EdgePass, EdgeRole, HostRoute, RouteEnvironment};
-    use weft_domain::{ServerId, Standing, TeamId, Timestamp};
+    use weft_domain::{AgentReport, ServerId, TeamId, Timestamp};
 
     use super::*;
 
     fn server(id: &str, address: [u8; 4], key: Option<&str>) -> ServerRecord {
+        let mut report = AgentReport::new("0.3.0", Some(4096));
+        report.cpus = Some(2);
+        report.address = Some(IpAddr::from(address));
+        report.router_key = key.map(|key| format!("ed25519:{}", key.repeat(32)));
+        let (id, team) = (ServerId::parse(id).unwrap(), TeamId::parse("team_a").unwrap());
         ServerRecord {
-            id: ServerId::parse(id).unwrap(),
-            team: TeamId::parse("team_a").unwrap(),
-            agent_version: "0.3.0".to_owned(),
-            first_seen: Timestamp::from_millis(0),
-            last_seen: Timestamp::from_millis(0),
-            memory_mb: Some(4096),
-            cpus: Some(2),
-            address: Some(IpAddr::from(address)),
-            standing: Standing::Active,
             labels: BTreeSet::new(),
-            updates_itself: false,
-            router_down: false,
-            edge_ready: false,
-            builds_ahead: false,
-            plain_processes: false,
-            router_key: key.map(|key| format!("ed25519:{}", key.repeat(32))),
-            offline_since: None,
-            bucket_away: None,
+            ..ServerRecord::new(id, team, &report, Timestamp::from_millis(0))
         }
     }
 
