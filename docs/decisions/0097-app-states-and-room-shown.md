@@ -29,7 +29,10 @@ does each surface say?
 - **The control plane keeps each server's last word** (`AppStateStore`, in memory or in Postgres, migration 57), in
   place of what it said before, unless what it holds was sent later (two control planes, or a retried request, never
   put an older word back). Nothing acts on it: it is what people read, so a newest-wins register needs no model. A word
-  older than three minutes (`FRESH_MS`) is not shown: a server that stopped calling says nothing of its apps.
+  older than three minutes (`FRESH_MS`) is not shown: a server that stopped calling says nothing of its apps. Since
+  decision 0178 one thing acts on a word as it arrives: a starting spread serves once its own server says the
+  production's current revision runs there, a compare-and-set in the spread store, so no model of the register is
+  needed for it either.
 - **Every surface says it.** Each deployment has `app` in the API (`deployments.list`), and so in the MCP tools: its
   state, the server that says so, its last visit, and how long it may go unvisited. `weft deployments list` shows the
   lifecycle in its status column (`building`, `running`, `idle`, `frozen`, `waking`, `failed`, `skipped`, or `ready`

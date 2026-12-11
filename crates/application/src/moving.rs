@@ -238,8 +238,9 @@ where
     /// One turn of the loop over the team's moves: each that never switched in time, or whose target stopped
     /// calling in, is cancelled; the names' move is recorded once seen (`names_published`: whether Weft publishes
     /// names at all; if not, the window runs from the switch, or from the start where this loop first sees the move
-    /// started); each whose window has passed ends; and each draining server leaving no app now books its next.
-    /// Whether it changed where an app runs or is going: a move cancelled, ended or booked, or a drain stopped.
+    /// started); each whose window has passed ends; each leaving spread is taken a step on (`step_spreads`); and each
+    /// draining server leaving no app now books its next. Whether it changed where an app runs or is going: a move
+    /// cancelled, ended or booked, a spread gone, or a drain stopped.
     pub async fn step(&self, names_published: bool) -> Result<bool, MoveError> {
         let now = self.clock.now();
         let mut changed = false;
@@ -269,6 +270,7 @@ where
                     .await?;
             }
         }
+        changed |= self.step_spreads(names_published, &records, now).await?;
         // Read again: a move cancelled above stopped its drain, and books nothing more.
         let records = self.servers.list(self.team).await?;
         for draining in records.iter().filter(|r| r.standing == Standing::Draining) {

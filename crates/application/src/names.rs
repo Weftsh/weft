@@ -8,11 +8,12 @@ use core::net::IpAddr;
 
 use weft_domain::{
     Connection, EnvTarget, MoveId, MovePhase, OurDomains, Placement, ProjectId, ServerId, ServerRecord,
-    Standing, TeamId, Timestamp, Zone, ZoneChange, app_names, wanted_zone, zone_changes,
+    Spread, SpreadPhase, Standing, TeamId, Timestamp, Zone, ZoneChange, app_names, failover, spreads,
+    wanted_zone, zone_changes,
 };
 use weft_ports::{
     AbuseStore, AbuseStoreError, ChallengeStore, DeploymentStore, DeploymentStoreError, Dns, DnsError,
-    EdgeStore, MoveStore, ProjectStore, ProjectStoreError, ServerStore, ServerStoreError,
+    EdgeStore, MoveStore, ProjectStore, ProjectStoreError, ServerStore, ServerStoreError, SpreadStore,
 };
 
 use crate::challenges::{ChallengesPass, publish_challenges};
@@ -77,7 +78,7 @@ impl<P, D, S, N, A> Names<'_, P, D, S, N, A>
 where
     P: ProjectStore,
     D: DeploymentStore,
-    S: ServerStore + MoveStore + EdgeStore + ChallengeStore,
+    S: ServerStore + MoveStore + SpreadStore + EdgeStore + ChallengeStore,
     N: Dns,
     A: AbuseStore,
 {
@@ -91,6 +92,9 @@ where
     /// names point at its new server from `now`: the leaving router's forwarding window runs from then (decision
     /// 0071). A move that switches during the pass waits for the next. A name the publisher refuses is one its owner
     /// holds, which no pass will move, so it holds back no move's end.
+    ///
+    /// It records the same for each spread that was leaving before it read where apps run (decision 0178): its
+    /// server is out of the names from `now`, and the spread may go once a leaving window has run from then.
     ///
     /// The values of DNS-01 challenges go first, since a router waits on them: what is published is read, then
     /// what servers keep, and each value brought in or taken out on its own (`crate::challenges`).
@@ -106,6 +110,14 @@ where
             .filter(|m| matches!(m.phase, MovePhase::Switched | MovePhase::Started) && m.names_at.is_none())
             .map(|m| m.id)
             .collect();
+        let leaving: Vec<(ProjectId, ServerId)> = self
+            .servers
+            .spreads()
+            .await?
+            .into_iter()
+            .filter(|s| s.phase == SpreadPhase::Leaving && s.left_at.is_none())
+            .map(|s| (s.project, s.server))
+            .collect();
         let wanted = self.wanted(now).await?;
         let mut pass = Pass { challenges, ..Pass::default() };
         for change in zone_changes(&published, &wanted, self.domains) {
@@ -120,6 +132,9 @@ where
         for id in &switched {
             self.servers.names_moved(id, now).await?;
         }
+        for (project, server) in &leaving {
+            self.servers.names_left(project, server, now).await?;
+        }
         Ok(pass)
     }
 
@@ -127,8 +142,9 @@ where
     /// each branch's newest ready build), each pointing where the routing table sends it: where the app whose
     /// process serves it is placed (a build of the production branch is production's). An app placed on a
     /// server points at that server; one placed nowhere yet is routed by every server of its team, and points
-    /// at each of them that is online. A retired server, or one that never said where it is, is pointed at by
-    /// nothing. While a team's edge mode is on, every name of the team points at its edge address alone (decision
+    /// at each of them that is online. A production spread across servers points at its home and each spread serving
+    /// it (decision 0178), but for any whose agent has been quiet as long as a failover waits, and at its home alone
+    /// when every one of them is. A retired server, or one that never said where it is, is pointed at by nothing. While a team's edge mode is on, every name of the team points at its edge address alone (decision
     /// 0086), which its edge servers pass on to wherever the app runs; but while no server can hold the address, it
     /// leads nowhere, and each name points at its server again until one can.
     ///
@@ -149,6 +165,7 @@ where
             }
         }
         let placements = self.servers.placements().await?;
+        let spreads = self.servers.spreads().await?;
         let mut names = Vec::new();
         for project in &projects {
             let revisions = self.deployments.revisions(&project.id).await?;
@@ -157,7 +174,7 @@ where
             for name in app_names(&project.name, alias.current(), &revisions, self.domains) {
                 let at = match edges.get(&project.team) {
                     Some(edge) => BTreeSet::from([*edge]),
-                    None => addresses(team, &placements, &project.id, name.runs_as, now),
+                    None => named_at(team, &placements, &spreads, &project.id, name.runs_as, now),
                 };
                 names.push((name.host, at));
             }
@@ -185,6 +202,31 @@ pub(crate) fn addresses(
         })
         .filter_map(|server| server.address)
         .collect()
+}
+
+/// Where the app's name points: for a production placed on its home, the home and each spread serving it whose agent
+/// is calling (not quiet as long as a failover waits), or the home alone when none is; otherwise `addresses`.
+fn named_at(
+    team: &[ServerRecord],
+    placements: &[Placement],
+    all: &[Spread],
+    project: &ProjectId,
+    environment: EnvTarget,
+    now: Timestamp,
+) -> BTreeSet<IpAddr> {
+    let home = placements.iter().find(|p| {
+        &p.project == project && p.environment == environment && environment == EnvTarget::Production
+    });
+    let Some(home) = home else { return addresses(team, placements, project, environment, now) };
+    let serving = spreads::serving(home, all);
+    let cutoff = failover::cutoff(now);
+    let calling: BTreeSet<IpAddr> = team
+        .iter()
+        .filter(|server| server.standing != Standing::Retired && serving.contains(&server.id))
+        .filter(|server| server.last_seen > cutoff)
+        .filter_map(|server| server.address)
+        .collect();
+    if calling.is_empty() { addresses(team, placements, project, environment, now) } else { calling }
 }
 
 #[cfg(test)]

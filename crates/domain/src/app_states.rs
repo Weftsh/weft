@@ -1,7 +1,8 @@
 //! What each server says of the apps it serves (decision 0097): running, idle, frozen or waking, when each was last
 //! visited and how long it may go unvisited before it freezes; and how many more apps a server's free memory holds.
 //!
-//! Nothing acts on these: they are what people read, so a frozen preview never takes anyone by surprise.
+//! They are what people read, so a frozen preview never takes anyone by surprise. One thing acts on them: a spread
+//! starts serving once its server says the production's current revision runs there (decision 0178).
 
 use std::time::Duration;
 

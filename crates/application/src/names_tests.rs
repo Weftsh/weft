@@ -355,3 +355,6 @@ fn leaves_out_every_name_of_a_private_project_until_it_is_public_again() {
     block_on(world.projects.set_access(&api, &AccessPolicy::default())).unwrap();
     assert_eq!(world.wanted(false).len(), 5, "api's three names are back: {:?}", world.wanted(false));
 }
+
+#[path = "names_spreads_tests.rs"]
+mod spreads;
