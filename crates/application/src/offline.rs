@@ -2,13 +2,19 @@
 //! 0074, `specs/tla/ServerOffline.tla`). Every control plane looks at every server every half minute with no lock
 //! between them: a server whose agent has not called for a minute, and whose team was not told so, is told once, in
 //! the team's activity log; once it calls again, the team is told once that it is back. The store decides who tells,
-//! by a compare-and-set judged against the last call as it holds it. Nothing about the server's apps changes: their
-//! placements stay, their names keep pointing at it, and its agent keeps running them.
+//! by a compare-and-set judged against the last call as it holds it. Nothing about the server's apps changes here.
+//! What the entry says of them is what became of them (decision 0177): a server whose router still answers keeps
+//! serving them; one whose router does not has had them started on the team's other servers by the failover pass,
+//! or keeps them placed on it while no other server takes them.
 
 use weft_domain::{
-    Activity, OFFLINE_AFTER, ServerId, ServerRecord, Tell, Timestamp, came_back, went_offline,
+    Activity, OFFLINE_AFTER, OfflineApps, ServerId, ServerRecord, Tell, Timestamp, came_back, went_offline,
 };
-use weft_ports::{ActivityStore, ActivityStoreError, AlertStore, Clock, ServerStore, ServerStoreError};
+use weft_ports::{
+    ActivityStore, ActivityStoreError, AlertStore, Clock, ServerStore, ServerStoreError, UptimeProbe,
+};
+
+use crate::failover::router_answers;
 
 /// Who an offline server's entry in the activity log is from.
 pub const WATCHER: &str = "weft";
@@ -40,13 +46,17 @@ pub struct Told {
 }
 
 #[derive(Debug)]
-pub struct Offline<'a, S, A, C: ?Sized> {
+pub struct Offline<'a, S, A, U: ?Sized, C: ?Sized> {
     pub servers: &'a S,
     pub activity: &'a A,
+    /// What asks an offline server's router from outside, as the failover pass asks it.
+    pub probe: &'a U,
     pub clock: &'a C,
 }
 
-impl<S: ServerStore, A: ActivityStore + AlertStore, C: Clock + ?Sized> Offline<'_, S, A, C> {
+impl<S: ServerStore, A: ActivityStore + AlertStore, U: UptimeProbe + ?Sized, C: Clock + ?Sized>
+    Offline<'_, S, A, U, C>
+{
     /// One look at every server that is not retired: what each team was told, as written to its activity log.
     pub async fn look(&self) -> Result<Vec<Told>, OfflineError> {
         let now = self.clock.now();
@@ -71,11 +81,13 @@ impl<S: ServerStore, A: ActivityStore + AlertStore, C: Clock + ?Sized> Offline<'
     ) -> Result<Option<Activity>, OfflineError> {
         let cutoff = now.minus(OFFLINE_AFTER);
         let words = match tell {
-            Tell::WentOffline => self
-                .servers
-                .went_offline(&server.id, cutoff)
-                .await?
-                .map(|last| went_offline(&server.id, last, now)),
+            Tell::WentOffline => {
+                let apps = self.apps_of(server).await?;
+                self.servers
+                    .went_offline(&server.id, cutoff)
+                    .await?
+                    .map(|last| went_offline(&server.id, last, now, apps))
+            }
             Tell::CameBack => self
                 .servers
                 .came_back(&server.id, cutoff)
@@ -90,6 +102,19 @@ impl<S: ServerStore, A: ActivityStore + AlertStore, C: Clock + ?Sized> Offline<'
             why,
             done: true,
         }))
+    }
+
+    /// What became of `server`'s apps, now that it is offline: read before its team is told, so that what the entry
+    /// says is never what failed to be read.
+    async fn apps_of(&self, server: &ServerRecord) -> Result<OfflineApps, OfflineError> {
+        if router_answers(self.probe, server).await {
+            return Ok(OfflineApps::Serving);
+        }
+        let placements = self.servers.placements().await?;
+        Ok(match placements.iter().any(|p| p.server == server.id) {
+            true => OfflineApps::Waiting,
+            false => OfflineApps::StartedElsewhere,
+        })
     }
 }
 

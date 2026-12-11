@@ -183,15 +183,41 @@ pub enum Tell {
     CameBack,
 }
 
-/// The activity log's words for `server` going offline, its agent having last called at `last_call`: what
-/// happened, and why.
-pub fn went_offline(server: &ServerId, last_call: Timestamp, now: Timestamp) -> (String, String) {
-    (
-        format!(
-            "{server} went offline: its apps keep serving as they were, and deploys to it wait until it is back"
+/// What became of an offline server's apps when its team is told it went offline (decision 0177).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OfflineApps {
+    /// Its router still answers: only cut off from the control plane, it serves its apps as they were.
+    Serving,
+    /// Its router does not answer, and apps are still placed on it: no other server of the team has taken them.
+    Waiting,
+    /// Its router does not answer, and nothing is placed on it: what it ran was started on the team's other servers.
+    StartedElsewhere,
+}
+
+/// The activity log's words for `server` going offline, its agent having last called at `last_call`, and what
+/// became of its apps: what happened, and why.
+pub fn went_offline(
+    server: &ServerId,
+    last_call: Timestamp,
+    now: Timestamp,
+    apps: OfflineApps,
+) -> (String, String) {
+    let what = match apps {
+        OfflineApps::Serving => {
+            format!(
+                "{server} went offline: its apps keep serving as they were, and deploys to it wait until it is back"
+            )
+        }
+        OfflineApps::Waiting => format!(
+            "{server} went offline and its router does not answer: its apps stay on it until it is back, or until \
+             another of the team's servers takes them"
         ),
-        format!("its agent has not called for {}", in_minutes(now.since(last_call))),
-    )
+        OfflineApps::StartedElsewhere => format!(
+            "{server} went offline and its router does not answer: any apps it ran were started again on the \
+             team's other servers"
+        ),
+    };
+    (what, format!("its agent has not called for {}", in_minutes(now.since(last_call))))
 }
 
 /// The activity log's words for `server` coming back, its team told at `since` that it went offline.
@@ -274,12 +300,22 @@ mod tests {
         let id = ServerId::parse("srv_1").unwrap();
         let at = Timestamp::from_millis;
         assert_eq!(
-            went_offline(&id, at(0), at(185_000)),
+            went_offline(&id, at(0), at(185_000), OfflineApps::Serving),
             (
                 "srv_1 went offline: its apps keep serving as they were, and deploys to it wait until it is back"
                     .to_owned(),
                 "its agent has not called for 3 minutes".to_owned()
             )
+        );
+        assert_eq!(
+            went_offline(&id, at(0), at(60_000), OfflineApps::Waiting).0,
+            "srv_1 went offline and its router does not answer: its apps stay on it until it is back, or until \
+             another of the team's servers takes them"
+        );
+        assert_eq!(
+            went_offline(&id, at(0), at(60_000), OfflineApps::StartedElsewhere).0,
+            "srv_1 went offline and its router does not answer: any apps it ran were started again on the team's \
+             other servers"
         );
         assert_eq!(
             came_back(&id, at(0), at(720_000)),

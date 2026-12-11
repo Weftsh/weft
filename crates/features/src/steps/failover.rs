@@ -17,17 +17,33 @@ use crate::world::Weft;
 /// judges servers, where one in its first minute leaves them be.
 const STARTED: Timestamp = Timestamp::from_millis(1_000);
 
-/// The pool's routers, asked as the control plane asks a server's router: at the address its agent gave, which here
-/// is on the loopback, on the one port the pool's routers share where a server's router takes port 80.
-struct AtThePoolsPort {
+/// The scenario's routers, asked as the control plane asks a server's router: at the address its agent gave, which
+/// here is on the loopback, on the one port the scenario's routers share where a server's router takes port 80. A
+/// server played through the agent API, at an address no router of the scenario's has, answers nothing.
+pub(super) struct ScenarioRouters {
     probe: HttpProbe,
-    port: u16,
+    port: Option<u16>,
 }
 
-impl UptimeProbe for AtThePoolsPort {
+impl UptimeProbe for ScenarioRouters {
     async fn check(&self, url: &str) -> Found {
         let Some(at) = url.strip_suffix('/') else { panic!("the control plane asked a router at {url}") };
-        self.probe.check(&format!("{at}:{}/", self.port)).await
+        match self.port {
+            Some(port) if at.starts_with("http://127.") => self.probe.check(&format!("{at}:{port}/")).await,
+            _ => Found::Failed { why: "no router of the scenario's listens there".to_owned(), took_ms: 0 },
+        }
+    }
+}
+
+/// The routers of the scenario's servers: the pool's, or the one server's that `a server is connected` starts.
+pub(super) fn scenario_routers(world: &Weft) -> ScenarioRouters {
+    let pool = world.pool.as_ref().and_then(|pool| pool.port);
+    let one =
+        world.router.as_ref().and_then(|at| at.rsplit_once(':')).and_then(|(_, port)| port.parse().ok());
+    let routers: Vec<IpAddr> = (1..=u8::MAX).map(|n| IpAddr::V4(Ipv4Addr::new(127, 0, 0, n))).collect();
+    ScenarioRouters {
+        probe: HttpProbe::trusting(routers, Duration::from_secs(5)).unwrap(),
+        port: pool.or(one),
     }
 }
 
@@ -62,9 +78,8 @@ async fn a_minute_passes(world: &mut Weft) {
 /// One pass of the control plane's failover loop, as it runs every ten seconds.
 #[when("Weft looks for failed servers")]
 async fn weft_looks_for_failed_servers(world: &mut Weft) {
-    let port = pool(world).port.expect("no router of the pool's listens");
-    let routers: Vec<IpAddr> = (1..=u8::MAX).map(|n| IpAddr::V4(Ipv4Addr::new(127, 0, 0, n))).collect();
-    let probe = AtThePoolsPort { probe: HttpProbe::trusting(routers, Duration::from_secs(5)).unwrap(), port };
+    pool(world).port.expect("no router of the pool's listens");
+    let probe = scenario_routers(world);
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     weft_control_plane::failover::fail_over_every_failed_server(state, &probe, STARTED).await.unwrap();
 }

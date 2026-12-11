@@ -3,7 +3,7 @@ Feature: A failed server's apps start elsewhere
   room, where placement would put it (decision 0177). A server has failed when its agent has not called for half a
   minute and its router answers nothing from outside, on its own address. A server only cut off from the control
   plane, its router still answering, keeps its apps (decision 0074). Each app started again is told once in the
-  activity log.
+  activity log, and the entry that says the server went offline says what became of its apps.
 
   Background:
     Given the control plane is running
@@ -18,6 +18,8 @@ Feature: A failed server's apps start elsewhere
     And Weft looks for failed servers
     Then shop's production is served by srv_2
     And `weft activity` says once "started shop's production again on srv_2: srv_1 stopped answering"
+    When Weft looks at its servers
+    Then `weft activity` says once "srv_1 went offline and its router does not answer: any apps it ran were started again on the team's other servers"
 
   Scenario: A server cut off from the control plane, its router still answering, keeps its apps
     Given srv_1 with 1024 MB runs shop's production
@@ -26,6 +28,8 @@ Feature: A failed server's apps start elsewhere
     And a minute passes
     And Weft looks for failed servers
     Then shop's production is still served by srv_1
+    When Weft looks at its servers
+    Then `weft activity` says once "srv_1 went offline: its apps keep serving as they were, and deploys to it wait until it is back"
 
   Scenario: A failed server's app with nowhere to go waits for a server, which the autoscaler adds
     Given srv_1 with 1024 MB runs shop's production
@@ -35,9 +39,11 @@ Feature: A failed server's apps start elsewhere
     When srv_1 fails
     And a minute passes
     And Weft looks for failed servers
+    And Weft looks at its servers
     And the autoscaler looks at the pool
     And I run `weft activity`
-    Then it prints "autoscaler: added srv_"
+    Then it prints "srv_1 went offline and its router does not answer: its apps stay on it until it is back, or until another of the team's servers takes them"
+    And it prints "autoscaler: added srv_"
     And it prints "apps waiting for a server need 512 MB"
     When the server Weft made calls in with 1024 MB
     And Weft looks for failed servers

@@ -36,7 +36,7 @@ impl Loops {
         loops.start("background jobs' upkeep", crate::job_upkeep::run(state.clone()));
         loops.start("uploads' sweep", crate::upload_sweep::run(state.clone()));
         loops.start("moves", crate::moving::run(state.clone()));
-        loops.start("servers' standing", crate::offline::run(state.clone()));
+        loops.start("servers' standing", crate::offline::run(state.clone(), probe.direct()));
         if state.mails() {
             loops.start("alerts", crate::alerts::run(state.clone()));
         }

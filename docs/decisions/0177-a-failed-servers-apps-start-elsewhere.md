@@ -67,9 +67,10 @@ to go, the failed server coming back, and the crons of an app that has moved?
 - **Each move is told once.** Each failover writes one entry to the team's activity log, by "weft", from the control
   plane whose compare-and-set took. For example: "started shop's production again on srv_b: srv_a stopped answering"
   (detail: "its agent has not called for 34 s and its router did not answer"). It also sends an `app_failed_over`
-  analytics event. The offline entry that follows (decision 0074) says what became of the server's apps: "its apps
-  were started again on the team's other servers", or "its apps stay on it until it is back, or another server has
-  room for them".
+  analytics event. The offline entry that follows (decision 0074) asks the server's router again and says what became
+  of its apps: "any apps it ran were started again on the team's other servers", or "its apps stay on it until it is
+  back, or until another of the team's servers takes them". A server whose router still answers keeps the words it
+  had: "its apps keep serving as they were".
 - **An app with nowhere to go stays.** With no server of the team fit for it, the app stays placed on the failed
   server and counts as waiting for a server. Where the team has connected a cloud, the autoscaler adds one (decision
   0025), and the next pass starts the app there. The offline entry says the app waits.

@@ -1,7 +1,8 @@
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use weft_adapter_fakes::{ManualClock, MemoryActivity, MemoryServers};
-use weft_domain::{AgentReport, EnvTarget, Placement, ProjectId, ServerId, TeamId};
+use weft_domain::{AgentReport, EnvTarget, Found, Placement, ProjectId, ServerId, TeamId};
 use weft_testkit::block_on;
 
 use super::*;
@@ -10,9 +11,42 @@ fn id(text: &str) -> ServerId {
     ServerId::parse(text).unwrap()
 }
 
+/// The servers' routers, by the URL the control plane asks each at: those named answer, the rest are gone.
+struct Routers(BTreeSet<&'static str>);
+
+impl UptimeProbe for Routers {
+    async fn check(&self, url: &str) -> Found {
+        match self.0.contains(url) {
+            true => Found::Answered { status: 404, took_ms: 3 },
+            false => Found::Failed { why: "connection refused".to_owned(), took_ms: 1 },
+        }
+    }
+}
+
+/// Every router answers: servers only cut off from the control plane.
+fn answering() -> Routers {
+    Routers(["http://203.0.113.1/", "http://203.0.113.2/"].into())
+}
+
+/// `server` calls in, reached at 203.0.113.<n> for srv_a and srv_b.
 fn call(store: &MemoryServers, clock: &ManualClock, server: &str, team: &TeamId) {
-    let report = AgentReport::new("0.1.0", Some(2048));
+    let mut report = AgentReport::new("0.1.0", Some(2048));
+    report.address = match server {
+        "srv_a" => Some([203, 0, 113, 1].into()),
+        "srv_b" => Some([203, 0, 113, 2].into()),
+        _ => None,
+    };
     assert!(block_on(store.seen(&id(server), team, &report, clock.now())).unwrap());
+}
+
+fn shop_on(server: &str, clock: &ManualClock) -> Placement {
+    Placement {
+        project: ProjectId::parse("prj_shop").unwrap(),
+        environment: EnvTarget::Production,
+        server: id(server),
+        memory_mb: 512,
+        placed_at: clock.now(),
+    }
 }
 
 fn whats(told: &[Told]) -> Vec<(String, String)> {
@@ -25,7 +59,7 @@ fn tells_each_team_once_its_server_goes_offline_and_once_it_is_back() {
     let (ours, theirs) = (TeamId::first(), TeamId::parse("team_b").unwrap());
     call(&store, &clock, "srv_a", &ours);
     call(&store, &clock, "srv_b", &theirs);
-    let offline = Offline { servers: &store, activity: &activity, clock: &clock };
+    let offline = Offline { servers: &store, activity: &activity, probe: &answering(), clock: &clock };
     assert_eq!(block_on(offline.look()).unwrap(), [], "both online");
     clock.advance(Duration::from_secs(150));
     call(&store, &clock, "srv_b", &theirs);
@@ -57,16 +91,10 @@ fn leaves_an_offline_servers_apps_where_they_are() {
     let (store, activity, clock) = (MemoryServers::default(), MemoryActivity::default(), ManualClock::at(0));
     let team = TeamId::first();
     call(&store, &clock, "srv_a", &team);
-    let placement = Placement {
-        project: ProjectId::parse("prj_shop").unwrap(),
-        environment: EnvTarget::Production,
-        server: id("srv_a"),
-        memory_mb: 512,
-        placed_at: clock.now(),
-    };
+    let placement = shop_on("srv_a", &clock);
     assert_eq!(block_on(store.place(placement.clone())).unwrap(), Some(placement.clone()));
     clock.advance(Duration::from_secs(120));
-    let offline = Offline { servers: &store, activity: &activity, clock: &clock };
+    let offline = Offline { servers: &store, activity: &activity, probe: &answering(), clock: &clock };
     assert_eq!(block_on(offline.look()).unwrap().len(), 1);
     assert_eq!(block_on(store.placements()).unwrap(), [placement], "its app stays placed on it");
     let record = &block_on(store.list(&team)).unwrap()[0];
@@ -78,6 +106,50 @@ fn never_tells_of_a_retired_server() {
     let (store, activity, clock) = (MemoryServers::default(), MemoryActivity::default(), ManualClock::at(0));
     assert!(block_on(store.bury(&id("srv_gone"), &TeamId::first(), clock.now())).unwrap());
     clock.advance(Duration::from_secs(3600));
-    let offline = Offline { servers: &store, activity: &activity, clock: &clock };
+    let offline = Offline { servers: &store, activity: &activity, probe: &answering(), clock: &clock };
     assert_eq!(block_on(offline.look()).unwrap(), []);
+}
+
+/// A server whose router does not answer either has failed (decision 0177): its team is told what became of its
+/// apps, started on the team's other servers or still placed on it, never that they keep serving.
+#[test]
+fn says_what_became_of_a_failed_servers_apps() {
+    let (store, activity, clock) = (MemoryServers::default(), MemoryActivity::default(), ManualClock::at(0));
+    let team = TeamId::first();
+    call(&store, &clock, "srv_a", &team);
+    call(&store, &clock, "srv_b", &team);
+    assert!(block_on(store.place(shop_on("srv_a", &clock))).unwrap().is_some());
+    clock.advance(Duration::from_secs(120));
+    let gone = Routers(BTreeSet::new());
+    let offline = Offline { servers: &store, activity: &activity, probe: &gone, clock: &clock };
+    let told = block_on(offline.look()).unwrap();
+    let whats: Vec<(&str, &str)> = told.iter().map(|t| (t.server.as_str(), t.entry.what.as_str())).collect();
+    assert_eq!(
+        whats,
+        [
+            (
+                "srv_a",
+                "srv_a went offline and its router does not answer: its apps stay on it until it is back, or until \
+                 another of the team's servers takes them"
+            ),
+            (
+                "srv_b",
+                "srv_b went offline and its router does not answer: any apps it ran were started again on the \
+                 team's other servers"
+            ),
+        ]
+    );
+    assert_eq!(told[0].entry.why, "its agent has not called for 2 minutes");
+}
+
+/// A server whose agent never said where it is reached counts as one whose router does not answer, as the failover
+/// pass counts it: its apps were started elsewhere.
+#[test]
+fn counts_a_server_with_no_address_as_one_whose_router_does_not_answer() {
+    let (store, activity, clock) = (MemoryServers::default(), MemoryActivity::default(), ManualClock::at(0));
+    call(&store, &clock, "srv_nowhere", &TeamId::first());
+    clock.advance(Duration::from_secs(120));
+    let offline = Offline { servers: &store, activity: &activity, probe: &answering(), clock: &clock };
+    let told = block_on(offline.look()).unwrap();
+    assert!(told[0].entry.what.ends_with("any apps it ran were started again on the team's other servers"));
 }

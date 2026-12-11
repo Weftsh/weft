@@ -104,22 +104,11 @@ where
         for server in quiet {
             let holds = placements.iter().any(|p| p.server == server.id)
                 || moves.iter().any(|m| m.phase.holds_room() && m.touches(&server.id));
-            if holds && !self.router_answers(server).await {
+            if holds && !router_answers(self.probe, server).await {
                 passed.push(self.fail_over(server, &fleet, now).await?);
             }
         }
         Ok(passed)
-    }
-
-    /// Whether `server`'s router answers a request to its address on port 80, any answer at all; never, for a server
-    /// whose agent did not say where it is reached.
-    async fn router_answers(&self, server: &ServerRecord) -> bool {
-        let Some(address) = server.address else { return false };
-        let url = match address {
-            IpAddr::V4(address) => format!("http://{address}/"),
-            IpAddr::V6(address) => format!("http://[{address}]/"),
-        };
-        matches!(self.probe.check(&url).await, Found::Answered { .. })
     }
 
     async fn fail_over(
@@ -188,6 +177,17 @@ where
         let entry = Activity { team: team.clone(), at, by: WATCHER.to_owned(), what, why, done: true };
         Ok(self.activity.record(entry).await?)
     }
+}
+
+/// Whether `server`'s router answers a request to its address on port 80, asked through `probe`: any answer at all;
+/// never, for a server whose agent did not say where it is reached.
+pub(crate) async fn router_answers<U: UptimeProbe + ?Sized>(probe: &U, server: &ServerRecord) -> bool {
+    let Some(address) = server.address else { return false };
+    let url = match address {
+        IpAddr::V4(address) => format!("http://{address}/"),
+        IpAddr::V6(address) => format!("http://[{address}]/"),
+    };
+    matches!(probe.check(&url).await, Found::Answered { .. })
 }
 
 /// Why `failed` counts as failed at `now`, in words.

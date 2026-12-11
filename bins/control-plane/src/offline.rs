@@ -1,14 +1,15 @@
 //! The offline loop (decision 0074, `specs/tla/ServerOffline.tla`): every server looked at every half minute, on
 //! every control plane that runs, with no lock between them, since the store decides who tells. A server that goes
 //! offline or comes back is written once to its team's activity log (by the use case) and sent as an analytics event
-//! (here).
+//! (here). Its router is asked from outside, as the failover loop asks it, so the entry says what became of its apps.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use weft_adapter_fetch::HttpProbe;
 use weft_application::{Offline, Told};
 use weft_domain::Tell;
-use weft_ports::Clock;
+use weft_ports::{Clock, UptimeProbe};
 
 use crate::state::{AppState, Stores};
 
@@ -19,18 +20,22 @@ pub const EVERY: Duration = Duration::from_secs(30);
 pub const SERVER_OFFLINE: &str = "server_offline";
 pub const SERVER_BACK: &str = "server_back";
 
-/// The offline use case over this control plane's stores.
-pub type OfflineOf<'a, S> = Offline<'a, <S as Stores>::Servers, <S as Stores>::Activity, dyn Clock>;
+/// The offline use case over this control plane's stores, asking routers through `U`.
+pub type OfflineOf<'a, S, U> = Offline<'a, <S as Stores>::Servers, <S as Stores>::Activity, U, dyn Clock>;
 
 impl<S: Stores> AppState<S> {
-    pub fn offline(&self) -> OfflineOf<'_, S> {
-        Offline { servers: &*self.servers, activity: &*self.activity, clock: &*self.clock }
+    pub fn offline<'a, U: UptimeProbe>(&'a self, probe: &'a U) -> OfflineOf<'a, S, U> {
+        Offline { servers: &*self.servers, activity: &*self.activity, probe, clock: &*self.clock }
     }
 }
 
-/// One look at every server: what each team was told, each also sent as an analytics event.
-pub async fn look_at_every_server<S: Stores>(state: &AppState<S>) -> Result<Vec<Told>, String> {
-    let told = state.offline().look().await.map_err(|e| e.to_string())?;
+/// One look at every server, asking an offline one's router through `probe`: what each team was told, each also
+/// sent as an analytics event.
+pub async fn look_at_every_server<S: Stores, U: UptimeProbe>(
+    state: &AppState<S>,
+    probe: &U,
+) -> Result<Vec<Told>, String> {
+    let told = state.offline(probe).look().await.map_err(|e| e.to_string())?;
     for Told { server, tell, entry } in &told {
         let event = match tell {
             Tell::WentOffline => SERVER_OFFLINE,
@@ -41,11 +46,12 @@ pub async fn look_at_every_server<S: Stores>(state: &AppState<S>) -> Result<Vec<
     Ok(told)
 }
 
-/// Looks at every server every `EVERY` until the process stops, saying in its log what it told.
-pub async fn run<S: Stores>(state: AppState<S>) {
+/// Looks at every server every `EVERY` until the process stops, asking routers through `probe` at their own
+/// addresses, and saying in its log what it told.
+pub async fn run<S: Stores>(state: AppState<S>, probe: HttpProbe) {
     loop {
         tokio::time::sleep(EVERY).await;
-        match look_at_every_server(&state).await {
+        match look_at_every_server(&state, &probe).await {
             Ok(told) => {
                 for Told { entry, .. } in told {
                     eprintln!("servers: {}: {}: {}", entry.team, entry.what, entry.why);
