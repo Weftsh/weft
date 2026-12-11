@@ -39,6 +39,7 @@ pub(super) async fn connect_a_server(world: &mut Weft, authority: Option<Arc<wef
     let kit = Kit {
         id: "srv_1".to_owned(),
         memory_mb: world.server_memory_mb,
+        cpus: None,
         address: world.server_address,
         listener: None,
         forwarder: None,
@@ -72,6 +73,8 @@ pub(super) fn repository(world: &mut Weft) -> FixtureSource {
 pub(super) struct Kit {
     pub(super) id: String,
     pub(super) memory_mb: Option<u64>,
+    /// The processors its agent says it has, for the autoscaler (decision 0093): the agent's own count unless given.
+    pub(super) cpus: Option<u32>,
     /// The public address its agent is told it has.
     pub(super) address: Option<std::net::IpAddr>,
     /// Where its router listens: on a port of its own unless given.
@@ -115,7 +118,7 @@ pub(super) async fn start(world: &Weft, kit: Kit) -> Started {
         git_base: "unused".to_owned(),
         router: format!("http://{router_address}"),
         memory_mb: kit.memory_mb,
-        cpus: None,
+        cpus: kit.cpus,
         runtime: weft_agent::config::RuntimeChoice::Processes,
         gvisor_platform: None,
         public_address: kit.address,
@@ -270,7 +273,7 @@ pub(crate) async fn answer_as(
     answer_from(state, Some(peer), ("GET", ""), host_and_path, headers).await
 }
 
-async fn answer_from(
+pub(super) async fn answer_from(
     state: Arc<weft_router::RouterState>,
     peer: Option<std::net::SocketAddr>,
     (method, body): (&str, &str),

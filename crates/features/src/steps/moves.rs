@@ -14,11 +14,11 @@ use super::projects::weft;
 use crate::world::{TOKEN, Weft};
 
 /// shop's production, as browsers ask for it, and what it answers there.
-const SHOP: &str = "shop.weft.test";
-const ANSWER: &str = "hello at /";
+pub(super) const SHOP: &str = "shop.weft.test";
+pub(super) const ANSWER: &str = "hello at /";
 
 /// shop is deployed, and runs on the one server it is placed on.
-async fn deploy_shop(world: &mut Weft, on: &str) {
+pub(super) async fn deploy_shop(world: &mut Weft, on: &str) {
     let outcome = weft(world, "weft deploy shop", TOKEN).await;
     assert_eq!(outcome.code, 0, "{outcome:?}");
     eventually_served_by(world, on).await;
@@ -187,7 +187,7 @@ async fn play_part(world: &Weft, moved: &Move) {
 const PLAYED: &str = "203.0.113.2";
 
 /// What `weft servers list` prints under `id`'s row.
-async fn under(world: &mut Weft, id: &str) -> Vec<String> {
+pub(super) async fn under(world: &mut Weft, id: &str) -> Vec<String> {
     let outcome = weft(world, "weft servers list", TOKEN).await;
     assert_eq!(outcome.code, 0, "{outcome:?}");
     let lines: Vec<&str> = outcome.stdout.lines().collect();

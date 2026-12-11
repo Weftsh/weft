@@ -82,6 +82,7 @@ mod servers;
 mod sign_in;
 mod sign_up;
 mod smoke;
+mod spreads;
 mod ssh_keys;
 mod storage;
 pub(crate) mod taking;

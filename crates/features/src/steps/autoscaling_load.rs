@@ -15,7 +15,7 @@ use crate::world::{TOKEN, Weft};
 const CPU_PER_REQUEST_MS: u64 = 5;
 
 /// `server` calls in for the first time, saying its memory and its processors.
-async fn calls_in(world: &mut Weft, server: &str, memory_mb: u64, cpus: u32) {
+pub(super) async fn calls_in(world: &mut Weft, server: &str, memory_mb: u64, cpus: u32) {
     world.other_servers.retain(|(id, _)| id != server);
     world.processors.retain(|(id, _)| id != server);
     world.other_servers.push((server.to_owned(), memory_mb));
@@ -66,9 +66,12 @@ fn processors(world: &Weft, server: &str) -> u64 {
 
 /// What `project`'s production did on `server` in each of the last whole minutes, oldest first: requests, how long 95
 /// in 100 took in milliseconds, and the CPU it used in milliseconds. The server calls in, as its agent does when it
-/// sends them, and every minute is kept.
+/// sends them (a real server of the scenario's calls in on its own), and every minute is kept.
 async fn sent(world: &mut Weft, project: &str, server: &str, minutes: Vec<(u64, u64, u64)>) {
-    ask_for_work(world, server).await;
+    let real = world.pool.as_ref().is_some_and(|pool| pool.servers.iter().any(|s| s.id == server));
+    if !real {
+        ask_for_work(world, server).await;
+    }
     let state = world.control_plane.clone().expect("the control plane is not running");
     let id = state.projects().get(&TeamId::first(), project).await.unwrap().id;
     let deployed = state.deployments().list(&id).await.unwrap();
