@@ -136,8 +136,9 @@ impl Client {
             moves: Vec::new(),
             runs: true,
             builds_ahead: true,
-            // It runs no production as a spread yet, so none is made on its server (decision 0178).
-            spreads: false,
+            // It runs a production's web processes as a spread, its router sending on to the app's other servers
+            // what its own replicas cannot serve yet (decision 0178).
+            spreads: true,
             plain_processes: self.plain_processes,
             router_key: self.router_key.clone(),
             bucket_away: self.bucket.away(),

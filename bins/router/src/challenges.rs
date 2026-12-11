@@ -1,5 +1,6 @@
 //! With TLS on, what a request meets before anything else (decision 0018): the authority's HTTP-01 challenges,
-//! answered for any host, or sent on to the server an app moved to when this router has no answer (decision 0071);
+//! answered for any host, or sent on to the server an app moved to when this router has no answer (decision 0071),
+//! or tried on the other servers of a production spread across them (decision 0178);
 //! and plain HTTP sent to HTTPS for every host with a certificate, but for the server's own requests (its crons,
 //! background jobs and smoke tests), which follow no redirect and never leave the server.
 
@@ -9,7 +10,6 @@ use axum::response::{IntoResponse, Response};
 
 use crate::https::Secure;
 use crate::moving;
-use crate::proxy::plain as text;
 use crate::state::RouterState;
 
 /// Where an ACME authority asks for its HTTP-01 answers.
@@ -32,7 +32,7 @@ pub(crate) async fn first(state: &RouterState, request: Request, host: &str) -> 
         }
         return First::Answered(match moving::forwarding_to(state, host) {
             Some(to) => moving::challenge(state, to, host, request).await,
-            None => text(StatusCode::NOT_FOUND, "No such challenge."),
+            None => crate::spread_on::challenge(state, host, request).await,
         });
     }
     if request.extensions().get::<Secure>().is_some()

@@ -73,8 +73,9 @@ pub(crate) struct Forwarded {
 }
 
 /// The visitor `request`, brought over the channel by `from`, was sent on for: none for a call. The visitor is
-/// believed only from a server this router's table says forwards to it; from any other, the header is dropped and the
-/// request is taken as a call, which its own header decides. Either way no app is sent the headers.
+/// believed only from a server this router's table says forwards to it, or names among those running the app the
+/// request is for (decision 0178); from any other, the header is dropped and the request is taken as a call, which its
+/// own header decides. Either way no app is sent the headers.
 pub(crate) fn taken(
     state: &RouterState,
     request: &mut hyper::Request<hyper::body::Incoming>,
@@ -83,9 +84,11 @@ pub(crate) fn taken(
     let named = request.headers_mut().remove(HOP_VISITOR);
     let proto = request.headers_mut().remove(HOP_PROTO);
     let named = named?;
-    if !peers::forwards_here(state, &from.server) {
+    let runs_the_app = crate::spread_on::sends_here(state, request.headers(), &from.server);
+    if !peers::forwards_here(state, &from.server) && !runs_the_app {
         eprintln!(
-            "{} named a visitor over the channel, but forwards none here: taken as a call",
+            "{} named a visitor over the channel, but neither forwards here nor runs the app it asked for: \
+             taken as a call",
             from.server
         );
         return None;
