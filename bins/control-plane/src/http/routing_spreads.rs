@@ -2,7 +2,8 @@
 //! asking server runs as a spread names the app's home, so its agent runs the app's web processes alone; and each
 //! route of a production it runs, home or spread, names the app's other serving servers, the home first, with the
 //! revisions each one's agent last said run there, so a router whose own replicas are not up sends a visitor on, once,
-//! to one that runs the routed revision. A starting or leaving spread is named by its own server's table alone.
+//! to one that runs the routed revision. A starting or leaving spread is named running nothing: no router sends to
+//! it, but each believes the visitors it sends on.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -99,9 +100,10 @@ fn touched<'a>(asking: &ServerId, placements: &'a [Placement], spreads: &[Spread
 }
 
 /// The parts of `asking` in the productions whose `homes` it touches: each spread's home, and each production's other
-/// serving servers, the home first, then its serving spreads, oldest first. A server with no address is left out, as
-/// is one quiet as long as a failover waits, as Weft's names leave it out (decision 0177); its revisions are those
-/// its agent last said run there, by `words`.
+/// servers, the home first, then its serving spreads, oldest first, then those starting or leaving, named running
+/// nothing so that no router sends to them, while the router of each believes the visitors they send on. A server
+/// with no address is left out, as is one quiet as long as a failover waits, as Weft's names leave it out (decision
+/// 0177); a serving server's revisions are those its agent last said run there, by `words`.
 fn parted(
     asking: &ServerId,
     homes: &[&Placement],
@@ -121,20 +123,22 @@ fn parted(
         if &home.server != asking {
             parts.from.insert(home.project.clone(), home.server.clone());
         }
-        let serving = spreads
-            .iter()
-            .filter(|s| s.project == home.project && s.phase == SpreadPhase::Serving)
-            .map(|s| &s.server);
-        let others: Vec<RouteServer> = std::iter::once(&home.server)
+        let of_app = |phase: fn(SpreadPhase) -> bool| {
+            let spreads = spreads.iter().filter(move |s| s.project == home.project && phase(s.phase));
+            spreads.map(|s| &s.server)
+        };
+        let serving = of_app(|phase| phase == SpreadPhase::Serving).map(|server| (server, true));
+        // One starting or leaving is named running nothing: never sent to, but believed about what it sends on.
+        let sending =
+            of_app(|phase| phase.runs() && phase != SpreadPhase::Serving).map(|server| (server, false));
+        let others: Vec<RouteServer> = std::iter::once((&home.server, true))
             .chain(serving)
-            .filter(|server| *server != asking)
-            .filter_map(|server| {
+            .chain(sending)
+            .filter(|(server, _)| *server != asking)
+            .filter_map(|(server, serves)| {
                 let address = reached(server)?;
-                Some(RouteServer {
-                    id: server.to_string(),
-                    address,
-                    runs: runs(words, server, &home.project),
-                })
+                let runs = if serves { runs(words, server, &home.project) } else { Vec::new() };
+                Some(RouteServer { id: server.to_string(), address, runs })
             })
             .collect();
         if !others.is_empty() {

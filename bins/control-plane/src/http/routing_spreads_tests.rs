@@ -110,21 +110,40 @@ fn a_spread_runs_its_production_from_its_home_and_names_the_home_first_then_each
     assert!(parts.runs(&shop(), EnvTarget::Production));
     assert!(!parts.runs(&shop(), EnvTarget::Preview), "a preview never spreads");
     assert_eq!(parts.from.get(&shop()), Some(&id("srv_a")));
-    assert_eq!(named(&parts), ["srv_a", "srv_c"], "the home first, never itself, never one still starting");
+    assert_eq!(named(&parts), ["srv_a", "srv_c", "srv_d"], "the home first, never itself, one starting last");
     let others = &parts.servers[&shop()];
     assert_eq!(others[0].runs, ["rev_1", "rev_2"], "what the home's agent said runs there");
     assert_eq!(others[0].address, IpAddr::from([198, 51, 100, 1]));
     assert!(others[1].runs("rev_1") && !others[1].runs("rev_2"));
+    assert!(others[2].runs.is_empty(), "one still starting is sent nothing");
 }
 
 #[test]
-fn the_home_runs_its_own_production_and_names_its_serving_spreads() {
+fn the_home_runs_its_own_production_and_names_its_spreads() {
     let spreads = [spread("srv_b", SpreadPhase::Serving, 1), spread("srv_c", SpreadPhase::Leaving, 2)];
     let parts = parts_of("srv_a", &spreads, team(), &[]);
     assert!(!parts.runs(&shop(), EnvTarget::Production), "it is the placement's, not a spread's");
     assert!(parts.from.is_empty());
-    assert_eq!(named(&parts), ["srv_b"], "never a spread leaving");
+    assert_eq!(named(&parts), ["srv_b", "srv_c"]);
     assert!(parts.servers[&shop()][0].runs.is_empty(), "nothing said, nothing known to run");
+}
+
+/// A spread starting or leaving sends on what its own replicas cannot serve: every other server of the app names it,
+/// so its router believes the visitor it names, but as running nothing, so none sends to it whatever its agent says.
+#[test]
+fn names_a_spread_starting_or_leaving_as_running_nothing_whatever_its_agent_says() {
+    for phase in [SpreadPhase::Starting, SpreadPhase::Leaving] {
+        let spreads = [spread("srv_b", SpreadPhase::Serving, 1), spread("srv_c", phase, 2)];
+        let words = [said("srv_b", &["rev_1"]), said("srv_c", &["rev_1"])];
+        for asking in ["srv_a", "srv_b"] {
+            let parts = parts_of(asking, &spreads, team(), &words);
+            let others = &parts.servers[&shop()];
+            let srv_c = others.iter().find(|server| server.id == "srv_c").expect("srv_c named");
+            assert!(srv_c.runs.is_empty(), "{phase:?} on {asking}'s table: {others:?}");
+        }
+        let gone = [spread("srv_b", SpreadPhase::Serving, 1), spread("srv_c", SpreadPhase::None, 2)];
+        assert_eq!(named(&parts_of("srv_a", &gone, team(), &words)), ["srv_b"], "one gone is named nowhere");
+    }
 }
 
 #[test]
