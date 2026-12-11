@@ -6,7 +6,10 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use weft_contracts::{DeployPlan, DeploymentView, RunsOnView, StartDeploy, url_of};
-use weft_domain::{EnvTarget, Project, Revision, RevisionId, RevisionStatus};
+use weft_domain::{
+    Awake, EnvTarget, Project, ProjectId, Revision, RevisionId, RevisionStatus, ServerApps, ServerId,
+    SpreadPhase,
+};
 use weft_ports::{ServerStore, SpreadStore};
 
 use super::Team;
@@ -128,7 +131,7 @@ async fn views<S: Stores>(state: &AppState<S>, project: &Project) -> Result<Vec<
         view.disk_writes = writes.remove(&r.id.to_string()).filter(|w| !w.is_empty());
         view.app = apps.remove(&r.id.to_string());
         if production {
-            view.runs_on = runs_on(state, project).await?;
+            view.runs_on = runs_on(state, project, &r.id, &words).await?;
         }
         views.push(view);
     }
@@ -136,8 +139,15 @@ async fn views<S: Stores>(state: &AppState<S>, project: &Project) -> Result<Vec<
 }
 
 /// The servers `project`'s production runs on while it is spread across them (decision 0178): its home, then each
-/// spread starting, serving or leaving, oldest first. None while it runs on its home alone.
-async fn runs_on<S: Stores>(state: &AppState<S>, project: &Project) -> Result<Vec<RunsOnView>, Failure> {
+/// spread starting, serving or leaving, oldest first. None while it runs on its home alone. A serving spread whose
+/// server says it does not run `live` yet (a deploy's build not fetched or made there) is `sending on`, as its router
+/// sends that revision's visitors on to a server running it.
+async fn runs_on<S: Stores>(
+    state: &AppState<S>,
+    project: &Project,
+    live: &RevisionId,
+    words: &[ServerApps],
+) -> Result<Vec<RunsOnView>, Failure> {
     let ids = [project.id.clone()];
     let mut spreads = state.servers.spreads_of(&ids).await.map_err(unavailable)?;
     spreads.retain(|s| s.phase.runs());
@@ -150,10 +160,23 @@ async fn runs_on<S: Stores>(state: &AppState<S>, project: &Project) -> Result<Ve
     };
     spreads.sort_by_key(|s| s.made_at);
     let home = RunsOnView { server: home.server.to_string(), runs_as: "home".to_owned() };
-    let spread = spreads
-        .into_iter()
-        .map(|s| RunsOnView { server: s.server.to_string(), runs_as: s.phase.as_str().to_owned() });
+    let spread = spreads.into_iter().map(|s| {
+        let runs_as = match s.phase {
+            SpreadPhase::Serving if !runs_live(words, &s.server, &project.id, live) => "sending on",
+            phase => phase.as_str(),
+        };
+        RunsOnView { server: s.server.to_string(), runs_as: runs_as.to_owned() }
+    });
     Ok(std::iter::once(home).chain(spread).collect())
+}
+
+/// Whether `server` runs `live` of `project` as far as its last fresh word goes: listed, and not waking (a spread
+/// waking has no replica listening yet). A server with no fresh word is taken at the store's word, as serving.
+fn runs_live(words: &[ServerApps], server: &ServerId, project: &ProjectId, live: &RevisionId) -> bool {
+    let Some(word) = words.iter().find(|w| w.server == *server) else { return true };
+    word.apps
+        .iter()
+        .any(|app| app.project == *project && app.revision == live.as_str() && app.awake != Awake::Waking)
 }
 
 /// Why `revision` has not started building, when it is waiting and no server can take it now: what placement
