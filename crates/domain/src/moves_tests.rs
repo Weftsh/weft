@@ -95,6 +95,19 @@ fn a_move_switches_only_once_staged_and_is_cancelled_only_before_the_switch() {
 }
 
 #[test]
+fn only_a_failure_ends_a_move_that_has_switched_and_it_ends_cancelled() {
+    for phase in [MovePhase::Switched, MovePhase::Started] {
+        assert_eq!(phase.after(MoveEvent::Fail), Some(MovePhase::Cancelled), "{phase:?}");
+    }
+    for phase in
+        [MovePhase::None, MovePhase::Booked, MovePhase::Staged, MovePhase::Done, MovePhase::Cancelled]
+    {
+        assert_eq!(phase.after(MoveEvent::Fail), None, "{phase:?}");
+    }
+    assert!(!MovePhase::Cancelled.in_flight() && !MovePhase::Cancelled.holds_room());
+}
+
+#[test]
 fn phases_and_causes_read_back_as_written() {
     for phase in MovePhase::ALL {
         assert_eq!(MovePhase::parse(phase.as_str()), Some(phase));
