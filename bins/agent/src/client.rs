@@ -12,6 +12,8 @@ pub(crate) struct Client {
     base: String,
     /// The server's key, shared by every clone, so a key one call is handed serves the next (decision 0176).
     key: std::sync::Arc<crate::server_key::ServerKey>,
+    /// The server's call key, which signs every call (decision 0181), and the control plane's clock as it last said.
+    signing: std::sync::Arc<crate::call_signing::CallSigning>,
     server: String,
     /// What it tells the control plane its server has, for placement.
     memory_mb: Option<u64>,
@@ -77,6 +79,7 @@ impl Client {
             .build()
             .into();
         let key = std::sync::Arc::new(crate::server_key::ServerKey::at_start(data_dir, token));
+        let signing = std::sync::Arc::new(crate::call_signing::CallSigning::at(data_dir));
         let (base, server) = (base.to_owned(), server.to_owned());
         let (folder, data_dir) = (crate::missing::folder_id(data_dir), data_dir.to_owned());
         let router_key = crate::this_server::router_key(&data_dir);
@@ -84,6 +87,7 @@ impl Client {
         Self {
             base,
             key,
+            signing,
             server,
             memory_mb,
             cpus,
@@ -255,8 +259,8 @@ impl Client {
     /// The routing table for this server, and its `ETag` (absent from a control plane that sends none).
     pub(crate) fn routes(&self) -> Result<(RoutingTable, Option<String>), ApiError> {
         // Server ids are `srv_` and letters and digits: nothing in one needs escaping in a query.
-        let url = format!("{}/v1/agent/routes?server={}", self.base, self.server);
-        let response = self.agent.get(&url).header("Authorization", &self.bearer()).call();
+        let path = format!("/v1/agent/routes?server={}", self.server);
+        let response = self.signed(self.agent.get(format!("{}{path}", self.base)), "GET", &path, b"").call();
         let etag = response
             .as_ref()
             .ok()
@@ -268,19 +272,18 @@ impl Client {
 
     /// The team's bucket, if it connected one (decision 0046).
     pub(crate) fn storage(&self) -> Result<AgentStorage, ApiError> {
-        let url = format!("{}/v1/agent/storage", self.base);
-        self.read(self.agent.get(&url).header("Authorization", &self.bearer()).call())
+        let path = "/v1/agent/storage";
+        self.read(self.signed(self.agent.get(format!("{}{path}", self.base)), "GET", path, b"").call())
     }
 
     /// A folder uploaded to deploy that the control plane holds (decision 0096), at `path`: at most `bytes` and one
     /// more, given as long as 100 MB takes on a slow link.
     pub(crate) fn folder(&self, path: &str, bytes: u64) -> Result<Vec<u8>, String> {
-        let url = format!("{}{path}", self.base);
-        let request = self.agent.get(&url).header("Authorization", &self.bearer());
+        let request = self.signed(self.agent.get(format!("{}{path}", self.base)), "GET", path, b"");
         let answer = request.config().timeout_global(Some(crate::folder::FETCH_WITHIN)).build().call();
         let mut answer =
             answer.map_err(|e| format!("cannot reach the control plane at {}: {e}", self.base))?;
-        self.key.heard(answer.headers());
+        self.heard(answer.headers());
         let status = answer.status().as_u16();
         if !(200..300).contains(&status) {
             let text = answer.body_mut().read_to_string().unwrap_or_default();
@@ -290,51 +293,30 @@ impl Client {
         crate::folder::read_at_most(answer.body_mut().as_reader(), bytes)
     }
 
-    fn bearer(&self) -> String {
-        self.key.bearer()
+    /// `request` to `path` (with its query) with `body`, carrying the server's key, signed with its call key.
+    fn signed<B>(
+        &self,
+        request: ureq::RequestBuilder<B>,
+        method: &str,
+        path: &str,
+        body: &[u8],
+    ) -> ureq::RequestBuilder<B> {
+        let bearer = self.key.bearer();
+        let signed = self.signing.headers(method, path, body, &bearer);
+        let request = request.header("Authorization", &bearer);
+        signed.into_iter().fold(request, |request, (name, value)| request.header(name, value))
     }
 
-    /// Has the control plane publish a DNS-01 value the router beside it proves the previews wildcard with
-    /// (decision 0101); returns once it is published.
-    pub(crate) fn publish_challenge(&self, name: &str, value: &str) -> Result<(), ApiError> {
-        let url = format!("{}{}", self.base, weft_contracts::challenges::KEEP_ROUTE.1);
-        let put = self
-            .agent
-            .put(&url)
-            .header("Authorization", &self.bearer())
-            .send_json(self.challenge(name, value));
-        let _: weft_contracts::challenges::ChallengeKept = self.read(put)?;
-        Ok(())
-    }
-
-    /// Has the control plane take a DNS-01 value back out.
-    pub(crate) fn take_back_challenge(&self, name: &str, value: &str) -> Result<(), ApiError> {
-        let url = format!("{}{}", self.base, weft_contracts::challenges::TAKE_BACK_ROUTE.1);
-        let request = self.agent.delete(&url).header("Authorization", &self.bearer()).force_send_body();
-        let mut response = request.send_json(self.challenge(name, value)).map_err(|e| {
-            ApiError::new(
-                ErrorCode::Unavailable,
-                format!("cannot reach the control plane at {}: {e}", self.base),
-            )
-        })?;
-        self.key.heard(response.headers());
-        let status = response.status().as_u16();
-        if (200..300).contains(&status) {
-            return Ok(());
-        }
-        let text = response.body_mut().read_to_string().unwrap_or_default();
-        Err(serde_json::from_str(&text)
-            .unwrap_or_else(|_| ApiError::new(ErrorCode::Internal, format!("{status}: {text}"))))
-    }
-
-    fn challenge(&self, name: &str, value: &str) -> weft_contracts::challenges::ChallengeValue {
-        let (server, name, value) = (self.server.clone(), name.to_owned(), value.to_owned());
-        weft_contracts::challenges::ChallengeValue { server, name, value }
+    /// Takes what an answer says besides its body: the server's key, when it hands one over, and the time.
+    fn heard(&self, headers: &ureq::http::HeaderMap) {
+        self.key.heard(headers);
+        self.signing.heard(headers);
     }
 
     fn post<B: Serialize, T: DeserializeOwned>(&self, path: &str, body: &B) -> Result<T, ApiError> {
-        let url = format!("{}{path}", self.base);
-        self.read(self.agent.post(&url).header("Authorization", &self.bearer()).send_json(body))
+        let body = json(body)?;
+        let post = self.signed(self.agent.post(format!("{}{path}", self.base)), "POST", path, &body);
+        self.read(post.content_type(JSON).send(&body))
     }
 
     fn read<T: DeserializeOwned>(
@@ -347,7 +329,7 @@ impl Client {
                 format!("cannot reach the control plane at {}: {e}", self.base),
             )
         })?;
-        self.key.heard(response.headers());
+        self.heard(response.headers());
         let status = response.status().as_u16();
         let text = response
             .body_mut()
@@ -362,33 +344,23 @@ impl Client {
     }
 }
 
+/// What a JSON body is sent as.
+const JSON: &str = "application/json";
+
+/// `body` as JSON, as its signature covers it.
+fn json<B: Serialize>(body: &B) -> Result<Vec<u8>, ApiError> {
+    serde_json::to_vec(body).map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))
+}
+
 /// The wall clock, in milliseconds since the Unix epoch.
 fn now_ms() -> u64 {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
     u64::try_from(now.as_millis()).unwrap_or(u64::MAX)
 }
 
+#[path = "client_challenges.rs"]
+mod challenges;
+
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn says_its_routers_key_made_once_in_its_data_folder() {
-        let dir = weft_testkit::TempDir::new("agent-router-key");
-        let client = Client::new("http://127.0.0.1:1", "token", "srv_1", (None, None), None, dir.path());
-        let said = client.hello().router_key.unwrap();
-        assert!(said.starts_with("ed25519:") && said.len() == 8 + 64, "{said}");
-        assert!(dir.path().join(weft_contracts::ROUTER_KEY_FILE).exists());
-        let again = Client::new("http://127.0.0.1:1", "token", "srv_1", (None, None), None, dir.path());
-        assert_eq!(again.hello().router_key, Some(said), "the same key after a restart");
-    }
-
-    #[test]
-    fn says_no_key_where_it_cannot_keep_one() {
-        let dir = weft_testkit::TempDir::new("agent-router-key-none");
-        let not_a_folder = dir.path().join("file");
-        std::fs::write(&not_a_folder, "").unwrap();
-        let client = Client::new("http://127.0.0.1:1", "token", "srv_1", (None, None), None, &not_a_folder);
-        assert_eq!(client.hello().router_key, None);
-    }
-}
+#[path = "client_tests.rs"]
+mod tests;

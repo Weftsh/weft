@@ -139,7 +139,7 @@ fn stops_the_agent_while_the_release_is_laid_out_and_starts_it_again_from_it() {
 #[test]
 fn starts_the_agent_with_the_key_it_installs_over_one_it_kept() {
     let script = script();
-    let removed = at(&script, "rm -f /var/lib/weft/server-key\n");
+    let removed = at(&script, "rm -f /var/lib/weft/server-key /var/lib/weft/call-key\n");
     assert!(at(&script, &format!("WEFT_AGENT_TOKEN={TOKEN}\n")) < removed);
     assert!(removed < at(&script, "systemctl restart weft-firewall weft-runtime weft-agent"));
 }
