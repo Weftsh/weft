@@ -74,7 +74,8 @@ pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Reque
             Some(_) if let Some(token) = screenshot => {
                 (crate::screenshots::answer(&state, &route, &token, request.method()).await, true)
             }
-            Some(matched) => (for_route(&state, &host, route, matched, request).await, true),
+            // Sent on to another of a spread production's servers while its replicas here are not up (decision 0178).
+            Some(matched) => crate::spread_on::answer(&state, &host, route, matched, request).await,
             // Moving through this server (decision 0071): what it sends on is counted where it is answered.
             None => moving::answer(&state, &host, route, request).await,
         },

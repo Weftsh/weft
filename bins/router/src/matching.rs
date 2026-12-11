@@ -32,6 +32,13 @@ impl RouterState {
         find(&self.routes.current(&path)).or_else(|| find(&self.routes.fresh(&path)))
     }
 
+    /// Whether upstreams.json, as read now, names a replica of the app serving `route`.
+    pub(crate) fn has_replica(&self, route: &HostRoute) -> bool {
+        let known = self.upstreams.fresh(&self.data_dir.join("upstreams.json"));
+        let replicas = known.upstreams.get(&Upstreams::key(&route.project, &route.revision));
+        replicas.is_some_and(|replicas| !replicas.is_empty())
+    }
+
     /// The healthy replica of the app serving `route` with the fewest requests in flight, from the newest
     /// upstreams.json, held as busy until the guard is dropped; none while it starts. Chosen and counted while
     /// `choosing` is held, from the upstreams as last read (a change is read before, outside it), so a load report
