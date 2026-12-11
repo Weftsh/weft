@@ -117,7 +117,7 @@ pub use clouds::{
     SetScaling, token_variable,
 };
 pub use deployments::{
-    DeployPlan, DeploymentStatus, DeploymentView, Domains, StartDeploy, internal_url, url_of,
+    DeployPlan, DeploymentStatus, DeploymentView, Domains, RunsOnView, StartDeploy, internal_url, url_of,
 };
 pub use diagnosis::{AgentHealth, BucketNamed, DIAGNOSIS_ACTIVITY, PlacedApp, ServerDiagnosis, StorageKept};
 pub use disk::{AppDiskWrites, DiskReport};

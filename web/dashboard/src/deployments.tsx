@@ -12,7 +12,7 @@ import { call, type Deployment, type Project } from "@weft/sdk";
 import { Badge, Button, Card, Notice, Words } from "@weft/ui";
 import { useEffect, useState } from "react";
 
-import { APP_STATUS, sleeping } from "./app-words.ts";
+import { APP_STATUS, runsOn, sleeping } from "./app-words.ts";
 import { later } from "./later.tsx";
 import { PrivateAddress } from "./private-address.tsx";
 import { Reveal } from "./reveal.tsx";
@@ -114,6 +114,9 @@ function Row({ name, deployment, address, isPrivate, jobs, move }: RowProps) {
         ) : null}
         {deployment.status === "ready" && deployment.app && sleeping(deployment.app) ? (
           <p className="text-sm text-muted-foreground">{sleeping(deployment.app)}</p>
+        ) : null}
+        {deployment.runs_on && runsOn(deployment.runs_on) ? (
+          <p className="text-sm text-muted-foreground">{runsOn(deployment.runs_on)}</p>
         ) : null}
         {deployment.status === "building" && deployment.waits ? (
           <p className="text-sm text-muted-foreground">

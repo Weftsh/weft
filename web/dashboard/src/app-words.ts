@@ -1,8 +1,9 @@
 // What a ready deployment's row says of its app (decision 0097), apart from the page so a test can hold it: whether it
 // runs, is idle and when it freezes, is frozen until the next visit, or is waking, in the words `weft deployments list`
-// uses; and how many of a server's apps are in each state, and how many more fit on it.
+// uses; how many of a server's apps are in each state, and how many more fit on it; and the servers a production spread
+// across them runs on (decision 0178).
 
-import type { AppView, RoomLeft, States } from "@weft/sdk";
+import type { AppView, RoomLeft, RunsOn, States } from "@weft/sdk";
 
 /** The word a ready deployment's status shows for its app, and how its dot looks. */
 export interface AppStatus {
@@ -57,4 +58,16 @@ export function fits(room: RoomLeft): string {
   if (room.productions === 0) return `room for ${previews}, and no production`;
   if (room.previews === 0) return `room for ${productions}`;
   return `room for ${productions} or ${previews}`;
+}
+
+/** "Running on srv_1 and srv_2; srv_3 starting.", its home first, as `weft deployments list` says it; nothing for a
+ * production on its home alone. */
+export function runsOn(servers: readonly RunsOn[]): string | undefined {
+  const serves = (on: RunsOn) => on.runs_as === "home" || on.runs_as === "serving";
+  const serving = servers.filter(serves).map((on) => on.server);
+  const others = servers.filter((on) => !serves(on)).map((on) => `${on.server} ${on.runs_as}`);
+  const last = serving.at(-1);
+  if (last === undefined || servers.length < 2) return undefined;
+  const running = serving.length === 1 ? last : `${serving.slice(0, -1).join(", ")} and ${last}`;
+  return others.length === 0 ? `Running on ${running}.` : `Running on ${running}; ${others.join(", ")}.`;
 }

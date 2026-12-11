@@ -11,7 +11,7 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use weft_adapter_fakes::ManualClock;
-use weft_domain::{ProjectId, ServerId, Spread, SpreadPhase, TeamId, failover};
+use weft_domain::{ProjectId, ServerId, Spread, SpreadEvent, SpreadPhase, TeamId, failover};
 use weft_ports::{Clock, SpreadStore};
 
 use super::router;
@@ -186,4 +186,48 @@ async fn a_spread_of_a_production_made_private_since_runs_nowhere_but_its_home()
     let (home, _) = plane.table("srv_1").await;
     let private = &home["private"].as_array().unwrap()[0];
     assert!(private.get("servers").is_none(), "{private}");
+}
+
+#[tokio::test]
+async fn a_spread_is_listed_under_its_server_and_on_production_as_it_starts_serves_and_leaves() {
+    let plane = plane().await;
+    let listed = |server: &str, servers: &Value| -> (Vec<String>, u64) {
+        let server = servers.as_array().unwrap().iter().find(|s| s["id"] == server).unwrap();
+        let apps = server.get("apps").and_then(Value::as_array).cloned().unwrap_or_default();
+        let apps = apps.iter().map(|a| a.as_str().unwrap().to_owned()).collect();
+        (apps, server["reserved_mb"].as_u64().unwrap())
+    };
+    let runs_on = |deployments: &Value| deployments[0].get("runs_on").cloned();
+    let (_, servers) = authed(&plane.app, Method::GET, "/v1/servers", None).await;
+    assert_eq!(listed("srv_2", &servers), (Vec::new(), 0), "nothing on srv_2 yet");
+    let (_, deployments) = authed(&plane.app, Method::GET, "/v1/projects/shop/deployments", None).await;
+    assert_eq!(runs_on(&deployments), None, "it runs on its home alone");
+
+    plane.spread().await;
+    let (_, servers) = authed(&plane.app, Method::GET, "/v1/servers", None).await;
+    let starting = vec!["shop (spread from srv_1, starting)".to_owned()];
+    assert_eq!(listed("srv_2", &servers), (starting, 512), "holding its room as it starts");
+    assert_eq!(listed("srv_1", &servers).0, ["shop"], "its home");
+    let (_, deployments) = authed(&plane.app, Method::GET, "/v1/projects/shop/deployments", None).await;
+    let on = json!([{"server": "srv_1", "runs_as": "home"}, {"server": "srv_2", "runs_as": "starting"}]);
+    assert_eq!(runs_on(&deployments), Some(on));
+
+    plane.says("srv_2", "running").await;
+    let (_, servers) = authed(&plane.app, Method::GET, "/v1/servers", None).await;
+    assert_eq!(listed("srv_2", &servers).0, ["shop (spread from srv_1)"]);
+    let (_, deployments) = authed(&plane.app, Method::GET, "/v1/projects/shop/deployments", None).await;
+    assert_eq!(runs_on(&deployments).unwrap()[1]["runs_as"], "serving");
+
+    let project = ProjectId::parse(&plane.project).unwrap();
+    let srv_2 = ServerId::parse("srv_2").unwrap();
+    assert!(plane.state.servers.advance_spread(&project, &srv_2, SpreadEvent::End).await.unwrap());
+    let (_, servers) = authed(&plane.app, Method::GET, "/v1/servers", None).await;
+    assert_eq!(listed("srv_2", &servers), (vec!["shop (spread from srv_1, leaving)".to_owned()], 512));
+    let at = plane.state.clock.now();
+    assert!(plane.state.servers.names_left(&project, &srv_2, at).await.unwrap(), "its names left it");
+    assert!(plane.state.servers.advance_spread(&project, &srv_2, SpreadEvent::Gone).await.unwrap());
+    let (_, servers) = authed(&plane.app, Method::GET, "/v1/servers", None).await;
+    assert_eq!(listed("srv_2", &servers), (Vec::new(), 0), "gone, and its room with it");
+    let (_, deployments) = authed(&plane.app, Method::GET, "/v1/projects/shop/deployments", None).await;
+    assert_eq!(runs_on(&deployments), None);
 }

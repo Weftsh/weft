@@ -925,6 +925,13 @@
               }
             ]
           },
+          "runs_on": {
+            "description": "On production spread across the team's servers (decision 0178): its home first, then each server running its\nweb processes besides, oldest first. Empty while it runs on its home alone.",
+            "items": {
+              "$ref": "#/components/schemas/RunsOnView"
+            },
+            "type": "array"
+          },
           "skipped": {
             "description": "What skipped it, when the project's own rules did: `git.deploymentEnabled` or `ignoreCommand`.",
             "type": [
@@ -2652,6 +2659,23 @@
         },
         "required": [
           "site"
+        ],
+        "type": "object"
+      },
+      "RunsOnView": {
+        "description": "One of the servers a production spread across the team's servers runs on (decision 0178).",
+        "properties": {
+          "runs_as": {
+            "description": "`home`, the server it is placed on, which builds it and runs its crons, workers and jobs; or, for a spread\nrunning its web processes alone, `starting` (its names do not point at it yet), `serving`, or `leaving` (its\nnames have left it, and it stops once nothing can still send to it).",
+            "type": "string"
+          },
+          "server": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "server",
+          "runs_as"
         ],
         "type": "object"
       },

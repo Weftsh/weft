@@ -5,10 +5,12 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
-use weft_contracts::{DeployPlan, DeploymentView, StartDeploy, url_of};
+use weft_contracts::{DeployPlan, DeploymentView, RunsOnView, StartDeploy, url_of};
 use weft_domain::{EnvTarget, Project, Revision, RevisionId, RevisionStatus};
+use weft_ports::{ServerStore, SpreadStore};
 
 use super::Team;
+use super::agent::unavailable;
 use super::failure::Failure;
 use crate::analytics::DryRun;
 use crate::state::{AppState, Stores};
@@ -125,9 +127,33 @@ async fn views<S: Stores>(state: &AppState<S>, project: &Project) -> Result<Vec<
         view.waits = waits(state, project, r).await?;
         view.disk_writes = writes.remove(&r.id.to_string()).filter(|w| !w.is_empty());
         view.app = apps.remove(&r.id.to_string());
+        if production {
+            view.runs_on = runs_on(state, project).await?;
+        }
         views.push(view);
     }
     Ok(views)
+}
+
+/// The servers `project`'s production runs on while it is spread across them (decision 0178): its home, then each
+/// spread starting, serving or leaving, oldest first. None while it runs on its home alone.
+async fn runs_on<S: Stores>(state: &AppState<S>, project: &Project) -> Result<Vec<RunsOnView>, Failure> {
+    let ids = [project.id.clone()];
+    let mut spreads = state.servers.spreads_of(&ids).await.map_err(unavailable)?;
+    spreads.retain(|s| s.phase.runs());
+    if spreads.is_empty() {
+        return Ok(Vec::new());
+    }
+    let placements = state.servers.placements_of(&ids).await.map_err(unavailable)?;
+    let Some(home) = placements.into_iter().find(|p| p.environment == EnvTarget::Production) else {
+        return Ok(Vec::new());
+    };
+    spreads.sort_by_key(|s| s.made_at);
+    let home = RunsOnView { server: home.server.to_string(), runs_as: "home".to_owned() };
+    let spread = spreads
+        .into_iter()
+        .map(|s| RunsOnView { server: s.server.to_string(), runs_as: s.phase.as_str().to_owned() });
+    Ok(std::iter::once(home).chain(spread).collect())
 }
 
 /// Why `revision` has not started building, when it is waiting and no server can take it now: what placement
