@@ -14,7 +14,9 @@ impl RouterState {
         if self.lifecycle.as_ref().is_some_and(|lifecycle| !lifecycle.has_heard()) {
             return;
         }
-        let routes = self.table(|table| table.routes.clone());
+        // The newest table, waiting for another caller reading a change to it: the table before the change lacks the
+        // hosts it adds, which would wait for the next pass.
+        let (routes, wildcard) = self.fresh_table(|table| (table.routes.clone(), table.wildcard.clone()));
         // The hosts it serves, and those it forwards on, which may reach it by this server's address for as long as it
         // is the team's (decision 0071), whatever build they run now. An app arriving is not reached here yet.
         let mut hosts: Vec<String> = routes
@@ -28,7 +30,6 @@ impl RouterState {
         hosts.sort();
         hosts.dedup();
         // The previews wildcard, where the routing table offers it, proved through the agent (decision 0101).
-        let wildcard = self.table(|table| table.wildcard.clone());
         let agent = self.lifecycle.as_ref().map(|lifecycle| crate::dns01::ThroughAgent(lifecycle.agent()));
         let dns01 = agent.as_ref().map(|agent| agent as &dyn weft_ports::Dns01);
         let previews = wildcard.as_deref().and_then(|wildcard| wildcard.strip_prefix("*.")).zip(dns01);

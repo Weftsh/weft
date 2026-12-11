@@ -530,7 +530,9 @@ down gets paid for again.
   in the change, waited for (`match_route`, `bins/router/src/matching.rs`). A step that times out on a count: print what
   each early-finished request was answered before suspecting the count. The same table turned away, over the channel
   between routers, a peer the change adds: a spread answered 503, its router logging "tls handshake eof". A router reads
-  its peers from the newest table (`State::fresh_table`).
+  its peers from the newest table (`State::fresh_table`). And a router whose previews wildcard was refused asked for no
+  certificate at all (wildcard-previews.feature, on CI): its certificate pass read the table before the change, which
+  lacked the preview's host, which waited for the next pass, 10 s later. It reads the newest table too (`issuing.rs`).
 - A features scenario that judges latency (replicas.feature, decision 0170) passed alone, and beside six CPU burners,
   and failed every full run: a full run adds a quarter to half a second to every answer on the router's side (its
   scenarios share one runtime), which does not grow with an app's queue, so four waiting on a 0.1 s app never read as
