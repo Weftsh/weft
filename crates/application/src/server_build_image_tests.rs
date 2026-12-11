@@ -41,6 +41,7 @@ fn build_image(
         log: Some(&log),
         pushed: false,
         production: true,
+        release: true,
         image: "localhost/weft-prj_shop",
         toolchain: None,
         settings: None,

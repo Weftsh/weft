@@ -114,7 +114,8 @@ impl Agent {
             return Ok(());
         }
         let replicas = self.apps.replicas_of_live(table.as_ref(), project, *production);
-        self.apps.launch(project, revision, &spec, replicas, *production)?;
+        let spread = crate::apps::is_spread(table.as_ref(), project, revision);
+        self.apps.launch((project, revision), &spec, replicas, *production, spread)?;
         // A preview is smoke-tested once it is routed to the server that runs it (decision 0084).
         if crate::smoke::due(*production, worked.fresh, *again) {
             let noted = crate::smoke::later(&self.config.data_dir, project, revision, self.apps.now());
@@ -135,6 +136,7 @@ impl Agent {
     ) -> Result<Option<DeploySpec>, String> {
         let Work::Build {
             project,
+            revision,
             repo,
             branch,
             commit,
@@ -193,6 +195,8 @@ impl Agent {
             log: Some(log),
             pushed: *pushed,
             production: *production,
+            // A production built again as a spread leaves its release command to its home (decision 0178).
+            release: !crate::apps::is_spread(self.last_routes().as_ref(), project, revision),
             image: &format!("localhost/weft-{}", project.to_ascii_lowercase()),
             toolchain: toolchain.as_deref(),
             settings: Some(&**build),

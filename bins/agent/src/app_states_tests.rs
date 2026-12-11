@@ -165,3 +165,19 @@ fn says_a_private_projects_app_as_it_says_any_other() {
     let serving = serving(&apps(&data), &table, None, Timestamp::from_millis(NOW));
     assert_eq!(states(&serving), [("rev_1".into(), "running".into(), None)]);
 }
+
+#[test]
+fn says_a_spread_is_waking_until_a_replica_of_it_listens_while_its_home_says_it_runs() {
+    let data = TempDir::new("agent-states-spread");
+    build(&data, "prj_1", "rev_1", &[ServiceKind::Web]);
+    build(&data, "prj_2", "rev_2", &[ServiceKind::Web]);
+    let mut spread = route("shop.weft.test", "prj_1", "rev_1", None);
+    spread["spread_from"] = json!("srv_home");
+    let table = table(&json!([spread, route("blog.weft.test", "prj_2", "rev_2", None)]));
+    let serving = serving(&apps(&data), &table, None, Timestamp::from_millis(NOW));
+    assert_eq!(
+        states(&serving),
+        [("rev_1".into(), "waking".into(), None), ("rev_2".into(), "running".into(), None)],
+        "until it listens, its home serves the spread's visitors, and the control plane makes it serving on no word"
+    );
+}

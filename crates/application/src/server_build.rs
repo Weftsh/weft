@@ -47,6 +47,9 @@ pub struct BuildRequest<'a> {
     pub pushed: bool,
     /// Production's build, or a preview's: what `VERCEL_ENV` says to an `ignoreCommand`.
     pub production: bool,
+    /// Whether its release command runs: not where a production is built again as a spread, whose home ran it
+    /// (decision 0178).
+    pub release: bool,
     /// What the image is named on the server when the app is built from a Dockerfile (decision 0077): the same
     /// for every build of the project, so the next one finds the layers this one made.
     pub image: &'a str,
@@ -199,7 +202,7 @@ fn build_fetched(
     if spec.build.dockerfile.is_some() {
         return crate::image_build::build_image(request, tools.images, spec, &dir, &env);
     }
-    let commands = commands_of(&spec);
+    let commands = commands_of(&spec, request.release);
     if let Err(reason) = crate::build_hook::put(tools, &spec, &dir) {
         return failed(reason, Some(spec));
     }
@@ -266,14 +269,14 @@ fn say_parts(tools: &BuildTools<'_>, provided: &Provided) {
     }
 }
 
-/// The install, build and release commands, each with whether it finds the dependencies' programs first on its
-/// `PATH`. The install puts those programs in place and runs with the toolchain's alone, as Vercel's does, so a `pnpm`
-/// a dependency installed never stands in for the one the build was given.
-fn commands_of(spec: &DeploySpec) -> Vec<(String, bool)> {
+/// The install, build and release commands (the last only when `release`), each with whether it finds the
+/// dependencies' programs first on its `PATH`. The install puts those programs in place and runs with the toolchain's
+/// alone, as Vercel's does, so a `pnpm` a dependency installed never stands in for the one the build was given.
+fn commands_of(spec: &DeploySpec, release: bool) -> Vec<(String, bool)> {
     [
         (&spec.build.install_command, false),
         (&spec.build.build_command, true),
-        (&spec.build.release_command, true),
+        (&spec.build.release_command.clone().filter(|_| release), true),
     ]
     .into_iter()
     .filter_map(|(command, programs)| Some((command.clone()?, programs)))

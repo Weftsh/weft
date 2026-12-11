@@ -43,6 +43,7 @@ fn framework_env(
         log: None,
         pushed: true,
         production: branch == "main",
+        release: true,
         image: "localhost/weft-prj_shop",
         toolchain: None,
         settings: None,

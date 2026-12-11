@@ -31,7 +31,7 @@ fn build(source: &FixtureSource, runner: &ScriptedRunner) -> BuildOutcome {
 }
 
 fn build_in(source: &FixtureSource, runner: &ScriptedRunner, root: Option<&RootDirectory>) -> BuildOutcome {
-    build_full(source, runner, &BTreeMap::new(), root)
+    build_full(source, runner, &BTreeMap::new(), (root, true))
 }
 
 fn build_with(
@@ -39,14 +39,15 @@ fn build_with(
     runner: &ScriptedRunner,
     env: &BTreeMap<String, String>,
 ) -> BuildOutcome {
-    build_full(source, runner, env, None)
+    build_full(source, runner, env, (None, true))
 }
 
+/// A build of `source`, in `root`, running its release command or not (`release`).
 fn build_full(
     source: &dyn Source,
     runner: &ScriptedRunner,
     env: &BTreeMap<String, String>,
-    root: Option<&RootDirectory>,
+    (root, release): (Option<&RootDirectory>, bool),
 ) -> BuildOutcome {
     let dir = TempDir::new("server-build");
     let repo = RepoRef::parse(if root.is_some() { "acme/monorepo" } else { "acme/shop" }).unwrap();
@@ -62,6 +63,7 @@ fn build_full(
         log: Some(Path::new(LOG)),
         pushed: false,
         production: true,
+        release,
         image: "localhost/weft-prj_shop",
         toolchain: None,
         settings: None,
@@ -106,7 +108,7 @@ impl Source for Folder {
 #[test]
 fn builds_a_folder_that_has_no_commit_and_reports_none() {
     let runner = ScriptedRunner::default();
-    let outcome = build_full(&Folder, &runner, &BTreeMap::new(), None);
+    let outcome = build_full(&Folder, &runner, &BTreeMap::new(), (None, true));
     assert_eq!((outcome.result, outcome.commit), (Ok(()), None));
     assert_eq!(runner.ran(), ["npm run build"]);
 }
@@ -160,20 +162,6 @@ fn runs_the_install_and_build_commands_the_repository_asks_for() {
     assert_eq!(outcome.result, Ok(()));
     assert_eq!(runner.ran(), ["pnpm i", "pnpm build"]);
     assert_eq!(outcome.spec.map(|s| s.source), Some(ConfigKind::Vercel));
-}
-
-#[test]
-fn runs_the_release_command_last_and_fails_the_build_when_it_fails() {
-    let source = FixtureSource::new(
-        "acme/shop",
-        &[("Procfile", "web: node server.js\nrelease: npx prisma migrate deploy\n")],
-    );
-    let runner = ScriptedRunner::default();
-    assert_eq!(build(&source, &runner).result, Ok(()));
-    assert_eq!(runner.ran(), ["npx prisma migrate deploy"]);
-    runner.fail_when("migrate", "Error: P3009 migrate found failed migrations");
-    let reason = build(&source, &runner).result.unwrap_err();
-    assert!(reason.starts_with("`npx prisma migrate deploy` exited with 1"), "{reason}");
 }
 
 #[test]
@@ -336,6 +324,7 @@ fn serves_what_the_build_left_in_vercel_output_in_place_of_its_config() {
         log: None,
         pushed: false,
         production: true,
+        release: true,
         image: "localhost/weft-prj_shop",
         toolchain: None,
         settings: None,
@@ -369,29 +358,23 @@ fn serves_what_the_build_left_in_vercel_output_in_place_of_its_config() {
     assert_eq!(warned, ["redirects", "functions.lib/*.go"]);
 }
 
-#[path = "server_build_skip_tests.rs"]
-mod skip;
-
-#[path = "server_build_image_tests.rs"]
-mod image;
-
-#[path = "server_build_cache_tests.rs"]
-mod cache;
-
-#[path = "server_build_runtime_tests.rs"]
-mod runtime;
-
 #[path = "server_build_api_tests.rs"]
 mod api;
-
-#[path = "server_build_within_tests.rs"]
-mod within;
-
+#[path = "server_build_cache_tests.rs"]
+mod cache;
 #[path = "server_build_hook_tests.rs"]
 mod hook;
-
-#[path = "server_build_system_tests.rs"]
-mod system;
-
+#[path = "server_build_image_tests.rs"]
+mod image;
 #[path = "server_build_related_tests.rs"]
 mod related;
+#[path = "server_build_release_tests.rs"]
+mod release;
+#[path = "server_build_runtime_tests.rs"]
+mod runtime;
+#[path = "server_build_skip_tests.rs"]
+mod skip;
+#[path = "server_build_system_tests.rs"]
+mod system;
+#[path = "server_build_within_tests.rs"]
+mod within;

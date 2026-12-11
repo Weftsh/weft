@@ -77,6 +77,7 @@ fn build(
         log: None,
         pushed: false,
         production: true,
+        release: true,
         image: "localhost/weft-prj_notes",
         toolchain: None,
         settings: None,
