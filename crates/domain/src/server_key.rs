@@ -23,8 +23,7 @@ impl ServerKey {
 
     /// The key as the agent holds it: `wsa1.<team>.<server>.<signature in hex>`. Ids never hold a dot.
     pub fn write(&self, signature: &[u8]) -> String {
-        let hex: String = signature.iter().map(|byte| format!("{byte:02x}")).collect();
-        format!("{KIND}.{}.{}.{hex}", self.team, self.server)
+        format!("{KIND}.{}.{}.{}", self.team, self.server, hex(signature))
     }
 
     /// The names a key carries and its signature, or `None` for anything not written as a key. Whether the
@@ -32,17 +31,37 @@ impl ServerKey {
     pub fn read(key: &str) -> Option<(Self, Vec<u8>)> {
         let mut parts = key.split('.');
         let (kind, team, server, hex) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
-        if kind != KIND || parts.next().is_some() || hex.is_empty() || hex.len() % 2 != 0 {
+        if kind != KIND || parts.next().is_some() {
             return None;
         }
-        let signature = hex
-            .as_bytes()
-            .chunks(2)
-            .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok())
-            .collect::<Option<Vec<u8>>>()?;
+        let signature = unhex(hex)?;
         let key = Self { team: TeamId::parse(team).ok()?, server: ServerId::parse(server).ok()? };
         Some((key, signature))
     }
+
+    /// The team and server a server's own key or its install key (decision 0180) names, without checking its
+    /// signature: what tells the agent whether a key handed to it is its own server's.
+    pub fn holder(key: &str) -> Option<Self> {
+        Self::read(key)
+            .map(|(named, _)| named)
+            .or_else(|| crate::InstallKey::read(key).map(|(k, _)| k.holder()))
+    }
+}
+
+/// A signature as a key writes it: two lowercase hex digits a byte.
+pub(crate) fn hex(signature: &[u8]) -> String {
+    signature.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// A signature written as hex, or `None` for anything empty or not two hex digits a byte.
+pub(crate) fn unhex(hex: &str) -> Option<Vec<u8>> {
+    if hex.is_empty() || !hex.len().is_multiple_of(2) {
+        return None;
+    }
+    hex.as_bytes()
+        .chunks(2)
+        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok())
+        .collect()
 }
 
 #[cfg(test)]

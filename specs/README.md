@@ -52,6 +52,7 @@ Two kinds of specification live here, and both are executable.
 | `PrerenderCache.tla` | A build output's prerendered functions cached by the router (decision 0148; `bins/router/src/prerender.rs`): visitors asking for a page and its page data, which share a group, each rendered while they wait when it has no entry, or answered stale and rendered again behind them; the app asking for a revalidation after changing its data, answered once the render is stored; the app's data changing and time passing | **Yes**, every CI run that touches a spec: every state of `PrerenderCacheMC` (132,126 of them: two keys of one group, the data changing twice, two revalidations, the clock to three), with liveness. Three naive designs must break: every request starting a render, a revalidation answered by a render already on its way, and a render a group mark started marking the group again |
 | `CallerPorts.tla` | How the router knows which app calls a peer in a private network (decision 0167; `bins/agent/src/caller_ports.rs`, `bins/router/src/callers.rs`): the agent giving each app a port on the server's loopback in the file the router reads, the app's forwarder sending its calls there, the router reading the file and applying it a step later and writing back what it listens on for whom, apps stopping (frozen or replaced) and starting again on the same port, and a port taken back once its app is gone and given to another | **Yes**, every CI run that touches a spec: every state of `CallerPortsMC` (120 of them: two apps and one port, so it always changes hands), with every app given a port running in the end. Two naive agents must break: one that takes a port back while the app's forwarder still sends to it, and one that starts the forwarder before the router has said it listens on the port for that app |
 | `SecretKey.tla` | Changing `WEFT_SECRET_KEY` while every app serves (decision 0176): control planes on one database restarted one by one through three phases (accepting the new key beside the old, switched to sealing under it, the old key dropped), people writing sealed values through any of them, a switched control plane's pass reading a value under the old key and writing it back sealed under the new one a step later, and servers calling any control plane, a switched one handing each a key under the new key | **Yes**, every CI run that touches a spec: every state of `SecretKeyMC` (3,833 of them: two control planes, two values, one server, three writes), with liveness. Three shortcuts must break: switching a control plane while another holds the old key alone, writing back without the compare-and-set, and dropping the old key once every control plane is switched without asking what is left |
+| `InstallKey.tla` | A server's install key (decision 0180): installs made one after another, each with a key stamped when it was made, an agent that calls with its install's key until it is handed the server's own key, answers lost, requests from before an install served after it, and a thief holding a copy of every install key (a cloud's user data, an install's file) | **Yes**, every CI run that touches a spec: every state of `InstallKeyMC` (22,384 of them: two installs, one lost answer, a thief), with liveness. Three shortcuts must break: spending an install key the moment it is accepted (a lost answer locks the agent out), sealing up to the newest install made rather than the newest used (a request from before an install locks out the next), and letting the own key seal nothing (a key read from the install opens the server for ever) |
 
 ## What `Idempotency` claims
 
@@ -760,3 +761,25 @@ to what it was. `SecretKeyMC.must-fail-early.cfg` drops the old key once every c
 what is left: a value the pass has not reached opens nowhere. Not modelled: keys and grants signed for apps and routers,
 which follow the same phases (a control plane checks under every key it holds and signs under its own), and the check a
 control plane makes as it starts, which refuses to serve while any value is under a key it does not hold.
+
+## What `InstallKey` claims
+
+- `DeadOnceOwnUsed`: once the agent has called with the server's own key after an install, no install key from that
+  install or before is accepted again: whoever reads the install afterwards holds a key that opens nothing.
+- `NoLockoutWithoutThief`: the agent is never refused its install key unless someone else got in with a copy first, or
+  the corner case below happened.
+- `GetsIn`: unless someone else gets in with a copy, or the corner case happens, the agent ends up calling with its own
+  key and its install key is sealed.
+
+The store keeps two stamps per server: `used`, the newest install key it accepted, and `sealed`, the newest of those
+the own key has been used since. An install key is accepted while it is newer than `sealed`, and is answered with the
+own key; a call with the own key moves `sealed` up to `used`, never further. So an answer lost on its way leaves the
+install key working until the agent has the own key and uses it, and a request the old agent sent before the server
+was installed again seals only what was already in use. `InstallKeyMC.must-fail.cfg` spends an install key the moment
+it is accepted: a lost answer leaves the agent with a key that no longer works. `InstallKeyMC.must-fail-now.cfg` seals
+up to the newest install made: the old agent's request, served after the server was installed again, seals the new
+install's key before its agent has used it. `InstallKeyMC.must-fail-never.cfg` lets the own key seal nothing: a key
+read from the install later is still accepted. The corner case, which installing again undoes: the server is installed
+again while its old agent's request with the own key is on its way, the new agent's install key is accepted, the old
+request is served after it, and the answer to the new agent is lost. Not modelled: the signature on each key (a key
+nobody signed is refused before the store is asked), and the server being retired, which refuses every key.
