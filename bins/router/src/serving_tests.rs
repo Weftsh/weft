@@ -70,3 +70,68 @@ async fn every_connection_the_router_makes_sends_each_write_at_once() {
     let stream = connect(listener.local_addr().unwrap()).await.unwrap();
     assert!(stream.nodelay().unwrap(), "Nagle's algorithm is off");
 }
+
+/// Sends `bytes` one at a time, `apart` between them, for as long as the connection takes them.
+async fn drip(visitor: &mut tokio::io::DuplexStream, bytes: &[u8], apart: Duration) {
+    for byte in bytes {
+        if visitor.write_all(std::slice::from_ref(byte)).await.is_err() {
+            return;
+        }
+        tokio::time::sleep(apart).await;
+    }
+}
+
+/// A slow client (slowloris) sends its request head a byte at a time and never ends it, to hold the connection open:
+/// a few hundred such clients would hold every connection a server can take.
+#[tokio::test]
+async fn closes_a_connection_whose_request_head_never_ends() {
+    let within = Duration::from_millis(300);
+    let (mut visitor, server) = tokio::io::duplex(4096);
+    let (_stopper, stop) = Stop::new();
+    let started = std::time::Instant::now();
+    let serving =
+        tokio::spawn(connection_within(server, hyper::service::service_fn(answering), stop, within));
+    // A head that never ends: header after header, a byte every 50 ms, for far longer than its limit.
+    let mut head = b"GET / HTTP/1.1\r\nHost: shop.weft.test\r\n".to_vec();
+    head.extend(b"X-Slow: 1\r\n".repeat(20));
+    tokio::select! {
+        () = drip(&mut visitor, &head, Duration::from_millis(50)) => {}
+        () = tokio::time::sleep(Duration::from_secs(5)) => {}
+    }
+    tokio::time::timeout(Duration::from_secs(5), serving).await.expect("the connection closed").unwrap();
+    assert!(started.elapsed() >= within, "{:?}", started.elapsed());
+    let mut answer = Vec::new();
+    let _read = visitor.read_to_end(&mut answer).await;
+    assert!(!answer.starts_with(b"HTTP/1.1 200"), "{:?}", String::from_utf8_lossy(&answer));
+}
+
+#[tokio::test]
+async fn closes_a_connection_idle_between_requests_once_as_long_has_passed() {
+    let within = Duration::from_millis(300);
+    let (mut visitor, server) = tokio::io::duplex(4096);
+    let (_stopper, stop) = Stop::new();
+    let serving =
+        tokio::spawn(connection_within(server, hyper::service::service_fn(answering), stop, within));
+    visitor.write_all(b"GET / HTTP/1.1\r\nHost: shop.weft.test\r\n\r\n").await.unwrap();
+    let mut answer = [0_u8; 256];
+    let read = visitor.read(&mut answer).await.unwrap();
+    assert!(answer[..read].starts_with(b"HTTP/1.1 200"));
+    // Kept alive, and then nothing more is asked.
+    let answered = std::time::Instant::now();
+    tokio::time::timeout(Duration::from_secs(5), serving).await.expect("the connection closed").unwrap();
+    assert!(answered.elapsed() >= within, "{:?}", answered.elapsed());
+}
+
+#[tokio::test]
+async fn answers_a_slow_visitor_whose_head_ends_in_time() {
+    let within = Duration::from_secs(1);
+    let (mut visitor, server) = tokio::io::duplex(4096);
+    let (_stopper, stop) = Stop::new();
+    let _serving =
+        tokio::spawn(connection_within(server, hyper::service::service_fn(answering), stop, within));
+    // About 200 ms for the whole head, well inside its limit.
+    drip(&mut visitor, b"GET / HTTP/1.1\r\nHost: shop.weft.test\r\n\r\n", Duration::from_millis(5)).await;
+    let mut answer = [0_u8; 256];
+    let read = visitor.read(&mut answer).await.unwrap();
+    assert!(answer[..read].starts_with(b"HTTP/1.1 200"), "{:?}", String::from_utf8_lossy(&answer[..read]));
+}

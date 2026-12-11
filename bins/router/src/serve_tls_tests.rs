@@ -22,7 +22,7 @@ use crate::{Certificates, RouterState, router};
 const DAY: Duration = Duration::from_secs(24 * 3600);
 
 /// A static site for `shop.example.com`, and a host no public authority would issue for.
-fn site() -> TempDir {
+pub(crate) fn site() -> TempDir {
     let dir = TempDir::new("router-tls");
     let routes = json!({"routes": [
         {"host": "shop.example.com", "project": "prj_1", "revision": "rev_1", "environment": "production"},
@@ -43,7 +43,7 @@ fn site() -> TempDir {
     dir
 }
 
-fn state(
+pub(crate) fn state(
     dir: &TempDir,
     authority: impl CertificateAuthority + 'static,
     clock: &Arc<ManualClock>,

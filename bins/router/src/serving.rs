@@ -23,6 +23,11 @@ use crate::stopping::{DRAIN, Stop};
 /// inside the drain, and long enough for a TLS handshake and a request from across the world.
 const FIRST_REQUEST_WITHIN: Duration = Duration::from_secs(DRAIN.as_secs() / 2);
 
+/// How long a visitor has for each request's head, from the moment the connection waits for one, so a connection idle
+/// between requests is closed after as long: a client that sends its head slowly, or never, holds no connection open
+/// for ever. A browser opens another for its next request, as it does for any server's.
+const HEAD_WITHIN: Duration = Duration::from_secs(30);
+
 /// Accepts plain HTTP connections on `listener` until `stop` is asked for, then lets the listener go and returns once
 /// every connection it took has closed.
 pub async fn serve_until(listener: TcpListener, state: Arc<RouterState>, mut stop: Stop) {
@@ -81,8 +86,23 @@ pub(crate) async fn taken(
 /// Serves one visitor's connection until it closes, or until the router is asked to stop, when it closes once its
 /// request is answered. hyper closes a connection that has not yet been asked anything at once when told to stop, so a
 /// visitor whose connection was taken a moment before, with the request on its way, would be turned away: such a
-/// connection is first given a moment for its request (decision 0115).
-pub(crate) async fn connection<I, S>(io: I, service: S, mut stop: Stop)
+/// connection is first given a moment for its request (decision 0115). Each request's head has [`HEAD_WITHIN`].
+pub(crate) async fn connection<I, S>(io: I, service: S, stop: Stop)
+where
+    I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    S: hyper::service::Service<
+            hyper::Request<Incoming>,
+            Response = axum::response::Response,
+            Error = Infallible,
+        > + Send
+        + 'static,
+    S::Future: Send + 'static,
+{
+    connection_within(io, service, stop, HEAD_WITHIN).await;
+}
+
+/// `connection`, each request's head given `head_within`.
+async fn connection_within<I, S>(io: I, service: S, mut stop: Stop, head_within: Duration)
 where
     I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     S: hyper::service::Service<
@@ -103,8 +123,11 @@ where
             hyper::service::Service::call(&service, request)
         })
     };
-    // `with_upgrades`: a WebSocket switches protocol on the visitor's connection.
+    // hyper holds a head to its limit only with a timer to measure it by. `with_upgrades`: a WebSocket switches
+    // protocol on the visitor's connection, and once switched, no head is waited for.
     let connection = hyper::server::conn::http1::Builder::new()
+        .timer(hyper_util::rt::TokioTimer::new())
+        .header_read_timeout(head_within)
         .serve_connection(TokioIo::new(io), service)
         .with_upgrades();
     let mut connection = std::pin::pin!(connection);

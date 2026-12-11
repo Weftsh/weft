@@ -56,9 +56,20 @@ enum Decision {
 
 /// The connection `stream` from `peer`, read as far as deciding what it is: one for this router's own TLS, or
 /// nothing once it was passed on and has ended, or was closed.
-pub(crate) async fn open(state: &RouterState, mut stream: TcpStream, peer: SocketAddr) -> Option<Here> {
+/// A client that says nothing, or too little to decide, is closed once [`HELLO_WITHIN`] has passed.
+pub(crate) async fn open(state: &RouterState, stream: TcpStream, peer: SocketAddr) -> Option<Here> {
+    open_within(state, stream, peer, HELLO_WITHIN).await
+}
+
+/// `open`, the connection given `within` to say what it is.
+async fn open_within(
+    state: &RouterState,
+    mut stream: TcpStream,
+    peer: SocketAddr,
+    within: Duration,
+) -> Option<Here> {
     let mut read = Vec::new();
-    let decided = tokio::time::timeout(HELLO_WITHIN, decide(state, &mut stream, peer, &mut read)).await;
+    let decided = tokio::time::timeout(within, decide(state, &mut stream, peer, &mut read)).await;
     match decided.ok().flatten()? {
         Decision::Here { visitor, passed } => {
             Some(Here { stream: Prefixed::new(read, stream), visitor, passed })

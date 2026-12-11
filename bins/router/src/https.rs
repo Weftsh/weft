@@ -6,10 +6,12 @@
 
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use hyper::body::Incoming;
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::LazyConfigAcceptor;
 use tokio_rustls::server::TlsStream;
@@ -26,6 +28,18 @@ use crate::tls::Certificates;
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Secure;
 
+/// How long a connection has for its TLS handshake once its first bytes have come (`edge::open` waits for those): a
+/// client that sends its ClientHello slowly, or never sends its last message, holds no connection open for ever.
+const HANDSHAKE_WITHIN: Duration = Duration::from_secs(10);
+
+/// A connection whose TLS handshake is done.
+enum Shaken<S> {
+    /// A visitor's, with the certificate for the name it asked for.
+    Visitor(TlsStream<S>),
+    /// Another of the team's routers', proven by a key this router's table lists.
+    Router(TlsStream<S>),
+}
+
 /// Accepts HTTPS connections on `listener` until the process stops.
 pub async fn serve(listener: TcpListener, state: Arc<RouterState>, certificates: Arc<Certificates>) {
     serve_until(listener, state, certificates, Stop::never()).await;
@@ -39,16 +53,10 @@ pub async fn serve_until(
     certificates: Arc<Certificates>,
     mut stop: Stop,
 ) {
-    // The provider is named, not left to the process: two in the build would make the default panic.
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let config = rustls::ServerConfig::builder_with_provider(provider).with_safe_default_protocol_versions();
-    let Ok(config) = config else {
+    let Some(visitors) = for_visitors(certificates) else {
         eprintln!("HTTPS is off: rustls has no protocol versions to offer");
         return;
     };
-    let mut config = config.with_no_client_auth().with_cert_resolver(certificates);
-    config.alpn_protocols = vec![b"http/1.1".to_vec()];
-    let visitors = Arc::new(config);
     let app = crate::router(Arc::clone(&state));
     let mut connections = tokio::task::JoinSet::new();
     loop {
@@ -66,18 +74,11 @@ pub async fn serve_until(
             let Some(Here { stream, visitor, passed }) = crate::edge::open(&state, stream, peer).await else {
                 return;
             };
-            let acceptor = rustls::server::Acceptor::default();
-            let Ok(start) = LazyConfigAcceptor::new(acceptor, stream).await else { return };
-            let hop =
-                start.client_hello().server_name().is_some_and(|asked| asked.eq_ignore_ascii_case(HOP_NAME));
-            if hop && !passed {
-                let Some(config) = crate::crossing::listening(&state) else { return };
-                // A program without a key the table lists is turned away in the handshake.
-                let Ok(stream) = start.into_stream(config).await else { return };
-                return crossed(stream, state, app, peer, stop).await;
-            }
-            // A browser asking for a name this server has no certificate for is turned away here.
-            let Ok(stream) = start.into_stream(visitors).await else { return };
+            let stream = match shaken(&state, stream, visitors, passed, HANDSHAKE_WITHIN).await {
+                Some(Shaken::Visitor(stream)) => stream,
+                Some(Shaken::Router(stream)) => return crossed(stream, state, app, peer, stop).await,
+                None => return,
+            };
             let service = hyper::service::service_fn(move |mut request: hyper::Request<Incoming>| {
                 request.extensions_mut().insert(ConnectInfo::<SocketAddr>(visitor));
                 request.extensions_mut().insert(Secure);
@@ -91,6 +92,45 @@ pub async fn serve_until(
     }
     drop(listener);
     while connections.join_next().await.is_some() {}
+}
+
+/// What a visitor's handshake is answered with: the certificate for the name it asks for, and HTTP/1.1.
+fn for_visitors(certificates: Arc<Certificates>) -> Option<Arc<rustls::ServerConfig>> {
+    // The provider is named, not left to the process: two in the build would make the default panic.
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config =
+        rustls::ServerConfig::builder_with_provider(provider).with_safe_default_protocol_versions().ok()?;
+    let mut config = config.with_no_client_auth().with_cert_resolver(certificates);
+    config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    Some(Arc::new(config))
+}
+
+/// The TLS handshake on `stream`, given `within` to end: a connection that asks for `hop.weft.internal`, and was not
+/// passed here by an edge server, is another of the team's routers; any other is a visitor's. None once the handshake
+/// fails or runs out of time.
+async fn shaken<S>(
+    state: &RouterState,
+    stream: S,
+    visitors: Arc<rustls::ServerConfig>,
+    passed: bool,
+    within: Duration,
+) -> Option<Shaken<S>>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let shaking = async {
+        let start = LazyConfigAcceptor::new(rustls::server::Acceptor::default(), stream).await.ok()?;
+        let hop =
+            start.client_hello().server_name().is_some_and(|asked| asked.eq_ignore_ascii_case(HOP_NAME));
+        if hop && !passed {
+            // A program without a key the table lists is turned away in the handshake.
+            let config = crate::crossing::listening(state)?;
+            return start.into_stream(config).await.ok().map(Shaken::Router);
+        }
+        // A browser asking for a name this server has no certificate for is turned away here.
+        start.into_stream(visitors).await.ok().map(Shaken::Visitor)
+    };
+    tokio::time::timeout(within, shaking).await.ok().flatten()
 }
 
 /// Takes what another of the team's routers brings over `stream`, from the server whose key it proved itself with:
@@ -126,3 +166,7 @@ async fn crossed(
     });
     crate::serving::connection(stream, service, stop).await;
 }
+
+#[cfg(test)]
+#[path = "https_tests.rs"]
+mod tests;
