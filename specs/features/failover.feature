@@ -19,7 +19,7 @@ Feature: A failed server's apps start elsewhere
     Then shop's production is served by srv_2
     And `weft activity` says once "started shop's production again on srv_2: srv_1 stopped answering"
     When Weft looks at its servers
-    Then `weft activity` says once "srv_1 went offline and its router does not answer: any apps it ran were started again on the team's other servers"
+    Then `weft activity` says once "srv_1 went offline and its router was not reached: any apps it ran were started again on the team's other servers"
 
   Scenario: A server cut off from the control plane, its router still answering, keeps its apps
     Given srv_1 with 1024 MB runs shop's production
@@ -42,7 +42,7 @@ Feature: A failed server's apps start elsewhere
     And Weft looks at its servers
     And the autoscaler looks at the pool
     And I run `weft activity`
-    Then it prints "srv_1 went offline and its router does not answer: its apps stay on it until it is back, or until another of the team's servers takes them"
+    Then it prints "srv_1 went offline and its router was not reached: its apps stay on it until it is back, or until another of the team's servers takes them"
     And it prints "autoscaler: added srv_"
     And it prints "apps waiting for a server need 512 MB"
     When the server Weft made calls in with 1024 MB

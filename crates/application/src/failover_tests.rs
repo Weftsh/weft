@@ -159,9 +159,9 @@ fn starts_a_failed_servers_apps_on_the_teams_other_servers_once() {
         world.told(),
         [
             "weft: started shop's production again on srv_b: srv_a stopped answering (its agent has not called for 31 s \
-             and its router did not answer)",
+             and its router was not reached: connection timed out)",
             "weft: started shop's previews again on srv_b: srv_a stopped answering (its agent has not called for 31 s \
-             and its router did not answer)",
+             and its router was not reached: connection timed out)",
         ]
     );
     world.later(10, &[("srv_b", Some("198.51.100.2"))]);
@@ -290,7 +290,7 @@ fn cancels_a_move_booked_off_a_failed_server_and_starts_the_app_at_once() {
     assert_eq!(
         told[1],
         "weft: stopped moving shop's previews from srv_a to srv_b (srv_a failed: its agent has not called for 31 s \
-         and its router did not answer)"
+         and its router was not reached: connection timed out)"
     );
     assert_eq!(world.placed(), ["shop preview on srv_b", "shop production on srv_b"]);
 }
@@ -334,7 +334,8 @@ fn tells_which_record_to_point_for_a_production_a_custom_domain_reaches_by_addre
     let told = world.told();
     assert!(
         told[0].ends_with(
-            "its router did not answer; point shop.example's A record at srv_b's address, 198.51.100.2)"
+            "its router was not reached: connection timed out; point shop.example's A record at srv_b's address, \
+             198.51.100.2)"
         ),
         "{told:?}"
     );

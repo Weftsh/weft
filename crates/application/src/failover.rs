@@ -7,7 +7,7 @@
 
 use core::net::IpAddr;
 
-use weft_domain::failover::{self, Failover};
+use weft_domain::failover::{self, Failover, Unanswered};
 use weft_domain::{
     Activity, EnvTarget, Found, MoveEvent, NoPlacement, Placement, Project, ServerId, ServerRecord, TeamId,
     Timestamp, points_by_address,
@@ -104,8 +104,8 @@ where
         for server in quiet {
             let holds = placements.iter().any(|p| p.server == server.id)
                 || moves.iter().any(|m| m.phase.holds_room() && m.touches(&server.id));
-            if holds && !router_answers(self.probe, server).await {
-                passed.push(self.fail_over(server, &fleet, now).await?);
+            if holds && let Err(unanswered) = ask_router(self.probe, server).await {
+                passed.push(self.fail_over(server, &fleet, now, &unanswered).await?);
             }
         }
         Ok(passed)
@@ -116,9 +116,10 @@ where
         failed: &ServerRecord,
         fleet: &[ServerRecord],
         now: Timestamp,
+        unanswered: &Unanswered,
     ) -> Result<FailedOver, FailoverError> {
         let projects = self.projects.list(&failed.team).await?;
-        let why = why_failed(failed, now);
+        let why = why_failed(failed, now, unanswered);
         let stuck = self.servers.moving().await?;
         for moving in stuck.iter().filter(|m| m.phase.holds_room() && m.touches(&failed.id)) {
             let cancelled = format!("{} failed: {why}", failed.id);
@@ -179,24 +180,32 @@ where
     }
 }
 
-/// Whether `server`'s router answers a request to its address on port 80, asked through `probe`: any answer at all;
-/// never, for a server whose agent did not say where it is reached.
-pub(crate) async fn router_answers<U: UptimeProbe + ?Sized>(probe: &U, server: &ServerRecord) -> bool {
-    let Some(address) = server.address else { return false };
+/// Asks `server`'s router, through `probe`, for its address on port 80: any answer at all is one. Why none came, when
+/// none did, in the probe's words; a server whose agent did not say where it is reached is never asked.
+pub(crate) async fn ask_router<U: UptimeProbe + ?Sized>(
+    probe: &U,
+    server: &ServerRecord,
+) -> Result<(), Unanswered> {
+    let Some(address) = server.address else { return Err(Unanswered::NoAddress) };
     let url = match address {
         IpAddr::V4(address) => format!("http://{address}/"),
         IpAddr::V6(address) => format!("http://[{address}]/"),
     };
-    matches!(probe.check(&url).await, Found::Answered { .. })
+    match probe.check(&url).await {
+        Found::Answered { .. } => Ok(()),
+        Found::Failed { why, .. } => Err(Unanswered::Failed(why)),
+    }
 }
 
-/// Why `failed` counts as failed at `now`, in words.
-fn why_failed(failed: &ServerRecord, now: Timestamp) -> String {
+/// Why `failed` counts as failed at `now`, in words, its router not reached for `unanswered`.
+fn why_failed(failed: &ServerRecord, now: Timestamp, unanswered: &Unanswered) -> String {
     let quiet = now.since(failed.last_seen).as_secs();
-    match failed.address {
-        Some(_) => format!("its agent has not called for {quiet} s and its router did not answer"),
-        None => {
-            format!("its agent has not called for {quiet} s, and it never said where its router is reached")
+    match unanswered {
+        Unanswered::NoAddress => {
+            format!("its agent has not called for {quiet} s, and {}", unanswered.reason())
+        }
+        Unanswered::Failed(why) => {
+            format!("its agent has not called for {quiet} s and its router was not reached: {why}")
         }
     }
 }

@@ -129,20 +129,49 @@ fn says_what_became_of_a_failed_servers_apps() {
         [
             (
                 "srv_a",
-                "srv_a went offline and its router does not answer: its apps stay on it until it is back, or until \
+                "srv_a went offline and its router was not reached: its apps stay on it until it is back, or until \
                  another of the team's servers takes them"
             ),
             (
                 "srv_b",
-                "srv_b went offline and its router does not answer: any apps it ran were started again on the \
+                "srv_b went offline and its router was not reached: any apps it ran were started again on the \
                  team's other servers"
             ),
         ]
     );
-    assert_eq!(told[0].entry.why, "its agent has not called for 2 minutes");
+    assert_eq!(told[0].entry.why, "its agent has not called for 2 minutes; connection refused");
 }
 
-/// A server whose agent never said where it is reached counts as one whose router does not answer, as the failover
+/// The router's address, as the control plane's probe refuses one that is private and not the address
+/// `WEFT_UPTIME_VIA` names: never asked.
+struct Unasked;
+
+impl UptimeProbe for Unasked {
+    async fn check(&self, url: &str) -> Found {
+        let host = url.trim_start_matches("http://").trim_end_matches('/');
+        Found::Failed { why: format!("{host} is a private or local address"), took_ms: 0 }
+    }
+}
+
+/// A router the control plane did not ask is never said to not answer: the entry says it was not reached, and why.
+#[test]
+fn says_why_a_failed_servers_router_was_not_reached() {
+    let (store, activity, clock) = (MemoryServers::default(), MemoryActivity::default(), ManualClock::at(0));
+    call(&store, &clock, "srv_a", &TeamId::first());
+    clock.advance(Duration::from_secs(120));
+    let offline = Offline { servers: &store, activity: &activity, probe: &Unasked, clock: &clock };
+    let told = block_on(offline.look()).unwrap();
+    assert_eq!(
+        (told[0].entry.what.as_str(), told[0].entry.why.as_str()),
+        (
+            "srv_a went offline and its router was not reached: any apps it ran were started again on the team's \
+             other servers",
+            "its agent has not called for 2 minutes; 203.0.113.1 is a private or local address"
+        )
+    );
+}
+
+/// A server whose agent never said where it is reached counts as one whose router was not reached, as the failover
 /// pass counts it: its apps were started elsewhere.
 #[test]
 fn counts_a_server_with_no_address_as_one_whose_router_does_not_answer() {
@@ -152,4 +181,8 @@ fn counts_a_server_with_no_address_as_one_whose_router_does_not_answer() {
     let offline = Offline { servers: &store, activity: &activity, probe: &answering(), clock: &clock };
     let told = block_on(offline.look()).unwrap();
     assert!(told[0].entry.what.ends_with("any apps it ran were started again on the team's other servers"));
+    assert_eq!(
+        told[0].entry.why,
+        "its agent has not called for 2 minutes; it never said where its router is reached"
+    );
 }
