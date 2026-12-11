@@ -145,6 +145,9 @@ The first release, 0.1.0, will hold everything below.
 - An install, over SSH or by the self-hosting script, caught by an Ubuntu or Debian mirror part way through a sync
   fetches the archive's indexes again, for up to two minutes, rather than stopping at apt's first "Mirror sync in
   progress?".
+- An install on a server whose own updates are running, as a fresh server's often are when it first boots, waits up
+  to five minutes for them to finish rather than stopping at apt's "Could not get lock"; a package the mirror refuses
+  is tried again with fresh indexes, three times.
 - Installing Weft leaves the server's other services running: Ubuntu's needrestart no longer restarts them as apt
   runs, and CRIU is installed in the same run as the rest, which makes the install quicker on a small machine.
 - An install over SSH that is still running after ten minutes says how far it got: the error carries what the install

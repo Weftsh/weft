@@ -189,5 +189,5 @@ fn the_install_asks_for_criu_with_the_servers_apt_folder_and_system_before_insta
     let asked = at("criu=\"$(criu_package /etc/apt \"$(. /etc/os-release 2>/dev/null; \
                     echo \"${ID:-}:${VERSION_CODENAME:-}\")\")\"\n");
     assert!(at("archive_indexes\n") < asked, "once the archive's indexes are in");
-    assert!(asked < at("apt-get install -y -qq"), "before the one install, which takes $criu");
+    assert!(asked < at("archive_packages ca-certificates"), "before the one install, which takes $criu");
 }

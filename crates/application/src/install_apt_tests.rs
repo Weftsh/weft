@@ -1,6 +1,7 @@
 //! The install script fetches the archive's indexes again while a mirror is part way through a sync, as Ubuntu's
 //! security archive was on 9 December 2026 ("File has unexpected size ... Mirror sync in progress?"), rather than stop
-//! the install on the first miss.
+//! the install on the first miss; and it installs its packages once another apt run lets go of the lock, as one on a
+//! fresh server may hold it while Weft's install starts, rather than stop at once.
 
 use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
@@ -82,12 +83,108 @@ fn stops_the_install_with_apts_words_when_the_indexes_never_download() {
     assert!(fetched.said.contains("did not download after 5 tries"), "{}", fetched.said);
 }
 
+/// What running the script's `archive_packages` did, with an `apt-get` that stops at once while another apt run holds
+/// the lock, as apt does, or waits it out when given `DPkg::Lock::Timeout`, and whose first `refusals` installs fail as a
+/// mirror part way through a sync makes a download fail; and a `sleep` that only notes how long it was asked to wait.
+struct Packages {
+    succeeded: bool,
+    installs: Vec<String>,
+    updates: usize,
+    waits: Vec<String>,
+    said: String,
+}
+
+fn install_with(locked: bool, refusals: usize) -> Packages {
+    let script = script();
+    let function = &script[at(&script, "# apt: begin")..at(&script, "# apt: end")];
+    let dir = TempDir::new("install-apt-packages");
+    let programs = [
+        (
+            "apt-get",
+            "#!/bin/sh\nif [ \"$1\" = update ]; then echo update >> \"$NOTES/updates\"; exit 0; fi\n\
+             echo \"$*\" >> \"$NOTES/installs\"\n\
+             case \" $* \" in *' DPkg::Lock::Timeout='*) ;; *) if [ -n \"$LOCKED\" ]; then\n\
+             echo 'E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 1201 (unattended-upgr)' >&2\n\
+             exit 100; fi ;; esac\n\
+             [ \"$(wc -l < \"$NOTES/installs\")\" -gt \"$REFUSALS\" ] && exit 0\n\
+             echo 'E: Failed to fetch http://archive.ubuntu.com/ubuntu/pool/main/r/runc/runc_1.3.3.deb  404  Not Found' >&2\n\
+             exit 100\n",
+        ),
+        ("sleep", "#!/bin/sh\necho \"$1\" >> \"$NOTES/waits\"\n"),
+    ];
+    for (name, body) in programs {
+        let path = dir.path().join(name);
+        std::fs::write(&path, body).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let path = format!("{}:{}", dir.path().display(), std::env::var("PATH").unwrap_or_default());
+    let out = Command::new("bash")
+        .arg("-c")
+        .arg(format!("set -euo pipefail\n{function}\narchive_packages runc passt"))
+        .env("PATH", path)
+        .env("NOTES", dir.path())
+        .env("LOCKED", if locked { "1" } else { "" })
+        .env("REFUSALS", refusals.to_string())
+        .output()
+        .unwrap();
+    let read = |name: &str| std::fs::read_to_string(dir.path().join(name)).unwrap_or_default();
+    Packages {
+        succeeded: out.status.success(),
+        installs: read("installs").lines().map(str::to_owned).collect(),
+        updates: read("updates").lines().count(),
+        waits: read("waits").lines().map(str::to_owned).collect(),
+        said: String::from_utf8_lossy(&out.stderr).into_owned(),
+    }
+}
+
+const WAITING_INSTALL: &str = "install -y -qq -o DPkg::Lock::Timeout=300 runc passt";
+
+#[test]
+fn installs_the_packages_once_when_nothing_stands_in_the_way() {
+    let packages = install_with(false, 0);
+    assert!(packages.succeeded, "{}", packages.said);
+    assert_eq!(packages.installs, [WAITING_INSTALL]);
+    assert_eq!((packages.updates, packages.waits.len()), (0, 0));
+    assert_eq!(packages.said, "");
+}
+
+#[test]
+fn waits_for_another_apt_run_to_let_go_of_the_lock_rather_than_stop_at_once() {
+    let packages = install_with(true, 0);
+    assert!(packages.succeeded, "the install goes on once the lock is free: {}", packages.said);
+    assert_eq!(packages.installs, [WAITING_INSTALL], "one run, which waits for the lock itself");
+    assert!(!packages.said.contains("Could not get lock"), "{}", packages.said);
+}
+
+#[test]
+fn installs_again_with_fresh_indexes_when_a_mirror_refuses_a_download() {
+    let packages = install_with(false, 2);
+    assert!(packages.succeeded, "{}", packages.said);
+    assert_eq!(packages.installs, [WAITING_INSTALL; 3]);
+    assert_eq!(packages.updates, 2, "the indexes fetched afresh before each new try");
+    assert_eq!(packages.waits, ["15", "15"]);
+    assert!(packages.said.contains("404  Not Found"), "apt's own words are shown: {}", packages.said);
+    assert!(packages.said.contains("tried again in 15 s"), "{}", packages.said);
+}
+
+#[test]
+fn stops_the_install_with_apts_words_when_the_packages_never_install() {
+    let packages = install_with(false, usize::MAX);
+    assert!(!packages.succeeded, "the install stops");
+    assert_eq!((packages.installs.len(), packages.updates), (3, 2));
+    assert!(packages.said.contains("did not install after 3 tries"), "{}", packages.said);
+}
+
 #[test]
 fn fetches_the_indexes_through_the_retrying_function_before_installing_anything() {
     let script = script();
     let body = &script[at(&script, "# apt: end")..];
     let fetched = at(body, "archive_indexes\n");
-    assert!(fetched < at(body, "apt-get install"), "the indexes come first");
+    assert!(fetched < at(body, "archive_packages "), "the indexes come first");
+    assert!(
+        !body.contains("apt-get install"),
+        "every install goes through the function that waits and tries again"
+    );
     // CRIU's PPA, on Ubuntu 24.04, has its own indexes fetched once, apart (decision 0168): a server that cannot
     // reach it goes on without CRIU (`install_criu_tests.rs`).
     let ppa = at(body, "# criu: begin")..at(body, "# criu: end");
@@ -160,8 +257,7 @@ const SETTINGS: &str = " | DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1"
 fn installs_criu_with_everything_else_in_one_run_where_the_archive_has_it() {
     let policy = "criu:\n  Installed: (none)\n  Candidate: 4.1.1-1\n  Version table:\n";
     let installed = install_packages(("ubuntu", "resolute"), policy);
-    let everything =
-        "install -y -qq ca-certificates curl git iproute2 nftables runc buildah passt uidmap criu";
+    let everything = "install -y -qq -o DPkg::Lock::Timeout=300 ca-certificates curl git iproute2 nftables runc buildah passt uidmap criu";
     assert_eq!(installed.runs, ["update -qq".to_owned() + SETTINGS, everything.to_owned() + SETTINGS]);
     assert_eq!(installed.said, "");
 }
@@ -170,7 +266,7 @@ fn installs_criu_with_everything_else_in_one_run_where_the_archive_has_it() {
 fn says_frozen_apps_start_afresh_where_the_archive_has_no_criu_and_installs_the_rest() {
     for policy in ["criu:\n  Installed: (none)\n  Candidate: (none)\n  Version table:\n", ""] {
         let installed = install_packages(("debian", "bookworm"), policy);
-        let rest = "install -y -qq ca-certificates curl git iproute2 nftables runc buildah passt uidmap";
+        let rest = "install -y -qq -o DPkg::Lock::Timeout=300 ca-certificates curl git iproute2 nftables runc buildah passt uidmap";
         assert_eq!(installed.runs, ["update -qq".to_owned() + SETTINGS, rest.to_owned() + SETTINGS]);
         assert!(installed.said.contains("CRIU is not in this system's archive"), "{}", installed.said);
     }
@@ -182,8 +278,7 @@ fn installs_criu_from_its_ppa_with_everything_else_on_ubuntu_24_04() {
         ("ubuntu", "noble"),
         "criu:\n  Installed: (none)\n  Candidate: (none)\n  Version table:\n",
     );
-    let everything =
-        "install -y -qq ca-certificates curl git iproute2 nftables runc buildah passt uidmap criu";
+    let everything = "install -y -qq -o DPkg::Lock::Timeout=300 ca-certificates curl git iproute2 nftables runc buildah passt uidmap criu";
     assert_eq!(installed.runs.len(), 3, "{:?}", installed.runs);
     assert_eq!(installed.runs.first(), Some(&("update -qq".to_owned() + SETTINGS)));
     assert!(

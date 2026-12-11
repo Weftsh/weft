@@ -40,6 +40,7 @@ pub mod idempotency;
 mod image_build;
 pub mod import_plan;
 pub mod install;
+mod install_apt;
 mod install_criu;
 mod install_router;
 mod install_runtime;

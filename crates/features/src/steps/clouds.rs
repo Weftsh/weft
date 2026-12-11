@@ -61,7 +61,7 @@ fn by_key_with_updates(world: &mut Weft) {
     let boot = first_boot(world);
     assert!(boot.contains(&format!("<<'WEFT_SSH'\n{}WEFT_SSH\n", weft_domain::SSH_BY_KEY)));
     assert!(boot.contains(&format!("<<'WEFT_APT'\n{}WEFT_APT\n", weft_domain::SECURITY_UPDATES)));
-    assert!(boot.contains("apt-get install -y -qq unattended-upgrades"));
+    assert!(boot.contains("archive_packages unattended-upgrades\n"));
 }
 
 #[then(expr = "`weft servers list` shows the new server as {string}")]
