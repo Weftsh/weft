@@ -7,6 +7,9 @@ fn answers_only_the_agents_user() {
     // This test runs as root: a service for another user refuses it, and one for root answers.
     let fixture = Fixture::new(AGENT);
     let socket = fixture.dir.path().join("runtime.sock");
+    // A socket left by the service before this one refuses until this one takes its place, as this one's does between
+    // its `bind` and its `listen` (where a full gates run once caught the test).
+    drop(std::os::unix::net::UnixListener::bind(&socket).unwrap());
     let service = Arc::clone(fixture.service.as_ref().unwrap());
     let path = socket.clone();
     std::thread::spawn(move || service.serve(&path));
@@ -14,8 +17,12 @@ fn answers_only_the_agents_user() {
     let said = loop {
         match ServiceRuntime::connect(&socket) {
             Ok(_) => panic!("answered root, not the agent's user"),
+            // Nothing listens there yet: the agent's own calls wait through both (`not_listening`).
             Err(e)
-                if e.kind() == std::io::ErrorKind::NotFound && started.elapsed() < Duration::from_secs(5) =>
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+                ) && started.elapsed() < Duration::from_secs(5) =>
             {
                 std::thread::sleep(Duration::from_millis(20));
             }
