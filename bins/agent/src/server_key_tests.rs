@@ -57,6 +57,36 @@ fn takes_no_key_that_names_another_server_or_team_or_is_no_key() {
     assert_eq!(operators.bearer(), "Bearer an operator's agent token", "a token that names no server");
 }
 
+const INSTALL: &str = "wse1.team_a.srv_1.5.00cc";
+
+/// An install key (decision 0180) is answered with the server's own key, which takes its place for good.
+#[test]
+fn takes_its_own_key_in_place_of_the_install_key_it_started_with() {
+    let dir = TempDir::new("server-key-install");
+    let key = ServerKey::at_start(dir.path(), INSTALL);
+    for other in ["wsa1.team_a.srv_2.00bb", "wsa1.team_b.srv_1.00bb", "wse1.team_a.srv_1.6.00dd"] {
+        key.handed(other);
+        assert_eq!(key.bearer(), format!("Bearer {INSTALL}"), "{other:?}");
+    }
+    key.handed(NEW);
+    assert_eq!(key.bearer(), format!("Bearer {NEW}"));
+    assert_eq!(
+        ServerKey::at_start(dir.path(), INSTALL).bearer(),
+        format!("Bearer {NEW}"),
+        "and after a restart"
+    );
+}
+
+/// A server's own key is never given up for an install key, which would stop working once the own key is used.
+#[test]
+fn never_takes_an_install_key_in_place_of_its_own() {
+    let dir = TempDir::new("server-key-own");
+    let key = ServerKey::at_start(dir.path(), OLD);
+    key.handed(INSTALL);
+    assert_eq!(key.bearer(), format!("Bearer {OLD}"));
+    assert!(!dir.path().join(FILE).exists(), "nothing kept");
+}
+
 #[test]
 fn takes_the_key_an_answer_hands_over_and_nothing_from_one_that_hands_none() {
     let dir = TempDir::new("server-key-heard");
