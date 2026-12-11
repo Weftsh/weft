@@ -10,8 +10,8 @@ use crate::{corrupt, timestamp};
 macro_rules! server_columns {
     () => {
         "id, team, agent_version, first_seen, last_seen, memory_mb, standing, labels, address, \
-         ARRAY[updates_itself, router_down, edge_ready, builds_ahead, plain_processes], offline_since, cpus, \
-         router_key, bucket_away_since, bucket_away_why"
+         ARRAY[updates_itself, router_down, edge_ready, builds_ahead, plain_processes, takes_spreads], offline_since, \
+         cpus, router_key, bucket_away_since, bucket_away_why"
     };
 }
 pub(crate) use server_columns;
@@ -39,21 +39,29 @@ pub(crate) type ServerRow = (
 );
 
 /// What an agent said yes or no to, in the order `server_columns!` reads them: whether it updates itself, whether
-/// its router is down, whether it can add an edge address, whether it builds for other servers, and whether it runs
-/// apps as plain processes.
+/// its router is down, whether it can add an edge address, whether it builds for other servers, whether it runs
+/// apps as plain processes, and whether it takes spreads.
 struct Said {
     updates_itself: bool,
     router_down: bool,
     edge_ready: bool,
     builds_ahead: bool,
     plain_processes: bool,
+    takes_spreads: bool,
 }
 
 impl Said {
     fn read(flags: &[bool]) -> Result<Self, ServerStoreError> {
         match *flags {
-            [updates_itself, router_down, edge_ready, builds_ahead, plain_processes] => {
-                Ok(Self { updates_itself, router_down, edge_ready, builds_ahead, plain_processes })
+            [updates_itself, router_down, edge_ready, builds_ahead, plain_processes, takes_spreads] => {
+                Ok(Self {
+                    updates_itself,
+                    router_down,
+                    edge_ready,
+                    builds_ahead,
+                    plain_processes,
+                    takes_spreads,
+                })
             }
             _ => Err(unavailable(corrupt("servers", format!("{} of its agent's flags", flags.len())))),
         }
@@ -103,6 +111,7 @@ pub(crate) fn record(
         edge_ready: said.edge_ready,
         builds_ahead: said.builds_ahead,
         plain_processes: said.plain_processes,
+        takes_spreads: said.takes_spreads,
         router_key,
         offline_since: offline.map(timestamp),
         bucket_away: away_since.zip(away_why).map(|(since, why)| BucketAway { since: timestamp(since), why }),

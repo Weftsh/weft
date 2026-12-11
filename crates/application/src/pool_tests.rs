@@ -37,6 +37,7 @@ fn record(id: &str, memory_mb: u64, labels: &[&str], ago_ms: u64) -> ServerRecor
         edge_ready: false,
         builds_ahead: false,
         plain_processes: false,
+        takes_spreads: false,
         router_key: None,
         offline_since: None,
         bucket_away: None,

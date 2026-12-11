@@ -121,6 +121,7 @@ fn record(id: &str, last_seen_ms: u64, memory_mb: Option<u64>) -> ServerRecord {
         edge_ready: false,
         builds_ahead: false,
         plain_processes: false,
+        takes_spreads: false,
         router_key: None,
         offline_since: None,
         bucket_away: None,
