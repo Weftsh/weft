@@ -49,6 +49,7 @@ pub mod domain_record;
 pub mod domain_status;
 pub mod edge;
 pub mod env;
+pub mod failover;
 pub mod firewall;
 pub mod freeze;
 pub mod function_limits;
