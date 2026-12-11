@@ -109,6 +109,33 @@ async fn a_server_gone_offline_says_nothing_of_the_apps_it_served() {
 }
 
 #[tokio::test]
+async fn a_server_quiet_long_enough_to_fail_over_says_nothing_of_its_apps_while_still_online() {
+    let clock = Arc::new(ManualClock::at(1_000_000));
+    let (app, shop, revision, _) = shop(&clock).await;
+    agent(&app, "/v1/agent/claim", claim("srv_1")).await;
+    agent(&app, "/v1/agent/claim", claim("srv_2")).await;
+    let running = [said(&shop, &revision, "running", Some(1_000_000), None)];
+    agent(&app, "/v1/agent/apps", json!({"server": "srv_2", "apps": running})).await;
+    // srv_2 has been quiet as long as a failover waits (decision 0177), its app started again on srv_1, which says
+    // it holds it frozen: srv_2 still reads online, but its word, more awake, is from before the failover took its
+    // app.
+    clock.advance(weft_domain::failover::FAIL_AFTER);
+    agent(&app, "/v1/agent/claim", claim("srv_1")).await;
+    let frozen = [said(&shop, &revision, "frozen", Some(1_000_000), None)];
+    agent(&app, "/v1/agent/apps", json!({"server": "srv_1", "apps": frozen})).await;
+    let shown = app_of(&app).await;
+    assert_eq!((shown["state"].as_str(), shown["server"].as_str()), (Some("frozen"), Some("srv_1")));
+    let (_, servers) = authed(&app, Method::GET, "/v1/servers", None).await;
+    let of = |id: &str| servers.as_array().unwrap().iter().find(|s| s["id"] == id).cloned().unwrap();
+    assert_eq!(of("srv_1")["states"], json!({"frozen": 1}), "{servers}");
+    assert_eq!(
+        (of("srv_2")["status"].as_str(), of("srv_2").get("states")),
+        (Some("online"), None),
+        "{servers}"
+    );
+}
+
+#[tokio::test]
 async fn of_two_servers_serving_one_deployment_shows_the_one_that_runs_it() {
     let clock = Arc::new(ManualClock::at(1_000_000));
     let (app, shop, revision, _) = shop(&clock).await;

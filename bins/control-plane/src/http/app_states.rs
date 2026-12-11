@@ -8,7 +8,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, State};
 use weft_contracts::{AppView, AppsReport, StatesView};
 use weft_domain::{
-    Awake, Connection, ProjectId, ServerApp, ServerApps, ServerId, TeamId, Timestamp, most_awake,
+    Awake, ProjectId, ServerApp, ServerApps, ServerId, TeamId, Timestamp, failover, most_awake,
 };
 use weft_ports::{AppStateStore, AppStateStoreError, Clock};
 
@@ -64,14 +64,17 @@ pub(super) async fn record<S: Stores>(
     Ok(Json(serde_json::json!({ "kept": kept })))
 }
 
-/// What `team`'s servers said of their apps in the last three minutes, but for servers offline now: an offline
-/// server's word is older than its silence, and a failed one's apps may have started on another (decision 0177).
+/// What `team`'s servers said of their apps in the last three minutes, but for servers whose agent has been quiet as
+/// long as a failover waits, offline or not: their word is older than their silence, and a failed one's apps may
+/// have started on another by then (decision 0177).
 pub(super) async fn fresh<S: Stores>(state: &AppState<S>, team: &TeamId) -> Result<Vec<ServerApps>, Failure> {
-    let since = state.clock.now().as_millis().saturating_sub(FRESH_MS);
+    let now = state.clock.now();
+    let since = now.as_millis().saturating_sub(FRESH_MS);
     let words = state.app_states.read(team, Timestamp::from_millis(since)).await?;
     let servers = state.servers().list(team).await.map_err(super::agent::unavailable)?;
-    let offline = |id: &ServerId| servers.iter().any(|(s, c)| s.id == *id && *c == Connection::Offline);
-    Ok(words.into_iter().filter(|word| !offline(&word.server)).collect())
+    let cutoff = failover::cutoff(now);
+    let quiet = |id: &ServerId| servers.iter().any(|(s, _)| s.id == *id && s.last_seen <= cutoff);
+    Ok(words.into_iter().filter(|word| !quiet(&word.server)).collect())
 }
 
 /// What each of `project`'s deployments is doing, by revision, as the servers serving it last said: the most awake
