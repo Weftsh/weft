@@ -216,6 +216,23 @@ plane at the network it runs on (decision 0111). On a network of your own, `WEFT
 MinIO beside the control plane), `WEFT_SSH_PRIVATE_ADDRESSES=1` servers, and `WEFT_DNS_PRIVATE_ADDRESSES=1` custom
 domains.
 
+## How much the API takes
+
+Every control plane holds each caller of its API to a rate (decision 0184), counted alone by each control plane:
+
+| Setting | Whose calls | By default |
+| --- | --- | --- |
+| `WEFT_API_LIMIT` | each person (their sessions and personal tokens together) and each agent token | 1200/60 |
+| `WEFT_TEAM_API_LIMIT` | each team's people and agent tokens together | 6000/60 |
+| `WEFT_APP_API_LIMIT` | each app's own key | 6000/60 |
+| `WEFT_SERVER_API_LIMIT` | each server's agent | 6000/60 |
+
+Each is requests in seconds (`1200/60`) or `off`; a value it cannot read stops the control plane as it starts, naming
+the setting, and the first lines it prints say what it takes. A call over its rate is answered `429` with
+`Retry-After`; the CLI exits 9, and an agent waits and sends the call again, for up to a minute in all. The operator's
+token is never held back. Requests that name no caller (sign-in, webhooks, `/report`) are not counted: a flood of those
+is for what sits in front of the control plane.
+
 ## A hosted control plane
 
 What the operator of a control plane open to everyone (as weft.sh's is) turns on. Each is off when unset.

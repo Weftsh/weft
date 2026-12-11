@@ -822,4 +822,5 @@ client from it, or read it to see what a call returns. A refusal is always `{"co
 
 Every command takes `--json`, and exit codes say what happened: 0 success, 2 usage, 3 invalid input,
 4 unauthorized, 5 not found, 6 conflict, 7 control plane unreachable, 8 the team's plan is needed,
-9 the team's allowance for the day is spent.
+9 held back: the team's allowance for the day is spent, or more calls than the control plane takes a minute were sent
+(it says how long to wait).
