@@ -307,15 +307,21 @@ permission the key lacks: give the key that permission, or a new key with `weft 
 ### A server goes offline
 
 A server whose agent has not called for a minute reads offline: the team's activity log says so once (`weft activity`),
-and once more when it is back, and so does each address that confirmed for alerts. Its apps keep their last state:
-a server that cannot reach the control plane is often still serving, so nothing is moved off it unasked, and deploys
-to it wait until it is back. `weft servers diagnose <id>` bundles what Weft knows of it.
+and once more when it is back, and so does each address that confirmed for alerts. A server that cannot reach the
+control plane is often still serving, so while its router answers, its apps keep their last state and deploys to it
+wait until it is back. Once its agent has been quiet half a minute and its router answers nothing from outside either,
+it has failed (decision 0177): its apps start at once on the team's other servers that have room, one at a time, each
+told in the activity log, and Weft's names for them point there within seconds. A production a custom domain reaches
+by the failed server's address starts elsewhere too, and its entry says which record to point where. An app no other
+server has room for waits, counted by the autoscaler as one waiting for a server. The entry that says the server went
+offline says which of these became of its apps. `weft servers diagnose <id>` bundles what Weft knows of it.
 
 On the server, `systemctl status weft-agent weft-router` and their journals say what stopped. A server that restarts
 starts both again and serves its apps as before. To move its apps to the team's other servers while it still serves,
 `weft servers drain <id>` moves them one at a time with no request failing; `weft servers undrain <id>` stops it. A
-drain needs the server's agent to take part, so a server that never comes back keeps its apps placed on it: they
-cannot yet be started elsewhere without it, and the server cannot be removed while they are there.
+drain needs the server's agent to take part; a server that never comes back has failed, and its apps have started
+elsewhere without it. A failed server that comes back finds them gone: its agent stops what it still ran of them, and
+it takes new apps again. What an app wrote to its own folder there stays on that server alone (decision 0082).
 
 ### A certificate is not issued
 

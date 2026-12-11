@@ -67,8 +67,11 @@ server's row in the dashboard does. Agents
 report their server's memory and processors; `WEFT_MEMORY_MB` and `WEFT_CPUS` on an agent offer apps less than the
 whole server (the autoscaler weighs apps' CPU against the processors, decision 0093). A server
 whose agent has not called for a minute shows as offline, and its team is told once in the activity log (`weft
-activity`), and once more when it is back: its apps keep serving as they were, and deploys to it wait until it is
-back (decision 0074). A server
+activity`), and once more when it is back. While its router still answers, its apps keep serving as they were and
+deploys to it wait until it is back (decision 0074). Once its agent has been quiet half a minute and its router
+answers nothing either, the server has failed: its apps start at once on the team's other servers that have room,
+each one told in the activity log, and their names point there within seconds. An app no other server has room for
+waits for one, which the autoscaler adds when a cloud is connected (decision 0177). A server
 takes production apps, previews and builds until you say otherwise: `weft servers label srv_2 preview` keeps
 production off it. Label one or more servers `build`, the others `prod` or `preview`, and connect a bucket, and every
 deploy is built on a build server and kept in the bucket, and the server that runs it takes it from there and is ready
