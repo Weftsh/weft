@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use weft_domain::CustomDomain;
+use weft_domain::{CustomDomain, failover};
 use weft_ports::DomainStore;
 
 use super::*;
@@ -88,4 +88,31 @@ fn nothing_lingers_once_the_domain_goes_production_comes_back_or_the_server_is_r
     assert_eq!(world.lingering().len(), 1);
     block_on(world.servers.retire(&server("srv_1"))).unwrap();
     assert!(world.lingering().is_empty(), "a removed server forwards nothing");
+}
+
+#[test]
+fn a_move_a_failure_ended_after_its_switch_leaves_its_domains_on_the_server_it_left() {
+    let world = World::new();
+    world.connected("srv_1", 2048);
+    world.connected("srv_2", 4096);
+    world.runs("shop", "srv_1");
+    let apex = CustomDomain::parse("shop.example", &[]).unwrap();
+    block_on(world.domains.add(&ProjectId::parse("shop").unwrap(), &apex)).unwrap();
+    let shop = world.drain("srv_1").unwrap().moving.unwrap();
+    for (from, step) in [("srv_2", MoveStep::Staged), ("srv_1", MoveStep::Stopped)] {
+        assert!(world.report(from, &shop.id, step));
+    }
+    assert_eq!((world.where_is("shop"), world.phase(&shop.id)), ("srv_2".to_owned(), MovePhase::Switched));
+    world.clock.advance(Duration::from_secs(31));
+    world.connected("srv_1", 2048);
+    world.connected("srv_3", 4096);
+    let placed = block_on(world.servers.placements()).unwrap().remove(0);
+    let now = world.clock.now();
+    let to = server("srv_3");
+    let failing = world.servers.fail_over(&placed, &to, failover::cutoff(now), now, "srv_2 failed");
+    assert!(block_on(failing).unwrap(), "srv_2 failed with shop on it");
+    assert_eq!(world.phase(&shop.id), MovePhase::Cancelled);
+    let forwards =
+        vec![("srv_1".to_owned(), "srv_3".to_owned(), "shop".to_owned(), vec!["shop.example".to_owned()])];
+    assert_eq!(world.lingering(), forwards, "the apex still reaches srv_1, which sends it on to srv_3");
 }

@@ -21,6 +21,19 @@ Feature: A failed server's apps start elsewhere
     When Weft looks at its servers
     Then `weft activity` says once "srv_1 went offline and its router was not reached: any apps it ran were started again on the team's other servers"
 
+  Scenario: An app moving onto a server that fails starts on another, and its move stops
+    Given srv_1 with 1024 MB runs shop's production
+    And srv_2 with 2048 MB is connected
+    And srv_3 with 1024 MB is connected
+    When I run `weft servers drain srv_1`
+    Then shop's production is served by srv_2
+    When srv_2 fails
+    And a minute passes
+    And Weft looks for failed servers
+    Then shop's production is served by srv_3
+    And `weft activity` says once "stopped moving shop's production from srv_1 to srv_2"
+    And `weft activity` says once "started shop's production again on srv_3: srv_2 stopped answering"
+
   Scenario: A server cut off from the control plane, its router still answering, keeps its apps
     Given srv_1 with 1024 MB runs shop's production
     And srv_2 with 1024 MB is connected

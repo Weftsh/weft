@@ -38,8 +38,9 @@ where
 {
     /// Every production of the team that moved off a server it has not removed, onto another, with custom domains
     /// that reach it by an address: those the server it left forwards. Only the newest move of each production off
-    /// each server counts, and only once it is over: one in flight forwards through its own window, and one
-    /// cancelled left production where it was.
+    /// each server counts, and only once it is over: one in flight forwards through its own window. One cancelled
+    /// before its switch left production where it was, which no server forwards to itself; one ended after it, by a
+    /// failure of the server it moved to (decision 0177), leaves its domains on the server it left, as one done does.
     pub async fn lingering(&self) -> Result<Vec<Lingering>, MoveError> {
         let pinned = pinned_productions(self.domains, self.published).await?;
         if pinned.is_empty() {
@@ -75,7 +76,9 @@ where
                 if !seen.insert(moved.project.clone()) {
                     continue;
                 }
-                let (Some(domains), MovePhase::Done) = (pinned.get(&moved.project), moved.phase) else {
+                let (Some(domains), MovePhase::Done | MovePhase::Cancelled) =
+                    (pinned.get(&moved.project), moved.phase)
+                else {
                     continue;
                 };
                 let Some(to) = runs_on(&moved.project).filter(|to| to != &record.id) else { continue };

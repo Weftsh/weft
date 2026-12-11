@@ -42,13 +42,21 @@ to go, the failed server coming back, and the crons of an app that has moved?
   - that server's agent has still not called since the cutoff, and the server is not retired;
   - the target stands active, is the same team's, and its agent has called since the cutoff;
   - the target still has room for the app, counting what is placed on it and what booked moves hold there;
-  - no move of the app is under way.
+  - no move of the app holds room: one booked or staged is cancelled first (below), and its target's room with it.
 
   The placement then records when it moved. In Postgres this runs under the advisory lock the moves take, in one
   transaction, with the failed server's row locked too: an agent's call takes no advisory lock, so the row lock is
   what makes it land wholly before or after the check. Before any of it, the control plane cancels every move booked
   or staged that leaves or takes the failed server, since neither end can finish it. A drain whose target failed goes
   on to another server; one off the failed server ends with its apps started elsewhere.
+- **A move whose target failed after the switch ends with the failover.** Once a move has switched, the app is placed
+  on its target, so a target that fails then is the failed server, and the app on it starts elsewhere like any other.
+  The move ends in the same compare-and-set, stored as cancelled with why, whether it had switched or started: left
+  as it was, it would hold the app, or end "done" saying the app runs on a server that has failed, and the server it
+  left would forward to that server. Its entry says so before the app's own: "stopped moving shop's production from
+  srv_a to srv_b" (detail: "srv_b failed: …"). The server it left forwards nothing more for it, except a production's
+  custom domains on its address, which it sends on to wherever production runs now, as after a move that ended
+  (decision 0071). Ending a move this way is the failover's alone: no report or step of the moves loop can.
 - **A production that a custom domain reaches by the failed server's address starts elsewhere too.** It cannot serve
   where it is. Only the domain's owner can point the domain at the new server, so the entry for that app says which
   record to point where, as a drain's does (decision 0071).
@@ -104,6 +112,13 @@ down. TLC holds these claims:
 - `NoDoubleCron`: no two servers fire an app's crons at the same moment.
 - `OffAInTheEnd`: once A stays dead with its router silent, every app ends up off it.
 
+`specs/tla/Moves.tla` models a move caught by a failure (`MovesFailMC`): either end may die at any step of it, and the
+failover takes the app off wherever it is placed. TLC holds that the move's phase follows the placement
+(`PhaseFollowsPlacement`), that a cancelled move's app runs on a live server or moves on (`RunsAgain`), and that the
+app ends on a live server whatever dies (`AppRecovers`). Three naive versions must break: `blocked`, the store refusing
+an app whose move has switched, as it first did; `unended`, the failover moving the app and leaving its move switched;
+and `uncancelled`, nothing cancelling a booked move whose ends died.
+
 Five naive versions must break:
 
 - `stale`: the store takes the plane's read of who is quiet.
@@ -117,6 +132,9 @@ Five naive versions must break:
 - Decision 0074 holds only for a server that is cut off: its apps keep their last state. A failed server's apps start
   elsewhere.
 - `MoveStore` gains `fail_over`. No column is added: a failover moves a placement and records when.
+- A move ended by a failure is stored as `cancelled`, a phase every release reads, so going back a release needs
+  nothing (decision 0175). A cancelled move now may have switched: a production's custom domains linger on the server
+  it left after one, as after a move that ended.
 - Crons no longer run on time while a server's agent cannot reach the control plane, whether the control plane is
   down or the server is cut off: each missed one is called once when the agent reaches it again, if the app is still
   placed on that server. Before, they ran on time from the last table, which a failover would make wrong.
