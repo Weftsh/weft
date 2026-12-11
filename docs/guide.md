@@ -149,6 +149,26 @@ way finish), and `weft servers destroy` refuses a server that still runs any. Se
 is given up on and destroyed, and a server whose creation went unanswered keeps its place under the limit until
 the provider is asked what it holds, so nothing is billed unseen or made twice (decision 0038).
 
+### A busy production on several servers
+
+A production that keeps its server busy, by the same signs as above, also runs on another of the team's servers: a
+spread (decision 0178). It needs no cloud: the autoscaler spreads across the servers the team has, and on a team
+with a cloud connected it spreads to a quiet server before it moves an app there. The server the production
+was placed on stays its home, which builds it and runs its crons, workers, background jobs and one-off commands; a
+spread runs only its web processes, from the same build (taken from the bucket, or built there from the same commit
+when the team has none). Weft's names point at the home and every spread serving, so visitors are shared between
+them, and a router whose own replicas cannot serve a request yet, a spread still starting, sends it on to another
+of the app's servers over the encrypted channel between the team's routers. `weft activity` says "spreading shop's
+production from srv_1 to srv_2", with the figures; `weft servers list` reads "shop (spread from srv_1)" under srv_2,
+with ", starting" or ", leaving" while it is either, and `weft deployments list shop` and the dashboard say
+"running on srv_1 and srv_2".
+
+Once every server the production runs on is quiet again, and its requests are not rising, its newest spread leaves
+("shop's production leaves srv_2"): the names stop pointing at it, it serves whatever still reaches it for ten
+minutes, and then it stops. `weft servers drain` ends a server's spreads the same way. The autoscaler waits five
+minutes after each change before the next, so a spread and its end never flap. Previews and private projects never
+spread, and a server whose agent is from before spreads gets none until it is updated.
+
 ### One address for every app (edge mode)
 
 With servers in a connected account, edge mode gives every app one address that survives a server (decision
