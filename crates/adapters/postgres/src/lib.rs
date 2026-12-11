@@ -22,6 +22,7 @@ mod edges;
 mod env;
 mod firewall;
 mod idempotency;
+mod install_keys;
 mod installations;
 mod jobs;
 mod keyed;

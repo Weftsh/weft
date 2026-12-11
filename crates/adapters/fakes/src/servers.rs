@@ -10,8 +10,8 @@ use weft_ports::{ServerStore, ServerStoreError};
 use crate::lock;
 
 /// Servers, their connections, the placements of apps on them, the moves between them (`crate::moves`), each
-/// team's edge (`crate::edges`), the DNS-01 challenges servers asked for (`crate::challenges`) and productions'
-/// spreads (`crate::spreads`).
+/// team's edge (`crate::edges`), the DNS-01 challenges servers asked for (`crate::challenges`), productions'
+/// spreads (`crate::spreads`) and how far each server's install keys have gone (`crate::install_keys`).
 #[derive(Debug, Default)]
 pub struct MemoryServers(
     pub(crate) Mutex<BTreeMap<ServerId, ServerRecord>>,
@@ -24,6 +24,8 @@ pub struct MemoryServers(
     pub(crate) Mutex<BTreeMap<ServerId, weft_ports::KeyId>>,
     /// Productions' spreads, by project and server (`crate::spreads`).
     pub(crate) Mutex<BTreeMap<(ProjectId, ServerId), weft_domain::Spread>>,
+    /// How far each server's install keys have gone, by server and team (`crate::install_keys`).
+    pub(crate) Mutex<BTreeMap<(ServerId, TeamId), weft_domain::InstallStamps>>,
 );
 
 /// A placement's key, in the order `placements` lists them: by project, then environment by name.
@@ -280,5 +282,6 @@ mod tests {
     weft_testkit::server_store_contract!((MemoryServers::default(), ()));
     weft_testkit::move_store_contract!((MemoryServers::default(), ()));
     weft_testkit::keyed_servers_contract!((MemoryServers::default(), ()));
+    weft_testkit::install_key_store_contract!((MemoryServers::default(), ()));
     weft_testkit::spread_store_contract!((MemoryServers::default(), ()));
 }

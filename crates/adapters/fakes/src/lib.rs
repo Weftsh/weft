@@ -36,6 +36,7 @@ mod ids;
 mod image_builder;
 mod images;
 mod importer;
+mod install_keys;
 mod jobs;
 mod keyed;
 mod logs;

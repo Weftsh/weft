@@ -190,6 +190,21 @@ fn holds_the_app_to_its_limits_and_raises_them_in_place() {
     }
 }
 
+/// runsc mounts a network namespace of its own in its state folder (`null-netns`); a test's folder that kept it would
+/// stay for good, and a later test given the same name, by a process id come round again, would start in it.
+#[test]
+fn leaves_nothing_mounted_in_its_folder_once_dropped() {
+    let fixture = fixture();
+    let dir = fixture.dir.path().to_owned();
+    assert_eq!(output_of(&fixture, "echo ran"), "ran\n");
+    drop(fixture);
+    let mounts = std::fs::read_to_string("/proc/self/mountinfo").unwrap();
+    let inside =
+        mounts.lines().filter_map(|line| line.split(' ').nth(4)).filter(|at| Path::new(at).starts_with(&dir));
+    assert_eq!(inside.collect::<Vec<_>>(), Vec::<&str>::new());
+    assert!(!dir.exists(), "{} is still there", dir.display());
+}
+
 #[test]
 fn says_why_a_frozen_app_is_stopped_rather_than_snapshotted() {
     let fixture = fixture();
