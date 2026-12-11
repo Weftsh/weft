@@ -53,6 +53,7 @@ mod routing_calls;
 mod routing_edge;
 mod routing_moves;
 mod routing_routers;
+mod routing_spreads;
 mod routing_table;
 mod runs;
 mod secret_key;
@@ -318,6 +319,8 @@ mod runs_tests;
 mod server_list_tests;
 #[cfg(test)]
 mod smoke_tests;
+#[cfg(test)]
+mod spreads_tests;
 #[cfg(test)]
 mod uploads_tests;
 #[cfg(test)]

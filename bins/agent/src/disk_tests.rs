@@ -40,6 +40,8 @@ fn routes(revisions: &[&str]) -> RoutingTable {
         environment: RouteEnvironment::Production,
         freeze_after_seconds: None,
         moving: None,
+        spread_from: None,
+        servers: Vec::new(),
     });
     RoutingTable { routes: routes.collect(), ..RoutingTable::default() }
 }

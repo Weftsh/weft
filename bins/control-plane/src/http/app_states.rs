@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Extension, State};
-use weft_contracts::{AppView, AppsReport, StatesView};
+use weft_application::SpreadsServed;
+use weft_contracts::{AppView, AppsReport, ErrorCode, StatesView};
 use weft_domain::{
     Awake, ProjectId, ServerApp, ServerApps, ServerId, TeamId, Timestamp, failover, most_awake,
 };
@@ -22,13 +23,14 @@ pub(super) const FRESH_MS: u64 = 3 * 60_000;
 
 impl From<AppStateStoreError> for Failure {
     fn from(error: AppStateStoreError) -> Self {
-        Self::new(weft_contracts::ErrorCode::Unavailable, error.to_string())
+        Self::new(ErrorCode::Unavailable, error.to_string())
     }
 }
 
 /// Keeps an agent's word on the apps its server serves, in place of what that server said before. An app of a
 /// project that is not its team's (decision 0041), of a revision that is not one of the project's deployments, or in
-/// a state that is not one, is left out; the answer counts those kept.
+/// a state that is not one, is left out; the answer counts those kept. A spread starting on the server serves once
+/// its word says the production's current revision runs there.
 pub(super) async fn record<S: Stores>(
     State(state): State<AppState<S>>,
     Extension(agent): Extension<AgentCaller>,
@@ -60,7 +62,16 @@ pub(super) async fn record<S: Stores>(
         }
     }
     let kept = apps.len();
-    state.app_states.record(&agent.team, ServerApps { server, at: state.clock.now(), apps }).await?;
+    let said = ServerApps { server, at: state.clock.now(), apps };
+    state.app_states.record(&agent.team, said.clone()).await?;
+    // A spread starting here serves once its production's current revision runs here (decision 0178): the names and
+    // the app's other routers then send to it, so every server of the team reads its table again.
+    let spreads = SpreadsServed { servers: &*state.servers, deployments: &*state.deployments };
+    let served =
+        spreads.said(&said).await.map_err(|error| Failure::new(ErrorCode::Unavailable, error.to_string()))?;
+    if !served.is_empty() {
+        state.changes.announce(Some(&agent.team)).await;
+    }
     Ok(Json(serde_json::json!({ "kept": kept })))
 }
 

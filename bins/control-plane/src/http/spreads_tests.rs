@@ -1,0 +1,190 @@
+//! A production spread across its team's servers (decision 0178), as the control plane tells each server its part
+//! and takes what their agents say of the app.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode, header};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use tower::ServiceExt;
+use weft_adapter_fakes::ManualClock;
+use weft_domain::{ProjectId, ServerId, Spread, SpreadPhase, TeamId, failover};
+use weft_ports::{Clock, SpreadStore};
+
+use super::router;
+use super::tests::{AGENT_TOKEN, State, agent, authed, call, state};
+
+const NOW: u64 = 1_000_000;
+
+struct Plane {
+    state: State,
+    app: Router,
+    /// shop's id, and its production's revision.
+    project: String,
+    revision: String,
+}
+
+fn key(of: &str) -> String {
+    format!("ed25519:{}", of.repeat(32))
+}
+
+impl Plane {
+    /// `server`'s routing table, and its `ETag`.
+    async fn table(&self, server: &str) -> (Value, String) {
+        let request = Request::builder()
+            .uri(format!("/v1/agent/routes?server={server}"))
+            .header(header::AUTHORIZATION, format!("Bearer {AGENT_TOKEN}"))
+            .body(Body::empty())
+            .unwrap();
+        let response = self.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let etag = response.headers()[header::ETAG].to_str().unwrap().to_owned();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        (serde_json::from_slice(&body).unwrap(), etag)
+    }
+
+    /// The route on `host` in `server`'s table, if it routes it.
+    async fn route(&self, server: &str, host: &str) -> Option<Value> {
+        let (table, _) = self.table(server).await;
+        table["routes"].as_array().unwrap().iter().find(|r| r["host"] == host).cloned()
+    }
+
+    /// The other servers serving shop's production that `server`'s table names, by id.
+    async fn others(&self, server: &str) -> Vec<String> {
+        let route = self.route(server, "shop.weft.test").await.unwrap();
+        let servers = route.get("servers").and_then(Value::as_array).cloned().unwrap_or_default();
+        servers.iter().map(|s| s["id"].as_str().unwrap().to_owned()).collect()
+    }
+
+    /// `server` says shop's production is in `awake` there.
+    async fn says(&self, server: &str, awake: &str) {
+        let apps = json!([{"project": self.project, "revision": self.revision, "state": awake}]);
+        let (status, kept) =
+            agent(&self.app, "/v1/agent/apps", json!({"server": server, "apps": apps})).await;
+        assert_eq!(status, StatusCode::OK, "{kept}");
+    }
+
+    /// shop's spread on srv_2 is made, as the autoscaler makes one.
+    async fn spread(&self) {
+        let now = self.state.clock.now();
+        let spread = Spread {
+            team: TeamId::first(),
+            project: ProjectId::parse(&self.project).unwrap(),
+            server: ServerId::parse("srv_2").unwrap(),
+            memory_mb: 512,
+            phase: SpreadPhase::Starting,
+            made_at: now,
+            left_at: None,
+        };
+        assert!(self.state.servers.spread(spread, failover::cutoff(now)).await.unwrap(), "spread");
+    }
+
+    async fn phase(&self) -> Option<SpreadPhase> {
+        let spreads = self.state.servers.spreads().await.unwrap();
+        spreads.into_iter().find(|s| s.server.as_str() == "srv_2").map(|s| s.phase)
+    }
+}
+
+/// shop's production, built and running on srv_1, at 203.0.113.1, beside srv_2, at 203.0.113.2, which takes spreads;
+/// each said its router's key.
+async fn plane() -> Plane {
+    let mut state = state();
+    state.clock = Arc::new(ManualClock::at(NOW));
+    let app = router(state.clone());
+    authed(&app, Method::POST, "/v1/projects", Some(json!({"name": "shop", "repo": "acme/shop"}))).await;
+    authed(&app, Method::POST, "/v1/projects/shop/domains", Some(json!({"domain": "shop.example.com"})))
+        .await;
+    let (_, started) = authed(&app, Method::POST, "/v1/projects/shop/deployments", None).await;
+    let first =
+        json!({"server": "srv_1", "memory_mb": 2048, "address": "203.0.113.1", "router_key": key("a1")});
+    let (_, claimed) = agent(&app, "/v1/agent/claim", first).await;
+    let job = claimed["job"]["id"].as_str().unwrap();
+    let built = json!({"server": "srv_1", "succeeded": true, "commit": "c".repeat(40)});
+    agent(&app, &format!("/v1/agent/jobs/{job}/report"), built).await;
+    let second = json!({"server": "srv_2", "memory_mb": 4096, "address": "203.0.113.2", "spreads": true,
+                        "router_key": key("b2")});
+    agent(&app, "/v1/agent/claim", second).await;
+    let (_, project) = authed(&app, Method::GET, "/v1/projects/shop", None).await;
+    let id = |v: &Value| v["id"].as_str().unwrap().to_owned();
+    Plane { state, app, project: id(&project), revision: id(&started) }
+}
+
+#[tokio::test]
+async fn a_spread_runs_its_production_from_its_home_and_is_named_by_the_home_once_its_server_says_it_runs() {
+    let plane = plane().await;
+    assert_eq!(plane.route("srv_2", "shop.weft.test").await, None, "shop runs on srv_1 alone");
+    plane.spread().await;
+
+    let spread = plane.route("srv_2", "shop.weft.test").await.expect("srv_2 runs shop's production");
+    assert_eq!(spread["spread_from"], "srv_1", "its web processes alone");
+    assert_eq!(spread["servers"], json!([{"id": "srv_1", "address": "203.0.113.1"}]));
+    let domain = plane.route("srv_2", "shop.example.com").await.expect("and answers on its custom domain");
+    assert_eq!(domain["spread_from"], "srv_1");
+    let home = plane.route("srv_1", "shop.weft.test").await.unwrap();
+    assert!(
+        home.get("spread_from").is_none() && home.get("servers").is_none(),
+        "not while it starts: {home}"
+    );
+
+    plane.says("srv_2", "waking").await;
+    assert_eq!(plane.phase().await, Some(SpreadPhase::Starting), "not yet up");
+    plane.says("srv_2", "running").await;
+    assert_eq!(plane.phase().await, Some(SpreadPhase::Serving));
+    let home = plane.route("srv_1", "shop.weft.test").await.unwrap();
+    let named = json!([{"id": "srv_2", "address": "203.0.113.2", "runs": [plane.revision]}]);
+    assert_eq!(home["servers"], named, "its router may send on to srv_2 now");
+    let (table, _) = plane.table("srv_1").await;
+    let routers: Vec<_> = table["routers"].as_array().unwrap().iter().map(|r| r["id"].clone()).collect();
+    assert_eq!(routers, [json!("srv_2")], "with srv_2's key, for the channel between them");
+
+    plane.says("srv_1", "running").await;
+    let spread = plane.route("srv_2", "shop.weft.test").await.unwrap();
+    assert_eq!(spread["servers"][0]["runs"], json!([plane.revision]), "what srv_1's agent said");
+    assert_eq!(plane.others("srv_2").await, ["srv_1"], "never itself");
+}
+
+#[tokio::test]
+async fn a_held_claim_is_answered_at_once_when_a_spread_starts_serving() {
+    let plane = plane().await;
+    plane.spread().await;
+    let (_, etag) = plane.table("srv_1").await;
+    let (app, hello) = (plane.app.clone(), json!({"server": "srv_1", "wait_seconds": 20, "routes": etag}));
+    let held = tokio::spawn(async move {
+        let started = Instant::now();
+        let (_, answer) = call(&app, Method::POST, "/v1/agent/claim", Some(hello), Some(AGENT_TOKEN)).await;
+        (answer, started.elapsed())
+    });
+    while plane.state.changes.held(&TeamId::first()) == 0 {
+        tokio::task::yield_now().await;
+    }
+    plane.says("srv_2", "running").await;
+    let (answer, took) = held.await.unwrap();
+    assert_eq!(answer["changed"], true, "{answer}");
+    assert!(
+        took < Duration::from_secs(10),
+        "answered when the spread served, not when the hold ran out: {took:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_spread_of_a_production_made_private_since_runs_nowhere_but_its_home() {
+    let plane = plane().await;
+    plane.spread().await;
+    let removed =
+        authed(&plane.app, Method::DELETE, "/v1/projects/shop/domains/shop.example.com", None).await;
+    assert_eq!(removed.0, StatusCode::OK, "{}", removed.1);
+    let (status, made) =
+        authed(&plane.app, Method::PUT, "/v1/projects/shop/access/private", Some(json!({"private": "on"})))
+            .await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    let (table, _) = plane.table("srv_2").await;
+    assert_eq!(table.get("private"), None, "its callers reach it at one server: {table}");
+    assert_eq!(plane.route("srv_2", "shop.weft.test").await, None);
+    plane.says("srv_2", "running").await;
+    let (home, _) = plane.table("srv_1").await;
+    let private = &home["private"].as_array().unwrap()[0];
+    assert!(private.get("servers").is_none(), "{private}");
+}

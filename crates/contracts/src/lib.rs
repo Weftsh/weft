@@ -9,6 +9,7 @@ pub mod agent;
 pub mod agent_calls;
 pub mod agent_jobs;
 pub mod agent_moves;
+pub mod agent_spreads;
 pub mod agents;
 pub mod alerts;
 pub mod answers;
@@ -97,6 +98,7 @@ pub use agent_calls::{
 };
 pub use agent_jobs::{AssignedDelivery, Deliveries, DeliveryClaim, DeliveryReport, MOST_DELIVERING};
 pub use agent_moves::{MoveReached, MoveReport, RouteMove};
+pub use agent_spreads::RouteServer;
 pub use agents::{RolloutView, StuckView, TookView, Update};
 pub use alerts::{AddAlertAddress, AlertAddressAdded, AlertAddressRemoved, AlertAddressView};
 pub use app_states::{APPS_ROUTE, AppView, AppsReport, ReportedApp, RoomView, SeenApp, StatesView};
