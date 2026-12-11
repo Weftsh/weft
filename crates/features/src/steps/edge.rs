@@ -78,7 +78,7 @@ fn it_carries(world: &mut Weft, address: String) {
 fn it_passes(world: &mut Weft, host: String, to: String) {
     let table = world.routing_table.as_ref().expect("no server asked for its routing table");
     let role = table.edge.as_ref().unwrap_or_else(|| panic!("not an edge server: {table:?}"));
-    let pass = EdgePass { host, to: to.parse().unwrap() };
+    let pass = EdgePass::to(host, to.parse().unwrap());
     assert!(role.passes.contains(&pass), "{pass:?} in {:?}", role.passes);
 }
 

@@ -71,7 +71,7 @@ impl EdgeParts {
         let mut passes: Vec<EdgePass> = elsewhere
             .iter()
             .filter_map(|(host, project, environment)| {
-                to(project, *environment).map(|to| EdgePass { host: host.clone(), to })
+                to(project, *environment).map(|to| EdgePass::to(host.clone(), to))
             })
             .collect();
         passes.sort();

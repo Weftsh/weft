@@ -87,10 +87,7 @@ mod tests {
             forwarders: vec![IpAddr::from([198, 51, 100, 1])],
             edge: Some(EdgeRole {
                 address: IpAddr::from([203, 0, 113, 50]),
-                passes: vec![EdgePass {
-                    host: "a.weft.test".to_owned(),
-                    to: IpAddr::from([198, 51, 100, 3]),
-                }],
+                passes: vec![EdgePass::to("a.weft.test", IpAddr::from([198, 51, 100, 3]))],
             }),
             ..RoutingTable::default()
         };

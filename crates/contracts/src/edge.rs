@@ -45,14 +45,29 @@ pub struct EdgeRole {
     /// The edge address: the agent lists it in `<data>/edge/addresses`, for the server's root unit to add.
     pub address: core::net::IpAddr,
     /// The team's hosts whose apps run on other servers: the router passes their connections on, each to the server
-    /// that runs it.
+    /// that runs it; and those of a production spread across servers (decision 0178), to each of them in turn.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub passes: Vec<EdgePass>,
 }
 
-/// A host an edge server passes on, and the address of the server that runs its app.
+/// A host an edge server passes on, and the address of the server that runs its app: for a production spread across
+/// the team's servers (decision 0178), each server serving it takes its turn, this one too where it serves it. Only
+/// an edge server whose agent takes spreads is given more than `to`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct EdgePass {
     pub host: String,
     pub to: core::net::IpAddr,
+    /// The other servers serving the app, each taking its turn after `to`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<core::net::IpAddr>,
+    /// Whether this server serves the app too, and answers its own turn.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub here: bool,
+}
+
+impl EdgePass {
+    /// `host` passed on to the one server at `to` that runs its app.
+    pub fn to(host: impl Into<String>, to: core::net::IpAddr) -> Self {
+        Self { host: host.into(), to, also: Vec::new(), here: false }
+    }
 }
