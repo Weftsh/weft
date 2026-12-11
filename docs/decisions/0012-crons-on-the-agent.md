@@ -1,6 +1,6 @@
 # 0012: Crons run on the agent that serves production, at most once per server
 
-Date: 2026-12-02. Status: accepted.
+Date: 2026-12-02. Status: accepted; what an agent that cannot reach the control plane fires changed by decision 0177.
 
 ## Question
 
@@ -29,7 +29,9 @@ path, as on Vercel", and weft.sh says they carry over as written. Until now they
 ## Why
 
 - Apps keep serving when the control plane is down, and so do their crons: the agent uses the last routing
-  table when it cannot fetch a new one, and production cannot move while the control plane is down.
+  table when it cannot fetch a new one, and production cannot move while the control plane is down. Since decision
+  0177 production can move off a server that is cut off, so an agent that cannot fetch a table fires nothing, and
+  calls each cron it missed once when it next fetches one.
 - The agent already knows which builds it runs; no new job type, queue or control-plane timer is needed.
 
 ## What this gives up

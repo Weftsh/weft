@@ -1,6 +1,6 @@
 # 0095: Crons that run a command, in a one-off container on production's server
 
-Date: 2026-12-06. Status: accepted.
+Date: 2026-12-06. Status: accepted; what an agent that cannot reach the control plane runs changed by decision 0177.
 
 ## Question
 
@@ -26,8 +26,9 @@ what happens when one is still running at its next time?
   with no command after it, stops the deploy with the line it is on.
 - **Where it runs.** On the server that serves production, as a path cron is called (decision 0012), by the same
   once-a-minute check and watermark: at most once a minute per server, never for a preview, and a server that was down
-  runs a missed one once when it is back. It does not go through the control plane: crons keep running while it is
-  down, as they do today.
+  runs a missed one once when it is back. It does not go through the control plane, but since decision 0177 it runs
+  only from a routing table fetched in the same check: while the control plane is down, a missed run is run once
+  when it is back.
 - **How it runs.** As `weft run` runs a command: `sh -c` in a throwaway copy of production's build, in a container of
   its own where builds run in one, with the variables production runs with as its server kept them and the server's
   public identity key, no `PORT`, held to a build's limits and time limit; an app built from a Dockerfile runs it in a

@@ -25,6 +25,7 @@ Two kinds of specification live here, and both are executable.
 | `Allowance.tla` | How many projects, or servers, a team adds in a day on a hosted control plane (decision 0088; `crates/ports/src/allowance.rs`, both stores): control planes taking a slot in the team's allowance and then adding the thing, giving the slot back when it is refused after all, or stopping between the two; things removed; time passing | **Yes**, every CI run that touches a spec: every state of `AllowanceMC` (32,325 of them: two planes, three things, two a window of two ticks, the clock to four). Two naive versions must break: a count and a write in two steps, and a count of what is there now |
 | `Takedown.tla` | Taking an app down and putting it back (decision 0089; `crates/ports/src/abuse.rs`, both stores, `crates/application/src/names.rs`): the operator taking a project down and restoring it, the reputation check on every control plane taking down what Web Risk lists, control planes' DNS passes reading where apps run and publishing part way through each other's, a deploy let through before the takedown going live after it, and the listing coming and going | **Yes**, every CI run that touches a spec: every state of `TakedownMC` (262 of them: two planes making passes, two running the check), with passes fair. Two naive versions must break: a check that reads and writes in two steps, and a takedown that removes the name once while the zone ignores takedowns |
 | `ServerOffline.tla` | A server going offline and coming back, told to its team once each (decision 0074; `crates/ports/src/servers.rs`, both stores, `crates/application/src/offline.rs`): control planes looking at the server with no lock between them while its agent stops and starts calling | **Yes**, every CI run that touches a spec: every state of `ServerOfflineMC` (506 of them: two planes, the agent starting or stopping four times), deadlock checking on. Two naive versions must break: a plane that writes what it decided from its own read, and a store that takes the plane's read of the last call |
+| `ServerFailover.tla` | A failed server's apps started on the team's other servers (decision 0177): control planes reading where apps are, which servers' agents are quiet and whether the server's router answers, choosing an app and a target with room, and asking the store to fail it over, while the server's agent dies or is cut off and comes back, its router stops and answers again, and every control plane goes down and comes back; agents firing crons only from a table fetched in the same check | **Yes**, every CI run that touches a spec: every state of `ServerFailoverMC` (13,812 of them: two planes, two apps on one server, two servers with room for one each, four changes), with every app off a dead server in the end. Five naive versions must break: a store that takes the plane's read of who is quiet, one that does not check where the app is, one that does not count room again, an agent that fires crons from its last table while cut off, and a control plane that fails over as soon as it is back from an outage |
 | `AlertOutbox.tla` | One alert mailed to a team's confirmed addresses (decision 0100; `crates/ports/src/alerts.rs`, both stores, `crates/application/src/alerts.rs`): control planes claiming it under a lease, mailing the addresses not yet mailed one at a time, each only while their own lease has time left, telling the store after each, a relay refusing a mail, control planes crashing, or stalling past their lease with a mail sent and not yet told, letting go of a claim whose lease ran out, and the alert given up after its last claim | **Yes**, every CI run that touches a spec: every state of `AlertOutboxMC` (3,938 of them: two control planes, two addresses, three claims, one crash or stall), with every alert ending. Two naive versions must break: mailing every address on each claim, and sending after its own lease ran out |
 | `AliasSwap.tla` | A project's production alias (`crates/domain/src/alias.rs`): builds finishing ready, failed or skipped, two actors each reading the alias and promoting or rolling back with a compare-and-set, a bounded rollback history, and image garbage collection alongside | **Yes**, every CI run that touches a spec: every state of `AliasSwapMC` (98,191 of them: three revisions, two actors, one revision kept for rollback), deadlock checking on. A collector deleting from what it read earlier must break |
 | `JobLease.tla` | One job handed to agents under leases (`crates/domain/src/job.rs`): agents claiming, renewing, finishing, crashing, and losing the network and coming back after their lease ran out; leases ticking down; the last attempt expiring | **Yes**, every CI run that touches a spec: every state of `JobLeaseMC` (601 of them: two agents, three attempts, two renewals per attempt), with every job settling. Accepting a report from any agent that was working on the job must break |
@@ -417,6 +418,32 @@ take the plane's word, read before, for the last call: an agent that called in b
 a test in the Postgres adapter (`twenty_control_planes_looking_at_once_tell_the_team_once_each_way`), which fails with
 the condition taken out; the second is a case of the store's contract (`tells_a_team_once_its_server_goes_offline`:
 a server whose agent called after the cutoff is not told offline).
+
+## What `ServerFailover` claims
+
+- `NeverRoomExceeded`: no server is given more apps than it has room for, however many control planes fail apps over
+  at once.
+- `NeverWhileCalling`: no app is failed over off a server whose agent the store holds as calling.
+- `NeverAfterAnOutage`: no app is failed over off a server that was quiet only because every control plane was down.
+- `OnceEach`: each failover moves an app off the server it was on, and an app is moved off the failed server once.
+- `NoDoubleCron`: no two servers fire an app's crons at the same moment, even a server cut off from the control
+  plane whose apps were started elsewhere.
+- `OffAInTheEnd`: once the server stays dead with its router silent and the control planes up, every app ends up on
+  another server.
+
+Decision 0177 has the store make each failover one compare-and-set, judged as the store holds things then: the app
+still on the failed server, that server's agent still quiet and the target's calling, room on the target counted
+again. `ServerFailoverMC.must-fail-stale.cfg` has the store take the plane's read of who is quiet: a plane that read
+the server quiet fails its app over after its agent called again. `ServerFailoverMC.must-fail-unlocked.cfg` does not
+check the app is still where the plane read it: a second plane moves it again, off a server that is calling.
+`ServerFailoverMC.must-fail-roomless.cfg` does not count the target's room again: two planes put both apps on a
+server with room for one. `ServerFailoverMC.must-fail-lasttable.cfg` has an agent that cannot reach a control plane
+fire crons from the last table it fetched: a server cut off after its apps moved fires them beside the server that
+runs them now. `ServerFailoverMC.must-fail-nograce.cfg` has a control plane fail over as soon as it is back from an
+outage: it reads every agent quiet before any has had a chance to call, and moves an app off a server that is fine
+once its router is restarting. Writing the model found that an agent must fetch the table it fires from in the same
+check: one that fired from what it last believed, while it could call, fired an app it had not yet been told had
+moved.
 
 ## What `SignUp` claims
 
