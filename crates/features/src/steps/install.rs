@@ -1,8 +1,18 @@
 //! `install.feature`: `weft servers install` against the real control plane, with the server in memory.
 
+use std::sync::LazyLock;
+
 use cucumber::{given, then, when};
+use weft_adapter_crypto::{Ed25519Signer, sha256_hex};
+use weft_domain::call_key::{Call, CallSignature, KEY_HEADER, SIGNATURE_HEADER};
+use weft_ports::{Clock, Signer};
 
 use crate::world::Weft;
+
+/// The key pair the server's agent made when it was installed, which signs every call it makes (decision 0181).
+static AGENT: LazyLock<Ed25519Signer> = LazyLock::new(Ed25519Signer::ephemeral);
+/// A key pair of someone else's, who holds a copy of what the server keeps.
+static OTHER: LazyLock<Ed25519Signer> = LazyLock::new(Ed25519Signer::ephemeral);
 
 pub(crate) const UBUNTU: &str = "PRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nVERSION_ID=\"24.04\"\nID=ubuntu\n";
 const CENTOS: &str = "PRETTY_NAME=\"CentOS Linux 7 (Core)\"\nVERSION_ID=\"7\"\nID=centos\n";
@@ -169,16 +179,19 @@ fn never_ran(world: &mut Weft, host: String) {
     assert!(scripts(world, &host).is_empty());
 }
 
-/// The agent key the install script gave srv_1.
+/// The agent key the last install script gave srv_1.
 fn installed_key(world: &Weft) -> String {
+    installed_keys(world).pop().expect("no install script ran")
+}
+
+/// The agent key each install script gave srv_1, the first first.
+fn installed_keys(world: &Weft) -> Vec<String> {
     let scripts = world.ssh.as_ref().unwrap().ran();
-    let script = scripts
-        .iter()
-        .map(|ran| String::from_utf8_lossy(&ran.stdin).into_owned())
-        .rfind(|sent| sent.contains("WEFT_AGENT_TOKEN="))
-        .expect("no install script ran");
-    let line = script.lines().find_map(|line| line.strip_prefix("WEFT_AGENT_TOKEN=")).map(str::to_owned);
-    line.expect("the install script sets no WEFT_AGENT_TOKEN")
+    let sent = scripts.iter().map(|ran| String::from_utf8_lossy(&ran.stdin).into_owned());
+    let lines = sent.filter_map(|script| {
+        script.lines().find_map(|line| line.strip_prefix("WEFT_AGENT_TOKEN=")).map(str::to_owned)
+    });
+    lines.collect()
 }
 
 #[then("the install script gave the agent a key of its own, not the operator's agent token")]
@@ -195,14 +208,19 @@ struct Answer {
     said: String,
 }
 
-/// What the control plane answers an agent holding `key` that asks for work as `server`.
-async fn asked(world: &Weft, key: String, server: &str) -> Answer {
+/// What the control plane answers an agent holding `key` that asks for work as `server`, its call signed by `pair`.
+async fn asked(world: &Weft, key: String, server: &str, pair: Option<&Ed25519Signer>) -> Answer {
     let url = format!("{}/v1/agent/claim", world.api.clone().expect("the control plane is not running"));
-    let hello = serde_json::json!({ "server": server, "version": "0.1.0" });
+    let body = serde_json::to_vec(&serde_json::json!({ "server": server, "version": "0.1.0" })).unwrap();
+    let authorization = format!("Bearer {key}");
+    let at_ms = world.clock.as_ref().expect("the control plane has no clock").now().as_millis();
+    let signed = pair.map(|pair| signed(pair, &body, &authorization, at_ms));
     tokio::task::spawn_blocking(move || {
         let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
-        let response = agent.post(&url).header("Authorization", &format!("Bearer {key}")).send_json(hello);
-        let response = response.unwrap();
+        let request = agent.post(&url).header("Authorization", &authorization);
+        let request =
+            signed.into_iter().flatten().fold(request, |request, (name, value)| request.header(name, value));
+        let response = request.header("Content-Type", "application/json").send(&body).unwrap();
         let handed = response.headers().get(weft_contracts::SERVER_KEY_HEADER);
         let handed = handed.and_then(|value| value.to_str().ok()).map(str::to_owned);
         let status = response.status().as_u16();
@@ -212,17 +230,26 @@ async fn asked(world: &Weft, key: String, server: &str) -> Answer {
     .unwrap()
 }
 
+/// The headers that sign a claim carrying `body` and `authorization` with `pair` at `at_ms`, as the agent signs it.
+fn signed(pair: &Ed25519Signer, body: &[u8], authorization: &str, at_ms: u64) -> [(&'static str, String); 2] {
+    let body_sha256 = sha256_hex(body);
+    let call =
+        Call { method: "POST", path: "/v1/agent/claim", at_ms, body_sha256: &body_sha256, authorization };
+    let signature = CallSignature { at_ms, signature: pair.sign(&call.message()) };
+    [(KEY_HEADER, pair.public_key()), (SIGNATURE_HEADER, signature.write())]
+}
+
 async fn ask_with(world: &Weft, key: String, server: &str) -> u16 {
-    asked(world, key, server).await.status
+    asked(world, key, server, Some(&AGENT)).await.status
 }
 
 #[then(
-    regex = r"^an agent holding that key is handed the server's own key each time it asks for work as (\S+), until it uses it$"
+    regex = r"^an agent holding that key is handed the server's own key each time it asks for work as (\S+)$"
 )]
 async fn handed_its_own_key(world: &mut Weft, server: String) {
     let install = installed_key(world);
     for _ in 0..2 {
-        let answer = asked(world, install.clone(), &server).await;
+        let answer = asked(world, install.clone(), &server, Some(&AGENT)).await;
         assert_eq!(answer.status, 200, "{}", answer.said);
         let (own, _) = weft_domain::ServerKey::read(&answer.handed.expect("no key was handed over"))
             .expect("the server's own key, not another install key");
@@ -233,14 +260,17 @@ async fn handed_its_own_key(world: &mut Weft, server: String) {
 #[given(regex = r"^the agent asked for work as (\S+) with the key it was handed$")]
 #[when(regex = r"^the agent asks for work as (\S+) with the key it was handed$")]
 async fn asks_with_its_own_key(world: &mut Weft, server: String) {
-    let handed = asked(world, installed_key(world), &server).await.handed.expect("no key was handed over");
-    let answer = asked(world, handed, &server).await;
+    let install = installed_key(world);
+    let handed = asked(world, install, &server, Some(&AGENT)).await.handed.expect("no key was handed over");
+    let answer = asked(world, handed.clone(), &server, Some(&AGENT)).await;
     assert_eq!((answer.status, answer.handed), (200, None), "{}", answer.said);
+    world.handed_key = Some(handed);
 }
 
-#[then("an agent holding that key is refused, and told to install the server again")]
+#[then("an agent holding the first install's key is refused, and told to install the server again")]
 async fn spent(world: &mut Weft) {
-    let answer = asked(world, installed_key(world), "srv_1").await;
+    let first = installed_keys(world).into_iter().next().expect("no install script ran");
+    let answer = asked(world, first, "srv_1", Some(&AGENT)).await;
     assert_eq!((answer.status, answer.handed), (401, None), "{}", answer.said);
     assert!(answer.said.contains("install it again"), "{}", answer.said);
 }
@@ -261,4 +291,40 @@ async fn changed_key_refused(world: &mut Weft) {
     let last = key.chars().last().expect("an empty key");
     let changed = format!("{}{}", &key[..key.len() - 1], if last == '0' { '1' } else { '0' });
     assert_eq!(ask_with(world, changed, "srv_1").await, 401);
+}
+
+#[then(
+    "someone holding a copy of the server's own key is refused, whether they sign nothing or sign with a key pair of \
+     their own"
+)]
+async fn own_key_copy_refused(world: &mut Weft) {
+    let own = world.handed_key.clone().expect("no agent was handed the server's own key");
+    for (pair, how) in [(None, "unsigned"), (Some(&*OTHER), "signed with another key pair")] {
+        let answer = asked(world, own.clone(), "srv_1", pair).await;
+        assert_eq!((answer.status, answer.handed), (401, None), "{}", answer.said);
+        assert!(answer.said.contains(&format!("srv_1's key {how}")), "{}", answer.said);
+    }
+}
+
+#[then(regex = r"^the server's agent may still ask for work as (\S+)$")]
+async fn agent_still_asks(world: &mut Weft, server: String) {
+    let own = world.handed_key.clone().expect("no agent was handed the server's own key");
+    let answer = asked(world, own, &server, Some(&AGENT)).await;
+    assert_eq!((answer.status, answer.handed), (200, None), "{}", answer.said);
+}
+
+#[then(
+    "an agent holding that key that signs nothing is refused, and told to install the server with this release"
+)]
+async fn unsigned_install_refused(world: &mut Weft) {
+    let answer = asked(world, installed_key(world), "srv_1", None).await;
+    assert_eq!((answer.status, answer.handed), (401, None), "{}", answer.said);
+    assert!(answer.said.contains("with this control plane's release"), "{}", answer.said);
+}
+
+#[then("someone else holding that key is refused, and told someone may hold a copy of the install")]
+async fn install_copy_refused(world: &mut Weft) {
+    let answer = asked(world, installed_key(world), "srv_1", Some(&OTHER)).await;
+    assert_eq!((answer.status, answer.handed), (401, None), "{}", answer.said);
+    assert!(answer.said.contains("someone else may hold a copy of the install"), "{}", answer.said);
 }

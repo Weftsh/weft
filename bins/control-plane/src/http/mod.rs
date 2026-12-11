@@ -15,6 +15,7 @@ mod auth;
 mod billing;
 mod blobs;
 mod bypass;
+mod call_signature;
 mod challenges;
 mod cli_login;
 mod clouds;

@@ -32,6 +32,8 @@ pub(crate) struct Weft {
     pub(crate) down: Option<crate::steps::down::Down>,
     /// The control plane's clock, so a scenario can let time pass.
     pub(crate) clock: Option<Arc<weft_adapter_fakes::ManualClock>>,
+    /// The server's own key the control plane handed the scenario's agent, as its data folder keeps it.
+    pub(crate) handed_key: Option<String>,
     pub(crate) last: Option<Outcome>,
     /// The pull requests GitHub holds, which the control plane comments on.
     pub(crate) pull_requests: Option<Arc<weft_adapter_fakes::FakePullRequests>>,

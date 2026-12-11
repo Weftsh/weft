@@ -66,5 +66,6 @@ apps' keys.
   which is the server's own key, and the control plane before this one checks it as it always has. Only an agent not
   yet handed its own key when the control plane goes back (the first seconds of an install) is refused by it, until it
   is installed again.
-- Still to come: a key pair per server, the agent proving it holds its private key on each call (the PRD's outbound
-  mTLS connection, decision 0003), so that not even the kept key is a bearer secret.
+- A key pair per server, the agent proving it holds its private key on each call (the PRD's outbound mTLS connection,
+  decision 0003), so that not even the kept key is a bearer secret: decision 0181, which also answers an install key
+  signed by its own agent's key pair after that agent has used the server's own key.
