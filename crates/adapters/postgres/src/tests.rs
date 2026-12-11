@@ -12,35 +12,28 @@ use weft_ports::{AccountStore, DeploymentStore, JobQueue, ProjectStore};
 
 use super::*;
 
-#[path = "tests_offline.rs"]
-mod offline;
-
-#[path = "tests_failover.rs"]
-mod failover;
-
-#[path = "tests_spreads.rs"]
-mod spreads;
-
-#[path = "tests_edges.rs"]
-mod edges;
-
-#[path = "tests_billing.rs"]
-mod billing;
-
-#[path = "tests_allowances.rs"]
-mod allowances;
-
 #[path = "tests_abuse.rs"]
 mod abuse;
-
-#[path = "tests_uploads.rs"]
-mod uploads;
-
-#[path = "tests_networks.rs"]
-mod networks;
-
+#[path = "tests_allowances.rs"]
+mod allowances;
+#[path = "tests_billing.rs"]
+mod billing;
 #[path = "tests_contracts.rs"]
 mod contracts;
+#[path = "tests_edges.rs"]
+mod edges;
+#[path = "tests_failover.rs"]
+mod failover;
+#[path = "tests_install_keys.rs"]
+mod install_keys;
+#[path = "tests_networks.rs"]
+mod networks;
+#[path = "tests_offline.rs"]
+mod offline;
+#[path = "tests_spreads.rs"]
+mod spreads;
+#[path = "tests_uploads.rs"]
+mod uploads;
 
 /// Drives a test on a runtime of its own, as each test runs in its own process under nextest.
 fn run<F: Future>(future: F) -> F::Output {

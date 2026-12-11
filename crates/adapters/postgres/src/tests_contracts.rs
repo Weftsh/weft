@@ -8,6 +8,7 @@ weft_testkit::deployment_store_contract!(async fresh(), run);
 weft_testkit::job_queue_contract!(async fresh(), run);
 weft_testkit::server_store_contract!(async fresh(), run);
 weft_testkit::keyed_servers_contract!(async fresh(), run);
+weft_testkit::install_key_store_contract!(async fresh(), run);
 weft_testkit::keyed_revisions_contract!(async fresh(), run);
 weft_testkit::move_store_contract!(async fresh(), run);
 weft_testkit::spread_store_contract!(async fresh(), run);
