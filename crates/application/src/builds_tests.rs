@@ -369,5 +369,8 @@ mod skip;
 #[path = "builds_move_tests.rs"]
 mod moves;
 
+#[path = "builds_spread_tests.rs"]
+mod spreads;
+
 #[path = "builds_push_tests.rs"]
 mod push;
