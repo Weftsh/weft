@@ -50,20 +50,22 @@ impl ServerKey {
     /// is kept first, so a restart starts with it too; a key it cannot keep is not used, and the server goes on with
     /// the one it has, which the control plane counts as old and hands the new one for again on its next call.
     pub(crate) fn handed(&self, new: &str) {
+        if let Err(error) = self.take(new) {
+            eprintln!("agent: a new key for this server cannot be kept in {}: {error}", self.file.display());
+        }
+    }
+
+    /// One at a time: the agent's loops call at once, each answer hands the key over, and two keeping it together would
+    /// write one file each other's way (a call failing to keep it, or a half-written file moved into place).
+    fn take(&self, new: &str) -> std::io::Result<()> {
         let new = new.trim();
-        let held = self.held.read().unwrap_or_else(PoisonError::into_inner).clone();
-        if new == held || !same_holder(&held, new) {
-            return;
+        let mut held = self.held.write().unwrap_or_else(PoisonError::into_inner);
+        if new == *held || !same_holder(&held, new) {
+            return Ok(());
         }
-        match keep(&self.file, new) {
-            Ok(()) => *self.held.write().unwrap_or_else(PoisonError::into_inner) = new.to_owned(),
-            Err(error) => {
-                eprintln!(
-                    "agent: a new key for this server cannot be kept in {}: {error}",
-                    self.file.display()
-                );
-            }
-        }
+        keep(&self.file, new)?;
+        new.clone_into(&mut held);
+        Ok(())
     }
 }
 
