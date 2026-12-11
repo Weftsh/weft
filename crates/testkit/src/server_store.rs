@@ -356,6 +356,8 @@ macro_rules! server_store_contract {
                 tells_a_team_once_its_server_goes_offline,
                 tells_a_team_once_its_server_is_back,
                 never_tells_a_team_its_retired_server_went_offline,
+                tells_a_team_once_its_failed_server_went_offline,
+                never_tells_a_team_its_server_is_back_before_it_calls_again,
                 keeps_when_the_bucket_stopped_answering_a_server_until_its_agent_stops_saying_so,
                 keeps_whether_its_agent_takes_spreads_as_it_said_last);
         }
@@ -386,6 +388,8 @@ macro_rules! server_store_contract {
                 tells_a_team_once_its_server_goes_offline,
                 tells_a_team_once_its_server_is_back,
                 never_tells_a_team_its_retired_server_went_offline,
+                tells_a_team_once_its_failed_server_went_offline,
+                never_tells_a_team_its_server_is_back_before_it_calls_again,
                 keeps_when_the_bucket_stopped_answering_a_server_until_its_agent_stops_saying_so,
                 keeps_whether_its_agent_takes_spreads_as_it_said_last);
         }

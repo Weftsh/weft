@@ -94,6 +94,20 @@ impl ServerStore for MemoryServers {
         Ok(record.offline_since)
     }
 
+    async fn failed(
+        &self,
+        server: &ServerId,
+        last: Timestamp,
+    ) -> Result<Option<Timestamp>, ServerStoreError> {
+        let mut servers = lock(&self.0);
+        let Some(record) = servers.get_mut(server) else { return Ok(None) };
+        if record.offline_since.is_some() || record.standing == Standing::Retired {
+            return Ok(None);
+        }
+        record.offline_since = Some(last);
+        Ok(record.offline_since)
+    }
+
     async fn came_back(
         &self,
         server: &ServerId,
@@ -101,7 +115,7 @@ impl ServerStore for MemoryServers {
     ) -> Result<Option<Timestamp>, ServerStoreError> {
         let mut servers = lock(&self.0);
         let Some(record) = servers.get_mut(server) else { return Ok(None) };
-        if record.last_seen <= cutoff {
+        if record.last_seen <= cutoff || record.offline_since.is_some_and(|since| record.last_seen <= since) {
             return Ok(None);
         }
         Ok(record.offline_since.take())

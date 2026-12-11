@@ -302,6 +302,26 @@ impl ServerStore for PgStores {
         Ok(last.map(timestamp))
     }
 
+    /// One conditional update, judged against what the row says the team was told: the agent's calls since the
+    /// failure was judged leave it as it is.
+    async fn failed(
+        &self,
+        server: &ServerId,
+        last: Timestamp,
+    ) -> Result<Option<Timestamp>, ServerStoreError> {
+        let since: Option<Option<i64>> = sqlx::query_scalar(
+            "UPDATE servers SET offline_since = $2 \
+             WHERE id = $1 AND offline_since IS NULL AND standing <> 'retired' \
+             RETURNING offline_since",
+        )
+        .bind(server.as_str())
+        .bind(millis(last))
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(since.flatten().map(timestamp))
+    }
+
     /// The row locked as it is read, so what it held is returned by the one update that cleared it.
     async fn came_back(
         &self,
@@ -312,6 +332,7 @@ impl ServerStore for PgStores {
             "UPDATE servers AS s SET offline_since = NULL \
              FROM (SELECT id, offline_since FROM servers WHERE id = $1 FOR UPDATE) AS old \
              WHERE s.id = old.id AND s.offline_since IS NOT NULL AND s.last_seen > $2 \
+             AND s.last_seen > s.offline_since \
              RETURNING old.offline_since",
         )
         .bind(server.as_str())

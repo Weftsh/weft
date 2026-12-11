@@ -1,5 +1,8 @@
-//! Real concurrency for what a server's team is told (decision 0074, `specs/tla/ServerOffline.tla`): control planes
-//! looking at once tell the team once that the server went offline, and once that it is back.
+//! Real concurrency for what a server's team is told (decisions 0074 and 0177, `specs/tla/ServerOffline.tla`): control
+//! planes looking and failing it over at once tell the team once that the server went offline, and once that it is
+//! back.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use weft_domain::{AgentReport, ServerId, TeamId, Timestamp};
 use weft_ports::ServerStore;
@@ -41,5 +44,31 @@ fn twenty_control_planes_looking_at_once_tell_the_team_once_each_way() {
         })
         .await;
         assert_eq!(back, 1, "told it is back {back} times");
+    });
+}
+
+/// Ten control planes looking and ten whose failover moved one of the server's apps, all at once: the team is told
+/// once that it went offline, whichever asks first.
+#[test]
+fn control_planes_looking_and_failing_over_at_once_tell_the_team_once() {
+    run(async {
+        let (stores, ()) = fresh().await;
+        let srv = ServerId::parse("srv_1").unwrap();
+        let report = AgentReport::new("0.1.0", Some(2048));
+        let at = Timestamp::from_millis;
+        assert!(stores.seen(&srv, &TeamId::first(), &report, at(10_000)).await.unwrap());
+        let asked = AtomicUsize::new(0);
+        let offline = at_once(20, || {
+            let (stores, srv) = (stores.clone(), srv.clone());
+            let looks = asked.fetch_add(1, Ordering::Relaxed).is_multiple_of(2);
+            async move {
+                match looks {
+                    true => stores.went_offline(&srv, at(70_000)).await.unwrap(),
+                    false => stores.failed(&srv, at(10_000)).await.unwrap(),
+                }
+            }
+        })
+        .await;
+        assert_eq!(offline, 1, "told it went offline {offline} times");
     });
 }

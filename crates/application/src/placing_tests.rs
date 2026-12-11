@@ -193,6 +193,9 @@ impl ServerStore for ReadBeforeAnotherPlaced {
     ) -> Result<Option<Timestamp>, ServerStoreError> {
         self.0.went_offline(s, cutoff).await
     }
+    async fn failed(&self, s: &ServerId, last: Timestamp) -> Result<Option<Timestamp>, ServerStoreError> {
+        self.0.failed(s, last).await
+    }
     async fn came_back(
         &self,
         s: &ServerId,
