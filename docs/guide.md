@@ -161,7 +161,10 @@ them, and a router whose own replicas cannot serve a request yet, a spread still
 of the app's servers over the encrypted channel between the team's routers. `weft activity` says "spreading shop's
 production from srv_1 to srv_2", with the figures; `weft servers list` reads "shop (spread from srv_1)" under srv_2,
 with ", starting" or ", leaving" while it is either, and `weft deployments list shop` and the dashboard say
-"running on srv_1 and srv_2".
+"running on srv_1 and srv_2". A deploy goes live once the home runs it; each spread then takes its build, and until
+it runs it, its router sends its visitors on and the deployment reads "running on srv_1; srv_2 sending on". If the
+home fails, a spread already serving becomes its home and goes on serving, with nothing to build or start ("kept
+shop's production serving on srv_2, its home now").
 
 Once every server the production runs on is quiet again, and its requests are not rising, its newest spread leaves
 ("shop's production leaves srv_2"): the names stop pointing at it, it serves whatever still reaches it for ten
