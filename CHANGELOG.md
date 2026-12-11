@@ -181,7 +181,9 @@ The first release, 0.1.0, will hold everything below.
   started at once on the team's other servers that have room, each told once in the activity log. A server only cut
   off from Weft, its router still answering, keeps them. An app no other server takes waits for a server: with a
   cloud connected, the autoscaler adds one, and the app starts on it. The entry that says a server went offline says
-  what became of its apps: serving as they were, started on other servers, or waiting for one.
+  what became of its apps: serving as they were, started on other servers, or waiting for one. An offline server
+  shows nothing of what its apps were doing when it was last heard from, nor room it does not offer, in `weft servers
+  list`, the deployments and the dashboard, which says under its red badge what becomes of the apps still on it.
 - Tested through outages by `tools/chaos-test.sh` before each release: the control plane down, the bucket out of
   reach, the server cut off from the control plane, and the server restarting with everything on it killed. Every
   visitor is answered until the restart, the apps come back from what the server kept after it, and each part

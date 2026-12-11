@@ -63,10 +63,12 @@ async fn a_deployment_says_what_its_app_is_doing_and_when_an_idle_one_freezes() 
 async fn a_servers_word_holds_three_minutes_and_then_says_nothing() {
     let clock = Arc::new(ManualClock::at(1_000_000));
     let (app, shop, revision, _) = shop(&clock).await;
-    agent(&app, "/v1/agent/claim", json!({"server": "srv_1", "version": "0.3.0", "memory_mb": 2048})).await;
+    agent(&app, "/v1/agent/claim", claim("srv_1")).await;
     let apps = [said(&shop, &revision, "frozen", Some(1_000_000), Some(900))];
     agent(&app, "/v1/agent/apps", json!({"server": "srv_1", "apps": apps})).await;
     clock.advance(Duration::from_secs(170));
+    // Its agent goes on calling, as one online does; it has only said nothing more of its apps.
+    agent(&app, "/v1/agent/claim", claim("srv_1")).await;
     assert_eq!(app_of(&app).await["state"], "frozen");
     let (_, servers) = authed(&app, Method::GET, "/v1/servers", None).await;
     assert_eq!(servers[0]["states"], json!({"frozen": 1}), "{servers}");
@@ -74,6 +76,36 @@ async fn a_servers_word_holds_three_minutes_and_then_says_nothing() {
     assert_eq!(app_of(&app).await, Value::Null, "three minutes on, the server has not said again");
     let (_, servers) = authed(&app, Method::GET, "/v1/servers", None).await;
     assert_eq!(servers[0].get("states"), None, "{servers}");
+}
+
+fn claim(server: &str) -> Value {
+    json!({"server": server, "version": "0.3.0", "memory_mb": 2048})
+}
+
+#[tokio::test]
+async fn a_server_gone_offline_says_nothing_of_the_apps_it_served() {
+    let clock = Arc::new(ManualClock::at(1_000_000));
+    let (app, shop, revision, _) = shop(&clock).await;
+    agent(&app, "/v1/agent/claim", claim("srv_1")).await;
+    agent(&app, "/v1/agent/claim", claim("srv_2")).await;
+    let running = [said(&shop, &revision, "running", Some(1_000_000), None)];
+    agent(&app, "/v1/agent/apps", json!({"server": "srv_2", "apps": running})).await;
+    // srv_2 fails, and its app starts again on srv_1, whose agent goes on calling: srv_2's last word, a minute and a
+    // half old, is not what its app does now.
+    clock.advance(Duration::from_secs(90));
+    agent(&app, "/v1/agent/claim", claim("srv_1")).await;
+    let frozen = [said(&shop, &revision, "frozen", Some(1_000_000), None)];
+    agent(&app, "/v1/agent/apps", json!({"server": "srv_1", "apps": frozen})).await;
+    let shown = app_of(&app).await;
+    assert_eq!((shown["state"].as_str(), shown["server"].as_str()), (Some("frozen"), Some("srv_1")));
+    let (_, servers) = authed(&app, Method::GET, "/v1/servers", None).await;
+    let of = |id: &str| servers.as_array().unwrap().iter().find(|s| s["id"] == id).cloned().unwrap();
+    assert_eq!(of("srv_1")["states"], json!({"frozen": 1}), "{servers}");
+    assert_eq!(
+        (of("srv_2")["status"].as_str(), of("srv_2").get("states")),
+        (Some("offline"), None),
+        "{servers}"
+    );
 }
 
 #[tokio::test]

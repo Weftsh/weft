@@ -11,6 +11,7 @@ import {
   forwards,
   inTeam,
   moving,
+  offlineWords,
   removed,
   revokedKey,
   roomOn,
@@ -201,4 +202,12 @@ test("names a diagnosis's file for the server and the day it was made", () => {
     diagnosed("weft-srv_a-2026-12-05.json"),
     "Saved weft-srv_a-2026-12-05.json. Send it to support: nothing in it is secret.",
   );
+});
+
+test("an offline server says its apps keep serving while its router answers, and start elsewhere once it does not", () => {
+  const offline: Server = { ...server(2048, 512), status: "offline", apps: ["shop"] };
+  assert.match(offlineWords(offline), /keep serving while its router answers/);
+  assert.match(offlineWords(offline), /start on the team's other servers if it stops/);
+  assert.equal(offlineWords({ ...offline, apps: [] }), "It takes no apps until it is back.");
+  assert.equal(offlineWords({ ...server(2048, 0), status: "offline" }), "It takes no apps until it is back.");
 });

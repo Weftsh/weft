@@ -36,6 +36,15 @@ export function roomOn(server: Server): Room | undefined {
   return { text, used, full: server.memory_mb - server.reserved_mb < SMALLEST_APP_MB };
 }
 
+/** What an offline server's red badge makes a person ask first: whether its apps went down with it. They keep serving
+ * while its router answers (decision 0074), and start on the team's other servers once it does not (decision 0177),
+ * which takes them off it; one with none on it takes no new ones until it is back. */
+export function offlineWords(server: Server): string {
+  return server.apps?.length
+    ? "Its apps keep serving while its router answers, and start on the team's other servers if it stops. Deploys to them wait until it is back."
+    : "It takes no apps until it is back.";
+}
+
 /** The team's servers: a removed one stays in the API's list, as `weft servers list` shows it, but is the team's no more. */
 export function inTeam(servers: readonly Server[]): readonly Server[] {
   return servers.filter((server) => server.status !== "removed");
