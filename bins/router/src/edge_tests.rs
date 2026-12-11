@@ -72,8 +72,18 @@ pub(super) async fn https(
     authority: &Arc<TestCa>,
     forwarder: impl FnOnce(u16) -> Forwarder,
 ) -> u16 {
+    https_at(dir, authority, forwarder, SocketAddr::from(([127, 0, 0, 1], 0))).await
+}
+
+/// `https`, listening at `at`: a server of its own at another loopback address.
+pub(super) async fn https_at(
+    dir: &TempDir,
+    authority: &Arc<TestCa>,
+    forwarder: impl FnOnce(u16) -> Forwarder,
+    at: SocketAddr,
+) -> u16 {
     let certificates = Arc::new(Certificates::load(dir.path().join("certs"), Arc::clone(authority)));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let listener = tokio::net::TcpListener::bind(at).await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let state =
         RouterState::new(dir.path()).with_tls(Arc::clone(&certificates)).with_forwarder(forwarder(port));

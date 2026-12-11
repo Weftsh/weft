@@ -19,14 +19,9 @@ async fn send_slow_requests(world: &mut Weft, count: u32, host: &str) {
         let url = format!("{host}/slow/{n}");
         world.requests.push(tokio::spawn(async move { ask(state, &url, &[]).await }));
     }
-    let load = world.agent_data.as_ref().expect("no server is connected").path().join("load.json");
     let since = Instant::now();
     loop {
-        let busiest = std::fs::read(&load)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<weft_contracts::RouterLoad>(&bytes).ok())
-            .and_then(|report| report.peaks.values().max().copied())
-            .unwrap_or(0);
+        let busiest = router_load(world).peaks.values().max().copied().unwrap_or(0);
         if busiest >= count {
             return;
         }
@@ -41,13 +36,9 @@ async fn answers_reported(
     sent: &str,
     enough: impl Fn(&weft_domain::Answers) -> bool,
 ) -> weft_domain::Answers {
-    let load = world.agent_data.as_ref().expect("no server is connected").path().join("load.json");
     let since = Instant::now();
     loop {
-        let report = std::fs::read(&load)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<weft_contracts::RouterLoad>(&bytes).ok())
-            .unwrap_or_default();
+        let report = router_load(world);
         if let Some(answers) = report.answers.values().find(|answers| enough(answers)) {
             return *answers;
         }
@@ -58,6 +49,15 @@ async fn answers_reported(
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+}
+
+/// What the router last reported of its apps' load, as the agent reads it: nothing before its first report.
+fn router_load(world: &Weft) -> weft_contracts::RouterLoad {
+    let load = world.agent_data.as_ref().expect("no server is connected").path().join("load.json");
+    std::fs::read(&load)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<weft_contracts::RouterLoad>(&bytes).ok())
+        .unwrap_or_default()
 }
 
 /// An HTTP server on `$PORT` that answers one request at a time, each after a quarter of a second: long enough that
@@ -90,15 +90,26 @@ fn changes_to_one_at_a_time(world: &mut Weft) {
     world.source.as_ref().expect("no server is connected").commit(&files);
 }
 
+/// `count` requests to `host`, each sent once the last was answered, so no replica ever has two; and then more, the
+/// same way, until the router has counted `count` together. It counts the answers of its last ten seconds, which is
+/// all the agent learns an app's calm speed from, and on a busy run ten answers one after another took longer than
+/// that (18 s, beside four busy processors), so it never counted ten.
 #[when(regex = r"^(\d+) requests to (\S+) are answered one after another$")]
 async fn answered_one_after_another(world: &mut Weft, count: u64, host: String) {
     let state = world.router_state.clone().expect("no server is connected");
-    for n in 0..count {
+    let enough = |answers: &weft_domain::Answers| answers.answered >= count && answers.busiest_replica == 1;
+    let mut took = Vec::new();
+    for n in 0..count.saturating_mul(4) {
+        if n >= count && router_load(world).answers.values().any(enough) {
+            break;
+        }
+        let started = Instant::now();
         let answer = ask(Arc::clone(&state), &format!("{host}/calm/{n}"), &[]).await;
+        took.push((answer.0, started.elapsed().as_millis()));
         world.requests.push(tokio::spawn(async move { answer }));
     }
-    let sent = format!("{count} sent one after another");
-    answers_reported(world, &sent, |answers| answers.answered >= count && answers.busiest_replica == 1).await;
+    let sent = format!("{} sent one after another, each answered (status, ms) {took:?}", took.len());
+    answers_reported(world, &sent, enough).await;
 }
 
 /// `clients` each sending a request as soon as its last is answered, until `count` have been sent.

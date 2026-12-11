@@ -2,7 +2,9 @@
 //! team's, so an edge server's router reads each connection's TLS ClientHello before answering it: one asking for a
 //! host whose app runs on another of the team's servers is passed there whole, to its HTTPS port, after a PROXY
 //! protocol header naming the visitor, and the TLS is answered there, with that server's certificate; any other is
-//! answered here. A connection that starts with a PROXY header is believed only from the team's edge servers (the
+//! answered here. A production spread across the team's servers (decision 0178) is passed to each server serving it
+//! in turn, a connection at a time, and answered here on this server's own turn where it serves it too; a request on
+//! a connection that took its turn here is answered here. A connection that starts with a PROXY header is believed only from the team's edge servers (the
 //! table's forwarders, as for moves), signed with the sending router's key where the table lists it (decision 0167,
 //! `signed_pass`), and closed otherwise; and one passed here is never passed on again. On port 80 a request for such a
 //! host is sent on as a moved app's requests are (`hopped`): over the channel between routers where both have keys.
@@ -186,21 +188,38 @@ fn from_edge_server(state: &RouterState, peer: IpAddr) -> bool {
     state.table(|table| table.forwarders.contains(&peer))
 }
 
-/// The address of the server an edge server passes `host` on to, when this router is one and `host` is passed on.
+/// The address of the server an edge server passes `host` on to, when this router is one and `host` is passed on: for
+/// an app on several servers, the one whose turn it is, or none on this server's own turn (decision 0178).
 pub(crate) fn passed_to(state: &RouterState, host: &str) -> Option<IpAddr> {
+    let (host, turns) = state.table(|table| {
+        let pass = table.edge.as_ref()?.passes.iter().find(|pass| pass.host.eq_ignore_ascii_case(host))?;
+        let here = pass.here.then_some(None);
+        let others = std::iter::once(pass.to).chain(pass.also.iter().copied()).map(Some);
+        Some((pass.host.clone(), here.into_iter().chain(others).collect::<Vec<Option<IpAddr>>>()))
+    })?;
+    turns.get(state.turns.next(&host, turns.len())).copied().flatten()
+}
+
+/// Whether this edge server serves `host`'s app too, taking its own turn among the servers it passes `host` to.
+fn takes_a_turn(state: &RouterState, host: &str) -> bool {
     state.table(|table| {
-        let passes = &table.edge.as_ref()?.passes;
-        passes.iter().find(|pass| pass.host.eq_ignore_ascii_case(host)).map(|pass| pass.to)
+        let passes = table.edge.as_ref().map(|edge| edge.passes.as_slice()).unwrap_or_default();
+        passes.iter().any(|pass| pass.here && pass.host.eq_ignore_ascii_case(host))
     })
 }
 
-/// Where to send `request` on to, for `host`: the server its app runs on, when this router passes `host` on and the
-/// request was not itself passed here, on a connection an edge server passed or from one.
+/// Where to send `request` on to, for `host`: the server its app runs on (or whose turn it is), when this router passes
+/// `host` on and the request was not itself passed here, on a connection an edge server passed or from one. A request
+/// over TLS for an app this server serves too is answered here: its connection took its turn as it was opened.
 pub(crate) fn to_pass(state: &RouterState, host: &str, request: &Request) -> Option<IpAddr> {
     let peer = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|info| info.0.ip());
     let passed =
         request.extensions().get::<Passed>().is_some() || peer.is_some_and(|p| from_edge_server(state, p));
-    passed_to(state, host).filter(|_| !passed)
+    let turned = request.extensions().get::<Secure>().is_some() && takes_a_turn(state, host);
+    if passed || turned {
+        return None;
+    }
+    passed_to(state, host)
 }
 
 /// `request` for `host` sent on to the server at `to` that runs its app, with who sent it; over HTTPS when it came
@@ -224,3 +243,7 @@ mod tests;
 #[cfg(test)]
 #[path = "edge_signed_tests.rs"]
 mod signed_tests;
+
+#[cfg(test)]
+#[path = "edge_turns_tests.rs"]
+mod turns_tests;

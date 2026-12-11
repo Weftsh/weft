@@ -84,6 +84,8 @@ pub struct RouterState {
     pub(crate) forwarder: crate::forward::Forwarder,
     /// Prerendered functions' answers: their turns, marks and room (decision 0148).
     pub(crate) pages: crate::page_cache::PageCache,
+    /// Whose turn it is for each host an edge server passes to several servers (decision 0178).
+    pub(crate) turns: crate::turns::Turns,
 }
 
 impl std::fmt::Debug for RouterState {
@@ -121,6 +123,7 @@ impl RouterState {
             access: crate::access::AccessLog::default(),
             forwarder: crate::forward::Forwarder::plain(80),
             pages: crate::page_cache::PageCache::default(),
+            turns: crate::turns::Turns::default(),
         }
     }
 
