@@ -56,7 +56,7 @@ pub(super) fn add_key_to(target: &SshTarget, public_key: &str) -> String {
     format!("{ssh} \"mkdir -p ~/.ssh && echo '{public_key}' >> ~/.ssh/authorized_keys\"")
 }
 
-/// What every server's install is given: where its agent calls, the server's own key, and what to download.
+/// What every server's install is given: where its agent calls, the server's install key, and what to download.
 pub(super) fn release<'a, S: Stores>(state: &'a AppState<S>, team: &'a TeamId) -> Release<'a> {
     Release {
         control_plane: &state.public_url,
@@ -64,6 +64,7 @@ pub(super) fn release<'a, S: Stores>(state: &'a AppState<S>, team: &'a TeamId) -
         team,
         releases: &state.releases_url,
         version: &state.release_version,
+        stamp: crate::install_stamp::install_stamp(state.clock.now()),
     }
 }
 

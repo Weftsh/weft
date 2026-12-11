@@ -24,6 +24,7 @@ mod github_app;
 mod http;
 mod idempotency;
 mod importer;
+mod install_stamp;
 pub mod job_upkeep;
 pub mod loops;
 pub mod mail_settings;

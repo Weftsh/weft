@@ -15,6 +15,7 @@ Feature: Servers in your own cloud account
     Then the command succeeds
     And it prints "It installs Weft as it first boots"
     And the new server's first boot installs Weft for it
+    And the key in the new server's first boot is an install key, never the server's own
     And `weft servers list` shows the new server as "provisioning"
 
   Scenario: A server Weft creates is locked down on its first boot

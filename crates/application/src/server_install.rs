@@ -94,7 +94,7 @@ pub struct Installed {
 }
 
 /// Where the agent will call, for which team, and which release to install: everything the script needs but
-/// the server, whose own key it signs (decision 0041).
+/// the server, whose install key it signs (decisions 0041, 0180).
 #[derive(Clone, Copy)]
 pub struct Release<'a> {
     pub control_plane: &'a str,
@@ -104,6 +104,9 @@ pub struct Release<'a> {
     pub team: &'a TeamId,
     pub releases: &'a str,
     pub version: &'a str,
+    /// When the install is made: the control plane's clock in milliseconds, later for each install of a server, so a
+    /// new install's key works though its own key has spent the one before.
+    pub stamp: u64,
 }
 
 impl std::fmt::Debug for Release<'_> {
@@ -112,12 +115,14 @@ impl std::fmt::Debug for Release<'_> {
             .field("control_plane", &self.control_plane)
             .field("team", &self.team)
             .field("version", &self.version)
+            .field("stamp", &self.stamp)
             .finish_non_exhaustive()
     }
 }
 
 impl Release<'_> {
-    /// The script that installs this release on `server`, a server a person connected, with its own key in it.
+    /// The script that installs this release on `server`, a server a person connected, with an install key in it:
+    /// the control plane answers it with the server's own key, and takes it no more once that is used.
     pub fn script_for(&self, server: &ServerId) -> Result<String, UnsafeSetting> {
         self.script(server, false)
     }
@@ -129,7 +134,7 @@ impl Release<'_> {
     }
 
     fn script(&self, server: &ServerId, locked_down: bool) -> Result<String, UnsafeSetting> {
-        let key = ServerKeys { auth: self.keys }.issue(self.team, server);
+        let key = ServerKeys { auth: self.keys }.issue_install(self.team, server, self.stamp);
         install_script(&InstallSettings {
             server,
             control_plane: self.control_plane,
@@ -141,7 +146,7 @@ impl Release<'_> {
     }
 }
 
-/// A release for tests: every server's key signed under a test secret, for the first team.
+/// A release for tests: every server's install key signed under a test secret, for the first team.
 #[cfg(test)]
 pub(crate) fn test_release() -> Release<'static> {
     static KEYS: std::sync::LazyLock<weft_adapter_fakes::TestMessageAuth> =
@@ -153,6 +158,7 @@ pub(crate) fn test_release() -> Release<'static> {
         team: &TEAM,
         releases: "https://github.com/weftsh/weft/releases/download",
         version: "0.1.0",
+        stamp: 1,
     }
 }
 

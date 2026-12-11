@@ -93,21 +93,33 @@ async fn another_teams_server_sees_none_of_this_teams_work_routes_or_logs() {
     assert_eq!(logs["lines"], json!([]));
 }
 
+/// An install script carries an install key (decision 0180), never the server's own key, and one made later each
+/// time it is fetched: the server's own key comes only in an answer to the agent that holds one.
 #[tokio::test]
-async fn the_install_script_carries_the_servers_own_key() {
+async fn the_install_script_carries_an_install_key_made_later_each_time_it_is_fetched() {
     let state = state();
     let app = router(state.clone());
     let (_, connected) =
         call(&app, Method::POST, "/v1/servers", Some(json!({"host": "203.0.113.10"})), Some(TOKEN)).await;
     let id = connected["id"].as_str().unwrap().to_owned();
     let path = format!("/v1/servers/{id}/install-script");
-    let (status, first) = call(&app, Method::GET, &path, None, Some(TOKEN)).await;
-    assert_eq!(status, StatusCode::OK);
-    let (_, again) = call(&app, Method::GET, &path, None, Some(TOKEN)).await;
-    let script = first["script"].as_str().unwrap();
-    assert_eq!(first["script"], again["script"], "fetching the script again changes nothing");
-    let key = script.lines().find_map(|line| line.strip_prefix("WEFT_AGENT_TOKEN=")).unwrap();
-    assert_eq!(key, key_for(&state, "team_default", &id));
+    let keys = ServerKeys { auth: state.server_keys.as_ref() };
+    let mut stamps = Vec::new();
+    for _ in 0..2 {
+        let (status, fetched) = call(&app, Method::GET, &path, None, Some(TOKEN)).await;
+        assert_eq!(status, StatusCode::OK);
+        let script = fetched["script"].as_str().unwrap();
+        let key = script.lines().find_map(|line| line.strip_prefix("WEFT_AGENT_TOKEN=")).unwrap();
+        assert_eq!(keys.check(key), None, "not the server's own key");
+        let install = keys.check_install(key).expect("an install key this control plane signed");
+        assert_eq!((install.server.as_str(), install.team), (id.as_str(), TeamId::first()));
+        assert!(
+            !script.contains(&key_for(&state, "team_default", &id)),
+            "the server's own key is nowhere in it"
+        );
+        stamps.push(install.stamp);
+    }
+    assert!(stamps[1] > stamps[0], "{stamps:?}");
 }
 
 /// A server is the team's whose agent first called for it: another team's key naming it is turned away, and

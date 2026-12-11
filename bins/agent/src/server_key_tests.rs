@@ -165,3 +165,29 @@ fn every_call_after_the_one_a_key_is_handed_in_is_made_with_it() {
     assert_eq!(signed, [format!("Bearer {OLD}"), format!("Bearer {NEW}"), format!("Bearer {NEW}")]);
     assert_eq!(std::fs::read_to_string(dir.path().join(FILE)).unwrap(), NEW, "kept for after a restart");
 }
+
+/// The agent's loops call at once, and each answer to an install key hands the server's own key over (decision 0180):
+/// none of them fails to keep it, and the kept file is never one another call is still writing, which a stop would
+/// leave the agent starting with, its install key spent.
+#[test]
+fn keeps_a_key_handed_to_many_calls_at_once() {
+    for round in 0..50 {
+        let dir = TempDir::new(&format!("server-key-at-once-{round}"));
+        let key = ServerKey::at_start(dir.path(), INSTALL);
+        let barrier = std::sync::Barrier::new(8);
+        let failed: Vec<String> = std::thread::scope(|scope| {
+            let calls: Vec<_> = (0..8)
+                .map(|_| {
+                    scope.spawn(|| {
+                        barrier.wait();
+                        key.take(NEW)
+                    })
+                })
+                .collect();
+            calls.into_iter().filter_map(|call| call.join().unwrap().err()).map(|e| e.to_string()).collect()
+        });
+        assert_eq!(failed, Vec::<String>::new(), "round {round}");
+        assert_eq!(std::fs::read_to_string(dir.path().join(FILE)).unwrap(), NEW, "round {round}");
+        assert_eq!(key.bearer(), format!("Bearer {NEW}"));
+    }
+}

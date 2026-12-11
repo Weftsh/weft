@@ -98,9 +98,13 @@ Then("the agent is told a person must do it", async ({ page }) => {
   expect(message(last(page))).toContain("Needs a person");
 });
 
+// A press on the page sends the save and is done before its answer, so this waits for the API to have it.
 Then("the API has a variable {string} on {string}", async ({ request }, key: string, name: string) => {
-  const list = (await asOperator(request, "GET", `/v1/projects/${name}/env`)) as { variables: { name: string }[] };
-  expect(list.variables.map((v) => v.name)).toContain(key);
+  const names = async () => {
+    const list = (await asOperator(request, "GET", `/v1/projects/${name}/env`)) as { variables: { name: string }[] };
+    return list.variables.map((v) => v.name);
+  };
+  await expect.poll(names, { message: `${key} among ${name}'s variables` }).toContain(key);
 });
 
 Then("nothing the agent is told holds {string}", async ({ page }, secret: string) => {
