@@ -129,7 +129,7 @@ pub(crate) async fn forward<H: Held>(
     }
     let request = Request::from_parts(parts, body);
     let answered = match via {
-        Via::App(client, _) => client.request(request).await.map_err(|error| why(&error)),
+        Via::App(client, _) => crate::again::send(client, request).await.map_err(|error| why(&error)),
         Via::Router(mut sender) | Via::Crossing(mut sender) => {
             sender.send_request(request).await.map_err(|error| why(&error))
         }

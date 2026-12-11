@@ -543,6 +543,11 @@ down gets paid for again.
   socket holding its port while down set `SO_REUSEADDR`, and Linux lets two sockets that set it share a port while
   neither listens, so any listener bound to that port by number (Rust's std sets it on every one) took it. A socket
   that holds a port sets `SO_REUSEPORT` alone (`hold` in `crates/features/src/steps/down.rs`).
+- A features scenario under load had a function answer 502 "This app is not answering" between two answered requests,
+  the router logging "connection closed before message completed": its pool handed the request a connection the app
+  (Node, which closes one idle five seconds) closed as it arrived. A bodyless request whose method may be repeated is
+  sent again on a new connection when one opened before it closes under it (`bins/router/src/again.rs`); to see such a
+  close, an app that answers each connection once and closes it as the next request arrives (`again_tests.rs`).
 - A gates run's features test took 290 s where it takes 25, two agents failing "cannot reach the control plane ...
   timeout: global" (their 50 s limit), while a grep of mine kept the disk busy: the harness's stand-in for the router's
   load report wrote `load.json` on the runtime's four worker threads, which every scenario and control plane share, ten

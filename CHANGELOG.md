@@ -199,6 +199,9 @@ The first release, 0.1.0, will hold everything below.
 - A request for an app its server is starting again, after a restart of the server, waits for it, as for a frozen
   app's wake, where the router answered 502 from where the app had listened before until it was back: a browser is
   shown a page that reloads itself after two seconds, anything else a retryable 503 after thirty.
+- A request that reaches an app as it closes a connection it kept open (Node closes one idle for five seconds) is sent
+  again on a new connection, where the visitor was answered 502 by an app that was serving: only a request with no
+  body whose method may be repeated (GET, HEAD, OPTIONS, PUT, DELETE), so a form or an order is never sent twice.
 - Scaling: replicas on a server first, more of them as requests pile up or as an app answers slower while they
   wait (one that answers one request at a time gets a second replica before eight are in flight), then servers
   added and removed in a connected cloud, up to a limit you set, with what it costs a month; apps move between
