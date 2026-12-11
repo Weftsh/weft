@@ -2,7 +2,7 @@
 //! router stopped, or only cut off, its loop stopped while its apps and router run on; and the control plane's
 //! failover pass run once, asking each quiet server's router at its own address with the real probe.
 
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
 use cucumber::when;
@@ -54,8 +54,21 @@ async fn fails(world: &mut Weft, id: String) {
     let pool = world.pool.as_mut().expect("no servers of this scenario's are running");
     let at = pool.servers.iter().position(|s| s.id == id).unwrap_or_else(|| panic!("{id} is not running"));
     let server = pool.servers.remove(at);
+    let address = SocketAddr::new(server.address, pool.port.expect("no router of the pool's listens"));
+    // Held before its router stops, so the port is never free for another scenario's listener to be given and
+    // answer the control plane's look in its place.
+    pool.held.push(super::down::hold(address));
     // Its loop's thread may take a moment to end, which the runtime's own threads must not wait on.
     tokio::task::spawn_blocking(move || drop(server)).await.unwrap();
+    // Its router's tasks were aborted, and its listener closes once the runtime drops them.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while tokio::net::TcpStream::connect(address).await.is_ok() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{id}'s router still answers at {address} 5 s after it failed"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
 }
 
 /// Its agent stops calling, as one whose network to the control plane is cut does, while its apps run on and its

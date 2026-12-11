@@ -553,6 +553,12 @@ down gets paid for again.
   socket holding its port while down set `SO_REUSEADDR`, and Linux lets two sockets that set it share a port while
   neither listens, so any listener bound to that port by number (Rust's std sets it on every one) took it. A socket
   that holds a port sets `SO_REUSEPORT` alone (`hold` in `crates/features/src/steps/down.rs`).
+- A failover scenario passed alone and failed on CI (`failover.feature:78`, the app never started again on the server
+  the autoscaler made): the pool's routers share a port the kernel picked, and once a failed server's router let go of
+  it, another scenario's listener on `127.0.0.1:0` was given it and answered the control plane's look in its place. The
+  step that fails a server holds its router's port before the router stops (`fails` in `steps/failover.rs`, each router
+  a `shared_listener`). Found by running the feature beside a script holding 13,900 listeners on `127.0.0.1:0` that
+  answer 404, nearly every odd ephemeral port (port 0 hands out odd ones): it failed every run, and passes with the hold.
 - A features scenario under load had a function answer 502 "This app is not answering" between two answered requests,
   the router logging "connection closed before message completed": its pool handed the request a connection the app
   (Node, which closes one idle five seconds) closed as it arrived. A bodyless request whose method may be repeated is
