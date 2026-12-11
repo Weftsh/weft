@@ -155,6 +155,31 @@ pub enum Connection {
 }
 
 impl ServerRecord {
+    /// `id`, one of `team`'s servers, as its agent's first call at `at` leaves it: active, taking every kind of app,
+    /// with what `report` says, its bucket answering it, and nothing told of it yet.
+    pub fn new(id: ServerId, team: TeamId, report: &AgentReport, at: Timestamp) -> Self {
+        Self {
+            id,
+            team,
+            agent_version: report.agent_version.clone(),
+            first_seen: at,
+            last_seen: at,
+            memory_mb: report.memory_mb,
+            cpus: report.cpus,
+            address: report.address,
+            standing: Standing::Active,
+            labels: ServerLabel::every(),
+            updates_itself: report.updates_itself,
+            router_down: report.router_down,
+            edge_ready: report.edge_ready,
+            builds_ahead: report.builds_ahead,
+            plain_processes: report.plain_processes,
+            router_key: report.router_key.clone(),
+            offline_since: None,
+            bucket_away: None,
+        }
+    }
+
     pub fn connection(&self, now: Timestamp) -> Connection {
         if now.since(self.last_seen) < OFFLINE_AFTER { Connection::Online } else { Connection::Offline }
     }
@@ -244,26 +269,15 @@ mod tests {
 
     /// An active server whose agent last called at 10 s, its bucket answering.
     fn called_at_ten_seconds() -> ServerRecord {
-        ServerRecord {
-            id: ServerId::parse("srv_1").unwrap(),
-            team: crate::ids::TeamId::first(),
-            agent_version: "0.1.0".into(),
-            first_seen: Timestamp::from_millis(0),
-            last_seen: Timestamp::from_millis(10_000),
-            memory_mb: None,
-            cpus: None,
-            address: None,
-            standing: Standing::Active,
-            labels: ServerLabel::every(),
-            updates_itself: false,
-            router_down: false,
-            edge_ready: false,
-            builds_ahead: false,
-            plain_processes: false,
-            router_key: None,
-            offline_since: None,
-            bucket_away: None,
-        }
+        let report = AgentReport::new("0.1.0", None);
+        let mut record = ServerRecord::new(
+            ServerId::parse("srv_1").unwrap(),
+            crate::ids::TeamId::first(),
+            &report,
+            Timestamp::from_millis(0),
+        );
+        record.last_seen = Timestamp::from_millis(10_000);
+        record
     }
 
     #[test]

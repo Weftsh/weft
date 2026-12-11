@@ -40,26 +40,9 @@ impl ServerStore for MemoryServers {
         now: Timestamp,
     ) -> Result<bool, ServerStoreError> {
         let mut servers = lock(&self.0);
-        let record = servers.entry(server.clone()).or_insert_with(|| ServerRecord {
-            id: server.clone(),
-            team: team.clone(),
-            agent_version: report.agent_version.clone(),
-            first_seen: now,
-            last_seen: now,
-            memory_mb: report.memory_mb,
-            cpus: report.cpus,
-            address: report.address,
-            standing: Standing::Active,
-            labels: ServerLabel::every(),
-            updates_itself: report.updates_itself,
-            router_down: report.router_down,
-            edge_ready: report.edge_ready,
-            builds_ahead: report.builds_ahead,
-            plain_processes: report.plain_processes,
-            router_key: report.router_key.clone(),
-            offline_since: None,
-            bucket_away: None,
-        });
+        let record = servers
+            .entry(server.clone())
+            .or_insert_with(|| ServerRecord::new(server.clone(), team.clone(), report, now));
         if &record.team != team {
             return Ok(false);
         }
