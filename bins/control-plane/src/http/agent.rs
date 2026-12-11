@@ -205,8 +205,9 @@ async fn take_moves<S: Stores>(
 /// The most move reports one claim is read for: a server takes part in a few moves at once at most.
 const MOST_MOVES: usize = 16;
 
-/// Every claim is a heartbeat: it is how the control plane knows the server is there. A server's first one is
-/// the funnel's `server_connected` (decision 0028), looked for only when analytics are on.
+/// Every claim is a heartbeat, and every renewal of a job's lease: it is how the control plane knows the server is
+/// there, and an agent busy with a long build claims nothing until it ends. A server's first one is the funnel's
+/// `server_connected` (decision 0028), looked for only when analytics are on.
 async fn heartbeat<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
@@ -237,7 +238,9 @@ pub(super) async fn renew<S: Stores>(
     body: Result<Json<AgentHello>, JsonRejection>,
 ) -> Result<Json<serde_json::Value>, Failure> {
     let Json(hello) = body?;
-    state.builds().renew(&job(&id)?, &agent.as_server(&hello.server)?).await?;
+    let server = agent.as_server(&hello.server)?;
+    heartbeat(&state, &agent.team, &server, &hello).await?;
+    state.builds().renew(&job(&id)?, &server).await?;
     Ok(Json(serde_json::json!({ "renewed": true })))
 }
 
