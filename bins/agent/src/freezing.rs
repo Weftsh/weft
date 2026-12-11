@@ -7,71 +7,17 @@
 //! Which apps are frozen is kept in `<data>/frozen.json`, written before a process stops and cleared only
 //! once its app listens again, so the reconcile loop, and the next agent after a restart, never starts a
 //! frozen app. Freezing, waking, reconciling and launching take turns (`Apps::changes`), so none of them
-//! acts on what another is halfway through.
+//! acts on what another is halfway through. An app the disk floor stopped (`filled`) is neither frozen nor woken:
+//! it stays stopped until a deploy (decision 0185).
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::PoisonError;
 
 use weft_application::{WantedProcess, wanted_processes};
 use weft_contracts::{AgentLogLine, Upstreams};
 use weft_ports::ProcessStatus;
 
 use super::{Apps, split_id};
-
-/// The apps frozen on this server, by `<project>/<revision>`, kept on disk.
-#[derive(Debug)]
-pub(crate) struct FrozenApps {
-    path: PathBuf,
-    apps: Mutex<BTreeSet<String>>,
-}
-
-impl FrozenApps {
-    /// What an earlier agent left in `<data>/frozen.json`; nothing if it is not there or not readable.
-    pub(crate) fn load(data_dir: &Path) -> Self {
-        let path = data_dir.join("frozen.json");
-        let apps = std::fs::read(&path)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
-        Self { path, apps: Mutex::new(apps) }
-    }
-
-    pub(crate) fn list(&self) -> Vec<String> {
-        self.apps.lock().unwrap_or_else(PoisonError::into_inner).iter().cloned().collect()
-    }
-
-    pub(crate) fn contains(&self, app: &str) -> bool {
-        self.apps.lock().unwrap_or_else(PoisonError::into_inner).contains(app)
-    }
-
-    /// Changes the set with `change` and writes it, atomically, before returning. If it cannot be written,
-    /// nothing changes.
-    fn change(&self, change: impl FnOnce(&mut BTreeSet<String>)) -> Result<(), String> {
-        let mut apps = self.apps.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut next = apps.clone();
-        change(&mut next);
-        if next == *apps {
-            return Ok(());
-        }
-        let temp = self.path.with_extension("json.tmp");
-        let written = serde_json::to_vec(&next).map_err(std::io::Error::other).and_then(|json| {
-            if let Some(dir) = self.path.parent() {
-                std::fs::create_dir_all(dir)?;
-            }
-            std::fs::write(&temp, json)?;
-            std::fs::rename(&temp, &self.path)
-        });
-        written.map_err(|e| format!("cannot write {}: {e}", self.path.display()))?;
-        *apps = next;
-        Ok(())
-    }
-
-    /// Forgets frozen apps nothing routes to any more.
-    pub(crate) fn keep_only(&self, routed: &BTreeSet<String>) -> Result<(), String> {
-        self.change(|apps| apps.retain(|app| routed.contains(app)))
-    }
-}
 
 impl Apps {
     /// The apps frozen now, for a router that has just started.
@@ -84,6 +30,10 @@ impl Apps {
     pub(crate) fn freeze(&self, app: &str) -> Result<(), String> {
         let _turn = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
         let (project, revision) = app.split_once('/').ok_or_else(|| format!("`{app}` is not an app"))?;
+        // An app the disk floor stopped is stopped already, and stays so (decision 0185).
+        if self.is_stopped(project, revision) {
+            return Ok(());
+        }
         let to_snapshot = self.to_snapshot(project, revision);
         for id in &to_snapshot {
             self.forget_snapshot(id)?;
@@ -140,6 +90,9 @@ impl Apps {
         // An app moving to or from this server runs where the move says, never woken here meanwhile (decision 0071).
         if self.held_back(app) {
             return Err(format!("{app} is moving between servers: it is not woken here"));
+        }
+        if self.is_stopped(project, revision) {
+            return Err(format!("{app} was stopped for filling its server's disk: a deploy starts it again"));
         }
         let woken = self.start_frozen(app, project, revision);
         if let Err(reason) = &woken {
@@ -202,7 +155,7 @@ impl Apps {
     }
 
     /// Writes a line of the agent's own into `<project>/<revision>`'s logs.
-    fn note(&self, project: &str, revision: &str, process: &str, text: String) {
+    pub(super) fn note(&self, project: &str, revision: &str, process: &str, text: String) {
         let line = AgentLogLine {
             project: project.to_owned(),
             revision: revision.to_owned(),

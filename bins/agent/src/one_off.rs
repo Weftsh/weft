@@ -29,6 +29,8 @@ pub(crate) struct OneOff {
     pub(crate) data_dir: PathBuf,
     /// A build's time limit, which a one-off command is held to.
     pub(crate) timeout: Duration,
+    /// The floor of free disk, under which no command cron starts (decision 0185).
+    pub(crate) floor: Arc<crate::disk_floor::FloorWatch>,
 }
 
 impl Agent {
@@ -39,6 +41,7 @@ impl Agent {
             apps: Arc::clone(&self.apps),
             data_dir: self.config.data_dir.clone(),
             timeout: self.config.build_timeout,
+            floor: Arc::clone(&self.floor),
         }
     }
 

@@ -114,6 +114,15 @@ pub(crate) fn could_not_start() -> Response {
     retry_after(plain(StatusCode::SERVICE_UNAVAILABLE, message), "30")
 }
 
+/// An app its server stopped for filling the disk (decision 0185): nothing wakes it until its project deploys again,
+/// so there is no time to come back after, and the project's logs say why.
+pub(crate) fn filled_disk() -> Response {
+    let message = "This app was stopped: it was filling its server's disk.";
+    let mut response = plain(StatusCode::SERVICE_UNAVAILABLE, message);
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
 /// An uptime check of an app that is asleep (decision 0055): answered here, as up, so the check never wakes it.
 pub(crate) fn asleep() -> Response {
     let mut response = plain(StatusCode::OK, "This app is asleep; a visitor's request wakes it.");

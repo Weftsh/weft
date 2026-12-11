@@ -67,6 +67,7 @@ fn agent(data: &TempDir, control_plane: &str) -> Agent {
         github_api: String::new(),
         cert_file: None,
         runtime_socket: None,
+        disk_floor: weft_domain::DiskFloor::DEFAULT,
     };
     Agent::new(
         config,
@@ -74,6 +75,7 @@ fn agent(data: &TempDir, control_plane: &str) -> Agent {
         Box::new(ScriptedRunner::default()),
         Box::new(Arc::new(MemoryRuntime::default())),
     )
+    .with_disk(|_| None)
 }
 
 /// A run of a revision this server has no build of: it fails at once, saying so.

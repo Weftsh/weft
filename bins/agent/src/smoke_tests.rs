@@ -107,6 +107,7 @@ fn agent(data: &TempDir, router: &str, control_plane: &str, clock: &Arc<ManualCl
         github_api: String::new(),
         cert_file: None,
         runtime_socket: None,
+        disk_floor: weft_domain::DiskFloor::DEFAULT,
     };
     Agent::new(
         config,
@@ -114,6 +115,7 @@ fn agent(data: &TempDir, router: &str, control_plane: &str, clock: &Arc<ManualCl
         Box::new(ScriptedRunner::default()),
         Box::new(Arc::new(MemoryRuntime::default())),
     )
+    .with_disk(|_| None)
     .with_clock(Arc::clone(clock))
 }
 

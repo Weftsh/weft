@@ -100,6 +100,10 @@ fn leaves_out_at_once_an_address_nothing_answers_on() {
     let after: Upstreams =
         serde_json::from_slice(&std::fs::read(data.path().join("upstreams.json")).unwrap()).unwrap();
     assert_eq!(after.generation, 41, "this agent's own first write comes after");
+    assert_eq!(
+        after.filled_disk, before.filled_disk,
+        "what the disk floor stopped stays stopped (decision 0185)"
+    );
 }
 
 #[test]

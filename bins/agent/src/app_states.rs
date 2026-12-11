@@ -78,6 +78,8 @@ pub(crate) fn serving(
         let Ok(id) = ProjectId::parse(project) else { continue };
         let seen = load.and_then(|load| load.apps.get(&key));
         let awake = match seen.map(|seen| seen.mode.as_str()) {
+            // Stopped for filling the disk, kept so until a deploy (decision 0185).
+            _ if apps.is_stopped(project, revision) => Awake::Stopped,
             _ if apps.is_frozen(project, revision) => Awake::Frozen,
             Some("frozen") => Awake::Frozen,
             Some("waking") => Awake::Waking,
@@ -97,7 +99,13 @@ pub(crate) fn serving(
         serving.push(ReportedApp {
             project: project.to_owned(),
             revision: revision.to_owned(),
-            state: app.state(now).word().to_owned(),
+            // The wire's words are `Awake`'s, with `idle` for a running app nobody has opened for a while: a stopped
+            // app is `stopped`, not the `failed` it reads as (decision 0185).
+            state: match app.awake {
+                Awake::Stopped => Awake::Stopped.as_str(),
+                _ => app.state(now).word(),
+            }
+            .to_owned(),
             last_visit: app.last_visit.map(Timestamp::as_millis),
             freeze_after_seconds: app.freeze_after.map(|after| after.as_secs()),
         });

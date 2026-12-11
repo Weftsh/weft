@@ -115,18 +115,34 @@ pub(crate) fn measure(builds: &Path, revision: &str) -> Option<DiskWrites> {
     let image = spec.is_some_and(|spec| spec.image.is_some());
     let folder = builds.join(revision);
     let root = if image { folder.join(ImageConfig::ROOTFS) } else { folder };
-    Some(walk(&root, since, image, MOST_ENTRIES))
+    let mut writes = DiskWrites::default();
+    walk(
+        &root,
+        since,
+        MOST_ENTRIES,
+        |parts| DiskWrites::looks_in(parts, image),
+        |parts, bytes| {
+            writes.count(parts, bytes);
+        },
+    );
+    Some(writes)
 }
 
-/// The files under `root` changed after `since`, following no link, looking at no more than `most` entries.
-fn walk(root: &Path, since: SystemTime, image: bool, most: usize) -> DiskWrites {
-    let mut writes = DiskWrites::default();
+/// Counts each file under `root` changed after `since`, with its names under `root` and its size, in the folders
+/// `looks_in` takes, following no link, looking at no more than `most` entries.
+pub(crate) fn walk(
+    root: &Path,
+    since: SystemTime,
+    most: usize,
+    looks_in: impl Fn(&[&str]) -> bool,
+    mut count: impl FnMut(&[&str], u64),
+) {
     let mut left = most;
     let mut folders: Vec<(PathBuf, Vec<String>)> = vec![(root.to_path_buf(), Vec::new())];
     while let Some((folder, names)) = folders.pop() {
         let Ok(entries) = std::fs::read_dir(&folder) else { continue };
         for entry in entries.flatten() {
-            let Some(rest) = left.checked_sub(1) else { return writes };
+            let Some(rest) = left.checked_sub(1) else { return };
             left = rest;
             // Neither the kind nor the metadata of a directory entry follows a link.
             let Ok(kind) = entry.file_type() else { continue };
@@ -134,18 +150,17 @@ fn walk(root: &Path, since: SystemTime, image: bool, most: usize) -> DiskWrites 
             path.push(entry.file_name().to_string_lossy().into_owned());
             let parts: Vec<&str> = path.iter().map(String::as_str).collect();
             if kind.is_dir() {
-                if DiskWrites::looks_in(&parts, image) {
+                if looks_in(&parts) {
                     folders.push((entry.path(), path));
                 }
             } else if kind.is_file() {
                 let Ok(file) = entry.metadata() else { continue };
                 if file.modified().is_ok_and(|at| at > since) {
-                    writes.count(&parts, file.len());
+                    count(&parts, file.len());
                 }
             }
         }
     }
-    writes
 }
 
 #[cfg(test)]

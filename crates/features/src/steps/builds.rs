@@ -130,6 +130,7 @@ pub(super) async fn start(world: &Weft, kit: Kit) -> Started {
         github_api: String::new(),
         cert_file: None,
         runtime_socket: None,
+        disk_floor: weft_domain::DiskFloor::DEFAULT,
     };
     let runtime = super::networked::runtime(ProcessRuntime::new(data.path().join("run")).unwrap(), kit.calls);
     if kit.calls {

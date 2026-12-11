@@ -179,6 +179,8 @@ pub(crate) struct Weft {
     pub(crate) mail: Option<crate::steps::alerts::Mailbox>,
     /// The scenario's MCP client, signing in to the control plane with OAuth (decision 0161).
     pub(crate) mcp: Option<Box<crate::steps::mcp_http::McpClient>>,
+    /// How full the connected server's disk is, as its agent reads it (decision 0185).
+    pub(crate) disk: crate::steps::disk_floor::Disk,
 }
 
 impl Drop for Weft {

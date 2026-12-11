@@ -4,8 +4,10 @@ use weft_agent::Agent;
 
 use crate::world::Weft;
 
-/// The scenario's agent, with what the scenario gives its server: the team's bucket, and its releases.
+/// The scenario's agent, with what the scenario gives its server: its disk, the team's bucket, and its releases.
 pub(super) fn equipped(world: &Weft, mut agent: Agent, data: &std::path::Path) -> Agent {
+    // Its disk is the scenario's: roomy, until a step fills it (decision 0185).
+    agent = agent.with_disk(world.disk.gauge());
     // A Dockerfile's image is built by a builder that runs nothing (decision 0077), unless the scenario's server has none.
     if !world.server_without_images {
         agent = agent.with_images(super::smoke::ChromeImages);

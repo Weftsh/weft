@@ -24,6 +24,12 @@ fn main() -> anyhow::Result<()> {
     }
     let config = Config::from_env(|key| std::env::var(key).ok())?;
     eprintln!("weft agent {} for {} on {}", weft_contracts::VERSION, config.control_plane, config.server);
+    eprintln!(
+        "keeps {}% of the space and {}% of the inodes of the disk {} is on free for the apps it runs (WEFT_DISK_FLOOR)",
+        config.disk_floor.space_percent(),
+        config.disk_floor.files_percent(),
+        config.data_dir.display()
+    );
     let stop = Arc::new(AtomicBool::new(false));
     let signalled = Arc::clone(&stop);
     ctrlc::set_handler(move || {

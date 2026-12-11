@@ -23,13 +23,18 @@ snapshot and log of the server is, as Kubernetes' kubelet keeps one for a node (
 - **Looked at every second**, by `statvfs`, on a thread of its own: a call the kernel answers from memory.
 - **Under the floor, the agent first frees what Weft can make again**: the builds of revisions it no longer routes,
   made more than an hour ago, run by no process and not waiting to be kept in the team's bucket (0046), oldest first,
-  until the disk is above the floor. A rollback to one builds it again, from the team's bucket or from the same commit,
-  as on a server that never had it (0036).
-- **Then it stops the writer.** It measures each running app's folder (each file changed since its build was kept
-  there, its size and how many, no folder left out as 0082 leaves out caches), and again at its next look, a second on,
-  and stops the app whose folder grew most in what is short (bytes, or files when it is inodes), if any grew at all. It
-  does so at each look while the disk stays under the floor. An app that wrote nothing is never stopped: stopping it
-  frees nothing, since its files are kept.
+  until the disk is above the floor, each with what was kept beside it (its variables, its log). A rollback to one builds
+  it again, from the team's bucket or from the same commit, as on a server that never had it (0036).
+- **Then it stops the writer.** From twice the floor down, it measures each running app's folder (each file changed
+  since its build was kept there, its size and how many, no folder left out as 0082 leaves out caches) every ten
+  seconds, and at every look under the floor; at its first look under the floor it stops the app whose folder grew most
+  in what is short (bytes, or files when it is inodes) since the measure before, if any grew at all. It does so at each
+  look while the disk stays under the floor. An app that wrote nothing is never stopped: stopping it frees nothing,
+  since its files are kept.
+- **A reserve for the record.** The agent keeps a file of 1 MiB in its data folder, its blocks allocated
+  (`fallocate`), and lets go of it just before it writes a stop down, so that the record has room on a disk an app has
+  filled. It takes it again once the disk stays above the floor with it, never sooner: taken back at the floor, it would
+  put the disk under again, and the next look would stop another app for a line of its log.
 - **A stopped app stays stopped, with its files.** The agent writes it down in `<data>/filled-disk.json` before its
   processes stop, under the lock its turns, freezes and wakes take (`specs/tla/DiskFloor.tla`), so neither its turn,
   nor the next agent after a restart, nor its restart after a crash starts it again; a freeze of it does nothing and a
@@ -48,7 +53,9 @@ snapshot and log of the server is, as Kubernetes' kubelet keeps one for a node (
 - A floor on the whole disk needs nothing of the filesystem (no quotas, which ext4 and XFS take only when mounted for
   them, no loop device per app) and nothing a person has to set per app; it is how Kubernetes holds a node.
 - Stopping the app that grew most stops the one doing the harm, and never one whose files are only large: the growth is
-  measured between two looks a second apart, not taken from totals.
+  measured between two measures, not taken from totals. Measuring from twice the floor lets the first look under it
+  stop the writer: on a 48 MB disk, an app writing 4 MiB a second took the last 10% before a second look did (flow 186
+  of `docs/e2e.md`, found by trying it), and with the watch it was stopped at 7.9%.
 - Keeping its files keeps whatever it meant to keep: a person can read them, move them to the team's bucket and deploy
   again. Removing them would make a full disk lose data.
 - What Weft can make again goes first, as kubelet removes unused images before it evicts a pod: builds of revisions no
@@ -57,7 +64,7 @@ snapshot and log of the server is, as Kubernetes' kubelet keeps one for a node (
 ## What this leaves
 
 - **A writer faster than the margin** fills the disk between two looks: 10% of a 25 GB disk is 2.5 GB, written in the
-  two seconds a stop can take only above a gigabyte a second.
+  second between them only at 2.5 GB a second.
 - **A build, a one-off command or a cron already running** when the disk crosses the floor runs on to its time limit.
   A build that fails or a command that ends has its folder removed; a build that succeeds is kept whole, however
   large.

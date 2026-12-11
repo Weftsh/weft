@@ -48,6 +48,7 @@ fn built(data: &TempDir, spec: &DeploySpec) -> Agent {
         github_api: String::new(),
         cert_file: None,
         runtime_socket: None,
+        disk_floor: weft_domain::DiskFloor::DEFAULT,
     };
     Agent::new(
         config,
@@ -55,6 +56,7 @@ fn built(data: &TempDir, spec: &DeploySpec) -> Agent {
         Box::new(weft_adapter_process::ShellRunner),
         Box::new(Arc::new(MemoryRuntime::default())),
     )
+    .with_disk(|_| None)
 }
 
 fn job(command: &str) -> AssignedJob {
