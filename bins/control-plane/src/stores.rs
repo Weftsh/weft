@@ -11,14 +11,21 @@ use weft_ports::{
     BillingStore, BypassStore, ChallengeStore, Clock, CloudStore, DeploymentStore, DiskWriteStore,
     DomainStore, EdgeStore, EnvStore, IdempotencyStore, Ids, JobQueue, KeyedRevisions, KeyedServers,
     LogStore, MetricStore, MoveStore, NetworkStore, ProjectStore, RolloutStore, SealedValues, Sealer,
-    ServerStore, StorageStore, UploadStore, UptimeStore,
+    ServerStore, SpreadStore, StorageStore, UploadStore, UptimeStore,
 };
 
 pub trait Stores: Send + Sync + 'static {
     type Projects: ProjectStore + 'static;
     type Deployments: DeploymentStore + KeyedRevisions + 'static;
     type Jobs: JobQueue + 'static;
-    type Servers: ServerStore + MoveStore + EdgeStore + ChallengeStore + SealedValues + KeyedServers + 'static;
+    type Servers: ServerStore
+        + MoveStore
+        + SpreadStore
+        + EdgeStore
+        + ChallengeStore
+        + SealedValues
+        + KeyedServers
+        + 'static;
     type Env: EnvStore + SealedValues + 'static;
     type Logs: LogStore + 'static;
     type Domains: DomainStore + 'static;

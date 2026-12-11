@@ -19,7 +19,7 @@ use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, Clock, CloudStore, ComputeProvider, DeploymentStore,
     DeploymentStoreError, DomainStore, DomainStoreError, EdgeStore, Ids, JobQueue, JobQueueError,
     MetricStore, MetricStoreError, MoveStore, ProjectStore, ProjectStoreError, Sealer, ServerStore,
-    ServerStoreError,
+    ServerStoreError, SpreadStore,
 };
 
 use crate::clouds::{CloudError, Clouds};
@@ -92,7 +92,7 @@ pub struct Autoscaling<'a, Sv, Cl, Q, A, Pr, D, Me, Dp, X: ?Sized, I: ?Sized, C:
 
 impl<Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C>
 where
-    Sv: ServerStore + MoveStore + EdgeStore,
+    Sv: ServerStore + MoveStore + SpreadStore + EdgeStore,
     Cl: CloudStore,
     Q: JobQueue,
     A: ActivityStore + AlertStore,

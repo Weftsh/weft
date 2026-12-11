@@ -11,10 +11,11 @@
 use std::collections::BTreeSet;
 
 use weft_domain::moves::with_bookings;
+use weft_domain::spreads::with_spreads;
 use weft_domain::{
     EnvTarget, Job, Need, NoPlacement, Placement, ProjectId, ServerId, TeamId, capacities, place,
 };
-use weft_ports::{Clock, MoveStore, ServerStore, ServerStoreError};
+use weft_ports::{Clock, MoveStore, ServerStore, ServerStoreError, SpreadStore};
 
 /// The app a job builds: its project, and production or previews, as its deploy was made (decision 0065).
 pub fn app_of(job: &Job) -> (ProjectId, EnvTarget) {
@@ -28,7 +29,7 @@ pub struct Placing<'a, S: ?Sized, C: ?Sized> {
     pub clock: &'a C,
 }
 
-impl<S: ServerStore + MoveStore + ?Sized, C: Clock + ?Sized> Placing<'_, S, C> {
+impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placing<'_, S, C> {
     /// The server an app's next build would go to, or why it would wait: the server it is placed on, or the
     /// one placement would choose now. Reads only, so a dry run places nothing.
     pub async fn server_for(
@@ -46,6 +47,7 @@ impl<S: ServerStore + MoveStore + ?Sized, C: Clock + ?Sized> Placing<'_, S, C> {
         let records = self.servers.list(team).await?;
         let room = capacities(&records, &placements, None, self.clock.now());
         let room = with_bookings(room, &self.servers.moving().await?);
+        let room = with_spreads(room, &self.servers.spreads().await?);
         Ok(place(&Need::for_environment(environment), &room))
     }
 
@@ -61,8 +63,9 @@ impl<S: ServerStore + MoveStore + ?Sized, C: Clock + ?Sized> Placing<'_, S, C> {
         let now = self.clock.now();
         let mut placements = self.servers.placements().await?;
         let records = self.servers.list(team).await?;
-        // The room a booked move holds on its target is not free (decision 0071).
+        // The room a booked move holds on its target is not free (decision 0071), nor what a spread holds (0178).
         let moving = self.servers.moving().await?;
+        let spreads = self.servers.spreads().await?;
         let mut apps: Vec<(ProjectId, EnvTarget)> = Vec::new();
         for app in waiting.iter().map(app_of) {
             if !apps.contains(&app) {
@@ -76,7 +79,8 @@ impl<S: ServerStore + MoveStore + ?Sized, C: Clock + ?Sized> Placing<'_, S, C> {
                 Some(placement) => placement.server.clone(),
                 None => {
                     let need = Need::for_environment(environment);
-                    let room = with_bookings(capacities(&records, &placements, Some(server), now), &moving);
+                    let room = capacities(&records, &placements, Some(server), now);
+                    let room = with_spreads(with_bookings(room, &moving), &spreads);
                     if place(&need, &room).ok().as_ref() != Some(server) {
                         continue;
                     }

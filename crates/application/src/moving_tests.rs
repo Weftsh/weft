@@ -143,6 +143,31 @@ fn a_drain_books_the_first_app_onto_the_server_with_the_most_room() {
     assert_eq!(world.log(), ["octocat: moving docs's production from srv_1 to srv_2 (srv_1 is draining)"]);
 }
 
+/// A drain never books a production onto a server where a spread of it runs, though that server has the most room
+/// (decision 0178): the store would refuse the booking, and the drain would stop on it.
+#[test]
+fn a_drain_passes_by_a_server_that_runs_a_spread_of_the_app() {
+    let world = pool();
+    let spread = weft_domain::Spread {
+        team: world.team.clone(),
+        project: ProjectId::parse("docs").unwrap(),
+        server: server("srv_2"),
+        memory_mb: 512,
+        phase: weft_domain::SpreadPhase::Starting,
+        made_at: world.clock.now(),
+        left_at: None,
+    };
+    let cutoff = Timestamp::from_millis(0);
+    assert!(block_on(world.servers.spread(spread, cutoff)).unwrap());
+    let serve = weft_domain::SpreadEvent::Serve;
+    assert!(
+        block_on(world.servers.advance_spread(&ProjectId::parse("docs").unwrap(), &server("srv_2"), serve))
+            .unwrap()
+    );
+    let booked = world.drain("srv_1").unwrap().moving.unwrap();
+    assert_eq!((booked.project.as_str(), booked.to.as_str()), ("docs", "srv_3"));
+}
+
 #[test]
 fn a_drain_whose_first_app_fits_nowhere_is_refused_and_leaves_the_server_as_it_was() {
     let world = World::new();

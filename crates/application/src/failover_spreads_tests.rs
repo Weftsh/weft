@@ -1,0 +1,99 @@
+//! A failover with spreads (decision 0178): a failed server's spreads are dropped, and a failed home's production goes
+//! to a spread of it that serves, never to one that starts.
+
+use weft_domain::{SpreadEvent, SpreadPhase};
+
+use super::*;
+
+impl World {
+    /// shop's production spread from its home to `to`, made serving when `serving`.
+    fn spreads_to(&self, to: &str, serving: bool) {
+        let spread = Spread {
+            team: self.team.clone(),
+            project: ProjectId::parse("shop").unwrap(),
+            server: server(to),
+            memory_mb: 512,
+            phase: SpreadPhase::Starting,
+            made_at: self.clock.now(),
+            left_at: None,
+        };
+        assert!(block_on(self.servers.spread(spread, failover::cutoff(self.clock.now()))).unwrap());
+        if serving {
+            let project = ProjectId::parse("shop").unwrap();
+            assert!(
+                block_on(self.servers.advance_spread(&project, &server(to), SpreadEvent::Serve)).unwrap()
+            );
+        }
+    }
+
+    fn spread_on(&self) -> Vec<String> {
+        let spreads = block_on(self.servers.spreads()).unwrap();
+        spreads.iter().map(|s| format!("{} on {} {}", s.project, s.server, s.phase.as_str())).collect()
+    }
+}
+
+const TIMED_OUT: &str =
+    "its agent has not called for 31 s and its router was not reached: connection timed out";
+
+/// srv_a reached at 203.0.113.1 running shop's production, srv_b and srv_c with room, all calling.
+fn three_servers() -> World {
+    let world = World::new();
+    world.calls("srv_a", Some("203.0.113.1"));
+    world.calls("srv_b", Some("198.51.100.2"));
+    world.calls("srv_c", Some("198.51.100.3"));
+    world.runs("shop", EnvTarget::Production, "srv_a");
+    world
+}
+
+#[test]
+fn drops_a_failed_servers_spreads_once_and_tells_the_team() {
+    let world = three_servers();
+    world.spreads_to("srv_b", true);
+    world.later(31, &[("srv_a", Some("203.0.113.1")), ("srv_c", Some("198.51.100.3"))]);
+    let passed = world.pass();
+    assert_eq!(passed.len(), 1, "a server holding a spread alone is failed over");
+    let failed = &passed[0];
+    assert_eq!((failed.server.as_str(), failed.moved.len(), failed.dropped.len()), ("srv_b", 0, 1));
+    assert!(world.spread_on().is_empty());
+    assert_eq!(world.placed(), ["shop production on srv_a"]);
+    assert_eq!(*world.routers.asked.lock().unwrap(), ["http://198.51.100.2/"]);
+    assert_eq!(
+        world.told(),
+        [format!("weft: stopped serving shop's production from srv_b: it stopped answering ({TIMED_OUT})")]
+    );
+
+    world.later(10, &[("srv_a", Some("203.0.113.1")), ("srv_c", Some("198.51.100.3"))]);
+    assert!(world.pass().is_empty(), "srv_b holds nothing now, so it is not asked again");
+    assert_eq!(world.told().len(), 1);
+}
+
+#[test]
+fn a_failed_homes_production_stays_serving_on_its_spread_which_becomes_its_home() {
+    let world = three_servers();
+    world.spreads_to("srv_b", true);
+    world.later(31, &[("srv_b", Some("198.51.100.2")), ("srv_c", Some("198.51.100.3"))]);
+    let passed = world.pass();
+    assert_eq!(passed[0].moved.iter().map(|(_, to)| to.as_str()).collect::<Vec<_>>(), ["srv_b"]);
+    assert_eq!(world.placed(), ["shop production on srv_b"]);
+    assert!(world.spread_on().is_empty(), "the spread became the home");
+    assert_eq!(
+        world.told(),
+        [format!(
+            "weft: kept shop's production serving on srv_b, its home now: srv_a stopped answering ({TIMED_OUT})"
+        )]
+    );
+}
+
+#[test]
+fn a_failed_homes_production_never_goes_where_its_spread_still_starts() {
+    let world = three_servers();
+    world.spreads_to("srv_b", false);
+    world.later(31, &[("srv_b", Some("198.51.100.2")), ("srv_c", Some("198.51.100.3"))]);
+    world.pass();
+    assert_eq!(world.placed(), ["shop production on srv_c"]);
+    assert_eq!(world.spread_on(), ["shop on srv_b starting"]);
+    assert_eq!(
+        world.told(),
+        [format!("weft: started shop's production again on srv_c: srv_a stopped answering ({TIMED_OUT})")]
+    );
+}

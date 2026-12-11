@@ -3,7 +3,7 @@
 //! the apps already moved stay moved.
 
 use weft_domain::{Move, ServerId, Standing};
-use weft_ports::{ActivityStore, Clock, DomainStore, Ids, MoveStore, ProjectStore, ServerStore};
+use weft_ports::{ActivityStore, Clock, DomainStore, Ids, MoveStore, ProjectStore, ServerStore, SpreadStore};
 
 use crate::moving::{MoveError, Moving};
 
@@ -17,7 +17,7 @@ pub struct Undrained {
 
 impl<S, P, A, D, I, C> Moving<'_, S, P, A, D, I, C>
 where
-    S: ServerStore + MoveStore + ?Sized,
+    S: ServerStore + MoveStore + SpreadStore + ?Sized,
     P: ProjectStore + ?Sized,
     A: ActivityStore + ?Sized,
     D: DomainStore + ?Sized,

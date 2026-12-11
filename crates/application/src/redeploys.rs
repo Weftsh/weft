@@ -4,7 +4,7 @@
 
 use weft_domain::redeploys::{Kept, Production, Redeploy, Redeploys, redeploys};
 use weft_domain::{EnvTarget, Project, Revision};
-use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, MoveStore, ServerStore};
+use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, MoveStore, ServerStore, SpreadStore};
 
 use crate::builds::{BuildError, Builds};
 
@@ -15,8 +15,13 @@ pub struct Redeployed {
     pub kept: Vec<Kept>,
 }
 
-impl<Q: JobQueue, D: DeploymentStore, S: ServerStore + MoveStore, I: Ids + ?Sized, C: Clock + ?Sized>
-    Builds<'_, Q, D, S, I, C>
+impl<
+    Q: JobQueue,
+    D: DeploymentStore,
+    S: ServerStore + MoveStore + SpreadStore,
+    I: Ids + ?Sized,
+    C: Clock + ?Sized,
+> Builds<'_, Q, D, S, I, C>
 {
     /// What a change to the variables of `targets` would deploy again, deploying nothing.
     pub async fn would_redeploy(

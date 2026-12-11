@@ -4,6 +4,7 @@ use super::*;
 use crate::ids::{MoveId, ProjectId, TeamId};
 use crate::moves::{MoveCause, MovePhase};
 use crate::placement::ServerLabel;
+use crate::spreads::{Spread, SpreadPhase};
 
 const NOW: u64 = 1_000_000;
 
@@ -81,7 +82,7 @@ fn production_goes_first_to_the_server_with_the_most_room_and_each_app_takes_its
         app("shop", EnvTarget::Production, "srv_a", 512),
         app("docs", EnvTarget::Production, "srv_a", 512),
     ];
-    let plan = plan(&failed, &servers, &placements, &[], now());
+    let plan = plan(&failed, &servers, &placements, &[], &[], now());
     assert_eq!(
         targets(&plan),
         [
@@ -101,7 +102,7 @@ fn never_chooses_a_quiet_draining_or_other_teams_server() {
     let quiet_one = record("srv_q", 31_000, 8192);
     let servers = [failed.clone(), other_team, draining, quiet_one, record("srv_b", 0, 1024)];
     let placements = [app("shop", EnvTarget::Production, "srv_a", 512)];
-    let plan = plan(&failed, &servers, &placements, &[], now());
+    let plan = plan(&failed, &servers, &placements, &[], &[], now());
     assert_eq!(targets(&plan), [("shop".to_owned(), EnvTarget::Production, Some("srv_b".to_owned()))]);
 }
 
@@ -125,7 +126,7 @@ fn counts_the_room_booked_moves_hold() {
         why: None,
     };
     let placements = [app("shop", EnvTarget::Production, "srv_a", 512)];
-    let plan = plan(&failed, &servers, &placements, &[booked], now());
+    let plan = plan(&failed, &servers, &placements, &[booked], &[], now());
     assert_eq!(targets(&plan), [("shop".to_owned(), EnvTarget::Production, Some("srv_c".to_owned()))]);
 }
 
@@ -135,7 +136,7 @@ fn an_app_with_nowhere_to_go_stays_and_says_why() {
     let servers = [failed.clone(), record("srv_b", 0, 600)];
     let placements =
         [app("shop", EnvTarget::Production, "srv_a", 512), app("docs", EnvTarget::Production, "srv_a", 512)];
-    let plan = plan(&failed, &servers, &placements, &[], now());
+    let plan = plan(&failed, &servers, &placements, &[], &[], now());
     assert_eq!(
         targets(&plan),
         [
@@ -155,13 +156,90 @@ fn an_app_with_nowhere_to_go_stays_and_says_why() {
 
 fn plan_for_one(failed: &ServerRecord) -> Vec<NoPlacement> {
     let placements = [app("shop", EnvTarget::Production, "srv_a", 512)];
-    plan(failed, std::slice::from_ref(failed), &placements, &[], now())
+    plan(failed, std::slice::from_ref(failed), &placements, &[], &[], now())
         .into_iter()
         .filter_map(|step| match step {
             Failover::Stay { why, .. } => Some(why),
             Failover::Move { .. } => None,
         })
         .collect()
+}
+
+fn spread(project: &str, server: &str, phase: SpreadPhase, memory_mb: u64) -> Spread {
+    Spread {
+        team: TeamId::first(),
+        project: ProjectId::parse(project).unwrap(),
+        server: id(server),
+        memory_mb,
+        phase,
+        made_at: Timestamp::from_millis(0),
+        left_at: (phase == SpreadPhase::Leaving).then(|| Timestamp::from_millis(0)),
+    }
+}
+
+fn to(name: &str) -> Option<String> {
+    Some(name.to_owned())
+}
+
+#[test]
+fn a_production_goes_to_its_serving_spread_whose_room_becomes_the_homes() {
+    let failed = record("srv_a", 40_000, 4096);
+    let servers = [failed.clone(), record("srv_b", 0, 1024), record("srv_c", 0, 4096)];
+    let placements =
+        [app("shop", EnvTarget::Production, "srv_a", 512), app("shop", EnvTarget::Preview, "srv_a", 256)];
+    let spreads = [spread("shop", "srv_b", SpreadPhase::Serving, 512)];
+    let steps = plan(&failed, &servers, &placements, &[], &spreads, now());
+    assert_eq!(
+        targets(&steps),
+        [
+            ("shop".to_owned(), EnvTarget::Production, to("srv_b")),
+            ("shop".to_owned(), EnvTarget::Preview, to("srv_c"))
+        ],
+        "the preview is no spread's: it goes where placement would put it"
+    );
+
+    // Its spread held all srv_b's room but its own: there is still room for the home, and for nothing else.
+    let full = [failed.clone(), record("srv_b", 0, 512), record("srv_c", 0, 4096)];
+    let steps = plan(&failed, &full, &placements, &[], &spreads, now());
+    assert_eq!(targets(&steps)[0], ("shop".to_owned(), EnvTarget::Production, to("srv_b")));
+    assert_eq!(targets(&steps)[1], ("shop".to_owned(), EnvTarget::Preview, to("srv_c")));
+}
+
+#[test]
+fn a_serving_spread_on_a_quiet_server_is_passed_by() {
+    let failed = record("srv_a", 40_000, 4096);
+    let servers = [failed.clone(), record("srv_b", 31_000, 4096), record("srv_c", 0, 1024)];
+    let placements = [app("shop", EnvTarget::Production, "srv_a", 512)];
+    let spreads = [spread("shop", "srv_b", SpreadPhase::Serving, 512)];
+    let steps = plan(&failed, &servers, &placements, &[], &spreads, now());
+    assert_eq!(targets(&steps), [("shop".to_owned(), EnvTarget::Production, to("srv_c"))]);
+}
+
+#[test]
+fn never_starts_an_app_where_its_spread_starts_or_leaves() {
+    let failed = record("srv_a", 40_000, 4096);
+    let servers =
+        [failed.clone(), record("srv_b", 0, 8192), record("srv_c", 0, 8192), record("srv_d", 0, 1024)];
+    let placements = [app("shop", EnvTarget::Production, "srv_a", 512)];
+    let spreads = [
+        spread("shop", "srv_b", SpreadPhase::Starting, 512),
+        spread("shop", "srv_c", SpreadPhase::Leaving, 512),
+    ];
+    let steps = plan(&failed, &servers, &placements, &[], &spreads, now());
+    assert_eq!(targets(&steps), [("shop".to_owned(), EnvTarget::Production, to("srv_d"))]);
+
+    let steps = plan(&failed, &servers[..3], &placements, &[], &spreads, now());
+    assert_eq!(targets(&steps), [("shop".to_owned(), EnvTarget::Production, None)]);
+}
+
+#[test]
+fn counts_the_room_other_apps_spreads_hold() {
+    let failed = record("srv_a", 40_000, 4096);
+    let servers = [failed.clone(), record("srv_b", 0, 1024), record("srv_c", 0, 768)];
+    let placements = [app("shop", EnvTarget::Production, "srv_a", 512)];
+    let spreads = [spread("other", "srv_b", SpreadPhase::Leaving, 768)];
+    let steps = plan(&failed, &servers, &placements, &[], &spreads, now());
+    assert_eq!(targets(&steps), [("shop".to_owned(), EnvTarget::Production, to("srv_c"))]);
 }
 
 proptest! {
@@ -181,7 +259,7 @@ proptest! {
                 app(&format!("prj_{i}"), environment, "srv_a", *mb)
             })
             .collect();
-        let plan = plan(&failed, &servers, &placements, &[], now());
+        let plan = plan(&failed, &servers, &placements, &[], &[], now());
         prop_assert_eq!(plan.len(), placements.len());
         for server in servers.iter().skip(1) {
             let given: u64 = plan

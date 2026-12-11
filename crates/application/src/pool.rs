@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use weft_domain::moves::with_bookings;
+use weft_domain::spreads::with_spreads;
 use weft_domain::{
     CloudAccount, CloudServer, Connection, EdgeRecord, EnvTarget, Job, Need, Placement, Pool, PoolServer,
     PoolState, ProjectId, ServerId, ServerLoad, ServerRecord, Standing, Timestamp, capacities, place,
@@ -25,7 +26,8 @@ pub struct Waiting<'a> {
 /// removed, and only they count against the account's limit. An app moving off a server counts as one of its apps
 /// until its move is over, and a pinned production that moved off it for as long as it forwards its domains, so
 /// the server is not destroyed while it still forwards (decision 0071); a server running a pinned production keeps
-/// its apps. A server the team's `edge` names is kept as well (decision 0086).
+/// its apps. A server the team's `edge` names is kept as well (decision 0086). A spread holds its room and counts as
+/// one of its server's apps until it is gone (decision 0178).
 pub fn pool_of(
     account: &CloudAccount,
     made: &[CloudServer],
@@ -35,7 +37,7 @@ pub fn pool_of(
     waiting: Waiting<'_>,
     now: Timestamp,
 ) -> Pool {
-    let Whereabouts { placements, moving, pinned, .. } = whereabouts;
+    let Whereabouts { placements, moving, pinned, spreads, .. } = whereabouts;
     let keeps = |server: &ServerId| {
         placements.iter().any(|p| {
             &p.server == server && p.environment == EnvTarget::Production && pinned.contains_key(&p.project)
@@ -46,7 +48,7 @@ pub fn pool_of(
         .filter(|r| r.connection(now) == Connection::Online && r.standing != Standing::Retired)
         .cloned()
         .collect();
-    let room = with_bookings(capacities(&online, placements, None, now), moving);
+    let room = with_spreads(with_bookings(capacities(&online, placements, None, now), moving), spreads);
     let mut servers: Vec<PoolServer> = room
         .iter()
         .zip(&online)
@@ -101,13 +103,15 @@ pub fn pool_of(
     Pool { servers, waiting_mb, max_servers: u32::try_from(limit).unwrap_or(u32::MAX) }
 }
 
-/// The apps placed on `server`, with those moving off it whose move is not over and those it still forwards for.
+/// The apps placed on `server`, with those moving off it whose move is not over, those it still forwards for, and the
+/// spreads it runs.
 fn apps_on(server: &ServerId, whereabouts: &Whereabouts) -> usize {
-    let Whereabouts { placements, moving, lingering, .. } = whereabouts;
+    let Whereabouts { placements, moving, lingering, spreads, .. } = whereabouts;
     let placed = placements.iter().filter(|p| &p.server == server).count();
     let leaving = moving.iter().filter(|m| m.phase.in_flight() && &m.from == server);
     let leaving = leaving.filter(|m| !placements.iter().any(|p| m.of(p) && &p.server == server)).count();
-    placed + leaving + lingering.iter().filter(|l| &l.from == server).count()
+    let spread = spreads.iter().filter(|s| &s.server == server && s.phase.runs()).count();
+    placed + leaving + lingering.iter().filter(|l| &l.from == server).count() + spread
 }
 
 #[cfg(test)]

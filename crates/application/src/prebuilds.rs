@@ -10,7 +10,7 @@ use weft_domain::{
     BuildEnd, Job, JobId, JobState, Lease, Revision, RevisionId, RevisionStatus, ServerId, ServerRecord,
     Timestamp, builds_for_others, hands_builds_over, prebuild_failed,
 };
-use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore, ServerStore};
+use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore, ServerStore, SpreadStore};
 
 use crate::builds::{BuildError, Builds};
 
@@ -44,8 +44,13 @@ impl Ahead {
     }
 }
 
-impl<Q: JobQueue, D: DeploymentStore, S: ServerStore + MoveStore, I: Ids + ?Sized, C: Clock + ?Sized>
-    Builds<'_, Q, D, S, I, C>
+impl<
+    Q: JobQueue,
+    D: DeploymentStore,
+    S: ServerStore + MoveStore + SpreadStore,
+    I: Ids + ?Sized,
+    C: Clock + ?Sized,
+> Builds<'_, Q, D, S, I, C>
 {
     /// The prebuilds of the deploys among `waiting` whose apps are on `server` (`mine`), each queued once if
     /// `server` hands its builds over (decision 0094); and the prebuilds no deploy waits for any more, closed.

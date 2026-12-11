@@ -6,7 +6,7 @@
 //! holds: the move places it there once it switches.
 
 use weft_domain::{Job, JobId, JobKind, Lease, Project, Rebuild, RevisionId, RevisionStatus, ServerId};
-use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore, ServerStore};
+use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore, ServerStore, SpreadStore};
 
 use crate::builds::{BuildError, Builds};
 use crate::deployments::DeployError;
@@ -14,8 +14,13 @@ use crate::deployments::DeployError;
 /// The most rebuilds one server asks for at once.
 pub const MOST_AT_ONCE: usize = 50;
 
-impl<Q: JobQueue, D: DeploymentStore, S: ServerStore + MoveStore, I: Ids + ?Sized, C: Clock + ?Sized>
-    Builds<'_, Q, D, S, I, C>
+impl<
+    Q: JobQueue,
+    D: DeploymentStore,
+    S: ServerStore + MoveStore + SpreadStore,
+    I: Ids + ?Sized,
+    C: Clock + ?Sized,
+> Builds<'_, Q, D, S, I, C>
 {
     /// A build of `revision` again, for `server` alone, which lacks it in the data folder `folder`. None when
     /// it is not a ready revision of an app placed on `server` or moving to it with room held there, its commit is not known (a deploy from before

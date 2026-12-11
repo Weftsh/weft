@@ -11,8 +11,9 @@ use std::time::Duration;
 use crate::env::EnvTarget;
 use crate::ids::ServerId;
 use crate::moves::{Move, with_bookings};
-use crate::placement::{Need, NoPlacement, Placement, capacities, place};
+use crate::placement::{Need, NoPlacement, Placement, ServerCapacity, capacities, place};
 use crate::server::{ServerRecord, Standing};
+use crate::spreads::{Spread, SpreadPhase, with_spreads};
 use crate::time::Timestamp;
 
 /// A server whose agent has not called for this long has failed, if its router does not answer either. A healthy
@@ -69,17 +70,20 @@ pub enum Failover {
 }
 
 /// Where the apps placed on `failed` go: each where placement would put it (decision 0024), among its team's servers
-/// that stand active and whose agents are not quiet, counting the room booked moves hold and the room each app
-/// before it takes. Production comes before previews, so a team short of room keeps production serving first.
+/// that stand active and whose agents are not quiet, counting the room booked moves and spreads hold and the room each
+/// app before it takes. Production comes before previews, so a team short of room keeps production serving first. A
+/// production with a serving spread on such a server goes there, where it already runs and serves, and that spread
+/// becomes its home (decision 0178); it never goes where its spread starts or leaves, which the store refuses.
 pub fn plan(
     failed: &ServerRecord,
     servers: &[ServerRecord],
     placements: &[Placement],
     moves: &[Move],
+    spreads: &[Spread],
     now: Timestamp,
 ) -> Vec<Failover> {
     let team: Vec<ServerRecord> = servers.iter().filter(|s| s.team == failed.team).cloned().collect();
-    let mut room = with_bookings(capacities(&team, placements, None, now), moves);
+    let mut room = with_spreads(with_bookings(capacities(&team, placements, None, now), moves), spreads);
     for capacity in &mut room {
         let calling = team.iter().any(|s| s.id == capacity.id && !quiet(s, now));
         capacity.online = capacity.online && calling && capacity.id != failed.id;
@@ -89,20 +93,42 @@ pub fn plan(
         let first = |p: &Placement| p.environment != EnvTarget::Production;
         first(a).cmp(&first(b)).then_with(|| a.project.cmp(&b.project))
     });
-    apps.into_iter()
-        .map(|app| {
-            let need = Need { memory_mb: app.memory_mb, ..Need::for_environment(app.environment) };
-            match place(&need, &room) {
-                Ok(to) => {
-                    if let Some(target) = room.iter_mut().find(|c| c.id == to) {
-                        target.memory_reserved_mb = target.memory_reserved_mb.saturating_add(app.memory_mb);
-                    }
-                    Failover::Move { app: app.clone(), to }
-                }
-                Err(why) => Failover::Stay { app: app.clone(), why },
-            }
+    apps.into_iter().map(|app| step(app, spreads, &mut room)).collect()
+}
+
+/// Where `app` goes, its room then taken on `room`: to a serving spread of its own if one may take it, else where
+/// placement would put it among the servers that run no spread of it.
+fn step(app: &Placement, spreads: &[Spread], room: &mut [ServerCapacity]) -> Failover {
+    let need = Need { memory_mb: app.memory_mb, ..Need::for_environment(app.environment) };
+    let own: Vec<&Spread> = spreads
+        .iter()
+        .filter(|s| app.environment == EnvTarget::Production && s.project == app.project && s.phase.runs())
+        .collect();
+    let spread_on = |id: &ServerId| own.iter().find(|s| &s.server == id);
+    // A serving spread's room becomes the home's: counted as free for the app on its own server.
+    let serving: Vec<ServerCapacity> = room
+        .iter()
+        .filter_map(|c| {
+            let spread = spread_on(&c.id).filter(|s| s.phase == SpreadPhase::Serving)?;
+            let reserved = c.memory_reserved_mb.saturating_sub(spread.memory_mb);
+            Some(ServerCapacity { memory_reserved_mb: reserved, ..c.clone() })
         })
-        .collect()
+        .collect();
+    let open: Vec<ServerCapacity> = room.iter().filter(|c| spread_on(&c.id).is_none()).cloned().collect();
+    let (chosen, freed) = match place(&need, &serving) {
+        Ok(to) => (Ok(to.clone()), spread_on(&to).map_or(0, |s| s.memory_mb)),
+        Err(_) => (place(&need, &open), 0),
+    };
+    match chosen {
+        Ok(to) => {
+            if let Some(target) = room.iter_mut().find(|c| c.id == to) {
+                let held = target.memory_reserved_mb.saturating_sub(freed);
+                target.memory_reserved_mb = held.saturating_add(app.memory_mb);
+            }
+            Failover::Move { app: app.clone(), to }
+        }
+        Err(why) => Failover::Stay { app: app.clone(), why },
+    }
 }
 
 #[cfg(test)]

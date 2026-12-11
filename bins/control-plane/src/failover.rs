@@ -53,9 +53,9 @@ impl<S: Stores> AppState<S> {
     }
 }
 
-/// One pass: each failed server and what became of its apps. A team that had an app started elsewhere has its held
-/// claims and DNS woken at once, and each app is sent as an analytics event; the apps left for want of a server are
-/// kept for the autoscaler, which counts them as waiting for one.
+/// One pass: each failed server and what became of its apps. A team that had an app started elsewhere, or a spread
+/// dropped, has its held claims and DNS woken at once, and each app is sent as an analytics event; the apps left for
+/// want of a server are kept for the autoscaler, which counts them as waiting for one.
 pub async fn fail_over_every_failed_server<S: Stores, U: UptimeProbe>(
     state: &AppState<S>,
     probe: &U,
@@ -64,7 +64,7 @@ pub async fn fail_over_every_failed_server<S: Stores, U: UptimeProbe>(
     let passed = state.failing_over(probe, started).pass().await.map_err(|e| e.to_string())?;
     state.stranded.keep(&passed);
     for failed in &passed {
-        if failed.moved.is_empty() {
+        if failed.moved.is_empty() && failed.dropped.is_empty() {
             continue;
         }
         state.changes.announce(Some(&failed.team)).await;

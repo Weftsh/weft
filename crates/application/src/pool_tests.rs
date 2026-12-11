@@ -83,3 +83,41 @@ fn counts_no_stranded_app_a_server_of_the_pool_has_room_for() {
     let roomy = record("srv_roomy", 4096, &["prod", "preview"], 0);
     assert_eq!(waiting_mb(&[roomy], 512), (0, 0), "the next failover pass starts it there");
 }
+
+/// A spread holds its room and keeps its server from being destroyed until it is gone (decision 0178), even on a
+/// draining server, where it still leaves.
+#[test]
+fn counts_a_spread_as_one_of_its_servers_apps_holding_its_room() {
+    let draining = ServerRecord { standing: Standing::Draining, ..record("srv_b", 2048, &["prod"], 0) };
+    let records = [record("srv_a", 2048, &["prod"], 0), draining];
+    let made = [CloudServer {
+        id: ServerId::parse("srv_b").unwrap(),
+        team: TeamId::first(),
+        kind: CloudKind::Hetzner,
+        machine: "1".to_owned(),
+        region: "fsn1".to_owned(),
+        created_at: Timestamp::from_millis(0),
+    }];
+    let leaving = weft_domain::Spread {
+        team: TeamId::first(),
+        project: ProjectId::parse("shop").unwrap(),
+        server: ServerId::parse("srv_b").unwrap(),
+        memory_mb: 768,
+        phase: weft_domain::SpreadPhase::Leaving,
+        made_at: Timestamp::from_millis(0),
+        left_at: None,
+    };
+    let whereabouts = Whereabouts {
+        placements: vec![shop_on("srv_a", 768)],
+        spreads: vec![leaving],
+        ..Whereabouts::default()
+    };
+    let pool = pool_of(&account(), &made, &records, &whereabouts, None, Waiting::default(), NOW);
+    let srv_b = pool.servers.iter().find(|s| s.id.as_str() == "srv_b").unwrap();
+    assert_eq!((srv_b.apps, srv_b.memory_reserved_mb), (1, 768));
+    let decided = weft_domain::autoscale::decide(&weft_domain::ScalingPolicy::default(), &pool, None, NOW);
+    assert!(
+        !matches!(decided, weft_domain::Scaling::Destroy(_)),
+        "it still serves what reaches it: {decided:?}"
+    );
+}
