@@ -307,6 +307,11 @@ The first release, 0.1.0, will hold everything below.
   to a new key with the old one still accepted, waits for every value to be sealed again and every server to call in,
   and removes the old key once nothing is left under it. What it waits on people for, a deployment to deploy again or a
   server to bring back, it names; run again, it carries on from there.
+- A server's install no longer holds a key that lasts: the install script, `weft servers install-script` and a cloud
+  server's first boot (which its cloud keeps as user data, readable from the server) carry an install key, which Weft
+  answers with the server's own key. The agent keeps that key where only it can read it, and once it has used it, the
+  install key opens nothing: a copy from the user data, the install's files or a terminal is refused, and Weft logs
+  that it was tried. Installing a server again gives it a key that works.
 
 ### Ways in
 

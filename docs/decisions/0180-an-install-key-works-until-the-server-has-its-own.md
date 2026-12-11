@@ -54,6 +54,9 @@ apps' keys.
 - Running an install's script a second time, after its agent has its own key, leaves the server unable to call: the
   script removes the kept key, as every install does, and its install key is spent. Fetch a new script
   (`weft servers install-script`, or install over SSH again); every path Weft has does.
+- The agent's loops call at once as it starts, and each answer to its install key hands it the server's own key: it keeps
+  that one call at a time (`bins/agent/src/server_key.rs`), as two writing the file together could leave a half-written
+  key in place, which a stop would have the agent start with, its install key spent.
 - A script made but never run keeps a key that works until a newer install of that server is used. A key nobody ran
   opens a server nobody installed with it; what it can do is what the server's own key can.
 - The corner case the model allows, undone by installing again: the server is installed again while its old agent's

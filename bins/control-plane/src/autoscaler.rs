@@ -30,6 +30,7 @@ pub async fn autoscale_once<S: Stores>(
         team,
         releases: &state.releases_url,
         version: &state.release_version,
+        stamp: crate::install_stamp::install_stamp(state.clock.now()),
     };
     // The apps the last failover pass left on failed servers wait for a server, as builds placed nowhere do.
     let stranded = state.stranded.of(team);

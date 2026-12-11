@@ -188,17 +188,61 @@ fn a_key_of_its_own(world: &mut Weft) {
     assert!(key.contains("srv_1"), "{key}");
 }
 
+/// What the control plane answered an agent: its status, the key it handed over, and what it said.
+struct Answer {
+    status: u16,
+    handed: Option<String>,
+    said: String,
+}
+
 /// What the control plane answers an agent holding `key` that asks for work as `server`.
-async fn ask_with(world: &Weft, key: String, server: &str) -> u16 {
+async fn asked(world: &Weft, key: String, server: &str) -> Answer {
     let url = format!("{}/v1/agent/claim", world.api.clone().expect("the control plane is not running"));
     let hello = serde_json::json!({ "server": server, "version": "0.1.0" });
     tokio::task::spawn_blocking(move || {
         let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
         let response = agent.post(&url).header("Authorization", &format!("Bearer {key}")).send_json(hello);
-        response.unwrap().status().as_u16()
+        let response = response.unwrap();
+        let handed = response.headers().get(weft_contracts::SERVER_KEY_HEADER);
+        let handed = handed.and_then(|value| value.to_str().ok()).map(str::to_owned);
+        let status = response.status().as_u16();
+        Answer { status, handed, said: response.into_body().read_to_string().unwrap_or_default() }
     })
     .await
     .unwrap()
+}
+
+async fn ask_with(world: &Weft, key: String, server: &str) -> u16 {
+    asked(world, key, server).await.status
+}
+
+#[then(
+    regex = r"^an agent holding that key is handed the server's own key each time it asks for work as (\S+), until it uses it$"
+)]
+async fn handed_its_own_key(world: &mut Weft, server: String) {
+    let install = installed_key(world);
+    for _ in 0..2 {
+        let answer = asked(world, install.clone(), &server).await;
+        assert_eq!(answer.status, 200, "{}", answer.said);
+        let (own, _) = weft_domain::ServerKey::read(&answer.handed.expect("no key was handed over"))
+            .expect("the server's own key, not another install key");
+        assert_eq!(own.server.as_str(), server);
+    }
+}
+
+#[given(regex = r"^the agent asked for work as (\S+) with the key it was handed$")]
+#[when(regex = r"^the agent asks for work as (\S+) with the key it was handed$")]
+async fn asks_with_its_own_key(world: &mut Weft, server: String) {
+    let handed = asked(world, installed_key(world), &server).await.handed.expect("no key was handed over");
+    let answer = asked(world, handed, &server).await;
+    assert_eq!((answer.status, answer.handed), (200, None), "{}", answer.said);
+}
+
+#[then("an agent holding that key is refused, and told to install the server again")]
+async fn spent(world: &mut Weft) {
+    let answer = asked(world, installed_key(world), "srv_1").await;
+    assert_eq!((answer.status, answer.handed), (401, None), "{}", answer.said);
+    assert!(answer.said.contains("install it again"), "{}", answer.said);
 }
 
 #[then(regex = r"^an agent holding that key may ask for work as (\S+)$")]

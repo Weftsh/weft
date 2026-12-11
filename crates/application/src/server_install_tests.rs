@@ -64,7 +64,7 @@ fn reads_what_a_server_says_about_itself() {
 }
 
 #[test]
-fn checks_the_server_then_runs_the_script_as_root_and_pins_its_key() {
+fn checks_the_server_then_runs_the_script_as_root_with_an_install_key_and_pins_its_key() {
     let world = world(UBUNTU, (0, "Weft is installed"));
     let installed = install(&world).unwrap();
     assert_eq!((installed.check.arch, installed.check.system.as_str()), (Arch::X86_64, "Ubuntu 24.04.1 LTS"));
@@ -74,8 +74,13 @@ fn checks_the_server_then_runs_the_script_as_root_and_pins_its_key() {
     assert!(script.contains(&format!("WEFT_SERVER_ID={}\n", world.connection.id)));
     let key = script.lines().find_map(|line| line.strip_prefix("WEFT_AGENT_TOKEN=")).unwrap();
     let release = test_release();
-    let named = crate::ServerKeys { auth: release.keys }.check(key).expect("a key the control plane signed");
-    assert_eq!((named.server, named.team), (world.connection.id.clone(), weft_domain::TeamId::first()));
+    let keys = crate::ServerKeys { auth: release.keys };
+    assert_eq!(keys.check(key), None, "never the server's own key, which lasts as long as the server");
+    let named = keys.check_install(key).expect("an install key the control plane signed");
+    assert_eq!(
+        (named.server, named.team, named.stamp),
+        (world.connection.id.clone(), weft_domain::TeamId::first(), release.stamp)
+    );
     let pinned = block_on(world.store.connection(&TeamId::first(), &world.connection.id)).unwrap().unwrap();
     assert!(pinned.host_key.is_some_and(|key| key.starts_with("ssh-ed25519 ")));
 }

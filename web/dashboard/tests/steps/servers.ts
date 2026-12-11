@@ -179,11 +179,28 @@ Then("the page does not show that server's install script", async ({ page }) => 
   await expect(page.getByText("WEFT_AGENT_TOKEN")).toHaveCount(0);
 });
 
+// An install key (decision 0180): wse1.<team>.<server>.<stamp>.<signature>.
+const INSTALL_KEY = /wse1\.([a-z0-9_]+)\.([a-z0-9_]+)\.(\d+)\.([0-9a-f]+)/;
+
+function installKey(script: string): { server: string; stamp: number } {
+  const found = INSTALL_KEY.exec(script);
+  if (!found) throw new Error("the script carries no install key");
+  return { server: found[2] ?? "", stamp: Number(found[3]) };
+}
+
+const withoutKey = (script: string) => script.replace(INSTALL_KEY, "wse1.<key>").replace(/\s+/g, " ").trim();
+
 Then("I see that server's install script, as the API gives it", async ({ page, request }) => {
   const { id } = thatServer();
+  const shown = row(page, id).locator("pre").filter({ hasText: "WEFT_AGENT_TOKEN" });
+  await expect(shown).toBeVisible();
+  const onPage = (await shown.textContent()) ?? "";
   const { script } = (await asOperator(request, "GET", `/v1/servers/${id}/install-script`)) as { script: string };
-  expect(script).toContain(`.${id}.`);
-  await expect(row(page, id).locator("pre").filter({ hasText: "WEFT_AGENT_TOKEN" })).toHaveText(script.trimEnd());
+  // Each script is made as it is asked for, with an install key stamped then: the page's is this server's and made
+  // before the API's, and the two are otherwise the same.
+  expect(installKey(onPage).server).toBe(id);
+  expect(installKey(onPage).stamp).toBeLessThan(installKey(script).stamp);
+  expect(withoutKey(onPage)).toBe(withoutKey(script));
 });
 
 Then("I am told why Weft could not install it", async ({ page }) => {

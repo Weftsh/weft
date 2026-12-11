@@ -41,6 +41,20 @@ fn first_boot_installs(world: &mut Weft) {
     );
 }
 
+/// What a cloud keeps in a server's user data, which anything on the server can read (decision 0180), holds a key that
+/// works only until the agent has its own.
+#[then("the key in the new server's first boot is an install key, never the server's own")]
+fn first_boot_key(world: &mut Weft) {
+    let boot = first_boot(world);
+    let key = boot
+        .lines()
+        .find_map(|line| line.strip_prefix("WEFT_AGENT_TOKEN="))
+        .expect("no key in the first boot");
+    assert!(weft_domain::ServerKey::read(key).is_none(), "the server's own key is in its user data");
+    let (install, _) = weft_domain::InstallKey::read(key).expect("an install key");
+    assert_eq!(install.server.as_str(), created(world));
+}
+
 /// The script the new server runs on its first boot.
 fn first_boot(world: &Weft) -> String {
     let name = format!("weft-{}", created(world).replace('_', "-"));
