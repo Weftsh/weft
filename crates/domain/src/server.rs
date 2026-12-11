@@ -200,11 +200,12 @@ impl ServerRecord {
     }
 
     /// What its team is to be told of it now (decision 0074), if what it was last told is no longer so. A retired
-    /// server is out of the pool: its going quiet is no news.
+    /// server is out of the pool: its going quiet is no news. One told offline is back only once its agent has called
+    /// since the call it was told offline after: a failover tells it offline before its minute is up (decision 0177).
     pub fn to_tell(&self, now: Timestamp) -> Option<Tell> {
         match (self.connection(now), self.offline_since) {
             (Connection::Offline, None) if self.standing != Standing::Retired => Some(Tell::WentOffline),
-            (Connection::Online, Some(_)) => Some(Tell::CameBack),
+            (Connection::Online, Some(since)) if self.last_seen > since => Some(Tell::CameBack),
             _ => None,
         }
     }
@@ -238,7 +239,7 @@ pub fn went_offline(
     now: Timestamp,
     apps: OfflineApps,
 ) -> (String, String) {
-    let quiet = format!("its agent has not called for {}", in_minutes(now.since(last_call)));
+    let quiet = format!("its agent has not called for {}", how_long(now.since(last_call)));
     match apps {
         OfflineApps::Serving => (
             format!(
@@ -266,9 +267,15 @@ pub fn went_offline(
 /// The activity log's words for `server` coming back, its team told at `since` that it went offline.
 pub fn came_back(server: &ServerId, since: Timestamp, now: Timestamp) -> (String, String) {
     (
-        format!("{server} is back online after {}", in_minutes(now.since(since))),
+        format!("{server} is back online after {}", how_long(now.since(since))),
         "its agent is calling again".to_owned(),
     )
+}
+
+/// How long a server was quiet, in words: under a minute in seconds, since a failover tells of a server half a minute
+/// quiet, and in whole minutes after that.
+fn how_long(quiet: Duration) -> String {
+    if quiet < OFFLINE_AFTER { format!("{} s", quiet.as_secs()) } else { in_minutes(quiet) }
 }
 
 #[cfg(test)]
@@ -309,6 +316,17 @@ mod tests {
         assert_eq!(retired.to_tell(at(70_000)), None, "a retired server's going quiet is no news");
         let draining = ServerRecord { standing: Standing::Draining, ..record };
         assert_eq!(draining.to_tell(at(70_000)), Some(Tell::WentOffline), "its apps are still there");
+    }
+
+    /// A server its failover told offline before its minute was up is not back until its agent calls again: its
+    /// minute alone says nothing (decision 0177, `specs/tla/ServerOffline.tla`, `must-fail-minute`).
+    #[test]
+    fn is_not_back_until_its_agent_calls_again() {
+        let at = Timestamp::from_millis;
+        let told = ServerRecord { offline_since: Some(at(10_000)), ..called_at_ten_seconds() };
+        assert_eq!(told.to_tell(at(45_000)), None, "told offline by its failover, it has not called since");
+        let called = ServerRecord { last_seen: at(50_000), ..told };
+        assert_eq!(called.to_tell(at(50_001)), Some(Tell::CameBack));
     }
 
     /// A bucket's silence counts only while the server that said so is online and in the pool: an offline server's word
@@ -362,5 +380,18 @@ mod tests {
             came_back(&id, at(0), at(720_000)),
             ("srv_1 is back online after 12 minutes".to_owned(), "its agent is calling again".to_owned())
         );
+    }
+
+    /// A failover tells its team the server went offline as soon as half a minute (decision 0177): under a minute is
+    /// said in seconds, never rounded up to a minute it was not.
+    #[test]
+    fn says_in_seconds_how_long_it_was_gone_under_a_minute() {
+        let id = ServerId::parse("srv_1").unwrap();
+        let at = Timestamp::from_millis;
+        let (_, why) =
+            went_offline(&id, at(10_000), at(47_000), OfflineApps::StartedElsewhere(Unanswered::NoAddress));
+        assert_eq!(why, "its agent has not called for 37 s; it never said where its router is reached");
+        let (what, _) = came_back(&id, at(10_000), at(57_400));
+        assert_eq!(what, "srv_1 is back online after 47 s");
     }
 }
