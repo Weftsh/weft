@@ -106,6 +106,7 @@ pub mod session;
 pub mod sign_up;
 pub mod site_program;
 pub mod smoke;
+pub mod spreads;
 pub mod storage;
 pub mod time;
 pub mod toolchain;
@@ -270,6 +271,7 @@ pub use session::{Revocations, SESSION_LENGTH, Session, SessionCheck, check_sess
 pub use sign_up::{TooNew, old_enough};
 pub use site_program::{ProgramAsk, ProgramVersion, ProgramVersionError, SiteProgram};
 pub use smoke::{InvalidScreenshotToken, LONGEST_SMOKE_NOTE, SCREENSHOT_PATH, ScreenshotToken, SmokeTest};
+pub use spreads::{LEAVE_WINDOW, NoSpread, Spread, SpreadEvent, SpreadPhase};
 pub use storage::{BucketArea, KeyError, ObjectKey};
 pub use time::Timestamp;
 pub use toolchain::{
