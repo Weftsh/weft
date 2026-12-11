@@ -1,7 +1,8 @@
 //! The pool's compare-and-sets on Postgres (`specs/tla/Placement.tla`, `specs/tla/Autoscaler.tla`,
-//! `specs/tla/Moves.tla`): placing an app, a server's standing changing, a server retiring, and booking or advancing a
-//! move (`crate::moves`) each run in a transaction that holds one advisory lock, so none of them reads what another
-//! is half-way through changing.
+//! `specs/tla/Moves.tla`, `specs/tla/Spreads.tla`): placing an app, a server's standing changing (a drain ending its
+//! spreads), a server retiring, booking or advancing a move (`crate::moves`) and each change to a spread
+//! (`crate::spreads`) run in a transaction that holds one advisory lock, so none of them reads what another is
+//! half-way through changing.
 
 use weft_domain::{EnvTarget, Placement, ProjectId, ServerId, Standing};
 use weft_ports::ServerStoreError;
@@ -132,6 +133,9 @@ pub(crate) async fn stand(
             .execute(&mut *tx)
             .await
             .map_err(unavailable)?;
+        if from == Standing::Active && to == Standing::Draining {
+            crate::spreads::drain(&mut tx, server).await?;
+        }
     }
     tx.commit().await.map_err(unavailable)?;
     Ok(allowed)
@@ -140,7 +144,8 @@ pub(crate) async fn stand(
 pub(crate) async fn retire(stores: &PgStores, server: &ServerId) -> Result<bool, ServerStoreError> {
     let mut tx = locked(stores).await?;
     let (hosting,): (bool,) = sqlx::query_as(concat!(
-        "SELECT EXISTS (SELECT 1 FROM placements WHERE server = $1) OR EXISTS (SELECT 1 FROM moves WHERE ",
+        "SELECT EXISTS (SELECT 1 FROM placements WHERE server = $1) \
+         OR EXISTS (SELECT 1 FROM spreads WHERE server = $1) OR EXISTS (SELECT 1 FROM moves WHERE ",
         crate::moves::in_flight!(),
         " AND (from_server = $1 OR to_server = $1))"
     ))

@@ -40,9 +40,12 @@ several servers running one app?
     by a compare-and-set. Weft's names now point at it, and the routers of the app's other servers may send to it.
   - **Leaving**: the names and the other routers' tables have stopped pointing at it, but it still runs and still
     serves whatever reaches it.
-  - **Gone**: once nothing can still send to it. That is a resolver's minute past the names (`RECORD_TTL_SECONDS`),
-    and every other router of the app having fetched a table without it. Only then does its routing table drop it, and
-    its agent stop the app.
+  - **Gone**: once nothing can still send to it. The pass that first publishes the app's names without its server
+    records when (`left_at`; where Weft publishes no names, the pass that first sees it leaving records it, as a move's
+    `names_at` is). It is gone once `LEAVE_WINDOW` (a move's forwarding window, ten minutes, well past a resolver's
+    minute, `RECORD_TTL_SECONDS`) has run from then and every other server of the app has called in since, so each of
+    their routers has fetched a table without it. Only then does its routing table drop it, and its agent stop the
+    app. The store refuses to make a spread gone whose names have not left it.
 - **The autoscaler spreads the busiest production of a busy server.** A server is busy by decision 0093's signals,
   now also when it serves one app alone. Its busiest production may then spread to one of the team's servers that is:
   - quiet, active, labelled `prod`, with room for the app, and not draining;

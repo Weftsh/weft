@@ -57,6 +57,7 @@ pub mod secrets;
 pub mod servers;
 pub mod signatures;
 pub mod source;
+pub mod spreads;
 pub mod storage;
 pub mod toolchains;
 pub mod uploads;
@@ -121,6 +122,7 @@ pub use secrets::{KeyId, MessageAuth, OpenError, Sealer, SshKeyPair, SshKeys, To
 pub use servers::{ServerStore, ServerStoreError};
 pub use signatures::{SignatureCheck, Signer};
 pub use source::{Fetched, Source, SourceError};
+pub use spreads::SpreadStore;
 pub use storage::{Buckets, StorageStore, StorageStoreError};
 pub use toolchains::{Provided, ToolchainError, ToolchainPart, Toolchains};
 pub use uploads::{UploadStore, UploadStoreError};

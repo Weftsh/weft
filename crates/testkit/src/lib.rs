@@ -60,6 +60,7 @@ pub mod sealed_values;
 pub mod sealer;
 pub mod server_store;
 pub mod signatures;
+pub mod spread_store;
 pub mod ssh_keys;
 pub mod storage_store;
 pub mod tokens;

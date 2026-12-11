@@ -10,7 +10,8 @@ use weft_ports::{ServerStore, ServerStoreError};
 use crate::lock;
 
 /// Servers, their connections, the placements of apps on them, the moves between them (`crate::moves`), each
-/// team's edge (`crate::edges`) and the DNS-01 challenges servers asked for (`crate::challenges`).
+/// team's edge (`crate::edges`), the DNS-01 challenges servers asked for (`crate::challenges`) and productions'
+/// spreads (`crate::spreads`).
 #[derive(Debug, Default)]
 pub struct MemoryServers(
     pub(crate) Mutex<BTreeMap<ServerId, ServerRecord>>,
@@ -21,6 +22,8 @@ pub struct MemoryServers(
     pub(crate) crate::challenges::Held,
     /// The key each server last called in with (`crate::keyed`).
     pub(crate) Mutex<BTreeMap<ServerId, weft_ports::KeyId>>,
+    /// Productions' spreads, by project and server (`crate::spreads`).
+    pub(crate) Mutex<BTreeMap<(ProjectId, ServerId), weft_domain::Spread>>,
 );
 
 /// A placement's key, in the order `placements` lists them: by project, then environment by name.
@@ -168,8 +171,8 @@ impl ServerStore for MemoryServers {
         Ok(true)
     }
 
-    // Every compare-and-set takes the servers' lock, then the placements', then the moves', as one transaction
-    // would.
+    // Every compare-and-set takes the servers' lock, then the placements', then the moves', then the spreads', as
+    // one transaction would.
     async fn place(&self, placement: Placement) -> Result<Option<Placement>, ServerStoreError> {
         let servers = lock(&self.0);
         let mut placements = lock(&self.2);
@@ -191,6 +194,7 @@ impl ServerStore for MemoryServers {
         keep_one_active: bool,
     ) -> Result<bool, ServerStoreError> {
         let mut servers = lock(&self.0);
+        let mut spreads = lock(&self.7);
         let Some(team) = servers.get(server).map(|s| s.team.clone()) else { return Ok(false) };
         let others_active =
             servers.values().any(|s| &s.id != server && s.team == team && s.standing == Standing::Active);
@@ -199,6 +203,9 @@ impl ServerStore for MemoryServers {
             return Ok(false);
         }
         record.standing = to;
+        if from == Standing::Active && to == Standing::Draining {
+            crate::spreads::drain(&mut spreads, server);
+        }
         Ok(true)
     }
 
@@ -218,10 +225,12 @@ impl ServerStore for MemoryServers {
         let mut servers = lock(&self.0);
         let placements = lock(&self.2);
         let moves = lock(&self.3);
+        let spreads = lock(&self.7);
         let Some(record) = servers.get_mut(server) else { return Ok(false) };
         let moving: Vec<Move> = moves.values().cloned().collect();
         if record.standing != Standing::Draining
             || placements.values().any(|p| &p.server == server)
+            || spreads.values().any(|s| &s.server == server)
             || moving.iter().any(|m| m.phase.in_flight() && m.touches(server))
         {
             return Ok(false);
@@ -272,4 +281,5 @@ mod tests {
     weft_testkit::server_store_contract!((MemoryServers::default(), ()));
     weft_testkit::move_store_contract!((MemoryServers::default(), ()));
     weft_testkit::keyed_servers_contract!((MemoryServers::default(), ()));
+    weft_testkit::spread_store_contract!((MemoryServers::default(), ()));
 }
