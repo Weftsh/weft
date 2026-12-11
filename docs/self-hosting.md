@@ -341,6 +341,25 @@ drain needs the server's agent to take part; a server that never comes back has 
 elsewhere without it. A failed server that comes back finds them gone: its agent stops what it still ran of them, and
 it takes new apps again. What an app wrote to its own folder there stays on that server alone (decision 0082).
 
+### A server's disk fills
+
+Each agent keeps a floor of free space on the disk its data folder is on (decision 0185): a tenth of the space and a
+twentieth of the inodes, which the first lines it prints say. `WEFT_DISK_FLOOR` sets the space's, a percent from 1 to
+50 (the inodes' is half of it, at least 1): add it to `/etc/weft/agent.env`, which installing Weft on the server again
+writes afresh, and `systemctl restart weft-agent`. A value it cannot read stops the agent as it starts, naming the
+setting. It holds 1 MiB of the disk in `disk-reserve` in its data folder, let go of so that what it records as it stops
+an app is written even on a full disk.
+
+Under the floor, the agent removes the builds over an hour old that nothing routes or runs, oldest first, each with its
+variables and its log, and then, if the disk is still short, stops the app that wrote most since it last looked:
+`journalctl -u weft-agent` says which, `weft logs <project>` and its deployment say why, and its visitors are answered
+503. What it wrote stays in its build's folder, `/var/lib/weft/builds/<project id>/<revision>` as the journal names
+them. Until there is room again
+nothing builds or starts on the server, and each deploy to it fails saying how much of its disk is free; the apps still
+running go on serving. Once there is room, a deploy starts the project's new deployment; the stopped one stays stopped,
+across restarts of the agent, and is forgotten once nothing routes it. A build, `weft run` or cron already running when
+the disk crosses the floor runs on to its time limit.
+
 ### A certificate is not issued
 
 `weft domains list <project>` says where each custom domain stands: still waiting for its record, pointing somewhere
