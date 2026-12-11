@@ -75,9 +75,10 @@ fn running(calls: &Calls, host: &str) -> Option<(CallServer, Vec<u8>)> {
 
 /// How this router takes the channel: from the routers of the servers its table lists, each by its key (those carrying
 /// calls and those forwarding visitors); not at all while it lists none, or while this router has no key of its own.
+/// The newest table, waiting for a change another caller is reading: the one before it may lack the peer asking.
 pub(crate) fn listening(state: &RouterState) -> Option<Arc<rustls::ServerConfig>> {
     let hop = state.forwarder.hop()?;
-    let allowed: Vec<Vec<u8>> = state.table(|table| {
+    let allowed: Vec<Vec<u8>> = state.fresh_table(|table| {
         crate::peers::listed(table).filter_map(|server| ed25519_spki(&server.router_key)).collect()
     });
     if allowed.is_empty() {
@@ -100,11 +101,13 @@ pub(crate) fn from(
     address: IpAddr,
 ) -> Option<Hopped> {
     let key = peer_key(certificates)?;
-    let server = state.table(|table| {
+    let find = |table: &crate::firewall::Loaded| {
         let mut listed = crate::peers::listed(table);
         let server = listed.find(|server| ed25519_spki(&server.router_key).as_ref() == Some(&key))?;
         Some(server.id.clone())
-    })?;
+    };
+    // A key the table lacks is looked for again in a change another caller is reading, which may add it.
+    let server = state.table(find).or_else(|| state.fresh_table(find))?;
     Some(Hopped { server, address })
 }
 
