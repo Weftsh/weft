@@ -59,12 +59,15 @@ fn drops_a_failed_servers_spreads_once_and_tells_the_team() {
     assert_eq!(*world.routers.asked.lock().unwrap(), ["http://198.51.100.2/"]);
     assert_eq!(
         world.told(),
-        [format!("weft: stopped serving shop's production from srv_b: it stopped answering ({TIMED_OUT})")]
+        [
+            format!("weft: stopped serving shop's production from srv_b: it stopped answering ({TIMED_OUT})"),
+            offline_entry("srv_b", 31, "connection timed out"),
+        ]
     );
 
     world.later(10, &[("srv_a", Some("203.0.113.1")), ("srv_c", Some("198.51.100.3"))]);
     assert!(world.pass().is_empty(), "srv_b holds nothing now, so it is not asked again");
-    assert_eq!(world.told().len(), 1);
+    assert_eq!(world.told().len(), 2);
 }
 
 #[test]
@@ -78,9 +81,12 @@ fn a_failed_homes_production_stays_serving_on_its_spread_which_becomes_its_home(
     assert!(world.spread_on().is_empty(), "the spread became the home");
     assert_eq!(
         world.told(),
-        [format!(
-            "weft: kept shop's production serving on srv_b, its home now: srv_a stopped answering ({TIMED_OUT})"
-        )]
+        [
+            format!(
+                "weft: kept shop's production serving on srv_b, its home now: srv_a stopped answering ({TIMED_OUT})"
+            ),
+            offline_entry("srv_a", 31, "connection timed out"),
+        ]
     );
 }
 
@@ -94,6 +100,9 @@ fn a_failed_homes_production_never_goes_where_its_spread_still_starts() {
     assert_eq!(world.spread_on(), ["shop on srv_b starting"]);
     assert_eq!(
         world.told(),
-        [format!("weft: started shop's production again on srv_c: srv_a stopped answering ({TIMED_OUT})")]
+        [
+            format!("weft: started shop's production again on srv_c: srv_a stopped answering ({TIMED_OUT})"),
+            offline_entry("srv_a", 31, "connection timed out"),
+        ]
     );
 }

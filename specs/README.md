@@ -424,8 +424,11 @@ the condition taken out; the second is a case of the store's contract (`tells_a_
 a server whose agent called after the cutoff is not told offline). `ServerOfflineMC.must-fail-minute.cfg` judges back
 by the minute alone: a server its failover told offline at half a minute reads back at the next look, its agent still
 quiet. `ServerOfflineMC.must-fail-untold.cfg` has a failover tell nothing: flow 176 (`docs/e2e.md`) found a server
-failed over and calling again within the minute that was never told offline. Both are the code as this model lands,
-ahead of it: a case of the store's contract and a scenario in `failover.feature` are to hold them.
+failed over and calling again within the minute that was never told offline. The first is a case of the store's
+contract (`never_tells_a_team_its_server_is_back_before_it_calls_again`), which fails with `came_back`'s check of a
+call since taken out; the second is the scenario "A failed server back within a minute is told offline, then back" in
+`specs/features/failover.feature`, and the application's `tells_a_server_back_within_the_minute_back_once_it_calls`,
+which fail with the failover's tell taken out.
 
 ## What `ServerFailover` claims
 

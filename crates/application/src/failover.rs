@@ -7,22 +7,25 @@
 //! app. An app with nowhere to go stays, waiting for a server. The spreads on it are dropped first, in a step of the
 //! store's own: they answer nothing, so they leave nothing (decision 0178). A production with a serving spread
 //! elsewhere is made at home there, where it already serves, and the spread ends in the same compare-and-set.
+//! A pass whose own move took tells the team the server went offline, by the store's compare-and-set
+//! (`ServerStore::failed`), and mails it as the offline look does: a server back within the minute is otherwise never
+//! told (`specs/tla/ServerOffline.tla`, `FailureTold`). It is told back once its agent calls again.
 
 use core::net::IpAddr;
 
 use weft_domain::failover::{self, Failover, Unanswered};
 use weft_domain::{
     Activity, EnvTarget, Found, Move, MoveEvent, NoPlacement, Placement, Project, ServerId, ServerRecord,
-    Spread, SpreadPhase, TeamId, Timestamp, points_by_address,
+    Spread, SpreadPhase, TeamId, Timestamp, points_by_address, went_offline,
 };
 use weft_ports::{
-    ActivityStore, ActivityStoreError, Clock, DomainStore, DomainStoreError, MoveStore, ProjectStore,
-    ProjectStoreError, ServerStore, ServerStoreError, SpreadStore, UptimeProbe,
+    ActivityStore, ActivityStoreError, AlertStore, Clock, DomainStore, DomainStoreError, MoveStore,
+    ProjectStore, ProjectStoreError, ServerStore, ServerStoreError, SpreadStore, UptimeProbe,
 };
 
 use crate::moving::in_words;
 use crate::moving_words::repoint;
-use crate::offline::WATCHER;
+use crate::offline::{WATCHER, not_reached};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum FailoverError {
@@ -65,6 +68,9 @@ pub struct FailedOver {
     pub stayed: Vec<(Placement, NoPlacement)>,
     /// Each spread this control plane dropped from it.
     pub dropped: Vec<Spread>,
+    /// What this control plane told the team of the server going offline, as an alert: only when its own move took
+    /// and no look or other pass told them first.
+    pub told: Option<Activity>,
 }
 
 #[derive(Debug)]
@@ -87,7 +93,7 @@ impl<S, P, A, D, U, C> FailingOver<'_, S, P, A, D, U, C>
 where
     S: ServerStore + MoveStore + SpreadStore + ?Sized,
     P: ProjectStore + ?Sized,
-    A: ActivityStore + ?Sized,
+    A: ActivityStore + AlertStore + ?Sized,
     D: DomainStore + ?Sized,
     U: UptimeProbe + ?Sized,
     C: Clock + ?Sized,
@@ -143,6 +149,7 @@ where
             moved: Vec::new(),
             stayed: Vec::new(),
             dropped,
+            told: None,
         };
         for step in failover::plan(failed, fleet, &placements, &moves, &spreads, now) {
             match step {
@@ -161,7 +168,28 @@ where
                 Failover::Stay { app, why } => done.stayed.push((app, why)),
             }
         }
+        if !done.moved.is_empty() || !done.dropped.is_empty() {
+            done.told = self.tell_offline(failed, now, unanswered).await?;
+        }
         Ok(done)
+    }
+
+    /// The team told now that `failed` went offline, when the store marks it so as last seen when judged failed: none
+    /// when a look or another pass told them first, whatever its agent has done since. Written as an alert, mailed to
+    /// the team's confirmed addresses as the offline look's is (decision 0100).
+    async fn tell_offline(
+        &self,
+        failed: &ServerRecord,
+        now: Timestamp,
+        unanswered: &Unanswered,
+    ) -> Result<Option<Activity>, FailoverError> {
+        let Some(last) = self.servers.failed(&failed.id, failed.last_seen).await? else { return Ok(None) };
+        let apps = not_reached(&self.servers.placements().await?, &failed.id, unanswered.clone());
+        let (what, why) = went_offline(&failed.id, last, now, apps);
+        let entry =
+            Activity { team: failed.team.clone(), at: now, by: WATCHER.to_owned(), what, why, done: true };
+        self.activity.record_alert(entry.clone()).await.map_err(ActivityStoreError::from)?;
+        Ok(Some(entry))
     }
 
     /// Each spread on `failed` dropped, by the store's own step, with an entry for each: it answers nothing now, so

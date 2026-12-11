@@ -187,6 +187,9 @@ The first release, 0.1.0, will hold everything below.
   an offline one no room it does not offer, in `weft servers list`, the deployments and the dashboard, which says
   under its red badge what becomes of the apps still on it. An app that was moving onto a server when it failed starts
   on another the same way, and its move stops, said once.
+- A server whose apps were started elsewhere is told offline at once, and mailed to the team's confirmed addresses,
+  even when it is back within the minute that would otherwise make it offline; it is told back once its agent calls
+  again, never before, and how long it was gone is said in seconds when that is under a minute.
 - Tested through outages by `tools/chaos-test.sh` before each release: the control plane down, the bucket out of
   reach, the server cut off from the control plane, and the server restarting with everything on it killed. Every
   visitor is answered until the restart, the apps come back from what the server kept after it, and each part

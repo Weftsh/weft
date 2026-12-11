@@ -75,6 +75,13 @@ async fn a_minute_passes(world: &mut Weft) {
     everyone_calls_in(world).await;
 }
 
+/// Less than the minute that makes a server offline, the servers still running calling in as their agents do.
+#[when(regex = r"^(\d+) seconds pass, the other servers calling in$")]
+async fn seconds_pass_calling(world: &mut Weft, seconds: u64) {
+    world.clock.as_ref().expect("the control plane is not running").advance(Duration::from_secs(seconds));
+    everyone_calls_in(world).await;
+}
+
 /// One pass of the control plane's failover loop, as it runs every ten seconds.
 #[when("Weft looks for failed servers")]
 async fn weft_looks_for_failed_servers(world: &mut Weft) {

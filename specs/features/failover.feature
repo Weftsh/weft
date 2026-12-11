@@ -3,7 +3,8 @@ Feature: A failed server's apps start elsewhere
   room, where placement would put it (decision 0177). A server has failed when its agent has not called for half a
   minute and its router answers nothing from outside, on its own address. A server only cut off from the control
   plane, its router still answering, keeps its apps (decision 0074). Each app started again is told once in the
-  activity log, and the entry that says the server went offline says what became of its apps.
+  activity log, and the entry that says the server went offline says what became of its apps: the failover writes it
+  as it starts them, however soon the server calls again, and the server is told back once it does.
 
   Background:
     Given the control plane is running
@@ -20,6 +21,19 @@ Feature: A failed server's apps start elsewhere
     And `weft activity` says once "started shop's production again on srv_2: srv_1 stopped answering"
     When Weft looks at its servers
     Then `weft activity` says once "srv_1 went offline and its router was not reached: any apps it ran were started again on the team's other servers"
+
+  Scenario: A failed server back within a minute is told offline, then back
+    Given srv_1 with 1024 MB runs shop's production
+    And srv_2 with 1024 MB is connected
+    When a minute passes
+    And srv_1 fails
+    And 40 seconds pass, the other servers calling in
+    And Weft looks for failed servers
+    Then shop's production is served by srv_2
+    And `weft activity` says once "srv_1 went offline and its router was not reached: any apps it ran were started again on the team's other servers"
+    When srv_1 asks for work
+    And Weft looks at its servers
+    Then `weft activity` says once "srv_1 is back online after 40 s"
 
   Scenario: An app moving onto a server that fails starts on another, and its move stops
     Given srv_1 with 1024 MB runs shop's production

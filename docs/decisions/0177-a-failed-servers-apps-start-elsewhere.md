@@ -75,10 +75,21 @@ to go, the failed server coming back, and the crons of an app that has moved?
 - **Each move is told once.** Each failover writes one entry to the team's activity log, by "weft", from the control
   plane whose compare-and-set took. For example: "started shop's production again on srv_b: srv_a stopped answering"
   (detail: "its agent has not called for 34 s and its router was not reached: no answer within 10 s"). It also sends an `app_failed_over`
-  analytics event. The offline entry that follows (decision 0074) asks the server's router again and says what became
-  of its apps: "any apps it ran were started again on the team's other servers", or "its apps stay on it until it is
-  back, or until another of the team's servers takes them". A server whose router still answers keeps the words it
-  had: "its apps keep serving as they were".
+  analytics event. The offline entry (decision 0074) says what became of its apps: "any apps it ran were started again
+  on the team's other servers", or "its apps stay on it until it is back, or until another of the team's servers takes
+  them". A server whose router still answers keeps the words it had: "its apps keep serving as they were".
+- **The pass whose move took tells the team the server went offline, then and there** (11 December 2026). The offline
+  look waits for a minute without a call; a failover judges at half a minute. Flow 176 (`docs/e2e.md`) found a server
+  failed over at 37 s quiet whose agent called again at 77 s: no look ever found it a minute quiet, so its team was
+  never told it went offline, nor mailed. Now the control plane whose move or dropped spread took asks the store to
+  mark the server offline as of the last call it judged by (`ServerStore::failed`, a compare-and-set on
+  `offline_since`, taken only when no look or other pass marked it first), and writes "srv_a went offline and its
+  router was not reached: any apps it ran were started again on the team's other servers" as an alert, mailed as the
+  look's is (decision 0100), with the `server_offline` event. A pass that moved nothing, an app having nowhere to go,
+  tells nothing: the look tells it at its minute, with its apps waiting. The server is told back only once its agent
+  has called since it was marked, never at the next look while it is still quiet, and how long it was gone is said in
+  seconds under a minute ("srv_a is back online after 40 s"). `specs/tla/ServerOffline.tla` holds both: `FailureTold`
+  (a failover's server is told offline in the end) and `NeverWrong` (never told back while its agent is quiet).
 - **An app with nowhere to go stays.** With no server of the team fit for it, the app stays placed on the failed
   server and counts as waiting for a server. Where the team has connected a cloud, the autoscaler adds one (decision
   0025), and the next pass starts the app there. The offline entry says the app waits.
