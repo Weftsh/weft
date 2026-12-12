@@ -68,6 +68,11 @@ A third campaign, two runs at a time beside two busy loops, failed jobs.feature'
 502 and the attempt was spent before the app saw it, so the second was the last. The router sent again only a request
 with no body; it now sends this server's own job delivery again with its payload (`bins/router/src/again.rs`).
 
+With the three fixed (1f758ff), a fourth campaign ran 24 full runs the same way, two at a time beside two busy
+loops and the disk writer: all 24 passed, each in 180 to 255 s, and no agent folder, `server.py` or `null-netns` mount
+was left. The hang at concurrency 128 was not seen again in any campaign; each failure they found had a cause of its
+own, a test that failed for it and a fix. Should it come back, the next section is how to read it.
+
 ## If it hangs again
 
 Since 11 December a hang in `https_get` fails its step after 60 s, naming how far it got: read that line first. Anywhere
