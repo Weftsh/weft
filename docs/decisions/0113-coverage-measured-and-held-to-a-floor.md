@@ -51,10 +51,12 @@ ten-minute run CI has (CLAUDE.md, "CI budget")?
 - A run that changes a gated crate builds that crate and the workspace crates it needs once more, instrumented,
   in place of its plain test build: here the application alone, cleaned, built, tested and read, took 37 s.
 - Measuring every gated crate took 223 s here (1,867 tests, the Postgres and container tests among them). A CI run
-  with no base, started by hand, does that besides every other gate, so it has twenty minutes where a push or a
-  pull request has ten. A change to `xtask/` or `.github/` runs every gate but measures no crate (neither is
-  gated); one that changes them and a gated crate together measures that crate on top of a full run, so they land
-  apart.
+  with no base, started by hand, does that besides every other gate, so it has twenty minutes where a push or a pull
+  request has ten. Since 12 December 2026 a push or a pull request whose plan has both Rust tests and a browser gate
+  (the site's or the dashboard's) has twenty too, nineteen of them for the gates (`cargo xtask gate-minutes`): every
+  crate's tests and every browser gate took 535 to 563 s on the runner, and a slower runner took one past ten minutes.
+  A change to `xtask/` or `.github/` runs every gate but measures no crate (neither is gated); one that changes them
+  and a gated crate together measures that crate on top of a full run, so they land apart.
 - A gate that skips on a laptop without cargo-llvm-cov is caught by CI, which never skips it.
 
 ## Where it stands

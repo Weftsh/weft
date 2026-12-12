@@ -18,6 +18,16 @@ const CI_WORKFLOW: &str = ".github/workflows/ci.yml";
 /// Files whose change can alter how every crate builds, lints or is checked: these force a full run.
 const GLOBAL_FILES: [&str; 4] = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "rustfmt.toml"];
 const GLOBAL_DIRS: [&str; 4] = [".cargo/", ".unslop/", CI_WORKFLOW, "xtask/"];
+/// The parts of xtask that run the web gates and nothing else (the dashboard's static rules among them): a change to
+/// one changes how those gates run and nothing a Rust test sees, so it is not a global input, and runs xtask's own
+/// tests and the web gates it reaches.
+const RUNS_WEB_GATES_ONLY: [&str; 5] = [
+    "xtask/src/site.rs",
+    "xtask/src/dashboard.rs",
+    "xtask/src/app_sdk.rs",
+    "xtask/src/web_rules.rs",
+    "xtask/src/web_lint.rs",
+];
 /// What decides how every gate runs, the TLA+ one included; the other global inputs are Rust's alone.
 const HOW_GATES_RUN: [&str; 2] = [CI_WORKFLOW, "xtask/"];
 /// How TLC checks a model: its release, its JVM's flags, and what counts as a model holding or a must-fail config
@@ -160,6 +170,14 @@ impl Plan {
         measure: Measure::Every,
         semgrep: Lint::Everything,
     };
+
+    /// How many minutes CI's gates step may take: nineteen for a plan with both halves of a full run, Rust tests and a
+    /// browser gate (the site's or the dashboard's), as for a run started by hand; nine for any other. Either half fits
+    /// in ten minutes with the runner's setup, and together they no longer do (CLAUDE.md, "CI budget").
+    pub(crate) fn gate_minutes(&self) -> u8 {
+        let tests = !matches!(&self.rust, Scope::Packages(names) if names.is_empty());
+        if tests && (self.site.is_some() || self.dashboard) { 19 } else { 9 }
+    }
 }
 
 /// The files that differ between `base` and the working tree (committed or not, new files included), or
@@ -220,20 +238,28 @@ pub(crate) fn needs_buildah(root: &Path, base: Option<&str>) -> Result<bool> {
     tests_crate(root, base, crate::images::CRATE)
 }
 
+/// How many minutes CI's gates step may take for what changed since `base`.
+pub(crate) fn gate_minutes(root: &Path, base: Option<&str>) -> Result<u8> {
+    Ok(plan_since(root, base)?.gate_minutes())
+}
+
 fn tests_crate(root: &Path, base: Option<&str>, name: &str) -> Result<bool> {
+    Ok(plan_since(root, base)?.rust.has(name))
+}
+
+fn plan_since(root: &Path, base: Option<&str>) -> Result<Plan> {
     let changed = match base {
         Some(base) => changed_files(root, base)?,
         None => None,
     };
-    let plan = match changed {
+    Ok(match changed {
         Some(files) => plan_for(&files, &crate::metadata::workspace_packages(root)?),
         None => Plan::EVERYTHING,
-    };
-    Ok(plan.rust.has(name))
+    })
 }
 
 pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
-    let global = changed.iter().any(|file| {
+    let global = changed.iter().filter(|file| !RUNS_WEB_GATES_ONLY.contains(&file.as_str())).any(|file| {
         GLOBAL_FILES.contains(&file.as_str()) || GLOBAL_DIRS.iter().any(|dir| file.starts_with(dir))
     });
     // The web gates build with Node, not Cargo: a Rust-wide input leaves them alone.

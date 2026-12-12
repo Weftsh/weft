@@ -253,25 +253,6 @@ fn runs_nothing_for_a_workflow_ci_never_runs() {
 }
 
 #[test]
-fn runs_the_web_gates_for_the_xtask_code_that_runs_them_and_no_other() {
-    for runs_them in
-        ["xtask/src/gates.rs", "xtask/src/dashboard.rs", "xtask/src/site.rs", "xtask/src/app_sdk.rs"]
-    {
-        let plan = plan_for(&files(&[runs_them]), &workspace());
-        assert!(plan.site.is_some() && plan.dashboard && plan.app_sdk && plan.web_lint, "{runs_them}");
-    }
-    // The fuzz, mutants and coverage commands are xtask's too, and every Rust gate runs for them, as for any of
-    // xtask's code; none of the web gates does.
-    for elsewhere in
-        ["xtask/src/fuzz.rs", "xtask/src/mutants.rs", "xtask/src/coverage.rs", "xtask/src/main.rs"]
-    {
-        let plan = plan_for(&files(&[elsewhere]), &workspace());
-        assert_eq!(plan.rust, Scope::Everything, "{elsewhere}");
-        assert!(plan.site.is_none() && !plan.dashboard && !plan.app_sdk && !plan.web_lint, "{elsewhere}");
-    }
-}
-
-#[test]
 fn lints_the_web_packages_when_anything_in_web_changes_and_for_nothing_else() {
     for in_web in
         ["web/dashboard/src/reveal.tsx", "web/eslint.config.mjs", "web/.prettierrc.json", "web/ui/README.md"]
@@ -393,3 +374,6 @@ fn a_laptop_leaves_out_every_crate_it_cannot_test_not_only_the_last() {
     let scope = crates(&["weft-domain", "weft-adapter-runc"]).without("weft-adapter-runc");
     assert_eq!(scope, crates(&["weft-domain"]));
 }
+
+#[path = "affected_xtask_tests.rs"]
+mod xtask_code;

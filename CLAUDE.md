@@ -593,6 +593,14 @@ down gets paid for again.
   (`xtask/src/site.rs`): a guide alone moves the page it renders at, the agent skill, served as text, none. The run
   started by hand on that commit passed in 14 minutes. A push that adds an operation leaves its guide's words to a push
   of its own when it can.
+- A run was cancelled at its ten-minute limit an eighth time (`827227b`), in the dashboard's gate: the commit changed
+  `xtask/src/site.rs`, so every crate's tests ran (327 s) and every web gate after them. A full run had taken 535 to
+  563 s in the week before, and this runner was a quarter slower throughout (clippy 51 s where it took 34, the site 84
+  where it took 71), so a run with every gate no longer fits ten minutes with any margin. A run with both Rust tests
+  and a browser gate now has nineteen minutes for its gates, as one started by hand has (`Plan::gate_minutes` in
+  `xtask/src/affected.rs`, read by `ci.yml`), and xtask's files that run only web gates are no longer a global input.
+  Compare a slow run with the last that passed step by step (`gh api repos/Weftsh/weft/actions/jobs/<id>/logs`) before
+  calling a change slow.
 
 ## Map
 
@@ -796,14 +804,16 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 | Marketing site (`web/site`) and the docs it renders at /docs: build, the scenarios in `specs/features/site/` (Playwright: every call to action sends its event, copy rules, attribution, every link in the guides leads somewhere, axe at desktop and phone widths, no sideways scroll), Lighthouse as a phone (performance and accessibility ≥ 95, LCP < 1.5 s) on every page a change can move: a guide alone moves only the page it renders at, the agent skill (served as text) none (`xtask/src/site.rs`) | | When `web/`, `specs/features/site/`, `skills/`, `docs/guide.md`, `docs/self-hosting.md`, or how the web gates run changed |
 
 "Affected crates" means the crates a change touches and every crate that depends on them, tests included.
-A change to a global input runs everything: `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`,
-`rustfmt.toml`, `.cargo/`, `.unslop/`, `.github/workflows/ci.yml`, `xtask/`, except the web gates and TLC, which a Rust-wide
-input leaves alone: they build with Node, and TLC reads the specs and nothing else. How the web gates run is `ci.yml` and the
-part of xtask that runs them (`gates.rs`, `site.rs`, `dashboard.rs`, `app_sdk.rs`, `web_rules.rs`, `background.rs`; `web_lint.rs`
-runs the web lint alone), not its fuzz, mutants or coverage commands; GitHub's other workflows (`heavy.yml`, `vendors.yml`, `release.yml`, `cla.yml`, `build-time.yml`) are read by no gate
-and run none. `xtask/src/affected.rs` holds those lists; a
-crate that reads files outside its own directory at compile time is listed there too (`READ_BY`), so a change
-to `specs/tla` reruns the domain's conformance test.
+A change to a global input runs everything: `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `rustfmt.toml`,
+`.cargo/`, `.unslop/`, `.github/workflows/ci.yml`, `xtask/`, except the web gates and TLC, which a Rust-wide input
+leaves alone: they build with Node, and TLC reads the specs and nothing else. How the web gates run is `ci.yml` and
+the part of xtask that runs them (`gates.rs`, `site.rs`, `dashboard.rs`, `app_sdk.rs`, `web_rules.rs`,
+`background.rs`; `web_lint.rs` runs the web lint alone), not its fuzz, mutants or coverage commands; of those, the
+files that run web gates alone (`site.rs`, `dashboard.rs`, `app_sdk.rs`, `web_rules.rs`, `web_lint.rs`) change nothing
+a Rust test sees, so they run xtask's own tests and the web gates, not every crate's; GitHub's other workflows
+(`heavy.yml`, `vendors.yml`, `release.yml`, `cla.yml`, `build-time.yml`) are read by no gate and run none.
+`xtask/src/affected.rs` holds those lists; a crate that reads files outside its own directory at compile time is
+listed there too (`READ_BY`), so a change to `specs/tla` reruns the domain's conformance test.
 
 The heavy suites run on demand in `.github/workflows/heavy.yml`, never on a push and never scheduled until the
 maintainer agrees to a schedule (decision 0114): the domain's mutation score (cargo-mutants, at least 70%), every
@@ -840,10 +850,13 @@ that the run removes; OpenSSH needs no secret.
 
 CI minutes are a cost we keep as low as possible without lowering the bar. CI confirms; it does not discover.
 
-- One job, one runner, `timeout-minutes: 10` (20 for a run started by hand, which has no base and measures every
-  gated crate's coverage besides every other gate, decision 0113), and beside it on a pull request only `cla.yml`, a two-minute job that
-  reads no code: whether the author signed `CLA.md` (decision 0110), and, for a change to what the build compiles with (a
-  manifest, `Cargo.lock`, the toolchain, `.cargo/`), `build-time.yml`: two clean builds, about eight minutes (decision 0163). The gates run in order and the first red one stops the run. Nothing
+- One job, one runner, nine minutes for the gates (twenty for the job), nineteen when a run has both Rust tests and a
+  browser gate (the site's or the dashboard's), as a run started by hand has, which has no base and measures every
+  gated crate's coverage besides every other gate (decision 0113): either half fits in ten minutes with the runner's
+  setup, and together they no longer do (`cargo xtask gate-minutes`). Beside it on a pull request only `cla.yml`, a
+  two-minute job that reads no code: whether the author signed `CLA.md` (decision 0110), and, for a change to what the
+  build compiles with (a manifest, `Cargo.lock`, the toolchain, `.cargo/`), `build-time.yml`: two clean builds, about
+  eight minutes (decision 0163). The gates run in order and the first red one stops the run. Nothing
   runs beside TLC: beside the dashboard's browser features it slowed them 2.3 times on the runner. Semgrep runs beside clippy and
   the tests, where installing it on a cold cache costs no time (decision 0119). The browser
   features run in three shards side by side, split scenario by scenario, each with its own control planes and stand-ins
