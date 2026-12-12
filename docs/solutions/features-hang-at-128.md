@@ -63,6 +63,11 @@ load, 2 s apart, found the runtime's four workers parked in 3, busy in the rest 
 agents' calls, builds starting), often on malloc's lock (`__lll_lock_wait_private` under `malloc` or `free`), the
 sign of a lock holder the kernel took off its processor; none were held by a wait of the harness's own.
 
+A third campaign, two runs at a time beside two busy loops, failed jobs.feature's retry ("the app was sent 1 at
+/api/fail, not 2"): the job's first delivery met a kept connection Node closed as it arrived, the router answered it
+502 and the attempt was spent before the app saw it, so the second was the last. The router sent again only a request
+with no body; it now sends this server's own job delivery again with its payload (`bins/router/src/again.rs`).
+
 ## If it hangs again
 
 Since 11 December a hang in `https_get` fails its step after 60 s, naming how far it got: read that line first. Anywhere

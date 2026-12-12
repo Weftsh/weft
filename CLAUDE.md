@@ -575,6 +575,8 @@ down gets paid for again.
   (Node, which closes one idle five seconds) closed as it arrived. A bodyless request whose method may be repeated is
   sent again on a new connection when one opened before it closes under it (`bins/router/src/again.rs`); to see such a
   close, an app that answers each connection once and closes it as the next request arrives (`again_tests.rs`).
+  A job's delivery, a POST, met the same close under load (jobs.feature, "sent 1 at /api/fail, not 2": its first
+  attempt spent): this server's own delivery is sent again with its payload, a visitor's POST never.
 - A gates run's features test took 290 s where it takes 25, two agents failing "cannot reach the control plane ...
   timeout: global" (their 50 s limit), while a grep of mine kept the disk busy: the harness's stand-in for the router's
   load report wrote `load.json` on the runtime's four worker threads, which every scenario and control plane share, ten
