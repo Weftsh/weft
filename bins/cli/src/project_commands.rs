@@ -140,6 +140,11 @@ pub(crate) fn uptime(client: &Client, project: String) -> Result<Done, ApiError>
         .map(|view| Done::Uptime(project, crate::now_millis(), view))
 }
 
+pub(crate) fn promote(client: &Client, project: String, deployment: &str) -> Result<Done, ApiError> {
+    let path = format!("/v1/projects/{}/deployments/{}/promote", segment(&project), segment(deployment));
+    client.post(&path, &serde_json::json!({})).map(|d| Done::Live(project, d))
+}
+
 pub(crate) fn build_log(
     client: &Client,
     project: &str,

@@ -118,6 +118,7 @@ async fn opens_nothing_to_a_grant_run_out_changed_signed_by_anyone_else_or_for_a
         project: "prj_shop".to_owned(),
         issued_at: NOW,
         expires_at: NOW + 60_000,
+        id: None,
     }
     .encode(|json| signer.sign(json));
     let refused = [

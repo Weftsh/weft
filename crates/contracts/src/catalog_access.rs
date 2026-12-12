@@ -91,3 +91,34 @@ pub(crate) const SHARE: Operation = Operation {
         },
     ],
 };
+
+const LINK: Input = Input {
+    name: "id",
+    summary: "The link's id (shl_…), from `weft share-links list` or what `weft share` printed",
+    required: true,
+    flag: false,
+};
+
+pub(crate) const SHARE_LINKS_LIST: Operation = Operation {
+    id: "share_links.list",
+    guard: Guard::Read,
+    method: Method::Get,
+    path: "/v1/projects/{name}/share-links",
+    cli: &["share-links", "list"],
+    mcp_tool: "list_share_links",
+    summary: "List a project's share links that have not run out: the branch, who made each and until when, and who \
+              revoked one (never the links themselves)",
+    inputs: &[PROJECT],
+};
+
+pub(crate) const SHARE_LINKS_REVOKE: Operation = Operation {
+    id: "share_links.revoke",
+    guard: Guard::Production,
+    method: Method::Delete,
+    path: "/v1/projects/{name}/share-links/{id}",
+    cli: &["share-links", "revoke"],
+    mcp_tool: "revoke_share_link",
+    summary: "Stop one share link, in browsers that already opened it too; the project's other links go on working. \
+              Routers refuse it from their next refresh",
+    inputs: &[PROJECT, LINK],
+};

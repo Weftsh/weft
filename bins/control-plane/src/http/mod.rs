@@ -63,6 +63,7 @@ mod secret_key;
 mod server_key;
 mod server_list;
 mod servers;
+mod share_links;
 mod sign_in;
 mod smoke;
 mod ssh_keys;
@@ -115,6 +116,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/projects", post(projects::create::<S>).get(projects::list::<S>))
         .route("/v1/projects/{name}", get(projects::show::<S>).put(projects::update::<S>))
         .merge(access::routes::<S>())
+        .merge(share_links::routes::<S>())
         .merge(project_parts::<S>())
         .merge(agent_updates::routes::<S>())
         .merge(secret_key::routes::<S>())

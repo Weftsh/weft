@@ -77,7 +77,8 @@ pub(crate) enum Done {
     Jobs(crate::jobs::JobsDone, u64),
     /// What `weft blobs` did, and when it was asked.
     Blobs(crate::blobs::BlobsDone, u64),
-    Shared(weft_contracts::ShareLinkView),
+    /// A share link, and the project it opens.
+    Shared(String, weft_contracts::ShareLinkView),
     CloudConnected(weft_contracts::CloudView),
     Clouds(Vec<weft_contracts::CloudView>),
     CloudDisconnected(weft_contracts::CloudDisconnected),
@@ -97,6 +98,7 @@ pub(crate) enum Done {
     Abuse(crate::abuse::AbuseDone),
     Billing(crate::billing::BillingDone),
     Alerts(crate::alerts::AlertsDone),
+    ShareLinks(crate::share_links::ShareLinksDone),
     GitHubRepos(weft_contracts::GitHubRepositories),
     /// The team's bucket after `storage connect`, `show` or `disconnect`, and which it was.
     Storage(crate::storage::Said, weft_contracts::StorageStatus),

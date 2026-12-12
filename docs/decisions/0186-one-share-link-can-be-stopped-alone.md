@@ -23,7 +23,7 @@ link and not the others" and "saying who made each link" for later. How is one l
   MCP have them, and the dashboard's Access tab lists the links with a button to revoke each. `weft share` prints the
   new link's id under it. Making and revoking a link are in the activity log.
 - **Routers refuse a revoked link.** The routing table lists, for each project, the ids of its revoked links, and the
-  domain refuses a link of that project whose id is listed (`Denied::ShareLinkRevoked`); the refusal is in the
+  domain refuses a link of that project whose id is listed (`Denied::LinkRevoked`); the refusal is in the
   project's access log as every refusal is, and a link let in is logged with its id. A router holds the table it last
   read, so a revoked link is refused from its next refresh, within seconds, and goes on being refused while the
   control plane is down after that. A browser that opened the link keeps the link itself, not a session, and is

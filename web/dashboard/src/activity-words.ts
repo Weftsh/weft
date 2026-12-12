@@ -20,6 +20,7 @@ const SAYS: Partial<Record<OperationId, (p: Named) => string>> = {
   "networks.remove": (p) => `took ${p.project} out of the network ${p.network}`,
   "networks.previews_reach_production": (p) => `changed what previews in the network ${p.network} reach`,
   "share.create": (p) => `made a share link for ${p.name}`,
+  "share_links.revoke": (p) => `revoked a share link of ${p.name}`,
   "firewall.block": (p) => `blocked addresses from ${p.name}`,
   "firewall.allow": (p) => `let addresses into ${p.name}`,
   "firewall.remove": (p) => `took a firewall rule away from ${p.name}`,

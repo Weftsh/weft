@@ -125,6 +125,31 @@ A link that opens a branch's preview for someone without GitHub, until it runs o
 | `branch` | optional | The branch whose preview it opens [default: the project's production branch] |
 | `days` | optional | How many days it lasts, up to 30 [default: 7] |
 
+## `weft share-links list`
+
+List a project's share links that have not run out: the branch, who made each and until when, and who revoked one (never the links themselves).
+
+- HTTP: `GET /v1/projects/{name}/share-links`
+- MCP tool: `list_share_links`
+- Token: any that reaches the project, an agent token for its previews included
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+
+## `weft share-links revoke`
+
+Stop one share link, in browsers that already opened it too; the project's other links go on working. Routers refuse it from their next refresh.
+
+- HTTP: `DELETE /v1/projects/{name}/share-links/{id}`
+- MCP tool: `revoke_share_link`
+- Token: one that reaches the project's production
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `id` | required | The link's id (shl_…), from `weft share-links list` or what `weft share` printed |
+
 ## `weft agents rollout`
 
 Show the agent release servers are moving to: its stage, each server that took it and how it went, and the servers that must be installed again to move.

@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
+use axum::extract::{Extension, Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
@@ -14,9 +14,10 @@ use weft_contracts::{
     AccessView, ChangeAccess, CreateShareLink, ErrorCode, LONGEST_SHARE_DAYS, ProtectProduction, SHARE_PATH,
     SetPrivate, ShareLink, ShareLinkView,
 };
-use weft_domain::{BranchLabel, Grantee, Project, preview_host};
+use weft_domain::{BranchLabel, Caller, Grantee, Project, preview_host};
 
 use super::Team;
+use super::agent::unavailable;
 use super::failure::Failure;
 use crate::state::{AppState, Stores};
 
@@ -143,6 +144,7 @@ async fn private<S: Stores>(
 async fn share<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
+    Extension(caller): Extension<Caller>,
     Path(name): Path<String>,
     body: Result<Json<CreateShareLink>, JsonRejection>,
 ) -> Result<(StatusCode, Json<ShareLinkView>), Failure> {
@@ -171,14 +173,18 @@ async fn share<S: Stores>(
     };
     let branch = input.branch.unwrap_or_else(|| project.production_branch.clone());
     let host = preview_host(&BranchLabel::from_branch(&branch), &project.name, &state.domains.previews);
-    let now = state.clock.now();
+    // Kept before it is signed, so no link is ever out that the team cannot see or revoke (decision 0186).
+    let lasts = Duration::from_secs(days * 24 * 3600);
+    let record =
+        state.share_links().make(&project.id, &branch, &caller.named(), lasts).await.map_err(unavailable)?;
     let link = ShareLink {
         kind: ShareLink::KIND.to_owned(),
         project: project.id.to_string(),
-        issued_at: now.as_millis(),
-        expires_at: now.plus(Duration::from_secs(days * 24 * 3600)).as_millis(),
+        issued_at: record.made_at.as_millis(),
+        expires_at: record.expires_at.as_millis(),
+        id: Some(record.id.clone()),
     };
     let token = link.encode(|json| state.signer.sign(json));
     let url = format!("https://{host}{SHARE_PATH}?link={token}");
-    Ok((StatusCode::CREATED, Json(ShareLinkView { url, expires_at: link.expires_at })))
+    Ok((StatusCode::CREATED, Json(ShareLinkView { url, expires_at: link.expires_at, id: record.id })))
 }

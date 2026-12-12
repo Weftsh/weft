@@ -1,6 +1,7 @@
 //! Expiring share links (decision 0020): for reviewers without GitHub, signed by the control plane with the
 //! same key as preview grants, good for one project's previews until they run out. A link is a different
-//! shape from a grant (`kind`), so neither can be read as the other.
+//! shape from a grant (`kind`), so neither can be read as the other. Each link carries the id of the record the
+//! control plane keeps of it, so the team sees it and can revoke it alone (decision 0186).
 
 use serde::{Deserialize, Serialize};
 
@@ -22,6 +23,9 @@ pub struct ShareLink {
     /// Milliseconds since the Unix epoch.
     pub issued_at: u64,
     pub expires_at: u64,
+    /// `shl_…`, the record the control plane keeps of it (decision 0186); none in a link made before records.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
 }
 
 impl ShareLink {
@@ -58,6 +62,39 @@ pub struct CreateShareLink {
 pub struct ShareLinkView {
     pub url: String,
     pub expires_at: u64,
+    /// The id it is listed and revoked by (decision 0186).
+    #[serde(default)]
+    pub id: String,
+}
+
+/// One link the team made, as `share_links.list` shows it: never the link itself, which only its maker was shown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct ShareLinkRecordView {
+    pub id: String,
+    /// The branch whose preview it opens.
+    pub branch: String,
+    /// Who made it, as the activity log names them.
+    pub made_by: String,
+    pub made_at: u64,
+    pub expires_at: u64,
+    /// Who revoked it, as the activity log names them, when someone did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revoked_by: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revoked_at: Option<u64>,
+}
+
+/// A project's links that have not run out, newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct ShareLinkList {
+    pub links: Vec<ShareLinkRecordView>,
+}
+
+/// A link once revoked: the revocation that stands, and whether this request was it (`false` when it already was).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct ShareLinkRevoked {
+    pub link: ShareLinkRecordView,
+    pub revoked_now: bool,
 }
 
 #[cfg(test)]
@@ -72,6 +109,7 @@ mod tests {
             project: "prj_1".to_owned(),
             issued_at: 1,
             expires_at: 2,
+            id: Some("shl_1".to_owned()),
         };
         let text = link.encode(|_| vec![1]);
         assert_eq!(ShareLink::decode(&text, |_, _| true), Some(link));
@@ -87,8 +125,21 @@ mod tests {
             challenge: "c".to_owned(),
         };
         assert_eq!(ShareLink::decode(&grant.encode(|_| vec![1]), |_, _| true), None);
-        let forged =
-            ShareLink { kind: "grant".to_owned(), project: "prj_1".to_owned(), issued_at: 1, expires_at: 2 };
+        let forged = ShareLink {
+            kind: "grant".to_owned(),
+            project: "prj_1".to_owned(),
+            issued_at: 1,
+            expires_at: 2,
+            id: None,
+        };
         assert_eq!(ShareLink::decode(&forged.encode(|_| vec![1]), |_, _| true), None);
+    }
+
+    #[test]
+    fn reads_a_link_made_before_records_as_one_with_no_id() {
+        let before = br#"{"kind":"share-link","project":"prj_1","issued_at":1,"expires_at":2}"#;
+        let text = format!("{}.{}", hex(before), hex(&[1]));
+        let link = ShareLink::decode(&text, |_, _| true).unwrap();
+        assert_eq!((link.project.as_str(), link.id), ("prj_1", None));
     }
 }

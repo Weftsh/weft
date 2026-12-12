@@ -42,17 +42,25 @@ fn did_not_go_through_github(world: &mut Weft) {
     assert!(!page.via_github, "{page:?}");
 }
 
-/// The link the last `weft share` printed, as the scenario's browser opens it (over plain HTTP).
-fn share_link(world: &Weft) -> String {
-    let printed = world
+/// What each `weft share` in this scenario printed, in the order they ran.
+pub(crate) fn share_links_made(world: &Weft) -> Vec<String> {
+    world
         .history
         .iter()
-        .rev()
-        .find(|(command, _)| command.starts_with("weft share"))
+        .filter(|(command, _)| command.starts_with("weft share "))
         .map(|(_, outcome)| outcome.stdout.clone())
-        .expect("no `weft share` ran");
+        .collect()
+}
+
+/// The link a `weft share` printed, as the scenario's browser opens it (over plain HTTP).
+pub(crate) fn share_link_of(printed: &str) -> String {
     let url = printed.lines().next().unwrap_or_default().trim().to_owned();
     url.strip_prefix("https://").expect("a share link is an https:// address").to_owned()
+}
+
+/// The link the last `weft share` printed.
+fn share_link(world: &Weft) -> String {
+    share_link_of(share_links_made(world).last().expect("no `weft share` ran"))
 }
 
 #[given("someone opened the share link in a browser")]

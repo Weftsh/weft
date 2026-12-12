@@ -35,19 +35,28 @@ pub(crate) fn share(
     days: Option<String>,
 ) -> Result<Done, ApiError> {
     let path = format!("/v1/projects/{}/share", segment(project));
-    client.post(&path, &CreateShareLink { branch, days }).map(Done::Shared)
+    client.post(&path, &CreateShareLink { branch, days }).map(|link| Done::Shared(project.to_owned(), link))
 }
 
-/// The link, and how long it lasts.
-pub(crate) fn shared(link: &ShareLinkView, now_ms: u64) -> String {
+/// The link, how long it lasts, and the commands that stop it.
+pub(crate) fn shared(project: &str, link: &ShareLinkView, now_ms: u64) -> String {
     // Read a moment after it was made, so the day it was made counts.
     let days = match link.expires_at.saturating_sub(now_ms).div_ceil(86_400_000) {
         1 => "1 day".to_owned(),
         days => format!("{days} days"),
     };
+    // A control plane from before links had ids names none (decision 0186).
+    let stop = if link.id.is_empty() {
+        "Stop every link at once".to_owned()
+    } else {
+        format!(
+            "Revoke it alone with `weft share-links revoke {project} {}`; stop every link at once",
+            link.id
+        )
+    };
     format!(
-        "{}\nAnyone with this link can open the preview for {days}. Stop every link at once with \
-         `weft access deny <project> share-links`.",
+        "{}\nAnyone with this link can open the preview for {days}. {stop} with `weft access deny {project} \
+         share-links`.",
         link.url
     )
 }
@@ -87,10 +96,26 @@ mod tests {
     #[test]
     fn says_how_many_days_a_share_link_lasts_counting_the_day_it_was_made() {
         let day = 86_400_000;
-        let link = |expires_at| ShareLinkView { url: "https://x".to_owned(), expires_at };
+        let link =
+            |expires_at| ShareLinkView { url: "https://x".to_owned(), expires_at, id: "shl_1".to_owned() };
         // Read a moment after it was made, a one-day link still lasts a day.
-        assert!(shared(&link(1_000 + day), 1_050).contains("for 1 day."));
-        assert!(shared(&link(1_000 + 7 * day), 1_050).contains("for 7 days."));
+        assert!(shared("shop", &link(1_000 + day), 1_050).contains("for 1 day."));
+        assert!(shared("shop", &link(1_000 + 7 * day), 1_050).contains("for 7 days."));
+    }
+
+    #[test]
+    fn names_the_project_and_the_id_a_share_link_is_revoked_by_when_the_control_plane_kept_one() {
+        let link = |id: &str| ShareLinkView {
+            url: "https://x".to_owned(),
+            expires_at: 86_400_000,
+            id: id.to_owned(),
+        };
+        let named = shared("shop", &link("shl_1"), 0);
+        assert!(named.contains("Revoke it alone with `weft share-links revoke shop shl_1`;"), "{named}");
+        let before = shared("shop", &link(""), 0);
+        assert!(
+            before.ends_with("for 1 day. Stop every link at once with `weft access deny shop share-links`.")
+        );
     }
 
     #[test]

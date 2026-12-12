@@ -30,6 +30,8 @@ export interface Inputs {
   "access.protect_production": { name: string; protect: string };
   "access.private": { name: string; private: string };
   "share.create": { name: string; branch?: string; days?: string };
+  "share_links.list": { name: string };
+  "share_links.revoke": { name: string; id: string };
   "agents.rollout": Record<string, never>;
   "agents.halt": Record<string, never>;
   "secret_key.status": Record<string, never>;
@@ -138,6 +140,8 @@ export const ROUTES: { readonly [Id in SessionOperationId]: readonly [Method, st
   "access.protect_production": ["PUT", "/v1/projects/{name}/access/production", "protect"],
   "access.private": ["PUT", "/v1/projects/{name}/access/private", "private"],
   "share.create": ["POST", "/v1/projects/{name}/share", "branch?", "days?"],
+  "share_links.list": ["GET", "/v1/projects/{name}/share-links"],
+  "share_links.revoke": ["DELETE", "/v1/projects/{name}/share-links/{id}"],
   "blobs.upload": ["POST", "/v1/projects/{name}/blobs", "path"],
   "blobs.url": ["GET", "/v1/projects/{name}/blobs/url", "path", "expires?"],
   "blobs.list": ["GET", "/v1/projects/{name}/blobs", "prefix?"],
@@ -238,6 +242,8 @@ export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
   "access.protect_production": { id: "access.protect_production", method: "PUT", path: "/v1/projects/{name}/access/production", summary: "Ask for sign-in on production too (on), or leave production public (off)", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "protect", summary: "on or off", required: true, flag: false }] },
   "access.private": { id: "access.private", method: "PUT", path: "/v1/projects/{name}/access/private", summary: "Give a project no public address (on): no visitor reaches it, only the projects in a private network with it, at http://<project>.internal; or give it its address back (off)", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "private", summary: "on or off", required: true, flag: false }] },
   "share.create": { id: "share.create", method: "POST", path: "/v1/projects/{name}/share", summary: "A link that opens a branch's preview for someone without GitHub, until it runs out", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "branch", summary: "The branch whose preview it opens [default: the project's production branch]", required: false, flag: false }, { name: "days", summary: "How many days it lasts, up to 30 [default: 7]", required: false, flag: false }] },
+  "share_links.list": { id: "share_links.list", method: "GET", path: "/v1/projects/{name}/share-links", summary: "List a project's share links that have not run out: the branch, who made each and until when, and who revoked one (never the links themselves)", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }] },
+  "share_links.revoke": { id: "share_links.revoke", method: "DELETE", path: "/v1/projects/{name}/share-links/{id}", summary: "Stop one share link, in browsers that already opened it too; the project's other links go on working. Routers refuse it from their next refresh", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "id", summary: "The link's id (shl_…), from `weft share-links list` or what `weft share` printed", required: true, flag: false }] },
   "agents.rollout": { id: "agents.rollout", method: "GET", path: "/v1/agents/rollout", summary: "Show the agent release servers are moving to: its stage, each server that took it and how it went, and the servers that must be installed again to move", inputs: [] },
   "agents.halt": { id: "agents.halt", method: "POST", path: "/v1/agents/rollout/halt", summary: "The kill switch: no server takes the agent release from now on, and those that did go back to the version they ran before", inputs: [] },
   "secret_key.status": { id: "secret_key.status", method: "GET", path: "/v1/secret-key", summary: "Show where a change of the control plane's secret key stands: the keys it holds, and the values, servers and deployments still under the key before, until it may be removed", inputs: [] },

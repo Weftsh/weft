@@ -40,4 +40,7 @@ pub struct ProjectAccess {
     pub allowed: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub protect_production: bool,
+    /// The ids of the project's share links that were revoked, until a day after each runs out (decision 0186).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub revoked_links: Vec<String>,
 }
