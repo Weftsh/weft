@@ -10,7 +10,7 @@ use weft_ports::MessageAuth;
 /// Who the key of `project`'s apps in `environment` names: every key the control plane hands out, to a build or with
 /// a job it delivers, is made here, so what a key holds is decided in one place.
 pub fn app_key(team: &TeamId, project: &ProjectSlug, environment: EnvTarget) -> AppKey {
-    AppKey { team: team.clone(), project: project.clone(), environment }
+    AppKey { team: team.clone(), project: project.clone(), environment, generation: 0 }
 }
 
 /// Signs and checks app keys under the control plane's key for them.

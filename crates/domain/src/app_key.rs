@@ -1,10 +1,12 @@
-//! An app's own key, `WEFT_TOKEN` (decision 0057): it names the team, project and environment it was given to,
-//! and carries the control plane's signature over all three. Making and checking the signature is a port's job;
-//! what is signed, how a key is written, and what it may do are decided here.
+//! An app's own key, `WEFT_TOKEN` (decision 0057): it names the team, project and environment it was given to, and
+//! for production how many times its key had been rotated (decision 0187), and carries the control plane's signature
+//! over them all. Making and checking the signature is a port's job; what is signed, how a key is written, and what
+//! it may do are decided here.
 
 use crate::env::EnvTarget;
 use crate::ids::TeamId;
 use crate::names::ProjectSlug;
+use crate::time::Timestamp;
 
 /// Who an app key says its holder is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -12,10 +14,37 @@ pub struct AppKey {
     pub team: TeamId,
     pub project: ProjectSlug,
     pub environment: EnvTarget,
+    /// How many times production's key had been rotated when this one was made: 0 for a preview's, and for
+    /// production's until its first rotation.
+    pub generation: u32,
 }
 
-/// The first part of every key, so a key is known by sight and told apart from a server's (`wsa1`).
+/// The first part of every key, so a key is known by sight and told apart from a server's (`wsa1`): `wak1` for a key
+/// of generation 0, written as every key was before keys were rotated, and `wak2` for a later one.
 const KIND: &str = "wak1";
+const ROTATED_KIND: &str = "wak2";
+
+/// How many times a project's production key was rotated, and by whom and when last (decision 0187).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProductionKey {
+    pub generation: u32,
+    pub rotated: Option<Rotation>,
+}
+
+/// Who rotated a production key, as the activity log names them, and when.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rotation {
+    pub by: String,
+    pub at: Timestamp,
+}
+
+impl ProductionKey {
+    /// Whether an app given generation `given` holds the key now in use: a revision with nothing recorded was built
+    /// before keys were rotated, and holds generation 0's.
+    pub fn held_by(&self, given: Option<u32>) -> bool {
+        given.unwrap_or(0) == self.generation
+    }
+}
 
 /// The variables every build and app is given beside its project's own: its key, where the control plane's API
 /// is, and which project it is; the names the CLI reads. `WEFT_*` names are the platform's, so no variable of a
@@ -50,30 +79,49 @@ pub enum AppRefused {
          reach them"
     )]
     PreviewBlobs,
+    #[error(
+        "{0}'s production key (WEFT_TOKEN) was rotated, so this one is refused: production's app is given the new one \
+         as it is deployed again"
+    )]
+    Rotated(String),
 }
 
 impl AppKey {
-    /// What the control plane signs: what it is for, then the team, project and environment, so a signature
-    /// made for anything else (a server's key) never reads as an app's.
+    /// What the control plane signs: what it is for, then the team, project and environment, and from the first
+    /// rotation the generation, so a signature made for anything else (a server's key, another generation's) never
+    /// reads as this one's. Generation 0's is what every key was signed over before keys were rotated.
     pub fn message(&self) -> Vec<u8> {
-        format!("weft app key v1\n{}\n{}\n{}", self.team, self.project, self.environment.as_str())
-            .into_bytes()
+        let (team, project, environment) = (&self.team, &self.project, self.environment.as_str());
+        match self.generation {
+            0 => format!("weft app key v1\n{team}\n{project}\n{environment}"),
+            generation => format!("weft app key v2\n{team}\n{project}\n{environment}\n{generation}"),
+        }
+        .into_bytes()
     }
 
-    /// The key as the app holds it: `wak1.<team>.<project>.<environment>.<signature in hex>`. None of the
-    /// three ever holds a dot.
+    /// The key as the app holds it: `wak1.<team>.<project>.<environment>.<signature in hex>`, or from the first
+    /// rotation `wak2.<team>.<project>.<environment>.<generation>.<signature in hex>`. None of them ever holds a dot.
     pub fn write(&self, signature: &[u8]) -> String {
         let hex: String = signature.iter().map(|byte| format!("{byte:02x}")).collect();
-        format!("{KIND}.{}.{}.{}.{hex}", self.team, self.project, self.environment.as_str())
+        let (team, project, environment) = (&self.team, &self.project, self.environment.as_str());
+        match self.generation {
+            0 => format!("{KIND}.{team}.{project}.{environment}.{hex}"),
+            generation => format!("{ROTATED_KIND}.{team}.{project}.{environment}.{generation}.{hex}"),
+        }
     }
 
     /// The names a key carries and its signature, or `None` for anything not written as an app key. Whether
     /// the signature is the control plane's is for the caller to check.
     pub fn read(key: &str) -> Option<(Self, Vec<u8>)> {
-        let mut parts = key.split('.');
-        let (kind, team, project, environment, hex) =
-            (parts.next()?, parts.next()?, parts.next()?, parts.next()?, parts.next()?);
-        if kind != KIND || parts.next().is_some() || hex.is_empty() || hex.len() % 2 != 0 {
+        let parts: Vec<&str> = key.split('.').collect();
+        let (team, project, environment, generation, hex) = match parts.as_slice() {
+            [KIND, team, project, environment, hex] => (*team, *project, *environment, 0, *hex),
+            [ROTATED_KIND, team, project, environment, generation, hex] => {
+                (*team, *project, *environment, rotated(generation)?, *hex)
+            }
+            _ => return None,
+        };
+        if hex.is_empty() || hex.len() % 2 != 0 {
             return None;
         }
         let signature = hex
@@ -85,8 +133,18 @@ impl AppKey {
             team: TeamId::parse(team).ok()?,
             project: ProjectSlug::parse(project).ok()?,
             environment: EnvTarget::parse(environment).ok()?,
+            generation,
         };
         Some((key, signature))
+    }
+
+    /// Whether this key is the one in use (decision 0187): production's is taken only while its generation is the
+    /// project's, so a rotated key is refused from the rotation on. A preview's key is never rotated.
+    pub fn current(&self, production: &ProductionKey) -> Result<(), AppRefused> {
+        if self.environment == EnvTarget::Production && self.generation != production.generation {
+            return Err(AppRefused::Rotated(self.project.to_string()));
+        }
+        Ok(())
     }
 
     /// Whether this key may do what it asks: queue jobs for its own project and keep its blobs, from production.
@@ -107,81 +165,13 @@ impl AppKey {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn key(team: &str, project: &str, environment: EnvTarget) -> AppKey {
-        AppKey {
-            team: TeamId::parse(team).unwrap(),
-            project: ProjectSlug::parse(project).unwrap(),
-            environment,
-        }
-    }
-
-    #[test]
-    fn reads_back_the_names_and_signature_it_was_written_with() {
-        let written = key("team_a", "shop", EnvTarget::Production).write(&[0x00, 0xab, 0xff]);
-        assert_eq!(written, "wak1.team_a.shop.production.00abff");
-        let read = AppKey::read(&written);
-        assert_eq!(read, Some((key("team_a", "shop", EnvTarget::Production), vec![0x00, 0xab, 0xff])));
-    }
-
-    #[test]
-    fn signs_the_team_project_and_environment_so_none_can_be_swapped() {
-        let one = key("team_a", "shop", EnvTarget::Production).message();
-        assert_ne!(one, key("team_b", "shop", EnvTarget::Production).message());
-        assert_ne!(one, key("team_a", "blog", EnvTarget::Production).message());
-        assert_ne!(one, key("team_a", "shop", EnvTarget::Preview).message());
-        let server = crate::server_key::ServerKey {
-            team: TeamId::parse("team_a").unwrap(),
-            server: crate::ids::ServerId::parse("shop").unwrap(),
-        };
-        assert_ne!(one, server.message(), "a server's signature never reads as an app's");
-    }
-
-    #[test]
-    fn reads_nothing_that_is_not_written_as_an_app_key() {
-        for text in [
-            "",
-            "wsa1.team_a.srv_1.00",
-            "wak1.team_a.shop.production",
-            "wak1.team_a.shop.production.",
-            "wak1.team_a.shop.production.abc",
-            "wak1.team_a.shop.production.zz",
-            "wak1.team_a.shop.production.00.00",
-            "wak1.team_a.shop.staging.00",
-            "wak1.team_a.Shop.production.00",
-            "wak2.team_a.shop.production.00",
-        ] {
-            assert_eq!(AppKey::read(text), None, "{text}");
-        }
-    }
-
-    #[test]
-    fn queues_its_own_projects_jobs_from_production_and_nothing_else() {
-        let production = key("team_a", "shop", EnvTarget::Production);
-        assert_eq!(production.allows(AppAsks::Jobs { project: "shop" }), Ok(()));
-        assert_eq!(
-            production.allows(AppAsks::Jobs { project: "blog" }),
-            Err(AppRefused::OtherProject("shop".to_owned()))
-        );
-        assert_eq!(production.allows(AppAsks::Other), Err(AppRefused::NotForApps));
-        let preview = key("team_a", "shop", EnvTarget::Preview);
-        assert_eq!(preview.allows(AppAsks::Jobs { project: "shop" }), Err(AppRefused::Preview));
-    }
-
-    #[test]
-    fn keeps_its_own_projects_blobs_from_production_and_never_a_previews_or_another_projects() {
-        let production = key("team_a", "shop", EnvTarget::Production);
-        assert_eq!(production.allows(AppAsks::Blobs { project: "shop" }), Ok(()));
-        assert_eq!(
-            production.allows(AppAsks::Blobs { project: "blog" }),
-            Err(AppRefused::OtherProject("shop".to_owned()))
-        );
-        let preview = key("team_a", "shop", EnvTarget::Preview);
-        let refused = preview.allows(AppAsks::Blobs { project: "shop" });
-        assert_eq!(refused, Err(AppRefused::PreviewBlobs));
-        assert!(refused.unwrap_err().to_string().contains("any branch's code"));
-    }
+/// A rotated key's generation as written: 1 or more, in decimal with no leading zero, so each generation is written
+/// one way.
+fn rotated(text: &str) -> Option<u32> {
+    let generation: u32 = text.parse().ok()?;
+    (generation > 0 && generation.to_string() == text).then_some(generation)
 }
+
+#[cfg(test)]
+#[path = "app_key_tests.rs"]
+mod tests;

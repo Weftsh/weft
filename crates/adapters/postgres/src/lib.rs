@@ -8,6 +8,7 @@ mod activity;
 mod alerts;
 mod allowances;
 mod api_tokens;
+mod app_keys;
 mod app_states;
 mod background_jobs;
 mod billing;
