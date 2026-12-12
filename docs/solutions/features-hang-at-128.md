@@ -18,22 +18,27 @@ too), and five runs after that commit passed in 26 s.
 - **Not a step blocking the runtime the in-process servers need.** Every scenario passed on a runtime of one worker
   thread (604 scenarios, 36 s). There a step that calls a server of the same runtime with a blocking client (`ureq`) in
   place of `spawn_blocking` would hang every time, since cucumber runs a plain step inline on a worker.
-- **Not Weft's own UDP or a TCP read.** `__skb_wait_for_more_packets` is the kernel's wait in a blocking receive on a
-  datagram socket: UDP, a Unix datagram or seqpacket socket, or netlink. A blocked TCP read waits elsewhere
-  (`sk_wait_data`). Weft's name server and DNS clients use tokio's sockets, which wait in epoll, not in a receive. A
-  blocking receive on netlink is what glibc makes inside a name lookup that asks which addresses the machine has
-  (`getaddrinfo` with `AI_ADDRCONFIG`, `getifaddrs`), so a library resolving names on blocking threads is the next thing
-  to rule out.
+- **Not the threads that were seen waiting: those were the agents' socket listeners.** `__skb_wait_for_more_packets` is
+  where the kernel parks a blocking receive on a datagram socket, and also a thread blocked in `accept` on a listening
+  Unix stream socket: on 12 December 2026 a Python thread in `accept` on such a socket read exactly that in its
+  `wchan`. Every agent a features run starts leaves one such thread behind, its socket's listener
+  (`bins/agent/src/socket.rs`), blocked in `accept` for the life of the process by design (CLAUDE.md, "Known fixes",
+  on `python3 server.py`). So the 266 threads were the listeners of about as many agents as the run had started by
+  then, and say nothing of the hang. (This page first read them as a blocking DNS lookup on netlink, which was wrong.)
+  gdb confirmed it on 12 December: 60 s into a healthy run, 62 of the test's 135 threads were in `accept4` under
+  `weft_agent::socket::listen`, 57 were the blocking pool's idle threads and 4 the runtime's workers. What held the run
+  was not among the threads read: a step waiting on a future that is never woken holds no thread of its own.
 
 ## Again, on 11 December 2026
 
 A local gates run (the default concurrency, not 128) held its features test for 3,504 s in https.feature's "A custom
-domain is served over HTTPS once the server has its certificate", in its step `"shop.example.com" answers over HTTPS`,
-while every other scenario had ended. That step's client (`https_get` in `crates/features/src/steps/https.rs`) waited
-with no limit for the TCP connection, the TLS handshake and the router closing the connection, so which of them never
-came was not seen. Of eight runs of the features test beside four
-busy loops, gdb ready at 360 s, none hung (seven failed on a step since fixed, replicas.feature's ten requests answered
-one after another).
+domain is served over HTTPS once the server has its certificate", in its step `"shop.example.com" answers over HTTPS`:
+the run printed nothing after that step. Cucumber prints scenarios in the order they are written, as each ends, so a
+scenario written after it may have been held too; that it alone was held was not shown. That step's client
+(`https_get` in `crates/features/src/steps/https.rs`) waited with no limit for the TCP connection, the TLS handshake
+and the router closing the connection, so which of them never came was not seen. Of eight runs of the features test
+beside four busy loops, gdb ready at 360 s, none hung (seven failed on a step since fixed, replicas.feature's ten
+requests answered one after another).
 
 `https_get` now gives the whole request 60 s and then fails, naming how far it got (`no TCP connection`, `no TLS
 handshake`, `sent no request` or `no whole answer`) and what it had read: the next time it fails rather than holding the
@@ -49,14 +54,17 @@ fixes"). It writes in `spawn_blocking` now.
 
 ## If it hangs again
 
-While it hangs, before killing it:
+Since 11 December a hang in `https_get` fails its step after 60 s, naming how far it got: read that line first. Anywhere
+else, while it hangs and before killing it:
 
 ```sh
-pid=$(pgrep -f 'debug/deps/weft_features' | head -1)
-cat /proc/$pid/task/*/wchan | sort | uniq -c | sort -rn | head      # where the threads wait in the kernel
+pid=$(pgrep -f 'weft_features-.*every_user_promise' | head -1)   # built under target/debug/build/, not deps/
+for t in /proc/$pid/task/*; do cat $t/wchan; echo; done | sort | uniq -c | sort -rn | head   # kernel waits
 gdb -p $pid -batch -ex 'thread apply all bt' > /tmp/features-hang.txt 2>&1   # and in Weft: the frames above the wait
-grep -A12 'recvmsg\|recvfrom\|recv ' /tmp/features-hang.txt | grep -E '^#[0-9]+ ' | awk '{$1=$2=""; print}' | sort | uniq -c | sort -rn | head -20
 ```
 
-The frames above `recvmsg` or `recvfrom` name the library and the step. Then write the cause here, with the test that
-fails for it.
+Pass over the threads in `accept4` under `weft_agent::socket::listen` (one per agent the run started), the blocking
+pool's idle threads (named `tokio-rt-worker` too, waiting on a condition variable in `blocking::pool` with no Weft
+frame) and the runtime's workers parked under `park`. A thread in any other wait names, in the frames above it, the
+library and the step; if there is none, the run waits on a future nobody wakes, and the step that never ended is the
+place to read. Then write the cause here, with the test that fails for it.
