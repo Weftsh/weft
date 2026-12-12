@@ -581,8 +581,13 @@ down gets paid for again.
   times a second per server, and gdb caught the workers in `std::fs::rename` under `report_load`. It writes in
   `spawn_blocking` now, as the router does (`crates/features/src/steps/builds.rs`); beside a grep of the scratchpad and a
   writer syncing each 4 KB block, a run took 356 s before and 93 s after. To find what holds a runtime's workers: `gdb
-  -batch -p <pid> -ex 'thread apply all bt 15'` every few seconds, read for the workers: the first four threads after the
-  test's, all named `tokio-rt-worker` (threads they start take the name too). Run nothing disk-heavy beside the gates.
+  -batch -p <pid> -ex 'thread apply all bt 15'` every few seconds, read for the workers: the four LWPs right after the
+  test's own thread, the test's pid plus 2 to 5, all named `tokio-rt-worker` (threads they start take the name too, and
+  LWP numbers wrap round in a long run, so the lowest are not the first). Run nothing disk-heavy beside the gates.
+- A full features run beside another (load 67) failed failover.feature's "keeps its apps" with "its router was not
+  reached: no answer within 5 seconds": the steps asked a scenario's router with 5 s where the control plane waits
+  `CHECK_TIMEOUT` (10 s), and every scenario's router shares one runtime, whose workers gdb found busy and waiting on
+  malloc's lock, not held by the harness. The steps wait `CHECK_TIMEOUT` (`steps/failover.rs`) and print looks over 2 s.
 - Runs that changed the control plane took 9 to 9¾ of their ten minutes, 90 to 108 s of it the dashboard gate's `cargo build
   -p weft-control-plane` after the tests had just built it: cargo unifies features across the packages one command names,
   so the tests' build (the control plane beside the agent, the CLI, the features and fuzz crates) turned on more of tokio's
