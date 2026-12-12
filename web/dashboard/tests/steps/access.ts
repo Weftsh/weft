@@ -1,9 +1,10 @@
 // Steps for specs/features/dashboard/access.feature: a project's Access tab, who its previews let in, production's
-// sign-in, and share links. Who may open previews and the share link form open from their rows first.
+// sign-in, and share links. Who may open previews and the share links open from their rows first.
 
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
+import { startConfirming, typeAndConfirm } from "./confirm.ts";
 import { advanced, asOperator, reveal, test } from "./fixtures.ts";
 
 const { Given, When, Then } = createBdd(test);
@@ -37,8 +38,10 @@ When("I press {string}", async ({ page }, name: string) => {
   await page.getByRole("button", { name, exact: true }).click();
 });
 
+const SHARE_LINKS = "Manage share links";
+
 When("I make a share link for {string} lasting {string} days", async ({ page }, branch: string, days: string) => {
-  await reveal(page, "Share a preview");
+  await reveal(page, SHARE_LINKS);
   const form = page.getByRole("form", { name: "Make a share link" });
   await form.getByRole("textbox", { name: "Branch" }).fill(branch);
   await advanced(form);
@@ -82,6 +85,48 @@ Then("the link opens the preview of {string} of {string}", async ({ page }, bran
   expect(url.pathname).toBe("/.weft/share");
   expect(url.searchParams.get("link")).toMatch(/^[0-9a-f]+\.[0-9a-f]+$/);
 });
+
+// Each share link the project made (decision 0186), listed under the form by its branch, never by the link itself.
+
+Given("{string} has a share link for {string}", async ({ request }, name: string, branch: string) => {
+  await asOperator(request, "POST", `/v1/projects/${name}/share`, { branch });
+});
+
+const linkRow = (page: Page, branch: string) =>
+  page
+    .getByRole("list", { name: "Share links" })
+    .getByRole("listitem")
+    .filter({ hasText: `${branch} · ` });
+
+Then("the share link for {string} says {string}", async ({ page }, branch: string, words: string) => {
+  await reveal(page, SHARE_LINKS);
+  await expect(linkRow(page, branch)).toContainText(words);
+});
+
+When("I revoke the share link for {string}, typing its id", async ({ page }, branch: string) => {
+  await reveal(page, SHARE_LINKS);
+  const id = /\bshl_\w+/.exec(await linkRow(page, branch).innerText())?.[0];
+  expect(id, `the share link for ${branch} shows its id`).toBeDefined();
+  await startConfirming(page, "Revoke", id ?? "");
+  await typeAndConfirm(page, "Revoke", id ?? "");
+});
+
+Then("the page no longer shows the link it made", async ({ page }) => {
+  await expect(page.getByRole("form", { name: "Make a share link" }).locator("pre")).toHaveCount(0);
+});
+
+Then(
+  "the API says the share link for {string} of {string} was revoked by {string}, and not the one for {string}",
+  async ({ request }, branch: string, name: string, by: string, other: string) => {
+    const { links } = (await asOperator(request, "GET", `/v1/projects/${name}/share-links`)) as {
+      readonly links: readonly { readonly branch: string; readonly revoked_by?: string }[];
+    };
+    expect(links.find((link) => link.branch === branch)?.revoked_by).toBe(by);
+    const kept = links.find((link) => link.branch === other);
+    expect(kept, `${name} lists the link for ${other}`).toBeDefined();
+    expect(kept?.revoked_by).toBeUndefined();
+  },
+);
 
 // The firewall's two rows (decision 0056): its addresses and its rate limit, each opened from its row first.
 

@@ -3,7 +3,7 @@
 // operation not listed in `Known` answers `unknown` until the dashboard reads it. Every time (`created_at`, `at`, ...) is
 // milliseconds since the Unix epoch, as `Date.now()` is.
 
-import type { Access, BypassMade, BypassToken, Firewall, ShareLinkMade } from "./access-types.ts";
+import type { AccessAnswers } from "./access-types.ts";
 import type { AlertAddressAdded, AlertAddressRemoved, AlertAddressView } from "./alert-types.ts";
 import type { BillingView, CheckoutLink, PortalLink } from "./billing-types.ts";
 import type { Domain } from "./domain-types.ts";
@@ -302,7 +302,7 @@ export interface StoragePolicy {
   readonly elsewhere: readonly string[];
 }
 
-interface Known {
+interface Known extends AccessAnswers {
   "projects.list": readonly Project[];
   "projects.get": Project;
   "projects.create": Project;
@@ -362,20 +362,6 @@ interface Known {
   "servers.install_script": { readonly id: string; readonly script: string };
   "servers.install": ServerInstalled;
   "servers.label": Server;
-  "access.show": Access;
-  "access.allow": Access;
-  "access.deny": Access;
-  "access.protect_production": Access;
-  "access.private": Access;
-  "firewall.show": Firewall;
-  "firewall.block": Firewall;
-  "firewall.allow": Firewall;
-  "firewall.remove": Firewall;
-  "firewall.limit": Firewall;
-  "share.create": ShareLinkMade;
-  "bypass.list": { readonly tokens: readonly BypassToken[] };
-  "bypass.create": BypassMade;
-  "bypass.revoke": { readonly id: string; readonly revoked: boolean };
   "import.vercel": ImportReport;
   "github.repositories": GitHubRepositories;
   "storage.show": StorageStatus;

@@ -4,7 +4,8 @@ Feature: The dashboard: who may open a project's previews
   tab a member makes it private, with no public address, or public again, as `weft access private` does (decision
   0167); lets in a GitHub organisation, team or user, or stops letting them in, as `weft access allow` and
   `weft access deny` do; asks for sign-in on production too; makes a link that opens a branch's preview for
-  someone without GitHub, as `weft share` does (decisions 0019 and 0020); and refuses addresses, lets in only some,
+  someone without GitHub, as `weft share` does, and sees each link and revokes one alone, as `weft share-links`
+  does (decisions 0019, 0020 and 0186); and refuses addresses, lets in only some,
   and holds each to a rate limit, as `weft firewall` does (decision 0056); and puts Cloudflare in front of its custom
   domains, as `weft firewall cloudflare` does (decision 0102). Each is one line that says how it stands,
   with the one thing to do about it beside it.
@@ -81,6 +82,21 @@ Feature: The dashboard: who may open a project's previews
     When I press "Turn share links off"
     Then I see "Off: nobody without GitHub can open its previews."
     And the API does not let "share-links" into "gate-share"
+
+  Scenario: A member sees each share link and revokes one alone, and the project's other links go on working
+    Given the team has a project "gate-links" that lets in "share-links"
+    And "gate-links" has a share link for "feature/cart"
+    When I open the access of "gate-links" signed in as "octocat"
+    Then I see "On: one link opens a preview for anyone who has it, until it runs out."
+    When I make a share link for "feature/login" lasting "3" days
+    Then the share link for "feature/login" says "made by octocat"
+    And the share link for "feature/cart" says "made by the operator's token"
+    And I see "On: 2 links open previews for anyone who has them, each until it runs out."
+    When I revoke the share link for "feature/login", typing its id
+    Then the share link for "feature/login" says "revoked by octocat"
+    And the page no longer shows the link it made
+    And I see "On: one link opens a preview for anyone who has it, until it runs out."
+    And the API says the share link for "feature/login" of "gate-links" was revoked by "octocat", and not the one for "feature/cart"
 
   Scenario: A member blocks a range, lets one in, and takes a rule away again, and the API has each
     Given the team has a project "wall" from "acme/gate"
