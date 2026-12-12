@@ -1,5 +1,6 @@
 //! An app whose kept connections close as the next request reaches them, as Node's do once idle for five seconds: the
-//! router sends a request with no body again on a new connection, and nothing else.
+//! router sends a request with no body again on a new connection, and this server's own delivery of a job with its
+//! payload, and nothing else.
 
 use std::io::{BufRead, BufReader, Read as _, Write as _};
 use std::net::TcpListener;
@@ -72,6 +73,18 @@ fn to(address: &str, method: &str, body: &'static str) -> Request {
     request.body(if body.is_empty() { Body::empty() } else { Body::from(body) }).unwrap()
 }
 
+/// A POST of `payload` naming job `bgj_1`, as the agent delivers one, and as the firewall marks it when it carried
+/// this server's own key (`ours`).
+fn delivery(address: &str, payload: &'static str, ours: bool) -> Request {
+    let mut request = to(address, "POST", payload);
+    request.headers_mut().insert("x-weft-job-id", "bgj_1".parse().unwrap());
+    request.headers_mut().insert("content-length", payload.len().to_string().parse().unwrap());
+    if ours {
+        request.extensions_mut().insert(crate::firewall::ThisServer);
+    }
+    request
+}
+
 /// Sends `request` and says what came back, or why nothing did.
 async fn answer(client: &crate::proxy::AppClient, request: Request) -> Result<String, String> {
     let answered = send(client, request).await.map_err(|error| format!("{error:?}"))?;
@@ -110,6 +123,28 @@ async fn never_sends_a_post_again_whose_kept_connection_closed_under_it() {
     let posted = answer(&client, to(&address, "POST", "order=1")).await;
     assert!(posted.is_err(), "{posted:?}");
     assert_eq!(read.load(Ordering::SeqCst), 2, "the app read the POST once, and was never sent it again");
+}
+
+#[tokio::test]
+async fn sends_this_servers_own_job_delivery_again_with_its_payload_when_the_app_closed_a_kept_connection() {
+    let (address, read) = app(1);
+    let client = client();
+    assert_eq!(answer(&client, to(&address, "GET", "")).await.as_deref(), Ok("connection 0 read 0 bytes"));
+    settle().await;
+    let delivered = answer(&client, delivery(&address, r#"{"to":"ada"}"#, true)).await;
+    assert_eq!(read.load(Ordering::SeqCst), 3, "the delivery went to the kept connection, then to a new one");
+    assert_eq!(delivered.as_deref(), Ok("connection 1 read 12 bytes"), "deliveries are at least once (0057)");
+}
+
+#[tokio::test]
+async fn never_sends_again_a_visitors_post_that_names_a_job() {
+    let (address, read) = app(1);
+    let client = client();
+    assert_eq!(answer(&client, to(&address, "GET", "")).await.as_deref(), Ok("connection 0 read 0 bytes"));
+    settle().await;
+    let posted = answer(&client, delivery(&address, "order=1", false)).await;
+    assert!(posted.is_err(), "{posted:?}");
+    assert_eq!(read.load(Ordering::SeqCst), 2, "a visitor's POST is sent once, whatever headers it writes");
 }
 
 #[tokio::test]

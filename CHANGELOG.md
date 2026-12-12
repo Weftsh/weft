@@ -205,6 +205,8 @@ The first release, 0.1.0, will hold everything below.
 - A request that reaches an app as it closes a connection it kept open (Node closes one idle for five seconds) is sent
   again on a new connection, where the visitor was answered 502 by an app that was serving: only a request with no
   body whose method may be repeated (GET, HEAD, OPTIONS, PUT, DELETE), so a form or an order is never sent twice.
+  So is a background job's delivery, with its payload, where such a close spent one of its attempts before the app
+  saw it and it waited out a backoff; a visitor's POST is never sent twice, whatever headers it carries.
 - Scaling: replicas on a server first, more of them as requests pile up or as an app answers slower while they
   wait (one that answers one request at a time gets a second replica before eight are in flight), then servers
   added and removed in a connected cloud, up to a limit you set, with what it costs a month; apps move between
