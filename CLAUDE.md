@@ -199,7 +199,11 @@ down gets paid for again.
 - A features run still left one `python3 server.py` behind, from its last scenario: that scenario's agent ran on a
   thread of its own (`held::running`), which was still dropping the runtime that stops its apps when the process
   ended. `Running` now waits, 15 s at most, for its thread when it is dropped. And after `N minutes pass`, agents in
-  held claims look N minutes quiet (offline) until they call again: the step has the pool's servers call in.
+  held claims look N minutes quiet (offline) until they call again: the step has the pool's servers call in. A
+  features run at a load of 67 then failed its last check, a `weft-features-agent-*` folder holding only `apps.json`:
+  an agent slower to stop than those 15 s finished its pass and kept `apps.json`, which made its removed folder again.
+  Past the 15 s, the folder goes once that agent has stopped, and the run waits for such agents, 2 minutes at most,
+  before it looks for folders left (`steps/late.rs`).
 - `/tmp` held about 200 `weft-features-agent-*` folders per features run (15 GB over a session): each scenario's router
   load report was a `tokio::spawn` loop on the run's one runtime that nothing stopped, so it wrote `load.json` into its
   folder after the scenario removed it, which made the folder again. A world's `running` agent did the same, dropped

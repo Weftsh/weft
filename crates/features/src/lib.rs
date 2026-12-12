@@ -67,7 +67,13 @@ mod run {
             summary.hook_errors()
         );
         // A scenario's servers go with it, their loops and their folders. Every scenario runs on this one runtime,
-        // so a loop nothing stopped kept writing into a folder its scenario had removed, and made it again.
+        // so a loop nothing stopped kept writing into a folder its scenario had removed, and made it again. An
+        // agent slower to stop than its scenario waited removes its folder once it has: those are waited for first.
+        let late = crate::steps::late::ended(std::time::Duration::from_secs(120));
+        assert!(
+            late.is_empty(),
+            "the agents of these servers had not stopped 120 s after their scenarios ended: {late:?}"
+        );
         let mark = format!("weft-features-agent-{}-", std::process::id());
         let left: Vec<String> = std::fs::read_dir(std::env::temp_dir())
             .unwrap()

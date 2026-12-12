@@ -52,6 +52,7 @@ mod images;
 mod import;
 mod install;
 mod jobs;
+pub(crate) mod late;
 mod local_dev;
 mod logs;
 pub(crate) mod mcp_http;
