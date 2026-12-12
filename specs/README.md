@@ -57,6 +57,7 @@ Two kinds of specification live here, and both are executable.
 | `DomainProof.tla` | A custom domain another team's project holds, moved to the team that proves in DNS it owns it (decision 0182; `crates/application/src/domains.rs`, the domain store's `move_to`): the owner's add reading the holder and its proof and moving the domain by a compare-and-set from the project it read, a squatter adding the domain whenever it is free and removing it, its removes arriving late | **Yes**, every CI run that touches a spec: every state of `DomainProofMC` (28 of them: the squatter adding or removing the domain four times), with liveness. Three shortcuts must break: a remove that takes the domain from whichever project holds it (the squatter's late remove takes it from the owner), a move that does not compare the project it read (the owner is told the domain is its when the squatter's remove had freed it and nothing moved), and a move for a team whose proof was never read (the squatter takes it back) |
 | `DiskFloor.tla` | The floor of free disk an agent keeps (decision 0185; `bins/agent/src/disk_floor.rs`): the floor's thread stopping an app that writes while the disk is under the floor, the agent's turn starting what the routing table routes and forgetting revisions gone from it, the router freezing an idle app and waking it at the next visit, either of an app's two replicas crashing, the agent restarting with only what it wrote down, and a deploy moving the route to a new revision | **Yes**, every CI run that touches a spec: every state of `DiskFloorMC` (70 of them), with liveness: a stopped app never runs again while its revision is routed, and a deploy after it runs. Four shortcuts must break: stopping the processes before writing the app down (the turn between the two starts it again), a turn that reads what is written down and starts what it read was not a step later (the floor between the two is undone), a freeze and a wake that take no notice of it (the router freezes it as idle and the next visit starts it), and a floor that keeps what it stopped in memory alone (the agent restarts and its turn starts it again) |
 | `ShareLinks.tla` | Stopping one share link (decision 0186; `crates/domain/src/access.rs`, `bins/router/src/preview.rs`): a link the control plane signed and each router checks alone, a person revoking it at any time, a router reading the routing table at any time, the control plane listing the link among the project's revoked links as its own clock reads, a visitor bringing the link at any time, and the two clocks differing by up to a bound | **Yes**, every CI run that touches a spec: every state of `ShareLinksMC` (114 of them: a link that runs out at 3, clocks two apart), with liveness: a router that has read a table built after the revocation never lets the link in again, whatever either clock reads, and every revocation reaches the router. Two shortcuts must break: a table that drops a revoked link once the control plane's clock says it has run out (a router whose clock is behind lets it in again), and routers that read no list, as share links were before (decision 0020) |
+| `AppKeys.tla` | Rotating production's own key (decision 0187; `crates/domain/src/app_key.rs`, `bins/control-plane/src/http/app_key.rs`): a person rotating the key at any time, which deploys production again, servers claiming a build of any deployed revision at any time, the first time or again, each reading the project's generation and then recording it for the revision unless one is recorded, and a revision going live once a copy is built unless production serves a newer one | **Yes**, every CI run that touches a spec: every state of `AppKeysMC` (7,706 of them: two servers, two rotations), with liveness: every built copy of a revision holds the key its revision records, so a job delivered with that key is taken wherever it lands, no revision records a generation ahead of the project's, and after each rotation production comes to serve an app holding a key the control plane takes. Two shortcuts must break: each claim recording what it read over what was recorded (a revision rebuilt after a rotation holds the new key beside a copy holding the old), and a rotation that deploys nothing (production keeps the refused key) |
 
 ## What `Idempotency` claims
 
@@ -844,6 +845,25 @@ notice of it: the router freezes it as idle and the next visit starts it. `DiskF
 it in memory alone: the agent restarts, and its turn starts it again. Not modelled: how full the disk is or which app
 writes most (the domain's `grew_most`, tested there), the builds the floor removes, and builds, one-off commands and
 crons, which the floor refuses to start.
+
+## What `AppKeys` claims
+
+- `HeldAsRecorded`: every built copy of a revision holds the key its revision records, so a job delivered with that key
+  is taken by whichever copy it reaches.
+- `NoneAhead`: no revision records a generation the project has not reached.
+- `ProductionTakesTheNewKey`: after each rotation, production comes to serve an app holding a key at least that new,
+  one the control plane takes.
+
+A claim reads the project's generation, then records it for the revision unless the revision records one already, and
+the copy it builds holds the recorded one: two claims of one revision on either side of a rotation agree.
+`AppKeysMC.must-fail-overwrite.cfg` records what each claim read over what was recorded, and the copy holds what it
+read: revision 1, built before the rotation, is rebuilt on the second server after it and holds the new key while its
+first copy holds the old. `AppKeysMC.must-fail-noredeploy.cfg` rotates without deploying production again: nothing
+newer goes live, and production's app keeps the key the control plane refuses. Not modelled: the check itself (a key
+is taken while its generation is the project's, which the control plane reads afresh on each call), previews' keys
+(which do nothing, decision 0057, and are never rotated), and a person's own deploys and rollbacks between rotations
+(a deploy is claimed as the rotation's is; a rollback to a revision built before the rotation serves an app whose key
+is refused, which `weft app-key show` says).
 
 ## What `ShareLinks` claims
 
