@@ -69,7 +69,8 @@ env:
 jobs:
   gates:
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 20 || 10 }}
+    # Twenty minutes for the whole job; the gates step's own limit (below) is what xtask says the plan needs.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
         with:
@@ -115,6 +116,14 @@ jobs:
       - name: Does this change reach a web gate?
         id: site
         run: echo "runs=$(cargo xtask needs-node --base "$BASE")" >> "$GITHUB_OUTPUT"
+      # Nine minutes for the gates, or nineteen when the plan has both Rust tests and a browser gate, as a run started
+      # by hand has: either half fits in ten minutes with this setup, and together they no longer do (CLAUDE.md,
+      # "CI budget").
+      - name: How long the gates may take
+        id: limit
+        run: |
+          minutes=$(cargo xtask gate-minutes --base "$BASE")
+          echo "minutes=$minutes" >> "$GITHUB_OUTPUT"
       - if: steps.site.outputs.runs == 'true'
         uses: actions/setup-node@v4
         with:
@@ -190,6 +199,7 @@ jobs:
           path: ~/.cache/weft-ast-grep
           key: ast-grep-py${{ env.PYTHON }}-${{ hashFiles('.unslop/requirements.txt') }}
       - name: The gates, on what changed
+        timeout-minutes: ${{ fromJSON(steps.limit.outputs.minutes) }}
         run: cargo xtask ci --base "$BASE"
       # Like the Rust cache: only main writes it.
       - if: steps.site.outputs.runs == 'true' && github.ref == 'refs/heads/main' && steps.pnpm-cache.outputs.cache-hit != 'true'

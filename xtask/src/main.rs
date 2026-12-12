@@ -51,6 +51,7 @@ cargo xtask <command>
   needs-criu   prints whether `ci --base` would run the container tests: CI installs CRIU only then
   needs-buildah  prints whether `ci --base` would run the image builder's tests: CI sees to buildah only then
   needs-semgrep  prints whether `ci --base` would run Semgrep: CI installs it only then
+  gate-minutes   prints how many minutes CI gives `ci --base`: 19 with Rust tests and a browser gate, else 9
 ";
 
 pub(crate) type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -85,6 +86,10 @@ fn main() -> ExitCode {
         Some("needs-buildah") => {
             affected::needs_buildah(&root, flag(&args, "--base").filter(|b| !b.is_empty()))
                 .map(|yes| println!("{yes}"))
+        }
+        Some("gate-minutes") => {
+            affected::gate_minutes(&root, flag(&args, "--base").filter(|b| !b.is_empty()))
+                .map(|minutes| println!("{minutes}"))
         }
         Some("needs-semgrep") => {
             affected::needs_semgrep(&root, flag(&args, "--base").filter(|b| !b.is_empty()))
