@@ -52,6 +52,17 @@ A separate slowdown, not a hang, came from the harness itself the same day: its 
 wrote files on the runtime's worker threads, which a busy disk stalled for every scenario at once (CLAUDE.md, "Known
 fixes"). It writes in `spawn_blocking` now.
 
+## Under load, 12 December 2026
+
+Two full runs at a time beside two busy loops and a disk writer syncing each block (a load of 31 to 67 on four
+processors) found two failures and no hang. A run past all 683 scenarios failed its last check, a server's folder made
+again by an agent slower to stop than its scenario waited (now waited for: `steps/late.rs`). Another failed
+failover.feature's "keeps its apps": the control plane's look at a router still running had no answer within the 5 s
+the steps gave it, half the control plane's own limit, which they give it now. Thirteen gdb samples of a run under that
+load, 2 s apart, found the runtime's four workers parked in 3, busy in the rest (the control plane's handlers, the
+agents' calls, builds starting), often on malloc's lock (`__lll_lock_wait_private` under `malloc` or `free`), the
+sign of a lock holder the kernel took off its processor; none were held by a wait of the harness's own.
+
 ## If it hangs again
 
 Since 11 December a hang in `https_get` fails its step after 60 s, naming how far it got: read that line first. Anywhere
@@ -65,6 +76,8 @@ gdb -p $pid -batch -ex 'thread apply all bt' > /tmp/features-hang.txt 2>&1   # a
 
 Pass over the threads in `accept4` under `weft_agent::socket::listen` (one per agent the run started), the blocking
 pool's idle threads (named `tokio-rt-worker` too, waiting on a condition variable in `blocking::pool` with no Weft
-frame) and the runtime's workers parked under `park`. A thread in any other wait names, in the frames above it, the
+frame) and the runtime's workers parked under `park`. The workers are the LWPs `$pid + 2` to `$pid + 5`: threads they
+start are named `tokio-rt-worker` too, LWP numbers wrap round in a long run, and a backtrace cut at 40 frames can lose
+a worker's `multi_thread::worker::run`. A thread in any other wait names, in the frames above it, the
 library and the step; if there is none, the run waits on a future nobody wakes, and the step that never ended is the
 place to read. Then write the cause here, with the test that fails for it.

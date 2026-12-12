@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use cucumber::when;
 use weft_adapter_fetch::HttpProbe;
-use weft_domain::{Found, Timestamp};
+use weft_domain::{CHECK_TIMEOUT, Found, Timestamp};
 use weft_ports::UptimeProbe;
 
 use super::pool::{everyone_calls_in, pool};
@@ -29,7 +29,14 @@ impl UptimeProbe for ScenarioRouters {
     async fn check(&self, url: &str) -> Found {
         let Some(at) = url.strip_suffix('/') else { panic!("the control plane asked a router at {url}") };
         match self.port {
-            Some(port) if at.starts_with("http://127.") => self.probe.check(&format!("{at}:{port}/")).await,
+            Some(port) if at.starts_with("http://127.") => {
+                let found = self.probe.check(&format!("{at}:{port}/")).await;
+                let (Found::Answered { took_ms, .. } | Found::Failed { took_ms, .. }) = &found;
+                if *took_ms > 2_000 {
+                    eprintln!("the control plane's look at the router at {at}:{port} took {took_ms} ms");
+                }
+                found
+            }
             _ => Found::Failed { why: "no router of the scenario's listens there".to_owned(), took_ms: 0 },
         }
     }
@@ -40,10 +47,16 @@ pub(super) fn scenario_routers(world: &Weft) -> ScenarioRouters {
     let pool = world.pool.as_ref().and_then(|pool| pool.port);
     let one =
         world.router.as_ref().and_then(|at| at.rsplit_once(':')).and_then(|(_, port)| port.parse().ok());
-    let routers: Vec<IpAddr> = (1..=u8::MAX).map(|n| IpAddr::V4(Ipv4Addr::new(127, 0, 0, n))).collect();
-    ScenarioRouters {
-        probe: HttpProbe::trusting(routers, Duration::from_secs(5)).unwrap(),
-        port: pool.or(one),
+    ScenarioRouters::on(pool.or(one))
+}
+
+impl ScenarioRouters {
+    /// Routers that share `port`, on every loopback address.
+    fn on(port: Option<u16>) -> Self {
+        let routers: Vec<IpAddr> = (1..=u8::MAX).map(|n| IpAddr::V4(Ipv4Addr::new(127, 0, 0, n))).collect();
+        // The control plane's own limit: every scenario's router shares one runtime, and a full run beside another at
+        // a load of 67 had one answer later than half of it.
+        Self { probe: HttpProbe::trusting(routers, CHECK_TIMEOUT).unwrap(), port }
     }
 }
 
@@ -103,3 +116,7 @@ async fn weft_looks_for_failed_servers(world: &mut Weft) {
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     weft_control_plane::failover::fail_over_every_failed_server(state, &probe, STARTED).await.unwrap();
 }
+
+#[cfg(test)]
+#[path = "failover_tests.rs"]
+mod tests;
