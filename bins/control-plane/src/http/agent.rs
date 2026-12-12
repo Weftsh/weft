@@ -8,7 +8,7 @@ use std::time::Duration;
 use weft_application::MoveStep;
 use weft_contracts::{AgentHello, AssignedJob, Claimed, ErrorCode, MAX_HOLD_SECONDS, MoveReached, Report};
 use weft_domain::{
-    AppKey, BuildEnd, DeployUrls, EnvTarget, JobId, JobKind, OurDomains, Project, RevisionId, RevisionStatus,
+    BuildEnd, DeployUrls, EnvTarget, JobId, JobKind, OurDomains, Project, RevisionId, RevisionStatus,
     ServerId, TeamId, previous_commit,
 };
 use weft_ports::{JobQueue, ServerStore};
@@ -102,7 +102,7 @@ async fn claim_one<S: Stores>(
     };
     // And the app's own key, where the API is and its project's name (decision 0057).
     if let Some(found) = projects.get(project) {
-        let key = AppKey { team: team.clone(), project: found.name.clone(), environment: target };
+        let key = weft_application::app_key(team, &found.name, target);
         super::app_key::give(state, (project, revision), &mut env, &key).await?;
     }
     // A private repository is read with a token for it alone, from the team's own installation (decision 0045).
