@@ -15,8 +15,8 @@ use weft_contracts::{
     AssignedDelivery, Deliveries, DeliveryClaim, DeliveryReport, ErrorCode, MAX_HOLD_SECONDS, MOST_DELIVERING,
 };
 use weft_domain::{
-    AppKey, BackgroundJob, BackgroundJobId, DELIVERY_LEASE, EnvTarget, Outcome, ProjectId, ProjectSlug,
-    ServerId, TeamId, production_host,
+    BackgroundJob, BackgroundJobId, DELIVERY_LEASE, EnvTarget, Outcome, ProjectId, ProjectSlug, ServerId,
+    TeamId, production_host,
 };
 use weft_ports::{BackgroundJobStore, MessageAuth, ServerStore};
 
@@ -139,7 +139,7 @@ fn assigned<S: Stores>(
     job: &BackgroundJob,
 ) -> Option<AssignedDelivery> {
     let name = here.get(&job.project)?;
-    let key = AppKey { team: team.clone(), project: name.clone(), environment: EnvTarget::Production };
+    let key = weft_application::app_key(team, name, EnvTarget::Production);
     let auth = under.get(&job.project).unwrap_or(&state.app_keys);
     Some(AssignedDelivery {
         job: job.id.to_string(),

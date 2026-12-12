@@ -4,8 +4,14 @@
 
 use std::collections::BTreeMap;
 
-use weft_domain::{API_VARIABLE, AppKey, KEY_VARIABLE, PROJECT_VARIABLE};
+use weft_domain::{API_VARIABLE, AppKey, EnvTarget, KEY_VARIABLE, PROJECT_VARIABLE, ProjectSlug, TeamId};
 use weft_ports::MessageAuth;
+
+/// Who the key of `project`'s apps in `environment` names: every key the control plane hands out, to a build or with
+/// a job it delivers, is made here, so what a key holds is decided in one place.
+pub fn app_key(team: &TeamId, project: &ProjectSlug, environment: EnvTarget) -> AppKey {
+    AppKey { team: team.clone(), project: project.clone(), environment }
+}
 
 /// Signs and checks app keys under the control plane's key for them.
 pub struct AppKeys<'a, M: ?Sized> {
@@ -42,16 +48,11 @@ impl<M: MessageAuth + ?Sized> AppKeys<'_, M> {
 #[cfg(test)]
 mod tests {
     use weft_adapter_fakes::TestMessageAuth;
-    use weft_domain::{EnvTarget, ProjectSlug, TeamId};
 
     use super::*;
 
     fn key(team: &str, project: &str, environment: EnvTarget) -> AppKey {
-        AppKey {
-            team: TeamId::parse(team).unwrap(),
-            project: ProjectSlug::parse(project).unwrap(),
-            environment,
-        }
+        app_key(&TeamId::parse(team).unwrap(), &ProjectSlug::parse(project).unwrap(), environment)
     }
 
     #[test]

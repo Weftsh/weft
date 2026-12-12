@@ -96,7 +96,7 @@ pub use accounts::{AccountError, Accounts, Issued, SessionCaller};
 pub use agent_tokens::NewAgentToken;
 pub use agent_updates::{AgentUpdateError, AgentUpdates, Calling, RolloutOverview, waiting_on};
 pub use allowances::{AllowanceError, Allowances, Slot};
-pub use app_keys::AppKeys;
+pub use app_keys::{AppKeys, app_key};
 pub use autoscaling::{AUTOSCALER, AutoscaleError, Autoscaling};
 pub use background_jobs::{BackgroundJobs, JobsError};
 pub use billing::{Billing, PlanError, PlanMoved, PlanShown, STRIPE};
