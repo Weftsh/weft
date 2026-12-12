@@ -70,7 +70,7 @@ fn runs_nothing_rust_for_a_docs_or_architecture_change() {
             rust: crates(&[]),
             specs: Specs::Skip,
             deny: false,
-            site: false,
+            site: None,
             dashboard: false,
             app_sdk: false,
             web_lint: false,
@@ -119,7 +119,7 @@ fn runs_everything_when_a_global_input_changes() {
     for rust_wide in ["Cargo.lock", "Cargo.toml", "rust-toolchain.toml", ".unslop/clippy.toml"] {
         let plan = plan_for(&files(&[rust_wide]), &workspace());
         let rust_only = Plan {
-            site: false,
+            site: None,
             dashboard: false,
             app_sdk: false,
             web_lint: false,
@@ -182,7 +182,7 @@ fn runs_only_the_site_gate_when_only_the_site_changes() {
             rust: crates(&[]),
             specs: Specs::Skip,
             deny: false,
-            site: true,
+            site: Some(Pages::Every),
             dashboard: false,
             app_sdk: false,
             web_lint: true,
@@ -192,7 +192,9 @@ fn runs_only_the_site_gate_when_only_the_site_changes() {
     );
     // Its scenarios are read by the Rust runner too, which leaves them to Playwright.
     let plan = plan_for(&files(&["specs/features/site/pages.feature"]), &workspace());
-    assert!(plan.site && !plan.dashboard);
+    assert!(plan.site.is_some() && !plan.dashboard);
+    let plan = plan_for(&files(&["docs/guide.md", "web/site/src/pages/index.astro"]), &workspace());
+    assert_eq!(plan.site, Some(Pages::Every), "a change to the site itself can move every page");
 }
 
 #[test]
@@ -203,7 +205,7 @@ fn runs_only_the_dashboards_gate_when_only_the_dashboard_changes() {
             rust: crates(&[]),
             specs: Specs::Skip,
             deny: false,
-            site: false,
+            site: None,
             dashboard: true,
             app_sdk: false,
             web_lint: true,
@@ -223,13 +225,13 @@ fn runs_only_the_dashboards_gate_when_only_the_dashboard_changes() {
         "tools/e2e/vercel.mjs",
     ] {
         let plan = plan_for(&files(&[changed]), &workspace());
-        assert!(plan.dashboard && !plan.site, "{changed}");
+        assert!(plan.dashboard && plan.site.is_none(), "{changed}");
     }
     let plan = plan_for(&files(&["bins/control-plane/src/autoscale.rs"]), &workspace());
     assert!(!plan.dashboard, "the rest of the control plane is the Rust gates' to check");
     // A dashboard scenario is read by the Rust runner too, which leaves it to Playwright.
     let plan = plan_for(&files(&["specs/features/dashboard/projects.feature"]), &workspace());
-    assert!(plan.dashboard && !plan.site);
+    assert!(plan.dashboard && plan.site.is_none());
 }
 
 #[test]
@@ -245,7 +247,7 @@ fn runs_nothing_for_a_workflow_ci_never_runs() {
     ] {
         let plan = plan_for(&files(&[elsewhere]), &workspace());
         assert_eq!(plan.rust, crates(&[]), "{elsewhere}");
-        assert!(!plan.site && !plan.dashboard && !plan.app_sdk && !plan.deny, "{elsewhere}");
+        assert!(plan.site.is_none() && !plan.dashboard && !plan.app_sdk && !plan.deny, "{elsewhere}");
         assert_eq!(plan.specs, Specs::Skip, "{elsewhere}");
     }
 }
@@ -256,7 +258,7 @@ fn runs_the_web_gates_for_the_xtask_code_that_runs_them_and_no_other() {
         ["xtask/src/gates.rs", "xtask/src/dashboard.rs", "xtask/src/site.rs", "xtask/src/app_sdk.rs"]
     {
         let plan = plan_for(&files(&[runs_them]), &workspace());
-        assert!(plan.site && plan.dashboard && plan.app_sdk && plan.web_lint, "{runs_them}");
+        assert!(plan.site.is_some() && plan.dashboard && plan.app_sdk && plan.web_lint, "{runs_them}");
     }
     // The fuzz, mutants and coverage commands are xtask's too, and every Rust gate runs for them, as for any of
     // xtask's code; none of the web gates does.
@@ -265,7 +267,7 @@ fn runs_the_web_gates_for_the_xtask_code_that_runs_them_and_no_other() {
     {
         let plan = plan_for(&files(&[elsewhere]), &workspace());
         assert_eq!(plan.rust, Scope::Everything, "{elsewhere}");
-        assert!(!plan.site && !plan.dashboard && !plan.app_sdk && !plan.web_lint, "{elsewhere}");
+        assert!(plan.site.is_none() && !plan.dashboard && !plan.app_sdk && !plan.web_lint, "{elsewhere}");
     }
 }
 
@@ -278,7 +280,7 @@ fn lints_the_web_packages_when_anything_in_web_changes_and_for_nothing_else() {
     }
     // The code that runs them runs them, and no other web gate.
     let plan = plan_for(&files(&["xtask/src/web_lint.rs"]), &workspace());
-    assert!(plan.web_lint && !plan.site && !plan.dashboard && !plan.app_sdk);
+    assert!(plan.web_lint && plan.site.is_none() && !plan.dashboard && !plan.app_sdk);
     // What the dashboard's browser features run against is outside `web/`, and neither tool reads it.
     for elsewhere in
         ["bins/control-plane/src/http/auth.rs", "specs/features/dashboard/projects.feature", "Cargo.lock"]
@@ -290,7 +292,7 @@ fn lints_the_web_packages_when_anything_in_web_changes_and_for_nothing_else() {
 #[test]
 fn runs_both_web_gates_when_what_they_share_changes() {
     let plan = plan_for(&files(&["web/pnpm-lock.yaml"]), &workspace());
-    assert!(plan.site && plan.dashboard && plan.app_sdk);
+    assert!(plan.site.is_some() && plan.dashboard && plan.app_sdk);
 }
 
 #[test]
@@ -300,7 +302,7 @@ fn runs_the_app_sdks_gate_when_the_package_or_the_operations_it_is_held_to_chang
         rust: crates(&[]),
         specs: Specs::Skip,
         deny: false,
-        site: false,
+        site: None,
         dashboard: false,
         app_sdk: true,
         web_lint: true,
@@ -309,7 +311,7 @@ fn runs_the_app_sdks_gate_when_the_package_or_the_operations_it_is_held_to_chang
     };
     assert_eq!(plan, only_app_sdk);
     let plan = plan_for(&files(&["web/sdk/src/operations.ts"]), &workspace());
-    assert!(plan.app_sdk && plan.dashboard && !plan.site);
+    assert!(plan.app_sdk && plan.dashboard && plan.site.is_none());
     let plan = plan_for(&files(&["web/sdk/src/client.ts"]), &workspace());
     assert!(!plan.app_sdk, "the dashboard's client is not the app SDK's");
 }
@@ -361,18 +363,26 @@ fn checks_deploys_and_the_site_again_when_the_platform_json_schema_changes() {
         crates(&["weft-adapter-config-vercel", "weft-cli"]),
         "every platform.json is checked against it"
     );
-    assert!(plan.site, "weft.sh serves it, and the agent skill beside it");
+    assert_eq!(
+        plan.site,
+        Some(Pages::Only(BTreeSet::new())),
+        "weft.sh serves it as text, which no Lighthouse page reads"
+    );
 }
 
 #[test]
 fn checks_the_site_again_when_a_guide_it_renders_changes_and_nothing_for_other_docs() {
-    for guide in ["docs/guide.md", "docs/self-hosting.md"] {
+    for (guide, page) in [("docs/guide.md", "/docs/guide"), ("docs/self-hosting.md", "/docs/self-hosting")] {
         let plan = plan_for(&files(&[guide]), &workspace());
-        assert!(plan.site, "weft.sh renders {guide} at /docs");
+        assert_eq!(
+            plan.site,
+            Some(Pages::Only(BTreeSet::from([page]))),
+            "weft.sh renders {guide} at {page} alone"
+        );
         assert_eq!(plan.rust, crates(&[]), "{guide} is read by no crate");
     }
     let plan = plan_for(&files(&["docs/e2e.md", "docs/decisions/0104-docs-on-weft-sh.md"]), &workspace());
-    assert!(!plan.site, "the site renders the two guides alone");
+    assert!(plan.site.is_none(), "the site renders the two guides alone");
 }
 
 #[test]

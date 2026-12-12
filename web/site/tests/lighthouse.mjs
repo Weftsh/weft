@@ -16,12 +16,22 @@
 // counts every request that ended before it: /move-from-vercel read 1653 ms in exactly the 3 runs of 14 whose stamps
 // were 1 µs apart, and 760 to 820 ms in the 11 whose stamps matched. Such a run's largest paint is its first, as
 // simulated; its LCP is marked `*`.
+//
+// `WEFT_LIGHTHOUSE_PAGES` (comma-separated) judges only those of the pages below: the gate passes the pages a change
+// can move, as a change to a guide alone moves only the page it is rendered at (`xtask/src/site.rs`).
 
 import { launch } from "chrome-launcher";
 import lighthouse from "lighthouse";
 import { serve } from "./serve.mjs";
 
-const PAGES = ["/", "/pricing", "/move-from-vercel", "/docs", "/docs/guide", "/docs/self-hosting"];
+const EVERY = ["/", "/pricing", "/move-from-vercel", "/docs", "/docs/guide", "/docs/self-hosting"];
+const asked = process.env.WEFT_LIGHTHOUSE_PAGES?.split(",").filter(Boolean);
+const unknown = (asked ?? []).filter((path) => !EVERY.includes(path));
+if (asked?.length === 0 || unknown.length > 0) {
+  console.error(`WEFT_LIGHTHOUSE_PAGES names no page this gate judges: ${unknown.join(", ") || "none"}`);
+  process.exit(1);
+}
+const PAGES = asked ?? EVERY;
 const MIN_SCORE = 0.95;
 const MAX_LCP_MS = 1500;
 const PORT = 4411;
