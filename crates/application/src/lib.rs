@@ -66,6 +66,7 @@ pub mod pool_load;
 mod prebuilds;
 pub mod preview_comments;
 pub mod processes;
+pub mod production_keys;
 pub mod projects;
 pub mod rebuilds;
 pub mod redeploys;
@@ -136,6 +137,7 @@ pub use processes::{
     ProcessPlan, STABLE_AFTER, WantedProcess, plan_processes, process_id, replica_id, restart_delay,
     wanted_processes,
 };
+pub use production_keys::{KeyStanding, KeyedProject, ProductionKeys};
 pub use projects::{NewProject, ProjectError, Projects};
 pub use runs::{Run, RunError, Runs};
 pub use server_build::{BuildOutcome, BuildRequest, BuildTools, Deployment, run_build};
