@@ -77,6 +77,7 @@ pub mod server_keys;
 pub mod server_removal;
 mod server_upkeep;
 pub mod servers;
+pub mod share_links;
 mod skip;
 pub mod spreads_served;
 pub mod ssh_key;
@@ -142,6 +143,7 @@ pub use server_install::{FACTS_COMMAND, Install, InstallError, Installed, Releas
 pub use server_keys::ServerKeys;
 pub use server_removal::{Removal, RemoveError, TakenOff, UNINSTALL_BY_HAND};
 pub use servers::{LabelServerError, Servers};
+pub use share_links::{LinkRevoked, ShareLinks};
 pub use spreads_served::{ServedError, SpreadsServed};
 pub use ssh_key::{KeyError, Revoked, Rotated, SshKey};
 pub use ssh_sessions::Audited;
