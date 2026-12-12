@@ -586,6 +586,13 @@ down gets paid for again.
   Weft crate. The dashboard takes the program the tests' build writes for the control plane's own tests when it was
   written since they started (`xtask/src/dashboard.rs`). To see why two builds share nothing, compare `cargo tree -p A -p
   B -e normal,build,dev --format '{p} [{f}]' --prefix none` with the same for one package.
+- A run was cancelled at its ten-minute limit a seventh time (`8e92b16`), every gate green, 2 s after the dashboard's
+  last scenario: a push that adds an operation changes the contract (every Rust test, 220 s on the runner),
+  `skills/weft/reference.md` and `docs/guide.md` (the marketing site, 86 s, 62 of them Lighthouse on six pages) and
+  `web/sdk/src/operations.ts` (the dashboard, 198 s). Lighthouse now judges only the pages a change can move
+  (`xtask/src/site.rs`): a guide alone moves the page it renders at, the agent skill, served as text, none. The run
+  started by hand on that commit passed in 14 minutes. A push that adds an operation leaves its guide's words to a push
+  of its own when it can.
 
 ## Map
 
@@ -786,7 +793,7 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 | Dashboard (`web/sdk`, `web/ui`, `web/dashboard`, decision 0042): the SDK's and `web/ui`'s tests, every package's types, the static build, the browser features in `specs/features/dashboard/` (Playwright against the real control plane, in three shards, axe at desktop and phone widths, no sideways scroll), the JavaScript budget | | When those, the contract, the control plane's HTTP layer, the GitHub, Hetzner, Vercel and S3 stand-ins, what the web packages share, or how the web gates run changed |
 | Web lint (decision 0128): ESLint (JavaScript's, typescript-eslint's, Astro's and React's hooks rules), Prettier's layout and Unslop's TypeScript rule packs (`unslop check`, `web/unslop.config.json`, decision 0129) on every web package, `pnpm --dir web run lint`, beside clippy and the tests as Semgrep is | When the commit holds a file in `web/` | When anything in `web/` or how the web gates run changed |
 | App SDK (`web/app-sdk`, decision 0105): its tests (its routes held to the contract's), its types and the declarations it ships checked as an app would import them, and what `npm pack` would publish | | When `web/app-sdk/`, `web/sdk/src/operations.ts`, what the web packages share, or how the web gates run changed |
-| Marketing site (`web/site`) and the docs it renders at /docs: build, the scenarios in `specs/features/site/` (Playwright: every call to action sends its event, copy rules, attribution, every link in the guides leads somewhere, axe at desktop and phone widths, no sideways scroll), Lighthouse on every page as a phone (performance and accessibility ≥ 95, LCP < 1.5 s) | | When `web/`, `specs/features/site/`, `skills/`, `docs/guide.md`, `docs/self-hosting.md`, or how the web gates run changed |
+| Marketing site (`web/site`) and the docs it renders at /docs: build, the scenarios in `specs/features/site/` (Playwright: every call to action sends its event, copy rules, attribution, every link in the guides leads somewhere, axe at desktop and phone widths, no sideways scroll), Lighthouse as a phone (performance and accessibility ≥ 95, LCP < 1.5 s) on every page a change can move: a guide alone moves only the page it renders at, the agent skill (served as text) none (`xtask/src/site.rs`) | | When `web/`, `specs/features/site/`, `skills/`, `docs/guide.md`, `docs/self-hosting.md`, or how the web gates run changed |
 
 "Affected crates" means the crates a change touches and every crate that depends on them, tests included.
 A change to a global input runs everything: `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`,

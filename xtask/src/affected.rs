@@ -9,6 +9,7 @@ use crate::Result;
 use crate::coverage::Measure;
 use crate::metadata::Package;
 use crate::semgrep::Lint;
+use crate::site::Pages;
 use crate::specs::Specs;
 
 /// The workflow that runs the gates. GitHub's other workflows (the heavy suites, releases, the CLA check) run on
@@ -133,8 +134,8 @@ pub(crate) struct Plan {
     pub(crate) specs: Specs,
     /// Whether cargo-deny runs.
     pub(crate) deny: bool,
-    /// Whether the marketing site's gate runs (build, browser tests, Lighthouse).
-    pub(crate) site: bool,
+    /// Whether the marketing site's gate runs (build, browser tests), and the pages Lighthouse judges.
+    pub(crate) site: Option<Pages>,
     /// Whether the dashboard's gate runs (the SDK's tests and types; decision 0042).
     pub(crate) dashboard: bool,
     /// Whether the app SDK's gate runs (its types, tests and what npm would be given; decision 0105).
@@ -152,7 +153,7 @@ impl Plan {
         rust: Scope::Everything,
         specs: Specs::All,
         deny: true,
-        site: true,
+        site: Some(Pages::Every),
         dashboard: true,
         app_sdk: true,
         web_lint: true,
@@ -196,7 +197,7 @@ pub(crate) fn needs_node(root: &Path, base: Option<&str>) -> Result<bool> {
     };
     Ok(changed.is_none_or(|files| {
         let plan = plan_for(&files, &[]);
-        plan.site || plan.dashboard || plan.app_sdk
+        plan.site.is_some() || plan.dashboard || plan.app_sdk
     }))
 }
 
@@ -239,12 +240,13 @@ pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
     let reaches = |inputs: &[&str]| {
         changed.iter().any(|file| inputs.iter().chain(&WEB_SHARED).any(|dir| file.starts_with(dir)))
     };
-    let (site, dashboard, app_sdk, web_lint) = (
-        reaches(&SITE_INPUTS),
-        reaches(&DASHBOARD_INPUTS),
-        reaches(&APP_SDK_INPUTS),
-        reaches(&WEB_LINT_INPUTS),
-    );
+    let to_site: Vec<&String> = changed
+        .iter()
+        .filter(|file| SITE_INPUTS.iter().chain(&WEB_SHARED).any(|dir| file.starts_with(dir)))
+        .collect();
+    let site = (!to_site.is_empty()).then(|| Pages::of(to_site));
+    let (dashboard, app_sdk, web_lint) =
+        (reaches(&DASHBOARD_INPUTS), reaches(&APP_SDK_INPUTS), reaches(&WEB_LINT_INPUTS));
     // TLC reads the specs and nothing of Rust's: only a change to how it checks them checks every model, and a
     // change to how the gates run checks one more, to show TLC still starts and judges.
     let specs = if changed.iter().any(|file| file == HOW_TLC_CHECKS) {

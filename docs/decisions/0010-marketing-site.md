@@ -22,7 +22,9 @@ Lighthouse, LCP, axe and analytics gates. How does it fit a repository whose gat
 - **Gates:** `cargo xtask` runs the site's gate when `web/`, `.github/` or `xtask/` change: build,
   Playwright tests (events, copy rules, attribution, axe at two widths, phone fit, no third-party
   requests), then Lighthouse on every page as a phone (performance and accessibility at least 95, LCP under
-  1.5 s). CI sets up Node and pnpm only when the site can run; Chrome is the runner's own.
+  1.5 s). CI sets up Node and pnpm only when the site can run; Chrome is the runner's own. Since 12 December
+  2026, Lighthouse judges only the pages a change can move: a change to a guide alone, the page it renders at; to
+  the agent skill alone, which the site serves as text, none (`xtask/src/site.rs`).
 
 ## Why
 

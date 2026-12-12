@@ -90,8 +90,8 @@ fn run_plan(root: &Path, mode: Mode, plan: &Plan) -> Result {
     if plan.app_sdk {
         step("app SDK", || app_sdk::gate(root, mode))?;
     }
-    if plan.site {
-        step("marketing site", || site::gate(root, mode))?;
+    if let Some(pages) = &plan.site {
+        step("marketing site", || site::gate(root, mode, pages))?;
     }
     if plan.dashboard {
         step("dashboard", || dashboard::gate(root, mode, tests_started))?;
@@ -122,7 +122,7 @@ fn describe(changed: Option<&[String]>, plan: &Plan) {
                 ran(plan.specs.runs()),
                 ran(plan.web_lint),
                 ran(plan.app_sdk),
-                ran(plan.site),
+                ran(plan.site.is_some()),
                 ran(plan.dashboard)
             );
         }

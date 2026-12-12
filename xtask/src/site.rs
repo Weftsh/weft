@@ -1,8 +1,10 @@
 //! The marketing site's gate (`web/site`): install from the lockfile, build, the browser tests (every call
 //! to action sends its event, axe finds nothing, phones fit), then Lighthouse (performance and
-//! accessibility at least 95, LCP under 1.5 s on a phone). Needs pnpm (corepack gives the pinned one) and
-//! a Chrome: `CHROME_PATH`, else Google Chrome where GitHub's runners and this repo's sandbox keep it.
+//! accessibility at least 95, LCP under 1.5 s on a phone) on the pages a change can move. Needs pnpm (corepack gives
+//! the pinned one) and a Chrome: `CHROME_PATH`, else Google Chrome where GitHub's runners and this repo's sandbox keep
+//! it.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
 
@@ -11,7 +13,38 @@ use crate::gates::{Mode, has_tool, missing};
 
 const CHROME: &str = "/usr/bin/google-chrome";
 
-pub(crate) fn gate(root: &Path, mode: Mode) -> Result {
+/// Inputs of the site that move one page or none: each guide is rendered at a page of its own and read by no other
+/// (`web/site/src/pages/docs/[guide].astro`), and the agent skill is served as text, which Lighthouse never judges.
+const ONE_PAGE: [(&str, Option<&str>); 3] = [
+    ("docs/guide.md", Some("/docs/guide")),
+    ("docs/self-hosting.md", Some("/docs/self-hosting")),
+    ("skills/", None),
+];
+
+/// The pages Lighthouse judges (it takes about ten seconds a page on CI's runner).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Pages {
+    /// Every page `web/site/tests/lighthouse.mjs` names.
+    Every,
+    /// Only these, when the guides and the skill are all of the site's inputs that changed; none for the skill alone.
+    Only(BTreeSet<&'static str>),
+}
+
+impl Pages {
+    /// The pages `changed`, the files that reach the site's gate, can move.
+    pub(crate) fn of<'a>(changed: impl IntoIterator<Item = &'a String>) -> Self {
+        let mut pages = BTreeSet::new();
+        for file in changed {
+            match ONE_PAGE.iter().find(|(input, _)| file.starts_with(input)) {
+                Some((_, page)) => pages.extend(*page),
+                None => return Self::Every,
+            }
+        }
+        Self::Only(pages)
+    }
+}
+
+pub(crate) fn gate(root: &Path, mode: Mode, pages: &Pages) -> Result {
     if !has_tool("pnpm", &["--version"]) {
         return missing("pnpm (Node 22 and `corepack enable`)", mode);
     }
@@ -22,7 +55,22 @@ pub(crate) fn gate(root: &Path, mode: Mode) -> Result {
     pnpm(&web, &["install", "--frozen-lockfile", "--prefer-offline"], &env)?;
     pnpm(&site, &["run", "build"], &env)?;
     pnpm(&site, &["run", "test"], &env)?;
-    pnpm(&site, &["run", "lighthouse"], &env)
+    match pages {
+        Pages::Every => pnpm(&site, &["run", "lighthouse"], &env),
+        Pages::Only(pages) if pages.is_empty() => {
+            println!("Lighthouse: no page this change can move (the agent skill is served as text)");
+            Ok(())
+        }
+        Pages::Only(pages) => {
+            let only = pages.iter().copied().collect::<Vec<_>>().join(",");
+            println!("Lighthouse: only {only}, the pages this change can move");
+            pnpm(
+                &site,
+                &["run", "lighthouse"],
+                &[("CHROME_PATH", chrome.as_str()), ("WEFT_LIGHTHOUSE_PAGES", &only)],
+            )
+        }
+    }
 }
 
 /// The Chrome the browser tests use: `CHROME_PATH`, else Google Chrome where GitHub's runners keep it.
@@ -45,5 +93,37 @@ pub(crate) fn pnpm(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Result {
         Ok(())
     } else {
         Err(format!("`pnpm {}` in {} exited with {status}", args.join(" "), dir.display()).into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn of(changed: &[&str]) -> Pages {
+        Pages::of(&changed.iter().map(|file| (*file).to_owned()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn judges_only_the_page_a_guide_renders() {
+        assert_eq!(of(&["docs/guide.md"]), Pages::Only(BTreeSet::from(["/docs/guide"])));
+        assert_eq!(
+            of(&["docs/self-hosting.md", "docs/guide.md"]),
+            Pages::Only(BTreeSet::from(["/docs/guide", "/docs/self-hosting"]))
+        );
+    }
+
+    #[test]
+    fn judges_no_page_for_the_skill_it_serves_as_text() {
+        assert_eq!(of(&["skills/weft/reference.md", "skills/weft/SKILL.md"]), Pages::Only(BTreeSet::new()));
+    }
+
+    #[test]
+    fn judges_every_page_once_anything_else_of_the_site_changes() {
+        for other in
+            ["web/site/src/layouts/Base.astro", "web/pnpm-lock.yaml", "xtask/src/site.rs", "docs/guide"]
+        {
+            assert_eq!(of(&["docs/guide.md", other]), Pages::Every, "{other}");
+        }
     }
 }
