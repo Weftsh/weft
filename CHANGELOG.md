@@ -348,6 +348,10 @@ The first release, 0.1.0, will hold everything below.
   and turning share links off still stops them all.
 - A server's router that restarts (an install, an upgrade, a reboot) keeps who it let in and refused in the minute it
   stopped in: the project's access log had lost that minute's part from before the restart.
+- Production's own key (`WEFT_TOKEN`) can be rotated alone when it leaks: `weft app-key rotate` (or the API, or an
+  agent's MCP tool) refuses the old key from its answer on and deploys production again, so its app is given the new
+  one; jobs already queued are still delivered. `weft app-key show` says when it was last rotated, by whom, and whether
+  production holds the key now in use. Before, the key could be stopped only by removing the project.
 
 ### Ways in
 
