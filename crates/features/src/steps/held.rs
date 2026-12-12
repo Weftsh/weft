@@ -1,6 +1,7 @@
 //! A server waiting for work in a held claim (decision 0043): the real agent's own loop, on a thread of its
 //! own, against the scenario's control plane.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -10,6 +11,7 @@ use weft_control_plane::changes::Changes;
 use weft_domain::TeamId;
 
 use super::builds::{connect, through_the_router};
+use super::server_data::{ServerData, Writes};
 use crate::world::Weft;
 
 /// The agent's loop, stopped when the scenario ends; its held claim is answered then, so it does not wait out
@@ -20,6 +22,9 @@ pub(crate) struct Running {
     changes: Changes,
     /// The loop's thread, which holds the agent: once it ends the agent is dropped, and with it the apps it runs.
     thread: Option<std::thread::JoinHandle<Result<(), weft_agent::LoopDied>>>,
+    /// The agent's folder, and whether its server is still there: a loop slower to stop writes on into it.
+    folder: PathBuf,
+    writes: Writes,
 }
 
 impl Running {
@@ -32,33 +37,29 @@ impl Running {
 /// Starts the connected server's own loop on a thread of its own, until the scenario ends or the agent stops itself.
 pub(super) fn run(world: &mut Weft) {
     let agent = Arc::clone(world.agent.as_ref().expect("no server is connected"));
-    world.running = Some(running(world, agent));
+    let data = world.agent_data.as_ref().expect("no server is connected");
+    let loop_ = running(world, agent, data);
+    world.running = Some(loop_);
 }
 
-/// `agent`'s own loop on a thread of its own, as on a server, until what this returns is dropped.
-pub(super) fn running(world: &Weft, agent: Arc<weft_agent::Agent>) -> Running {
+/// `agent`'s own loop on a thread of its own, as on a server, until what this returns is dropped; `data` is its folder.
+pub(super) fn running(world: &Weft, agent: Arc<weft_agent::Agent>, data: &ServerData) -> Running {
     let stop = Arc::new(AtomicBool::new(false));
     let running = Arc::clone(&stop);
     let thread = std::thread::spawn(move || agent.run_until(&running));
     let changes = world.control_plane.as_ref().expect("the control plane is not running").changes.clone();
-    Running { stop, changes, thread: Some(thread) }
+    Running { stop, changes, thread: Some(thread), folder: data.path().to_owned(), writes: data.writes() }
 }
 
 impl Drop for Running {
     /// Stops the loop and waits, a while at most, for its thread to end: the agent it drops stops its apps, which
     /// would otherwise outlive the run when the last scenario ends with the process. The runtime has other threads
-    /// to answer the claim the loop is in.
+    /// to answer the claim the loop is in. A loop slower than that is waited for apart (`late`).
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
         self.changes.close();
         let Some(thread) = self.thread.take() else { return };
-        let deadline = Instant::now() + Duration::from_secs(15);
-        while !thread.is_finished() && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        if thread.is_finished() {
-            let _ = thread.join();
-        }
+        super::late::wait(thread, &self.folder, self.writes.clone(), Duration::from_secs(15));
     }
 }
 

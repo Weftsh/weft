@@ -151,7 +151,7 @@ pub(super) async fn join_at(
     let started = start(world, kit).await;
     let started_https = started.https;
     let agent = Arc::new(started.agent);
-    let loop_ = running(world, Arc::clone(&agent));
+    let loop_ = running(world, Arc::clone(&agent), &started.data);
     let run = started.data.path().join("run");
     let pool = world.pool.get_or_insert_with(Pool::default);
     pool.port = Some(port);

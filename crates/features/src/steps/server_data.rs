@@ -64,4 +64,9 @@ impl Writes {
         let gone = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         (!*gone).then(write)
     }
+
+    /// Whether the server has gone, and its folder with it.
+    pub(crate) fn gone(&self) -> bool {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
