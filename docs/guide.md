@@ -64,6 +64,14 @@ refused, which the control plane logs: install the server again. Each install, b
 fetched for it; one fetched and never run works until a later install's agent has called with the server's own key
 (decisions 0180 and 0181).
 
+Production's key is rotated alone when it leaked (printed in a build log, committed, read off a server): `weft app-key
+rotate shop` refuses the old key from its answer on, and deploys production again, as a change to production's
+variables does, so its app is given the new one once that deploy is live. Visitors are served throughout; only the
+app's own calls to Weft (its jobs and files) are refused until then, and a job already queued is still delivered to
+the app that holds the old key. `weft app-key show shop` says when the key was last rotated, by whom, and whether
+production holds the key now in use: production rolled back to a deploy from before the rotation does not, until it is
+deployed again. Rotating needs a token that reaches production, and an app's own key cannot rotate it (decision 0187).
+
 No app, build or one-off command reaches the cloud's metadata service, at 169.254.169.254 (and AWS's and Google
 Cloud's IPv6 addresses), where a server Weft makes keeps the install key it started with and a server in AWS, Google
 Cloud or Azure its instance's own credentials (decision 0179). An app that needs credentials for its cloud is given them as variables, as

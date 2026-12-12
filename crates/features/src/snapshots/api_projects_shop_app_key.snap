@@ -1,0 +1,9 @@
+---
+source: crates/features/src/snapshots.rs
+---
+GET /v1/projects/shop/app-key
+200
+{
+  "project": "shop",
+  "rotations": 0
+}

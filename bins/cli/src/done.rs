@@ -99,6 +99,7 @@ pub(crate) enum Done {
     Billing(crate::billing::BillingDone),
     Alerts(crate::alerts::AlertsDone),
     ShareLinks(crate::share_links::ShareLinksDone),
+    AppKey(crate::app_key::AppKeyDone),
     GitHubRepos(weft_contracts::GitHubRepositories),
     /// The team's bucket after `storage connect`, `show` or `disconnect`, and which it was.
     Storage(crate::storage::Said, weft_contracts::StorageStatus),

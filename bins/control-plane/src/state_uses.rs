@@ -4,8 +4,8 @@ use std::sync::atomic::Ordering;
 
 use weft_application::{
     Accounts, AgentUpdates, Allowances, Audited, Autoscaling, Builds, Bypass, Clouds, Connect, Deployments,
-    DomainRecords, Domains as CustomDomains, EnvVars, Idempotency, Install, Logs, Projects, Removal, Servers,
-    ShareLinks, SshKey,
+    DomainRecords, Domains as CustomDomains, EnvVars, Idempotency, Install, Logs, ProductionKeys, Projects,
+    Removal, Servers, ShareLinks, SshKey,
 };
 use weft_domain::{CloudKind, OurDomains, TeamId};
 use weft_ports::{Clock, Ids, MessageAuth, Sealer, SshKeys, Tokens};
@@ -140,6 +140,10 @@ impl<S: Stores> AppState<S> {
 
     pub fn share_links(&self) -> ShareLinks<'_, S::ShareLinks, dyn Ids, dyn Clock> {
         ShareLinks { store: &self.share_links, ids: &*self.ids, clock: &*self.clock }
+    }
+
+    pub fn production_keys(&self) -> ProductionKeys<'_, S::AppKeys, dyn Clock> {
+        ProductionKeys { store: &self.production_keys, clock: &*self.clock }
     }
 
     pub fn logs(&self) -> Logs<'_, S::Logs> {

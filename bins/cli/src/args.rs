@@ -86,6 +86,8 @@ pub enum Command {
     },
     /// The share links a project's team made that have not run out, and one revoked alone
     ShareLinks(crate::share_links::ShareLinksArgs),
+    /// How a project's production key (WEFT_TOKEN) stands, and the key rotated alone when it leaked
+    AppKey(crate::app_key::AppKeyArgs),
     /// Read what a project's processes printed, every process in one stream, with secrets redacted
     Logs {
         /// The project's name [default: the one `weft link` linked this folder to]

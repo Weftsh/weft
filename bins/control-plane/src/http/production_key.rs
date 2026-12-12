@@ -1,0 +1,68 @@
+//! `app_key.get` and `app_key.rotate` (decision 0187): how production's own key (`WEFT_TOKEN`) stands, and the key
+//! rotated alone when it leaked. From the rotation's answer on, every older production key is refused (`auth.rs`),
+//! and production is deployed again, as a change of its variables deploys it, so its app is given the new one.
+
+use std::collections::BTreeSet;
+
+use axum::extract::{Extension, Path, State};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use weft_application::KeyStanding;
+use weft_contracts::{AppKeyRotated, AppKeyView};
+use weft_domain::{Caller, EnvTarget, Project};
+use weft_ports::DeploymentStore;
+
+use super::Team;
+use super::agent::unavailable;
+use super::failure::Failure;
+use crate::state::{AppState, Stores};
+
+pub(super) fn routes<S: Stores>() -> Router<AppState<S>> {
+    Router::new()
+        .route("/v1/projects/{name}/app-key", get(show::<S>))
+        .route("/v1/projects/{name}/app-key/rotate", post(rotate::<S>))
+}
+
+fn view(project: &Project, standing: KeyStanding) -> AppKeyView {
+    let rotated = standing.production.rotated;
+    AppKeyView {
+        project: project.name.to_string(),
+        rotations: standing.production.generation,
+        rotated_by: rotated.as_ref().map(|rotation| rotation.by.clone()),
+        rotated_at: rotated.as_ref().map(|rotation| rotation.at.as_millis()),
+        production_holds_it: standing.held,
+    }
+}
+
+/// How production's key stands, against the deployment production serves now.
+async fn standing<S: Stores>(state: &AppState<S>, project: &Project) -> Result<KeyStanding, Failure> {
+    let alias = state.deployments.alias(&project.id).await.map_err(unavailable)?;
+    state.production_keys().standing(&project.id, alias.current()).await.map_err(unavailable)
+}
+
+async fn show<S: Stores>(
+    State(state): State<AppState<S>>,
+    Team(team): Team,
+    Path(name): Path<String>,
+) -> Result<Json<AppKeyView>, Failure> {
+    let project = state.projects().get(&team, &name).await?;
+    let standing = standing(&state, &project).await?;
+    Ok(Json(view(&project, standing)))
+}
+
+/// Rotates the team's project's production key, by whoever asks, then deploys production again. The rotation stands
+/// whatever the deploy does: what stops one (a takedown, a team that needs the plan) is said in `kept`, and until a
+/// deploy goes live the app's key is refused. Asked again, it rotates again.
+async fn rotate<S: Stores>(
+    State(state): State<AppState<S>>,
+    Team(team): Team,
+    Extension(caller): Extension<Caller>,
+    Path(name): Path<String>,
+) -> Result<Json<AppKeyRotated>, Failure> {
+    let project = state.projects().get(&team, &name).await?;
+    state.production_keys().rotate(&project.id, &caller.named()).await.map_err(unavailable)?;
+    let production = BTreeSet::from([EnvTarget::Production]);
+    let again = super::env::redeploy(&state, &team, &project, &production, false).await?;
+    let standing = standing(&state, &project).await?;
+    Ok(Json(AppKeyRotated { key: view(&project, standing), redeploys: again.redeploys, kept: again.kept }))
+}

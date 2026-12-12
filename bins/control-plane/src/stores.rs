@@ -6,6 +6,7 @@ use weft_adapter_fakes::{
 };
 use weft_adapter_postgres::PgStores;
 use weft_application::Autoscaling;
+use weft_ports::AppKeyStore;
 use weft_ports::{
     AbuseStore, AccountStore, ActivityStore, AlertStore, AllowanceStore, AppStateStore, BackgroundJobStore,
     BillingStore, BypassStore, ChallengeStore, Clock, CloudStore, DeploymentStore, DiskWriteStore,
@@ -61,6 +62,8 @@ pub trait Stores: Send + Sync + 'static {
     type Networks: NetworkStore + 'static;
     /// A record of each share link made, and who revoked one (decision 0186).
     type ShareLinks: ShareLinkStore + 'static;
+    /// How many times each project's production key was rotated, and what each revision was given (decision 0187).
+    type AppKeys: AppKeyStore + 'static;
 }
 
 /// Everything in memory: tests, and a control plane started without a database (lost when it stops).
@@ -93,6 +96,7 @@ impl Stores for InMemory {
     type AppStates = weft_adapter_fakes::MemoryAppStates;
     type Networks = weft_adapter_fakes::MemoryNetworks;
     type ShareLinks = weft_adapter_fakes::MemoryShareLinks;
+    type AppKeys = weft_adapter_fakes::MemoryAppKeys;
 }
 
 /// Everything in Postgres, over one connection pool: what survives a restart, and what several control-plane
@@ -126,6 +130,7 @@ impl Stores for Postgres {
     type AppStates = PgStores;
     type Networks = PgStores;
     type ShareLinks = PgStores;
+    type AppKeys = PgStores;
 }
 
 /// The autoscaler over this control plane's stores.
@@ -193,4 +198,5 @@ pub type StoreSet<S> = (
     <S as Stores>::AppStates,
     <S as Stores>::Networks,
     <S as Stores>::ShareLinks,
+    <S as Stores>::AppKeys,
 );

@@ -1,4 +1,5 @@
-//! Background jobs' operations (decision 0057), listed in `OPERATIONS`.
+//! Background jobs' operations (decision 0057), and those on production's own key that queues them (decision 0187),
+//! listed in `OPERATIONS`.
 
 use crate::operations::{Guard, Input, Method, Operation};
 
@@ -51,5 +52,30 @@ pub(crate) const LIST: Operation = Operation {
     mcp_tool: "list_jobs",
     summary: "A project's latest background jobs: where each stands, its attempts, when it is next due and how its \
               last delivery went (never its payload)",
+    inputs: &[PROJECT],
+};
+
+pub(crate) const APP_KEY_GET: Operation = Operation {
+    id: "app_key.get",
+    guard: Guard::Read,
+    method: Method::Get,
+    path: "/v1/projects/{name}/app-key",
+    cli: &["app-key", "show"],
+    mcp_tool: "get_app_key",
+    summary: "How a project's production key (WEFT_TOKEN) stands: when it was last rotated, by whom, and whether \
+              production holds the key now in use (never the key itself)",
+    inputs: &[PROJECT],
+};
+
+pub(crate) const APP_KEY_ROTATE: Operation = Operation {
+    id: "app_key.rotate",
+    guard: Guard::Production,
+    method: Method::Post,
+    path: "/v1/projects/{name}/app-key/rotate",
+    cli: &["app-key", "rotate"],
+    mcp_tool: "rotate_app_key",
+    summary: "Rotate a project's production key (WEFT_TOKEN) when it leaked: the old key is refused from this answer \
+              on, and production is deployed again so its app is given the new one; jobs already queued are still \
+              delivered",
     inputs: &[PROJECT],
 };

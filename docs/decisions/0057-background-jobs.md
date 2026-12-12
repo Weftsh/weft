@@ -84,7 +84,8 @@ backoff), and the store's rules are the model's.
 - Jobs run in production only; a preview's code cannot queue them.
 - An app's key cannot be revoked on its own yet: like a server's key, it changes only with `WEFT_SECRET_KEY`, which
   changes every key. (Since decision 0176, a change of `WEFT_SECRET_KEY` gives each app its new key with its next
-  deploy, the old one accepted until the change ends.)
+  deploy, the old one accepted until the change ends. Since decision 0187, production's key is rotated alone with
+  `weft app-key rotate`.)
 
 ## What this leaves for later
 

@@ -5,6 +5,7 @@ mod abuse;
 mod access;
 mod agents;
 mod alerts;
+mod app_key;
 mod args;
 mod args_blobs;
 mod args_deployments;
@@ -270,6 +271,7 @@ fn execute(
         Command::Abuse(args) => abuse::execute(&client, args.command),
         Command::Share { project, branch, days } => access::share(&client, &project, branch, days),
         Command::ShareLinks(args) => share_links::execute(&client, args.command),
+        Command::AppKey(args) => app_key::execute(&client, args.command),
         Command::Members(command) => execute_members(&client, command),
         Command::Login { .. } | Command::Logout | Command::Run { .. } | Command::Runs(_) => {
             Err(ApiError::new(ErrorCode::Internal, "this command is handled by run"))

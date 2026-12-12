@@ -182,6 +182,7 @@ pub(crate) fn text(done: &Done) -> String {
         Done::Billing(done) => crate::billing::text(done),
         Done::Alerts(done) => crate::alerts::text(done),
         Done::ShareLinks(done) => crate::share_links::text(done, crate::now_millis()),
+        Done::AppKey(done) => crate::app_key::text(done, crate::now_millis()),
         Done::Diagnosis(diagnosis) => crate::diagnose::text(diagnosis),
     }
 }
@@ -268,6 +269,7 @@ pub(crate) fn json(done: &Done) -> String {
         Done::Billing(done) => crate::billing::json(done),
         Done::Alerts(done) => crate::alerts::json(done),
         Done::ShareLinks(done) => crate::share_links::json(done),
+        Done::AppKey(done) => crate::app_key::json(done),
         Done::GitHubRepos(listed) => serde_json::to_string_pretty(listed),
         Done::MemberRemoved(removed) => serde_json::to_string_pretty(removed),
         Done::EnvList(_, list) => serde_json::to_string_pretty(list),
