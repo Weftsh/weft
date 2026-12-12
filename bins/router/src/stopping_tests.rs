@@ -63,3 +63,39 @@ fn carries_on_from_the_router_it_took_over_from_once_that_one_is_done() {
     assert_eq!(reported.totals.requests, 5, "the old router's whole count and the new one's, each once");
     assert_eq!(read(&dir, &new), 5, "and the minutes kept on the server say the same");
 }
+
+/// The access lines kept on the server for the minute starting at `minute`, as the agent takes them.
+fn access_lines(dir: &TempDir, minute: u64) -> Vec<String> {
+    let path = dir.path().join(weft_contracts::ACCESS_LOG_DIR).join(format!("{minute}.json"));
+    let lines: Vec<weft_contracts::AgentLogLine> =
+        serde_json::from_slice(&std::fs::read(&path).unwrap_or_default()).unwrap_or_default();
+    let mut texts: Vec<String> = lines.into_iter().map(|line| line.text).collect();
+    texts.sort();
+    texts
+}
+
+#[test]
+fn leaves_who_it_let_in_and_refused_in_the_minute_in_progress_in_the_access_log_when_stopped() {
+    use crate::access::{At, Seen};
+    let dir = TempDir::new("router-stopped-access");
+    let clock = Arc::new(ManualClock::at(TWO + 30_000));
+    let at = At { project: "prj_shop", revision: "rev_1", host: "x--shop.preview.test" };
+    let first = router(&dir, &clock);
+    first.access.saw(TWO + 10_000, at, &Seen::ShareLink(Some("shl_a".to_owned())), None);
+    first.access.saw(TWO + 20_000, at, &Seen::BadShareLink, None);
+    first.stopped(TWO + 30_000).unwrap();
+    drop(first);
+    let second = router(&dir, &clock);
+    second.access.saw(TWO + 40_000, at, &Seen::ShareLink(Some("shl_b".to_owned())), None);
+    clock.advance(std::time::Duration::from_secs(60));
+    second.report_load(TWO + 90_000).unwrap();
+    assert_eq!(
+        access_lines(&dir, TWO),
+        [
+            "allowed share link shl_a from an unknown address at x--shop.preview.test: 1 request",
+            "allowed share link shl_b from an unknown address at x--shop.preview.test: 1 request",
+            "refused a share link that does not work from an unknown address at x--shop.preview.test: 1 request",
+        ],
+        "the stopped router's part of the minute is kept beside the next router's"
+    );
+}

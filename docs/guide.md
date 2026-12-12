@@ -547,7 +547,10 @@ Each project says who else may open its previews (decision 0019): `weft access a
 shop on` to ask for sign-in on production and its custom domains too. `weft access show shop` shows the policy;
 routers check it on every request. For a reviewer without GitHub, `weft access allow shop share-links` and then
 `weft share shop --branch feature/login --days 3` prints a link to that preview that stops working when it runs
-out; denying `share-links` stops every link at once (decision 0020).
+out; denying `share-links` stops every link at once (decision 0020). `weft share` names the new link's id;
+`weft share-links list shop` shows each link that has not run out (its branch, who made it, until when, and who
+revoked it), the project's logs name the link each visitor came in by, and `weft share-links revoke shop shl_…` stops
+that one alone, within seconds, in browsers that already opened it too (decision 0186).
 
 The app is told who opened it (decision 0059). A request the router let in by GitHub sign-in reaches the app with
 `x-weft-identity`, a JWT naming the person (`login`, `sub` `github:<login>`) for that host for a minute, signed with

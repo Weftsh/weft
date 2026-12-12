@@ -146,6 +146,7 @@ async fn over_https_share_links_and_bypass_tokens_are_kept_for_this_host_alone()
         project: "prj_shop".to_owned(),
         issued_at: 0,
         expires_at: NOW + 60_000,
+        id: None,
     }
     .encode(|json| signer.sign(json));
     let (status, headers, _) = open(&dir, "https", &format!("/.weft/share?link={link}"), &[]).await;

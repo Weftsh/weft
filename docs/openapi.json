@@ -3129,12 +3129,96 @@
         ],
         "type": "object"
       },
+      "ShareLinkList": {
+        "description": "A project's links that have not run out, newest first.",
+        "properties": {
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/ShareLinkRecordView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "links"
+        ],
+        "type": "object"
+      },
+      "ShareLinkRecordView": {
+        "description": "One link the team made, as `share_links.list` shows it: never the link itself, which only its maker was shown.",
+        "properties": {
+          "branch": {
+            "description": "The branch whose preview it opens.",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "made_at": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "made_by": {
+            "description": "Who made it, as the activity log names them.",
+            "type": "string"
+          },
+          "revoked_at": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "revoked_by": {
+            "description": "Who revoked it, as the activity log names them, when someone did.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "branch",
+          "made_by",
+          "made_at",
+          "expires_at"
+        ],
+        "type": "object"
+      },
+      "ShareLinkRevoked": {
+        "description": "A link once revoked: the revocation that stands, and whether this request was it (`false` when it already was).",
+        "properties": {
+          "link": {
+            "$ref": "#/components/schemas/ShareLinkRecordView"
+          },
+          "revoked_now": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "link",
+          "revoked_now"
+        ],
+        "type": "object"
+      },
       "ShareLinkView": {
         "properties": {
           "expires_at": {
             "format": "int64",
             "minimum": 0,
             "type": "integer"
+          },
+          "id": {
+            "description": "The id it is listed and revoked by (decision 0186).",
+            "type": "string"
           },
           "url": {
             "type": "string"
@@ -8501,6 +8585,114 @@
         ],
         "x-weft-cli": "weft share",
         "x-weft-mcp-tool": "create_share_link",
+        "x-weft-token": "one that reaches the project's production"
+      }
+    },
+    "/v1/projects/{name}/share-links": {
+      "get": {
+        "operationId": "share_links.list",
+        "parameters": [
+          {
+            "description": "The project's name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareLinkList"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "List a project's share links that have not run out: the branch, who made each and until when, and who revoked one (never the links themselves)",
+        "tags": [
+          "share_links"
+        ],
+        "x-weft-cli": "weft share-links list",
+        "x-weft-mcp-tool": "list_share_links",
+        "x-weft-token": "any that reaches the project, an agent token for its previews included"
+      }
+    },
+    "/v1/projects/{name}/share-links/{id}": {
+      "delete": {
+        "operationId": "share_links.revoke",
+        "parameters": [
+          {
+            "description": "The project's name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The link's id (shl_…), from `weft share-links list` or what `weft share` printed",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The same key on a retry gets the first answer back, and the write happens once",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareLinkRevoked"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Stop one share link, in browsers that already opened it too; the project's other links go on working. Routers refuse it from their next refresh",
+        "tags": [
+          "share_links"
+        ],
+        "x-weft-cli": "weft share-links revoke",
+        "x-weft-mcp-tool": "revoke_share_link",
         "x-weft-token": "one that reaches the project's production"
       }
     },

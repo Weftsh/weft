@@ -198,19 +198,19 @@ fn by_share(
 ) -> Option<Judged> {
     if asked.uri.path() == SHARE_PATH {
         return Some(match take_share(state, route, policy, asked.uri) {
-            Some(taken) => (Some(Seen::ShareLink), Err(taken)),
+            Some((taken, id)) => (Some(Seen::ShareLink(id)), Err(taken)),
             None => (
                 Some(Seen::BadShareLink),
                 Err(text(
                     StatusCode::UNAUTHORIZED,
-                    "This share link does not work: it ran out, it is for another project, or share links are \
-                     turned off. Ask whoever sent it for a new one.",
+                    "This share link does not work: it ran out, it was revoked, it is for another project, or share \
+                     links are turned off. Ask whoever sent it for a new one.",
                 )),
             ),
         });
     }
     let kept = cookie(asked.headers, &own(state, SHARE_COOKIE))?;
-    shared(state, route, policy, kept).map(|_| (Some(Seen::ShareLink), Ok(Passed::default())))
+    shared(state, route, policy, kept).map(|link| (Some(Seen::ShareLink(link.id)), Ok(Passed::default())))
 }
 
 /// A grant from sign-in being taken, or the session it left in this browser, judged by the policy as it is now.
@@ -282,26 +282,32 @@ fn bypass(
     })
 }
 
-/// The share link in `text`, if the control plane signed it for this route's project, it has not run out,
-/// and the project's policy lets share links in.
+/// The share link in `text`, if the control plane signed it for this route's project, it has not run out, it was not
+/// revoked (decision 0186), and the project's policy lets share links in.
 fn shared(state: &RouterState, route: &HostRoute, policy: &AccessPolicy, text: &str) -> Option<ShareLink> {
     let link = ShareLink::decode(text, |json, signature| state.signed(json, signature))?;
     let project = ProjectId::parse(&route.project).ok()?;
     let visitor = Visitor::ShareLink {
         project: ProjectId::parse(&link.project).ok()?,
         expires_at: weft_domain::Timestamp::from_millis(link.expires_at),
-        id: None,
+        id: link.id.clone(),
     };
     let decided = decide(policy, &project, Environment::Preview, &visitor, state.clock.now());
     matches!(decided, Decision::Allow(_)).then_some(link)
 }
 
-/// `/.weft/share?link=…`: keeps a good link in this browser until it runs out, and goes to the preview.
-fn take_share(state: &RouterState, route: &HostRoute, policy: &AccessPolicy, uri: &Uri) -> Option<Response> {
+/// `/.weft/share?link=…`: keeps a good link in this browser until it runs out, and goes to the preview; with the
+/// link's id, for the access log.
+fn take_share(
+    state: &RouterState,
+    route: &HostRoute,
+    policy: &AccessPolicy,
+    uri: &Uri,
+) -> Option<(Response, Option<String>)> {
     let text = query(uri, "link")?;
     let link = shared(state, route, policy, &text)?;
     let seconds = link.expires_at.saturating_sub(state.clock.now().as_millis()) / 1_000;
-    Some(redirect("/", &[set_cookie(state, SHARE_COOKIE, &text, seconds)]))
+    Some((redirect("/", &[set_cookie(state, SHARE_COOKIE, &text, seconds)]), link.id))
 }
 
 /// Where sign-in sends the browser back to: the host, on the port it came in on, and the path.

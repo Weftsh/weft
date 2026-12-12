@@ -46,6 +46,7 @@ mod runs;
 mod secret;
 mod secret_key;
 mod servers;
+mod share_links;
 mod storage;
 mod tables;
 mod tokens;
@@ -268,6 +269,7 @@ fn execute(
         Command::SecretKey(args) => secret_key::execute(&client, args.command),
         Command::Abuse(args) => abuse::execute(&client, args.command),
         Command::Share { project, branch, days } => access::share(&client, &project, branch, days),
+        Command::ShareLinks(args) => share_links::execute(&client, args.command),
         Command::Members(command) => execute_members(&client, command),
         Command::Login { .. } | Command::Logout | Command::Run { .. } | Command::Runs(_) => {
             Err(ApiError::new(ErrorCode::Internal, "this command is handled by run"))
@@ -300,11 +302,7 @@ fn execute(
         Command::Deployments(DeploymentsCommand::Logs { project, deployment, lines, after }) => {
             project_commands::build_log(&client, &project, deployment, lines, after)
         }
-        Command::Promote { project, deployment } => {
-            let path =
-                format!("/v1/projects/{}/deployments/{}/promote", segment(&project), segment(&deployment));
-            client.post(&path, &serde_json::json!({})).map(|d| Done::Live(project, d))
-        }
+        Command::Promote { project, deployment } => project_commands::promote(&client, project, &deployment),
         Command::Mcp | Command::Reference | Command::Dev { .. } => Err(ApiError::new(
             ErrorCode::Internal,
             "`weft mcp`, `weft reference` and `weft dev` are answered by run",

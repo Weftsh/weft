@@ -56,6 +56,8 @@ pub struct AppState<S: Stores> {
     /// What each server last said of the apps it serves (decision 0097).
     pub app_states: Arc<S::AppStates>,
     pub networks: Arc<S::Networks>,
+    /// A record of each share link made (decision 0186).
+    pub share_links: Arc<S::ShareLinks>,
     /// What a hosted control plane holds back (decision 0088): nothing, self-hosted.
     pub abuse: crate::config::AbuseSettings,
     /// When each caller, team and server may next call the API (decision 0184): this control plane's own count.
@@ -174,6 +176,7 @@ impl<S: Stores> AppState<S> {
             uploads: Arc::new(stores.21),
             app_states: Arc::new(stores.22),
             networks: Arc::new(stores.23),
+            share_links: Arc::new(stores.24),
             abuse: config.abuse,
             api_counts: Arc::default(),
             stripe: None,
@@ -251,6 +254,7 @@ impl<S: Stores> Clone for AppState<S> {
             uploads: Arc::clone(&self.uploads),
             app_states: Arc::clone(&self.app_states),
             networks: Arc::clone(&self.networks),
+            share_links: Arc::clone(&self.share_links),
             abuse: self.abuse,
             api_counts: Arc::clone(&self.api_counts),
             stripe: self.stripe.clone(),

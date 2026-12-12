@@ -1,0 +1,8 @@
+---
+source: crates/features/src/snapshots.rs
+---
+GET /v1/projects/shop/share-links
+200
+{
+  "links": []
+}

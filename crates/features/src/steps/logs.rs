@@ -59,7 +59,7 @@ async fn the_router_is_asked(world: &mut Weft, url: String) {
 }
 
 #[then(regex = r#"^`(weft logs [^`]+)` shows "([^"]+)" from "([^"]+)"$"#)]
-async fn the_logs_show(world: &mut Weft, command: String, text: String, process: String) {
+pub(super) async fn the_logs_show(world: &mut Weft, command: String, text: String, process: String) {
     let outcome = weft(world, &command, TOKEN).await;
     let found = outcome.stdout.lines().any(|line| line.contains(&text) && line.contains(&process));
     assert!(found, "no line from {process} with {text:?} in: {}{}", outcome.stdout, outcome.stderr);

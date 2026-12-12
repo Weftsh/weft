@@ -42,7 +42,7 @@ fn access_and_clouds(done: &Done) -> String {
         Done::Networks(done) => crate::networks::text(done),
         Done::Jobs(done, now) => crate::jobs::text(done, *now),
         Done::Blobs(done, now) => crate::blobs::text(done, *now),
-        Done::Shared(link) => crate::access::shared(link, crate::now_millis()),
+        Done::Shared(project, link) => crate::access::shared(project, link, crate::now_millis()),
         Done::CloudConnected(view) => crate::clouds::connected(view),
         Done::Clouds(views) => crate::clouds::listed(views),
         Done::CloudDisconnected(gone) => format!("Disconnected {}: its token is forgotten.", gone.provider),
@@ -147,7 +147,7 @@ pub(crate) fn text(done: &Done) -> String {
         | Done::Networks(_)
         | Done::Jobs(..)
         | Done::Blobs(..)
-        | Done::Shared(_)
+        | Done::Shared(..)
         | Done::CloudConnected(_)
         | Done::Clouds(_)
         | Done::CloudDisconnected(_)
@@ -181,6 +181,7 @@ pub(crate) fn text(done: &Done) -> String {
         Done::Abuse(done) => crate::abuse::text(done),
         Done::Billing(done) => crate::billing::text(done),
         Done::Alerts(done) => crate::alerts::text(done),
+        Done::ShareLinks(done) => crate::share_links::text(done, crate::now_millis()),
         Done::Diagnosis(diagnosis) => crate::diagnose::text(diagnosis),
     }
 }
@@ -251,7 +252,7 @@ pub(crate) fn json(done: &Done) -> String {
         Done::Networks(done) => crate::networks::json(done),
         Done::Jobs(done, _) => crate::jobs::json(done),
         Done::Blobs(done, _) => crate::blobs::json(done),
-        Done::Shared(link) => serde_json::to_string_pretty(link),
+        Done::Shared(_, link) => serde_json::to_string_pretty(link),
         Done::CloudConnected(view) | Done::CloudChanged(view, _) => serde_json::to_string_pretty(view),
         Done::Clouds(views) => serde_json::to_string_pretty(views),
         Done::CloudDisconnected(gone) => serde_json::to_string_pretty(gone),
@@ -266,6 +267,7 @@ pub(crate) fn json(done: &Done) -> String {
         Done::Abuse(done) => crate::abuse::json(done),
         Done::Billing(done) => crate::billing::json(done),
         Done::Alerts(done) => crate::alerts::json(done),
+        Done::ShareLinks(done) => crate::share_links::json(done),
         Done::GitHubRepos(listed) => serde_json::to_string_pretty(listed),
         Done::MemberRemoved(removed) => serde_json::to_string_pretty(removed),
         Done::EnvList(_, list) => serde_json::to_string_pretty(list),

@@ -44,6 +44,8 @@ pub const OPERATIONS: &[Operation] = &[
     catalog_access::PROTECT_PRODUCTION,
     catalog_access::PRIVATE,
     catalog_access::SHARE,
+    catalog_access::SHARE_LINKS_LIST,
+    catalog_access::SHARE_LINKS_REVOKE,
     catalog_agents::ROLLOUT,
     catalog_agents::HALT,
     catalog_secret_key::STATUS,

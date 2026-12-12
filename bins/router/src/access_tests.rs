@@ -43,7 +43,7 @@ fn counts_a_pages_requests_as_one_line_for_each_person_and_address() {
 fn keeps_the_minute_in_progress_until_it_ends() {
     let log = AccessLog::default();
     log.saw(MINUTE + 59_999, shop("a.test"), &Seen::BypassToken, None);
-    log.saw(MINUTE + 60_000, shop("a.test"), &Seen::ShareLink, None);
+    log.saw(MINUTE + 60_000, shop("a.test"), &Seen::ShareLink(None), None);
     let first = log.closed(MINUTE + 61_000);
     assert_eq!(texts(&first), ["allowed a bypass token from an unknown address at a.test: 1 request"]);
     assert!(log.closed(MINUTE + 119_999).is_empty(), "the next minute has not ended");
@@ -51,6 +51,24 @@ fn keeps_the_minute_in_progress_until_it_ends() {
     assert_eq!(second[0].0, MINUTE + 60_000);
     assert_eq!(texts(&second), ["allowed a share link from an unknown address at a.test: 1 request"]);
     assert!(log.closed(MINUTE + 999_000).is_empty(), "a minute is written once");
+}
+
+#[test]
+fn names_the_share_link_each_visitor_came_in_by_so_the_one_to_revoke_is_known() {
+    let log = AccessLog::default();
+    let address = Some("203.0.113.9".parse().unwrap());
+    for id in ["shl_one", "shl_two", "shl_two"] {
+        log.saw(MINUTE + 1_000, shop("x--shop.preview.test"), &Seen::ShareLink(Some(id.to_owned())), address);
+    }
+    let mut said = texts(&log.closed(MINUTE + 60_000));
+    said.sort();
+    assert_eq!(
+        said,
+        [
+            "allowed share link shl_one from 203.0.113.9 at x--shop.preview.test: 1 request",
+            "allowed share link shl_two from 203.0.113.9 at x--shop.preview.test: 2 requests",
+        ]
+    );
 }
 
 #[test]

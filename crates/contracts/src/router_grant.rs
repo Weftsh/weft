@@ -167,6 +167,7 @@ mod tests {
                 project: "prj_1".to_owned(),
                 issued_at: 0,
                 expires_at: 1,
+                id: None,
             };
             assert_eq!(RouterGrant::decode(&link.encode(sign), kept, |_, _| true), None);
         }

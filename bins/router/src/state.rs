@@ -299,10 +299,11 @@ impl RouterState {
         let grantees: Result<Vec<Grantee>, _> =
             access.allowed.iter().map(|who| Grantee::parse(who)).collect();
         // A name it cannot read lets nobody extra in: the policy is read as its team members only.
-        grantees.map_or_else(
+        let policy = grantees.map_or_else(
             |_| AccessPolicy { protect_production: access.protect_production, ..AccessPolicy::default() },
             |grantees| AccessPolicy::from_grantees(&grantees, access.protect_production),
-        )
+        );
+        AccessPolicy { revoked_links: access.revoked_links.into_iter().collect(), ..policy }
     }
 
     /// Writes what the router saw since the last report, for the agent (`<data>/load.json`): the newest routing

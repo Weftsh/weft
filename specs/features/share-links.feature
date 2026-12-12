@@ -43,7 +43,6 @@ Feature: Share links
     Then the command fails with exit code 6
     And it says "weft access allow shop share-links"
 
-  @pending
   Scenario: Revoking one share link stops it, in a browser that already opened it too, and the others go on working
     Given I ran `weft access allow shop share-links`
     And the server refreshes its routes
@@ -59,7 +58,15 @@ Feature: Share links
     When someone else opens the share link in a browser
     Then the browser shows "<h1>The login preview</h1>"
 
-  @pending
+  Scenario: The project's logs name the share link each visitor came in by
+    Given I ran `weft access allow shop share-links`
+    And the server refreshes its routes
+    And I ran `weft share shop --branch feature/login --days 3`
+    When someone opens the share link in a browser
+    And a minute passes on the server
+    And the server takes its next job
+    Then `weft logs shop` names the first share link from "access"
+
   Scenario: The team sees each share link it made, and who revoked one
     Given I ran `weft access allow shop share-links`
     And I ran `weft share shop --branch feature/login --days 3`
@@ -70,9 +77,8 @@ Feature: Share links
     And it prints "feature/login"
     And it prints "made by the operator's token"
     And it prints "revoked by the operator's token"
-    And `weft activity` prints "the operator's token: share-links.revoke"
+    And `weft activity` prints "the operator's token: share_links.revoke"
 
-  @pending
   Scenario: Revoking a link twice changes nothing, and a link of another project is not found
     Given I ran `weft access allow shop share-links`
     And I ran `weft projects create blog --repo acme/blog`

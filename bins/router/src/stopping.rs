@@ -1,7 +1,8 @@
 //! Stopping well. systemd stops the router with SIGTERM, as every restart does (an install, a reboot), and a router
 //! stops the same way once the next release's router serves in its place (decision 0115): it stops taking
 //! connections, gives the requests in flight a few seconds to finish, then writes a last load report and keeps every
-//! minute it counted, the one in progress too, so the router after it carries on from them (decisions 0054 and 0099).
+//! minute it counted, the one in progress too, so the router after it carries on from them (decisions 0054 and 0099),
+//! and who it let in and refused in that minute, so the project's access log loses none of it (decision 0059).
 
 use std::time::Duration;
 
@@ -51,9 +52,13 @@ impl Stopper {
 
 impl RouterState {
     /// Once its listeners have stopped: a last load report for the agent, and every minute it counted kept on the
-    /// server, the one in progress too. The next router reads both, and adds what it counts to them.
+    /// server, the one in progress too, as are who it let in and refused in that minute, for the agent to send. The
+    /// next router reads the counts, and adds what it counts and logs to them.
     pub fn stopped(&self, at_ms: u64) -> std::io::Result<()> {
         self.report_load(at_ms)?;
+        for (minute, lines) in self.access.every() {
+            crate::access::write(self.data_dir(), minute, &lines)?;
+        }
         let now = self.clock.now().as_millis();
         self.meter.keep_all(self.data_dir(), now)
     }

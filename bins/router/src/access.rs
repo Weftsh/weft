@@ -27,7 +27,8 @@ pub(crate) enum Seen {
     Person(String),
     /// A person signed in with GitHub whom the policy keeps out.
     Refused(String),
-    ShareLink,
+    /// A share link, by its id; one made before links had ids has none (decision 0186).
+    ShareLink(Option<String>),
     BypassToken,
     /// The server's own request: a cron, a background job or a smoke test, made with the key its agent keeps.
     ThisServer,
@@ -50,7 +51,8 @@ impl Seen {
         match self {
             Self::Person(login) => format!("allowed {login} (GitHub)"),
             Self::Refused(login) => format!("refused {login} (GitHub)"),
-            Self::ShareLink => "allowed a share link".to_owned(),
+            Self::ShareLink(Some(id)) => format!("allowed share link {id}"),
+            Self::ShareLink(None) => "allowed a share link".to_owned(),
             Self::BypassToken => "allowed a bypass token".to_owned(),
             Self::ThisServer => {
                 "allowed this server's own request (a cron, a background job or a smoke test)".to_owned()
@@ -117,9 +119,18 @@ impl AccessLog {
         let current = now_ms - now_ms % MINUTE_MS;
         let mut minutes = self.minutes();
         let open = minutes.split_off(&(current, String::new()));
-        let ended = std::mem::replace(&mut *minutes, open);
+        Self::logged(std::mem::replace(&mut *minutes, open))
+    }
+
+    /// Takes every minute, the one in progress too: for a router that stops, whose part of that minute the router
+    /// after it adds to.
+    pub(crate) fn every(&self) -> Vec<(u64, Vec<AgentLogLine>)> {
+        Self::logged(std::mem::take(&mut *self.minutes()))
+    }
+
+    fn logged(taken: BTreeMap<(u64, String), Minute>) -> Vec<(u64, Vec<AgentLogLine>)> {
         let mut by_minute: BTreeMap<u64, Vec<AgentLogLine>> = BTreeMap::new();
-        for ((start, project), minute) in ended {
+        for ((start, project), minute) in taken {
             by_minute.entry(start).or_default().extend(lines(start, &project, minute));
         }
         by_minute.into_iter().collect()

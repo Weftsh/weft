@@ -77,7 +77,8 @@ pub(super) async fn table_for<S: Stores>(
                 .is_none_or(|p| &p.server == asking)
     };
     let domains = state.custom_domains.of_projects(&ids).await.map_err(unavailable)?;
-    let (access, firewalls) = guards(&projects, &domains);
+    let revoked = state.share_links().named_revoked(&ids).await.map_err(unavailable)?;
+    let (access, firewalls) = guards(&projects, &domains, &revoked);
     let routed = state.deployments.routed(&ids).await.map_err(unavailable)?;
     let ours = OurDomains { platform: &state.domains.platform, previews: &state.domains.previews };
     let mut sorted = Sorted::default();
@@ -243,11 +244,12 @@ async fn routed_projects<S: Stores>(
     Ok((projects, ids))
 }
 
-/// Each project's access policy and firewall, for those that set one, with the custom domains Cloudflare is in
-/// front of (decision 0102).
+/// Each project's access policy, with the share links it revoked (decision 0186), and its firewall, for those that set
+/// one, with the custom domains Cloudflare is in front of (decision 0102).
 fn guards(
     projects: &[weft_domain::Project],
     domains: &[(weft_domain::CustomDomain, weft_domain::ProjectId)],
+    revoked: &[(ProjectId, String)],
 ) -> (Vec<ProjectAccess>, Vec<ProjectFirewall>) {
     let access = projects
         .iter()
@@ -256,6 +258,11 @@ fn guards(
             project: project.id.to_string(),
             allowed: project.access.grantees().iter().map(ToString::to_string).collect(),
             protect_production: project.access.protect_production,
+            revoked_links: revoked
+                .iter()
+                .filter(|(of, _)| of == &project.id)
+                .map(|(_, id)| id.clone())
+                .collect(),
         })
         .collect();
     let firewalls = projects
