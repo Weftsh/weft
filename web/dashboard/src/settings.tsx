@@ -4,8 +4,9 @@
 // Directory) and which branch deploys to production (decision 0065), as `weft projects update --root-directory` and
 // `--production-branch` set them, both from the project's next deploy, changed in place. What a build runs comes from
 // vercel.json in that folder, or the framework Weft finds there, and the project's own build settings fill what
-// vercel.json leaves unset (decision 0098, build-settings.tsx); each deploy lists what it did not apply. The last says
-// when the project's apps freeze once nobody opens them, changed at once (freeze.tsx).
+// vercel.json leaves unset (decision 0098, build-settings.tsx); each deploy lists what it did not apply. Then when the
+// project's apps freeze once nobody opens them, changed at once (freeze.tsx), and last production's own key, rotated
+// when it leaked (decision 0187, production-key.tsx).
 
 import { call, type Project } from "@weft/sdk";
 import { Words } from "@weft/ui";
@@ -14,6 +15,7 @@ import { BuildSettings } from "./build-settings.tsx";
 import { buildsWith } from "./build-words.ts";
 import { FreezeSettings } from "./freeze.tsx";
 import { freezes } from "./freeze-words.ts";
+import { ProductionKey } from "./production-key.tsx";
 import { Setting } from "./setting.tsx";
 import { SettingField } from "./setting-field.tsx";
 
@@ -96,6 +98,7 @@ export function Settings({ project, onChanged }: { project: Project; onChanged: 
           <FreezeSettings project={project} freeze={project.freeze} onSaved={onChanged} />
         </Setting>
       ) : null}
+      <ProductionKey project={project} onChanged={onChanged} />
     </ul>
   );
 }
