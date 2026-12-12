@@ -1,10 +1,11 @@
 "use client";
 
-// A project's Access tab, as `weft access`, `weft share`, `weft bypass` and `weft firewall` drive it (decisions 0019,
-// 0020, 0056, 0102 and 0167): nine lines, each saying how one thing stands and offering the one thing to do about
-// it. Who may open previews, the bypass tokens, the firewall's addresses and its rate limit open their controls in
-// place; making it private, production's sign-in, turning share links on and putting Cloudflare in front happen at
-// once; its networks are changed on their own page, as `weft networks` changes them.
+// A project's Access tab, as `weft access`, `weft share`, `weft share-links`, `weft bypass` and `weft firewall` drive
+// it (decisions 0019, 0020, 0056, 0102, 0167 and 0186): nine lines, each saying how one thing stands and offering the
+// one thing to do about it. Who may open previews, the share links, the bypass tokens, the firewall's addresses and
+// its rate limit open their controls in place; making it private, production's sign-in, turning share links on and
+// putting Cloudflare in front happen at once; its networks are changed on their own page, as `weft networks` changes
+// them.
 
 import type { Project } from "@weft/sdk";
 import { Notice } from "@weft/ui";
@@ -21,7 +22,8 @@ import { MakePrivate } from "./make-private.tsx";
 import { inNetworks } from "./network-words.ts";
 import { ProtectProduction } from "./protect-production.tsx";
 import { Setting } from "./setting.tsx";
-import { ShareLink, TurnOnShareLinks } from "./share-link.tsx";
+import { TurnOnShareLinks } from "./share-link.tsx";
+import { ShareLinks } from "./share-link-list.tsx";
 import { useOperation } from "./use-operation.ts";
 
 function Who({ allowed }: { allowed: readonly string[] }) {
@@ -39,6 +41,7 @@ export function Access({ project, onChanged }: { project: Project; onChanged: ()
   const access = useOperation("access.show", { name });
   const bypass = useOperation("bypass.list", { name });
   const firewall = useOperation("firewall.show", { name });
+  const links = useOperation("share_links.list", { name });
   const networks = useOperation("networks.list", {});
   if (access.error) return <Notice tone="error">{access.error.message}</Notice>;
   if (!access.data) return <Loading />;
@@ -79,8 +82,19 @@ export function Access({ project, onChanged }: { project: Project; onChanged: ()
         action={<ProtectProduction name={name} protect={protect} onChanged={access.reload} />}
       />
       {sharing ? (
-        <Setting label="Share links" state={shareLinks(true)} change={{ words: "Share a preview" }}>
-          <ShareLink name={name} branch={project.production_branch} onChanged={access.reload} />
+        <Setting
+          label="Share links"
+          state={shareLinks(true, links.data?.links)}
+          change={{ words: "Manage", name: "Manage share links" }}
+        >
+          <ShareLinks
+            name={name}
+            branch={project.production_branch}
+            links={links.data?.links}
+            error={links.error?.message}
+            onChanged={access.reload}
+            onListChanged={links.reload}
+          />
         </Setting>
       ) : (
         <Setting

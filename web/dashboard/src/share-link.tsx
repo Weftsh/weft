@@ -4,20 +4,13 @@
 // (decision 0020). A project lets share links in only once someone turns them on, so the Access tab offers to until
 // then, rather than leaving the API to refuse; once on, the form makes a link, and turning them off stops every one.
 
-import { call } from "@weft/sdk";
+import { call, type ShareLinkMade } from "@weft/sdk";
 import { Button, Command, Notice, TextField } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
+import { lasting } from "./access-words.ts";
 import { Advanced } from "./advanced.tsx";
 import { asApiError } from "./use-operation.ts";
-
-const DAY_MS = 86_400_000;
-
-/** "7 days", from when the link runs out: read a moment after it was made, so the day it was made counts. */
-function lasts(expiresAt: number, now = Date.now()): string {
-  const days = Math.ceil(Math.max(0, expiresAt - now) / DAY_MS);
-  return days === 1 ? "1 day" : `${days} days`;
-}
 
 /** Lets share links in, or out again: `access.allow` or `access.deny` of `share-links`. */
 function useShareLinks(name: string, onChanged: () => void) {
@@ -46,10 +39,22 @@ export function TurnOnShareLinks({ name, onChanged }: { name: string; onChanged:
   );
 }
 
-export function ShareLink({ name, branch, onChanged }: { name: string; branch: string; onChanged: () => void }) {
+/** The form that makes a link, and the link it made, `made`, which the list beside it takes away once revoked. */
+export function ShareLink({
+  name,
+  branch,
+  made: link,
+  onMade: setLink,
+  onChanged,
+}: {
+  name: string;
+  branch: string;
+  made: ShareLinkMade | undefined;
+  onMade: (made?: ShareLinkMade) => void;
+  onChanged: () => void;
+}) {
   const off = useShareLinks(name, onChanged);
   const [error, setError] = useState<string>();
-  const [link, setLink] = useState<{ url: string; expires_at: number }>();
   const [pending, setPending] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -97,7 +102,7 @@ export function ShareLink({ name, branch, onChanged }: { name: string; branch: s
         {error ? <Notice tone="error">{error}</Notice> : null}
         {link ? (
           <Command
-            caption={`Anyone with this link can open the preview for ${lasts(link.expires_at)}.`}
+            caption={`Anyone with this link can open the preview for ${lasting(link.expires_at)}.`}
             text={link.url}
             what="the share link"
           />
