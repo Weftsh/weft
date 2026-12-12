@@ -10,15 +10,15 @@ use utoipa::ToSchema;
 
 use crate::{
     AbuseView, AccessView, ActivityView, AlertAddressAdded, AlertAddressRemoved, AlertAddressView,
-    BillingView, BlobList, BlobRemoved, BypassCreated, BypassList, BypassRevoked, CheckoutLink,
-    CloudDisconnected, CloudServerCreated, CloudServerDestroyed, CloudView, DeployPlan, DeploymentView,
-    DomainList, DomainRemoved, DomainView, EdgeShown, EdgeView, EnvChanged, EnvList, EnvValues, FirewallView,
-    GitHubRepositories, ImportReport, InstallScript, JobList, JobView, KeyRevoked, KeyRotated, LogView,
-    MemberAdded, MemberList, MemberRemoved, MetricsView, NetworkDeleted, NetworkView, PortalLink,
-    ProjectView, ReportDismissed, Restored, RolloutView, RouterLinks, RunOutput, RunView, SecretKeyView,
-    ServerConnected, ServerDiagnosis, ServerDrained, ServerInstalled, ServerRemoved, ServerUndrained,
-    ServerView, ShareLinkList, ShareLinkRevoked, ShareLinkView, SignedBlob, StoragePolicy, StorageStatus,
-    TakedownView, TokenCreated, TokenRevoked, TokenView, UploadView, UptimeView, WhoAmI,
+    AppKeyRotated, AppKeyView, BillingView, BlobList, BlobRemoved, BypassCreated, BypassList, BypassRevoked,
+    CheckoutLink, CloudDisconnected, CloudServerCreated, CloudServerDestroyed, CloudView, DeployPlan,
+    DeploymentView, DomainList, DomainRemoved, DomainView, EdgeShown, EdgeView, EnvChanged, EnvList,
+    EnvValues, FirewallView, GitHubRepositories, ImportReport, InstallScript, JobList, JobView, KeyRevoked,
+    KeyRotated, LogView, MemberAdded, MemberList, MemberRemoved, MetricsView, NetworkDeleted, NetworkView,
+    PortalLink, ProjectView, ReportDismissed, Restored, RolloutView, RouterLinks, RunOutput, RunView,
+    SecretKeyView, ServerConnected, ServerDiagnosis, ServerDrained, ServerInstalled, ServerRemoved,
+    ServerUndrained, ServerView, ShareLinkList, ShareLinkRevoked, ShareLinkView, SignedBlob, StoragePolicy,
+    StorageStatus, TakedownView, TokenCreated, TokenRevoked, TokenView, UploadView, UptimeView, WhoAmI,
 };
 
 /// The JSON schemas a document's answers need, by name, as `#/components/schemas` holds them.
@@ -138,6 +138,8 @@ pub const ANSWERS: &[Answer] = &[
     Answer { id: "github.repositories", statuses: &[200], body: one::<GitHubRepositories>(), dry_run: None },
     Answer { id: "jobs.enqueue", statuses: &[200], body: one::<JobView>(), dry_run: None },
     Answer { id: "jobs.list", statuses: &[200], body: one::<JobList>(), dry_run: None },
+    Answer { id: "app_key.get", statuses: &[200], body: one::<AppKeyView>(), dry_run: None },
+    Answer { id: "app_key.rotate", statuses: &[200], body: one::<AppKeyRotated>(), dry_run: None },
     Answer { id: "storage.connect", statuses: &[200], body: one::<StorageStatus>(), dry_run: None },
     Answer { id: "storage.show", statuses: &[200], body: one::<StorageStatus>(), dry_run: None },
     Answer { id: "storage.disconnect", statuses: &[200], body: one::<StorageStatus>(), dry_run: None },

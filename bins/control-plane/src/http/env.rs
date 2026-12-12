@@ -110,15 +110,15 @@ pub(super) async fn unset<S: Stores>(
 
 /// What a change deployed again, and what it left on the old values.
 #[derive(Default)]
-struct Again {
-    redeploys: Vec<RedeployView>,
-    kept: Vec<String>,
+pub(super) struct Again {
+    pub(super) redeploys: Vec<RedeployView>,
+    pub(super) kept: Vec<String>,
 }
 
 /// Deploys again what each environment in `targets` runs, so it takes the change (decision 0109); in a dry run, says
 /// what it would deploy. The change itself is made by now, so what stops a deploy is said in `kept`, never an error:
 /// a project taken down, a team that needs the plan for a build, a deploy the queue refused.
-async fn redeploy<S: Stores>(
+pub(super) async fn redeploy<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     project: &Project,

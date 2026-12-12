@@ -102,8 +102,7 @@ async fn claim_one<S: Stores>(
     };
     // And the app's own key, where the API is and its project's name (decision 0057).
     if let Some(found) = projects.get(project) {
-        let key = weft_application::app_key(team, &found.name, target);
-        super::app_key::give(state, (project, revision), &mut env, &key).await?;
+        super::app_key::give(state, (team, &found.name), (project, revision), target, &mut env).await?;
     }
     // A private repository is read with a token for it alone, from the team's own installation (decision 0045).
     let token = super::github_app::token_for_build(state, team, project, revision.as_str(), repo).await;

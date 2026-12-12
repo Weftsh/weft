@@ -596,6 +596,30 @@ A project's latest background jobs: where each stands, its attempts, when it is 
 | --- | --- | --- |
 | `name` | required | The project's name |
 
+## `weft app-key show`
+
+How a project's production key (WEFT_TOKEN) stands: when it was last rotated, by whom, and whether production holds the key now in use (never the key itself).
+
+- HTTP: `GET /v1/projects/{name}/app-key`
+- MCP tool: `get_app_key`
+- Token: any that reaches the project, an agent token for its previews included
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+
+## `weft app-key rotate`
+
+Rotate a project's production key (WEFT_TOKEN) when it leaked: the old key is refused from this answer on, and production is deployed again so its app is given the new one; jobs already queued are still delivered.
+
+- HTTP: `POST /v1/projects/{name}/app-key/rotate`
+- MCP tool: `rotate_app_key`
+- Token: one that reaches the project's production
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+
 ## `weft storage connect`
 
 Connect the team's own S3-compatible bucket: a write, read and delete test runs first, and a refusal names the permission the key lacks.

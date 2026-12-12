@@ -27,6 +27,7 @@ const SAYS: Partial<Record<OperationId, (p: Named) => string>> = {
   "firewall.limit": (p) => `changed ${p.name}'s rate limit`,
   "firewall.cloudflare": (p) => `changed whether Cloudflare is in front of ${p.name}`,
   "jobs.enqueue": (p) => `queued a background job for ${p.name}`,
+  "app_key.rotate": (p) => `rotated ${p.name}'s production key`,
   "runs.create": (p) => `ran a command against ${p.name}`,
   "blobs.upload": (p) => `signed an upload to ${p.name}'s blobs`,
   "blobs.delete": (p) => `removed a file from ${p.name}'s blobs`,

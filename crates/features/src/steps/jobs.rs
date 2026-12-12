@@ -111,24 +111,32 @@ async fn the_app_was_sent_times(world: &mut Weft, path: String, times: usize) {
     }
 }
 
-/// The key the app of `environment` (production or preview) was given, from the variables the agent keeps for
-/// each of its builds.
-fn key_of(world: &Weft, environment: &str) -> String {
+/// The keys the builds of `environment` (production or preview) were given, oldest first, from the variables the
+/// agent keeps for each of its builds.
+fn keys_of(world: &Weft, environment: &str) -> Vec<String> {
     let builds = world.agent_data.as_ref().expect("no server is connected").path().join("builds");
     let written = format!(".shop.{environment}.");
+    let mut keys = Vec::new();
     for project in std::fs::read_dir(builds).unwrap().flatten() {
         for file in std::fs::read_dir(project.path()).unwrap().flatten() {
-            let Ok(text) = std::fs::read_to_string(file.path()) else { continue };
             if !file.file_name().to_string_lossy().ends_with(".env.json") {
                 continue;
             }
+            let Ok(text) = std::fs::read_to_string(file.path()) else { continue };
             let env: Value = serde_json::from_str(&text).unwrap();
             if let Some(key) = env["WEFT_TOKEN"].as_str().filter(|key| key.contains(&written)) {
-                return key.to_owned();
+                keys.push((file.metadata().and_then(|meta| meta.modified()).unwrap(), key.to_owned()));
             }
         }
     }
-    panic!("no build of shop's {environment} was given a key");
+    keys.sort();
+    keys.into_iter().map(|(_, key)| key).collect()
+}
+
+/// The key the newest build of `environment` was given: the one its app holds.
+fn key_of(world: &Weft, environment: &str) -> String {
+    let keys = keys_of(world, environment);
+    keys.last().cloned().unwrap_or_else(|| panic!("no build of shop's {environment} was given a key"))
 }
 
 /// What an app's key is asked to do: its method, path and body.
@@ -138,6 +146,7 @@ fn asked(action: &str) -> (&'static str, String, Option<Value>) {
         "reads shop's production variables" => {
             ("GET", "/v1/projects/shop/env/values/production".to_owned(), None)
         }
+        "rotates shop's key" => ("POST", "/v1/projects/shop/app-key/rotate".to_owned(), Some(json!({}))),
         keep if keep.starts_with("keeps a blob for ") => {
             let project = keep.trim_start_matches("keeps a blob for ");
             ("POST", format!("/v1/projects/{project}/blobs"), Some(json!({"path": "notes/hello.txt"})))
@@ -180,5 +189,13 @@ async fn the_key_is_refused(world: &mut Weft, environment: String, status: u16, 
 async fn a_forged_key_is_refused(world: &mut Weft, project: String, status: u16) {
     let forged = key_of(world, "production").replacen(".shop.", &format!(".{project}."), 1);
     let (got, said) = ask_with(world, forged, &format!("queues a job for {project}")).await;
+    assert_eq!(got, status, "{said}");
+}
+
+#[then(regex = r"^the key production's first build was given is refused with status (\d+) when it (.+)$")]
+async fn the_first_key_is_refused(world: &mut Weft, status: u16, action: String) {
+    let keys = keys_of(world, "production");
+    let first = keys.first().cloned().expect("no build of shop's production was given a key");
+    let (got, said) = ask_with(world, first, &action).await;
     assert_eq!(got, status, "{said}");
 }

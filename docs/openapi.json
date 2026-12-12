@@ -221,6 +221,72 @@
         ],
         "type": "object"
       },
+      "AppKeyRotated": {
+        "description": "A rotation: the key as it stands from it, what was deployed again so production's app is given the new one, and\nwhy anything was not.",
+        "properties": {
+          "kept": {
+            "description": "Why production was not deployed again, when it was not: until it is, its app's key is refused.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "key": {
+            "$ref": "#/components/schemas/AppKeyView"
+          },
+          "redeploys": {
+            "items": {
+              "$ref": "#/components/schemas/RedeployView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "type": "object"
+      },
+      "AppKeyView": {
+        "description": "How a project's production key stands.",
+        "properties": {
+          "production_holds_it": {
+            "description": "Whether the deployment production serves was given the key now in use; absent while it serves none. A\ndeployment given a key rotated since queues no job and keeps no blob until production is deployed again.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "project": {
+            "type": "string"
+          },
+          "rotated_at": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "rotated_by": {
+            "description": "Who rotated it last, as the activity log names them, and when (milliseconds since the Unix epoch).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rotations": {
+            "description": "How many times it was rotated: 0 until its first rotation.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project",
+          "rotations"
+        ],
+        "type": "object"
+      },
       "AppView": {
         "description": "What a deployment's app is doing, as the server serving it last said (decision 0097).",
         "properties": {
@@ -6394,6 +6460,105 @@
         ],
         "x-weft-cli": "weft access protect-production",
         "x-weft-mcp-tool": "protect_production",
+        "x-weft-token": "one that reaches the project's production"
+      }
+    },
+    "/v1/projects/{name}/app-key": {
+      "get": {
+        "operationId": "app_key.get",
+        "parameters": [
+          {
+            "description": "The project's name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppKeyView"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "How a project's production key (WEFT_TOKEN) stands: when it was last rotated, by whom, and whether production holds the key now in use (never the key itself)",
+        "tags": [
+          "app_key"
+        ],
+        "x-weft-cli": "weft app-key show",
+        "x-weft-mcp-tool": "get_app_key",
+        "x-weft-token": "any that reaches the project, an agent token for its previews included"
+      }
+    },
+    "/v1/projects/{name}/app-key/rotate": {
+      "post": {
+        "operationId": "app_key.rotate",
+        "parameters": [
+          {
+            "description": "The project's name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The same key on a retry gets the first answer back, and the write happens once",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppKeyRotated"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Rotate a project's production key (WEFT_TOKEN) when it leaked: the old key is refused from this answer on, and production is deployed again so its app is given the new one; jobs already queued are still delivered",
+        "tags": [
+          "app_key"
+        ],
+        "x-weft-cli": "weft app-key rotate",
+        "x-weft-mcp-tool": "rotate_app_key",
         "x-weft-token": "one that reaches the project's production"
       }
     },

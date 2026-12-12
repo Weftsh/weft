@@ -53,8 +53,10 @@ pub(super) async fn by_token<S: Stores>(
     if same(token.as_bytes(), state.token.as_bytes()) {
         return Ok((TeamId::first(), Caller::Operator));
     }
-    // An app's own key is known by its signature alone; what it may do is held further in.
+    // An app's own key is known by its signature, and production's by its generation too (decision 0187); what it
+    // may do is held further in.
     if let Some(key) = (AppKeys { auth: state.app_keys.as_ref() }).check(token) {
+        super::app_key::taken(state, &key).await?;
         return Ok((key.team.clone(), Caller::App(key)));
     }
     match state.accounts().caller_for(token).await {

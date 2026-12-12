@@ -47,6 +47,7 @@ mod openapi;
 mod page_policy;
 mod pages;
 mod preview_sign_in;
+mod production_key;
 mod projects;
 mod related;
 mod report;
@@ -117,6 +118,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/projects/{name}", get(projects::show::<S>).put(projects::update::<S>))
         .merge(access::routes::<S>())
         .merge(share_links::routes::<S>())
+        .merge(production_key::routes::<S>())
         .merge(project_parts::<S>())
         .merge(agent_updates::routes::<S>())
         .merge(secret_key::routes::<S>())

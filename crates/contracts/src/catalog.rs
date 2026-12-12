@@ -85,6 +85,8 @@ pub const OPERATIONS: &[Operation] = &[
     catalog_github::REPOSITORIES,
     catalog_jobs::ENQUEUE,
     catalog_jobs::LIST,
+    catalog_jobs::APP_KEY_GET,
+    catalog_jobs::APP_KEY_ROTATE,
     catalog_storage::CONNECT,
     catalog_storage::SHOW,
     catalog_storage::DISCONNECT,
