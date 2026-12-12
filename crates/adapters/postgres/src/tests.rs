@@ -16,6 +16,8 @@ use super::*;
 mod abuse;
 #[path = "tests_allowances.rs"]
 mod allowances;
+#[path = "tests_app_keys.rs"]
+mod app_keys;
 #[path = "tests_billing.rs"]
 mod billing;
 #[path = "tests_contracts.rs"]

@@ -103,6 +103,7 @@ fn an_agent_an_app_or_someone_off_the_team_cannot_make_a_token() {
         team: weft_domain::TeamId::first(),
         project: weft_domain::ProjectSlug::parse("shop").unwrap(),
         environment: weft_domain::EnvTarget::Production,
+        generation: 0,
     });
     assert_eq!(world.make(&app, claude()), Err(AccountError::AppsCannotMakeTokens));
     let mallory = GitHubLogin::parse("mallory").unwrap();

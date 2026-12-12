@@ -141,7 +141,7 @@ mod tests {
 
     fn app(team: &str, project: &str, environment: EnvTarget) -> Caller {
         let (team, project) = (TeamId::parse(team).unwrap(), ProjectSlug::parse(project).unwrap());
-        Caller::App(AppKey { team, project, environment })
+        Caller::App(AppKey { team, project, environment, generation: 0 })
     }
 
     fn signed_in_at(at: Timestamp) -> SignedIn {
