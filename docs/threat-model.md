@@ -186,7 +186,10 @@ Each is stated as the code is today, with where it is tracked. "Not tracked" mea
    (`weft secret-key status` lists them).
    A copy of the database taken before the change still opens under the old key. Values are not kept in an outside
    key store. Tracked: 0176, "What this leaves for later".
-2. **A server's key cannot be changed alone**; removing the server stops it (0041, "Consequences"; 0063).
+2. **A server's own key never changes; only its call key does, by installing the server again.** The key (`wsa1.`) is
+   the same every time it is issued (0041, "Consequences"), but once a call key is bound it opens nothing without the
+   agent's private key, and installing the server again binds a new pair, so a call signed with the old one is refused
+   (0181). There is no way to change it without an install; removing the server stops both (0063).
 3. **A rotated app key leaves production's own calls refused until its next deploy is live.** Production's key is
    rotated alone (`weft app-key rotate`, 0187) and refused at once, and production is deployed again with the new one;
    until that deploy is live the app cannot queue jobs or keep files, and a production rolled back to a deploy from
