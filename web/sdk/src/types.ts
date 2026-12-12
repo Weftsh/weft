@@ -5,6 +5,7 @@
 
 import type { AccessAnswers } from "./access-types.ts";
 import type { AlertAddressAdded, AlertAddressRemoved, AlertAddressView } from "./alert-types.ts";
+import type { AppKeyAnswers } from "./app-key-types.ts";
 import type { BillingView, CheckoutLink, PortalLink } from "./billing-types.ts";
 import type { Domain } from "./domain-types.ts";
 import type { EnvChanged, EnvVar } from "./env-types.ts";
@@ -302,7 +303,7 @@ export interface StoragePolicy {
   readonly elsewhere: readonly string[];
 }
 
-interface Known extends AccessAnswers {
+interface Known extends AccessAnswers, AppKeyAnswers {
   "projects.list": readonly Project[];
   "projects.get": Project;
   "projects.create": Project;

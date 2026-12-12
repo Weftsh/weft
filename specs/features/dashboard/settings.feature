@@ -9,7 +9,10 @@ Feature: The dashboard: a project's settings
   --build-command` and the rest set them, fill what vercel.json leaves unset (decision 0098), from its next build.
   The tab also says when the project's apps freeze once nobody
   opens them, and a member changes it for previews and for production apart, as `weft projects update
-  --freeze-previews --freeze-production` does, at once (decision 0051).
+  --freeze-previews --freeze-production` does, at once (decision 0051). Last, it says when production's own key
+  (`WEFT_TOKEN`) was rotated and whether production's app holds the key now in use, as `weft app-key show` does; a
+  member who thinks it leaked rotates it, after typing the project's name, as `weft app-key rotate` does: the old key
+  is refused at once, and production is deployed again so its app is given the new one (decision 0187).
 
   Background:
     Given octocat is a member of the team
@@ -106,6 +109,22 @@ Feature: The dashboard: a project's settings
     And I freeze previews after "20000" idle minutes and save
     Then I see "is not a number of idle minutes from 1 to 10080"
     And the API says "idle-out" keeps previews "default" and production "default"
+
+  Scenario: A member rotates production's key after typing the project's name, and production is deployed again
+    Given the team has a project "keyed" from "acme/keyed"
+    And "keyed" has two ready deployments of "main"
+    When I open the settings of "keyed" signed in as "octocat"
+    Then the line "Production key" says "Never rotated. Production holds the key now in use."
+    When I start rotating the production key of "keyed"
+    Then rotating stays shut until "keyed" is typed
+    And rotating is marked for a person to confirm
+    When I type "keyed" and rotate its production key
+    Then I see "Rotated keyed's production key: the old key is refused from now on. Deploying production again"
+    And the line "Production key" says "Rotated by octocat just now. Production holds a key rotated since"
+    And the API says the production key of "keyed" was rotated once, by "octocat"
+    When a server builds every waiting deployment
+    And I reload the page
+    Then the line "Production key" says "Production holds the key now in use."
 
   Scenario: The settings page reads well for everyone, on a desktop and on a phone
     Given the team has a project "mono-read" from "acme/mono"

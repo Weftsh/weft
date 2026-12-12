@@ -71,6 +71,8 @@ app's own calls to Weft (its jobs and files) are refused until then, and a job a
 the app that holds the old key. `weft app-key show shop` says when the key was last rotated, by whom, and whether
 production holds the key now in use: production rolled back to a deploy from before the rotation does not, until it is
 deployed again. Rotating needs a token that reaches production, and an app's own key cannot rotate it (decision 0187).
+The project's Settings tab in the dashboard says the same on its "Production key" line, and rotates the key once the
+project's name is typed.
 
 No app, build or one-off command reaches the cloud's metadata service, at 169.254.169.254 (and AWS's and Google
 Cloud's IPv6 addresses), where a server Weft makes keeps the install key it started with and a server in AWS, Google
