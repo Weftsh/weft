@@ -380,3 +380,7 @@ mod image_tests;
 #[cfg(test)]
 #[path = "builds_network_tests.rs"]
 pub(crate) mod network_tests;
+
+#[cfg(test)]
+#[path = "builds_seccomp_tests.rs"]
+mod seccomp_tests;

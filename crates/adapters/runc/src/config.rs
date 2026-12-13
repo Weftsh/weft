@@ -191,7 +191,7 @@ fn linux(common: &Common<'_>) -> Map<String, Value> {
     // Its mounts share nothing with the server's: on a host whose mounts are shared (systemd's), runc's default
     // leaves each a replica of one outside the container, which CRIU cannot save.
     linux.insert("rootfsPropagation".to_owned(), json!("rprivate"));
-    linux.insert("seccomp".to_owned(), seccomp());
+    linux.insert("seccomp".to_owned(), crate::seccomp::profile());
     if let Some(cgroup) = common.cgroup {
         linux.insert("cgroupsPath".to_owned(), json!(cgroup));
         linux.insert("resources".to_owned(), resources(common.limits, host.swap));
@@ -278,21 +278,6 @@ pub(crate) fn update_flags(limits: AppLimits, swap: bool) -> Vec<String> {
 
 pub(crate) fn quota(limits: AppLimits) -> u64 {
     u64::from(limits.cpu_millis) * PERIOD / 1000
-}
-
-/// What the app may not ask the kernel for: io_uring, a large part of the kernel's attack surface that Docker's
-/// default profile denies too, and which CRIU cannot save. Node's libuv opens a ring whatever `UV_USE_IO_URING`
-/// says, and goes on without one when the kernel answers that it has none (`ENOSYS`), as this does.
-fn seccomp() -> Value {
-    const ENOSYS: u32 = 38;
-    json!({
-        "defaultAction": "SCMP_ACT_ALLOW",
-        "syscalls": [{
-            "names": ["io_uring_setup", "io_uring_enter", "io_uring_register"],
-            "action": "SCMP_ACT_ERRNO",
-            "errnoRet": ENOSYS
-        }]
-    })
 }
 
 /// Its variables: the toolchain's folders, then the runtimes' the server has, first on its `PATH`, `/tmp` its home,
