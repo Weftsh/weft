@@ -346,18 +346,9 @@ fn shows_sys_without_what_the_server_mounts_under_it_where_it_can() {
 }
 
 #[test]
-fn denies_io_uring_which_criu_cannot_save() {
+fn gives_every_container_the_seccomp_profile_root_or_not() {
     for root in [true, false] {
-        let seccomp = &made(root, None)["linux"]["seccomp"];
-        assert_eq!(seccomp["defaultAction"], "SCMP_ACT_ALLOW");
-        assert_eq!(
-            seccomp["syscalls"][0]["names"],
-            json!(["io_uring_setup", "io_uring_enter", "io_uring_register"])
-        );
-        assert_eq!(
-            (&seccomp["syscalls"][0]["action"], &seccomp["syscalls"][0]["errnoRet"]),
-            (&json!("SCMP_ACT_ERRNO"), &json!(38))
-        );
+        assert_eq!(made(root, None)["linux"]["seccomp"], crate::seccomp::profile());
     }
 }
 

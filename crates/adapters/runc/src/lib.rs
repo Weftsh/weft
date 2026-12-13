@@ -24,6 +24,7 @@ mod network;
 mod procs;
 mod roots;
 mod runtime;
+mod seccomp;
 mod seen;
 mod service;
 mod service_client;

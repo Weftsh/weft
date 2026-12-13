@@ -272,6 +272,9 @@ The first release, 0.1.0, will hold everything below.
 
 ### Security
 
+- No app, build, one-off command or command cron can make a user namespace, or reach the kernel's keyrings, eBPF,
+  io_uring, `userfaultfd` or perf events: each is refused as a kernel without it would answer, so a program that can
+  do without one goes on. Threads and processes start as before.
 - The control plane follows no redirect from a vendor's API, so no key or token it sends there reaches another host.
 - A browser that has had an app, a preview or the dashboard over HTTPS is told to come back to that name over HTTPS
   alone for two years (`Strict-Transport-Security: max-age=63072000`, as Vercel says of a custom domain), so nobody on
