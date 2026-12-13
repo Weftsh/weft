@@ -64,6 +64,7 @@ pub(super) fn release<'a, S: Stores>(state: &'a AppState<S>, team: &'a TeamId) -
         team,
         releases: &state.releases_url,
         version: &state.release_version,
+        release_key: crate::release_key::release_key(),
         stamp: crate::install_stamp::install_stamp(state.clock.now()),
     }
 }

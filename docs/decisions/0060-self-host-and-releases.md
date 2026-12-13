@@ -66,7 +66,8 @@ does the one command do?
   program holds the port and what to forward to the router (including `/.well-known/acme-challenge/`, which HTTPS
   certificates need). The control plane takes 4700, or the next free port. Every install checks what it downloads
   against the release's `SHA256SUMS`, the servers' own included, and refuses what does not match; a mirror of
-  your own builds (`WEFT_RELEASES_URL`) carries a `SHA256SUMS` beside them. A reinstall restarts the agent and
+  your own builds (`WEFT_RELEASES_URL`) carries a `SHA256SUMS` beside them. (Decision 0189 later had a server's
+  install check Weft's signature on `SHA256SUMS` as well.) A reinstall restarts the agent and
   the router, so a new release takes over at once (the agent's apps keep serving through it, decision 0034).
 - **Names with no DNS to set up.** Without `WEFT_DOMAIN`, apps are named under `<address>.sslip.io` (a public
   wildcard DNS service that answers any name under it with the address in it, as Coolify defaults to), so

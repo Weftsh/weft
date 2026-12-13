@@ -104,6 +104,9 @@ pub struct Release<'a> {
     pub team: &'a TeamId,
     pub releases: &'a str,
     pub version: &'a str,
+    /// Weft's public key as the control plane was built with it, which the release must be signed with (decision
+    /// 0189); none for a control plane built without it.
+    pub release_key: Option<&'a str>,
     /// When the install is made: the control plane's clock in milliseconds, later for each install of a server, so a
     /// new install's key works though its own key has spent the one before.
     pub stamp: u64,
@@ -115,6 +118,7 @@ impl std::fmt::Debug for Release<'_> {
             .field("control_plane", &self.control_plane)
             .field("team", &self.team)
             .field("version", &self.version)
+            .field("release_key", &self.release_key)
             .field("stamp", &self.stamp)
             .finish_non_exhaustive()
     }
@@ -141,6 +145,7 @@ impl Release<'_> {
             agent_token: &key,
             releases: self.releases,
             version: self.version,
+            release_key: self.release_key,
             locked_down,
         })
     }
@@ -158,6 +163,8 @@ pub(crate) fn test_release() -> Release<'static> {
         team: &TEAM,
         releases: "https://github.com/weftsh/weft/releases/download",
         version: "0.1.0",
+        // RFC 8032's first test key: a release in these tests is checked against it.
+        release_key: Some("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"),
         stamp: 1,
     }
 }

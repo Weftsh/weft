@@ -17,6 +17,7 @@ fn script(locked_down: bool) -> String {
         agent_token: "a-token-of-at-least-thirty-two-chars",
         releases: "https://github.com/weftsh/weft/releases/download",
         version: "0.1.0",
+        release_key: None,
         locked_down,
     })
     .unwrap()

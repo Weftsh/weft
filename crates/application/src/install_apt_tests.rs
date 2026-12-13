@@ -257,7 +257,7 @@ const SETTINGS: &str = " | DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1"
 fn installs_criu_with_everything_else_in_one_run_where_the_archive_has_it() {
     let policy = "criu:\n  Installed: (none)\n  Candidate: 4.1.1-1\n  Version table:\n";
     let installed = install_packages(("ubuntu", "resolute"), policy);
-    let everything = "install -y -qq -o DPkg::Lock::Timeout=300 ca-certificates curl git iproute2 nftables runc buildah passt uidmap criu";
+    let everything = "install -y -qq -o DPkg::Lock::Timeout=300 ca-certificates curl git iproute2 nftables runc buildah passt uidmap openssl criu";
     assert_eq!(installed.runs, ["update -qq".to_owned() + SETTINGS, everything.to_owned() + SETTINGS]);
     assert_eq!(installed.said, "");
 }
@@ -266,7 +266,7 @@ fn installs_criu_with_everything_else_in_one_run_where_the_archive_has_it() {
 fn says_frozen_apps_start_afresh_where_the_archive_has_no_criu_and_installs_the_rest() {
     for policy in ["criu:\n  Installed: (none)\n  Candidate: (none)\n  Version table:\n", ""] {
         let installed = install_packages(("debian", "bookworm"), policy);
-        let rest = "install -y -qq -o DPkg::Lock::Timeout=300 ca-certificates curl git iproute2 nftables runc buildah passt uidmap";
+        let rest = "install -y -qq -o DPkg::Lock::Timeout=300 ca-certificates curl git iproute2 nftables runc buildah passt uidmap openssl";
         assert_eq!(installed.runs, ["update -qq".to_owned() + SETTINGS, rest.to_owned() + SETTINGS]);
         assert!(installed.said.contains("CRIU is not in this system's archive"), "{}", installed.said);
     }
@@ -278,7 +278,7 @@ fn installs_criu_from_its_ppa_with_everything_else_on_ubuntu_24_04() {
         ("ubuntu", "noble"),
         "criu:\n  Installed: (none)\n  Candidate: (none)\n  Version table:\n",
     );
-    let everything = "install -y -qq -o DPkg::Lock::Timeout=300 ca-certificates curl git iproute2 nftables runc buildah passt uidmap criu";
+    let everything = "install -y -qq -o DPkg::Lock::Timeout=300 ca-certificates curl git iproute2 nftables runc buildah passt uidmap openssl criu";
     assert_eq!(installed.runs.len(), 3, "{:?}", installed.runs);
     assert_eq!(installed.runs.first(), Some(&("update -qq".to_owned() + SETTINGS)));
     assert!(

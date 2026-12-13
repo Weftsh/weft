@@ -181,6 +181,7 @@ fn the_install_asks_for_criu_with_the_servers_apt_folder_and_system_before_insta
         agent_token: "a-token-of-at-least-thirty-two-chars",
         releases: "https://github.com/weftsh/weft/releases/download",
         version: "0.1.0",
+        release_key: None,
         locked_down: false,
     };
     let script = crate::install_script(&settings).unwrap();

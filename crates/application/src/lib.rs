@@ -44,6 +44,7 @@ pub mod import_plan;
 pub mod install;
 mod install_apt;
 mod install_criu;
+mod install_release;
 mod install_router;
 mod install_runtime;
 pub mod key_ring;

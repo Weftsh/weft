@@ -83,6 +83,20 @@ fn checks_the_server_then_runs_the_script_as_root_with_an_install_key_and_pins_i
     );
     let pinned = block_on(world.store.connection(&TeamId::first(), &world.connection.id)).unwrap().unwrap();
     assert!(pinned.host_key.is_some_and(|key| key.starts_with("ssh-ed25519 ")));
+    // The release is checked against the key the control plane was built with, written in (decision 0189).
+    let checked =
+        format!("fetch_release \"$release\" \"$archive\" \"$tmp\" \"{}\"\n", release.release_key.unwrap());
+    assert!(script.contains(&checked), "the script checks Weft's signature with the control plane's key");
+}
+
+#[test]
+fn a_server_weft_makes_checks_its_release_against_weft_s_key_too() {
+    let release = test_release();
+    let server = weft_domain::ServerId::parse("srv_cloud").unwrap();
+    let script = release.cloud_script_for(&server).unwrap();
+    let checked =
+        format!("fetch_release \"$release\" \"$archive\" \"$tmp\" \"{}\"\n", release.release_key.unwrap());
+    assert!(script.contains(&checked));
 }
 
 #[test]

@@ -2,7 +2,8 @@
 //! tested and the same for every server. It runs as root, on Ubuntu or Debian, and it is fed on standard input:
 //! the agent's token is inside it, never on a command line where `ps` would show it. Its body is one function,
 //! called with standard input closed, so bash has read all of it before any of it runs, and nothing it runs
-//! (apt, dpkg) can swallow the rest of it. It checks the release against its `SHA256SUMS`, gives the router 80
+//! (apt, dpkg) can swallow the rest of it. It checks the release against Weft's signature and its `SHA256SUMS`
+//! (`install_release.rs`), gives the router 80
 //! and 443 or the next free ports when another program holds them (kept for every later install), and restarts
 //! both services, so a reinstall puts a new release to work at once. The release is unpacked in
 //! `/var/lib/weft/releases/<version>/` and both services start `current` there, which the agent moves to the releases
@@ -28,6 +29,9 @@ pub struct InstallSettings<'a> {
     /// release's `SHA256SUMS`.
     pub releases: &'a str,
     pub version: &'a str,
+    /// Weft's public key, raw Ed25519 in hexadecimal, as the control plane was built with it, which the release's
+    /// `SHA256SUMS` must be signed with (decision 0189); none for a control plane built without it.
+    pub release_key: Option<&'a str>,
     /// Weft made the server in the team's cloud, and locks it down (decision 0108); a server a person connected is
     /// theirs, and is not.
     pub locked_down: bool,
@@ -41,6 +45,7 @@ impl std::fmt::Debug for InstallSettings<'_> {
             .field("control_plane", &self.control_plane)
             .field("releases", &self.releases)
             .field("version", &self.version)
+            .field("release_key", &self.release_key)
             .field("locked_down", &self.locked_down)
             .finish_non_exhaustive()
     }
@@ -78,7 +83,7 @@ router_port() {
   echo "$port"
 }
 # ports: end
-{apt}case "$(uname -m)" in
+{apt}{fetch_release}case "$(uname -m)" in
   x86_64|amd64) target=x86_64-unknown-linux-musl ;;
   aarch64|arm64) target=aarch64-unknown-linux-musl ;;
   *) echo "Weft runs on x86-64 and arm64 servers, not $(uname -m)" >&2; exit 1 ;;
@@ -96,8 +101,9 @@ archive_indexes
 criu="$(criu_package /etc/apt "$(. /etc/os-release 2>/dev/null; echo "${ID:-}:${VERSION_CODENAME:-}")")"
 # runc: each app, and each build command, runs in a container of its own (decisions 0047 and 0062). nftables: the
 # apps' ports are closed to everything but this server (decision 0076). buildah, passt and uidmap: an app with a
-# Dockerfile is built into an image here, and runs in a network of its own (decision 0077).
-archive_packages ca-certificates curl git iproute2 nftables runc buildah passt uidmap $criu
+# Dockerfile is built into an image here, and runs in a network of its own (decision 0077). openssl: the release is
+# checked against Weft's signature (decision 0189).
+archive_packages ca-certificates curl git iproute2 nftables runc buildah passt uidmap openssl $criu
 # pasta: begin
 # pasta makes each app's and each build's network (decision 0166) in a user namespace of the app's user. Where AppArmor
 # lets only a program its profile allows make one ($1, the kernel's switch, is 1), and no profile in $2 is pasta's
@@ -122,14 +128,7 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 release="{releases}/v{version}"
 archive="weft-{version}-$target.tar.gz"
-curl -fsSL "$release/$archive" -o "$tmp/$archive"
-curl -fsSL "$release/SHA256SUMS" -o "$tmp/SHA256SUMS"
-expected="$(awk -v name="$archive" '$2 == name || $2 == "*" name { print $1 }' "$tmp/SHA256SUMS")"
-actual="$(sha256sum "$tmp/$archive" | cut -d ' ' -f 1)"
-if [ -z "$expected" ] || [ "$actual" != "$expected" ]; then
-  echo "$archive does not match $release/SHA256SUMS: nothing was installed" >&2
-  exit 1
-fi
+fetch_release "$release" "$archive" "$tmp" "{release_key}"
 tar -xzf "$tmp/$archive" -C "$tmp"
 id weft >/dev/null 2>&1 || useradd --system --home-dir /var/lib/weft --shell /usr/sbin/nologin weft
 install -d -o weft -g weft -m 0750 /var/lib/weft
@@ -340,6 +339,13 @@ pub fn install_script(settings: &InstallSettings<'_>) -> Result<String, UnsafeSe
             return Err(UnsafeSetting(name));
         }
     }
+    let release_key = match settings.release_key {
+        None => String::new(),
+        Some(key) if key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit()) => {
+            key.to_ascii_lowercase()
+        }
+        Some(_) => return Err(UnsafeSetting("Weft's release key (32 bytes in hexadecimal)")),
+    };
     // First, so the release it names is this one.
     Ok(SCRIPT
         .replace("{runtime}", crate::install_runtime::RUNTIME)
@@ -348,12 +354,14 @@ pub fn install_script(settings: &InstallSettings<'_>) -> Result<String, UnsafeSe
         .replace("{control_plane}", settings.control_plane.trim_end_matches('/'))
         .replace("{server}", settings.server.as_str())
         .replace("{agent_token}", settings.agent_token)
+        .replace("{release_key}", &release_key)
         .replace("{firewall}", &firewall_rules(FIREWALL_TABLE))
         // Last, so nothing in them is taken for a setting.
         .replace("{lockdown}", &crate::lockdown::section(settings.locked_down))
         .replace("{agent_trial}", AGENT_TRIAL)
         .replace("{edge_addresses}", EDGE_ADDRESSES)
         .replace("{apt}", crate::install_apt::APT)
+        .replace("{fetch_release}", crate::install_release::FETCH_RELEASE)
         .replace("{criu}", crate::install_criu::CRIU)
         .replace("{router}", crate::install_router::ROUTER)
         .replace("{uninstall}", UNINSTALL))

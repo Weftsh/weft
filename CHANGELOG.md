@@ -272,6 +272,8 @@ The first release, 0.1.0, will hold everything below.
 
 ### Security
 
+- A server's first install checks Weft's signature on the release before it unpacks anything, as its agent does for
+  every update, so a mirror or a release host that is not Weft's cannot hand a new server an agent of its own.
 - No app, build, one-off command or command cron can make a user namespace, or reach the kernel's keyrings, eBPF,
   io_uring, `userfaultfd` or perf events: each is refused as a kernel without it would answer, so a program that can
   do without one goes on. Threads and processes start as before.
