@@ -285,6 +285,7 @@ fn self_host_fetches_the_archives_indexes_and_installs_as_a_servers_install_does
         agent_token: "a-token-of-at-least-thirty-two-chars",
         releases: "https://github.com/weftsh/weft/releases/download",
         version: "0.1.0",
+        release_key: None,
         locked_down: false,
     })
     .unwrap();

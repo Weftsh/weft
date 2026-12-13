@@ -108,6 +108,7 @@ fn is_the_file_a_new_install_removes() {
         agent_token: OLD,
         releases: "https://github.com/weftsh/weft/releases/download",
         version: "0.1.0",
+        release_key: None,
         locked_down: false,
     };
     let script = weft_application::install_script(&settings).unwrap();

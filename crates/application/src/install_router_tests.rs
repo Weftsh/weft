@@ -15,6 +15,7 @@ fn script() -> String {
         agent_token: "a-token-of-at-least-thirty-two-chars",
         releases: "https://example.com/releases",
         version: "0.2.0",
+        release_key: None,
         locked_down: false,
     };
     install_script(&settings).unwrap()

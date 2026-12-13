@@ -36,6 +36,7 @@ pub mod offline;
 mod pull_requests;
 mod refusals;
 pub mod rekeying;
+mod release_key;
 pub mod reputation;
 mod scopes;
 pub mod secret_keys;

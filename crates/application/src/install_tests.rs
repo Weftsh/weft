@@ -15,6 +15,7 @@ fn settings<'a>(server: &'a ServerId, token: &'a str) -> InstallSettings<'a> {
         agent_token: token,
         releases: "https://github.com/weftsh/weft/releases/download",
         version: "0.1.0",
+        release_key: None,
         locked_down: false,
     }
 }
@@ -47,9 +48,10 @@ fn installs_the_release_for_the_servers_processor_and_starts_both_services() {
     assert!(script.contains("chmod 0640 /etc/weft/agent.env"));
     assert!(
         script.contains(
-            "archive_packages ca-certificates curl git iproute2 nftables runc buildah passt uidmap"
+            "archive_packages ca-certificates curl git iproute2 nftables runc buildah passt uidmap openssl"
         ),
-        "apps run in containers, their ports closed to the outside, and Dockerfiles are built and run"
+        "apps run in containers, their ports closed to the outside, Dockerfiles are built and run, and the release's \
+         signature is checked"
     );
     assert!(
         at(&script, "useradd") < at(&script, "subordinate_ids /etc/subuid\nsubordinate_ids /etc/subgid\n")
@@ -73,7 +75,15 @@ fn installs_the_release_for_the_servers_processor_and_starts_both_services() {
     assert!(agent_unit.contains("KillMode=process"), "{agent_unit}");
     // Its cgroup is its own, started in a subgroup of it, so its containers are held to their limits beside it.
     assert!(agent_unit.contains("Delegate=cpu memory pids\nDelegateSubgroup=agent\n"), "{agent_unit}");
-    for placeholder in ["{releases}", "{version}", "{control_plane}", "{server}", "{agent_token}"] {
+    for placeholder in [
+        "{releases}",
+        "{version}",
+        "{control_plane}",
+        "{server}",
+        "{agent_token}",
+        "{release_key}",
+        "{fetch_release}",
+    ] {
         assert!(!script.contains(placeholder), "{placeholder} is left in");
     }
 }
@@ -114,14 +124,32 @@ fn installs_the_unit_that_puts_the_edge_address_on_the_server_as_root() {
 #[test]
 fn checks_the_release_against_its_checksums_before_installing_any_of_it() {
     let script = script();
-    let sums = at(&script, "curl -fsSL \"$release/SHA256SUMS\"");
-    let refused = at(&script, "does not match $release/SHA256SUMS: nothing was installed");
+    let defined = at(&script, "fetch_release() {");
+    let fetched = at(&script, "fetch_release \"$release\" \"$archive\" \"$tmp\" \"\"\n");
     assert!(
         script.contains("if [ -z \"$expected\" ] || [ \"$actual\" != \"$expected\" ]; then"),
         "unlisted is refused too"
     );
-    assert!(sums < refused && refused < at(&script, "tar -xzf"), "checked before it is unpacked");
-    assert!(refused < at(&script, "# releases: begin"), "checked before it is installed");
+    assert!(defined < fetched, "defined before it is called");
+    assert!(fetched < at(&script, "tar -xzf"), "checked before it is unpacked");
+    assert!(fetched < at(&script, "# releases: begin"), "checked before it is installed");
+    // Called on its own, so set -e holds inside it: in a condition, a download that fails would not stop it.
+    assert!(!script.contains("fetch_release \"$release\" \"$archive\" \"$tmp\" \"\" ||"));
+    assert!(at(&script, "archive_packages ca-certificates") < fetched, "openssl is in place first");
+}
+
+#[test]
+fn writes_weft_s_release_key_into_the_script_and_no_other_key_shape() {
+    let server = ServerId::parse("srv_abc").unwrap();
+    let with =
+        |key: &str| install_script(&InstallSettings { release_key: Some(key), ..settings(&server, TOKEN) });
+    let key = "D75A980182B10AB7D54BFED3C964073A0EE172F3DAA62325AF021A68F707511A";
+    let call = format!("fetch_release \"$release\" \"$archive\" \"$tmp\" \"{}\"\n", key.to_lowercase());
+    assert!(with(key).unwrap().contains(&call));
+    for bad in ["", "d75a", "z75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a", "$(reboot)"] {
+        let refused = with(bad).unwrap_err().to_string();
+        assert!(refused.starts_with("Weft's release key (32 bytes in hexadecimal)"), "{refused}");
+    }
 }
 
 #[test]
