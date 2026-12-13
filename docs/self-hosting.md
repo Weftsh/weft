@@ -96,7 +96,9 @@ and refuses to start without them.
 
 A server's install script downloads a release, which the hand-started
 Release workflow publishes; set `WEFT_RELEASES_URL` and `WEFT_RELEASE_VERSION` to use your own builds, with a
-`SHA256SUMS` beside them (`sha256sum -- * > SHA256SUMS`). The release is unpacked in
+`SHA256SUMS` beside them (`sha256sum -- * > SHA256SUMS`). The script checks `SHA256SUMS.sig` against the release key
+the control plane was built with before it unpacks anything, so a released control plane installs only releases Weft
+signed; one built without a key checks the sums alone and says so (decision 0189). The release is unpacked in
 `/var/lib/weft/releases/<version>/`, and both services start `current` there. When the control plane names another
 release, its servers' agents move to it in stages, as they claim work: the canary (1% of servers, at least one), then
 10%, then all, each stage once every server it reached runs the release. An agent takes a release only once Weft's
@@ -104,8 +106,9 @@ signature on its `SHA256SUMS` (`SHA256SUMS.sig`) checks against the key it was b
 it, and goes back to it by itself when the new one will not start three times or cannot reach the control plane. A
 server that goes back halts the rollout, and `weft agents halt` does the same: every server that took it goes back.
 `weft agents rollout` says where it stands, and which servers cannot update themselves and must be installed again
-(both are the operator's, with `WEFT_TOKEN`; decision 0069). Your own builds update themselves only when built with
-`WEFT_RELEASE_PUBLIC_KEY` (the raw Ed25519 public key, hex) and their `SHA256SUMS` signed with its private half
+(both are the operator's, with `WEFT_TOKEN`; decision 0069). Your own builds are checked as they install, and
+update themselves, only when built (the control plane too) with `WEFT_RELEASE_PUBLIC_KEY` (the raw Ed25519 public
+key, hex) and their `SHA256SUMS` signed with its private half
 (`openssl pkeyutl -sign -rawin -inkey key.pem -in SHA256SUMS -out SHA256SUMS.sig`).
 
 ## GitHub sign-in, the GitHub App and webhooks

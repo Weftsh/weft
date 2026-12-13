@@ -1,7 +1,8 @@
 // What an activity entry says, as a sentence a person reads at a glance ("octocat rolled site back"), rather than
 // the operation and path the log keeps ("projects.rollback" and the project's rollback route). The names in the path
 // are matched against the operation's route in the contract, so every write the API offers has its words; a test
-// holds that. Entries the autoscaler writes are sentences already and pass through.
+// holds that, and the reads that hand out a secret have theirs too. Entries the autoscaler writes are sentences
+// already and pass through.
 
 // `ROUTES`, not `OPERATIONS`: the log needs each route, not each summary. And `OPERATOR_ROUTES`, read only here: what
 // the operator's token did is logged too, though no page ever sends it.
@@ -53,6 +54,7 @@ const SAYS: Partial<Record<OperationId, (p: Named) => string>> = {
   "projects.rollback": (p) => `rolled ${p.name} back`,
   "env.set": (p) => `set ${p.key} on ${p.name}`,
   "env.unset": (p) => `removed ${p.key} from ${p.name}`,
+  "env.pull": (p) => `read ${p.name}'s ${p.environment} variables`,
   "domains.add": (p) => `added a domain to ${p.name}`,
   "domains.remove": (p) => `removed ${p.domain} from ${p.name}`,
   "bypass.create": (p) => `made a bypass token for ${p.name}`,
@@ -61,6 +63,7 @@ const SAYS: Partial<Record<OperationId, (p: Named) => string>> = {
   "members.remove": (p) => `removed ${p.login} from the team`,
   "servers.connect": () => "connected a server",
   "servers.install": (p) => `installed Weft on ${p.id}`,
+  "servers.install_script": (p) => `read ${p.id}'s install script`,
   "servers.remove": (p) => `removed ${p.id}`,
   "servers.drain": (p) => `drained ${p.id}`,
   "servers.undrain": (p) => `stopped draining ${p.id}`,
@@ -100,7 +103,15 @@ function isOperation(id: string): id is OperationId {
   return Object.hasOwn(EVERY_ROUTE, id);
 }
 
-/** The entry's `what` as a sentence's predicate: "rolled site back". Anything it cannot read passes through. */
+/** Whether the entry is a request the API refused, which the log writes with why, once a minute (decision 0190). */
+export function refused(what: string): boolean {
+  return what.endsWith(" (refused)");
+}
+
+/**
+ * The entry's `what` as a sentence's predicate: "rolled site back", what was done or, for an entry not done, asked
+ * for (a dry run, or a request refused). Anything it cannot read passes through.
+ */
 export function said(what: string): string {
   const [id = "", path = ""] = what.split(" ");
   if (!isOperation(id)) return what;

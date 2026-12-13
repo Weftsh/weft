@@ -1,14 +1,14 @@
 "use client";
 
 // Who changed what, newest first, as `weft activity` shows it: every change a member, a token or the operator
-// made (what it named, never a value), and every server the autoscaler added or removed, or would have, with why
-// (decision 0029). Each entry is one sentence ("octocat rolled site back"), the same thing done again and again in
+// made (what it named, never a value), every read that handed out a secret, every request the API refused, with why
+// (decision 0190), and every server the autoscaler added or removed, or would have, with why (decision 0029). Each entry is one sentence ("octocat rolled site back"), the same thing done again and again in
 // a row is one line, counted, and the operation and path the log keeps are there on hover for whoever wants them.
 
 import type { Activity as Entry } from "@weft/sdk";
 import { Badge, Card, Notice } from "@weft/ui";
 
-import { runs, said, type Run } from "./activity-words.ts";
+import { refused, runs, said, type Run } from "./activity-words.ts";
 import { useOperation } from "./use-operation.ts";
 import { ago, at } from "./when.ts";
 
@@ -19,10 +19,7 @@ function Row({ run: { entry, times } }: { run: Run<Entry> }) {
         <span className="font-medium">{entry.by}</span> {said(entry.what)}
         {times > 1 ? <span className="text-muted-foreground"> ({times} times)</span> : null}
         {entry.done ? null : (
-          <>
-            {" "}
-            <Badge tone="busy">not done</Badge>
-          </>
+          <> {refused(entry.what) ? <Badge tone="bad">refused</Badge> : <Badge tone="busy">not done</Badge>}</>
         )}
       </p>
       <time className="shrink-0 text-xs text-muted-foreground" title={at(entry.at)}>

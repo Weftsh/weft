@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { OPERATIONS, OPERATOR_ROUTES, ROUTES, type OperationId } from "@weft/sdk";
 
-import { named, runs, said, unsaid } from "./activity-words.ts";
+import { named, refused, runs, said, unsaid } from "./activity-words.ts";
 
 /** What the log keeps for an operation: its id and its route with the names filled in. */
 function logged(id: OperationId, names: Record<string, string> = {}): string {
@@ -25,6 +25,19 @@ test("an entry reads as a sentence, with the names its path gives", () => {
     said(logged("networks.remove", { network: "shop", project: "web" })),
     "took web out of the network shop",
   );
+});
+
+test("a read that hands out a secret reads as one, and a refusal or a dry run as what was asked", () => {
+  assert.equal(
+    said(logged("env.pull", { name: "shop", environment: "production" })),
+    "read shop's production variables",
+  );
+  assert.equal(said(logged("servers.install_script", { id: "srv_a" })), "read srv_a's install script");
+  const asked = logged("projects.rollback", { name: "site" });
+  assert.equal(said(`${asked} (refused)`), "rolled site back");
+  assert.equal(said(`${asked} (dry run, not done)`), "rolled site back");
+  assert.ok(refused(`${asked} (refused)`));
+  assert.ok(!refused(`${asked} (dry run, not done)`) && !refused(asked));
 });
 
 test("every operation that changes something has its words", () => {

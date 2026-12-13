@@ -817,7 +817,8 @@ too, for 30 days unless you say otherwise (decision 0030): `weft tokens create -
 prints it once (`--reach production`, `--days 7`). With it the agent can deploy branches, read logs, set preview
 variables and make preview bypass tokens; deploying the production branch, rolling back or touching another
 project is refused with exit code 4. `weft tokens list` shows what each token reaches and until when, `weft
-tokens revoke <id>` stops one at once, and `weft activity` names the agent token behind every change.
+tokens revoke <id>` stops one at once, and `weft activity` names the agent token behind every change, and behind
+every request refused, with why (once a minute for each token and operation; decision 0190).
 
 Any write can be sent again safely with an idempotency key (decision 0031): `weft deploy shop --idempotency-key
 deploy-42` run twice deploys once and answers the same both times; MCP tools take `idempotency_key`, and the API
