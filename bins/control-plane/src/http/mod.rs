@@ -250,6 +250,9 @@ mod secret_key_tests;
 #[cfg(test)]
 #[path = "analytics_tests.rs"]
 mod analytics_tests;
+#[cfg(test)]
+#[path = "audit_tests.rs"]
+mod audit_tests;
 
 #[cfg(test)]
 #[path = "heartbeat_tests.rs"]

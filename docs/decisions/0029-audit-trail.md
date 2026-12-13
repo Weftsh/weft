@@ -15,7 +15,8 @@ promoted a deployment, removed a member or destroyed a server. Where is that kep
   An entry names the operation and the path it acted on (`env.set /v1/projects/shop/env/API_KEY`).
 - **Changes only**: reading (`GET`) is not written down, nor is a refused request. A dry run (`--dry-run`
   on a deploy or an env change) is written down as not done (`… (dry run, not done)`), so an agent trying
-  things out still shows in the log.
+  things out still shows in the log. (Decision 0190 later wrote down refused requests, once a minute for each caller
+  and operation, and the reads that hand out a secret.)
 - **Never a value**: request bodies are not written, so a variable's value, a token or a password never
   reaches the log.
 - **The autoscaler reads its own entries** (`ActivityStore::recent_by`), so a busy team's changes never push

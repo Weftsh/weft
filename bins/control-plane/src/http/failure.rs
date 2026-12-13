@@ -305,7 +305,14 @@ impl IntoResponse for Failure {
     fn into_response(self) -> Response {
         let status =
             StatusCode::from_u16(self.0.code.http_status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-        (status, Json(self.0)).into_response()
+        // A refusal carries its words to the audit trail (decision 0190), which writes down why.
+        let refused =
+            (self.0.code == ErrorCode::Forbidden).then(|| crate::audit::Refused(self.0.message.clone()));
+        let mut response = (status, Json(self.0)).into_response();
+        if let Some(refused) = refused {
+            response.extensions_mut().insert(refused);
+        }
+        response
     }
 }
 
