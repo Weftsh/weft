@@ -51,9 +51,10 @@ async fn the_apps_process_dies(world: &mut Weft) {
     assert!(killed > 0, "the server runs no process for shop");
 }
 
-#[then(regex = r#"^`weft activity` says once "([^"]+)"$"#)]
-async fn the_activity_says_once(world: &mut Weft, text: String) {
+#[then(regex = r#"^`weft activity` says (once|twice) "([^"]+)"$"#)]
+async fn the_activity_says_once(world: &mut Weft, times: String, text: String) {
     let outcome = weft(world, "weft activity", TOKEN).await;
     assert_eq!(outcome.code, 0, "{outcome:?}");
-    assert_eq!(outcome.stdout.matches(&text).count(), 1, "{text:?} once in:\n{}", outcome.stdout);
+    let count = if times == "once" { 1 } else { 2 };
+    assert_eq!(outcome.stdout.matches(&text).count(), count, "{text:?} {times} in:\n{}", outcome.stdout);
 }

@@ -163,7 +163,7 @@ not be settled by reading the repo, and says what would settle it. Keep it true:
 | `weft login` handing its token to the wrong program | The CLI takes only the answer with its own `state`; its token file is `0600` (0013) | `takes_only_the_answer_carrying_its_own_state` (`bins/cli/src/login.rs`); `keeps_a_token_per_control_plane_and_forgets_one` (`bins/cli/src/credentials.rs`) | — |
 | Script injected into the dashboard | A Content-Security-Policy naming each inline script and style by its hash (0120) | `names_each_inline_script_and_style_by_its_hash_and_nothing_inline_else` (`bins/control-plane/src/http/page_policy_tests.rs`); `specs/features/dashboard/page-policy.feature` | Apps' own pages carry only the headers the app sets (`tools/zap/accepted.tsv`). |
 | One caller flooding the API: a script in a loop, a leaked token, a runaway agent or app | Each person and agent token, each team's people and agent tokens together, each app's own key and each server's agent held to a rate once known, answered 429 with `Retry-After` before anything it asked for runs; the operator's token never counted (0184) | `a_member_past_their_rate_is_told_to_wait_and_their_request_is_not_run_while_others_are_answered`, `a_teams_people_and_agent_tokens_are_held_together_and_its_apps_and_other_teams_are_not`, `an_apps_own_key_is_held_to_the_apps_limit_and_not_to_a_persons`, `a_servers_agent_is_held_by_its_servers_limit_and_another_server_and_the_operators_agent_are_not`, `requests_sent_at_once_past_a_callers_rate_let_exactly_its_burst_through` (`bins/control-plane/src/http/api_limits_tests.rs`); `api-limits.feature` | Each control plane counts alone, and requests from no known caller are not counted (§5, 20). |
-| A change nobody can trace | Every successful change in the activity log under who made it, agent tokens named, every SSH session written as it begins and ends (0029, 0030) | `audit.feature`, "A change is written down under who made it"; `agent-tokens.feature`, "The activity log says which agent token made a change, and whose it is"; `ssh-sessions.feature` | Reads and refused requests are not written (0029). |
+| A change nobody can trace | Every successful change in the activity log under who made it, agent tokens named, every SSH session written as it begins and ends, every request refused with why (once a minute for each caller and operation) and every read of a secret (0029, 0030, 0190) | `audit.feature`, "A change is written down under who made it", "A request refused is written down as refused, with why, once a minute" and "Reading the variables' values is written down, and never a value"; `agent-tokens.feature`, "The activity log says which agent token made a change, and whose it is"; `ssh-sessions.feature`; `audit_tests.rs`, a flood of refusals written once | Other reads are not written, nor how often a caller was refused within the minute (0190). |
 
 ### 4.9 Release and update channel
 
@@ -230,8 +230,10 @@ Each is stated as the code is today, with where it is tracked. "Not tracked" mea
     control plane, a team can add a name another team owns, and holds it until the owner makes the TXT record
     `weft domains add` shows and adds the name again, with no operator asked. A domain whose DNS publishes two teams'
     records can be moved by each in turn until its owner removes the one it does not want.
-15. **The control plane's refusals and reads are not in the activity log** (0029). The PRD's "every allow and deny" is
-    met for previews (0059), not for the API.
+15. **The activity log writes a refusal once a minute for each caller and operation, and no read but those that hand
+    out a secret** (0190): how often a caller was refused within the minute is not kept; a request refused before its
+    caller is known (a token nobody issued, a browser's session sending a change from another site, a person on no
+    team) is in no team's log; and reading anything else (a project, its logs, its blobs) is not written.
 16. **Previews and the Public Suffix List**: the hosted previews domain is "to be" on the list (0173); whether it is
     listed today cannot be read from the repo. Self-host's default shares a site with the apps (0173).
 17. **The weft command and a self-hosted control plane are checked by sums alone** (`install/*.sh`): a server's
