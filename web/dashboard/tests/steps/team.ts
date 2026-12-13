@@ -13,6 +13,7 @@ const { Given, When, Then } = createBdd(test);
 interface Token {
   readonly id: string;
   readonly name?: string;
+  readonly project?: string;
 }
 
 let made: { id: string; token: string } | undefined;
@@ -54,6 +55,15 @@ Given("{string} is a member of the team", async ({ request }, login: string) => 
 Given("the team has a token {string} for the project {string}", async ({ request }, name: string, project: string) => {
   await asOperator(request, "POST", "/v1/projects", { name: project, repo: `acme/${project}` }, [409]);
   made = (await asOperator(request, "POST", "/v1/tokens", { name, project })) as { id: string; token: string };
+});
+
+Given("the token {string} tries to roll its project back", async ({ request }, name: string) => {
+  // An agent's token reaches its project's previews alone: production's rollback is refused (decision 0040).
+  const project = (await tokenNamed(request, name))?.project ?? "";
+  const response = await request.post(`${URL}/v1/projects/${project}/rollback`, {
+    headers: { authorization: `Bearer ${thatToken().token}` },
+  });
+  expect(response.status()).toBe(403);
 });
 
 When("I open the team's {word} signed in as {string}", async ({ page }, tab: string, login: string) => {
@@ -153,10 +163,21 @@ Then("the API refuses the token {string}", async ({ request }, name: string) => 
   expect(await tokenNamed(request, name)).toBeUndefined();
 });
 
-Then("the newest change in the activity log reads {string}", async ({ page }, sentence: string) => {
-  // The scenarios share a team, and Weft logs its own changes as they happen (a server another scenario made, quiet
-  // for a minute, goes offline): the newest change a person made is the one this means.
+/**
+ * The newest entry a person or their token made. The scenarios share a team, and Weft logs its own changes as they
+ * happen (a server another scenario made, quiet for a minute, goes offline): the newest a person made is the one meant.
+ */
+function newestByAPerson(page: import("@playwright/test").Page) {
   const byWeft = page.locator("span.font-medium", { hasText: /^weft$/ });
-  const newest = page.getByRole("list", { name: "Activity" }).getByRole("listitem").filter({ hasNot: byWeft }).first();
-  await expect(newest).toContainText(sentence);
+  return page.getByRole("list", { name: "Activity" }).getByRole("listitem").filter({ hasNot: byWeft }).first();
+}
+
+Then("the newest change in the activity log reads {string}", async ({ page }, sentence: string) => {
+  await expect(newestByAPerson(page)).toContainText(sentence);
+});
+
+Then("it is marked refused, saying {string}", async ({ page }, why: string) => {
+  const newest = newestByAPerson(page);
+  await expect(newest.getByText("refused", { exact: true })).toBeVisible();
+  await expect(newest).toContainText(why);
 });

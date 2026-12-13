@@ -64,6 +64,13 @@ Feature: The dashboard: a team's members, tokens and activity
     And I open the team's activity
     Then the newest change in the activity log reads "octocat added a member"
 
+  Scenario: A request the API refused is in the activity log, marked refused, with why
+    Given the team has a token "eager-bot" for the project "agentic-eager"
+    And the token "eager-bot" tries to roll its project back
+    When I open the team's activity signed in as "octocat"
+    Then the newest change in the activity log reads "rolled agentic-eager back"
+    And it is marked refused, saying "reaches the previews of agentic-eager only"
+
   Scenario: The team page reads well for everyone, on a desktop and on a phone
     Given the team has a token "axe-bot" for the project "agentic-axe"
     When I open the team's tokens signed in as "octocat"
