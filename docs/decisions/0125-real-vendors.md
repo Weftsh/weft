@@ -20,7 +20,7 @@ stay out of a real account's way?
   secrets, and some spend money in them. A vendor whose settings are not in the repository's secrets fails, naming
   each secret it lacks; nothing is skipped.
 - **The same contract, behind a cargo feature.** Each adapter's crate has a feature (`openssh`, `bucket`, `clouds`,
-  `cloudflare`, `route53`, `posthog`) that adds a
+  `cloudflare`, `route53`, `posthog`, `stripe`) that adds a
   test module running the port's contract macro, unchanged, against the real vendor named by the run's settings. Off,
   nothing of it is built, so no gate and no developer's run reaches a vendor by accident.
 - **A run never meets another, or a customer.** Each case works in a place of its own: under a prefix made for the run
@@ -82,10 +82,33 @@ the run proves what Weft sends is taken (its host, path, body and key), not what
 against a server on this machine that checks each of those and answers as PostHog does: both cases pass, one batch of
 two events sent. No run has met PostHog yet: it needs the key as a secret.
 
+## Billing
+
+`BillingProvider`'s contract drives Stripe through doors of its own (`StripeHost`), and in test mode each has a real
+way in. A checkout is paid at Stripe's own page in Chrome with Stripe's test card 4242 (`tools/stripe-pay.mjs`, which
+refuses any page but a test mode session's on `checkout.stripe.com`), as a person pays, so the session, customer and
+subscription are the ones Checkout makes, not ones made through the API in their place. A subscription is made
+`past_due` as Stripe makes one: the customer's card becomes Stripe's test card that attaches and then declines
+(`pm_card_chargeCustomerFail`) and the subscription is billed now, so the invoice fails and Stripe retries it. A session
+is expired through Stripe's own call for it. Each case makes a product and a price of its own (the plan's shape: $5 for
+up to two servers, $3 each after) and, however it ends, deletes the customers its price has and archives both, since
+Stripe keeps a product that has had a price. The job `stripe` runs it one case at a time with a test mode secret key; a
+live key is refused before anything is sent.
+
+The contract proves the adapter; what a team meets is the control plane following Stripe's webhook. So the job then
+runs `tools/stripe-test.sh` (its scenario `@stripe` in `specs/features/stripe.feature`): the real control plane on
+Postgres, agents and a router, billing a team through the run's own price, with Stripe's webhook forwarded by Stripe's
+CLI (`stripe listen`, which signs each event with the secret it prints, as an endpoint's secret signs it). The team pays
+at the checkout page, its servers grow from one to three (the quantity at Stripe follows, prorated), its card is
+declined and replaced, its plan is cancelled and paid again at a new link, and at each step `weft billing` must say what
+the PRD promises, a deploy must build or wait for a card, and the app must keep serving; then a late event of the
+cancelled subscription, signed with the run's secret, must leave the plan on, and one signed with another must be
+refused. Before running on GitHub, the harness was tried here up to the first payment against the stand-in
+(`tools/e2e/stripe.mjs`), and the payment script against a page shaped as Stripe's; this sandbox cannot reach Stripe.
+
 ## Consequences
 
-- Some contracts drive the vendor through doors only the stand-in has: Stripe's payments and a subscription's standing
-  (`StripeHost::pay`, `set_status`, `expire`), GitHub's sign-in (a browser), an App's installation (made on GitHub's
-  site), the mail a relay delivered (`Inbox`), Web Risk's listings and a Vercel project's fixtures. Each needs a way
-  in before it runs against the vendor (Stripe's test clocks and test cards, a mailbox the run can read, Google's own
-  test URLs), recorded here as each lands.
+- Some contracts drive the vendor through doors only the stand-in has: GitHub's sign-in (a browser), an App's
+  installation (made on GitHub's site), the mail a relay delivered (`Inbox`), Web Risk's listings and a Vercel
+  project's fixtures. Each needs a way in before it runs against the vendor (a mailbox the run can read, Google's own
+  test URLs), recorded here as each lands, as Stripe's are above.
