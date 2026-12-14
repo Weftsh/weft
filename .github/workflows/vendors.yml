@@ -2,7 +2,7 @@
 # (decision 0125). Started by hand, as the CI budget asks of a real vendor's contract: Actions, Vendors, Run
 # workflow, or
 #   gh api -X POST repos/Weftsh/weft/actions/workflows/vendors.yml/dispatches -f ref=main
-# which runs every vendor; `-f vendors="openssh bucket"` runs only those named. Never scheduled. A vendor whose
+# which runs every vendor; `-f 'inputs[vendors]=openssh bucket'` runs only those named. Never scheduled. A vendor whose
 # settings are not in the repository's secrets fails, naming what it lacks: nothing is skipped.
 #
 # - openssh: the RemoteShell contract against OpenSSH's own server on the runner, with a user made for it, signed in

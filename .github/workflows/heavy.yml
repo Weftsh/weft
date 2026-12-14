@@ -2,7 +2,7 @@
 # ten minutes. Started by hand, as the CI budget asks of a heavy suite until the maintainer agrees to a schedule:
 # Actions, Heavy suites, Run workflow, or
 #   gh api -X POST repos/Weftsh/weft/actions/workflows/heavy.yml/dispatches -f ref=main
-# which runs every suite; `-f suites="zap advisories"` runs only those named. Never scheduled.
+# which runs every suite; `-f 'inputs[suites]=zap advisories'` runs only those named. Never scheduled.
 #
 # - Mutants: cargo-mutants on the domain, in ten parts side by side (each about half an hour), judged together at
 #   the end and held to 70% caught (`cargo xtask mutants`). Each part's missed mutants and logs are kept as an
