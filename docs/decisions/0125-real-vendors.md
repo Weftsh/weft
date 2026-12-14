@@ -14,8 +14,9 @@ stay out of a real account's way?
 
 ## Decision
 
-- **A workflow of their own, `.github/workflows/vendors.yml`, started by hand** (`-f vendors="openssh bucket"`, or
-  every vendor), never on a push and never scheduled, as the CI budget asks of anything that reaches a real vendor.
+- **A workflow of their own, `.github/workflows/vendors.yml`, started by hand**
+  (`-f 'inputs[vendors]=openssh bucket'`, or every vendor), never on a push and never scheduled, as the CI budget asks
+  of anything that reaches a real vendor.
   They are not in `heavy.yml`: those suites need nothing but a runner, and these need the maintainer's accounts and
   secrets, and some spend money in them. A vendor whose settings are not in the repository's secrets fails, naming
   each secret it lacks; nothing is skipped.

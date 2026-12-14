@@ -11,7 +11,7 @@
 # fails, saying so, and the release stands. A version needs its own section in CHANGELOG.md, which becomes the
 # release's notes (decision 0110): rename `## Unreleased` to `## <version> (<date>)` in a commit before starting.
 # And the commit must have passed the heavy suites a release waits on (decision 0174): run Heavy suites on it first
-# with `-f suites="conformance upgrade load"`.
+# with `-f 'inputs[suites]=conformance upgrade load'`.
 #
 # With `rehearse` ticked it makes, packs, sums and signs everything as a release would, installs the CLI from what it
 # packed, and keeps it all as the run's artifact, publishing nothing: no tag, no release, no attestation, nothing on

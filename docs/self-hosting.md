@@ -250,8 +250,12 @@ price by connected servers ($5.00 for the first two, $3.00 for each after, as gr
 as it starts). A team is free until its first app is live; after that, new deploys and a third server wait for a
 card. `weft billing` says where the plan stands, `weft billing checkout` prints a link to pay at and
 `weft billing portal` one to Stripe's own portal; the dashboard has the same on the Team page's Plan tab. Without the
-keys nobody is billed, and a self-hosted control plane never is. The e2e stack runs one against a stand-in for
-Stripe with `WEFT_E2E_STRIPE=1 tools/e2e/up.sh` (`tools/e2e/stripe.mjs`).
+keys nobody is billed, and a self-hosted control plane never is. The webhook reads each checkout session and
+subscription it is sent, so its endpoint sends `checkout.session.completed` and `customer.subscription.created`,
+`.updated` and `.deleted`. Stripe's account needs a business name before Checkout opens, and its customer portal's
+settings saved once before a portal link does. The e2e stack runs one against a stand-in for Stripe with
+`WEFT_E2E_STRIPE=1 tools/e2e/up.sh` (`tools/e2e/stripe.mjs`), and `tools/stripe-test.sh` runs the whole plan against
+Stripe itself with a test mode key and Stripe's CLI.
 
 A hosted control plane holds back what free subdomains attract with three settings, each off when unset (decision
 0088). `WEFT_SIGN_UP_MIN_ACCOUNT_DAYS=30`, beside `WEFT_OPEN_SIGN_UP=1`, gives a team of their own only to someone
