@@ -10,6 +10,10 @@ publish = false
 [lib]
 doctest = false
 
+[features]
+# Runs the BillingProvider contract against Stripe in test mode with the run's key: see `src/account_tests.rs`.
+stripe = []
+
 [dependencies]
 serde_json.workspace = true
 tokio.workspace = true

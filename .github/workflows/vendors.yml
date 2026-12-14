@@ -24,13 +24,21 @@
 #   published when it ends, however it ended; what it could not remove it names in the log. Costs nothing.
 # - posthog: the Analytics contract in a real project. Secret: WEFT_POSTHOG_KEY (the project's API key); variable:
 #   WEFT_POSTHOG_HOST when it is not PostHog's US instance. Sends two events by `weft-contract`, dated 1970.
+# - stripe: the BillingProvider contract in a Stripe account's test mode, each checkout paid at Stripe's own page in
+#   Chrome with Stripe's test card; then tools/stripe-test.sh, the real control plane, agents and router billing a team
+#   through Stripe with its webhook forwarded by Stripe's CLI, through every standing a plan has: paid, its quantity
+#   following the servers, a card declined, paid again, cancelled and paid at a new link. Secret: WEFT_STRIPE_TEST_KEY,
+#   a test mode secret key (sk_test_...); a live key is refused. The account needs a business name (Checkout asks for
+#   one) and its customer portal's settings saved once in test mode (Stripe refuses a portal session until then). Each
+#   case and the run make a product and price of their own, and archive them and delete their customers when they end,
+#   however they ended. Costs nothing: test mode moves no money.
 name: Vendors
 
 on:
   workflow_dispatch:
     inputs:
       vendors:
-        description: "The vendors to run, space-separated (openssh bucket digitalocean hetzner vultr cloudflare route53 posthog), or all"
+        description: "The vendors to run, space-separated (openssh bucket digitalocean hetzner vultr cloudflare route53 posthog stripe), or all"
         required: false
         default: all
 
@@ -369,3 +377,68 @@ jobs:
           tool: cargo-nextest
       - name: The contract
         run: cargo nextest run -p weft-adapter-posthog --features posthog project_tests
+
+  # One run at a time: two runs in one Stripe account would each see the other's events through Stripe's CLI.
+  stripe:
+    if: inputs.vendors == 'all' || contains(inputs.vendors, 'stripe')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: stripe-test-mode
+      cancel-in-progress: false
+    env:
+      WEFT_STRIPE_TEST_KEY: ${{ secrets.WEFT_STRIPE_TEST_KEY }}
+    steps:
+      - name: The account's settings
+        run: |
+          [ -n "$WEFT_STRIPE_TEST_KEY" ] || { echo "::error::set the repository secret WEFT_STRIPE_TEST_KEY (a test mode secret key, sk_test_...) to run Stripe's contract and webhooks"; exit 1; }
+          case "$WEFT_STRIPE_TEST_KEY" in sk_test_*) ;; *) echo "::error::WEFT_STRIPE_TEST_KEY must be a test mode secret key (sk_test_...)"; exit 1 ;; esac
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+      - name: Read the pinned toolchain
+        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      # Stripe's CLI from its newest release, held to the sums the release publishes.
+      - name: Stripe's CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/stripe-cli" && cd "$RUNNER_TEMP/stripe-cli"
+          gh release download --repo stripe/stripe-cli --pattern '*_linux_x86_64.tar.gz' --pattern '*checksums*'
+          archive=$(ls *_linux_x86_64.tar.gz)
+          grep -h " \*\?$archive\$" *checksums* | sha256sum -c -
+          mkdir unpacked && tar -xzf "$archive" -C unpacked
+          cli=$(find "$PWD/unpacked" -type f -name stripe | head -n 1)
+          [ -x "$cli" ] || { echo "::error::no stripe program in $archive"; exit 1; }
+          echo "STRIPE_CLI=$cli" >> "$GITHUB_ENV"
+          "$cli" version
+      # The contract pays at Stripe's own checkout page in Chrome, as a person would, with Stripe's test card.
+      - name: Playwright, to drive Chrome through Stripe's checkout page
+        run: |
+          npm install --silent --no-audit --no-fund --prefix "$RUNNER_TEMP/playwright" playwright-core@1.63.0
+          echo "WEFT_PLAYWRIGHT=$RUNNER_TEMP/playwright/node_modules/playwright-core" >> "$GITHUB_ENV"
+          echo "CHROME_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          mkdir -p target/stripe-test/log && echo "WEFT_STRIPE_PAY_DIR=$PWD/target/stripe-test/log" >> "$GITHUB_ENV"
+      # One case at a time: a case pays, declines and cancels in the account, and waits on what Stripe does next.
+      - name: The contract
+        run: cargo nextest run -p weft-adapter-stripe --features stripe --test-threads 1 account_tests
+      - name: The hosted plan through every standing, by Stripe's own webhooks
+        run: tools/stripe-test.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stripe-logs
+          path: target/stripe-test/log
+          retention-days: 14

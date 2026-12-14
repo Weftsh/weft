@@ -139,5 +139,9 @@ impl BillingProvider for Stripe {
 }
 
 #[cfg(test)]
+#[cfg(feature = "stripe")]
+#[path = "account_tests.rs"]
+mod account_tests;
+#[cfg(test)]
 #[path = "tests.rs"]
 mod tests;

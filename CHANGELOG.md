@@ -197,6 +197,9 @@ The first release, 0.1.0, will hold everything below.
   reach, the server cut off from the control plane, and the server restarting with everything on it killed. Every
   visitor is answered until the restart, the apps come back from what the server kept after it, and each part
   carries on by itself once what it lost is back.
+- The hosted plan is tested against Stripe itself, in test mode, by `tools/stripe-test.sh`: a team pays at Stripe's own
+  checkout page, and its plan follows Stripe's own webhooks as its servers grow, a card is declined and replaced, and
+  the plan is cancelled and paid again at a new link, while its app keeps serving and only new deploys wait for a card.
 - An app whose network on its server ended while it ran (its pasta crashed or was killed) starts again, where it read
   as running and its port took connections that nothing answered.
 - A request for an app its server is starting again, after a restart of the server, waits for it, as for a frozen
