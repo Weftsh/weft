@@ -1,0 +1,155 @@
+# Builds main and deploys it to weft-sh: the control plane and its dashboard at https://app.weft.sh, and the
+# marketing site (web/site) at https://weft.sh, then checks both answer.
+#
+# It starts when CI finishes on main with every gate green (a push, or CI started by hand), and by hand:
+#   gh api -X POST repos/Weftsh/weft/actions/workflows/deploy.yml/dispatches -f ref=main
+# Deploys run one after another, never side by side, and a running one is never cancelled.
+#
+# Secrets: WEFT_DEPLOY_SSH_KEY (a dedicated Ed25519 key in root's authorized_keys on weft-sh, comment
+# weft-gha-deploy) and WEFT_POSTHOG_KEY (the site's public PostHog project key, baked in at build time).
+# Variables: WEFT_DEPLOY_HOST and WEFT_DEPLOY_KNOWN_HOSTS (weft-sh's host key, checked strictly).
+#
+# The agent, router and runtime on weft-sh take their releases themselves, checking Weft's signature on each
+# (decisions 0069 and 0132), so this workflow leaves them alone: it builds and deploys the control plane, the
+# dashboard it serves (WEFT_DASHBOARD_DIR) and the marketing site.
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  NEXT_TELEMETRY_DISABLED: "1"
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+  TARGET: x86_64-unknown-linux-musl
+
+jobs:
+  deploy:
+    # Only a CI run on main that passed, from a push or from CI started by hand; never a pull request's run.
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+
+      - name: The commit being deployed
+        run: git log -1 --format='%H %s'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: web/.node-version
+      - name: pnpm, at the pinned version
+        run: corepack enable && echo "PNPM_STORE=$(cd web && pnpm store path)" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.PNPM_STORE }}
+          key: pnpm-${{ hashFiles('web/pnpm-lock.yaml') }}
+      - run: pnpm install --frozen-lockfile
+        working-directory: web
+
+      - name: The dashboard (web/dashboard, a static export the control plane serves)
+        run: pnpm --dir dashboard run build
+        working-directory: web
+
+      - name: The marketing site (web/site), pointed at app.weft.sh
+        env:
+          PUBLIC_SIGN_IN_URL: https://app.weft.sh/v1/auth/github
+          PUBLIC_REPORT_URL: https://app.weft.sh/report
+          PUBLIC_POSTHOG_KEY: ${{ secrets.WEFT_POSTHOG_KEY }}
+          PUBLIC_POSTHOG_HOST: https://us.i.posthog.com
+        run: |
+          [ -n "$PUBLIC_POSTHOG_KEY" ] || { echo "::error::the WEFT_POSTHOG_KEY secret is not set"; exit 1; }
+          pnpm --dir site run build
+          grep -q 'https://app.weft.sh/v1/auth/github' web/site/dist/index.html
+          grep -q 'https://app.weft.sh/report' web/site/dist/index.html
+
+      - name: The toolchain pinned in rust-toolchain.toml, for the target
+        run: rustup show active-toolchain && rustup target add "$TARGET"
+      - uses: taiki-e/setup-cross-toolchain-action@v1
+        with:
+          target: x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: deploy
+          cache-targets: "false"
+      - name: The control plane, as Release builds it
+        run: |
+          target_flags="CARGO_TARGET_$(echo "$TARGET" | tr 'a-z-' 'A-Z_')_RUSTFLAGS"
+          export RUSTFLAGS="${!target_flags:-} --remap-path-prefix=$GITHUB_WORKSPACE=/weft --remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$HOME/.rustup=/rustup"
+          cargo build --release --locked --target "$TARGET" -p weft-control-plane
+          file "target/$TARGET/release/weft-control-plane"
+
+      - name: Pack what is deployed
+        run: |
+          mkdir -p dist/site dist/dashboard
+          cp "target/$TARGET/release/weft-control-plane" dist/
+          cp -a web/site/dist/. dist/site/
+          cp -a web/dashboard/out/. dist/dashboard/
+          tar -C dist -czf deploy.tgz .
+          sha256sum deploy.tgz | tee deploy.tgz.sha256
+          ls -l dist dist/site dist/dashboard | head -40
+
+      - name: SSH, strictly to weft-sh's known host key
+        env:
+          DEPLOY_KEY: ${{ secrets.WEFT_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ vars.WEFT_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ vars.WEFT_DEPLOY_HOST }}
+        run: |
+          [ -n "$DEPLOY_KEY" ] && [ -n "$KNOWN_HOSTS" ] && [ -n "$DEPLOY_HOST" ] || {
+            echo "::error::WEFT_DEPLOY_SSH_KEY, WEFT_DEPLOY_KNOWN_HOSTS and WEFT_DEPLOY_HOST must all be set"; exit 1; }
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/weft_deploy
+          chmod 600 ~/.ssh/weft_deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          echo "DEPLOY_HOST=$DEPLOY_HOST" >> "$GITHUB_ENV"
+
+      - name: Upload and deploy
+        run: |
+          opts=(-i "$HOME/.ssh/weft_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o BatchMode=yes)
+          dir="/tmp/weft-deploy-$GITHUB_RUN_ID"
+          ssh "${opts[@]}" "root@$DEPLOY_HOST" "mkdir -p '$dir'"
+          scp "${opts[@]}" deploy.tgz deploy.tgz.sha256 .github/deploy/install.sh "root@$DEPLOY_HOST:$dir/"
+          ssh "${opts[@]}" "root@$DEPLOY_HOST" "bash '$dir/install.sh' '$dir' '$GITHUB_SHA'"
+
+      - name: Health checks
+        run: |
+          check() { # url, expected body (optional)
+            local url=$1 want=${2:-} code body
+            for i in $(seq 1 30); do
+              body=$(curl -sS --max-time 10 -o /tmp/body -w '%{http_code}' "$url" || true)
+              code=$body
+              if [ "$code" = 200 ] && { [ -z "$want" ] || grep -qx "$want" /tmp/body; }; then
+                echo "ok: $url -> 200${want:+ $want}"; return 0
+              fi
+              sleep 2
+            done
+            echo "::error::$url answered $code after 30 tries"; return 1
+          }
+          check https://app.weft.sh/healthz ok
+          check https://app.weft.sh/
+          check https://weft.sh/
+          # /tmp/body now holds weft.sh's home page.
+          grep -q 'https://app.weft.sh/v1/auth/github' /tmp/body && echo "ok: weft.sh links to app.weft.sh sign-in"
+
+      - name: Forget the deploy key
+        if: always()
+        run: rm -f ~/.ssh/weft_deploy
