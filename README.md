@@ -7,8 +7,9 @@ pick a repository, and get a URL. Every push deploys. Every branch gets its own 
 Idle previews freeze and wake on the next visit, so one small server holds many projects. Your code, builds and files
 stay on your servers and in your own S3 bucket.
 
-> **Status: pre-alpha.** What this page describes works today and is tested end to end ([docs/e2e.md](docs/e2e.md)),
-> but expect it to change before 1.0.
+> **Status: 0.1.0, released.** The hosted Weft is live: the site and docs at [weft.sh](https://weft.sh), the
+> dashboard and control plane at [app.weft.sh](https://app.weft.sh). What this page describes works today and is
+> tested end to end ([docs/e2e.md](docs/e2e.md)).
 
 ## What you get
 
@@ -28,9 +29,10 @@ stay on your servers and in your own S3 bucket.
 
 ## Quick start
 
-### Hosted (opening soon)
+### Hosted
 
-The quickest way to start will be [weft.sh](https://weft.sh): Weft runs the control plane, and your apps run on your
+The quickest way to start is the hosted Weft: [weft.sh](https://weft.sh) introduces it, and you sign in with GitHub at
+[app.weft.sh](https://app.weft.sh). Weft runs the control plane, and your apps run on your
 servers. Sign in with GitHub, connect a server (or let Weft create one in your cloud account), and pick a repository.
 It is $5 a month including two servers, $3 for each server after that, and needs no card until your first app is live.
 
@@ -54,7 +56,7 @@ Install the `weft` command (Linux or macOS, x86-64 or arm64):
 curl -fsSL https://github.com/Weftsh/weft/releases/latest/download/install.sh | sh
 ```
 
-Then point it at your control plane, connect a server, and deploy:
+Then point it at your control plane (`https://app.weft.sh` for the hosted one), connect a server, and deploy:
 
 ```sh
 export WEFT_API_URL=https://<your control plane>
