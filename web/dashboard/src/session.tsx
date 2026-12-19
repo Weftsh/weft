@@ -8,6 +8,7 @@ import { Button, buttonClass, Card, Notice, Words } from "@weft/ui";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { AgentBridge } from "./agent-bridge.tsx";
+import { later } from "./later.tsx";
 import { SERVERS_HREF, teamHref } from "./links.ts";
 import { Navigation } from "./navigation.tsx";
 import { asApiError, keptAnswer, read } from "./use-operation.ts";
@@ -46,6 +47,8 @@ export function useSession(): Session {
   }, []);
   return session;
 }
+
+const FeedbackModal = later(() => import("./feedback-modal.tsx").then((m) => m.FeedbackModal), true);
 
 function SignOut() {
   return (
@@ -118,6 +121,7 @@ function Header({ login, signedIn, page }: { login?: string | undefined; signedI
 /** The page's frame; `children` is drawn only for a member, with who they are. */
 export function Shell({ children, page = "projects" }: { children: (me: WhoAmI) => ReactNode; page?: Page }) {
   const session = useSession();
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const signedIn = session.state === "member" || session.state === "on-no-team";
   return (
     <>
@@ -144,6 +148,14 @@ export function Shell({ children, page = "projects" }: { children: (me: WhoAmI) 
         {session.state === "unreachable" ? <Notice tone="error">{session.message}</Notice> : null}
         {session.state === "member" ? children(session.me) : null}
       </main>
+      {session.state === "member" ? (
+        <footer className="mx-auto flex max-w-5xl justify-end px-4 pb-8">
+          <Button type="button" variant="ghost" size="sm" onClick={() => setFeedbackOpen(true)}>
+            Feedback
+          </Button>
+        </footer>
+      ) : null}
+      {feedbackOpen ? <FeedbackModal onClose={() => setFeedbackOpen(false)} /> : null}
     </>
   );
 }

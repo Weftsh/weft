@@ -10,6 +10,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - The Pricing page's Teams plan says "Email for pricing" where it showed the mockups' placeholder, "[Team price]".
   Its "Talk to us" button still leads to the repository.
 
+### Dashboard
+
+- In-app dashboard feedback: signed-in members can submit bug reports, feature ideas, or general feedback from a lightweight Feedback modal in the dashboard. Submissions post same origin to `POST /v1/feedback` (strict CSP intact; origin, session, size, and rate-limit checked) and forward to PostHog as `weft_feedback_submitted` labeled `product: weft`, `source: weft-frontend`, and `surface: dashboard`, attributed by team with query strings stripped and no personal login or email.
 ### Errors
 
 - Where the operator set a PostHog key, errors go to PostHog's error tracking, labeled so they are told from other

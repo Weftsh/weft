@@ -212,7 +212,7 @@ struct ClientError {
 
 /// Whether a request came from a page on this control plane: a browser says so in `Sec-Fetch-Site`, and sends
 /// `Origin` with a POST. A request with neither is no browser's and is refused too.
-fn same_origin(headers: &HeaderMap, public_url: &str) -> bool {
+pub(crate) fn same_origin(headers: &HeaderMap, public_url: &str) -> bool {
     if let Some(site) = headers.get("sec-fetch-site").and_then(|v| v.to_str().ok()) {
         return site == "same-origin";
     }
