@@ -76,11 +76,14 @@ jobs:
           PUBLIC_REPORT_URL: https://app.weft.sh/report
           PUBLIC_POSTHOG_KEY: ${{ secrets.WEFT_POSTHOG_KEY }}
           PUBLIC_POSTHOG_HOST: https://us.i.posthog.com
+        # pnpm runs from web/, whose package.json pins its version (as release.yml's dashboard job does): from the
+        # repo's root, `pnpm --dir site` looked for ./site, which does not exist (Deploy run 50524990188 failed here).
+        working-directory: web
         run: |
           [ -n "$PUBLIC_POSTHOG_KEY" ] || { echo "::error::the WEFT_POSTHOG_KEY secret is not set"; exit 1; }
           pnpm --dir site run build
-          grep -q 'https://app.weft.sh/v1/auth/github' web/site/dist/index.html
-          grep -q 'https://app.weft.sh/report' web/site/dist/index.html
+          grep -q 'https://app.weft.sh/v1/auth/github' site/dist/index.html
+          grep -q 'https://app.weft.sh/report' site/dist/index.html
 
       - name: The toolchain pinned in rust-toolchain.toml, for the target
         run: rustup show active-toolchain && rustup target add "$TARGET"
@@ -123,12 +126,14 @@ jobs:
           echo "DEPLOY_HOST=$DEPLOY_HOST" >> "$GITHUB_ENV"
 
       - name: Upload and deploy
+        env:
+          DEPLOY_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
         run: |
           opts=(-i "$HOME/.ssh/weft_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o BatchMode=yes)
           dir="/tmp/weft-deploy-$GITHUB_RUN_ID"
           ssh "${opts[@]}" "root@$DEPLOY_HOST" "mkdir -p '$dir'"
           scp "${opts[@]}" deploy.tgz deploy.tgz.sha256 .github/deploy/install.sh "root@$DEPLOY_HOST:$dir/"
-          ssh "${opts[@]}" "root@$DEPLOY_HOST" "bash '$dir/install.sh' '$dir' '$GITHUB_SHA'"
+          ssh "${opts[@]}" "root@$DEPLOY_HOST" "bash '$dir/install.sh' '$dir' '$DEPLOY_SHA'"
 
       - name: Health checks
         run: |
