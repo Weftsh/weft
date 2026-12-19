@@ -5,6 +5,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### The site
+
+- The Pricing page's Teams plan says "Email for pricing" where it showed the mockups' placeholder, "[Team price]".
+  Its "Talk to us" button still leads to the repository.
+
 ### Errors
 
 - Where the operator set a PostHog key, errors go to PostHog's error tracking, labeled so they are told from other

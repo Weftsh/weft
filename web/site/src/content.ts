@@ -240,8 +240,8 @@ export const PRICING = {
     {
       id: "teams",
       name: "Teams",
-      // Open in the PRD (Weft lineup: per-product tiers by team size): a placeholder, never an invented price.
-      price: "[Team price]",
+      // No public Teams price (Weft lineup: per-product tiers by team size): said as it is, never an invented price.
+      price: "Email for pricing",
       unit: "",
       badge: "",
       body: "For companies that need access control and audit trails across many projects.",
