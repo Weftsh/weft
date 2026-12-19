@@ -30,6 +30,10 @@ async fn main() -> anyhow::Result<()> {
     // Each job's lines in its span, and its telemetry event, as product analytics too where a PostHog key is set.
     let telemetry = weft_control_plane::telemetry::init()?;
     let config = Config::from_env(|key| std::env::var(key).ok())?;
+    // Panics go to error tracking too, where a PostHog key is set.
+    if let Some(posthog) = &config.posthog {
+        weft_control_plane::errors::report_panics(&posthog.host, &posthog.key);
+    }
     // Every key the control plane derives from WEFT_SECRET_KEY, and the key beside it while it changes (decision 0176);
     // without one, keys that live as long as this process.
     let keys = SecretKeys::from_env(config.secret_key.as_deref(), |key| std::env::var(key).ok())?;

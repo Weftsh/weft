@@ -18,7 +18,7 @@ pub(super) const AGENT_TOKEN: &str = "agent-token-agent-token-agent-token";
 
 pub(super) type State = AppState<InMemory>;
 
-pub(super) fn state() -> State {
+pub(crate) fn state() -> State {
     let config = Config {
         listen: "127.0.0.1:0".parse().unwrap(),
         platform_domain: "weft.test".to_owned(),

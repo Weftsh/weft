@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 
 import "./globals.css";
+import { ErrorReporting } from "../src/error-reporting.tsx";
 
 export const metadata: Metadata = {
   title: "Weft",
@@ -19,7 +20,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             styles as constructed style sheets, which the policy allows, rather than as <style> elements. */}
         <meta property="csp-nonce" />
       </head>
-      <body className="min-h-dvh font-sans antialiased">{children}</body>
+      <body className="min-h-dvh font-sans antialiased">
+        <ErrorReporting>{children}</ErrorReporting>
+      </body>
     </html>
   );
 }

@@ -99,7 +99,15 @@ function onClick(event: MouseEvent): void {
 
 async function loadPostHog(): Promise<void> {
   const { default: client } = await import("posthog-js");
-  client.init(POSTHOG_KEY, { api_host: POSTHOG_HOST, capture_pageview: true, person_profiles: "identified_only" });
+  client.init(POSTHOG_KEY, {
+    api_host: POSTHOG_HOST,
+    capture_pageview: true,
+    person_profiles: "identified_only",
+    // Uncaught errors and unhandled rejections go to error tracking (PostHog's `$exception`).
+    capture_exceptions: true,
+  });
+  // Every event from the site says where it came from, so its errors are told from other products' in one project.
+  client.register({ product: "weft", source: "weft-frontend", surface: "site", app: "weft" });
   posthog = client;
   for (const { event, properties } of events) client.capture(event, properties);
   client.onFeatureFlags(() => {

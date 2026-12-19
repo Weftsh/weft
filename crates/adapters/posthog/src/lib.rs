@@ -12,6 +12,37 @@ use weft_ports::{Analytics, AnalyticsError};
 /// operation sends one, and a pool of threads held by a silent PostHog would leave none for S3 or GitHub.
 const CALL_LIMIT: Duration = Duration::from_secs(10);
 
+/// The product every event names, in `app`.
+pub const APP: &str = "weft";
+/// Where the control plane's own events come from, in `source`.
+pub const BACKEND: &str = "weft-backend";
+/// Where the dashboard's browser errors come from, in `source`.
+pub const FRONTEND: &str = "weft-frontend";
+/// PostHog's event for an error (its error tracking).
+pub const EXCEPTION: &str = "$exception";
+/// The property of an `$exception` holding its exceptions, as a JSON list.
+pub const EXCEPTION_LIST: &str = "$exception_list";
+
+/// One exception as PostHog's error tracking reads it: its type, its message, and where it happened.
+#[must_use]
+pub fn exception_list(kind: &str, value: &str, handled: bool, context: &[(&str, String)]) -> String {
+    let frames: Vec<Value> = context
+        .iter()
+        .map(|(name, text)| json!({ "platform": "custom", "function": name, "filename": text }))
+        .collect();
+    let mut exception = json!({
+        "type": kind,
+        "value": value,
+        "mechanism": { "handled": handled, "type": "generic" },
+    });
+    if !frames.is_empty()
+        && let Some(object) = exception.as_object_mut()
+    {
+        object.insert("stacktrace".to_owned(), json!({ "type": "raw", "frames": frames }));
+    }
+    Value::Array(vec![exception]).to_string()
+}
+
 #[derive(Debug, Clone)]
 pub struct PostHog {
     host: String,
@@ -37,8 +68,22 @@ impl PostHog {
         let batch: Vec<Value> = events
             .iter()
             .map(|e| {
-                let properties: Map<String, Value> =
+                let mut properties: Map<String, Value> =
                     e.properties.iter().map(|(k, v)| (k.clone(), Value::String(v.clone()))).collect();
+                // Every event says it came from Weft's control plane, so errors and product events can be told from
+                // other products' in one PostHog project. An event the dashboard's browser sent through the control
+                // plane says so itself (`source: weft-frontend`).
+                properties.entry("app").or_insert_with(|| Value::String(APP.to_owned()));
+                properties.insert("product".to_owned(), Value::String(APP.to_owned()));
+                properties.entry("source").or_insert_with(|| Value::String(BACKEND.to_owned()));
+                // PostHog's error tracking reads `$exception_list` as a list, not as text: an exception carries it
+                // as JSON in its properties, and it is sent as the list it is.
+                if e.event == EXCEPTION
+                    && let Some(Value::String(list)) = properties.get(EXCEPTION_LIST)
+                    && let Ok(list @ Value::Array(_)) = serde_json::from_str::<Value>(list)
+                {
+                    properties.insert(EXCEPTION_LIST.to_owned(), list);
+                }
                 json!({
                     "event": e.event,
                     "distinct_id": e.distinct_id,
@@ -48,6 +93,27 @@ impl PostHog {
             })
             .collect();
         json!({ "api_key": self.key, "batch": batch })
+    }
+}
+
+impl PostHog {
+    /// Sends `events` now, on this thread, waiting at most `limit`: for a process that is about to die, as in a
+    /// panic hook, where nothing spawned would run. Answers whether PostHog took them.
+    #[must_use]
+    pub fn send_blocking(&self, events: &[Captured], limit: Duration) -> bool {
+        if events.is_empty() {
+            return true;
+        }
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .timeout_global(Some(limit))
+            .max_redirects(0)
+            .build()
+            .into();
+        matches!(
+            agent.post(&format!("{}/batch/", self.host)).send_json(self.body(events)),
+            Ok(response) if (200..=299).contains(&response.status().as_u16())
+        )
     }
 }
 
