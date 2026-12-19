@@ -26,8 +26,8 @@ const EVERY_MS = 20_000;
 
 function Periods({ name, current }: { name: string; current: Period }) {
   return (
-    <nav aria-label="How far back">
-      <ul className="flex rounded-md border border-border bg-card p-0.5 text-sm">
+    <nav aria-label="How far back" className="max-w-full">
+      <ul className="flex flex-wrap rounded-md border border-border bg-card p-0.5 text-sm">
         {PERIODS.map((period) => (
           <li key={period.hours}>
             <a

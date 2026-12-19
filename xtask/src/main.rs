@@ -10,6 +10,7 @@ mod changelog;
 mod containers;
 mod coverage;
 mod dashboard;
+mod deploy_scripts;
 mod fuzz;
 mod gates;
 mod images;

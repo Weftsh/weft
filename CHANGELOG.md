@@ -5,6 +5,13 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Testing and deploy verification
+
+- Browser E2E scenarios for the dashboard's Feedback dialog (`specs/features/dashboard/feedback.feature`) verify a single visible button at desktop (1280px) and phone (375px) widths, submission payload and success/error states, accessibility, and zero horizontal overflow.
+- Phone viewport browser checks for both the marketing site and the dashboard now run at 375px width.
+- `README.md` is now a tracked marketing-site input in `xtask`, with a unit test holding every source file in `web/site/src/docs-links.mjs` to the site gate.
+- Added `.github/deploy/verify-live.sh` for comprehensive live production checks (pages, OpenAPI, assets, signed-out POST checks on `/v1/feedback` and `/v1/client-errors`, and optional deployed SHA verification) plus automated `bash -n` and temp-dir swap/rollback tests for `.github/deploy/install.sh`.
+
 ### The site
 
 - The Pricing page's Teams plan says "Email for pricing" where it showed the mockups' placeholder, "[Team price]".

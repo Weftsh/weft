@@ -12,7 +12,7 @@ export const { Given, When, Then, Before } = createBdd();
 /** Every page the site serves, as its own list says. */
 export const PATHS = Object.values(PAGES).map((page) => page.path);
 export const DESKTOP = { width: 1280, height: 900 };
-export const PHONE = { width: 390, height: 844 };
+export const PHONE = { width: 375, height: 844 };
 /** The repository, as the site links its files, and where they are in this checkout. */
 export const REPO = "https://github.com/weftsh/weft/blob/main/";
 export const ROOT = new URL("../../../../", import.meta.url);

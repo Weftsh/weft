@@ -15,9 +15,10 @@ const CHROME: &str = "/usr/bin/google-chrome";
 
 /// Inputs of the site that move one page or none: each guide is rendered at a page of its own and read by no other
 /// (`web/site/src/pages/docs/[guide].astro`), and the agent skill is served as text, which Lighthouse never judges.
-const ONE_PAGE: [(&str, Option<&str>); 3] = [
+const ONE_PAGE: [(&str, Option<&str>); 4] = [
     ("docs/guide.md", Some("/docs/guide")),
     ("docs/self-hosting.md", Some("/docs/self-hosting")),
+    ("README.md", Some("/docs")),
     ("skills/", None),
 ];
 
@@ -107,6 +108,7 @@ mod tests {
     #[test]
     fn judges_only_the_page_a_guide_renders() {
         assert_eq!(of(&["docs/guide.md"]), Pages::Only(BTreeSet::from(["/docs/guide"])));
+        assert_eq!(of(&["README.md"]), Pages::Only(BTreeSet::from(["/docs"])));
         assert_eq!(
             of(&["docs/self-hosting.md", "docs/guide.md"]),
             Pages::Only(BTreeSet::from(["/docs/guide", "/docs/self-hosting"]))

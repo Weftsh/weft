@@ -375,5 +375,8 @@ fn a_laptop_leaves_out_every_crate_it_cannot_test_not_only_the_last() {
     assert_eq!(scope, crates(&["weft-domain"]));
 }
 
+#[path = "affected_docs_tests.rs"]
+mod docs_links;
+
 #[path = "affected_xtask_tests.rs"]
 mod xtask_code;

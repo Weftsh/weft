@@ -11,7 +11,7 @@ import { asOperator, test } from "./fixtures.ts";
 const { Given, When, Then } = createBdd(test);
 
 const DESKTOP = { width: 1280, height: 800 };
-const PHONE = { width: 390, height: 844 };
+const PHONE = { width: 375, height: 844 };
 
 Given("octocat is a member of the team", async ({ request }) => {
   await asOperator(request, "POST", "/v1/members", { login: "octocat" });
