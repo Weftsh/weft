@@ -5,6 +5,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+## 0.1.0 (2026-12-19)
+
 The first release, 0.1.0, will hold everything below.
 
 ### Deploys
