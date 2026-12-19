@@ -57,21 +57,24 @@ where
     }
 
     /// A link to pay for the plan at, under the team's billing lock.
-    pub async fn checkout(&self, team: &TeamId) -> Result<Checkout, PlanError> {
+    pub async fn checkout(&self, team: &TeamId, promo_code: Option<&str>) -> Result<Checkout, PlanError> {
         let lock = self.store.lock_billing(team).await?;
-        let answer = self.checkout_held(team).await;
+        let answer = self.checkout_held(team, promo_code).await;
         self.store.unlock_billing(lock).await;
         answer
     }
 
-    async fn checkout_held(&self, team: &TeamId) -> Result<Checkout, PlanError> {
+    async fn checkout_held(&self, team: &TeamId, promo_code: Option<&str>) -> Result<Checkout, PlanError> {
+        let promo_code = promo_code.map(str::trim).filter(|s| !s.is_empty());
         let mut billing = self.billing(team).await?;
         if billing.standing.is_on() {
             return Err(PlanError::AlreadyOn);
         }
         if let Some(id) = billing.checkout.clone() {
             match self.stripe.checkout(&id).await {
-                Ok(CheckoutSession { state: CheckoutState::Open, url: Some(url), .. }) => {
+                Ok(CheckoutSession { state: CheckoutState::Open, url: Some(url), .. })
+                    if promo_code.is_none() =>
+                {
                     return Ok(Checkout::Pay(url));
                 }
                 Ok(done) if done.state == CheckoutState::Complete => {
@@ -118,6 +121,7 @@ where
                 price: self.price.to_owned(),
                 quantity,
                 customer: billing.customer.clone(),
+                promo_code: promo_code.map(str::to_owned),
                 success_url: self.paid_url.to_owned(),
                 cancel_url: self.return_url.to_owned(),
             })

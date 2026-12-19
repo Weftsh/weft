@@ -45,3 +45,17 @@ Feature: The dashboard: the team's plan
     When I open the plan where the control plane bills, signed in as "plan-looks"
     Then axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
+
+  Scenario: A 100% off forever promo code skips collecting a card, while a temporary promo still requires one
+    When I open the plan where the control plane bills, signed in as "plan-promo"
+    And I start checkout with promo code "NOPE"
+    Then I see "Promotion code not found or inactive"
+    When I start checkout with promo code "FIRSTMONTH"
+    Then Stripe asks for a card at checkout
+    When I go back to Weft from Stripe
+    And I start checkout with promo code "ADMINREMIX"
+    Then Stripe skips asking for a card at checkout
+    When I finish checkout at Stripe
+    Then I see "On: 1 server, $5.00 a month"
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone

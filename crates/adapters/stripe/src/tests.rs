@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::Router;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use serde_json::{Value, json};
@@ -15,13 +15,14 @@ use weft_testkit::billing_provider::StripeHost;
 use super::*;
 
 const KEY: &str = "sk_test_stand_in";
-const PLAN: &str = "price_plan";
+pub(super) const PLAN: &str = "price_plan";
 
 #[derive(Debug, Default)]
-struct Account {
-    sessions: BTreeMap<String, Value>,
+pub(super) struct Account {
+    pub(super) sessions: BTreeMap<String, Value>,
     subscriptions: BTreeMap<String, Value>,
     customers: Vec<String>,
+    pub(super) promo_codes: Vec<Value>,
     next: u64,
 }
 
@@ -32,10 +33,10 @@ impl Account {
     }
 }
 
-type Shared = Arc<Mutex<Account>>;
+pub(super) type Shared = Arc<Mutex<Account>>;
 type Answer = (StatusCode, axum::Json<Value>);
 
-fn held(account: &Shared) -> std::sync::MutexGuard<'_, Account> {
+pub(super) fn held(account: &Shared) -> std::sync::MutexGuard<'_, Account> {
     account.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -108,6 +109,26 @@ async fn price(State(_): State<Shared>, headers: HeaderMap, Path(id): Path<Strin
     )
 }
 
+async fn promotion_codes(
+    State(account): State<Shared>,
+    headers: HeaderMap,
+    Query(query): Query<Vec<(String, String)>>,
+) -> Answer {
+    if let Err(no) = allowed(&headers) {
+        return no;
+    }
+    let code = query.iter().find(|(k, _)| k == "code").map(|(_, v)| v.as_str()).unwrap_or_default();
+    let active_only = query.iter().any(|(k, v)| k == "active" && v == "true");
+    let data: Vec<Value> = held(&account)
+        .promo_codes
+        .iter()
+        .filter(|p| p["code"].as_str().is_some_and(|c| c.eq_ignore_ascii_case(code)))
+        .filter(|p| !active_only || p["active"].as_bool() == Some(true))
+        .cloned()
+        .collect();
+    ok(json!({ "object": "list", "data": data }))
+}
+
 async fn start_checkout(State(account): State<Shared>, headers: HeaderMap, body: String) -> Answer {
     if let Err(no) = allowed(&headers) {
         return no;
@@ -119,6 +140,9 @@ async fn start_checkout(State(account): State<Shared>, headers: HeaderMap, body:
     if asked.get("line_items[0][price]").map(String::as_str) != Some(PLAN) {
         return refused("No such price");
     }
+    if asked.contains_key("allow_promotion_codes") && asked.contains_key("discounts[0][promotion_code]") {
+        return refused("You may only specify one of these parameters: allow_promotion_codes, discounts");
+    }
     let mut account = held(&account);
     let id = account.id("cs");
     let session = json!({ "id": id, "object": "checkout.session", "status": "open",
@@ -127,7 +151,9 @@ async fn start_checkout(State(account): State<Shared>, headers: HeaderMap, body:
         "subscription": null, "metadata": {},
         "x_quantity": asked.get("line_items[0][quantity]").and_then(|q| q.parse::<u64>().ok()),
         "x_team": asked.get("subscription_data[metadata][weft_team]"),
-        "x_allow_promotion_codes": asked.get("allow_promotion_codes") });
+        "x_allow_promotion_codes": asked.get("allow_promotion_codes"),
+        "x_payment_method_collection": asked.get("payment_method_collection"),
+        "x_discount_promotion_code": asked.get("discounts[0][promotion_code]") });
     account.sessions.insert(id, session.clone());
     ok(session)
 }
@@ -205,9 +231,9 @@ async fn portal(State(account): State<Shared>, headers: HeaderMap, body: String)
 }
 
 /// The stand-in and the adapter pointed at it, which a test pays at and moves as Stripe would.
-struct Hosted {
-    stripe: Stripe,
-    account: Shared,
+pub(super) struct Hosted {
+    pub(super) stripe: Stripe,
+    pub(super) account: Shared,
 }
 
 impl BillingProvider for Hosted {
@@ -278,6 +304,7 @@ impl StripeHost for Hosted {
 async fn serve(account: Shared) -> String {
     let app = Router::new()
         .route("/v1/prices/{id}", get(price))
+        .route("/v1/promotion_codes", get(promotion_codes))
         .route("/v1/checkout/sessions", post(start_checkout))
         .route("/v1/checkout/sessions/{id}", get(read_checkout))
         .route("/v1/subscriptions/{id}", get(read_subscription).post(update_subscription).delete(cancel))
@@ -289,13 +316,13 @@ async fn serve(account: Shared) -> String {
     base
 }
 
-async fn make() -> (Hosted, ()) {
+pub(super) async fn make() -> (Hosted, ()) {
     let account = Shared::default();
     let base = serve(Arc::clone(&account)).await;
     (Hosted { stripe: Stripe::at(&base, KEY), account }, ())
 }
 
-fn run<F: std::future::Future>(future: F) -> F::Output {
+pub(super) fn run<F: std::future::Future>(future: F) -> F::Output {
     tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap().block_on(future)
 }
 
@@ -335,29 +362,5 @@ fn never_follows_a_redirect_off_its_api() {
         let vendor = weft_testkit::redirect::Redirecting::start();
         assert!(Stripe::at(&vendor.url, KEY).price("price_plan").await.is_err());
         vendor.assert_nothing_followed();
-    });
-}
-
-#[test]
-fn lets_a_team_type_a_promotion_code_at_checkout() {
-    run(async {
-        let (hosted, ()) = make().await;
-        let session = hosted
-            .stripe
-            .start_checkout(&weft_ports::NewCheckout {
-                price: PLAN.to_owned(),
-                quantity: 2,
-                team: weft_domain::TeamId::parse("team_promo").unwrap(),
-                customer: None,
-                success_url: "https://weft.test/team?paid".to_owned(),
-                cancel_url: "https://weft.test/team".to_owned(),
-            })
-            .await
-            .unwrap();
-        let stored = held(&hosted.account).sessions.get(&session.id).cloned().unwrap();
-        assert_eq!(
-            stored["x_allow_promotion_codes"], "true",
-            "Stripe's page offers the promotion code field"
-        );
     });
 }

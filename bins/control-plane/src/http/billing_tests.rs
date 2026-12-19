@@ -195,3 +195,22 @@ async fn an_agent_token_is_refused_billing() {
     }
     assert_eq!(stripe.sessions_for(&TeamId::first()), [], "no checkout was made");
 }
+
+#[tokio::test]
+async fn checkout_forwards_promo_code_and_refuses_unknown_codes_with_400() {
+    let (app, stripe) = billing();
+    let (status, first) = authed(&app, Method::POST, "/v1/billing/checkout", None).await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    let (status, with_promo) =
+        authed(&app, Method::POST, "/v1/billing/checkout", Some(json!({"promo_code": "ADMINREMIX"}))).await;
+    assert_eq!(status, StatusCode::OK, "{with_promo}");
+    assert_ne!(with_promo["url"], first["url"], "a promo code makes a fresh session");
+    let sessions = stripe.sessions_for(&TeamId::first());
+    assert_eq!(sessions.len(), 2);
+    assert_eq!(stripe.asked_for(&sessions[1].id).unwrap().promo_code.as_deref(), Some("ADMINREMIX"));
+    let (status, refused) =
+        authed(&app, Method::POST, "/v1/billing/checkout", Some(json!({"promo_code": "INVALID"}))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    assert_eq!(refused["code"], "invalid_input");
+    assert!(refused["message"].as_str().unwrap_or_default().contains("Promotion code not found or inactive"));
+}

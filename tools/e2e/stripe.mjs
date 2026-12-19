@@ -19,6 +19,10 @@ import crypto from "node:crypto";
 import http from "node:http";
 
 const VERSION = "2025-03-31.basil";
+const PROMOS = [
+  { id: "promo_forever_100", code: "ADMINREMIX", active: true, coupon: { id: "c_forever_100", valid: true, percent_off: 100, duration: "forever" } },
+  { id: "promo_once_100", code: "FIRSTMONTH", active: true, coupon: { id: "c_once_100", valid: true, percent_off: 100, duration: "once" } },
+];
 const PRICE = {
   id: "price_weft_plan", object: "price", currency: "usd", billing_scheme: "tiered", tiers_mode: "graduated",
   recurring: { interval: "month", usage_type: "licensed" },
@@ -122,7 +126,16 @@ async function api(req, res, url) {
   if (req.method === "GET" && path.startsWith("/v1/prices/")) {
     return path === `/v1/prices/${PRICE.id}` ? send(res, 200, PRICE) : missing(res, `price: '${path.slice(11)}'`);
   }
+  if (req.method === "GET" && path === "/v1/promotion_codes") {
+    const code = (asked.get("code") ?? "").toUpperCase();
+    const activeOnly = asked.get("active") === "true";
+    const data = PROMOS.filter((p) => p.code.toUpperCase() === code && (!activeOnly || p.active));
+    return send(res, 200, { object: "list", data });
+  }
   if (req.method === "POST" && path === "/v1/checkout/sessions") {
+    if (asked.get("allow_promotion_codes") && asked.get("discounts[0][promotion_code]")) {
+      return refuse(res, 400, "You may only specify one of these parameters: allow_promotion_codes, discounts");
+    }
     if (asked.get("mode") !== "subscription") return refuse(res, 400, "mode must be subscription");
     if (asked.get("line_items[0][price]") !== PRICE.id) return missing(res, `price: '${asked.get("line_items[0][price]")}'`);
     const customer = asked.get("customer");
@@ -134,6 +147,7 @@ async function api(req, res, url) {
       success_url: asked.get("success_url"), cancel_url: asked.get("cancel_url"),
       x_quantity: Number(asked.get("line_items[0][quantity]") ?? 1),
       x_team: asked.get("subscription_data[metadata][weft_team]"),
+      x_payment_method_collection: asked.get("payment_method_collection") ?? "always",
     };
     sessions.set(sid, session);
     return send(res, 200, shownSession(session));
@@ -187,8 +201,11 @@ async function pages(req, res, url) {
   if (session && req.method === "GET") {
     if (session.status !== "open") return page(res, "Checkout", `<p>This checkout session is no longer open.</p>`);
     const dollars = (monthly(session.x_quantity) / 100).toFixed(2);
-    return page(res, "Pay Weft", `<h1>Weft plan</h1><p>$${dollars} a month for ${session.x_quantity} ` +
-      `server${session.x_quantity === 1 ? "" : "s"}, card 4242 4242 4242 4242.</p>` +
+    const cardLine = session.x_payment_method_collection === "if_required"
+      ? "no card required ($0 forever)."
+      : "card 4242 4242 4242 4242.";
+    return page(res, "Pay Weft", `<h1>Weft plan</h1><p>${dollars} a month for ${session.x_quantity} ` +
+      `server${session.x_quantity === 1 ? "" : "s"}, ${cardLine}</p>` +
       `<form method="post"><button>Pay</button></form><p><a href="${escape(session.cancel_url)}">Back to Weft</a></p>`);
   }
   if (session && req.method === "POST" && session.status === "open") {

@@ -363,6 +363,10 @@ Get a Stripe Checkout link to pay for the plan at: $5 a month with 2 servers, $3
 - MCP tool: `start_checkout`
 - Token: a person's or the operator's; never an agent token
 
+| Input | | What it is |
+| --- | --- | --- |
+| `promo_code` | optional | Optional Stripe promotion code; only a 100% off forever code skips collecting a card |
+
 ## `weft billing portal`
 
 Get a link to Stripe's billing portal, where the card is changed, invoices read and the plan cancelled.

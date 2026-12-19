@@ -89,6 +89,37 @@ pub(crate) fn subscription(value: &Value) -> Result<Subscription, BillingError> 
     })
 }
 
+/// An active Stripe promotion code looked up before making a Checkout Session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PromotionCode {
+    pub(crate) id: String,
+    /// True only when the underlying coupon is valid, 100% off, and lasts forever ($0 forever).
+    pub(crate) free_forever: bool,
+}
+
+const PROMO_NOT_FOUND: &str = "Promotion code not found or inactive";
+
+pub(crate) fn promotion_code(value: &Value) -> Result<PromotionCode, BillingError> {
+    let found = value
+        .get("data")
+        .and_then(Value::as_array)
+        .and_then(|items| items.iter().find(|item| item.get("active").and_then(Value::as_bool) == Some(true)))
+        .ok_or_else(|| BillingError::Refused(PROMO_NOT_FOUND.to_owned()))?;
+    let id = text(found, "id")
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| BillingError::Refused(PROMO_NOT_FOUND.to_owned()))?;
+    let coupon = found.get("coupon").or_else(|| found.pointer("/promotion/coupon"));
+    if coupon.and_then(|c| c.get("valid")).and_then(Value::as_bool) != Some(true) {
+        return Err(BillingError::Refused(PROMO_NOT_FOUND.to_owned()));
+    }
+    let percent_off_100 = coupon
+        .and_then(|c| c.get("percent_off"))
+        .and_then(Value::as_f64)
+        .is_some_and(|p| (p - 100.0).abs() < f64::EPSILON);
+    let forever = coupon.and_then(|c| c.get("duration")).and_then(Value::as_str) == Some("forever");
+    Ok(PromotionCode { id, free_forever: percent_off_100 && forever })
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;

@@ -86,3 +86,28 @@ Then("the Plan tab is open, saying {string}", async ({ page }, text: string) => 
   await onThePlan(page);
   await expect(page.getByText(text)).toBeVisible();
 });
+
+When("I start checkout with promo code {string}", async ({ page }, code: string) => {
+  await page.getByLabel("Promo code").fill(code);
+  await page.getByRole("button", { name: "Add a card" }).click();
+});
+
+Then("Stripe asks for a card at checkout", async ({ page }) => {
+  await expect(page.getByRole("heading", { name: "Weft plan" })).toBeVisible();
+  await expect(page.getByText("card 4242 4242 4242 4242.")).toBeVisible();
+});
+
+Then("Stripe skips asking for a card at checkout", async ({ page }) => {
+  await expect(page.getByRole("heading", { name: "Weft plan" })).toBeVisible();
+  await expect(page.getByText("no card required ($0 forever).")).toBeVisible();
+});
+
+When("I go back to Weft from Stripe", async ({ page }) => {
+  await page.getByRole("link", { name: "Back to Weft" }).click();
+  await onThePlan(page);
+});
+
+When("I finish checkout at Stripe", async ({ page }) => {
+  await page.getByRole("button", { name: "Pay" }).click();
+  await onThePlan(page);
+});

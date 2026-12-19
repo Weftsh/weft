@@ -27,6 +27,7 @@ fn checkout(host: &impl StripeHost, quantity: u64, customer: Option<String>) -> 
         price: host.plan_price(),
         quantity,
         customer,
+        promo_code: None,
         success_url: "https://weft.test/team?plan=on".to_owned(),
         cancel_url: "https://weft.test/team".to_owned(),
     }

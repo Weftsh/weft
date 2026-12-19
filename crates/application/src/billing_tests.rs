@@ -100,7 +100,7 @@ impl World {
     }
 
     fn checkout(&self) -> Result<Checkout, PlanError> {
-        block_on(self.plan().checkout(&self.team))
+        block_on(self.plan().checkout(&self.team, None))
     }
 
     /// The session the team was last given.
