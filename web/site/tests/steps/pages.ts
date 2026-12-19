@@ -281,3 +281,43 @@ Then("every call to action to deploy says {string}", async ({ page }, words: str
   expect(ctas.length).toBeGreaterThan(0);
   for (const cta of ctas) await expect(cta).toHaveText(words);
 });
+
+/**
+ * Placeholder copy left in brackets, as the mockups wrote the undecided Teams price ("[Team price]"): a capital, then
+ * letters, spaces or hyphens. A Markdown link's label is followed by "(", and code (a route's "[id]", a flag's
+ * "[--user deploy]") is left out by the callers, so neither counts.
+ */
+const PLACEHOLDER = /\[[A-Z][A-Za-z]*(?:[ -][A-Za-z]+)*\](?!\()/g;
+/** The Markdown the site serves beside its pages, which agents read. */
+const MARKDOWN = ["/llms.txt", "/docs/guide.md", "/docs/self-hosting.md", "/docs/reference.md"];
+const served: { path: string; text: string }[] = [];
+
+When("a visitor opens each page and an agent reads the Markdown the site serves", async ({ page, request }) => {
+  served.length = 0;
+  for (const path of PATHS) {
+    await page.goto(path);
+    served.push({ path, text: await page.locator("body").innerText() });
+  }
+  for (const path of MARKDOWN) {
+    const answer = await request.get(path);
+    expect(answer.ok(), path + ": " + answer.status()).toBe(true);
+    const text = (await answer.text()).replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]*`/g, "");
+    served.push({ path, text });
+  }
+});
+
+Then("no page shows bracketed placeholder copy such as {string}", async ({}, example: string) => {
+  expect(example.match(PLACEHOLDER), "the example is placeholder copy as the check knows it").toEqual([example]);
+  expect(
+    served.map((s) => s.path),
+    "every page and every Markdown file was read",
+  ).toEqual([...PATHS, ...MARKDOWN]);
+  for (const { path, text } of served) {
+    expect(text.match(PLACEHOLDER) ?? [], path + ": bracketed placeholder copy").toEqual([]);
+  }
+});
+
+Then("the Teams plan on {string} says {string}", async ({ page }, path: string, words: string) => {
+  await page.goto(path);
+  await expect(page.locator("article[aria-labelledby='plan-teams'] .price")).toHaveText(words);
+});

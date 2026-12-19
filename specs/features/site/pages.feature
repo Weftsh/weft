@@ -56,6 +56,12 @@ Feature: weft.sh: what every page of the marketing site promises
     Then the page says "$5/month hosted"
     And its questions answer SSH, Weft going away, DigitalOcean, Next.js and what you pay in total
 
+  Scenario: No page ships placeholder copy still in brackets
+    # The Pricing page shipped the mockups' "[Team price]" until the Teams plan said "Email for pricing" instead.
+    When a visitor opens each page and an agent reads the Markdown the site serves
+    Then no page shows bracketed placeholder copy such as "[Team price]"
+    And the Teams plan on "/pricing" says "Email for pricing"
+
   Scenario: Social proof stays out until there is real proof
     When a visitor opens "/"
     Then there is no section on who deploys with Weft
