@@ -7,7 +7,7 @@
 // finds the session paid even before its event arrives.
 
 import { call, type BillingView } from "@weft/sdk";
-import { Button, Card, Notice } from "@weft/ui";
+import { Button, Card, Notice, TextField } from "@weft/ui";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
@@ -63,11 +63,14 @@ export function Plan() {
     );
   }
   const action = ACTIONS[next(view)];
-  const go = async () => {
+  const go = async (promoCode?: string) => {
     setGoing(true);
     setError(undefined);
     try {
-      const link = await call(action.id, {});
+      const link =
+        action.id === "billing.checkout"
+          ? await call("billing.checkout", promoCode ? { promo_code: promoCode } : {})
+          : await call("billing.portal", {});
       // Off to Stripe; a checkout already paid has no link, and the plan reads as on.
       if (link.url) window.location.assign(link.url);
       else {
@@ -90,15 +93,46 @@ export function Plan() {
             <p className="text-sm text-muted-foreground">{details(view)}</p>
             {action.note ? <p className="text-sm text-muted-foreground">{action.note}</p> : null}
           </div>
-          <Button
-            variant={action.id === "billing.checkout" || view.standing === "past_due" ? "primary" : "secondary"}
-            className="justify-self-start sm:shrink-0"
-            onClick={go}
-            disabled={going}
-            focusableWhenDisabled
-          >
-            {going ? "Opening Stripe…" : action.label}
-          </Button>
+          {action.id === "billing.checkout" ? (
+            <form
+              className="grid gap-3 sm:flex sm:shrink-0 sm:items-end"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const raw = new FormData(event.currentTarget).get("promo_code");
+                const code = typeof raw === "string" ? raw.trim() : "";
+                void go(code || undefined);
+              }}
+            >
+              <TextField
+                name="promo_code"
+                label="Promo code"
+                placeholder="Optional"
+                autoComplete="off"
+                spellCheck={false}
+                className="w-full sm:w-44"
+                onEdit={() => setError(undefined)}
+              />
+              <Button
+                type="submit"
+                variant="primary"
+                className="justify-self-start sm:shrink-0"
+                disabled={going}
+                focusableWhenDisabled
+              >
+                {going ? "Opening Stripe…" : action.label}
+              </Button>
+            </form>
+          ) : (
+            <Button
+              variant={view.standing === "past_due" ? "primary" : "secondary"}
+              className="justify-self-start sm:shrink-0"
+              onClick={() => void go()}
+              disabled={going}
+              focusableWhenDisabled
+            >
+              {going ? "Opening Stripe…" : action.label}
+            </Button>
+          )}
         </div>
       </Card>
       {notYet ? (

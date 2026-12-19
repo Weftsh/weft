@@ -1,6 +1,6 @@
 //! The hosted plan's operations (decision 0087): a person's, never an agent's, listed in `OPERATIONS`.
 
-use crate::operations::{Guard, Method, Operation};
+use crate::operations::{Guard, Input, Method, Operation};
 
 pub(crate) const SHOW: Operation = Operation {
     id: "billing.show",
@@ -23,7 +23,12 @@ pub(crate) const CHECKOUT: Operation = Operation {
     mcp_tool: "start_checkout",
     summary: "Get a Stripe Checkout link to pay for the plan at: $5 a month with 2 servers, $3 for each after, \
               prorated. Asked again, the same link",
-    inputs: &[],
+    inputs: &[Input {
+        name: "promo_code",
+        summary: "Optional Stripe promotion code; only a 100% off forever code skips collecting a card",
+        required: false,
+        flag: false,
+    }],
 };
 
 pub(crate) const PORTAL: Operation = Operation {

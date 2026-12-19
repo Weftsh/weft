@@ -5,6 +5,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Billing
+
+- `POST /v1/billing/checkout` and the dashboard's Plan tab accept an optional `promo_code`. Only valid 100% off `forever` promotion codes skip collecting a payment method (`payment_method_collection=if_required`); temporary 100% off coupons, partial discounts, and checkouts without a promo code still require a card (`payment_method_collection=always`).
+
 ### Testing and deploy verification
 
 - Browser E2E scenarios for the dashboard's Feedback dialog (`specs/features/dashboard/feedback.feature`) verify a single visible button at desktop (1280px) and phone (375px) widths, submission payload and success/error states, accessibility, and zero horizontal overflow.

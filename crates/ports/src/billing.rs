@@ -35,6 +35,8 @@ pub struct NewCheckout {
     pub quantity: u64,
     /// The team's customer from an earlier plan, so its cards and invoices stay in one place.
     pub customer: Option<String>,
+    /// Optional Stripe promotion code to apply at checkout; only 100% off forever skips collecting a card.
+    pub promo_code: Option<String>,
     pub success_url: String,
     pub cancel_url: String,
 }

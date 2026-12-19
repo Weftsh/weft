@@ -62,6 +62,18 @@ impl BillingProvider for Stripe {
     async fn start_checkout(&self, checkout: &NewCheckout) -> Result<CheckoutSession, BillingError> {
         let checkout = checkout.clone();
         self.call(move |api| {
+            let promo = checkout
+                .promo_code
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|code| {
+                    let query =
+                        [("code", code), ("active", "true"), ("limit", "1"), ("expand[]", "data.coupon")];
+                    let listed = api.call(Call::Get(&query), "/v1/promotion_codes", "promotion code")?;
+                    read::promotion_code(&listed)
+                })
+                .transpose()?;
             let team = checkout.team.as_str();
             let quantity = checkout.quantity.to_string();
             let metadata = format!("subscription_data[metadata][{TEAM_KEY}]");
@@ -73,9 +85,19 @@ impl BillingProvider for Stripe {
                 (metadata.as_str(), team),
                 ("success_url", checkout.success_url.as_str()),
                 ("cancel_url", checkout.cancel_url.as_str()),
-                // Lets the team type a promotion code (a coupon's, such as one for 100% off) on Stripe's page.
-                ("allow_promotion_codes", "true"),
             ];
+            // Only skip collecting a card when a promotion code is genuinely $0 forever (100% off, duration=forever).
+            // Stripe rejects passing both discounts and allow_promotion_codes on the same session.
+            if let Some(promo) = &promo {
+                form.push(("discounts[0][promotion_code]", promo.id.as_str()));
+                form.push((
+                    "payment_method_collection",
+                    if promo.free_forever { "if_required" } else { "always" },
+                ));
+            } else {
+                form.push(("allow_promotion_codes", "true"));
+                form.push(("payment_method_collection", "always"));
+            }
             if let Some(customer) = &checkout.customer {
                 form.push(("customer", customer.as_str()));
             }

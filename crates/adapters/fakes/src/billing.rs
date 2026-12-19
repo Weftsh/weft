@@ -134,6 +134,9 @@ impl BillingProvider for FakeStripe {
         if checkout.price != PLAN_PRICE {
             return Err(BillingError::Refused(format!("No such price: '{}'", checkout.price)));
         }
+        if checkout.promo_code.as_deref().is_some_and(|c| c.eq_ignore_ascii_case("INVALID")) {
+            return Err(BillingError::Refused("Promotion code not found or inactive".to_owned()));
+        }
         let mut held = lock(&self.0);
         let id = held.id("cs");
         let session = CheckoutSession {
@@ -298,6 +301,7 @@ mod tests {
             price: PLAN_PRICE.to_owned(),
             quantity: 1,
             customer: None,
+            promo_code: None,
             success_url: "https://weft.test/team".to_owned(),
             cancel_url: "https://weft.test/team".to_owned(),
         };

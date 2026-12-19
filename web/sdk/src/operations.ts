@@ -50,7 +50,7 @@ export interface Inputs {
   "servers.create": { provider: string };
   "servers.destroy": { id: string };
   "billing.show": Record<string, never>;
-  "billing.checkout": Record<string, never>;
+  "billing.checkout": { promo_code?: string };
   "billing.portal": Record<string, never>;
   "edge.show": Record<string, never>;
   "edge.enable": { cloud: string };
@@ -159,7 +159,7 @@ export const ROUTES: { readonly [Id in SessionOperationId]: readonly [Method, st
   "servers.create": ["POST", "/v1/clouds/{provider}/servers"],
   "servers.destroy": ["DELETE", "/v1/servers/{id}"],
   "billing.show": ["GET", "/v1/billing"],
-  "billing.checkout": ["POST", "/v1/billing/checkout"],
+  "billing.checkout": ["POST", "/v1/billing/checkout", "promo_code?"],
   "billing.portal": ["POST", "/v1/billing/portal"],
   "edge.show": ["GET", "/v1/edge"],
   "edge.enable": ["POST", "/v1/edge", "cloud"],
@@ -266,7 +266,7 @@ export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
   "servers.create": { id: "servers.create", method: "POST", path: "/v1/clouds/{provider}/servers", summary: "Create a server in a connected cloud account; it installs Weft on its first boot", inputs: [{ name: "provider", summary: "digitalocean, hetzner or vultr", required: true, flag: false }] },
   "servers.destroy": { id: "servers.destroy", method: "DELETE", path: "/v1/servers/{id}", summary: "Destroy a server Weft created in a cloud account", inputs: [{ name: "id", summary: "The server's id, from `weft servers list`", required: true, flag: false }] },
   "billing.show": { id: "billing.show", method: "GET", path: "/v1/billing", summary: "Show the team's plan: whether this control plane bills, where the plan stands, the servers it counts, what a month costs, and whether the team may deploy now", inputs: [] },
-  "billing.checkout": { id: "billing.checkout", method: "POST", path: "/v1/billing/checkout", summary: "Get a Stripe Checkout link to pay for the plan at: $5 a month with 2 servers, $3 for each after, prorated. Asked again, the same link", inputs: [] },
+  "billing.checkout": { id: "billing.checkout", method: "POST", path: "/v1/billing/checkout", summary: "Get a Stripe Checkout link to pay for the plan at: $5 a month with 2 servers, $3 for each after, prorated. Asked again, the same link", inputs: [{ name: "promo_code", summary: "Optional Stripe promotion code; only a 100% off forever code skips collecting a card", required: false, flag: false }] },
   "billing.portal": { id: "billing.portal", method: "POST", path: "/v1/billing/portal", summary: "Get a link to Stripe's billing portal, where the card is changed, invoices read and the plan cancelled", inputs: [] },
   "edge.show": { id: "edge.show", method: "GET", path: "/v1/edge", summary: "Show edge mode: the one address every app of the team answers at, and the servers that hold it", inputs: [] },
   "edge.enable": { id: "edge.enable", method: "POST", path: "/v1/edge", summary: "Turn edge mode on: an address the cloud moves between two of the team's servers there, which every app answers at, and which survives either server", inputs: [{ name: "cloud", summary: "The connected account whose servers hold it: digitalocean, hetzner or vultr", required: true, flag: false }] },
