@@ -60,21 +60,24 @@ the steps are in `tests/steps`).
 | A shared link shows the share picture (`public/og.png`, drawn from the copy, never edited by hand)                                        | `specs/features/site/pages.feature`                             |
 | The docs at /docs: each guide rendered from `docs/`, every link in it leading somewhere real, its sections listed, and served as Markdown | `specs/features/site/docs.feature`                              |
 
-## Before launch
+## Since launch
 
-- **Placeholders from the mockups**, still open in the PRD: the Teams price (`[Team price]`) and whether
-  autoscaled servers count toward the bill (the Pricing FAQ).
-- **Links**: the dashboard's sign-in URL (`PUBLIC_SIGN_IN_URL`) and the control plane's report form
-  (`PUBLIC_REPORT_URL`). "Talk to us" points at the repository.
-- **Claims the product has to meet first.** The copy promises what the PRD plans for v1, and some of it is
-  not built yet: functions, middleware and image optimization, autoscaling on DigitalOcean, Hetzner and
-  Vultr, installing over SSH, and free app subdomains. Each needs to work, or its line needs to change,
-  before the site goes live. Met since the site was written: framework detection (decision 0011), crons that
+The site has been live at `https://weft.sh` since 0.1.0, beside the dashboard and control plane at
+`https://app.weft.sh`. What was open before launch, and where it stands:
+
+- **Placeholders from the mockups**: the Teams price (`[Team price]`) is still open in the PRD and still shows
+  on the Pricing page until a price is decided. Whether autoscaled servers count toward the bill is settled
+  (decision 0087): the Pricing FAQ says they do.
+- **Links**: the build sets `PUBLIC_SIGN_IN_URL=https://app.weft.sh/v1/auth/github` (the control plane's GitHub
+  sign-in; the dashboard has no `/sign-in` page) and `PUBLIC_REPORT_URL=https://app.weft.sh/report`. "Talk to us"
+  points at the repository.
+- **Claims the copy makes.** The copy promises what the PRD plans for v1. Listed as not built when the site was
+  written: functions, middleware and image optimization, autoscaling on DigitalOcean, Hetzner and Vultr,
+  installing over SSH, and free app subdomains. Met since then: framework detection (decision 0011), crons that
   run (0012), GitHub sign-in and previews protected by it (0013, 0014), importing from Vercel with a token
-  (0015, from the CLI until the dashboard exists), and the rewrites, redirects and headers the page promises.
+  (0015), and the rewrites, redirects and headers the page promises.
 - **Analytics consent**: PostHog runs with its defaults (a first-party cookie) once a key is set. Whether
   EU visitors need a consent prompt first is open.
-- **Deploying it on Weft**: `vercel.json` here is its deploy configuration, and the project names this
-  directory as its root: `weft projects create weft-sh --repo weftsh/weft --root-directory web/site`. The
-  server needs Node 22 and pnpm (`corepack enable`) for the build; TLS and DNS for weft.sh come with the
-  product's TLS work.
+- **Deploying it**: `vercel.json` here is its deploy configuration, and the project names this directory as
+  its root: `weft projects create weft-sh --repo weftsh/weft --root-directory web/site`. The build needs
+  Node 22 and pnpm (`corepack enable`).

@@ -12,8 +12,8 @@ Each phase ends at a gate: the thing that must be true before the next one start
 | 0. Spikes | Checkpoint and restore on small servers, SSH install and an outbound agent, functions, the lifecycle and agent-update models | Wake under 2 s at p95, or a spin-down fallback chosen | Built: snapshots with CRIU where the server allows them, a fresh start where not ([0052](docs/decisions/0052-snapshots-of-frozen-apps.md)) |
 | 1. Core deploy | Control plane, SSH install, agent, router, domains, TLS, the contract, CLI, GitHub App, builds on customer servers | A server connected to a live URL in under 5 minutes | Built; run end to end by hand ([e2e](docs/e2e.md)) |
 | 2. Previews and lifecycle | Protected previews, freeze and wake, rollback, logs, the dashboard, MCP, the agent skill, bring-your-own S3 | Every v1 scenario green | Built; every scenario in `specs/features` passes in CI |
-| 3. Hosted beta | Per-server billing, managed DNS, signed staged agent updates, autoscaling on DigitalOcean, Hetzner and Vultr, self-hosting | 30 days on staging with chaos runs passing | Built; staging and its 30 days are next |
-| 4. GA | External pentest, upgrade tests from two releases back, docs and llms.txt, replicas across servers, launch | Launch | Docs and llms.txt, the upgrade test from two releases back, going back a release in one command ([0175](docs/decisions/0175-going-back-a-release.md)), and replicas across servers, a busy production spreading over the team's servers ([0178](docs/decisions/0178-a-busy-production-spreads-across-servers.md)), built; the pentest and launch to come |
+| 3. Hosted beta | Per-server billing, managed DNS, signed staged agent updates, autoscaling on DigitalOcean, Hetzner and Vultr, self-hosting | 30 days on staging with chaos runs passing | Built; 0.1.0 is released and the hosted Weft is live at [app.weft.sh](https://app.weft.sh) |
+| 4. GA | External pentest, upgrade tests from two releases back, docs and llms.txt, replicas across servers, launch | Launch | Docs and llms.txt, the upgrade test from two releases back, going back a release in one command ([0175](docs/decisions/0175-going-back-a-release.md)), and replicas across servers, a busy production spreading over the team's servers ([0178](docs/decisions/0178-a-busy-production-spreads-across-servers.md)), built; the pentest and GA to come |
 
 ## Left to do
 
@@ -31,5 +31,5 @@ Each phase ends at a gate: the thing that must be true before the next one start
   for incidents are written ([the guide](docs/guide.md#going-back),
   [self-hosting](docs/self-hosting.md#when-something-goes-wrong)) and were walked through by hand (`docs/e2e.md`, 164).
 - **Run against the real services**: GitHub sign-in and the GitHub App, a real cloud, Vercel's API, ACME, Stripe and
-  Web Risk have run against stand-ins; staging runs them for real.
-- **The first release**, 0.1.0, once staging has run.
+  Web Risk have run against stand-ins; whether each has since run against the real service on the hosted Weft is not recorded here.
+- **The first release**, [0.1.0](https://github.com/Weftsh/weft/releases/tag/v0.1.0), is out (19 December 2026).

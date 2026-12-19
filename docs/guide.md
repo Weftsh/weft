@@ -14,7 +14,8 @@ The `weft` command installs from a release on Linux or macOS, x86-64 or arm64, c
 curl -fsSL https://github.com/Weftsh/weft/releases/latest/download/install.sh | sh
 ```
 
-Point it at your control plane with `WEFT_API_URL` (or `--api`), then `weft login`.
+Point it at your control plane with `WEFT_API_URL` (or `--api`): `https://app.weft.sh` for the hosted one, or your
+own control plane's address. Then `weft login`.
 
 ## Servers
 
