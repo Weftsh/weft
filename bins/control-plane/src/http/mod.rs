@@ -31,6 +31,7 @@ mod drain;
 mod edge;
 mod env;
 mod failure;
+mod feedback;
 mod firewall;
 mod github;
 mod github_app;
@@ -237,6 +238,12 @@ fn pages<S: Stores>() -> Router<AppState<S>> {
             crate::errors::CLIENT_ERRORS,
             post(crate::errors::client_error::<S>)
                 .layer(axum::extract::DefaultBodyLimit::max(LARGEST_CLIENT_ERROR)),
+        )
+        // In-app dashboard feedback, posted same origin and forwarded to PostHog.
+        .route(
+            feedback::FEEDBACK,
+            post(feedback::submit::<S>)
+                .layer(axum::extract::DefaultBodyLimit::max(feedback::LARGEST_FEEDBACK_BODY)),
         )
 }
 
