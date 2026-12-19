@@ -200,6 +200,7 @@ The first release, 0.1.0, will hold everything below.
 - The hosted plan is tested against Stripe itself, in test mode, by `tools/stripe-test.sh`: a team pays at Stripe's own
   checkout page, and its plan follows Stripe's own webhooks as its servers grow, a card is declined and replaced, and
   the plan is cancelled and paid again at a new link, while its app keeps serving and only new deploys wait for a card.
+- Stripe's checkout page for the hosted plan offers a promotion code field, so a team can pay with a code for a coupon the operator made in Stripe.
 - An app whose network on its server ended while it ran (its pasta crashed or was killed) starts again, where it read
   as running and its port took connections that nothing answered.
 - A request for an app its server is starting again, after a restart of the server, waits for it, as for a frozen
