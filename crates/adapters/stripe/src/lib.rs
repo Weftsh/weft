@@ -73,6 +73,8 @@ impl BillingProvider for Stripe {
                 (metadata.as_str(), team),
                 ("success_url", checkout.success_url.as_str()),
                 ("cancel_url", checkout.cancel_url.as_str()),
+                // Lets the team type a promotion code (a coupon's, such as one for 100% off) on Stripe's page.
+                ("allow_promotion_codes", "true"),
             ];
             if let Some(customer) = &checkout.customer {
                 form.push(("customer", customer.as_str()));

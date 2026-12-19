@@ -126,7 +126,8 @@ async fn start_checkout(State(account): State<Shared>, headers: HeaderMap, body:
         "client_reference_id": asked.get("client_reference_id"), "customer": asked.get("customer"),
         "subscription": null, "metadata": {},
         "x_quantity": asked.get("line_items[0][quantity]").and_then(|q| q.parse::<u64>().ok()),
-        "x_team": asked.get("subscription_data[metadata][weft_team]") });
+        "x_team": asked.get("subscription_data[metadata][weft_team]"),
+        "x_allow_promotion_codes": asked.get("allow_promotion_codes") });
     account.sessions.insert(id, session.clone());
     ok(session)
 }
@@ -334,5 +335,29 @@ fn never_follows_a_redirect_off_its_api() {
         let vendor = weft_testkit::redirect::Redirecting::start();
         assert!(Stripe::at(&vendor.url, KEY).price("price_plan").await.is_err());
         vendor.assert_nothing_followed();
+    });
+}
+
+#[test]
+fn lets_a_team_type_a_promotion_code_at_checkout() {
+    run(async {
+        let (hosted, ()) = make().await;
+        let session = hosted
+            .stripe
+            .start_checkout(&weft_ports::NewCheckout {
+                price: PLAN.to_owned(),
+                quantity: 2,
+                team: weft_domain::TeamId::parse("team_promo").unwrap(),
+                customer: None,
+                success_url: "https://weft.test/team?paid".to_owned(),
+                cancel_url: "https://weft.test/team".to_owned(),
+            })
+            .await
+            .unwrap();
+        let stored = held(&hosted.account).sessions.get(&session.id).cloned().unwrap();
+        assert_eq!(
+            stored["x_allow_promotion_codes"], "true",
+            "Stripe's page offers the promotion code field"
+        );
     });
 }

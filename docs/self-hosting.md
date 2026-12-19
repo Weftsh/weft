@@ -249,7 +249,7 @@ A hosted control plane given Stripe's keys bills each team for its plan (decisio
 price by connected servers ($5.00 for the first two, $3.00 for each after, as graduated tiers the control plane checks
 as it starts). A team is free until its first app is live; after that, new deploys and a third server wait for a
 card. `weft billing` says where the plan stands, `weft billing checkout` prints a link to pay at and
-`weft billing portal` one to Stripe's own portal; the dashboard has the same on the Team page's Plan tab. Without the
+`weft billing portal` one to Stripe's own portal; the dashboard has the same on the Team page's Plan tab. Stripe's checkout page offers a promotion code field, so a team can type a code for a coupon the operator made in Stripe, such as one for 100% off. Without the
 keys nobody is billed, and a self-hosted control plane never is. The webhook reads each checkout session and
 subscription it is sent, so its endpoint sends `checkout.session.completed` and `customer.subscription.created`,
 `.updated` and `.deleted`. Stripe's account needs a business name before Checkout opens, and its customer portal's
