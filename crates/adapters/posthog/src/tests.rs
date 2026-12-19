@@ -102,3 +102,55 @@ fn never_follows_a_redirect_off_its_host() {
         vendor.assert_nothing_followed();
     });
 }
+
+#[test]
+fn labels_every_event_as_wefts_control_plane() {
+    run(async {
+        let (posthog, received) = here().await;
+        posthog.capture(vec![weft_testkit::analytics::event("signed_in")]).await.unwrap();
+        let (_, body) = received.recv().unwrap();
+        let properties = &body["batch"][0]["properties"];
+        assert_eq!(properties["source"], "weft-backend");
+        assert_eq!(properties["app"], "weft");
+        assert_eq!(properties["product"], "weft");
+    });
+}
+
+#[test]
+fn keeps_the_source_an_event_names_itself_and_sends_an_exception_list_as_a_list() {
+    run(async {
+        let (posthog, received) = here().await;
+        let mut event = weft_testkit::analytics::event(EXCEPTION);
+        event.properties.insert("source".to_owned(), FRONTEND.to_owned());
+        event.properties.insert(
+            EXCEPTION_LIST.to_owned(),
+            exception_list("TypeError", "x is undefined", false, &[("page", "/project/".to_owned())]),
+        );
+        posthog.capture(vec![event]).await.unwrap();
+        let (_, body) = received.recv().unwrap();
+        let properties = &body["batch"][0]["properties"];
+        assert_eq!(properties["source"], "weft-frontend");
+        assert_eq!(properties["product"], "weft");
+        let list = properties[EXCEPTION_LIST].as_array().expect("a list");
+        assert_eq!(list[0]["type"], "TypeError");
+        assert_eq!(list[0]["value"], "x is undefined");
+        assert_eq!(list[0]["stacktrace"]["frames"][0]["filename"], "/project/");
+    });
+}
+
+#[test]
+fn sends_a_batch_on_this_thread_for_a_process_about_to_die() {
+    let (host, received) = posthog_here();
+    let mut event = weft_testkit::analytics::event(EXCEPTION);
+    event.properties.insert(EXCEPTION_LIST.to_owned(), exception_list("panic", "boom", false, &[]));
+    assert!(PostHog::new(&host, "phc_test").send_blocking(&[event], Duration::from_secs(5)));
+    let (path, body) = received.recv().unwrap();
+    assert_eq!(path, "/batch/");
+    assert_eq!(body["batch"][0]["properties"]["source"], "weft-backend");
+    assert_eq!(body["batch"][0]["properties"][EXCEPTION_LIST][0]["value"], "boom");
+
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let refused = PostHog::new(&format!("http://{closed}"), "phc_test")
+        .send_blocking(&[weft_testkit::analytics::event("x")], Duration::from_millis(300));
+    assert!(!refused);
+}

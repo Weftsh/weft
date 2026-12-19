@@ -5,6 +5,17 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Errors
+
+- Where the operator set a PostHog key, errors go to PostHog's error tracking, labeled so they are told from other
+  products' in one project: the control plane's panics and its answers of 500 or more as `$exception` with
+  `source: weft-backend`, and the dashboard's unhandled browser errors, posted same origin to
+  `/v1/client-errors`, with `source: weft-frontend` and `surface: dashboard`. Every event the control plane sends
+  carries `source: weft-backend`, `product: weft` and `app: weft`, and so does every `$exception` and every dashboard
+  error the control plane forwards. The marketing site captures its uncaught errors too, with
+  `product: weft`, `source: weft-frontend` and `surface: site`. What is sent names the error and the route's pattern, never a
+  request's body, headers, query string, or a person.
+
 ## 0.1.0 (2026-12-19)
 
 The first release, 0.1.0, will hold everything below.

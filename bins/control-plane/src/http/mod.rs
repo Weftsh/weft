@@ -195,6 +195,8 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .merge(pages::<S>())
         // Everything else is the dashboard's (decision 0042), or the API's "no such operation".
         .fallback(dashboard::serve::<S>)
+        // An answer of 500 or more is reported to error tracking (PostHog's `$exception`).
+        .layer(middleware::from_fn_with_state(state.clone(), crate::errors::report_server_errors::<S>))
         // Every answer is never sniffed, and every page runs only its own inline scripts (decision 0120).
         .layer(middleware::map_response_with_state(state.clone(), page_policy::guard::<S>))
         .with_state(state)
@@ -230,7 +232,16 @@ fn pages<S: Stores>() -> Router<AppState<S>> {
         .route("/report", get(report::form::<S>).post(report::send::<S>))
         // The link mailed to an address named for a team's alerts (decision 0100).
         .route("/alerts/confirm", get(alerts::confirming::<S>).post(alerts::confirm::<S>))
+        // The dashboard's browser reports its unhandled errors here, same origin (error tracking).
+        .route(
+            crate::errors::CLIENT_ERRORS,
+            post(crate::errors::client_error::<S>)
+                .layer(axum::extract::DefaultBodyLimit::max(LARGEST_CLIENT_ERROR)),
+        )
 }
+
+/// The largest browser error report read, a little over what `/v1/client-errors` takes.
+pub(super) const LARGEST_CLIENT_ERROR: usize = 32 * 1024;
 
 /// Compares in time that depends only on the length, so a token cannot be guessed byte by byte.
 pub(super) fn same(a: &[u8], b: &[u8]) -> bool {
@@ -238,7 +249,7 @@ pub(super) fn same(a: &[u8], b: &[u8]) -> bool {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 #[path = "secret_key_status_tests.rs"]
