@@ -23,6 +23,8 @@ on:
 
 permissions:
   contents: read
+  # To check that a deploy started by hand names a commit CI passed on.
+  actions: read
 
 concurrency:
   group: deploy-production
@@ -53,6 +55,28 @@ jobs:
 
       - name: The commit being deployed
         run: git log -1 --format='%H %s'
+
+      # Started by hand, a deploy is not tied to a CI run that passed (a workflow_run deploy is), so the commit
+      # being deployed must have a completed CI run on main that succeeded.
+      - name: Started by hand, only a commit CI passed on main
+        id: ci_gate
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_SHA: ${{ github.sha }}
+        run: |
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$DEPLOY_SHA&per_page=100" \
+            --jq '[.workflow_runs[] | select(.head_sha == env.DEPLOY_SHA and .head_branch == "main")]
+                  | map("\(.id) \(.status) \(.conclusion // "-")") | join("; ")')
+          echo "CI runs on main for $DEPLOY_SHA: ${runs:-none}"
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$DEPLOY_SHA&status=success&per_page=100" \
+            --jq '[.workflow_runs[] | select(.head_sha == env.DEPLOY_SHA and .head_branch == "main"
+                  and .status == "completed" and .conclusion == "success")] | length')
+          if [ "${passed:-0}" -lt 1 ]; then
+            echo "::error::$DEPLOY_SHA has no completed CI run on main with conclusion success; not deploying"
+            exit 1
+          fi
+          echo "ok: CI passed on main for $DEPLOY_SHA"
 
       - uses: actions/setup-node@v4
         with:
@@ -126,6 +150,7 @@ jobs:
           echo "DEPLOY_HOST=$DEPLOY_HOST" >> "$GITHUB_ENV"
 
       - name: Upload and deploy
+        id: deploy
         env:
           DEPLOY_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
         run: |
@@ -135,25 +160,63 @@ jobs:
           scp "${opts[@]}" deploy.tgz deploy.tgz.sha256 .github/deploy/install.sh "root@$DEPLOY_HOST:$dir/"
           ssh "${opts[@]}" "root@$DEPLOY_HOST" "bash '$dir/install.sh' '$dir' '$DEPLOY_SHA'"
 
+      # The full live check (.github/deploy/verify-live.sh): health, the dashboard and its OpenAPI, the marketing
+      # pages, every referenced asset, signed-out writes refused, and the commit recorded on weft-sh.
       - name: Health checks
+        id: health
+        env:
+          DEPLOY_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
         run: |
-          check() { # url, expected body (optional)
-            local url=$1 want=${2:-} code body
-            for i in $(seq 1 30); do
-              body=$(curl -sS --max-time 10 -o /tmp/body -w '%{http_code}' "$url" || true)
-              code=$body
-              if [ "$code" = 200 ] && { [ -z "$want" ] || grep -qx "$want" /tmp/body; }; then
-                echo "ok: $url -> 200${want:+ $want}"; return 0
-              fi
-              sleep 2
-            done
-            echo "::error::$url answered $code after 30 tries"; return 1
+          opts=(-i "$HOME/.ssh/weft_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o BatchMode=yes)
+          # verify-live.sh reads the deployed commit from a local file, which lives on weft-sh: copied here first.
+          scp "${opts[@]}" "root@$DEPLOY_HOST:/var/lib/weft-deploy/deployed" /tmp/weft-deployed
+          DEPLOYED_FILE=/tmp/weft-deployed EXPECTED_SHA="$DEPLOY_SHA" bash .github/deploy/verify-live.sh
+
+      # A deploy that went out but fails the live check is put back: the control plane, dashboard and site kept in
+      # /var/lib/weft-deploy/previous by install.sh, the same way install.sh puts them back itself.
+      - name: Roll back to the previous deploy
+        if: failure() && steps.deploy.outcome == 'success' && steps.health.outcome == 'failure'
+        env:
+          DEPLOY_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          opts=(-i "$HOME/.ssh/weft_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o BatchMode=yes)
+          echo "::warning::the live check failed after deploying $DEPLOY_SHA; putting the previous deploy back"
+          ssh "${opts[@]}" "root@$DEPLOY_HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          keep=/var/lib/weft-deploy/previous
+          bin=/usr/local/bin/weft-control-plane
+          dash=/usr/local/share/weft/dashboard
+          site=/var/www/weft-site
+          test -x "$keep/weft-control-plane" && test -d "$keep/dashboard" && test -d "$keep/site"
+          install -m 0755 -o root -g root "$keep/weft-control-plane" "$bin.new"
+          mv -f "$bin.new" "$bin"
+          swap_dir() { # kept destination
+            rm -rf "$2.next" "$2.old"
+            cp -a "$1" "$2.next"
+            chown -R root:root "$2.next"
+            chmod -R u=rwX,go=rX "$2.next"
+            mv "$2" "$2.old"
+            mv "$2.next" "$2"
+            rm -rf "$2.old"
           }
-          check https://app.weft.sh/healthz ok
-          check https://app.weft.sh/
-          check https://weft.sh/
-          # /tmp/body now holds weft.sh's home page.
-          grep -q 'https://app.weft.sh/v1/auth/github' /tmp/body && echo "ok: weft.sh links to app.weft.sh sign-in"
+          swap_dir "$keep/dashboard" "$dash"
+          swap_dir "$keep/site" "$site"
+          systemctl restart weft-control-plane
+          for _ in $(seq 1 30); do
+            if [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4700/healthz)" = 200 ] &&
+               systemctl is-active --quiet weft-control-plane; then
+              echo "rolled back: the control plane is healthy on the previous deploy"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "the previous deploy is not healthy after the rollback" >&2
+          journalctl -u weft-control-plane --since "-2 min" --no-pager | tail -40 >&2 || true
+          exit 1
+          REMOTE
+          code=$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' https://app.weft.sh/healthz || true)
+          echo "https://app.weft.sh/healthz after the rollback -> $code"
+          exit 1
 
       - name: Forget the deploy key
         if: always()
