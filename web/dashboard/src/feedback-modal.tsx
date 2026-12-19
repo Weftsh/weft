@@ -2,10 +2,10 @@
 
 // Lazy-loaded feedback modal (loaded only when opened so every page stays comfortably under its JS budget).
 
-import { Button, inputClass, Notice } from "@weft/ui";
+import { Button, Notice, SelectField, TextField } from "@weft/ui";
 import { useEffect, useState, type FormEvent } from "react";
 
-import { buildFeedbackPayload, MESSAGE_MAX, submitFeedback, type FeedbackCategory } from "./feedback.ts";
+import { buildFeedbackPayload, submitFeedback, type FeedbackCategory } from "../errors/feedback.ts";
 
 const CATEGORY_OPTIONS: readonly { value: FeedbackCategory; label: string }[] = [
   { value: "bug", label: "Bug report" },
@@ -14,8 +14,6 @@ const CATEGORY_OPTIONS: readonly { value: FeedbackCategory; label: string }[] = 
 ];
 
 export function FeedbackModal({ onClose }: { onClose: () => void }) {
-  const [category, setCategory] = useState<FeedbackCategory>("bug");
-  const [message, setMessage] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [sent, setSent] = useState(false);
@@ -28,8 +26,12 @@ export function FeedbackModal({ onClose }: { onClose: () => void }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onClose]);
 
-  async function onSubmit(event: FormEvent) {
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const rawCategory = String(form.get("category") ?? "bug");
+    const category: FeedbackCategory = rawCategory === "idea" || rawCategory === "other" ? rawCategory : "bug";
+    const message = String(form.get("message") ?? "");
     const payload = buildFeedbackPayload(
       category,
       message,
@@ -89,33 +91,23 @@ export function FeedbackModal({ onClose }: { onClose: () => void }) {
           </div>
         ) : (
           <form onSubmit={(event) => void onSubmit(event)} className="grid gap-4">
-            <label className="grid gap-1.5 text-sm font-medium">
-              Category
-              <select
-                value={category}
-                onChange={(event) => setCategory(event.target.value as FeedbackCategory)}
-                className={inputClass}
-              >
-                {CATEGORY_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <SelectField
+              name="category"
+              label="Category"
+              options={CATEGORY_OPTIONS}
+              placeholder="Choose a category"
+              required
+              hint="Choose whether this is a bug report, feature idea, or other."
+            />
 
-            <label className="grid gap-1.5 text-sm font-medium">
-              Details
-              <textarea
-                value={message}
-                onChange={(event) => setMessage(event.target.value)}
-                rows={4}
-                maxLength={MESSAGE_MAX}
-                required
-                placeholder="What happened, or what would make Weft better?"
-                className={inputClass}
-              />
-            </label>
+            <TextField
+              name="message"
+              label="Details"
+              required
+              placeholder="What happened, or what would make Weft better?"
+              hint="Enter a short description of your feedback."
+              onEdit={() => setError(undefined)}
+            />
 
             {error ? <Notice tone="error">{error}</Notice> : null}
 
