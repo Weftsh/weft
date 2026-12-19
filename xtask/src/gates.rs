@@ -169,6 +169,7 @@ pub(crate) fn static_checks(root: &Path) -> Result {
     problems.extend(scan::secrets(root, &files));
     problems.extend(web_rules::violations(root, &files));
     problems.extend(web_graph::violations(root, &files));
+    problems.extend(crate::workflows::shape(root));
     problems.extend(changelog::shape(root));
     problems.extend(migrations::shape(root));
     problems.extend(packages.iter().filter(|p| p.description.is_none()).map(|p| {
