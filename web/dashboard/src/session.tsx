@@ -84,17 +84,7 @@ const PAGES: readonly { id: Page; label: string; href: string }[] = [
   { id: "team", label: "Team", href: teamHref() },
 ];
 
-function Header({
-  login,
-  signedIn,
-  onFeedback,
-  page,
-}: {
-  login?: string | undefined;
-  signedIn: boolean;
-  onFeedback?: (() => void) | undefined;
-  page: Page;
-}) {
+function Header({ login, signedIn, page }: { login?: string | undefined; signedIn: boolean; page: Page }) {
   return (
     <header className="border-b border-border bg-card">
       <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-3 px-4">
@@ -120,11 +110,6 @@ function Header({
           <div className="flex min-w-0 items-center gap-2">
             {/* On a phone the header's links come first: who is signed in shows from the small breakpoint up. */}
             {login ? <span className="hidden truncate text-sm text-muted-foreground sm:inline">{login}</span> : null}
-            {onFeedback ? (
-              <Button type="button" variant="ghost" size="sm" className="hidden sm:inline-flex" onClick={onFeedback}>
-                Feedback
-              </Button>
-            ) : null}
             <SignOut />
           </div>
         ) : null}
@@ -138,17 +123,11 @@ export function Shell({ children, page = "projects" }: { children: (me: WhoAmI) 
   const session = useSession();
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const signedIn = session.state === "member" || session.state === "on-no-team";
-  const openFeedback = session.state === "member" ? () => setFeedbackOpen(true) : undefined;
   return (
     <>
       <AgentBridge />
       <Navigation />
-      <Header
-        login={session.state === "member" ? session.me.login : undefined}
-        signedIn={signedIn}
-        onFeedback={openFeedback}
-        page={page}
-      />
+      <Header login={session.state === "member" ? session.me.login : undefined} signedIn={signedIn} page={page} />
       <main className="mx-auto max-w-5xl px-4 py-8">
         {session.state === "loading" ? (
           <p aria-busy="true" className="text-sm text-muted-foreground">
@@ -169,9 +148,9 @@ export function Shell({ children, page = "projects" }: { children: (me: WhoAmI) 
         {session.state === "unreachable" ? <Notice tone="error">{session.message}</Notice> : null}
         {session.state === "member" ? children(session.me) : null}
       </main>
-      {openFeedback ? (
-        <footer className="mx-auto max-w-5xl px-4 pb-8 text-center sm:hidden">
-          <Button type="button" variant="ghost" size="sm" onClick={openFeedback}>
+      {session.state === "member" ? (
+        <footer className="mx-auto flex max-w-5xl justify-end px-4 pb-8">
+          <Button type="button" variant="ghost" size="sm" onClick={() => setFeedbackOpen(true)}>
             Feedback
           </Button>
         </footer>
