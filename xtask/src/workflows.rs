@@ -1,0 +1,253 @@
+//! The workflow lint: pnpm in a GitHub Actions workflow runs from `web/`, whose `package.json` pins pnpm's
+//! version and holds the `site` and `dashboard` packages. From the repo's root, corepack takes its own default
+//! pnpm, and `pnpm --dir site` looks for `./site`, which is not there: Deploy run 50524990188 failed that way.
+//! So every step whose `run:` invokes pnpm sets `working-directory: web` (or a folder under it), or changes
+//! into `web/` itself before its first pnpm command.
+
+use std::path::Path;
+
+/// Where the workflows are.
+pub(crate) const DIR: &str = ".github/workflows";
+
+const WHY: &str = "runs pnpm outside web/: set `working-directory: web` on the step (or a folder under web/), or `cd web` before pnpm, so pnpm is the version web/package.json pins and `--dir site`/`--dir dashboard` resolve under web/";
+
+/// What is wrong with the workflows in `DIR`.
+pub(crate) fn shape(root: &Path) -> Vec<String> {
+    let entries = match std::fs::read_dir(root.join(DIR)) {
+        Ok(entries) => entries,
+        Err(error) => return vec![format!("{DIR} cannot be read: {error}")],
+    };
+    let mut files = Vec::new();
+    let mut found = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !(name.ends_with(".yml") || name.ends_with(".yaml")) {
+            continue;
+        }
+        match std::fs::read_to_string(entry.path()) {
+            Ok(text) => files.push((name, text)),
+            Err(error) => found.push(format!("{DIR}/{name} cannot be read: {error}")),
+        }
+    }
+    files.sort();
+    for (name, text) in &files {
+        found.extend(
+            problems(text).into_iter().map(|(line, problem)| format!("{DIR}/{name}:{line}: {problem}")),
+        );
+    }
+    found
+}
+
+/// A workflow step: the line it starts on, its `working-directory`, and its `run:` script.
+#[derive(Debug, Default)]
+struct Step {
+    line: usize,
+    working_directory: Option<String>,
+    run: Option<String>,
+}
+
+fn indent(line: &str) -> usize {
+    line.len() - line.trim_start_matches(' ').len()
+}
+
+/// A `key: value` line's key and value, with the `- ` of a list item taken off first.
+fn key_value(text: &str) -> Option<(&str, &str)> {
+    let text = text.strip_prefix("- ").unwrap_or(text);
+    let (key, value) = text.split_once(':')?;
+    let key = key.trim();
+    (!key.is_empty() && (value.is_empty() || value.starts_with(' '))).then(|| (key, value.trim()))
+}
+
+fn unquote(value: &str) -> String {
+    value.trim_matches(|c| c == '"' || c == '\'').to_owned()
+}
+
+/// The steps of a workflow: each list item directly under a job's `steps:`.
+fn steps(text: &str) -> Vec<Step> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut steps = Vec::new();
+    let mut at = 0;
+    while let Some(line) = lines.get(at) {
+        at += 1;
+        if line.trim() != "steps:" {
+            continue;
+        }
+        let steps_indent = indent(line);
+        let mut current: Option<Step> = None;
+        let mut item_indent = None;
+        while let Some(next) = lines.get(at) {
+            let trimmed = next.trim();
+            if !trimmed.is_empty() && indent(next) <= steps_indent {
+                break;
+            }
+            at += 1;
+            if trimmed.is_empty() {
+                continue;
+            }
+            let is_item =
+                trimmed.starts_with("- ") && *item_indent.get_or_insert(indent(next)) == indent(next);
+            if is_item {
+                steps.extend(current.take());
+                current = Some(Step { line: at, ..Step::default() });
+            }
+            let Some(step) = current.as_mut() else { continue };
+            // Inside a `run: |` block, lines are the script, not keys.
+            if let Some((key, value)) = key_value(trimmed) {
+                match key {
+                    "working-directory" => step.working_directory = Some(unquote(value)),
+                    "run" => {
+                        let block = value.starts_with('|') || value.starts_with('>');
+                        let key_indent = if is_item { indent(next) + 2 } else { indent(next) };
+                        let mut script = if block { String::new() } else { value.to_owned() };
+                        if block {
+                            while let Some(body) = lines.get(at) {
+                                if !body.trim().is_empty() && indent(body) <= key_indent {
+                                    break;
+                                }
+                                script.push_str(body.trim());
+                                script.push('\n');
+                                at += 1;
+                            }
+                        }
+                        step.run = Some(script);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        steps.extend(current.take());
+    }
+    steps
+}
+
+/// Whether a word of a shell command is an invocation of pnpm.
+fn is_pnpm(word: &str) -> bool {
+    let word = word.trim_start_matches('(');
+    word == "pnpm" || word == "corepack pnpm" || word.ends_with("/pnpm")
+}
+
+/// The shell commands of a script, split on newlines and on the operators `&&`, `||`, `;` and `|` that are not
+/// inside quotes or a `$(...)` substitution, with comments left out. Each command is split into words.
+fn commands(script: &str) -> Vec<Vec<String>> {
+    let mut out = Vec::new();
+    for line in script.lines() {
+        let line = line.trim();
+        if line.starts_with('#') {
+            continue;
+        }
+        let (mut command, mut word, mut quote, mut depth) = (Vec::new(), String::new(), None, 0usize);
+        let mut chars = line.chars().peekable();
+        let end_word = |word: &mut String, command: &mut Vec<String>| {
+            if !word.is_empty() {
+                command.push(std::mem::take(word));
+            }
+        };
+        while let Some(c) = chars.next() {
+            if let Some(q) = quote {
+                if c == q {
+                    quote = None;
+                } else {
+                    word.push(c);
+                }
+                if c != '$' || q == '\'' {
+                    continue;
+                }
+            }
+            match c {
+                '\'' | '"' if quote.is_none() => quote = Some(c),
+                '$' if chars.peek() == Some(&'(') => {
+                    chars.next();
+                    depth += 1;
+                }
+                ')' if depth > 0 => depth -= 1,
+                ' ' | '\t' if depth == 0 && quote.is_none() => end_word(&mut word, &mut command),
+                '&' | '|' | ';' if depth == 0 && quote.is_none() => {
+                    if chars.peek() == Some(&c) {
+                        chars.next();
+                    }
+                    end_word(&mut word, &mut command);
+                    if !command.is_empty() {
+                        out.push(std::mem::take(&mut command));
+                    }
+                }
+                _ => word.push(c),
+            }
+        }
+        end_word(&mut word, &mut command);
+        if !command.is_empty() {
+            out.push(command);
+        }
+    }
+    out
+}
+
+fn in_web(dir: &str) -> bool {
+    let dir = dir.trim_start_matches('(').trim_start_matches("./").trim_end_matches('/');
+    if dir.split('/').any(|part| part == "..") {
+        return false;
+    }
+    dir == "web" || dir.starts_with("web/")
+}
+
+/// Whether a step runs pnpm from outside `web/`.
+fn outside_web(step: &Step) -> bool {
+    let Some(script) = &step.run else { return false };
+    let mut here_is_web = step.working_directory.as_deref().is_some_and(in_web);
+    let mut outer: Option<bool> = None;
+    for words in commands(script) {
+        let words: Vec<&str> = words.iter().map(String::as_str).collect();
+        let opened = words.first().copied().unwrap_or_default().starts_with('(');
+        let mut words = words;
+        if let Some(first) = words.first_mut() {
+            *first = first.trim_start_matches('(');
+        }
+        // A subshell, `(cd web && pnpm ...)`, runs in its own directory: afterwards the step is back where it was.
+        if opened {
+            outer = Some(outer.unwrap_or(here_is_web));
+        }
+        match words.as_slice() {
+            ["cd", dir, ..] => here_is_web = in_web(dir),
+            ["cd"] => here_is_web = false,
+            _ => {
+                // `pnpm`, or `corepack pnpm`, as the command word (after `VAR=value` prefixes).
+                let mut rest = words.iter().skip_while(|word| word.contains('=') && !word.starts_with('-'));
+                let first = rest.next().copied().unwrap_or_default();
+                let invokes =
+                    is_pnpm(first) || (first == "corepack" && rest.next().is_some_and(|word| is_pnpm(word)));
+                if invokes && !here_is_web {
+                    return true;
+                }
+            }
+        }
+        if words.last().is_some_and(|word| word.ends_with(')'))
+            && let Some(before) = outer.take()
+        {
+            here_is_web = before;
+        }
+    }
+    false
+}
+
+/// The problems in one workflow's text, each with the line of the step it is in.
+pub(crate) fn problems(text: &str) -> Vec<(usize, String)> {
+    steps(text)
+        .into_iter()
+        .filter(outside_web)
+        .map(|step| {
+            let first = step
+                .run
+                .as_deref()
+                .map(commands)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|words| words.join(" "))
+                .find(|command| command.contains("pnpm"))
+                .unwrap_or_default();
+            (step.line, format!("the step `{first}` {WHY}"))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+#[path = "workflows_tests.rs"]
+mod tests;

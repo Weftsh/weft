@@ -28,6 +28,7 @@ mod tlc;
 mod web_graph;
 mod web_lint;
 mod web_rules;
+mod workflows;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
