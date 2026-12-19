@@ -65,8 +65,9 @@ the steps are in `tests/steps`).
 The site has been live at `https://weft.sh` since 0.1.0, beside the dashboard and control plane at
 `https://app.weft.sh`. What was open before launch, and where it stands:
 
-- **Placeholders from the mockups**: the Teams price (`[Team price]`) is still open in the PRD and still shows
-  on the Pricing page until a price is decided. Whether autoscaled servers count toward the bill is settled
+- **Placeholders from the mockups**: the Teams price had no decided figure, and the Pricing page now says
+  "Email for pricing" there instead of the mockups' `[Team price]`. No page ships bracketed placeholder copy;
+  `pages.feature` checks every built page for it. Whether autoscaled servers count toward the bill is settled
   (decision 0087): the Pricing FAQ says they do.
 - **Links**: the build sets `PUBLIC_SIGN_IN_URL=https://app.weft.sh/v1/auth/github` (the control plane's GitHub
   sign-in; the dashboard has no `/sign-in` page) and `PUBLIC_REPORT_URL=https://app.weft.sh/report`. "Talk to us"
