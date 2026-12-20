@@ -8,7 +8,7 @@ export const GET: APIRoute = () =>
 
 > Vercel simplicity on your own servers: any Linux box over SSH, storage in your own S3. Sign in with GitHub,
 > connect a server, pick a repo, get a URL; every branch gets a protected preview, and idle apps freeze so
-> one server holds many. Open source under the FSL.
+> one server holds many. Open code: source-available under the FSL-1.1-ALv2, free to self-host.
 
 Everything Weft does is one operation offered three ways: an HTTP API, the \`weft\` command line and an MCP
 server (\`weft mcp\`). A coding agent deploys a branch, reads its logs, fixes it, redeploys and tests the

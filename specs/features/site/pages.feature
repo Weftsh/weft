@@ -76,3 +76,11 @@ Feature: weft.sh: what every page of the marketing site promises
     When a visitor opens "/"
     Then the hero says "Your servers. Vercel's ease."
     And every call to action to deploy says "Start with GitHub"
+
+  Scenario: Weft is open code, and nothing calls it open source
+    # Weft is source-available under FSL-1.1-ALv2: the code is open to read and anyone can self-host it. The site's
+    # description, hero badge, a feature, two answers, llms.txt and the working guide called it "open source".
+    When a visitor opens each page and an agent reads the Markdown the site serves
+    Then nothing weft.sh says, in its pages, its meta tags or the Markdown it serves, calls Weft open source
+    And no copy in the repository that weft.sh or its readers see calls Weft open source
+    And the home page's description and badge, and llms.txt, call Weft open code

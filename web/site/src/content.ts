@@ -38,7 +38,7 @@ export const PAGES = {
     path: "/",
     title: "Weft: Vercel simplicity on your own servers",
     description:
-      "Push to GitHub, get a URL. Previews, rollbacks and autoscaling on servers you own. Open source; $5 a month hosted, free to self-host.",
+      "Push to GitHub, get a URL. Previews, rollbacks and autoscaling on servers you own. Open code (FSL-1.1-ALv2); $5 a month hosted, free to self-host.",
   },
   pricing: {
     path: "/pricing",
@@ -80,7 +80,7 @@ export const NAV = [
 ] as const;
 
 export const HOME = {
-  badge: "Open source · Runs on any cloud",
+  badge: "Open code · Runs on any cloud",
   headline: ["Vercel simplicity.", "On your own servers."],
   lead: "Push to GitHub, get a URL. Previews, rollbacks and autoscaling on servers you own: DigitalOcean, Hetzner, Vultr or anything with SSH.",
   priceLine: "Free to self-host · $5/month hosted · " + NO_CARD,
@@ -116,7 +116,7 @@ export const HOME = {
       },
       {
         title: "No lock-in, ever",
-        body: "Open source, your servers, your S3. If you leave, your apps keep running.",
+        body: "Open code under FSL-1.1-ALv2, your servers, your S3. If you leave, your apps keep running.",
       },
     ],
   },
@@ -190,7 +190,7 @@ export const HOME = {
     },
     {
       q: "What happens if Weft goes away?",
-      a: "Your apps keep running on your servers. Weft is open source, so you can run the control plane yourself.",
+      a: "Your apps keep running on your servers. Weft is open code (source-available under FSL-1.1-ALv2), so you can read it and run the control plane yourself.",
     },
     {
       q: "Do I need a DigitalOcean account?",
@@ -267,7 +267,7 @@ export const PRICING = {
     },
     {
       q: "Can I switch from hosted to self-host?",
-      a: "Yes. It is the same open-source software, and your apps never leave your servers.",
+      a: "Yes. It is the same open-code software (source-available under FSL-1.1-ALv2), and your apps never leave your servers.",
     },
   ],
 };
