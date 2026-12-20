@@ -14,6 +14,7 @@ pub mod changes;
 mod cloud;
 pub mod config;
 pub mod cookie_reach;
+pub mod database_settings;
 pub mod domain_check_settings;
 pub mod domain_checks;
 pub mod edge;
