@@ -434,7 +434,7 @@ when the agent is root, and beside the agent in the cgroup systemd hands its uni
 systemd 254 or later: Ubuntu 24.04, Debian 13). A preview
 promoted to production is raised to production's limits without a restart. Its disk is the server's, less a floor the
 agent keeps free, a tenth of the space and a twentieth of the files (`WEFT_DISK_FLOOR`, decision 0185): under it, the
-agent first removes builds over an hour old that nothing routes or runs, then stops the app that wrote most since it
+agent first prunes buildah's store of images earlier Dockerfile builds left unused (decision 0192), then removes builds over an hour old that nothing routes or runs, then stops the app that wrote most since it
 last looked, keeping its files. Its visitors are answered 503, its deployment reads failed, saying why, and it stays
 stopped, across a restart of the agent, until another deployment of it is served. Until there is room again nothing
 builds or starts there, and a deploy to the server fails saying how much of its disk is free.

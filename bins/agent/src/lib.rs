@@ -33,6 +33,7 @@ mod equip;
 mod folder;
 mod held;
 mod hosts;
+mod image_prune;
 mod keeping;
 pub mod lines;
 mod listener;
@@ -126,6 +127,8 @@ pub struct Agent {
     releases: Releases,
     /// What builds an app from its Dockerfile (decision 0077): none where nothing here can.
     images: Option<Box<dyn ImageBuilder>>,
+    /// When the image builder's store was last pruned (decision 0192).
+    images_pruned: Mutex<Option<std::time::Instant>>,
     /// What the routed apps wrote to this server's disk, and what of it was sent (decision 0082).
     disk: disk::DiskWatch,
     /// What the control plane last took of the apps this server serves (decision 0097).
@@ -192,6 +195,7 @@ impl Agent {
             keeping,
             releases,
             images: None,
+            images_pruned: Mutex::new(None),
             disk: disk::DiskWatch::default(),
             states: app_states::StatesSent::default(),
             caches: caches::Caches::default(),

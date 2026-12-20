@@ -5,6 +5,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Servers
+
+- buildah's store is pruned of what no build uses, so Dockerfile builds no longer fill a server's disk one build at a time. Each build of a project left the image its project's tag named before in the store, unnamed, and nothing removed it. Now `buildah rmi --prune` runs after every build, after every build job, every hour while the server is idle, and whenever the disk is under its floor (`WEFT_DISK_FLOOR`), before any build kept here is removed or any app is stopped. It keeps every named image (each project's latest and its base images, so the next build still reuses its layers) and removes working containers a stopped build left once no build is under way. Nothing is pruned while a build is under way, and buildah missing or failing never fails a build (decision 0192).
+
 ## 0.1.1 (2026-12-20)
 
 ### Dashboard

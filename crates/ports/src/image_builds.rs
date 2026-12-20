@@ -40,4 +40,9 @@ pub enum ImageBuildError {
 pub trait ImageBuilder: Send + Sync {
     /// Builds the image, fills `rootfs` with its filesystem, and says how it runs.
     fn build(&self, build: &ImageBuild<'_>) -> Result<ImageConfig, ImageBuildError>;
+
+    /// Removes what earlier builds left unused in the builder's own store, keeping every image that has a name (each
+    /// project's, so its next build starts from its layers, and the base images those builds start from) and
+    /// anything a build under way uses. Does nothing where the builder keeps no store of its own.
+    fn prune_unused(&self) {}
 }
