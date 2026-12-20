@@ -18,6 +18,7 @@ import {
   NewProject,
   RunningList,
   Settings,
+  TeamStorage,
   Tokens,
   Variables,
 } from "./tab-code.ts";
@@ -77,6 +78,10 @@ function team(asked: string | null): void {
     case "activity":
       preload("activity.list", {});
       Activity.preload();
+      break;
+    case "storage":
+      preload("storage.show", {});
+      TeamStorage.preload();
       break;
   }
 }

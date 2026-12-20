@@ -17,7 +17,7 @@ import { asApiError } from "./use-operation.ts";
 /** How long the typing settles before the policy is asked for again. */
 const SETTLE_MS = 250;
 
-function Policy({ bucket, prefix }: { bucket: string; prefix: string }) {
+export function Policy({ bucket, prefix }: { bucket: string; prefix: string }) {
   const [open, setOpen] = useState(false);
   const [policy, setPolicy] = useState<StoragePolicy>();
   const [error, setError] = useState<string>();
@@ -91,6 +91,10 @@ export function ConnectStorage({ onConnected }: { onConnected: (said?: string) =
       setError(asApiError(thrown).message);
     } finally {
       setPending(false);
+      // The secret is never kept in the page once it was sent, whether the bucket connected or was refused: it is
+      // sealed by the control plane, or typed again for another try.
+      const secret = form.elements.namedItem("secret_access_key");
+      if (secret instanceof HTMLInputElement) secret.value = "";
     }
   }
 

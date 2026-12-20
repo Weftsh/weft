@@ -23,6 +23,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Dashboard
 
+- The Team page has a Storage tab (`/team/?tab=storage`) with the same section as the Servers page: connect the team's own S3-compatible bucket (AWS S3, DigitalOcean Spaces, Cloudflare R2, Backblaze B2 or MinIO), see where it is and the key's id, never its secret, read the least-privilege policy the key needs, and disconnect it after typing its name. The secret field is cleared once the key is sent, whether the bucket connected or was refused. A connected bucket, on either page, shows the policy its key needs.
 - In-app dashboard feedback: signed-in members can submit bug reports, feature ideas, or general feedback from a lightweight Feedback modal in the dashboard. Submissions post same origin to `POST /v1/feedback` (strict CSP intact; origin, session, size, and rate-limit checked) and forward to PostHog as `weft_feedback_submitted` labeled `product: weft`, `source: weft-frontend`, and `surface: dashboard`, attributed by team with query strings stripped and no personal login or email.
 ### Errors
 

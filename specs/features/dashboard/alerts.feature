@@ -30,7 +30,7 @@ Feature: The dashboard: where a team's alerts are mailed
 
   Scenario: A control plane with no mail relay has no Alerts tab
     When I open the plan where the control plane bills, signed in as "alerts-unmailed"
-    Then the team's tabs are "Members, Tokens, Activity, Plan"
+    Then the team's tabs are "Members, Tokens, Activity, Storage, Plan"
 
   Scenario: The Alerts tab reads well at desktop and phone widths
     Given "looks@example.test" is named for the team's alerts

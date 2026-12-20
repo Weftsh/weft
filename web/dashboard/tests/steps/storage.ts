@@ -148,3 +148,38 @@ Then("the bucket's notice names the server and {string}", async ({ page }, why: 
   await expect(notice(page).getByRole("listitem")).toContainText(SERVER);
   await expect(notice(page).getByRole("listitem")).toContainText(why);
 });
+
+// Steps for the Team page's Storage tab in specs/features/dashboard/storage.feature. The tab draws the Servers page's
+// storage section, so the steps that connect, read the policy in the form and disconnect are those above.
+
+Then("the Storage tab is the open one", async ({ page }) => {
+  await expect(page).toHaveURL(/\/team\/\?tab=storage$/);
+  await expect(page.getByRole("link", { name: "Storage", exact: true })).toHaveAttribute("aria-current", "page");
+});
+
+Then(
+  "the team's bucket shows the endpoint, the region {string} and the access key {string}",
+  async ({ page }, region: string, key: string) => {
+    const shown = page.getByRole("group", { name: "The team's bucket" });
+    await expect(shown).toContainText(S3);
+    await expect(shown).toContainText(region);
+    await expect(shown).toContainText(key);
+  },
+);
+
+Then("the secret field is empty", async ({ page }) => {
+  await expect(form(page).getByLabel("Secret access key")).toHaveValue("");
+});
+
+const connectedPolicy = (page: Page) =>
+  page.getByRole("region", { name: "Storage" }).locator("details").filter({ hasText: "The policy the key needs" });
+
+When("I open the connected bucket's policy", async ({ page }) => {
+  await expect(form(page)).toHaveCount(0);
+  await connectedPolicy(page).getByText("The policy the key needs").click();
+});
+
+Then("the connected bucket's policy reads {string}", async ({ page }, words: string) => {
+  await expect(connectedPolicy(page).getByRole("figure")).toContainText(words);
+  await expect(connectedPolicy(page).getByRole("list", { name: "Elsewhere" })).toBeVisible();
+});
