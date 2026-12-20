@@ -65,6 +65,7 @@ impl World {
             store: &self.store,
             clock: &self.clock,
             platform_domain: "weft.sh",
+            canonical: &super::PLATFORM_ONLY,
         }
     }
 
@@ -142,6 +143,39 @@ fn checks_production_where_a_visitor_reaches_it() {
     assert_eq!(checked.check.found, status(200));
     assert_eq!(checked.check.minute, check_minute(world.clock.now()));
     assert_eq!(checked.change, None);
+}
+
+/// A project whose verified custom domain is `domain`, if any.
+struct Verified(Option<&'static str>);
+
+impl CanonicalProduction for Verified {
+    async fn verified_domain(&self, _project: &Project) -> Result<Option<String>, UptimeError> {
+        Ok(self.0.map(str::to_owned))
+    }
+}
+
+#[test]
+fn checks_production_at_its_verified_custom_domain_when_it_has_one() {
+    let world = World::new();
+    let shop = world.project("prj_shop", "shop", true);
+    let blog = world.project("prj_blog", "blog", true);
+    let custom = Verified(Some("shop.example.com"));
+    let none = Verified(None);
+    let uptime = |canonical| Uptime {
+        projects: &world.projects,
+        deployments: &world.deployments,
+        store: &world.store,
+        clock: &world.clock,
+        platform_domain: "weft.sh",
+        canonical,
+    };
+    assert_eq!(block_on(uptime(&custom).url(&shop)).unwrap(), "https://shop.example.com/");
+    assert_eq!(block_on(uptime(&none).url(&blog)).unwrap(), "https://blog.weft.sh/");
+    world.probe.will(status(200));
+    block_on(uptime(&custom).check(&shop, &world.probe, &world.activity)).unwrap();
+    assert_eq!(world.probe.asked.lock().unwrap().as_slice(), ["https://shop.example.com/"]);
+    let report = block_on(uptime(&custom).read(&shop)).unwrap();
+    assert_eq!(report.url.as_deref(), Some("https://shop.example.com/"));
 }
 
 /// However many control planes check in the same minute, one of them does (`Uptime.tla`'s `OneCheckAMinute`).

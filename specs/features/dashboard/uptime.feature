@@ -19,7 +19,7 @@ Feature: The dashboard: whether production is up
     And "uptime-down" has two ready deployments of "main"
     And Weft's checks have found "uptime-down" down since 14:02 with "502"
     When I open the project "uptime-down" signed in as "octocat"
-    Then beside production's address I see "Down since 14:02"
+    Then beside production's address I see "Down for"
     And pointing at it says "Production is down: checks find 502"
 
   Scenario: A production not checked yet, or a project with none, says nothing of it
@@ -39,4 +39,17 @@ Feature: The dashboard: whether production is up
     And Weft's checks have found "uptime-read" down since 14:02 with "502"
     When I open the project "uptime-read" signed in as "octocat"
     Then axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+
+  Scenario: A production that is down says how long, and opening it says since when in the reader's time zone and why
+    Given octocat is a member of the team
+    And the team has a project "uptime-why" from "acme/uptime-why"
+    And "uptime-why" has two ready deployments of "main"
+    And Weft's checks have found "uptime-why" down for 7 minutes with "could not connect: received fatal alert: AccessDenied"
+    When I open the project "uptime-why" signed in as "octocat"
+    Then beside production's address I see "Down for 7m"
+    And the reason it is down is not shown until asked
+    When I open why it is down
+    Then the reason it is down says "checks find could not connect: received fatal alert: AccessDenied" and since when in this browser's time zone
+    And axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone

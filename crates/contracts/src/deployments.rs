@@ -93,7 +93,8 @@ pub struct DeploymentView {
     /// that finish wait until one is promoted (decision 0040).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub rolled_back: bool,
-    /// The branch's preview URL; production's URL when `production` is true.
+    /// The branch's preview URL; production's URL when `production` is true: its verified custom domain when the
+    /// project has one, else `https://<project>.<platform domain>`.
     pub url: String,
     pub created_at: u64,
     /// On a build no server can take yet, why it waits: no server has the room, or takes its kind, or is online.
@@ -169,6 +170,16 @@ pub fn url_of(project: &Project, branch: &str, production: bool, domains: &Domai
         preview_host(&BranchLabel::from_branch(branch), &project.name, &domains.previews)
     };
     format!("https://{host}")
+}
+
+impl DeploymentView {
+    /// Shows the deployment production serves at `domain`, its project's verified custom domain. A preview keeps its
+    /// own address, and a private project its networks' (decision 0167).
+    pub fn serve_at(&mut self, domain: &str) {
+        if self.production && !self.url.starts_with("http://") {
+            self.url = format!("https://{domain}");
+        }
+    }
 }
 
 /// Where a private project's networks reach it (decision 0167): `http://shop.internal`.

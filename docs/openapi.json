@@ -1031,7 +1031,7 @@
             "$ref": "#/components/schemas/DeploymentStatus"
           },
           "url": {
-            "description": "The branch's preview URL; production's URL when `production` is true.",
+            "description": "The branch's preview URL; production's URL when `production` is true: its verified custom domain when the\nproject has one, else `https://<project>.<platform domain>`.",
             "type": "string"
           },
           "waits": {
@@ -2371,7 +2371,7 @@
             ]
           },
           "url": {
-            "description": "Where production is served; for a private project, where its networks reach it, `http://<project>.internal`.",
+            "description": "Where production is served: its verified custom domain when it has one (the shortest, then the first by\nname), else `https://<project>.<platform domain>`; for a private project, where its networks reach it,\n`http://<project>.internal`.",
             "type": "string"
           }
         },

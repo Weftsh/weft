@@ -149,6 +149,7 @@ async fn standing<S: Stores>(state: &AppState<S>, projects: &[Project]) -> Resul
         .into_iter()
         .map(|t| (t.project.clone(), t))
         .collect();
+    let verified = super::canonical::verified_domains(state, projects).await?;
     let mut views = Vec::with_capacity(projects.len());
     for (project, stands) in projects.iter().zip(stands) {
         let serving = stands.production.as_ref().map(|r| r.id.clone());
@@ -162,6 +163,9 @@ async fn standing<S: Stores>(state: &AppState<S>, projects: &[Project]) -> Resul
         }
         view.taken_down =
             down.get(&project.id).map(|t| TakedownView::of(t, project.name.as_str(), project.team.as_str()));
+        if let Some(domain) = verified.get(&project.id) {
+            view.serve_at(domain);
+        }
         views.push(view);
     }
     Ok(views)
