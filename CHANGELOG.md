@@ -5,6 +5,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+## 0.1.1 (2026-12-20)
+
 ### Dashboard
 
 - The Domains tab shows each custom domain's DNS record as Type, Name and Value with a Copy button beside the name and the value, which says "Copied." once it copied, and says where the record goes above it rather than only to screen readers. Each domain's DNS and HTTPS checks are said apart, on their own lines under its badge. Before any domain is added, the tab says where the project's custom domains point (production's name for a subdomain's CNAME where Weft publishes it, and the server's address), with Copy buttons, so the DNS can be made before the domain is added. `GET /v1/projects/{name}/domains` answers that as `target`. Browser scenarios and unit tests hold the Copy buttons, the checks and the target.
