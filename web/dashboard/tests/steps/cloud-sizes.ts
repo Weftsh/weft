@@ -34,7 +34,9 @@ Then("the server size choice offers {string}", async ({ page }, label: string) =
 
 Then("the server size choice does not offer {string}", async ({ page }, size: string) => {
   await expect(formSize(page).locator("option")).not.toHaveCount(0);
-  const values = await formSize(page).locator("option").evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
+  const values = await formSize(page)
+    .locator("option")
+    .evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
   expect(values).not.toContain(size);
 });
 

@@ -44,9 +44,7 @@ export function ConnectCloud({ onConnected }: { onConnected: (said: string) => v
     try {
       const read = await call("clouds.sizes_for_token", { provider, region, token });
       setOffered(read);
-      setSizesSaid(
-        read.sizes.length === 0 ? `${provider} offers no size in ${read.region} just now.` : undefined,
-      );
+      setSizesSaid(read.sizes.length === 0 ? `${provider} offers no size in ${read.region} just now.` : undefined);
     } catch (thrown) {
       setSizesSaid(asApiError(thrown).message);
     }
@@ -144,8 +142,7 @@ export function ConnectCloud({ onConnected }: { onConnected: (said: string) => v
             value={chosen}
             onChange={setSize}
             description={
-              sizesSaid ??
-              "The size of each server Weft makes there, from those the provider offers in the region."
+              sizesSaid ?? "The size of each server Weft makes there, from those the provider offers in the region."
             }
           />
         </Advanced>

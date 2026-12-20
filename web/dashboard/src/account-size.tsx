@@ -13,13 +13,7 @@ import { SizePicker } from "./size-picker.tsx";
 import { accountSize } from "./size-words.ts";
 import { asApiError } from "./use-operation.ts";
 
-export function AccountSize({
-  cloud,
-  onSaved,
-}: {
-  cloud: Cloud;
-  onSaved: (said: string, failed?: string) => void;
-}) {
+export function AccountSize({ cloud, onSaved }: { cloud: Cloud; onSaved: (said: string, failed?: string) => void }) {
   const [open, setOpen] = useState(false);
   const [offered, setOffered] = useState<CloudSizes>();
   const [choice, setChoice] = useState(accountSize(cloud));
@@ -59,17 +53,17 @@ export function AccountSize({
 
   if (!open) {
     return (
-      <Button
-        variant="secondary"
-        size="sm"
-        onClick={show}
-      >
+      <Button variant="secondary" size="sm" onClick={show}>
         Change size<span className="sr-only"> in {cloud.provider}</span>
       </Button>
     );
   }
   return (
-    <div className="grid w-full min-w-0 gap-2 rounded-md bg-muted px-3 py-3" role="group" aria-label={`Server size in ${cloud.provider}`}>
+    <div
+      className="grid w-full min-w-0 gap-2 rounded-md bg-muted px-3 py-3"
+      role="group"
+      aria-label={`Server size in ${cloud.provider}`}
+    >
       <SizePicker
         provider={cloud.provider}
         label={`Server size in ${cloud.provider}`}

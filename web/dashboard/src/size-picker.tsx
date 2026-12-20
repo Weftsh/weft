@@ -29,20 +29,20 @@ export function SizePicker({ provider, label, offered, value, onChange, name, di
   const known = listed.some((s) => s.size === fallback);
   return (
     <div className="grid min-w-0 content-start gap-1.5">
-    <SelectField
-      name={name ?? `size-${id}`}
-      label={label}
-      value={fallback}
-      onChange={onChange}
-      disabled={disabled}
-      options={[
-        ...(known
-          ? []
-          : [{ value: fallback, label: `${fallback}${fallback === defaultSize(provider) ? " (default)" : ""}` }]),
-        ...listed.map((size) => ({ value: size.size, label: sizeLabel(size) })),
-      ]}
-    />
-    {description ? <p className="text-xs text-muted-foreground">{description}</p> : null}
+      <SelectField
+        name={name ?? `size-${id}`}
+        label={label}
+        value={fallback}
+        onChange={onChange}
+        disabled={disabled}
+        options={[
+          ...(known
+            ? []
+            : [{ value: fallback, label: `${fallback}${fallback === defaultSize(provider) ? " (default)" : ""}` }]),
+          ...listed.map((size) => ({ value: size.size, label: sizeLabel(size) })),
+        ]}
+      />
+      {description ? <p className="text-xs text-muted-foreground">{description}</p> : null}
     </div>
   );
 }
