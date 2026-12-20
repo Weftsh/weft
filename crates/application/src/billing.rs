@@ -10,6 +10,7 @@ use weft_domain::billing::{may_add_server, may_build, monthly};
 use weft_domain::{
     MonthlyPrice, NeedsPlan, PlanStanding, RevisionStatus, Standing, TeamBilling, TeamId, Timestamp,
 };
+use weft_domain::{discounted, running};
 use weft_ports::{
     ActivityStore, BillingError, BillingProvider, BillingStore, BillingStoreError, Clock, CloudStore,
     DeploymentStore, ProjectStore, ServerStore,
@@ -61,8 +62,10 @@ pub struct PlanShown {
     pub billing: TeamBilling,
     /// The team's connected servers: what the plan's quantity follows.
     pub servers: u64,
-    /// What a month costs at that count.
+    /// What a month costs at that count, after the discounts on the subscription that still run.
     pub monthly: MonthlyPrice,
+    /// The discounts on the subscription that still run, as Stripe last said them.
+    pub discounts: Vec<weft_domain::Discount>,
     /// Whether a new build goes ahead now, and why not.
     pub may_deploy: Result<(), NeedsPlan>,
 }
@@ -154,14 +157,50 @@ where
     }
 
     pub async fn show(&self, team: &TeamId) -> Result<PlanShown, PlanError> {
-        let billing = self.billing(team).await?;
+        let billing = self.synced(team).await?;
         let servers = self.connected(team).await?;
+        let discounts =
+            if billing.standing.is_on() { running(&billing.discounts, self.now()) } else { Vec::new() };
+        let monthly = discounted(&monthly(servers), &discounts);
         let may_deploy = if billing.standing.is_on() {
             Ok(())
         } else {
             may_build(billing.standing, self.first_app_live(team).await?)
         };
-        Ok(PlanShown { billing, servers, monthly: monthly(servers), may_deploy })
+        Ok(PlanShown { billing, servers, monthly, discounts, may_deploy })
+    }
+
+    /// The team's billing as kept, with its subscription's discounts read again from Stripe as they are now and
+    /// kept, so a coupon applied or removed at Stripe (or one on a subscription from before discounts were kept)
+    /// shows without waiting for a webhook. When Stripe cannot be asked, what was kept stands.
+    async fn synced(&self, team: &TeamId) -> Result<TeamBilling, PlanError> {
+        let billing = self.billing(team).await?;
+        let Some(subscription) = billing.subscription.clone().filter(|_| billing.standing.is_on()) else {
+            return Ok(billing);
+        };
+        let lock = self.store.lock_billing(team).await?;
+        let synced = self.synced_held(team, &subscription).await;
+        self.store.unlock_billing(lock).await;
+        match synced {
+            // The store itself failed: say so, as every read of billing does.
+            Err(error @ PlanError::Unavailable(_)) => Err(error),
+            // Stripe could not be asked: what was kept stands.
+            Err(_) => Ok(billing),
+            Ok(billing) => Ok(billing),
+        }
+    }
+
+    async fn synced_held(&self, team: &TeamId, subscription: &str) -> Result<TeamBilling, PlanError> {
+        let mut billing = self.billing(team).await?;
+        if billing.subscription.as_deref() != Some(subscription) || !billing.standing.is_on() {
+            return Ok(billing);
+        }
+        let read = self.stripe.subscription(subscription).await?;
+        if read.discounts != billing.discounts {
+            billing.discounts = read.discounts;
+            self.store.save_billing(&billing).await?;
+        }
+        Ok(billing)
     }
 
     /// A link to Stripe's customer portal for the team, where a person changes the card, reads invoices and

@@ -113,3 +113,20 @@ Feature: Hosted billing: $5 a month with two servers, $3 for each after
     When the agent runs `weft billing checkout`
     Then the command fails with exit code 4
     And it says "a person's token"
+
+
+  Scenario: A subscription discounted at Stripe says what a month costs after the discount
+    Given the control plane bills through Stripe
+    And the team is on a plan
+    And 1 server is connected
+    When 2 more servers are connected
+    And half a minute passes
+    Then `weft billing` says "on: 3 servers, $8.00 a month"
+    When Stripe discounts the team's subscription by 80% off forever
+    Then `weft billing` says "on: 3 servers, $1.60 a month (80% off forever)"
+    When Stripe discounts the team's subscription by 100% off forever
+    Then `weft billing` says "on: 3 servers, $0.00 a month (100% off forever)"
+    When Stripe discounts the team's subscription by $9.00 off forever
+    Then `weft billing` says "on: 3 servers, $0.00 a month ($9.00 off forever)"
+    When Stripe removes the discount from the team's subscription
+    Then `weft billing` says "on: 3 servers, $8.00 a month"

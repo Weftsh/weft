@@ -56,6 +56,33 @@ Feature: The dashboard: the team's plan
     And I start checkout with promo code "ADMINREMIX"
     Then Stripe skips asking for a card at checkout
     When I finish checkout at Stripe
+    Then I see "On: 1 server, $0.00 a month (100% off forever)"
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+
+  Scenario: A plan checked out with EARLY25 shows what a month costs after 80% off, at desktop and phone widths
+    When I open the plan where the control plane bills, signed in as "plan-early25"
+    And I start checkout with promo code "EARLY25"
+    Then Stripe asks for a card at checkout
+    When I finish checkout at Stripe
+    Then I see "On: 1 server, $1.00 a month (80% off forever)"
+    And the plan heading reads "On: 1 server, $1.00 a month (80% off forever)" at 1280px and at 375px
+    And I do not see "$5.00 a month"
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+
+  Scenario: A coupon applied or removed in Stripe's portal shows on the plan without waiting for a webhook
+    Given "plan-coupon" is on a plan where the control plane bills
+    When I apply the promotion code "EARLY25" in Stripe's portal
+    Then I see "On: 1 server, $1.00 a month (80% off forever)"
+    And the plan heading reads "On: 1 server, $1.00 a month (80% off forever)" at 1280px and at 375px
+    When I apply the promotion code "ADMINREMIX" in Stripe's portal
+    Then I see "On: 1 server, $0.00 a month (100% off forever)"
+    And the plan heading reads "On: 1 server, $0.00 a month (100% off forever)" at 1280px and at 375px
+    When I apply the promotion code "TWOOFF" in Stripe's portal
+    Then I see "On: 1 server, $3.00 a month ($2.00 off forever)"
+    And the plan heading reads "On: 1 server, $3.00 a month ($2.00 off forever)" at 1280px and at 375px
+    When I remove the discount in Stripe's portal
     Then I see "On: 1 server, $5.00 a month"
     And axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone

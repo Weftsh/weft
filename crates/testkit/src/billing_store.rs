@@ -21,6 +21,7 @@ fn on_a_plan(of: &str, servers: u64) -> TeamBilling {
         period_end: Some(Timestamp::from_millis(1_767_225_600_000)),
         ends_at_period_end: false,
         checkout: Some(format!("cs_{of}")),
+        discounts: Vec::new(),
     }
 }
 
@@ -29,6 +30,30 @@ pub async fn keeps_a_teams_billing_as_it_was_given(store: &impl BillingStore) {
     let billing = on_a_plan("team_a", 3);
     store.save_billing(&billing).await.unwrap();
     assert_eq!(store.billing(&team("team_a")).await.unwrap(), Some(billing));
+}
+
+pub async fn keeps_the_discounts_a_subscription_has(store: &impl BillingStore) {
+    let discounted = TeamBilling {
+        discounts: vec![weft_domain::Discount {
+            name: Some("Early 25 (80% off forever)".to_owned()),
+            percent_off: Some(8_000),
+            amount_off: None,
+            currency: None,
+            duration: "forever".to_owned(),
+            duration_in_months: None,
+            ends_at: None,
+        }],
+        ..on_a_plan("team_a", 2)
+    };
+    store.save_billing(&discounted).await.unwrap();
+    assert_eq!(store.billing(&team("team_a")).await.unwrap(), Some(discounted.clone()));
+    assert_eq!(store.billings().await.unwrap(), vec![discounted]);
+    store.save_billing(&on_a_plan("team_a", 2)).await.unwrap();
+    assert_eq!(
+        store.billing(&team("team_a")).await.unwrap(),
+        Some(on_a_plan("team_a", 2)),
+        "a discount removed"
+    );
 }
 
 pub async fn saving_again_replaces_what_it_kept(store: &impl BillingStore) {
@@ -83,7 +108,7 @@ macro_rules! billing_store_contract {
             #[allow(unused_imports)]
             use super::*;
             $crate::__contract_cases!(billing_store; async $make, $run;
-                keeps_a_teams_billing_as_it_was_given, saving_again_replaces_what_it_kept,
+                keeps_a_teams_billing_as_it_was_given, keeps_the_discounts_a_subscription_has, saving_again_replaces_what_it_kept,
                 keeps_a_team_with_nothing_at_stripe_yet, never_reads_or_replaces_another_teams_billing,
                 lists_every_team_with_a_subscription, gives_a_teams_lock_back_for_its_next_holder);
         }
@@ -93,7 +118,7 @@ macro_rules! billing_store_contract {
             #[allow(unused_imports)]
             use super::*;
             $crate::__contract_cases!(billing_store; sync $make;
-                keeps_a_teams_billing_as_it_was_given, saving_again_replaces_what_it_kept,
+                keeps_a_teams_billing_as_it_was_given, keeps_the_discounts_a_subscription_has, saving_again_replaces_what_it_kept,
                 keeps_a_team_with_nothing_at_stripe_yet, never_reads_or_replaces_another_teams_billing,
                 lists_every_team_with_a_subscription, gives_a_teams_lock_back_for_its_next_holder);
         }

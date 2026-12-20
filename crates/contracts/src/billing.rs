@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 pub struct BillingView {
     /// Whether this control plane bills at all: a self-hosted one never does, and then nothing else is set.
     pub bills: bool,
-    /// What `weft billing` says, in a line: `on: 1 server, $5.00 a month`.
+    /// What `weft billing` says, in a line: `on: 1 server, $5.00 a month`, or with a discount on the subscription,
+    /// `on: 2 servers, $1.00 a month (80% off forever)`.
     pub says: String,
     /// `none`, `incomplete`, `active`, `past_due` or `lapsed`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -15,7 +16,7 @@ pub struct BillingView {
     /// The team's connected servers: what the plan's quantity follows.
     #[serde(default)]
     pub servers: u64,
-    /// What a month costs at that count, in cents.
+    /// What a month costs at that count, in cents, after the discounts on the subscription that still run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub monthly_cents: Option<u64>,
     /// `USD`.

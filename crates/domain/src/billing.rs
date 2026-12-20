@@ -137,6 +137,9 @@ pub struct TeamBilling {
     /// Set to cancel when the period ends.
     pub ends_at_period_end: bool,
     pub checkout: Option<String>,
+    /// The discounts Stripe last said the subscription has, as read: what a month costs is the list price less
+    /// these (`discount::discounted`).
+    pub discounts: Vec<crate::discount::Discount>,
 }
 
 impl TeamBilling {
@@ -152,6 +155,7 @@ impl TeamBilling {
             period_end: None,
             ends_at_period_end: false,
             checkout: None,
+            discounts: Vec::new(),
         }
     }
 }

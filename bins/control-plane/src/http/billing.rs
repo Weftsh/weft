@@ -12,7 +12,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use weft_application::{Checkout, PlanError, PlanShown, Prompt, plan_words};
+use weft_application::{Checkout, PlanError, PlanShown, Prompt, plan_words_discounted};
 use weft_contracts::{BillingView, CheckoutLink, ErrorCode, PortalLink};
 use weft_domain::billing::quantity;
 use weft_domain::{NeedsPlan, PlanStanding, Timestamp};
@@ -52,9 +52,14 @@ fn says(shown: &PlanShown) -> String {
         }
         PlanStanding::Incomplete => "checking out: the first payment has not gone through yet".to_owned(),
         PlanStanding::Active if billing.ends_at_period_end => {
-            format!("on until the period ends, then off: {}", plan_words(quantity(shown.servers)))
+            format!(
+                "on until the period ends, then off: {}",
+                plan_words_discounted(quantity(shown.servers), &shown.discounts)
+            )
         }
-        PlanStanding::Active => format!("on: {}", plan_words(quantity(shown.servers))),
+        PlanStanding::Active => {
+            format!("on: {}", plan_words_discounted(quantity(shown.servers), &shown.discounts))
+        }
         PlanStanding::PastDue => "on, but the last payment failed: Stripe is trying again".to_owned(),
         PlanStanding::Lapsed => {
             "lapsed: new deploys and servers wait for a card (weft billing checkout)".to_owned()

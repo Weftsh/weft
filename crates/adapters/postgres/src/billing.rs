@@ -3,7 +3,7 @@
 //! (`specs/tla/PlanStanding.tla`, `specs/tla/Checkout.tla`): one whose connection is lost lets go of it with the
 //! connection.
 
-use weft_domain::{PlanStanding, TeamBilling, TeamId};
+use weft_domain::{Discount, PlanStanding, TeamBilling, TeamId};
 use weft_ports::{BillingStore, BillingStoreError};
 
 use crate::{PgStores, corrupt, millis, timestamp};
@@ -11,12 +11,22 @@ use crate::{PgStores, corrupt, millis, timestamp};
 /// The columns billing is read from, in `BillingRow`'s order.
 macro_rules! billing_columns {
     () => {
-        "team, customer, subscription, item, standing, quantity, period_end, ends_at_period_end, checkout"
+        "team, customer, subscription, item, standing, quantity, period_end, ends_at_period_end, checkout, discounts"
     };
 }
 
-type BillingRow =
-    (String, Option<String>, Option<String>, Option<String>, String, i64, Option<i64>, bool, Option<String>);
+type BillingRow = (
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    String,
+    i64,
+    Option<i64>,
+    bool,
+    Option<String>,
+    String,
+);
 
 type Tx = sqlx::Transaction<'static, sqlx::Postgres>;
 
@@ -25,7 +35,18 @@ fn unavailable(e: impl std::fmt::Display) -> BillingStoreError {
 }
 
 fn billing(
-    (team, customer, subscription, item, standing, quantity, period_end, ends_at_period_end, checkout): BillingRow,
+    (
+        team,
+        customer,
+        subscription,
+        item,
+        standing,
+        quantity,
+        period_end,
+        ends_at_period_end,
+        checkout,
+        discounts,
+    ): BillingRow,
 ) -> Result<TeamBilling, BillingStoreError> {
     let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("billing", e));
     Ok(TeamBilling {
@@ -38,6 +59,7 @@ fn billing(
         period_end: period_end.map(timestamp),
         ends_at_period_end,
         checkout,
+        discounts: serde_json::from_str::<Vec<Discount>>(&discounts).map_err(|e| bad(&e))?,
     })
 }
 
@@ -79,9 +101,9 @@ impl BillingStore for PgStores {
         sqlx::query(concat!(
             "INSERT INTO billing (",
             billing_columns!(),
-            ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (team) DO UPDATE SET \
+            ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (team) DO UPDATE SET \
              customer = $2, subscription = $3, item = $4, standing = $5, quantity = $6, period_end = $7, \
-             ends_at_period_end = $8, checkout = $9"
+             ends_at_period_end = $8, checkout = $9, discounts = $10"
         ))
         .bind(b.team.as_str())
         .bind(&b.customer)
@@ -92,6 +114,7 @@ impl BillingStore for PgStores {
         .bind(b.period_end.map(millis))
         .bind(b.ends_at_period_end)
         .bind(&b.checkout)
+        .bind(serde_json::to_string(&b.discounts).map_err(unavailable)?)
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;

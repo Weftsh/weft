@@ -45,6 +45,7 @@ pub mod custom_domain;
 pub mod default_routes;
 mod deploy_regex;
 pub mod deploy_spec;
+pub mod discount;
 pub mod disk_floor;
 pub mod disk_writes;
 pub mod dns;
@@ -204,6 +205,7 @@ pub use deploy_spec::{
     FunctionRule, HeaderRule, ImageSettings, Redirect, Rewrite, RouteCondition, Service, ServiceKind,
     UrlStyle,
 };
+pub use discount::{Discount, discount_words, discounted, running};
 pub use disk_floor::{DiskFloor, DiskFloorError, FreeDisk, Short, Written, grew_most};
 pub use disk_writes::{DiskWrites, MOST_PLACES};
 pub use dns::{RECORD_TTL_SECONDS, Zone, ZoneChange, wanted_zone, zone_changes};

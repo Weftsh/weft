@@ -319,3 +319,6 @@ fn says_what_a_month_costs_in_words() {
     assert_eq!(plan_words(1), "1 server, $5.00 a month");
     assert_eq!(plan_words(3), "3 servers, $8.00 a month");
 }
+
+#[path = "billing_discount_tests.rs"]
+mod discounts;

@@ -362,7 +362,7 @@
             "type": "boolean"
           },
           "monthly_cents": {
-            "description": "What a month costs at that count, in cents.",
+            "description": "What a month costs at that count, in cents, after the discounts on the subscription that still run.",
             "format": "int64",
             "minimum": 0,
             "type": [
@@ -380,7 +380,7 @@
             ]
           },
           "says": {
-            "description": "What `weft billing` says, in a line: `on: 1 server, $5.00 a month`.",
+            "description": "What `weft billing` says, in a line: `on: 1 server, $5.00 a month`, or with a discount on the subscription,\n`on: 2 servers, $1.00 a month (80% off forever)`.",
             "type": "string"
           },
           "servers": {

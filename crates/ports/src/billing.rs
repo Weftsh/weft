@@ -68,6 +68,8 @@ pub struct Subscription {
     pub ends_at_period_end: bool,
     /// The team it was made for (the `weft_team` metadata it was made with).
     pub team: Option<TeamId>,
+    /// The discounts on it: the subscription's own, and its items'.
+    pub discounts: Vec<weft_domain::Discount>,
 }
 
 /// Stripe, as hosted billing needs it.

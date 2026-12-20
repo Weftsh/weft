@@ -111,3 +111,34 @@ When("I finish checkout at Stripe", async ({ page }) => {
   await page.getByRole("button", { name: "Pay" }).click();
   await onThePlan(page);
 });
+
+When("I apply the promotion code {string} in Stripe's portal", async ({ page }, code: string) => {
+  await page.getByRole("button", { name: "Manage at Stripe" }).click();
+  await expect(page.getByRole("heading", { name: "Your plan" })).toBeVisible();
+  await page.getByLabel("Promotion code").fill(code);
+  await page.getByRole("button", { name: "Apply promotion code" }).click();
+  await onThePlan(page);
+});
+
+When("I remove the discount in Stripe's portal", async ({ page }) => {
+  await page.getByRole("button", { name: "Manage at Stripe" }).click();
+  await expect(page.getByRole("heading", { name: "Your plan" })).toBeVisible();
+  await page.getByRole("button", { name: "Remove discount" }).click();
+  await onThePlan(page);
+});
+
+// The heading as a person reads it at each width: the discounted price and the discount, whole and in view.
+Then("the plan heading reads {string} at 1280px and at 375px", async ({ page }, text: string) => {
+  for (const size of [
+    { width: 1280, height: 800 },
+    { width: 375, height: 844 },
+  ]) {
+    await page.setViewportSize(size);
+    const heading = page.locator("#plan-heading");
+    await expect(heading, "at " + size.width + "px").toHaveText(text);
+    await expect(heading, "at " + size.width + "px").toBeInViewport({ ratio: 1 });
+    const clipped = await heading.evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(clipped, "the heading is clipped at " + size.width + "px").toBeLessThanOrEqual(0);
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+});

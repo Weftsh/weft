@@ -4,6 +4,7 @@
 //! (`specs/tla/PlanStanding.tla`); and the half-minute pass that keeps each plan's quantity to its servers.
 
 use weft_domain::billing::{comes_back_when_paid, monthly, quantity};
+use weft_domain::discounted;
 use weft_domain::{Activity, PlanStanding, TeamBilling, TeamId};
 use weft_ports::{
     ActivityStore, BillingError, BillingProvider, BillingStore, CheckoutSession, CheckoutState, Clock,
@@ -14,8 +15,19 @@ use crate::billing::{Billing, PlanError, PlanMoved, STRIPE, unavailable};
 
 /// `1 server, $5.00 a month`.
 pub fn plan_words(servers: u64) -> String {
+    plan_words_discounted(servers, &[])
+}
+
+/// `1 server, $5.00 a month`, or with discounts still running on the subscription, what a month costs after them
+/// and what they are: `2 servers, $0.00 a month (100% off forever)`.
+pub fn plan_words_discounted(servers: u64, discounts: &[weft_domain::Discount]) -> String {
     let plural = if servers == 1 { "" } else { "s" };
-    format!("{servers} server{plural}, {} a month", monthly(servers).words())
+    let price = discounted(&monthly(servers), discounts).words();
+    if discounts.is_empty() {
+        format!("{servers} server{plural}, {price} a month")
+    } else {
+        format!("{servers} server{plural}, {price} a month ({})", weft_domain::discount_words(discounts))
+    }
 }
 
 /// What a checkout answered: a link to pay at, or that the plan is on already (a session paid since).
@@ -191,6 +203,7 @@ where
             period_end: read.period_end,
             ends_at_period_end: read.ends_at_period_end,
             checkout: before.checkout.clone(),
+            discounts: read.discounts.clone(),
         };
         self.store.save_billing(&billing).await?;
         let moved = PlanMoved::between(before.standing, standing);
