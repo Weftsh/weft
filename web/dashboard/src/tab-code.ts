@@ -14,6 +14,7 @@ export const Settings = later(() => import("./settings.tsx").then((m) => m.Setti
 export const Members = later(() => import("./members.tsx").then((m) => m.Members));
 export const Tokens = later(() => import("./tokens.tsx").then((m) => m.Tokens));
 export const Activity = later(() => import("./activity.tsx").then((m) => m.Activity));
+export const TeamStorage = later(() => import("./team-storage.tsx").then((m) => m.TeamStorage));
 
 export const DeployForm = later(() => import("./deploy-form.tsx").then((m) => m.DeployForm));
 export const BuildOutput = later(() => import("./build-output.tsx").then((m) => m.Output));

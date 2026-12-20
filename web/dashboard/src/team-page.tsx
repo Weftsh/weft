@@ -1,7 +1,7 @@
 "use client";
 
 // The team's page: its members, the tokens that reach its projects, where its alerts are mailed (only where the
-// control plane mails them, decision 0100), who changed what, and, where the control plane bills, the plan that pays
+// control plane mails them, decision 0100), who changed what, the bucket its servers keep builds in, and, where the control plane bills, the plan that pays
 // for it (decision 0087). A team is one customer, a person or an organisation, and its
 // servers and projects are its own (decision 0041). Which tab is open is in the query string; each tab's code loads
 // when it is opened, so the page keeps to its JavaScript budget.
@@ -12,7 +12,7 @@ import { useSearchParams } from "next/navigation";
 import { isTeamTab, TEAM_TABS, teamHref, type TeamTab } from "./links.ts";
 import { Shell } from "./session.tsx";
 import { later } from "./later.tsx";
-import { Activity, Members, Tokens } from "./tab-code.ts";
+import { Activity, Members, TeamStorage, Tokens } from "./tab-code.ts";
 
 // Here rather than in `tab-code.ts`, which every page loads: only a team on a control plane that bills opens it.
 const Plan = later(() => import("./plan.tsx").then((m) => m.Plan));
@@ -49,6 +49,7 @@ export function TeamPage() {
             {tab === "alerts" ? <Alerts /> : null}
             {tab === "activity" ? <Activity /> : null}
             {tab === "plan" ? <Plan /> : null}
+            {tab === "storage" ? <TeamStorage /> : null}
           </div>
         );
       }}

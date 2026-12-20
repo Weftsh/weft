@@ -3,7 +3,7 @@
 // The team's own bucket on the Servers page (decision 0046): where its servers keep their builds, so an app moves to
 // another server without building again. The heading says where builds are kept now; its button opens the form
 // that connects a bucket (or another one, which replaces it). A connected bucket shows where it is and the key's id,
-// never the secret, and is disconnected once its name is typed. The form loads when it is opened. A bucket that has
+// never the secret, shows the policy its key needs, and is disconnected once its name is typed. The form loads when it is opened. A bucket that has
 // stopped answering a server says so above it, server by server (decision 0169).
 
 import { call, type StorageStatus } from "@weft/sdk";
@@ -15,6 +15,8 @@ import { kept, place } from "./storage-words.ts";
 import type { Read } from "./use-operation.ts";
 
 const ConnectStorage = later(() => import("./connect-storage.tsx").then((m) => m.ConnectStorage));
+// The key's policy, as the form writes it while a bucket is typed, for the bucket already connected: loaded when opened.
+const Policy = later(() => import("./connect-storage.tsx").then((m) => m.Policy), true);
 const BucketDegraded = later(() => import("./bucket-degraded.tsx").then((m) => m.BucketDegraded), true);
 
 export function Storage({ read, onChanged }: { read: Read<StorageStatus>; onChanged: () => void }) {
@@ -75,6 +77,11 @@ export function Storage({ read, onChanged }: { read: Read<StorageStatus>; onChan
             consequence="Weft forgets the key, and servers keep new builds on their own disk. What is in the bucket stays there."
             action={disconnect}
           />
+        </div>
+      ) : null}
+      {bucket ? (
+        <div className="min-w-0 rounded-lg border border-border bg-card px-4 py-3">
+          <Policy bucket={bucket.bucket} prefix={bucket.prefix} />
         </div>
       ) : null}
     </section>

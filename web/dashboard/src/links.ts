@@ -43,6 +43,7 @@ export const TEAM_TABS = [
   // Only where the control plane mails alerts (`WhoAmI.mails`, decision 0100).
   { id: "alerts", label: "Alerts" },
   { id: "activity", label: "Activity" },
+  { id: "storage", label: "Storage" },
   // Only where the control plane bills (`WhoAmI.bills`, decision 0087).
   { id: "plan", label: "Plan" },
 ] as const;
