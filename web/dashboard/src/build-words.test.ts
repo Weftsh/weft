@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { buildsWith, carriedBuild, savedBuild, setSettings } from "./build-words.ts";
+import { buildsWith, carriedBuild, dockerfileModeOf, savedBuild, setSettings } from "./build-words.ts";
 
 test("lists only the settings a project sets, in the API's order, as the CLI words them", () => {
   assert.equal(setSettings(undefined), "");
@@ -36,5 +36,19 @@ test("names what an import carried from Vercel's dashboard, and says nothing whe
   assert.equal(
     carriedBuild({ build_command: "npm run build --if-present" }),
     "Carried the build settings made on Vercel's dashboard: build command `npm run build --if-present`.",
+  );
+});
+
+test("describes custom Dockerfile paths and native-builder opt-out", () => {
+  assert.equal(dockerfileModeOf(undefined), "auto");
+  assert.equal(dockerfileModeOf({ dockerfile_path: "ci_cd/Dockerfile" }), "custom");
+  assert.equal(dockerfileModeOf({ dockerfile_path: "none" }), "none");
+  assert.equal(setSettings({ dockerfile_path: "ci_cd/Dockerfile" }), "Dockerfile `ci_cd/Dockerfile`");
+  assert.equal(setSettings({ dockerfile_path: "none" }), "native builder (root Dockerfile skipped)");
+  assert.match(buildsWith({ dockerfile_path: "ci_cd/Dockerfile" }), /^Buildah using `ci_cd\/Dockerfile`/);
+  assert.match(buildsWith({ dockerfile_path: "none" }), /^Native framework detection \(root `Dockerfile` skipped\)/);
+  assert.equal(
+    savedBuild("lander", { dockerfile_path: "ci_cd/Dockerfile" }),
+    "Saved: the next build of lander uses its own Dockerfile `ci_cd/Dockerfile`.",
   );
 });

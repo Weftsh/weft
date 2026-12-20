@@ -321,6 +321,10 @@ pub enum ProjectsCommand {
         /// repository's default branch, when Weft's GitHub App reads it, else main]
         #[arg(long)]
         production_branch: Option<String>,
+        /// Relative Dockerfile path inside the project (such as ci_cd/Dockerfile), or `none` to skip root
+        /// Dockerfile detection and use native framework detection
+        #[arg(long = "dockerfile", alias = "dockerfile-path")]
+        dockerfile_path: Option<String>,
     },
     /// Change a project's settings: where it lives, its production branch and its build settings apply from its next
     /// deploy, when it freezes at once
@@ -353,6 +357,10 @@ pub enum ProjectsCommand {
         /// "" clears it
         #[arg(long)]
         dev_command: Option<String>,
+        /// Relative Dockerfile path inside the project (such as ci_cd/Dockerfile), or `none` to skip root
+        /// Dockerfile detection and use native framework detection; "" clears it
+        #[arg(long = "dockerfile", alias = "dockerfile-path")]
+        dockerfile_path: Option<String>,
     },
     /// List the team's projects
     List,

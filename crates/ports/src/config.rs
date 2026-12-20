@@ -39,6 +39,12 @@ pub trait ConfigSource {
     fn kind(&self) -> ConfigKind;
 
     fn load(&self, files: &dyn RepoFiles) -> Result<Option<DeploySpec>, ConfigError>;
+
+    /// Reads this config format from a non-default relative `path` (such as a project's own
+    /// `dockerfile_path`), when the format supports one.
+    fn load_at(&self, _path: &str, _files: &dyn RepoFiles) -> Result<Option<DeploySpec>, ConfigError> {
+        Ok(None)
+    }
 }
 
 /// Framework detection: what a repository's `package.json`, lockfile and framework config say about how

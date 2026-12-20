@@ -84,6 +84,7 @@ async fn state() -> AppState<InMemory> {
         repo: "acme/shop".to_owned(),
         root_directory: None,
         production_branch: None,
+        dockerfile_path: None,
     };
     state.projects().create(&weft_domain::TeamId::first(), &shop).await.unwrap();
     state

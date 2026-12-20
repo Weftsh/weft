@@ -19,10 +19,37 @@ pub fn resolve_deploy(
     files: &dyn RepoFiles,
     project: &ProjectBuild,
 ) -> Result<Option<DeploySpec>, ConfigError> {
-    let mut chosen = resolve_config(sources, files)?;
+    if let Some(path) = project.custom_dockerfile() {
+        let mut spec = sources
+            .iter()
+            .find(|source| source.kind() == ConfigKind::Dockerfile)
+            .map(|source| source.load_at(path, files))
+            .transpose()?
+            .flatten()
+            .ok_or_else(|| ConfigError::Invalid {
+                file: path.to_owned(),
+                message: "not found in the repository".to_owned(),
+            })?;
+        if project.has_command_settings() {
+            spec.warn(
+                path,
+                "(whole file)",
+                "says how the app is built and run, so the project's build settings are not used",
+            );
+        }
+        return Ok(Some(spec));
+    }
+    let active: Vec<&dyn ConfigSource>;
+    let effective_sources = if project.dockerfile_disabled() {
+        active = sources.iter().copied().filter(|s| s.kind() != ConfigKind::Dockerfile).collect();
+        active.as_slice()
+    } else {
+        sources
+    };
+    let mut chosen = resolve_config(effective_sources, files)?;
     if let Some(spec) = chosen.as_mut().filter(|spec| spec.build.dockerfile.is_some()) {
         // The Dockerfile says how the app is built and run (decision 0077).
-        if !project.is_empty() {
+        if project.has_command_settings() {
             let file = spec.source.file();
             spec.warn(
                 file,
@@ -32,7 +59,7 @@ pub fn resolve_deploy(
         }
         return Ok(chosen);
     }
-    if !project.is_empty() {
+    if project.has_command_settings() {
         chosen.get_or_insert_with(|| DeploySpec::empty(ConfigKind::Detected)).fill_from_project(project);
     }
     let named = chosen.as_ref().and_then(|spec| spec.build.framework.clone());
@@ -93,6 +120,7 @@ mod tests {
         build_command: None,
         output_directory: None,
         dev_command: None,
+        dockerfile_path: None,
     };
 
     const SOURCES: [&dyn ConfigSource; 2] = [&Procfile, &VercelJson];
@@ -260,5 +288,48 @@ mod tests {
             "{}",
             warning.message
         );
+    }
+
+    #[test]
+    fn uses_a_custom_dockerfile_path_with_repo_root_context_and_no_spurious_warning() {
+        let files = MemoryFiles::new(&[
+            ("ci_cd/Dockerfile", "FROM node:22-alpine\nCMD [\"node\", \"server.js\"]\n"),
+            ("package.json", r#"{"scripts": {"build": "vite build"}}"#),
+        ]);
+        let settings = project(&[(weft_domain::BuildSetting::Dockerfile, "ci_cd/Dockerfile")]);
+        let spec = resolve_deploy(&[&Dockerfile], &PackageJson, &files, &settings).unwrap().unwrap();
+        assert_eq!(spec.source, ConfigKind::Dockerfile);
+        assert_eq!(spec.build.dockerfile.as_deref(), Some("ci_cd/Dockerfile"));
+        assert!(spec.warnings.is_empty(), "dockerfile_path alone does not warn: {:?}", spec.warnings);
+    }
+
+    #[test]
+    fn fails_when_a_configured_custom_dockerfile_path_is_missing() {
+        let files = MemoryFiles::new(&[("package.json", r#"{"scripts": {"build": "vite build"}}"#)]);
+        let settings = project(&[(weft_domain::BuildSetting::Dockerfile, "ci_cd/Dockerfile")]);
+        let err = resolve_deploy(&[&Dockerfile], &PackageJson, &files, &settings).unwrap_err();
+        assert_eq!(
+            err,
+            ConfigError::Invalid {
+                file: "ci_cd/Dockerfile".to_owned(),
+                message: "not found in the repository".to_owned(),
+            }
+        );
+    }
+
+    #[test]
+    fn skips_root_dockerfile_and_runs_native_detection_when_dockerfile_path_is_none() {
+        let files = MemoryFiles::new(&[
+            ("Dockerfile", "FROM node:22\nCMD node broken.js\n"),
+            (
+                "package.json",
+                r#"{"scripts": {"build": "nuxt build", "start": "node .output/server/index.mjs"}}"#,
+            ),
+        ]);
+        let settings = project(&[(weft_domain::BuildSetting::Dockerfile, "none")]);
+        let spec = resolve_deploy(&[&Dockerfile], &PackageJson, &files, &settings).unwrap().unwrap();
+        assert_eq!(spec.source, ConfigKind::Detected);
+        assert_eq!(spec.build.dockerfile, None);
+        assert_eq!(spec.build.build_command.as_deref(), Some("npm run build"));
     }
 }

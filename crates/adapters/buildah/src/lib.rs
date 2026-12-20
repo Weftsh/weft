@@ -8,6 +8,7 @@
 
 mod args;
 mod prune;
+mod registries;
 mod run;
 
 use std::sync::Arc;
@@ -122,6 +123,7 @@ impl Buildah {
         let declared = args::declared_only(build.args, &dockerfile);
         let args = ArgFile::write(&declared)
             .map_err(|e| ImageBuildError::Unavailable(format!("build arguments: {e}")))?;
+        registries::ensure_dockerhub_search();
         let mut command = self.command();
         command
             .args(["build", "--layers", "--pull=false", "--file"])

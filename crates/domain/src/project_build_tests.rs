@@ -88,3 +88,47 @@ fn serves_no_output_directory_beside_an_app_the_repository_runs() {
     assert_eq!(spec.warnings.len(), 1);
     assert!(spec.warnings[0].message.contains("output directory `out` is not served"), "{:?}", spec.warnings);
 }
+
+#[test]
+fn sets_normalizes_and_clears_dockerfile_path() {
+    let mut build = settings(&[(BuildSetting::Dockerfile, " ci_cd/Dockerfile ")]);
+    assert_eq!(build.dockerfile_path.as_deref(), Some("ci_cd/Dockerfile"));
+    assert_eq!(build.custom_dockerfile(), Some("ci_cd/Dockerfile"));
+    assert!(!build.dockerfile_disabled());
+    assert!(!build.has_command_settings());
+
+    build.set(BuildSetting::Dockerfile, "NONE").unwrap();
+    assert_eq!(build.dockerfile_path.as_deref(), Some("none"));
+    assert_eq!(build.custom_dockerfile(), None);
+    assert!(build.dockerfile_disabled());
+
+    build.set(BuildSetting::Dockerfile, "").unwrap();
+    assert!(build.is_empty());
+}
+
+#[test]
+fn refuses_invalid_or_traversing_dockerfile_paths() {
+    let mut build = ProjectBuild::default();
+    for bad in [
+        "/etc/Dockerfile",
+        "../Dockerfile",
+        "ci_cd/../Dockerfile",
+        "ci_cd//Dockerfile",
+        "ci_cd/./Dockerfile",
+        "./Dockerfile",
+        "ci_cd/Dockerfile/",
+        ".",
+        "..",
+        "ci_cd\\Dockerfile",
+        ".git/Dockerfile",
+        "ci_cd/Dockerfile\nRUN id",
+    ] {
+        assert_eq!(
+            build.set(BuildSetting::Dockerfile, bad),
+            Err(ProjectBuildError::Dockerfile(bad.to_owned())),
+            "{bad:?}"
+        );
+    }
+    assert!(build.set(BuildSetting::Dockerfile, &"a".repeat(MOST_DOCKERFILE_CHARS + 1)).is_err());
+    assert!(build.is_empty());
+}

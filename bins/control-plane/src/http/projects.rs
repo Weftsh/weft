@@ -37,6 +37,7 @@ pub(super) async fn create<S: Stores>(
         repo: input.repo,
         root_directory: input.root_directory,
         production_branch,
+        dockerfile_path: input.dockerfile_path,
     };
     let project =
         super::allowance::within(&state, &team, Added::Project, state.projects().create(&team, &new)).await?;

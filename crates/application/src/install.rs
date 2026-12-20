@@ -148,6 +148,9 @@ subordinate_ids() {
 # subids: end
 subordinate_ids /etc/subuid
 subordinate_ids /etc/subgid
+# Unqualified Dockerfile image names resolve against Docker Hub without a TTY prompt.
+install -d -m 0755 /etc/containers/registries.conf.d
+printf 'unqualified-search-registries = ["docker.io"]\n' > /etc/containers/registries.conf.d/99-weft-dockerhub.conf
 # An agent that updates itself may be taking a release into the same folder: it stops while this one is laid out
 # (finishing what it holds, its apps serving on), and starts again from it.
 systemctl stop weft-agent 2>/dev/null || true

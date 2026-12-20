@@ -64,7 +64,7 @@ pub(crate) enum Done {
     MemberAdded(MemberAdded),
     Members(MemberList),
     MemberRemoved(MemberRemoved),
-    Imported(ImportReport),
+    Imported(Box<ImportReport>),
     ServerConnected(ServerConnected),
     InstallScript(InstallScript),
     Installed(ServerInstalled),

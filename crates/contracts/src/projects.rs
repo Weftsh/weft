@@ -14,6 +14,9 @@ pub struct CreateProject {
     /// The branch whose deploys go to production (decision 0065) [default: `main`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub production_branch: Option<String>,
+    /// Custom relative Dockerfile path (such as `ci_cd/Dockerfile`), or `none` to skip root `Dockerfile` detection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dockerfile_path: Option<String>,
 }
 
 /// A change to a project's settings: each field given is changed, the root directory and production branch from
@@ -44,17 +47,22 @@ pub struct UpdateProject {
     /// The project's own development command, for `weft dev`; empty clears it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dev_command: Option<String>,
+    /// Custom relative Dockerfile path (such as `ci_cd/Dockerfile`), or `none` to skip root `Dockerfile`
+    /// auto-detection; empty clears it back to auto-detection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dockerfile_path: Option<String>,
 }
 
 impl UpdateProject {
     /// The build settings it changes, with what each becomes.
     pub fn build_changes(&self) -> Vec<(weft_domain::BuildSetting, &str)> {
-        use weft_domain::BuildSetting::{Build, Dev, Install, Output};
+        use weft_domain::BuildSetting::{Build, Dev, Dockerfile, Install, Output};
         [
             (Install, &self.install_command),
             (Build, &self.build_command),
             (Output, &self.output_directory),
             (Dev, &self.dev_command),
+            (Dockerfile, &self.dockerfile_path),
         ]
         .into_iter()
         .filter_map(|(setting, value)| value.as_deref().map(|value| (setting, value)))

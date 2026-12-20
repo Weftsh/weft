@@ -60,6 +60,7 @@ export interface ProjectBuild {
   readonly build_command?: string;
   readonly output_directory?: string;
   readonly dev_command?: string;
+  readonly dockerfile_path?: string;
 }
 
 /** `TakedownView`: who took a project down (`operator`, or `check` for the reputation check), why and when. */

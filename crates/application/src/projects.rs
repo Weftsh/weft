@@ -58,6 +58,8 @@ pub struct NewProject {
     pub root_directory: Option<String>,
     /// The branch whose deploys go to production; `None` or empty: `main` (decision 0065).
     pub production_branch: Option<String>,
+    /// Custom relative Dockerfile path (such as `ci_cd/Dockerfile`) or `none` to skip root `Dockerfile` detection.
+    pub dockerfile_path: Option<String>,
 }
 
 /// The ports project use cases need.
@@ -77,6 +79,10 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
             Some(branch) if !branch.is_empty() => branch_named(branch)?,
             _ => DEFAULT_PRODUCTION_BRANCH.to_owned(),
         };
+        let mut build = weft_domain::ProjectBuild::default();
+        if let Some(dockerfile) = &new.dockerfile_path {
+            build.set(weft_domain::BuildSetting::Dockerfile, dockerfile)?;
+        }
         let id =
             ProjectId::parse(&self.ids.next("prj")).map_err(|e| ProjectError::Unavailable(e.to_string()))?;
         let project = Project {
@@ -89,7 +95,7 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
             freeze: weft_domain::FreezePolicy::default(),
             firewall: weft_domain::Firewall::default(),
             production_branch,
-            build: Default::default(),
+            build,
             imported_from: None,
             created_at: self.clock.now(),
         };

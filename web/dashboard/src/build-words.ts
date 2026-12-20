@@ -1,10 +1,11 @@
 // A project's own build settings in the words its Settings tab and the import's report use (decision 0098), as the
 // CLI says them: each is used where the repository's vercel.json leaves the same setting unset, and the framework
-// Weft finds fills the rest. The tab's form sends all four to `projects.update`, an empty one clearing it.
+// Weft finds fills the rest. A custom `dockerfile_path` builds that relative Dockerfile with Buildah; `none` skips
+// root `Dockerfile` detection and uses native framework detection.
 
 import type { ProjectBuild } from "@weft/sdk";
 
-/** The four settings, in the order the API and the CLI list them, with the words each goes by. */
+/** The four framework/command settings, in the order the API and the CLI list them, with the words each goes by. */
 export const BUILD_SETTINGS = [
   { key: "install_command", label: "Install command", words: "install command", placeholder: "npm install" },
   { key: "build_command", label: "Build command", words: "build command", placeholder: "npm run build" },
@@ -12,14 +13,46 @@ export const BUILD_SETTINGS = [
   { key: "dev_command", label: "Development command", words: "development command", placeholder: "npm run dev" },
 ] as const satisfies readonly { key: keyof ProjectBuild; label: string; words: string; placeholder: string }[];
 
+/** The Dockerfile mode a project's `dockerfile_path` represents in the Build settings form. */
+export type DockerfileMode = "auto" | "custom" | "none";
+
+export function dockerfileModeOf(build: ProjectBuild | undefined): DockerfileMode {
+  const path = build?.dockerfile_path;
+  if (!path) return "auto";
+  if (path === "none") return "none";
+  return "custom";
+}
+
+function dockerfileWords(build: ProjectBuild | undefined): string | undefined {
+  const path = build?.dockerfile_path;
+  if (!path) return undefined;
+  if (path === "none") return "native builder (root Dockerfile skipped)";
+  return `Dockerfile \`${path}\``;
+}
+
 /** "build command `npm run build:site`, output directory `public`": the ones it sets; empty when none. */
 export function setSettings(build: ProjectBuild | undefined): string {
-  return BUILD_SETTINGS.flatMap(({ key, words }) => (build?.[key] ? [`${words} \`${build[key]}\``] : [])).join(", ");
+  const parts = BUILD_SETTINGS.flatMap(({ key, words }) => (build?.[key] ? [`${words} \`${build[key]}\``] : []));
+  const dockerfile = dockerfileWords(build);
+  if (dockerfile) parts.push(dockerfile);
+  return parts.join(", ");
 }
 
 /** The tab's line: what a build runs, and where each part of it comes from. */
 export function buildsWith(build: ProjectBuild | undefined): string {
+  const path = build?.dockerfile_path;
+  if (path && path !== "none") {
+    return `Buildah using \`${path}\` with the project's directory as build context. Each deployment lists what it read and did not apply.`;
+  }
   const own = setSettings(build);
+  if (path === "none") {
+    const commands = BUILD_SETTINGS.flatMap(({ key, words }) =>
+      build?.[key] ? [`${words} \`${build[key]}\``] : [],
+    ).join(", ");
+    return commands
+      ? `Native framework detection (root \`Dockerfile\` skipped), with its own ${commands}. Each deployment lists what it did not use.`
+      : "Native framework detection (root `Dockerfile` skipped), using `vercel.json`, a `Procfile`, or the framework Weft finds there.";
+  }
   if (!own) {
     return "`vercel.json` in that folder, a `Procfile` for long-running processes, or else the framework Weft finds there, as on Vercel. Each deployment lists what it read and did not apply.";
   }

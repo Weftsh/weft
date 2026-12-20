@@ -96,3 +96,18 @@ fn runs_after_passt_is_installed() {
     assert!(called < at(&script, "# releases: begin"), "before the agent that runs pasta is in place");
     assert!(Path::new("/proc/sys/kernel").is_dir(), "the switch's folder, on every Linux the tests run on");
 }
+
+#[test]
+fn configures_buildah_to_search_docker_hub_for_unqualified_images() {
+    let script = script();
+    assert!(
+        script.contains("install -d -m 0755 /etc/containers/registries.conf.d\n"),
+        "creates registries.conf.d"
+    );
+    assert!(
+        script.contains(
+            "printf 'unqualified-search-registries = [\"docker.io\"]\\n' > /etc/containers/registries.conf.d/99-weft-dockerhub.conf\n"
+        ),
+        "configures unqualified Docker Hub image resolution"
+    );
+}

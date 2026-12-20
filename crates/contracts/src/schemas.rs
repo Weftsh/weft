@@ -18,6 +18,8 @@ pub(crate) struct ProjectBuildShape {
     pub output_directory: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dev_command: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dockerfile_path: Option<String>,
 }
 
 /// `weft_domain::SmokeTest`: how a preview answered `GET /` once its server routed it.
