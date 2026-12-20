@@ -148,5 +148,10 @@ impl ComputeProvider for Vultr {
         .await
     }
 
+    async fn sizes(&self, token: &str, region: &str) -> Result<Vec<weft_ports::OfferedSize>, ProviderError> {
+        let (api, token, region) = (self.api.clone(), token.to_owned(), region.to_owned());
+        blocking(move || crate::sizes::vultr(&api, &token, &region)).await
+    }
+
     address_calls!(vultr_ips);
 }

@@ -118,3 +118,31 @@ async fn none_left(world: &mut Weft) {
     let cloud = world.cloud.clone().unwrap();
     assert!(cloud.list("provider-token", "weft").await.unwrap().is_empty());
 }
+
+#[given(regex = r#"^I ran `(weft clouds sizes-for (\S+) [^`]*)` with the \S+ token "([^"]+)"$"#)]
+#[when(regex = r#"^I run `(weft clouds sizes-for (\S+) [^`]*)` with the \S+ token "([^"]+)"$"#)]
+async fn sizes_with_token(world: &mut Weft, command: String, provider: String, token: String) {
+    connect_with_token(world, command, provider, token).await;
+}
+
+/// The size the provider was asked to make the scenario's newest server of.
+#[then(regex = r#"^the new server was made of the size "([^"]+)"$"#)]
+fn new_server_size(world: &mut Weft, size: String) {
+    let name = format!("weft-{}", created(world).replace('_', "-"));
+    let made = world.cloud.as_ref().unwrap().size_made(&name);
+    assert_eq!(made.as_deref(), Some(size.as_str()));
+}
+
+/// The size the first server the scenario made was made of.
+#[then(regex = r#"^the server made before was made of the size "([^"]+)"$"#)]
+fn earlier_server_size(world: &mut Weft, size: String) {
+    let id = world
+        .history
+        .iter()
+        .filter(|(command, outcome)| command.starts_with("weft servers create") && outcome.code == 0)
+        .find_map(|(_, outcome)| outcome.stdout.split_whitespace().nth(1).map(str::to_owned))
+        .expect("no server was created");
+    let name = format!("weft-{}", id.replace('_', "-"));
+    let made = world.cloud.as_ref().unwrap().size_made(&name);
+    assert_eq!(made.as_deref(), Some(size.as_str()));
+}

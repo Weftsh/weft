@@ -1,0 +1,93 @@
+//! Why a cloud account or a server Weft makes in one was refused, in the words a person reads.
+
+use weft_domain::{LARGEST_LIMIT, raised};
+use weft_ports::{CloudStoreError, ProviderError};
+
+use crate::install::UnsafeSetting;
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum CloudError {
+    #[error("{0} is not connected: connect it with `weft clouds connect {0} --region <region>`")]
+    NotConnected(&'static str),
+    #[error("`{0}` is not a region name")]
+    InvalidRegion(String),
+    #[error("`{region}` is not a region where {kind} makes Weft's servers ({size}): {}", offered_in(.offered))]
+    NoSuchRegion { kind: &'static str, region: String, size: String, offered: Vec<String> },
+    #[error(transparent)]
+    InvalidSize(weft_domain::SizeError),
+    #[error("`{size}` is not a size {kind} offers in {region}: {}", sizes_there(.offered))]
+    NoSuchSize { kind: &'static str, size: String, region: String, offered: Vec<String> },
+    /// The provider would not take the token: a wrong one, one that ran out, or one missing a permission Weft's
+    /// calls need. Says what to make in its place (decision 0171).
+    #[error("{kind} refused the token: {said}. {needs}")]
+    TokenRefused { kind: &'static str, said: String, needs: &'static str },
+    #[error("max servers must be a number from 1 to {LARGEST_LIMIT}, not `{0}`")]
+    InvalidLimit(String),
+    #[error(
+        "{kind} is at its limit of {limit} for the servers Weft runs there: raise it with `weft clouds limit {kind} \
+         {}`", raised(*.limit)
+    )]
+    AtLimit { kind: &'static str, limit: u32 },
+    #[error("{kind} runs {running} of Weft's servers: set at least {running}, or remove servers first")]
+    BelowServers { kind: &'static str, running: u32 },
+    #[error("{0} still runs servers Weft made: destroy them first with `weft servers destroy <id>`")]
+    HasServers(&'static str),
+    #[error("no server {0} that Weft created in a cloud")]
+    NoSuchServer(String),
+    #[error(
+        "{server} carries the edge address {address}: the next look at the edge, within a minute, hands it to \
+         another server, and {server} can be destroyed then"
+    )]
+    InEdge { server: String, address: core::net::IpAddr },
+    #[error("{kind} holds the edge address {address}, which only its token gives back: {}", holding(.until.as_deref()))]
+    HoldsEdge { kind: &'static str, address: core::net::IpAddr, until: Option<String> },
+    #[error(transparent)]
+    Provider(#[from] ProviderError),
+    #[error(transparent)]
+    Unsafe(#[from] UnsafeSetting),
+    #[error("the account's token does not open: it was sealed under another WEFT_SECRET_KEY")]
+    TokenDoesNotOpen,
+    #[error("cloud accounts are unavailable right now: {0}")]
+    Unavailable(String),
+    #[error(
+        "{kind} did not answer in time ({detail}), so {server} may have been made: it keeps its place under the \
+         limit, and the autoscaler asks {kind} what it holds within 10 minutes. `weft activity` will say"
+    )]
+    Unanswered { kind: &'static str, server: String, detail: String },
+}
+
+impl From<CloudStoreError> for CloudError {
+    fn from(error: CloudStoreError) -> Self {
+        match error {
+            CloudStoreError::Unavailable(detail) => Self::Unavailable(detail),
+        }
+    }
+}
+
+/// Where a provider offers Weft's size: `it has fsn1, hel1 and nbg1`.
+fn offered_in(regions: &[String]) -> String {
+    match regions {
+        [] => "it offers that size in no region just now".to_owned(),
+        [one] => format!("it has {one}"),
+        [rest @ .., last] => format!("it has {} and {last}", rest.join(", ")),
+    }
+}
+
+/// The sizes a provider offers in a region: `it offers cx22, cx32 and cx42 there`.
+fn sizes_there(sizes: &[String]) -> String {
+    match sizes {
+        [] => "it offers no size there just now".to_owned(),
+        [one] => format!("it offers {one} there"),
+        [rest @ .., last] => format!("it offers {} and {last} there", rest.join(", ")),
+    }
+}
+
+/// What to do before disconnecting an account that holds the edge address: turn edge mode off, or wait until `until`.
+fn holding(until: Option<&str>) -> String {
+    match until {
+        Some(at) => format!("it is given back at {at}, and the account can be disconnected then"),
+        None => "turn edge mode off with `weft edge disable` first, and disconnect it once the address is given back, \
+                 two minutes later"
+            .to_owned(),
+    }
+}

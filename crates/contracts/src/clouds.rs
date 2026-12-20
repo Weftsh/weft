@@ -10,6 +10,10 @@ pub struct ConnectCloud {
     pub region: String,
     pub max_servers: String,
     pub token: String,
+    /// The size of the servers Weft makes there, as the provider names it; left out or empty, the size Weft picks
+    /// (2 vCPUs and about 4 GB), or the size the account already has when it is connected again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<String>,
 }
 
 impl std::fmt::Debug for ConnectCloud {
@@ -46,6 +50,9 @@ pub struct CloudView {
     /// What one click raises the limit to: two more; absent at the largest limit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub raise_to: Option<u32>,
+    /// The size of the servers Weft makes there, as the provider names it: the one picked, or the one Weft picks.
+    #[serde(default)]
+    pub size: String,
 }
 
 fn scaling_on() -> String {
@@ -60,6 +67,62 @@ fn room() -> String {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct SetLimit {
     pub max_servers: String,
+}
+
+/// `clouds.size`'s input: the size, as the provider names it; empty goes back to the size Weft picks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct SetSize {
+    pub size: String,
+}
+
+/// `clouds.sizes`'s input: the provider, the region, and a token for the account, used for this call alone.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct ListSizes {
+    pub provider: String,
+    pub region: String,
+    pub token: String,
+}
+
+impl std::fmt::Debug for ListSizes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ListSizes")
+            .field("provider", &self.provider)
+            .field("region", &self.region)
+            .finish_non_exhaustive()
+    }
+}
+
+/// One size a provider offers in a region.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct SizeView {
+    /// The provider's name for it: `s-2vcpu-4gb`, `cx32`.
+    pub size: String,
+    pub vcpus: u32,
+    /// Memory, in megabytes.
+    pub memory_mb: u32,
+    /// Disk, in gigabytes.
+    pub disk_gb: u32,
+    /// What one server of it costs a month there, in the smallest unit of `currency`; absent when the provider
+    /// did not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price_cents: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub currency: Option<String>,
+    /// Whether it is the size Weft picks when none is picked.
+    pub default: bool,
+}
+
+/// The sizes a provider offers in a region, smallest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct SizesView {
+    pub provider: String,
+    pub region: String,
+    /// The size Weft picks when none is picked.
+    pub default: String,
+    /// The account's size, when the team has an account with the provider in this region.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<String>,
+    pub sizes: Vec<SizeView>,
 }
 
 /// `clouds.scaling`'s input.

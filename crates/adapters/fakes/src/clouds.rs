@@ -94,6 +94,20 @@ impl CloudStore for MemoryClouds {
         Ok(true)
     }
 
+    async fn set_size(
+        &self,
+        team: &TeamId,
+        kind: CloudKind,
+        size: Option<String>,
+        price: Option<MonthlyPrice>,
+    ) -> Result<bool, CloudStoreError> {
+        let mut accounts = lock(&self.accounts);
+        let Some(account) = accounts.get_mut(&(team.clone(), kind)) else { return Ok(false) };
+        account.size = size;
+        account.price = price;
+        Ok(true)
+    }
+
     async fn servers(&self, team: &TeamId) -> Result<Vec<CloudServer>, CloudStoreError> {
         Ok(lock(&self.servers).values().filter(|s| &s.team == team).cloned().collect())
     }

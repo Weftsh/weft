@@ -23,6 +23,7 @@ fn account(kind: CloudKind, region: &str) -> CloudAccount {
         sealed_token: vec![9, 8, 7, 255],
         created_at: Timestamp::from_millis(5),
         price: MonthlyPrice::from_decimal("4.51", "EUR"),
+        size: None,
     }
 }
 
@@ -167,6 +168,40 @@ pub async fn keeps_each_teams_servers_apart(store: &impl CloudStore) {
     assert_eq!(store.servers(&theirs()).await.unwrap(), [their_server]);
 }
 
+/// The size picked for an account is kept, with what a server of it costs, and only for the team's own account.
+pub async fn keeps_the_size_picked_for_an_account(store: &impl CloudStore) {
+    store.connect(allowing(CloudKind::Hetzner, 3)).await.unwrap();
+    assert_eq!(store.accounts(&ours()).await.unwrap()[0].size, None, "none picked: the size Weft picks");
+    let euros = MonthlyPrice::from_decimal("8.49", "EUR");
+    assert!(
+        store.set_size(&ours(), CloudKind::Hetzner, Some("cx32".to_owned()), euros.clone()).await.unwrap()
+    );
+    let kept = store.accounts(&ours()).await.unwrap().remove(0);
+    assert_eq!(
+        (kept.size.clone(), kept.size().to_owned(), kept.price.clone()),
+        (Some("cx32".to_owned()), "cx32".to_owned(), euros)
+    );
+    // Connecting again with another size keeps what it is given.
+    store
+        .connect(CloudAccount { size: Some("cx42".to_owned()), ..allowing(CloudKind::Hetzner, 3) })
+        .await
+        .unwrap();
+    assert_eq!(store.accounts(&ours()).await.unwrap()[0].size(), "cx42");
+    assert!(store.set_size(&ours(), CloudKind::Hetzner, None, None).await.unwrap());
+    assert_eq!(store.accounts(&ours()).await.unwrap()[0].size(), "cx22", "back to the size Weft picks");
+    refuses_another_team_or_provider(store).await;
+}
+
+async fn refuses_another_team_or_provider(store: &impl CloudStore) {
+    assert!(!store.set_size(&theirs(), CloudKind::Hetzner, Some("cx32".to_owned()), None).await.unwrap());
+    assert!(!store.set_size(&ours(), CloudKind::Vultr, Some("vc2-4c-8gb".to_owned()), None).await.unwrap());
+    assert_eq!(
+        store.accounts(&ours()).await.unwrap()[0].size,
+        None,
+        "another team's change is not this one's"
+    );
+}
+
 #[macro_export]
 macro_rules! cloud_store_contract {
     (async $make:expr, $run:path) => {
@@ -180,6 +215,7 @@ macro_rules! cloud_store_contract {
                 sets_a_limit_never_below_the_servers_kept,
                 reserves_under_the_limit_as_it_stands,
                 changes_an_accounts_scaling_mode,
+                keeps_the_size_picked_for_an_account,
                 keeps_each_teams_accounts_apart,
                 keeps_each_teams_servers_apart);
         }
@@ -195,6 +231,7 @@ macro_rules! cloud_store_contract {
                 sets_a_limit_never_below_the_servers_kept,
                 reserves_under_the_limit_as_it_stands,
                 changes_an_accounts_scaling_mode,
+                keeps_the_size_picked_for_an_account,
                 keeps_each_teams_accounts_apart,
                 keeps_each_teams_servers_apart);
         }

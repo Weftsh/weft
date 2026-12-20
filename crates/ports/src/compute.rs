@@ -29,6 +29,21 @@ impl std::fmt::Debug for NewMachine<'_> {
     }
 }
 
+/// A size a provider offers for servers in a region, as it describes it: what a team picks from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OfferedSize {
+    /// The provider's name for it: `s-2vcpu-4gb`, `cx32`, `vc2-4c-8gb`.
+    pub slug: String,
+    pub vcpus: u32,
+    /// Memory, in megabytes.
+    pub memory_mb: u32,
+    /// Disk, in gigabytes.
+    pub disk_gb: u32,
+    /// What one server of it costs a month in the region, in the provider's currency; `None` when the provider
+    /// did not say.
+    pub price: Option<MonthlyPrice>,
+}
+
 /// A server as the provider describes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Machine {
@@ -72,6 +87,9 @@ pub enum ProviderError {
 ///   `destroy` removes one, and is `NotFound` for one that is not there.
 /// - `monthly_price` says what one server of `size` costs a month in `region`, in the provider's currency
 ///   (decision 0073); `NotFound` for a size or region the provider does not offer.
+/// - `sizes` lists every size the provider offers for servers in `region` just now, smallest first (by memory, then
+///   vCPUs, then name), each with its vCPUs, memory, disk and monthly price there; none for a region it does not
+///   have.
 /// - `regions` names every region where the provider offers `size`, sorted, each once, as the provider names them
 ///   (decision 0171); none for a size it does not offer.
 /// - `create_address` makes an IPv4 address in `region` that the provider can route to any of the account's servers
@@ -107,6 +125,12 @@ pub trait ComputeProvider: Send + Sync {
         token: &str,
         size: &str,
     ) -> impl Future<Output = Result<Vec<String>, ProviderError>> + Send;
+
+    fn sizes(
+        &self,
+        token: &str,
+        region: &str,
+    ) -> impl Future<Output = Result<Vec<OfferedSize>, ProviderError>> + Send;
 
     fn create_address(
         &self,
@@ -169,6 +193,14 @@ impl<T: ComputeProvider + ?Sized> ComputeProvider for std::sync::Arc<T> {
         size: &str,
     ) -> impl Future<Output = Result<Vec<String>, ProviderError>> + Send {
         (**self).regions(token, size)
+    }
+
+    fn sizes(
+        &self,
+        token: &str,
+        region: &str,
+    ) -> impl Future<Output = Result<Vec<OfferedSize>, ProviderError>> + Send {
+        (**self).sizes(token, region)
     }
 
     fn create_address(

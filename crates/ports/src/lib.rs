@@ -89,7 +89,7 @@ pub use changes::{ChangeFeed, ChangeFeedError, Heard};
 pub use clock::Clock;
 pub use clouds::{CloudStore, CloudStoreError, LimitSet};
 pub use commands::{CommandError, CommandOutcome, CommandRunner, CommandSpec, dependency_programs};
-pub use compute::{ComputeProvider, FloatingAddress, Machine, NewMachine, ProviderError};
+pub use compute::{ComputeProvider, FloatingAddress, Machine, NewMachine, OfferedSize, ProviderError};
 pub use config::{ConfigError, ConfigSource, FrameworkDetector, RepoFiles};
 pub use deployments::{DeploymentStore, DeploymentStoreError, Routed, Standing};
 pub use disk_writes::{DiskWriteStore, DiskWriteStoreError};

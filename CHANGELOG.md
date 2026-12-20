@@ -5,6 +5,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Cloud accounts
+
+- A team can pick the size of the servers Weft makes in its cloud account, from those the provider offers in the account's region, each with its vCPUs, memory, disk and monthly price (DigitalOcean, Hetzner and Vultr). Left alone, nothing changes: Weft makes servers of the size it picks (2 vCPUs and about 4 GB: `s-2vcpu-4gb`, `cx22`, `vc2-2c-4gb`). The connect form keeps the choice under "Advanced", which says what it comes to; a connected account shows its size on the Servers page, with "Change size" to change it for the servers made after. `weft clouds connect ... --size <size>` picks it when connecting, `weft clouds size <provider> <size>` changes it (empty goes back to the size Weft picks), and `weft clouds sizes <provider>` and `weft clouds sizes-for <provider> --region <region>` list what the provider offers. A size the provider does not offer in the region is refused, naming those it does, and nothing changes. The account's cost a month at most follows the size (decision 0191).
+
 ### Servers
 
 - A server's install puts `libatomic1` in place with its other packages. Builds and apps see the server's own libraries, and Node 25 and later from nodejs.org (26 among them) link `libatomic.so.1`, which a stock Ubuntu 24.04 server lacks: on a server Weft made, such a build stopped at `npm install` with "libatomic.so.1: cannot open shared object file". A server installed before gets it when it is installed again.

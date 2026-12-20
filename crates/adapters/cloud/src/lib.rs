@@ -39,6 +39,7 @@ mod digitalocean;
 mod digitalocean_ips;
 mod hetzner;
 mod hetzner_ips;
+mod sizes;
 mod vultr;
 mod vultr_ips;
 

@@ -3,7 +3,7 @@
 // Cloud's API (create a server, read one, list Weft's servers by label, delete one, and the price list, which has
 // cx22 at €4.51 a month with tax in every location; and make, read, assign and delete a Floating IP, for edge mode),
 // and to DigitalOcean's and Vultr's (create a droplet or an instance, list Weft's by tag, delete one, and the sizes or
-// plans, which have s-2vcpu-4gb at $24 and vc2-2c-4gb at $20 a month in every region). Each provider's accounts are
+// plans, which have s-2vcpu-4gb at $24 and vc2-2c-4gb at $20 a month in every region, beside a smaller and a larger size). Each provider's accounts are
 // kept apart, each account's servers and Floating IPs in memory under its token. A token that starts with `bad` is
 // refused, as each provider refuses one it does not know, and a location it does not have is refused in its words.
 // The servers it "makes" never boot, so they never call in: they stay provisioning, unless an agent is started with
@@ -18,6 +18,17 @@
 import http from "node:http";
 
 const LOCATIONS = new Set(["fsn1", "nbg1", "hel1", "ash", "hil", "sin"]);
+
+// Hetzner's server types, as `GET /v1/server_types` and `GET /v1/pricing` show them: cx22 at €4.51 a month with tax,
+// cx32 at €8.99 and cx42 at €17.49, all x86, in every location; cax11 is Arm and cx21 deprecated, so Weft lists
+// neither.
+const SERVER_TYPES = [
+  { name: "cx22", cores: 2, memory: 4, disk: 40, architecture: "x86", gross: "4.5101000000" },
+  { name: "cx32", cores: 4, memory: 8, disk: 80, architecture: "x86", gross: "8.9900000000" },
+  { name: "cx42", cores: 8, memory: 16, disk: 160, architecture: "x86", gross: "17.4900000000" },
+  { name: "cax11", cores: 2, memory: 4, disk: 40, architecture: "arm", gross: "3.7900000000" },
+  { name: "cx21", cores: 2, memory: 4, disk: 40, architecture: "x86", deprecated: true, gross: "5.0000000000" },
+];
 
 /** token → id → server */
 const accounts = new Map();
@@ -59,11 +70,24 @@ const server = http.createServer(async (req, res) => {
   const floating = addresses.get(token);
 
   if (req.method === "GET" && url.pathname === "/v1/pricing") {
-    const prices = [...LOCATIONS].map((location) => ({
-      location,
-      price_monthly: { net: "3.7900000000", gross: "4.5101000000000000" },
+    const server_types = SERVER_TYPES.map((t) => ({
+      name: t.name,
+      prices: [...LOCATIONS].map((location) => ({ location, price_monthly: { net: "3.7900000000", gross: t.gross } })),
     }));
-    return send(res, 200, { pricing: { currency: "EUR", server_types: [{ name: "cx22", prices }] } });
+    return send(res, 200, { pricing: { currency: "EUR", server_types } });
+  }
+  if (req.method === "GET" && url.pathname === "/v1/server_types") {
+    const server_types = SERVER_TYPES.map((t) => ({
+      name: t.name,
+      cores: t.cores,
+      memory: t.memory,
+      disk: t.disk,
+      architecture: t.architecture,
+      deprecated: t.deprecated ?? false,
+      deprecation: null,
+      locations: [...LOCATIONS].map((name) => ({ name, available: true })),
+    }));
+    return send(res, 200, { server_types, meta: { pagination: { page: 1, per_page: 50 } } });
   }
   if (req.method === "GET" && url.pathname === "/v1/servers") {
     const label = url.searchParams.get("label_selector") ?? "";
@@ -155,7 +179,17 @@ const instance = (s) => ({ id: s.id, label: s.name, status: "pending", tags: s.t
 
 async function elsewhere(req, res, url, token) {
   const vultr = /^\/v2\/(instances|plans)/.test(url.pathname);
-  const [regions, size, monthly] = vultr ? [VULTR_REGIONS, "vc2-2c-4gb", 20] : [DO_REGIONS, "s-2vcpu-4gb", 24];
+  const [regions, sizes] = vultr
+    ? [VULTR_REGIONS, [
+        { id: "vc2-1c-2gb", vcpu_count: 1, ram: 2048, disk: 55, monthly_cost: 10, type: "vc2" },
+        { id: "vc2-2c-4gb", vcpu_count: 2, ram: 4096, disk: 80, monthly_cost: 20, type: "vc2" },
+        { id: "vc2-4c-8gb", vcpu_count: 4, ram: 8192, disk: 160, monthly_cost: 40, type: "vc2" },
+      ]]
+    : [DO_REGIONS, [
+        { slug: "s-1vcpu-2gb", vcpus: 1, memory: 2048, disk: 50, price_monthly: 12, available: true },
+        { slug: "s-2vcpu-4gb", vcpus: 2, memory: 4096, disk: 80, price_monthly: 24, available: true },
+        { slug: "s-4vcpu-8gb", vcpus: 4, memory: 8192, disk: 160, price_monthly: 48, available: true },
+      ]];
   const no = (status, message) => {
     const id = status === 401 ? "Unauthorized" : "not_found";
     return send(res, status, vultr ? { error: message, status } : { id, message });
@@ -168,9 +202,8 @@ async function elsewhere(req, res, url, token) {
   const servers = others.get(key);
   const [kind, shown, tagged] = vultr ? ["instances", instance, "tag"] : ["droplets", droplet, "tag_name"];
   if (req.method === "GET" && url.pathname === (vultr ? "/v2/plans" : "/v2/sizes")) {
-    const offered = { [vultr ? "id" : "slug"]: size, [vultr ? "locations" : "regions"]: [...regions] };
-    const listed = { ...offered, [vultr ? "monthly_cost" : "price_monthly"]: monthly };
-    return send(res, 200, { [vultr ? "plans" : "sizes"]: [listed], meta: { total: 1 } });
+    const listed = sizes.map((size) => ({ ...size, [vultr ? "locations" : "regions"]: [...regions] }));
+    return send(res, 200, { [vultr ? "plans" : "sizes"]: listed, meta: { total: listed.length } });
   }
   if (req.method === "GET" && url.pathname === `/v2/${kind}`) {
     const tag = url.searchParams.get(tagged);

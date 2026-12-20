@@ -139,6 +139,7 @@ impl<S: CloudStore + SealedValues> Kind for CloudTokens<'_, S> {
             sealed_token: sealed.to_vec(),
             created_at: Timestamp::from_millis(5),
             price: MonthlyPrice::from_decimal("4.51", "EUR"),
+            size: None,
         };
         self.0.connect(account).await.unwrap();
     }

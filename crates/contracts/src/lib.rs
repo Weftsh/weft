@@ -115,8 +115,8 @@ pub use bypass::{
 pub use caller::{CALLER_HEADER, CallerClaims};
 pub use catalog::OPERATIONS;
 pub use clouds::{
-    CloudDisconnected, CloudServerCreated, CloudServerDestroyed, CloudView, ConnectCloud, SetLimit,
-    SetScaling, token_variable,
+    CloudDisconnected, CloudServerCreated, CloudServerDestroyed, CloudView, ConnectCloud, ListSizes,
+    SetLimit, SetScaling, SetSize, SizeView, SizesView, token_variable,
 };
 pub use deployments::{
     DeployPlan, DeploymentStatus, DeploymentView, Domains, RunsOnView, StartDeploy, internal_url, url_of,

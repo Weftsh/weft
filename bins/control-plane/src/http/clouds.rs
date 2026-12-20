@@ -48,11 +48,12 @@ fn view(account: &CloudAccount, servers: &[CloudServer]) -> CloudView {
         most_a_month: account.most_a_month().map(|p| p.words()),
         headroom: Headroom::of(kept, account.max_servers).as_str().to_owned(),
         raise_to: account.raised(),
+        size: account.size().to_owned(),
     }
 }
 
 /// `kind`'s account as it stands, with the servers Weft made there.
-async fn account_view<S: Stores>(
+pub(super) async fn account_view<S: Stores>(
     state: &AppState<S>,
     team: &weft_domain::TeamId,
     kind: CloudKind,
@@ -121,7 +122,10 @@ pub(super) async fn connect<S: Stores>(
 ) -> Result<(StatusCode, Json<CloudView>), Failure> {
     let Json(input) = body?;
     let (kind, provider) = kind_and_provider(&state, &input.provider)?;
-    state.clouds(&team).connect(provider, kind, &input.region, &input.max_servers, &input.token).await?;
+    state
+        .clouds(&team)
+        .connect_sized(provider, kind, &input.region, &input.max_servers, &input.token, input.size.as_deref())
+        .await?;
     Ok((StatusCode::CREATED, Json(account_view(&state, &team, kind).await?)))
 }
 

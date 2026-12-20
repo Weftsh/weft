@@ -40,11 +40,14 @@ export interface Inputs {
   "blobs.list": { name: string; prefix?: string };
   "blobs.delete": { name: string; path: string };
   "uploads.create": { name: string; bytes: string; sha256: string };
-  "clouds.connect": { provider: string; region: string; max_servers: string; token: string };
+  "clouds.connect": { provider: string; region: string; max_servers: string; token: string; size?: string };
   "clouds.list": Record<string, never>;
   "clouds.disconnect": { provider: string };
   "clouds.scaling": { provider: string; mode: string };
   "clouds.limit": { provider: string; max_servers: string };
+  "clouds.size": { provider: string; size: string };
+  "clouds.sizes": { provider: string };
+  "clouds.sizes_for_token": { provider: string; region: string; token: string };
   "activity.list": Record<string, never>;
   "servers.label": { id: string; labels: string };
   "servers.create": { provider: string };
@@ -149,11 +152,14 @@ export const ROUTES: { readonly [Id in SessionOperationId]: readonly [Method, st
   "blobs.list": ["GET", "/v1/projects/{name}/blobs", "prefix?"],
   "blobs.delete": ["DELETE", "/v1/projects/{name}/blobs", "path"],
   "uploads.create": ["POST", "/v1/projects/{name}/uploads", "bytes", "sha256"],
-  "clouds.connect": ["POST", "/v1/clouds", "provider", "region", "max_servers", "token"],
+  "clouds.connect": ["POST", "/v1/clouds", "provider", "region", "max_servers", "token", "size?"],
   "clouds.list": ["GET", "/v1/clouds"],
   "clouds.disconnect": ["DELETE", "/v1/clouds/{provider}"],
   "clouds.scaling": ["PUT", "/v1/clouds/{provider}/scaling", "mode"],
   "clouds.limit": ["PUT", "/v1/clouds/{provider}/limit", "max_servers"],
+  "clouds.size": ["PUT", "/v1/clouds/{provider}/size", "size"],
+  "clouds.sizes": ["GET", "/v1/clouds/{provider}/sizes"],
+  "clouds.sizes_for_token": ["POST", "/v1/clouds/sizes", "provider", "region", "token"],
   "activity.list": ["GET", "/v1/activity"],
   "servers.label": ["PUT", "/v1/servers/{id}/labels", "labels"],
   "servers.create": ["POST", "/v1/clouds/{provider}/servers"],
@@ -256,11 +262,14 @@ export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
   "blobs.list": { id: "blobs.list", method: "GET", path: "/v1/projects/{name}/blobs", summary: "A project's files, by path, with their sizes and when each was written: the first thousand", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "prefix", summary: "List only the paths that start with this, such as avatars/ [default: every path]", required: false, flag: false }] },
   "blobs.delete": { id: "blobs.delete", method: "DELETE", path: "/v1/projects/{name}/blobs", summary: "Remove a file from the project's blobs; removing one that is not there is done too", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "path", summary: "Where the file is within the project: letters, digits, `.`, `_`, `-` and `=`, in parts separated by `/`, such as avatars/ada.png", required: true, flag: false }] },
   "uploads.create": { id: "uploads.create", method: "POST", path: "/v1/projects/{name}/uploads", summary: "Where to PUT a folder's packed archive (a gzipped tar of it under build/) to deploy it, for 15 minutes: the team's own bucket, by a signed URL, or the control plane when the team has none. `weft deploy --folder` packs, sends and deploys in one command", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "bytes", summary: "The archive's size in bytes, at most 104857600 (100 MB)", required: true, flag: false }, { name: "sha256", summary: "The archive's SHA-256, as 64 lowercase hex digits", required: true, flag: false }] },
-  "clouds.connect": { id: "clouds.connect", method: "POST", path: "/v1/clouds", summary: "Connect a DigitalOcean, Hetzner or Vultr account so Weft can create servers in it", inputs: [{ name: "provider", summary: "digitalocean, hetzner or vultr", required: true, flag: false }, { name: "region", summary: "Where to create servers, as the provider names it (fra1, nbg1, ams)", required: true, flag: false }, { name: "max_servers", summary: "The most servers Weft may run in the account", required: true, flag: false }, { name: "token", summary: "An API token for the account, allowed to create and delete servers", required: true, flag: false }] },
+  "clouds.connect": { id: "clouds.connect", method: "POST", path: "/v1/clouds", summary: "Connect a DigitalOcean, Hetzner or Vultr account so Weft can create servers in it", inputs: [{ name: "provider", summary: "digitalocean, hetzner or vultr", required: true, flag: false }, { name: "region", summary: "Where to create servers, as the provider names it (fra1, nbg1, ams)", required: true, flag: false }, { name: "max_servers", summary: "The most servers Weft may run in the account", required: true, flag: false }, { name: "token", summary: "An API token for the account, allowed to create and delete servers", required: true, flag: false }, { name: "size", summary: "The size of the servers Weft makes there, as the provider names it [default: 2 vCPUs and about 4 GB]", required: false, flag: false }] },
   "clouds.list": { id: "clouds.list", method: "GET", path: "/v1/clouds", summary: "List the connected cloud accounts and the servers Weft made in each", inputs: [] },
   "clouds.disconnect": { id: "clouds.disconnect", method: "DELETE", path: "/v1/clouds/{provider}", summary: "Forget a cloud account's token, once Weft runs no servers in it", inputs: [{ name: "provider", summary: "digitalocean, hetzner or vultr", required: true, flag: false }] },
   "clouds.scaling": { id: "clouds.scaling", method: "PUT", path: "/v1/clouds/{provider}/scaling", summary: "Set how the autoscaler treats a cloud account: on, dry-run (only says what it would do) or off", inputs: [{ name: "provider", summary: "digitalocean, hetzner or vultr", required: true, flag: false }, { name: "mode", summary: "on, dry-run or off", required: true, flag: false }] },
   "clouds.limit": { id: "clouds.limit", method: "PUT", path: "/v1/clouds/{provider}/limit", summary: "Set the most servers Weft may run in a connected cloud account, never below those it runs there, and say what that costs a month at most", inputs: [{ name: "provider", summary: "digitalocean, hetzner or vultr", required: true, flag: false }, { name: "max_servers", summary: "The most servers Weft may run in the account", required: true, flag: false }] },
+  "clouds.size": { id: "clouds.size", method: "PUT", path: "/v1/clouds/{provider}/size", summary: "Set the size of the servers Weft makes in a connected cloud account from now on, as the provider names it; empty goes back to the size Weft picks", inputs: [{ name: "provider", summary: "digitalocean, hetzner or vultr", required: true, flag: false }, { name: "size", summary: "The size, as the provider names it (s-4vcpu-8gb, cx32, vc2-4c-8gb); empty for the size Weft picks", required: true, flag: false }] },
+  "clouds.sizes": { id: "clouds.sizes", method: "GET", path: "/v1/clouds/{provider}/sizes", summary: "List the sizes a connected cloud account's provider offers in its region, with vCPUs, memory, disk and monthly price", inputs: [{ name: "provider", summary: "digitalocean, hetzner or vultr", required: true, flag: false }] },
+  "clouds.sizes_for_token": { id: "clouds.sizes_for_token", method: "POST", path: "/v1/clouds/sizes", summary: "List the sizes a provider offers in a region, with a token for the account, before it is connected; the token is used for this call alone", inputs: [{ name: "provider", summary: "digitalocean, hetzner or vultr", required: true, flag: false }, { name: "region", summary: "Where to create servers, as the provider names it (fra1, nbg1, ams)", required: true, flag: false }, { name: "token", summary: "An API token for the account, used for this call alone and never kept", required: true, flag: false }] },
   "activity.list": { id: "activity.list", method: "GET", path: "/v1/activity", summary: "Who changed what, newest first: every change people made, and every autoscaling action and why", inputs: [] },
   "servers.label": { id: "servers.label", method: "PUT", path: "/v1/servers/{id}/labels", summary: "Set what a server takes: production apps (prod), previews (preview) and builds (build), or some of them; with a bucket, builds go to the servers labelled build", inputs: [{ name: "id", summary: "The server's id, from `weft servers list`", required: true, flag: false }, { name: "labels", summary: "prod, preview or build, comma separated", required: true, flag: false }] },
   "servers.create": { id: "servers.create", method: "POST", path: "/v1/clouds/{provider}/servers", summary: "Create a server in a connected cloud account; it installs Weft on its first boot", inputs: [{ name: "provider", summary: "digitalocean, hetzner or vultr", required: true, flag: false }] },

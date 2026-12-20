@@ -34,6 +34,12 @@ pub(crate) const CONNECT: Operation = Operation {
             required: true,
             flag: false,
         },
+        Input {
+            name: "size",
+            summary: "The size of the servers Weft makes there, as the provider names it [default: 2 vCPUs and about 4 GB]",
+            required: false,
+            flag: false,
+        },
     ],
 };
 
@@ -150,4 +156,59 @@ pub(crate) const DESTROY_SERVER: Operation = Operation {
         required: true,
         flag: false,
     }],
+};
+
+pub(crate) const SIZE: Operation = Operation {
+    id: "clouds.size",
+    guard: Guard::Team,
+    method: Method::Put,
+    path: "/v1/clouds/{provider}/size",
+    cli: &["clouds", "size"],
+    mcp_tool: "set_cloud_size",
+    summary: "Set the size of the servers Weft makes in a connected cloud account from now on, as the provider names it; empty goes back to the size Weft picks",
+    inputs: &[
+        PROVIDER,
+        Input {
+            name: "size",
+            summary: "The size, as the provider names it (s-4vcpu-8gb, cx32, vc2-4c-8gb); empty for the size Weft picks",
+            required: true,
+            flag: false,
+        },
+    ],
+};
+
+pub(crate) const SIZES: Operation = Operation {
+    id: "clouds.sizes",
+    guard: Guard::Team,
+    method: Method::Get,
+    path: "/v1/clouds/{provider}/sizes",
+    cli: &["clouds", "sizes"],
+    mcp_tool: "list_cloud_sizes",
+    summary: "List the sizes a connected cloud account's provider offers in its region, with vCPUs, memory, disk and monthly price",
+    inputs: &[PROVIDER],
+};
+
+pub(crate) const SIZES_FOR_TOKEN: Operation = Operation {
+    id: "clouds.sizes_for_token",
+    guard: Guard::Team,
+    method: Method::Post,
+    path: "/v1/clouds/sizes",
+    cli: &["clouds", "sizes-for"],
+    mcp_tool: "list_cloud_sizes_for_token",
+    summary: "List the sizes a provider offers in a region, with a token for the account, before it is connected; the token is used for this call alone",
+    inputs: &[
+        PROVIDER,
+        Input {
+            name: "region",
+            summary: "Where to create servers, as the provider names it (fra1, nbg1, ams)",
+            required: true,
+            flag: false,
+        },
+        Input {
+            name: "token",
+            summary: "An API token for the account, used for this call alone and never kept",
+            required: true,
+            flag: false,
+        },
+    ],
 };

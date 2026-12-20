@@ -86,3 +86,49 @@ Feature: Servers in your own cloud account
     When I run `weft clouds connect hetzner --region fsn1 --max-servers 3` with the hetzner token "provider-token"
     Then the command succeeds
     And it prints "hetzner did not say what one costs a month"
+
+  Scenario: An account connected without a size makes servers of the size Weft picks
+    Given I ran `weft clouds connect hetzner --region fsn1 --max-servers 2` with the hetzner token "provider-token"
+    When I run `weft servers create hetzner`
+    Then the command succeeds
+    And the new server was made of the size "cx22"
+
+  Scenario: A team picks the server size when connecting, and the servers Weft makes there are of it
+    When I run `weft clouds sizes-for hetzner --region fsn1` with the hetzner token "provider-token"
+    Then the command succeeds
+    And it prints "hetzner in fsn1: the size Weft picks is cx22"
+    And it prints "cx32"
+    And it does not print "cx42"
+    When I run `weft clouds connect hetzner --region fsn1 --max-servers 2 --size cx32` with the hetzner token "provider-token"
+    Then the command succeeds
+    When I run `weft clouds sizes hetzner`
+    Then it prints "this account makes servers of cx32"
+    When I run `weft servers create hetzner`
+    Then the command succeeds
+    And the new server was made of the size "cx32"
+
+  Scenario: A team changes a connected account's server size, for the servers made after
+    Given I ran `weft clouds connect hetzner --region nbg1 --max-servers 3` with the hetzner token "provider-token"
+    And I ran `weft servers create hetzner`
+    When I run `weft clouds size hetzner cx42`
+    Then the command succeeds
+    And it prints "hetzner now makes servers of cx42 from now on"
+    And the server made before was made of the size "cx22"
+    When I run `weft servers create hetzner`
+    Then the command succeeds
+    And the new server was made of the size "cx42"
+    When I run `weft clouds size hetzner ""`
+    Then the command succeeds
+    When I run `weft servers create hetzner`
+    Then the new server was made of the size "cx22"
+
+  Scenario: A size the provider does not offer in the region is refused, and nothing changes
+    Given I ran `weft clouds connect hetzner --region fsn1 --max-servers 2` with the hetzner token "provider-token"
+    When I run `weft clouds size hetzner cx42`
+    Then the command fails with exit code 3
+    And it says "`cx42` is not a size hetzner offers in fsn1"
+    When I run `weft clouds connect hetzner --region fsn1 --max-servers 2 --size "cx 32"` with the hetzner token "provider-token"
+    Then the command fails with exit code 3
+    And it says "is not a size name"
+    When I run `weft servers create hetzner`
+    Then the new server was made of the size "cx22"

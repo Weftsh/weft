@@ -254,6 +254,7 @@ fn hetzner_allowing(max: u32) -> weft_domain::CloudAccount {
         sealed_token: vec![1],
         created_at: Timestamp::from_millis(0),
         price: None,
+        size: None,
     }
 }
 

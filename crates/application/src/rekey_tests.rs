@@ -186,6 +186,7 @@ fn moves_a_first_team_cloud_token_from_where_tokens_were_sealed_before_teams() {
         sealed_token,
         created_at: Timestamp::from_millis(5),
         price: MonthlyPrice::from_decimal("4.51", "EUR"),
+        size: None,
     };
     block_on(store.connect(account(old.seal("hcloud-token", "cloud-token/hetzner")))).unwrap();
     let ring = switched();

@@ -93,6 +93,8 @@ pub(crate) enum Done {
     Diagnosis(Box<weft_contracts::ServerDiagnosis>),
     /// An account after `clouds scaling` or `clouds limit`, and which it was.
     CloudChanged(weft_contracts::CloudView, crate::clouds::Changed),
+    /// The sizes a provider offers in a region.
+    CloudSizes(weft_contracts::SizesView),
     Activity(Vec<weft_contracts::ActivityView>),
     Edge(crate::edge::EdgeDone),
     Abuse(crate::abuse::AbuseDone),

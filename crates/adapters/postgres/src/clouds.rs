@@ -18,7 +18,8 @@ fn team(text: &str, table: &str) -> Result<TeamId, CloudStoreError> {
     TeamId::parse(text).map_err(|e| unavailable(corrupt(table, &e)))
 }
 
-type AccountRow = (String, String, String, i32, Vec<u8>, i64, String, Option<i64>, Option<String>);
+type AccountRow =
+    (String, String, String, i32, Vec<u8>, i64, String, Option<i64>, Option<String>, Option<String>);
 
 /// Held for the length of each transaction that weighs servers against a limit (a reservation, a limit set or an
 /// account connected), so none counts room another is taking or giving back (a count and a write are not atomic on
@@ -76,9 +77,9 @@ impl CloudStore for PgStores {
         let (cents, currency) = price_columns(account.price.as_ref());
         sqlx::query(
             "INSERT INTO team_cloud_accounts (team, provider, region, max_servers, sealed_token, created_at, \
-             scaling, price_cents, price_currency) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (team, \
-             provider) DO UPDATE SET region = $3, max_servers = $4, sealed_token = $5, created_at = $6, scaling = $7, \
-             price_cents = $8, price_currency = $9",
+             scaling, price_cents, price_currency, size) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT \
+             (team, provider) DO UPDATE SET region = $3, max_servers = $4, sealed_token = $5, created_at = $6, \
+             scaling = $7, price_cents = $8, price_currency = $9, size = $10",
         )
         .bind(account.team.as_str())
         .bind(account.kind.as_str())
@@ -89,6 +90,7 @@ impl CloudStore for PgStores {
         .bind(account.scaling.as_str())
         .bind(cents)
         .bind(currency)
+        .bind(account.size.as_deref())
         .execute(&mut *tx)
         .await
         .map_err(unavailable)?;
@@ -99,7 +101,7 @@ impl CloudStore for PgStores {
     async fn accounts(&self, team_id: &TeamId) -> Result<Vec<CloudAccount>, CloudStoreError> {
         let rows: Vec<AccountRow> = sqlx::query_as(
             "SELECT team, provider, region, max_servers, sealed_token, created_at, scaling, price_cents, \
-             price_currency FROM team_cloud_accounts WHERE team = $1 ORDER BY provider",
+             price_currency, size FROM team_cloud_accounts WHERE team = $1 ORDER BY provider",
         )
         .bind(team_id.as_str())
         .fetch_all(&self.pool)
@@ -117,6 +119,7 @@ impl CloudStore for PgStores {
                     scaling,
                     cents,
                     currency,
+                    size,
                 )| {
                     Ok(CloudAccount {
                         team: team(&owner, "team_cloud_accounts")?,
@@ -129,6 +132,7 @@ impl CloudStore for PgStores {
                         sealed_token,
                         created_at: timestamp(created_at),
                         price: price(cents, currency),
+                        size,
                     })
                 },
             )
@@ -261,6 +265,29 @@ impl CloudStore for PgStores {
         .await
         .map_err(unavailable)?;
         Ok(())
+    }
+
+    async fn set_size(
+        &self,
+        team_id: &TeamId,
+        kind: CloudKind,
+        size: Option<String>,
+        price: Option<MonthlyPrice>,
+    ) -> Result<bool, CloudStoreError> {
+        let (cents, currency) = price_columns(price.as_ref());
+        let changed = sqlx::query(
+            "UPDATE team_cloud_accounts SET size = $3, price_cents = $4, price_currency = $5 \
+             WHERE team = $1 AND provider = $2",
+        )
+        .bind(team_id.as_str())
+        .bind(kind.as_str())
+        .bind(size.as_deref())
+        .bind(cents)
+        .bind(currency)
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(changed.rows_affected() > 0)
     }
 
     async fn servers(&self, team_id: &TeamId) -> Result<Vec<CloudServer>, CloudStoreError> {

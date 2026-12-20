@@ -45,6 +45,7 @@ fn access_and_clouds(done: &Done) -> String {
         Done::Shared(project, link) => crate::access::shared(project, link, crate::now_millis()),
         Done::CloudConnected(view) => crate::clouds::connected(view),
         Done::Clouds(views) => crate::clouds::listed(views),
+        Done::CloudSizes(view) => crate::clouds::sizes(view),
         Done::CloudDisconnected(gone) => format!("Disconnected {}: its token is forgotten.", gone.provider),
         Done::CloudServerCreated(server) => crate::clouds::created(server),
         Done::CloudServerDestroyed(gone) => crate::clouds::destroyed(gone),
@@ -150,6 +151,7 @@ pub(crate) fn text(done: &Done) -> String {
         | Done::Shared(..)
         | Done::CloudConnected(_)
         | Done::Clouds(_)
+        | Done::CloudSizes(_)
         | Done::CloudDisconnected(_)
         | Done::CloudServerCreated(_)
         | Done::CloudServerDestroyed(_)
@@ -256,6 +258,7 @@ pub(crate) fn json(done: &Done) -> String {
         Done::Shared(_, link) => serde_json::to_string_pretty(link),
         Done::CloudConnected(view) | Done::CloudChanged(view, _) => serde_json::to_string_pretty(view),
         Done::Clouds(views) => serde_json::to_string_pretty(views),
+        Done::CloudSizes(view) => serde_json::to_string_pretty(view),
         Done::CloudDisconnected(gone) => serde_json::to_string_pretty(gone),
         Done::CloudServerCreated(server) => serde_json::to_string_pretty(server),
         Done::CloudServerDestroyed(gone) => serde_json::to_string_pretty(gone),

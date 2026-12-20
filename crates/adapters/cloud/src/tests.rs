@@ -19,6 +19,9 @@ mod prices;
 #[path = "tests_addresses.rs"]
 mod addresses;
 
+#[path = "tests_sizes.rs"]
+mod sizes_tests;
+
 #[path = "tests_redirect.rs"]
 mod redirect;
 

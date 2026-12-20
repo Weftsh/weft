@@ -185,7 +185,8 @@ pub use build_output::{
 pub use build_system::BuildSystem;
 pub use bun::{BUN_MAJOR, bun_major};
 pub use cloud::{
-    CloudAccount, CloudKind, CloudKindError, CloudServer, Headroom, LARGEST_LIMIT, ScalingMode, raised,
+    CloudAccount, CloudKind, CloudKindError, CloudServer, Headroom, LARGEST_LIMIT, ScalingMode, SizeError,
+    asked_size, raised,
 };
 pub use commit_note::{COMMIT_NOTE_BYTES, CommitNote};
 pub use connect::{

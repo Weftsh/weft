@@ -15,6 +15,7 @@ import type { Network, NetworkDeleted } from "./network-types.ts";
 import type { RouterLink } from "./router-link.ts";
 import type {
   Cloud,
+  CloudSizes,
   CloudServerMade,
   Edge,
   KeyRevoked,
@@ -340,6 +341,9 @@ interface Known extends AccessAnswers, AppKeyAnswers {
   "clouds.connect": Cloud;
   "clouds.scaling": Cloud;
   "clouds.limit": Cloud;
+  "clouds.size": Cloud;
+  "clouds.sizes": CloudSizes;
+  "clouds.sizes_for_token": CloudSizes;
   "clouds.disconnect": { readonly provider: string };
   "edge.show": { readonly edge?: Edge };
   "edge.enable": Edge;
