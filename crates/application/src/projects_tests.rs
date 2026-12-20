@@ -24,7 +24,13 @@ fn team() -> TeamId {
 }
 
 fn new(name: &str, repo: &str) -> NewProject {
-    NewProject { name: name.to_owned(), repo: repo.to_owned(), root_directory: None, production_branch: None }
+    NewProject {
+        name: name.to_owned(),
+        repo: repo.to_owned(),
+        root_directory: None,
+        production_branch: None,
+        dockerfile_path: None,
+    }
 }
 
 #[test]
@@ -180,4 +186,32 @@ fn changes_the_build_settings_it_is_given_and_refuses_them_all_for_one_it_cannot
     assert_eq!(kept.build_command.as_deref(), Some("npm run export"), "not even the build command's half");
     let cleared = block_on(world.projects().set_build(&team(), "site", &[(Build, "")])).unwrap();
     assert_eq!((cleared.build.build_command, cleared.build.output_directory.as_deref()), (None, Some("out")));
+}
+
+#[test]
+fn creates_and_updates_a_projects_dockerfile_path_and_refuses_traversal() {
+    use weft_domain::BuildSetting::Dockerfile;
+
+    let world = World::new();
+    let bad = NewProject { dockerfile_path: Some("../secret".to_owned()), ..new("shop", "acme/shop") };
+    let refused = block_on(world.projects().create(&team(), &bad));
+    assert!(matches!(refused, Err(ProjectError::InvalidBuild(_))), "{refused:?}");
+
+    let custom =
+        NewProject { dockerfile_path: Some("ci_cd/Dockerfile".to_owned()), ..new("shop", "acme/shop") };
+    let created = block_on(world.projects().create(&team(), &custom)).unwrap();
+    assert_eq!(created.build.dockerfile_path.as_deref(), Some("ci_cd/Dockerfile"));
+
+    let native = block_on(world.projects().set_build(&team(), "shop", &[(Dockerfile, "none")])).unwrap();
+    assert_eq!(native.build.dockerfile_path.as_deref(), Some("none"));
+
+    let refused = block_on(world.projects().set_build(&team(), "shop", &[(Dockerfile, "/etc/Dockerfile")]));
+    assert!(matches!(refused, Err(ProjectError::InvalidBuild(_))), "{refused:?}");
+    assert_eq!(
+        block_on(world.projects().get(&team(), "shop")).unwrap().build.dockerfile_path.as_deref(),
+        Some("none")
+    );
+
+    let cleared = block_on(world.projects().set_build(&team(), "shop", &[(Dockerfile, "")])).unwrap();
+    assert!(cleared.build.is_empty());
 }

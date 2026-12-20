@@ -186,7 +186,7 @@ fn execute_import(
     let ImportCommand::Vercel { vercel_project, team, name } = command;
     let vercel_token = secret::read(env, "VERCEL_TOKEN", input, "Vercel token")?;
     let request = ImportVercel { vercel_project, vercel_token, vercel_team: team, name };
-    client.post("/v1/import/vercel", &request).map(Done::Imported)
+    client.post("/v1/import/vercel", &request).map(|r| Done::Imported(Box::new(r)))
 }
 
 fn api_url(cli: &Cli, env: &impl Fn(&str) -> Option<String>) -> String {

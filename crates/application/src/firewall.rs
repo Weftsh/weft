@@ -109,6 +109,7 @@ mod tests {
             repo: "acme/shop".to_owned(),
             root_directory: None,
             production_branch: None,
+            dockerfile_path: None,
         };
         block_on(projects.create(&team(), &new)).unwrap();
         let (project, changed) = block_on(projects.change_firewall(

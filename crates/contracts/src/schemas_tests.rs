@@ -134,6 +134,7 @@ fn disk_writes_and_build_settings_are_written_as_their_shapes_say() {
         build_command: Some("pnpm build".into()),
         output_directory: Some("dist".into()),
         dev_command: Some("pnpm dev".into()),
+        dockerfile_path: Some("ci_cd/Dockerfile".into()),
     };
     same::<_, ProjectBuildShape>(&build);
     same::<_, ProjectBuildShape>(&ProjectBuild::default());

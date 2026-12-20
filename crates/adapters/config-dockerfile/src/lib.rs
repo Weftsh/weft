@@ -39,20 +39,24 @@ impl ConfigSource for Dockerfile {
     }
 
     fn load(&self, files: &dyn RepoFiles) -> Result<Option<DeploySpec>, ConfigError> {
-        let Some(bytes) = files.read(FILE) else { return Ok(None) };
-        let text = String::from_utf8(bytes).map_err(|_| invalid(0, "is not UTF-8 text"))?;
+        self.load_at(FILE, files)
+    }
+
+    fn load_at(&self, path: &str, files: &dyn RepoFiles) -> Result<Option<DeploySpec>, ConfigError> {
+        let Some(bytes) = files.read(path) else { return Ok(None) };
+        let text = String::from_utf8(bytes).map_err(|_| invalid(path, 0, "is not UTF-8 text"))?;
         if text.contains('\0') {
-            return Err(invalid(0, "is not text"));
+            return Err(invalid(path, 0, "is not text"));
         }
-        let instructions = instructions(&text)?;
+        let instructions = instructions(path, &text)?;
         match instructions.iter().find(|i| i.name != "ARG") {
             Some(first) if first.name == "FROM" => {}
-            Some(first) => return Err(invalid(first.line, "must start with FROM (after any ARG)")),
-            None => return Err(invalid(0, "has no FROM: it builds no image")),
+            Some(first) => return Err(invalid(path, first.line, "must start with FROM (after any ARG)")),
+            None => return Err(invalid(path, 0, "has no FROM: it builds no image")),
         }
         let mut spec = DeploySpec::empty(ConfigKind::Dockerfile);
-        spec.build.dockerfile = Some(FILE.to_owned());
-        warn_unapplied(&mut spec, &instructions);
+        spec.build.dockerfile = Some(path.to_owned());
+        warn_unapplied(path, &mut spec, &instructions);
         Ok(Some(spec))
     }
 }
@@ -66,7 +70,7 @@ struct Instruction {
 
 /// Each instruction of the file: comments, blank lines and parser directives left out, a line ending in `\`
 /// joined to the next, and a heredoc's body (`RUN <<EOF` to `EOF`) taken as part of its instruction.
-fn instructions(text: &str) -> Result<Vec<Instruction>, ConfigError> {
+fn instructions(file: &str, text: &str) -> Result<Vec<Instruction>, ConfigError> {
     let mut found = Vec::new();
     let mut continued = false;
     let mut heredoc: Option<String> = None;
@@ -85,6 +89,7 @@ fn instructions(text: &str) -> Result<Vec<Instruction>, ConfigError> {
             let word = line.split_whitespace().next().unwrap_or_default().to_ascii_uppercase();
             if !INSTRUCTIONS.contains(&word.as_str()) {
                 return Err(invalid(
+                    file,
                     index + 1,
                     &format!("has `{word}`, which is not a Dockerfile instruction"),
                 ));
@@ -106,7 +111,7 @@ fn heredoc_end(line: &str) -> Option<String> {
 }
 
 /// A warning for each instruction of the image's own stage (after its last `FROM`) that Weft does not apply.
-fn warn_unapplied(spec: &mut DeploySpec, instructions: &[Instruction]) {
+fn warn_unapplied(file: &str, spec: &mut DeploySpec, instructions: &[Instruction]) {
     let last_stage = instructions.iter().rposition(|i| i.name == "FROM").unwrap_or_default();
     for instruction in instructions.iter().skip(last_stage) {
         let message = match instruction.name.as_str() {
@@ -121,13 +126,13 @@ fn warn_unapplied(spec: &mut DeploySpec, instructions: &[Instruction]) {
             }
             _ => continue,
         };
-        spec.warn(FILE, &format!("{} (line {})", instruction.name, instruction.line), message);
+        spec.warn(file, &format!("{} (line {})", instruction.name, instruction.line), message);
     }
 }
 
-fn invalid(line: usize, problem: &str) -> ConfigError {
+fn invalid(file: &str, line: usize, problem: &str) -> ConfigError {
     let at = if line == 0 { String::new() } else { format!("line {line} ") };
-    ConfigError::Invalid { file: FILE.to_owned(), message: format!("{at}{problem}") }
+    ConfigError::Invalid { file: file.to_owned(), message: format!("{at}{problem}") }
 }
 
 #[cfg(test)]
@@ -211,5 +216,18 @@ mod tests {
         );
         assert!(spec.warnings.iter().all(|w| w.file == "Dockerfile"));
         assert!(spec.warnings[0].message.starts_with("not switched to"), "{:?}", spec.warnings[0]);
+    }
+
+    #[test]
+    fn loads_a_dockerfile_at_a_custom_relative_path() {
+        let files = MemoryFiles::new(&[(
+            "ci_cd/Dockerfile",
+            "FROM node:22-alpine\nUSER node\nCMD [\"node\", \"server.js\"]\n",
+        )]);
+        let spec = Dockerfile.load_at("ci_cd/Dockerfile", &files).unwrap().unwrap();
+        assert_eq!(spec.source, ConfigKind::Dockerfile);
+        assert_eq!(spec.build.dockerfile.as_deref(), Some("ci_cd/Dockerfile"));
+        assert_eq!(spec.warnings[0].file, "ci_cd/Dockerfile");
+        assert!(Dockerfile.load_at("missing/Dockerfile", &files).unwrap().is_none());
     }
 }

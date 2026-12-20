@@ -84,6 +84,21 @@ Feature: The dashboard: a project's settings
     And the refusal shows "../site" as code, as the API wrote it between backticks
     And the API says "built-out" sets no build settings of its own
 
+  Scenario: A member configures a custom Dockerfile path, opts into the native builder, then returns to auto-detect
+    Given the team has a project "container-app" from "acme/container-app"
+    When I open the settings of "container-app" signed in as "octocat"
+    And I set the Dockerfile path to "ci_cd/Dockerfile"
+    Then I see "Saved: the next build of container-app uses its own Dockerfile ci_cd/Dockerfile."
+    And the API says "container-app" uses Dockerfile path "ci_cd/Dockerfile"
+    And the line "Builds with" says "Buildah using ci_cd/Dockerfile"
+    When I switch the Dockerfile setting to native builder
+    Then I see "Saved: the next build of container-app uses its own native builder (root Dockerfile skipped)."
+    And the API says "container-app" uses Dockerfile path "none"
+    And the line "Builds with" says "Native framework detection (root Dockerfile skipped)"
+    When I switch the Dockerfile setting to auto-detect
+    Then I see "Saved: the next build of container-app runs what its repository or framework says."
+    And the API says "container-app" sets no build settings of its own
+
   Scenario: A member keeps previews on, then leaves them to Weft again
     Given the team has a project "idle" from "acme/idle"
     When I open the settings of "idle" signed in as "octocat"

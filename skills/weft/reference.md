@@ -724,6 +724,7 @@ Create a project that deploys a GitHub repository.
 | `repo` | required | The GitHub repository, as owner/name |
 | `root_directory` | optional | Where in the repository the project lives, such as web/site; empty for the repository's root |
 | `production_branch` | optional | The branch whose deploys go to production; every other branch deploys a preview [default: the repository's default branch, when Weft's GitHub App reads it, else main] |
+| `dockerfile_path` | optional | Relative Dockerfile path inside the project (such as ci_cd/Dockerfile), or `none` to skip root Dockerfile detection and use native framework detection; "" clears it |
 
 ## `weft import vercel`
 
@@ -779,6 +780,7 @@ Change a project's settings: where it lives, its production branch and its build
 | `build_command` | optional | The project's own build command, used where the repository's vercel.json sets none; "" clears it |
 | `output_directory` | optional | The project's own output directory, inside the project's, used where the repository's vercel.json sets none; "" clears it |
 | `dev_command` | optional | The project's own development command for weft dev, used where the repository's vercel.json sets none; "" clears it |
+| `dockerfile_path` | optional | Relative Dockerfile path inside the project (such as ci_cd/Dockerfile), or `none` to skip root Dockerfile detection and use native framework detection; "" clears it |
 
 ## `weft deploy`
 

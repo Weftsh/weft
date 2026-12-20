@@ -2248,6 +2248,12 @@
               "null"
             ]
           },
+          "dockerfile_path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "install_command": {
             "type": [
               "string",
@@ -6266,6 +6272,10 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "dockerfile_path": {
+                    "description": "Relative Dockerfile path inside the project (such as ci_cd/Dockerfile), or `none` to skip root Dockerfile detection and use native framework detection; \"\" clears it",
+                    "type": "string"
+                  },
                   "name": {
                     "description": "The project's name: lowercase letters, digits, single hyphens",
                     "type": "string"
@@ -6402,6 +6412,10 @@
                   },
                   "dev_command": {
                     "description": "The project's own development command for weft dev, used where the repository's vercel.json sets none; \"\" clears it",
+                    "type": "string"
+                  },
+                  "dockerfile_path": {
+                    "description": "Relative Dockerfile path inside the project (such as ci_cd/Dockerfile), or `none` to skip root Dockerfile detection and use native framework detection; \"\" clears it",
                     "type": "string"
                   },
                   "freeze_previews": {

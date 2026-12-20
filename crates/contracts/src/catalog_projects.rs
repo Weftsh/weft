@@ -72,6 +72,14 @@ const DEV_COMMAND: Input = Input {
     flag: false,
 };
 
+const DOCKERFILE_PATH: Input = Input {
+    name: "dockerfile_path",
+    summary: "Relative Dockerfile path inside the project (such as ci_cd/Dockerfile), or `none` to skip root \
+              Dockerfile detection and use native framework detection; \"\" clears it",
+    required: false,
+    flag: false,
+};
+
 pub(crate) const CREATE: Operation = Operation {
     id: "projects.create",
     guard: Guard::Team,
@@ -90,6 +98,7 @@ pub(crate) const CREATE: Operation = Operation {
         Input { name: "repo", summary: "The GitHub repository, as owner/name", required: true, flag: false },
         ROOT_DIRECTORY,
         PRODUCTION_BRANCH,
+        DOCKERFILE_PATH,
     ],
 };
 
@@ -112,5 +121,6 @@ pub(crate) const UPDATE: Operation = Operation {
         BUILD_COMMAND,
         OUTPUT_DIRECTORY,
         DEV_COMMAND,
+        DOCKERFILE_PATH,
     ],
 };

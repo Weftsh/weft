@@ -149,3 +149,26 @@ Then(
 Then("the API says {string} sets no build settings of its own", async ({ request }, name: string) => {
   expect(await buildOf(request, name)).toBeUndefined();
 });
+
+When("I set the Dockerfile path to {string}", async ({ page }, path: string) => {
+  const form = await buildForm(page);
+  await form.getByRole("radio", { name: "Custom path" }).click();
+  await form.getByRole("textbox", { name: "Dockerfile path" }).fill(path);
+  await form.getByRole("button", { name: "Save" }).click();
+});
+
+When("I switch the Dockerfile setting to native builder", async ({ page }) => {
+  const form = await buildForm(page);
+  await form.getByRole("radio", { name: "Native builder (skip Dockerfile)" }).click();
+  await form.getByRole("button", { name: "Save" }).click();
+});
+
+When("I switch the Dockerfile setting to auto-detect", async ({ page }) => {
+  const form = await buildForm(page);
+  await form.getByRole("radio", { name: "Auto-detect" }).click();
+  await form.getByRole("button", { name: "Save" }).click();
+});
+
+Then("the API says {string} uses Dockerfile path {string}", async ({ request }, name: string, path: string) => {
+  expect(await buildOf(request, name)).toEqual({ dockerfile_path: path });
+});
