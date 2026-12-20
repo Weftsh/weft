@@ -58,9 +58,18 @@ pub struct PgStores {
 }
 
 impl PgStores {
-    /// Connects and brings the schema up to date.
+    /// How many connections the pool opens at most when nothing says otherwise.
+    pub const DEFAULT_MAX_CONNECTIONS: u32 = 10;
+
+    /// Connects and brings the schema up to date, with a pool of at most
+    /// [`DEFAULT_MAX_CONNECTIONS`](Self::DEFAULT_MAX_CONNECTIONS) connections.
     pub async fn connect(url: &str) -> Result<Self, sqlx::Error> {
-        let pool = PgPoolOptions::new().max_connections(10).connect(url).await?;
+        Self::connect_with_max_connections(url, Self::DEFAULT_MAX_CONNECTIONS).await
+    }
+
+    /// Connects and brings the schema up to date, with a pool of at most `max_connections` connections.
+    pub async fn connect_with_max_connections(url: &str, max_connections: u32) -> Result<Self, sqlx::Error> {
+        let pool = PgPoolOptions::new().max_connections(max_connections).connect(url).await?;
         migrate::migrate(&pool).await?;
         Ok(Self { pool })
     }
@@ -95,3 +104,52 @@ fn is_unique_violation(error: &sqlx::Error) -> bool {
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod pool_tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use weft_ports::ChangeFeed;
+
+    use super::*;
+
+    /// A fresh database's address, made on the test Postgres.
+    async fn fresh_url() -> String {
+        let (stores, ()) = tests::fresh().await;
+        tests::database_url(&stores)
+    }
+
+    #[test]
+    fn opens_ten_connections_at_most_unless_told_otherwise() {
+        tests::run(async {
+            let url = fresh_url().await;
+            let stores = PgStores::connect(&url).await.unwrap();
+            assert_eq!(stores.pool.options().get_max_connections(), 10);
+            let stores = PgStores::connect_with_max_connections(&url, 6).await.unwrap();
+            assert_eq!(stores.pool.options().get_max_connections(), 6);
+        });
+    }
+
+    /// Why the control plane refuses `WEFT_DATABASE_MAX_CONNECTIONS` below 2: listening for changes holds one
+    /// connection of the pool for the life of the process, so a pool of one never answers a query.
+    #[test]
+    fn listening_for_changes_holds_one_connection_of_the_pool() {
+        tests::run(async {
+            let url = fresh_url().await;
+            let stores = PgStores::connect_with_max_connections(&url, 2).await.unwrap();
+            stores.change_feed().listen(Arc::new(|_| {})).await.unwrap();
+            let one: (i32,) = sqlx::query_as("SELECT 1").fetch_one(&stores.pool).await.unwrap();
+            assert_eq!(one.0, 1);
+            assert_eq!(stores.pool.size(), 2, "listening holds one connection, the query opened the other");
+
+            let stores = PgStores::connect_with_max_connections(&url, 1).await.unwrap();
+            stores.change_feed().listen(Arc::new(|_| {})).await.unwrap();
+            let query = sqlx::query("SELECT 1").execute(&stores.pool);
+            assert!(
+                tokio::time::timeout(Duration::from_secs(2), query).await.is_err(),
+                "a pool of one answered"
+            );
+        });
+    }
+}

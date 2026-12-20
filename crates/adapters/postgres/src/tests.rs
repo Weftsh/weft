@@ -42,7 +42,7 @@ mod spreads;
 mod uploads;
 
 /// Drives a test on a runtime of its own, as each test runs in its own process under nextest.
-fn run<F: Future>(future: F) -> F::Output {
+pub(super) fn run<F: Future>(future: F) -> F::Output {
     tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap().block_on(future)
 }
 
@@ -52,7 +52,7 @@ fn on_one_thread<F: Future>(future: F) -> F::Output {
 }
 
 /// A fresh, migrated database for one test.
-async fn fresh() -> (PgStores, ()) {
+pub(super) async fn fresh() -> (PgStores, ()) {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let admin = std::env::var("WEFT_TEST_DATABASE_URL")
         .expect("set WEFT_TEST_DATABASE_URL to a Postgres where databases can be created (`cargo xtask` does this for you)");
@@ -78,7 +78,7 @@ async fn reconnect(stores: &PgStores) -> PgStores {
 }
 
 /// The address of the database `stores` uses.
-fn database_url(stores: &PgStores) -> String {
+pub(super) fn database_url(stores: &PgStores) -> String {
     let database = stores.pool.connect_options().get_database().map(str::to_owned).unwrap();
     let admin = std::env::var("WEFT_TEST_DATABASE_URL").unwrap();
     let base = admin.rsplit_once('/').map_or(admin.as_str(), |(base, _)| base);

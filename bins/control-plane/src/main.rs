@@ -41,7 +41,7 @@ async fn main() -> anyhow::Result<()> {
     match &config.database_url {
         Some(url) => {
             let stores =
-                PgStores::connect(url).await.map_err(|e| anyhow::anyhow!("WEFT_DATABASE_URL: {e}"))?;
+                weft_control_plane::database_settings::connect(url, |key| std::env::var(key).ok()).await?;
             eprintln!("projects, deployments, jobs and variables are kept in Postgres");
             let stores = every_store(&stores);
             // Claims held here hear of changes made on the other control planes on this database (decision 0043).
