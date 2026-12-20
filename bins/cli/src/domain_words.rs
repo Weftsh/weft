@@ -140,6 +140,7 @@ mod tests {
                 domain("www.shop.example", vec![record("CNAME", "www", "shop.example", "shop.weft.sh")]),
                 domain("shop.example", vec![]),
             ],
+            target: None,
         };
         assert_eq!(
             super::list("shop", &list),
@@ -181,7 +182,7 @@ mod tests {
             "certificate",
             Some("HTTPS at 95.217.0.1 has no certificate for shop.com yet"),
         );
-        let list = DomainList { domains: vec![live, waiting] };
+        let list = DomainList { domains: vec![live, waiting], target: None };
         assert_eq!(
             super::list("shop", &list),
             "DOMAIN        STATUS       TYPE   NAME  VALUE\n\

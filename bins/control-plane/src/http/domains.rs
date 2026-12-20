@@ -4,7 +4,9 @@ use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use weft_contracts::{AddDomain, DomainList, DomainRecord, DomainRemoved, DomainView, ErrorCode};
+use weft_contracts::{
+    AddDomain, DomainList, DomainRecord, DomainRemoved, DomainTarget, DomainView, ErrorCode,
+};
 use weft_domain::{CustomDomain, DnsRecord, DomainStatus, Project};
 
 use super::Team;
@@ -85,7 +87,12 @@ pub(super) async fn list<S: Stores>(
 ) -> Result<Json<DomainList>, Failure> {
     let project = state.projects().get(&team, &name).await?;
     let domains = state.custom_domains().list(&project).await?;
-    Ok(Json(DomainList { domains: with_records(&state, &project, domains, false).await? }))
+    let domains = with_records(&state, &project, domains, false).await?;
+    let (host, published, reached) = state.domain_records().target(&project, state.clock.now()).await?;
+    let addresses: Vec<String> = reached.iter().map(ToString::to_string).collect();
+    // Nothing to point at: no name Weft publishes, and no address.
+    let target = (published || !addresses.is_empty()).then_some(DomainTarget { host, published, addresses });
+    Ok(Json(DomainList { domains, target }))
 }
 
 pub(super) async fn remove<S: Stores>(

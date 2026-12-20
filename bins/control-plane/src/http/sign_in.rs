@@ -14,8 +14,12 @@ use super::cookies::{self, OAUTH, SESSION};
 use super::pages::{escape, page};
 use crate::state::{AppState, Stores};
 
-/// Where a sign-in lands when it was not asked to go anywhere (or was asked to leave this control plane).
+/// The page that says who is signed in, which `weft login` and the features read.
 pub(super) const SIGNED_IN: &str = "/v1/auth/signed-in";
+/// Where a sign-in lands when it was not asked to go anywhere (or was asked to leave this control plane): the
+/// dashboard, as the dashboard's own sign-in asks (`signInUrl`). It used to be the plain "Signed in" page, a dead
+/// end for someone who clicked Sign in on weft.sh.
+const DASHBOARD: &str = "/";
 const CALLBACK: &str = "/v1/auth/github/callback";
 /// How long GitHub may keep the browser before the sign-in has to start again.
 const OAUTH_SECONDS: u64 = 600;
@@ -46,7 +50,7 @@ fn local(next: Option<&str>) -> String {
         Some(path) if path.starts_with('/') && !path.starts_with("//") && !path.contains('\\') => {
             path.to_owned()
         }
-        _ => SIGNED_IN.to_owned(),
+        _ => DASHBOARD.to_owned(),
     }
 }
 
@@ -83,17 +87,28 @@ fn not_set_up() -> Response {
     )
 }
 
-/// `GET /v1/auth/github?next=`: off to GitHub, with a `state` the browser also keeps in a cookie.
+/// `GET /v1/auth/github?next=`: off to GitHub, with a `state` the browser also keeps in a cookie. A browser already
+/// signed in goes straight on to where the sign-in would land (the dashboard unless `next` says), rather than
+/// through GitHub again; one linking an installation of Weft's GitHub App still goes through GitHub, which says who
+/// it is before the installation is linked (decision 0045).
 pub(super) async fn start<S: Stores>(
     State(state): State<AppState<S>>,
+    headers: HeaderMap,
     Query(start): Query<std::collections::BTreeMap<String, String>>,
 ) -> Response {
     let Some(github) = &state.github else { return not_set_up() };
-    let nonce = state.tokens.issue();
     let next = local(start.get("next").map(String::as_str));
     // An installation of Weft's GitHub App to link once GitHub says who this is (decision 0045): digits only.
     let installation =
         start.get("installation").filter(|id| id.parse::<u64>().is_ok()).cloned().unwrap_or_default();
+    // Only a fresh session (decision 0072): a preview's sign-in sends a browser whose session is past its refresh
+    // through GitHub again, which says afresh who they are and which organisations they are in, and skipping that
+    // would send it back and forth.
+    let signed_in = super::cli_login::session(&state, &headers).await;
+    if installation.is_empty() && signed_in.is_some_and(|session| session.fresh(state.clock.now())) {
+        return redirect(&next, &[]);
+    }
+    let nonce = state.tokens.issue();
     let kept = format!("{nonce}.{}.{}.{installation}", packed(&next), packed(&attribution(&start)));
     let cookie = cookies::set(OAUTH, &kept, OAUTH_SECONDS, &state.public_url);
     let url = github.authorize_url(&nonce, &format!("{}{CALLBACK}", state.public_url));

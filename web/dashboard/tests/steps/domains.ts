@@ -46,7 +46,11 @@ Then("the API has no domain {string} on {string}", async ({ request }, domain: s
 Then(
   "{string} says to make the record {string} {string} {string}, as the API does for {string}",
   async ({ page, request }, domain: string, type: string, name: string, value: string, project: string) => {
-    await expect(row(page, domain).getByRole("row").nth(1).getByRole("cell")).toHaveText([type, name, value]);
+    const cells = row(page, domain).getByRole("table").getByRole("row").nth(1).getByRole("cell");
+    await expect(cells).toHaveCount(3);
+    for (const [nth, text] of [type, name, value].entries()) {
+      await expect(cells.nth(nth).locator(".font-mono").first()).toHaveText(text);
+    }
     const listed = (await asOperator(request, "GET", `/v1/projects/${project}/domains`)) as DomainList;
     expect(listed.domains.find((d) => d.domain === domain)?.records).toEqual([
       expect.objectContaining({ type, name, value }),
@@ -76,4 +80,57 @@ Given("DNS answers {string} with the address {string}", async ({ request }, doma
 Then("{string} stands {string} and says {string}", async ({ page }, domain: string, badge: string, words: string) => {
   await expect(row(page, domain).getByText(badge, { exact: true })).toBeVisible();
   await expect(row(page, domain)).toContainText(words);
+});
+
+Then(
+  "{string} has Copy buttons for the {string} {string} {string} record, and copying each says so",
+  async ({ page, context }, domain: string, type: string, name: string, value: string) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const table = row(page, domain).getByRole("table");
+    await expect(table).toContainText(`at the DNS provider for`);
+    for (const [field, text] of [
+      ["name", name],
+      ["value", value],
+    ] as const) {
+      await table
+        .getByRole("button", { name: `Copy the ${field} of the ${type} record for ${domain}`, exact: true })
+        .click();
+      await expect(table.getByRole("status").filter({ hasText: "Copied." })).toHaveCount(1);
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(text);
+    }
+  },
+);
+
+Then(
+  "{string} checks say DNS {string} and HTTPS {string}",
+  async ({ page }, domain: string, dns: string, https: string) => {
+    const checks = row(page, domain).locator(`dl[aria-label="Checks for ${domain}"]`);
+    await expect(checks).toBeVisible();
+    const terms = await checks.locator("dt").allTextContents();
+    expect(terms).toEqual(["DNS", "HTTPS"]);
+    const said = await checks.locator("dd").allTextContents();
+    expect(said[0]).toContain(dns);
+    expect(said[1]).toContain(https);
+  },
+);
+
+Then("the domains to add say where custom domains point, with Copy buttons", async ({ page, context, request }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const target = page.getByRole("region", { name: "Where custom domains point" });
+  await expect(target).toBeVisible();
+  const listed = (await asOperator(request, "GET", `/v1/projects/doms-none/domains`)) as {
+    target?: { host: string; published: boolean; addresses: readonly string[] };
+  };
+  expect(listed.target).toBeDefined();
+  const values = [...(listed.target?.published ? [listed.target.host] : []), ...(listed.target?.addresses ?? [])];
+  expect(values.length).toBeGreaterThan(0);
+  for (const value of values) {
+    await expect(target.getByText(value, { exact: true })).toBeVisible();
+  }
+  await target
+    .getByRole("button", { name: /^Copy the / })
+    .first()
+    .click();
+  await expect(target.getByRole("status").filter({ hasText: "Copied." })).toHaveCount(1);
+  expect(values).toContain(await page.evaluate(() => navigator.clipboard.readText()));
 });

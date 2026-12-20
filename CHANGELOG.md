@@ -5,6 +5,15 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Dashboard
+
+- The Domains tab shows each custom domain's DNS record as Type, Name and Value with a Copy button beside the name and the value, which says "Copied." once it copied, and says where the record goes above it rather than only to screen readers. Each domain's DNS and HTTPS checks are said apart, on their own lines under its badge. Before any domain is added, the tab says where the project's custom domains point (production's name for a subdomain's CNAME where Weft publishes it, and the server's address), with Copy buttons, so the DNS can be made before the domain is added. `GET /v1/projects/{name}/domains` answers that as `target`. Browser scenarios and unit tests hold the Copy buttons, the checks and the target.
+- Sign in on weft.sh links to `/v1/auth/github` with no `next`, and a sign-in that named nowhere used to land on the plain "Signed in" page, a dead end. It now lands on the dashboard. A browser already signed in that opens `/v1/auth/github` goes straight on to the dashboard (or to `next`) instead of through GitHub again; one linking an installation of Weft's GitHub App still goes through GitHub. Tests hold both.
+
+### HTTPS
+
+- A host the certificate authority refused is asked for again after 30 seconds, then after 1, 2, 5 and 15 minutes, then after an hour at most, instead of a flat hour. A custom domain added before its DNS was made was held without HTTPS for an hour even once its DNS pointed here minutes later (calculator.adminremix.com). The wait starts again from 30 seconds after a success, and when the host leaves the routing table and comes back. Router tests hold the schedule, the retry minutes after DNS is made, and both resets.
+
 ### Servers
 
 - A server's install puts `libatomic1` in place with its other packages. Builds and apps see the server's own libraries, and Node 25 and later from nodejs.org (26 among them) link `libatomic.so.1`, which a stock Ubuntu 24.04 server lacks: on a server Weft made, such a build stopped at `npm install` with "libatomic.so.1: cannot open shared object file". A server installed before gets it when it is installed again.

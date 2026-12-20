@@ -198,6 +198,8 @@ async fn signs_in_in_that_browser(world: &mut Weft, login: String) {
 #[then("the browser ends up on this control plane's own page")]
 fn ends_up_at_home(world: &mut Weft) {
     let (page, api) = (world.page.as_ref().unwrap(), world.api.as_ref().unwrap());
-    assert!(page.url.starts_with(api.as_str()) && page.url.contains("/v1/auth/signed-in"), "{page:?}");
-    assert!(page.body.contains("Signed in with GitHub as"), "{page:?}");
+    // On this control plane, at its dashboard: a sign-in that names nowhere, or somewhere else, lands there.
+    let rest = page.url.strip_prefix(api.as_str()).unwrap_or("elsewhere");
+    assert!(rest == "/" || rest.is_empty(), "{page:?}");
+    assert!(!page.body.contains("Signed in with GitHub as"), "{page:?}");
 }
