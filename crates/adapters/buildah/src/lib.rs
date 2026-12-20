@@ -6,6 +6,7 @@
 //! (the project's build variables, secrets among them) go to it in a file only its user can read, never on its
 //! command line, and its environment is the agent's minus everything else (its token among it).
 
+mod args;
 mod prune;
 mod run;
 
@@ -115,7 +116,11 @@ impl Buildah {
         // alone, and the app's user passes through them to start from its filesystem.
         std::fs::create_dir_all(build.rootfs)
             .map_err(|e| ImageBuildError::Unavailable(format!("{}: {e}", build.rootfs.display())))?;
-        let args = ArgFile::write(build.args)
+        // Only the build arguments the Dockerfile declares: buildah warns of the others by name, which put a
+        // project's secret variable names in its build log.
+        let dockerfile = std::fs::read_to_string(build.context.join(build.dockerfile)).unwrap_or_default();
+        let declared = args::declared_only(build.args, &dockerfile);
+        let args = ArgFile::write(&declared)
             .map_err(|e| ImageBuildError::Unavailable(format!("build arguments: {e}")))?;
         let mut command = self.command();
         command
@@ -250,6 +255,44 @@ mod tests {
         let bare: ImageConfig =
             serde_json::from_str::<Inspected>(r#"{"OCIv1": {}}"#).unwrap().oci.config.into();
         assert_eq!(bare, ImageConfig::default());
+    }
+
+    /// A project's variables the Dockerfile does not declare as ARG are not handed to buildah, so its warning
+    /// "one or more build args were not consumed: [...]" never names a secret variable in the build log; the
+    /// ones it declares still reach the build.
+    #[test]
+    fn keeps_undeclared_secret_variables_out_of_the_build_and_its_log() {
+        let dir = weft_testkit::TempDir::new("buildah-args");
+        let context = dir.path().join("context");
+        std::fs::create_dir_all(&context).unwrap();
+        std::fs::write(
+            context.join("Dockerfile"),
+            "FROM scratch\nARG GREETING=unset\nENV GREETING=$GREETING\n",
+        )
+        .unwrap();
+        let rootfs = dir.path().join("rootfs");
+        let log = dir.path().join("build.log");
+        let args: Vec<(String, String)> =
+            [("GREETING", "hello"), ("SECRET_KEY", "s3cr3t"), ("DATABASE_URL", "p")]
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect();
+        let config = builder()
+            .build(&ImageBuild {
+                context: &context,
+                dockerfile: "Dockerfile",
+                tag: "localhost/weft-buildah-args:latest",
+                args: &args,
+                rootfs: &rootfs,
+                timeout: std::time::Duration::from_secs(120),
+                output: Some(&log),
+            })
+            .unwrap();
+        let text = std::fs::read_to_string(&log).unwrap();
+        assert!(!text.contains("not consumed"), "{text}");
+        assert!(!text.contains("SECRET_KEY") && !text.contains("DATABASE_URL"), "{text}");
+        let env = |key: &str| config.env.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
+        assert_eq!(env("GREETING"), Some("hello"), "a declared ARG reaches the build: {:?}", config.env);
     }
 
     #[test]

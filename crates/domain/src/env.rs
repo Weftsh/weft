@@ -83,9 +83,9 @@ impl EnvTarget {
         }
     }
 
-    /// `production`, `preview`, a comma-separated list of them, or `all`; empty means both.
+    /// `production`, `preview`, a comma-separated list of them, `both` or `all`; empty means both.
     pub fn parse_list(text: &str) -> Result<BTreeSet<Self>, EnvError> {
-        if text.trim().is_empty() || text.trim() == "all" {
+        if matches!(text.trim(), "" | "all" | "both") {
             return Ok(Self::ALL.into_iter().collect());
         }
         text.split(',').map(Self::parse).collect()
@@ -140,6 +140,9 @@ mod tests {
         let both: BTreeSet<EnvTarget> = EnvTarget::ALL.into_iter().collect();
         assert_eq!(EnvTarget::parse_list("").unwrap(), both);
         assert_eq!(EnvTarget::parse_list("all").unwrap(), both);
+        // `weft env set --help` says `--environment both`, so `both` names both, as leaving it out does.
+        assert_eq!(EnvTarget::parse_list("both").unwrap(), both);
+        assert_eq!(EnvTarget::parse_list(" both ").unwrap(), both);
         assert_eq!(EnvTarget::parse_list("preview, production").unwrap(), both);
         assert_eq!(EnvTarget::parse_list("preview").unwrap(), [EnvTarget::Preview].into_iter().collect());
         assert_eq!(EnvTarget::parse_list("staging"), Err(EnvError::UnknownEnvironment("staging".to_owned())));
