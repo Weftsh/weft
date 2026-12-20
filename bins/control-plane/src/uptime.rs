@@ -19,8 +19,14 @@ pub const PRODUCTION_DOWN: &str = "production_down";
 pub const PRODUCTION_UP: &str = "production_up";
 
 /// The uptime use case over this control plane's stores.
-pub type UptimeOf<'a, S> =
-    Uptime<'a, <S as Stores>::Projects, <S as Stores>::Deployments, <S as Stores>::Uptime, dyn Clock>;
+pub type UptimeOf<'a, S> = Uptime<
+    'a,
+    <S as Stores>::Projects,
+    <S as Stores>::Deployments,
+    <S as Stores>::Uptime,
+    dyn Clock,
+    AppState<S>,
+>;
 
 impl<S: Stores> AppState<S> {
     pub fn uptime(&self) -> UptimeOf<'_, S> {
@@ -30,6 +36,7 @@ impl<S: Stores> AppState<S> {
             store: &*self.uptime,
             clock: &*self.clock,
             platform_domain: &self.domains.platform,
+            canonical: self,
         }
     }
 }

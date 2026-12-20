@@ -5,6 +5,15 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Projects and domains
+
+- A project whose production answers on a verified custom domain is shown, and linked, at that domain everywhere production's address appears: the projects list, the project's page header, the production deployment, deploy and redeploy answers, and the CLI and MCP, which read the same API. It showed `https://<project>.<platform domain>` even when the project had a verified custom domain. A domain counts as verified when it is live with a valid certificate, live over HTTP where no public authority issues one, or through Cloudflare while production serves a certificate for it; a domain still waiting for DNS, pointing elsewhere or without its certificate does not. Of several verified domains the shortest is shown, then the first by name, as `VERCEL_PROJECT_PRODUCTION_URL` is picked, so an apex wins over its `www`. A project with no verified custom domain keeps `<project>.<platform domain>`, and a private project `http://<project>.internal`. Domain, control plane and dashboard browser tests (desktop and phone widths) hold it.
+- Uptime checks ask production at the same address: its verified custom domain when it has one. They asked `<project>.<platform domain>` only, so a project whose platform name did not answer over HTTPS was shown "Down" while its custom domain answered visitors. A use case test and a control plane test hold it.
+
+### Dashboard
+
+- A production that is down says how long it has been down ("Down for 7m"), the same in every time zone, and the badge opens, by tap, click or keyboard, since when it has been down in the reader's own time zone and why the checks failed. The reason was only in a hover title, which a phone cannot show. Unit and browser tests hold it.
+
 ## 0.1.2 (2026-12-20)
 
 ### Site

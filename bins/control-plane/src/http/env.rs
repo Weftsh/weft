@@ -143,9 +143,18 @@ pub(super) async fn redeploy<S: Stores>(
         }
         return Ok(Again { redeploys: Vec::new(), kept });
     }
+    let custom = super::canonical::verified_domain(state, project).await?;
     let view = |redeploy: &weft_domain::redeploys::Redeploy, deployment: Option<String>| RedeployView {
         environment: redeploy.environment.to_string(),
-        url: url_of(project, &redeploy.branch, redeploy.environment == EnvTarget::Production, &state.domains),
+        url: match &custom {
+            Some(domain) if redeploy.environment == EnvTarget::Production => format!("https://{domain}"),
+            _ => url_of(
+                project,
+                &redeploy.branch,
+                redeploy.environment == EnvTarget::Production,
+                &state.domains,
+            ),
+        },
         branch: redeploy.branch.clone(),
         commit: redeploy.commit.clone(),
         deployment,

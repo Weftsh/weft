@@ -3,28 +3,41 @@ import { test } from "node:test";
 
 import type { UptimeView } from "@weft/sdk";
 
-import { standing } from "./uptime-words.ts";
+import { duration, localTime, standing } from "./uptime-words.ts";
 
 const view: UptimeView = { url: "https://shop.weft.sh/", answered: 1439, checked: 1440, checks: [], outages: [] };
-const time = (at: number) => `t${at}`;
+const MINUTE = 60_000;
+// 22:52 UTC on 20 December 2026, which is 17:52 in New York.
+const SINCE = Date.UTC(2026, 11, 20, 22, 52);
 
 test("says nothing before the first check", () => {
-  assert.equal(standing(view, time), undefined);
+  assert.equal(standing(view, SINCE), undefined);
 });
 
 test("says up, and what the day's checks found when pointed at", () => {
-  assert.deepEqual(standing({ ...view, status: "up", since: 5 }, time), {
+  assert.deepEqual(standing({ ...view, status: "up", since: 5 }, SINCE), {
     tone: "good",
     text: "Up",
     title: "Production answers: 1439 of 1440 checks in the last 24 hours found it up.",
   });
 });
 
-test("says down since when, and what the checks find", () => {
-  const outages = [{ started: 7, reason: "502" }];
-  assert.deepEqual(standing({ ...view, status: "down", since: 7, outages }, time), {
-    tone: "bad",
-    text: "Down since t7",
-    title: "Production is down: checks find 502. 1439 of 1440 checks in the last 24 hours found it up.",
-  });
+test("says how long it has been down, and since when in the reader's time zone, and why", () => {
+  const outages = [{ started: SINCE, reason: "502" }];
+  const said = standing({ ...view, status: "down", since: SINCE, outages }, SINCE + 7 * MINUTE);
+  assert.equal(said?.text, "Down for 7m");
+  assert.equal(said?.tone, "bad");
+  assert.match(said?.detail ?? "", /^Production is down: checks find 502, since \d\d:\d\d .+/);
+  assert.equal(said?.title, said?.detail);
+  assert.equal(localTime(SINCE, SINCE, "America/New_York"), "17:52 GMT-5");
+  assert.equal(localTime(SINCE, SINCE, "UTC"), "22:52 UTC");
+  assert.equal(localTime(SINCE, SINCE + 2 * 24 * 60 * MINUTE, "UTC"), "20 Dec, 22:52 UTC");
+});
+
+test("says how long in minutes, hours and days", () => {
+  assert.equal(duration(0, 30_000), "under a minute");
+  assert.equal(duration(0, 59 * MINUTE), "59m");
+  assert.equal(duration(0, 60 * MINUTE), "1h");
+  assert.equal(duration(0, 49 * 60 * MINUTE), "2d");
+  assert.equal(duration(MINUTE, 0), "under a minute");
 });

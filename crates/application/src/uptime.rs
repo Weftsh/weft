@@ -40,6 +40,26 @@ pub struct Checked {
     pub change: Option<UptimeChange>,
 }
 
+/// Where a project's production is served besides its name on the platform's domain: its verified custom domain, when
+/// it has one. Uptime checks production where visitors are sent, so a platform name that does not answer (no wildcard
+/// certificate yet, say) does not make a production that answers on its custom domain look down.
+pub trait CanonicalProduction: Send + Sync {
+    fn verified_domain(
+        &self,
+        project: &Project,
+    ) -> impl std::future::Future<Output = Result<Option<String>, UptimeError>> + Send;
+}
+
+/// No custom domain is ever known verified: production is checked at its name on the platform's domain.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PlatformOnly;
+
+impl CanonicalProduction for PlatformOnly {
+    async fn verified_domain(&self, _project: &Project) -> Result<Option<String>, UptimeError> {
+        Ok(None)
+    }
+}
+
 /// A project's uptime as `uptime.get` reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UptimeReport {
@@ -52,25 +72,35 @@ pub struct UptimeReport {
 }
 
 #[derive(Debug)]
-pub struct Uptime<'a, P, D, U, C: ?Sized> {
+pub struct Uptime<'a, P, D, U, C: ?Sized, N: CanonicalProduction = PlatformOnly> {
     pub projects: &'a P,
     pub deployments: &'a D,
     pub store: &'a U,
     pub clock: &'a C,
-    /// Production's domain: a project is checked at `https://<project>.<platform domain>/`.
+    /// Production's domain: a project is checked at `https://<project>.<platform domain>/`, unless it has a verified
+    /// custom domain.
     pub platform_domain: &'a str,
+    /// The verified custom domain production is checked at, when it has one.
+    pub canonical: &'a N,
 }
 
-impl<P, D, U, C> Uptime<'_, P, D, U, C>
+pub static PLATFORM_ONLY: PlatformOnly = PlatformOnly;
+
+impl<P, D, U, C, N> Uptime<'_, P, D, U, C, N>
 where
     P: ProjectStore,
     D: DeploymentStore,
     U: UptimeStore,
     C: Clock + ?Sized,
+    N: CanonicalProduction,
 {
-    /// Where `project`'s production is checked.
-    pub fn url(&self, project: &Project) -> String {
-        format!("https://{}/", production_host(&project.name, self.platform_domain))
+    /// Where `project`'s production is checked: its verified custom domain when it has one, else
+    /// `https://<project>.<platform domain>/`.
+    pub async fn url(&self, project: &Project) -> Result<String, UptimeError> {
+        if let Some(domain) = self.canonical.verified_domain(project).await? {
+            return Ok(format!("https://{domain}/"));
+        }
+        Ok(format!("https://{}/", production_host(&project.name, self.platform_domain)))
     }
 
     /// Every project with something in production: those a check is due for each minute.
@@ -98,7 +128,7 @@ where
         if !self.store.claim(&project.id, minute).await? {
             return Ok(None);
         }
-        let url = self.url(project);
+        let url = self.url(project).await?;
         let check = Check { minute, at, found: probe.check(&url).await };
         let change = self.store.record(&project.id, check.clone()).await?;
         if let Some(change) = &change {
@@ -116,7 +146,14 @@ where
         let since = check_minute(self.clock.now().minus(KEPT_UPTIME_CHECKS));
         let record = self.store.read(&project.id, since).await?;
         let answered = answered(&record.checks);
-        Ok(UptimeReport { url: live.then(|| self.url(project)), record, answered })
+        Ok(UptimeReport {
+            url: match live {
+                true => Some(self.url(project).await?),
+                false => None,
+            },
+            record,
+            answered,
+        })
     }
 }
 

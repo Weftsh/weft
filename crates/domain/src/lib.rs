@@ -33,6 +33,7 @@ pub mod build_output;
 pub mod build_system;
 pub mod bun;
 pub mod call_key;
+pub mod canonical_domain;
 pub mod cloud;
 pub mod cloudflare;
 pub mod commit_note;
@@ -184,6 +185,7 @@ pub use build_output::{
 };
 pub use build_system::BuildSystem;
 pub use bun::{BUN_MAJOR, bun_major};
+pub use canonical_domain::canonical_domain;
 pub use cloud::{
     CloudAccount, CloudKind, CloudKindError, CloudServer, Headroom, LARGEST_LIMIT, ScalingMode, SizeError,
     asked_size, raised,
