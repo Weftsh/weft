@@ -24,8 +24,12 @@ hosts get certificates, from whom, and what happens while one is on its way?
 - **Which hosts**: every host in the routing table whose build is on this server, except names no public
   authority issues for (`.localhost`, `.local`, `.internal`, `.invalid`, `.test`, `.example`, and addresses).
   The router checks every minute, asks for one host at a time, renews 30 days before a certificate runs out,
-  and waits an hour before asking again for a host the authority refused, which keeps a host whose DNS points
-  elsewhere under Let's Encrypt's limit on failed validations.
+  and waits before asking again for a host the authority refused, longer with each refusal in a row: 30 seconds,
+  then 1, 2, 5 and 15 minutes, then an hour at most, which keeps a host whose DNS points elsewhere under Let's
+  Encrypt's limit on failed validations (at most 5 in an hour) while a custom domain whose DNS is made a few
+  minutes after it was added gets its certificate within minutes, not an hour. A success, or the host leaving the
+  routing table and coming back, starts the wait again from 30 seconds. (Changed 19 December 2026: a flat hour
+  held calculator.adminremix.com without HTTPS for an hour after its DNS pointed here.)
 - **Certificates are kept in `<data>/certs/<host>.json`**, readable by the router alone, and loaded when it
   starts; a new one replaces the old for the next connection.
 - **Plain HTTP goes to HTTPS once a host has a certificate** (308, path and query kept). Until then, and for

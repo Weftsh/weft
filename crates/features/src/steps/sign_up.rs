@@ -25,7 +25,11 @@ async fn signs_in_twice_at_once(world: &mut Weft, login: String) {
         .collect();
     for browser in browsers {
         let page = browser.await.unwrap();
-        assert!(page.body.contains("Signed in with GitHub as"), "{page:?}");
+        // A sign-in that names nowhere lands on the dashboard, signed in (Sign out is offered).
+        let api = url.trim_end_matches("/v1/auth/github");
+        let rest = page.url.strip_prefix(api).unwrap_or("elsewhere");
+        assert!(page.status == 200 && (rest == "/" || rest.is_empty()), "{page:?}");
+        assert!(!page.body.contains("Signed in with GitHub as"), "{page:?}");
     }
 }
 

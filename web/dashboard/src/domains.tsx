@@ -1,17 +1,29 @@
 "use client";
 
 // A project's custom domains: add one, or remove one after typing it, as `weft domains add` and `weft domains
-// remove` do. Each says the one DNS record to make for it (decision 0064), and where it stands as a visitor finds it
-// (decision 0098): a badge, and until it is live, what it waits for. While a domain resolves to Cloudflare and
-// Cloudflare is not in front of the project, a line says so, with the button that puts it there (decision 0102). A
-// private project, which can have none, says why in their place (decision 0167).
+// remove` do. Each says the one DNS record to make for it (decision 0064), as a table of Type, Name and Value with a
+// Copy button for each, and where it stands as a visitor finds it (decision 0098): a badge, its DNS and HTTPS checks
+// apart, and until it is live, what it waits for. Before any domain is added, the records a custom domain would need
+// are shown from where production is reached now, so its DNS can be made up front. While a domain resolves to
+// Cloudflare and Cloudflare is not in front of the project, a line says so, with the button that puts it there
+// (decision 0102). A private project, which can have none, says why in their place (decision 0167).
 
-import { call, type Domain, type Project } from "@weft/sdk";
+import { call, type Domain, type DomainRecord, type DomainTarget, type Project } from "@weft/sdk";
 import { Badge, Button, Card, Confirm, Notice, TextField, Words } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
 import { CloudflareInFront } from "./cloudflare-in-front.tsx";
-import { added as addedWords, noDomainWhilePrivate, standing, waiting, where } from "./domain-words.ts";
+import {
+  added as addedWords,
+  checks,
+  noDomainWhilePrivate,
+  standing,
+  targetRecords,
+  targetSaid,
+  waiting,
+  where,
+  type Check,
+} from "./domain-words.ts";
 import { cloudflareNotInFront } from "./firewall-words.ts";
 import { Reveal } from "./reveal.tsx";
 import { asApiError, useOperation } from "./use-operation.ts";
@@ -66,41 +78,106 @@ function AddDomain({ name, onAdded }: { name: string; onAdded: () => void }) {
   );
 }
 
+/** Copies `text`, and says so in words a screen reader announces; named for what it copies. */
+function Copy({ text, what }: { text: string; what: string }) {
+  const [copied, setCopied] = useState<boolean>();
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  }
+  return (
+    <span className="inline-flex items-center gap-2">
+      <Button size="sm" variant="secondary" onClick={copy} aria-label={`Copy ${what}`}>
+        Copy
+      </Button>
+      <span role="status" className="text-xs text-muted-foreground">
+        {copied === true ? "Copied." : null}
+        {copied === false ? "Not copied: select it and copy it yourself." : null}
+      </span>
+    </span>
+  );
+}
+
+/** A record's value with its Copy button beside it. */
+function Copyable({ value, what }: { value: string; what: string }) {
+  return (
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span className="min-w-0 break-all font-mono">{value}</span>
+      <Copy text={value} what={what} />
+    </span>
+  );
+}
+
 /** The record to make for a domain, as a DNS provider's form asks for it; or when there will be one. */
 function Records({ project, domain }: { project: string; domain: Domain }) {
   if (!domain.records?.length) return <p className="text-sm text-muted-foreground">{waiting(project)}</p>;
+  const cell = (field: string, record: DomainRecord) =>
+    `the ${field} of the ${record.type} record for ${domain.domain}`;
   return (
-    // Fixed columns, so every row's record lines up with the next; the zone is the domain above it, less the name.
-    <table className="w-full max-w-xl table-fixed text-left text-sm">
-      <caption className="sr-only">{where(domain)}</caption>
-      <colgroup>
-        <col className="w-16 sm:w-20" />
-        <col className="w-24 sm:w-32" />
-        <col />
-      </colgroup>
-      <thead className="text-xs text-muted-foreground">
-        <tr>
-          <th scope="col" className="font-medium">
-            Type
-          </th>
-          <th scope="col" className="font-medium">
-            Name
-          </th>
-          <th scope="col" className="font-medium">
-            Value
-          </th>
-        </tr>
-      </thead>
-      <tbody className="font-mono">
-        {domain.records.map((record) => (
-          <tr key={`${record.type} ${record.value}`}>
-            <td className="pr-4 align-top">{record.type}</td>
-            <td className="break-all pr-4 align-top">{record.name}</td>
-            <td className="break-all align-top">{record.value}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    // On a wide screen, fixed columns line every row's record up with the next; on a phone each record is stacked,
+    // labelled, so the values and their Copy buttons fit without scrolling sideways.
+    <div role="table" aria-label={`DNS record for ${domain.domain}`} className="grid max-w-2xl gap-2 text-sm">
+      <p className="text-muted-foreground">{where(domain)}:</p>
+      <div role="row" className="hidden text-xs text-muted-foreground sm:grid sm:grid-cols-[4rem_11rem_1fr] sm:gap-4">
+        <span role="columnheader" className="font-medium">
+          Type
+        </span>
+        <span role="columnheader" className="font-medium">
+          Name
+        </span>
+        <span role="columnheader" className="font-medium">
+          Value
+        </span>
+      </div>
+      {domain.records.map((record) => (
+        <div
+          role="row"
+          key={`${record.type} ${record.value}`}
+          className="grid gap-2 sm:grid-cols-[4rem_11rem_1fr] sm:items-center sm:gap-4"
+        >
+          <div role="cell" className="flex flex-wrap items-center gap-x-2">
+            <span aria-hidden="true" className="text-xs text-muted-foreground sm:hidden">
+              Type
+            </span>
+            <span className="font-mono">{record.type}</span>
+          </div>
+          <div role="cell" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <span aria-hidden="true" className="text-xs text-muted-foreground sm:hidden">
+              Name
+            </span>
+            <Copyable value={record.name} what={cell("name", record)} />
+          </div>
+          <div role="cell" className="min-w-0">
+            <span aria-hidden="true" className="mr-2 text-xs text-muted-foreground sm:hidden">
+              Value
+            </span>
+            <Copyable value={record.value} what={cell("value", record)} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** A domain's DNS and HTTPS checks, each on its own line. */
+function Checks({ domain }: { domain: Domain }) {
+  const found = checks(domain);
+  if (!found) return null;
+  const line = (label: string, check: Check) => (
+    <div className="flex min-w-0 gap-2 text-sm">
+      <dt className="w-12 shrink-0 font-medium">{label}</dt>
+      <dd className="min-w-0 text-muted-foreground">{check.said}</dd>
+    </div>
+  );
+  return (
+    <dl aria-label={`Checks for ${domain.domain}`} className="grid gap-1">
+      {line("DNS", found.dns)}
+      {line("HTTPS", found.https)}
+    </dl>
   );
 }
 
@@ -131,9 +208,35 @@ function Row({ project, domain, onRemoved }: { project: string; domain: Domain; 
           action={remove}
         />
       </div>
-      {stands?.said ? <p className="text-sm text-muted-foreground">{stands.said}</p> : null}
+      <Checks domain={domain} />
       <Records project={project} domain={domain} />
     </li>
+  );
+}
+
+/** Before any domain is added: the records a custom domain of the project would need, with Copy buttons. */
+function Target({ project, target }: { project: string; target: DomainTarget | undefined }) {
+  const records = targetRecords(target);
+  if (!records.length) return null;
+  return (
+    <div
+      role="region"
+      aria-label="Where custom domains point"
+      className="grid gap-2 rounded-lg border border-border bg-card px-4 py-3 text-sm"
+    >
+      <p className="text-muted-foreground">{targetSaid(project)}</p>
+      <ul className="grid gap-2">
+        {records.map((record) => (
+          <li key={`${record.type} ${record.value}`} className="grid gap-1 sm:grid-cols-[4rem_1fr] sm:gap-4">
+            <span className="font-mono">{record.type}</span>
+            <span className="grid min-w-0 gap-1">
+              <span className="text-muted-foreground">{record.applies}</span>
+              <Copyable value={record.value} what={`the ${record.type} value ${record.value}`} />
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -191,11 +294,14 @@ function DomainList({ project }: { project: Project }) {
         </p>
       ) : null}
       {domains?.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          <Words
-            text={`No custom domains yet: ${project.name} answers on ${project.url.replace(/^https?:\/\//, "")}. Add one above, or run \`weft domains add ${project.name} www.example.com\`.`}
-          />
-        </p>
+        <>
+          <Target project={project.name} target={list.data?.target} />
+          <p className="text-sm text-muted-foreground">
+            <Words
+              text={`No custom domains yet: ${project.name} answers on ${project.url.replace(/^https?:\/\//, "")}. Add one above, or run \`weft domains add ${project.name} www.example.com\`.`}
+            />
+          </p>
+        </>
       ) : null}
       {domains?.some((domain) => domain.status === "cloudflare") ? <PutCloudflareInFront name={project.name} /> : null}
       {domains?.length ? (

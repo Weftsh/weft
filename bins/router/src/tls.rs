@@ -3,13 +3,16 @@
 //! `<data>/certs/<host>.json` (readable by the router alone), loaded at start and picked per connection by
 //! the name the browser asks for (SNI). It asks for a certificate for every host whose build is on this
 //! server and that has none, or one with less than 30 days left; a host the authority refuses is tried
-//! again an hour later, so a host whose DNS points elsewhere never runs into the authority's limits.
+//! again after a wait that grows with each refusal in a row, from 30 seconds up to an hour, so a domain added
+//! before its DNS was made gets its certificate soon after DNS points here, and a host whose DNS points
+//! elsewhere never runs into the authority's limits. A host that leaves the routing table and comes back is
+//! tried at once.
 //!
 //! Where the routing table offers the previews wildcard, it asks for `*.<previews domain>` first, proved by a
 //! DNS-01 value the control plane publishes (decision 0101), and a preview it covers needs nothing of its own;
 //! until it has one, or once the authority refuses it, each preview is asked for by HTTP-01 as any host.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -27,8 +30,30 @@ use weft_ports::{CertError, CertificateAuthority, Dns01, Http01, IssuedCertifica
 
 /// Renew this long before a certificate runs out.
 const RENEW_BEFORE: Duration = Duration::from_secs(30 * 24 * 3600);
-/// After a refusal, wait this long before asking for that host again.
-const RETRY_AFTER: Duration = Duration::from_secs(3600);
+/// After a host's refusals in a row, how long to wait before asking for it again: 30 s after the first, then 1, 2, 5
+/// and 15 minutes, then an hour. A flat hour held a custom domain added before its DNS was made without HTTPS for an
+/// hour after DNS pointed here (calculator.adminremix.com, 19 December 2026).
+const RETRY_AFTER: [Duration; 6] = [
+    Duration::from_secs(30),
+    Duration::from_secs(60),
+    Duration::from_secs(2 * 60),
+    Duration::from_secs(5 * 60),
+    Duration::from_secs(15 * 60),
+    Duration::from_secs(3600),
+];
+
+/// How long to wait after `failures` refusals in a row (at least one).
+fn retry_after(failures: u32) -> Duration {
+    let step = usize::try_from(failures.saturating_sub(1)).unwrap_or(usize::MAX);
+    RETRY_AFTER.get(step).or(RETRY_AFTER.last()).copied().unwrap_or(Duration::from_secs(3600))
+}
+
+/// A host the authority refused: when to ask again, and how many times in a row it refused.
+#[derive(Clone, Copy)]
+struct Refusal {
+    until: Timestamp,
+    failures: u32,
+}
 /// A wildcard covers its hosts while it has this long left: one it could not renew in the first half of its
 /// last 30 days leaves its hosts to certificates of their own before it runs out.
 const COVERS_FOR: Duration = Duration::from_secs(15 * 24 * 3600);
@@ -98,8 +123,10 @@ pub struct Certificates {
     authority: Box<dyn IssueFrom>,
     loaded: RwLock<HashMap<String, Loaded>>,
     challenges: Mutex<HashMap<String, String>>,
-    /// Hosts the authority refused, and when to ask again.
-    refused: Mutex<HashMap<String, Timestamp>>,
+    /// Hosts the authority refused, and when to ask again and how often it refused in a row.
+    refused: Mutex<HashMap<String, Refusal>>,
+    /// The hosts of the last pass, to see which left the routing table and which came back.
+    asked: Mutex<Option<HashSet<String>>>,
     /// Whether it asks for names a public authority would not issue for: a test authority's (decision 0101).
     any_name: bool,
 }
@@ -152,6 +179,7 @@ impl Certificates {
             loaded: RwLock::new(loaded),
             challenges: Mutex::default(),
             refused: Mutex::default(),
+            asked: Mutex::default(),
             any_name: false,
         }
     }
@@ -175,7 +203,9 @@ impl Certificates {
     fn wants(&self, host: &str, now: Timestamp) -> bool {
         let refused = self.refused.lock().unwrap_or_else(PoisonError::into_inner).get(host).copied();
         let name = host.strip_prefix("*.").unwrap_or(host);
-        if refused.is_some_and(|until| now < until) || !(self.any_name || can_have_public_certificate(name)) {
+        if refused.is_some_and(|refusal| now < refusal.until)
+            || !(self.any_name || can_have_public_certificate(name))
+        {
             return false;
         }
         let loaded = self.loaded.read().unwrap_or_else(PoisonError::into_inner);
@@ -194,6 +224,8 @@ impl Certificates {
         now: Timestamp,
     ) -> Vec<String> {
         let mut problems = Vec::new();
+        let wildcard = previews.map(|(domain, _)| format!("*.{domain}"));
+        self.forget_hosts_gone(hosts, wildcard.as_deref());
         if let Some((domain, dns01)) = previews {
             let wildcard = format!("*.{domain}");
             if self.wants(&wildcard, now) {
@@ -208,7 +240,20 @@ impl Certificates {
         problems
     }
 
-    /// Keeps what the authority issued for `host`, or notes its refusal for an hour. What went wrong, for the log.
+    /// Forgets the refusals of hosts that left the routing table since the last pass, and of hosts that come back:
+    /// a domain removed and added again, or moved here, is tried at once rather than held by an old refusal.
+    fn forget_hosts_gone(&self, hosts: &[String], wildcard: Option<&str>) {
+        let now: HashSet<String> = hosts.iter().cloned().chain(wildcard.map(str::to_owned)).collect();
+        let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut refused = self.refused.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(before) = asked.as_ref() {
+            refused.retain(|host, _| before.contains(host) && now.contains(host));
+        }
+        *asked = Some(now);
+    }
+
+    /// Keeps what the authority issued for `host`, or notes its refusal and when to ask again, later with each
+    /// refusal in a row. What went wrong, for the log.
     fn issued(
         &self,
         host: &str,
@@ -216,11 +261,16 @@ impl Certificates {
         now: Timestamp,
     ) -> Option<String> {
         match issued {
-            Ok(issued) => self.keep(host, &issued).err().map(|reason| format!("{host}: {reason}")),
+            Ok(issued) => {
+                self.refused.lock().unwrap_or_else(PoisonError::into_inner).remove(host);
+                self.keep(host, &issued).err().map(|reason| format!("{host}: {reason}"))
+            }
             Err(error) => {
                 let mut refused = self.refused.lock().unwrap_or_else(PoisonError::into_inner);
-                refused.insert(host.to_owned(), now.plus(RETRY_AFTER));
-                Some(format!("{host}: {error}; trying again in an hour"))
+                let failures = refused.get(host).map_or(1, |refusal| refusal.failures.saturating_add(1));
+                let wait = retry_after(failures);
+                refused.insert(host.to_owned(), Refusal { until: now.plus(wait), failures });
+                Some(format!("{host}: {error}; trying again in {}", said(wait)))
             }
         }
     }
@@ -240,6 +290,17 @@ impl Certificates {
         let loaded = Loaded { key, not_after: issued.not_after };
         self.loaded.write().unwrap_or_else(PoisonError::into_inner).insert(host.to_owned(), loaded);
         Ok(())
+    }
+}
+
+/// A wait, for the log: `30 seconds`, `5 minutes`, `an hour`.
+fn said(wait: Duration) -> String {
+    let seconds = wait.as_secs();
+    match seconds {
+        3600 => "an hour".to_owned(),
+        s if s % 60 == 0 && s >= 120 => format!("{} minutes", s / 60),
+        60 => "a minute".to_owned(),
+        s => format!("{s} seconds"),
     }
 }
 
@@ -294,3 +355,7 @@ impl ResolvesServerCert for Certificates {
 #[cfg(test)]
 #[path = "tls_wildcard_tests.rs"]
 mod wildcard_tests;
+
+#[cfg(test)]
+#[path = "tls_backoff_tests.rs"]
+mod backoff_tests;

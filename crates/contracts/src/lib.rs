@@ -123,7 +123,7 @@ pub use deployments::{
 };
 pub use diagnosis::{AgentHealth, BucketNamed, DIAGNOSIS_ACTIVITY, PlacedApp, ServerDiagnosis, StorageKept};
 pub use disk::{AppDiskWrites, DiskReport};
-pub use domains::{AddDomain, DomainList, DomainRecord, DomainRemoved, DomainView};
+pub use domains::{AddDomain, DomainList, DomainRecord, DomainRemoved, DomainTarget, DomainView};
 pub use edge::{EdgePass, EdgeRole, EdgeShown, EdgeView, EnableEdge};
 pub use env::{EnvChanged, EnvList, EnvValues, EnvVarView, RedeployView, SetEnv, UnsetEnv};
 pub use errors::{ApiError, ErrorCode};

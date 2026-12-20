@@ -205,7 +205,7 @@ impl CertificateAuthority for Refusing {
 }
 
 #[tokio::test]
-async fn asks_again_for_a_refused_host_only_an_hour_later() {
+async fn asks_again_for_a_host_refused_six_times_in_a_row_an_hour_later() {
     let dir = site();
     let authority = Arc::new(Refusing::default());
     let clock = Arc::new(ManualClock::at(0));

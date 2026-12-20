@@ -55,6 +55,17 @@ impl<D: DeploymentStore, S: ServerStore + MoveStore + EdgeStore> DomainRecords<'
         Ok((production_host(&project.name, self.platform_domain), reached))
     }
 
+    /// Production's own name, whether Weft publishes it, and the addresses production is reached at: where a custom
+    /// domain points, known before any domain is added, so its DNS can be made up front.
+    pub async fn target(
+        &self,
+        project: &Project,
+        now: Timestamp,
+    ) -> Result<(String, bool, BTreeSet<IpAddr>), DomainsError> {
+        let (host, reached) = self.production(project, now).await?;
+        Ok((host, self.published, reached))
+    }
+
     /// Those of `domains` that reach `project`'s production by a server's address, each with the records it needs
     /// once production runs at `to`: what a person changes by hand at the domain's DNS provider as production moves
     /// there (decision 0071). Each has none while `to` has no address.

@@ -21,7 +21,8 @@ static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 const FREEZE_SWEEP: Duration = Duration::from_secs(15);
 /// How often it looks for hosts that need a certificate, or a new one: often, so an app that has just moved here gets
 /// its certificates within seconds (decision 0071). A look that finds nothing to ask for costs nothing, and a host
-/// the authority refused is not asked for again for an hour.
+/// the authority refused is not asked for again until its wait,
+/// which grows with each refusal in a row from 30 seconds to an hour, has passed.
 const CERTIFICATE_CHECK: Duration = Duration::from_secs(10);
 /// How often the router tells the agent how busy each app was.
 const LOAD_REPORT: Duration = Duration::from_secs(1);

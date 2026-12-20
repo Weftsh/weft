@@ -47,6 +47,22 @@ pub struct DomainRecord {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct DomainList {
     pub domains: Vec<DomainView>,
+    /// Where production is reached now, so a custom domain's DNS can be made before the domain is added. Left out
+    /// while there is nothing to point a domain at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<DomainTarget>,
+}
+
+/// Where a project's production is reached, as a custom domain's DNS points at it (decision 0064).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct DomainTarget {
+    /// Production's own name on the platform domain, such as `shop.weft.sh`.
+    pub host: String,
+    /// Whether Weft publishes the host in DNS, so a subdomain may be a CNAME to it and follow production to whichever
+    /// server runs it. Otherwise, and at a zone's apex, a domain points at the addresses.
+    pub published: bool,
+    /// The addresses production is reached at; none while it runs on no server and the team has no edge.
+    pub addresses: Vec<String>,
 }
 
 /// What `domains.remove` did.
