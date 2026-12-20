@@ -5,6 +5,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Servers
+
+- A server's install puts `libatomic1` in place with its other packages. Builds and apps see the server's own libraries, and Node 25 and later from nodejs.org (26 among them) link `libatomic.so.1`, which a stock Ubuntu 24.04 server lacks: on a server Weft made, such a build stopped at `npm install` with "libatomic.so.1: cannot open shared object file". A server installed before gets it when it is installed again.
+
 ### Billing
 
 - `POST /v1/billing/checkout` and the dashboard's Plan tab accept an optional `promo_code`. Only valid 100% off `forever` promotion codes skip collecting a payment method (`payment_method_collection=if_required`); temporary 100% off coupons, partial discounts, and checkouts without a promo code still require a card (`payment_method_collection=always`).

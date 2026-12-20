@@ -48,7 +48,7 @@ fn installs_the_release_for_the_servers_processor_and_starts_both_services() {
     assert!(script.contains("chmod 0640 /etc/weft/agent.env"));
     assert!(
         script.contains(
-            "archive_packages ca-certificates curl git iproute2 nftables runc buildah passt uidmap openssl"
+            "archive_packages ca-certificates curl git iproute2 nftables runc buildah passt uidmap openssl libatomic1"
         ),
         "apps run in containers, their ports closed to the outside, Dockerfiles are built and run, and the release's \
          signature is checked"

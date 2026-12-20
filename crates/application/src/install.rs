@@ -103,7 +103,10 @@ criu="$(criu_package /etc/apt "$(. /etc/os-release 2>/dev/null; echo "${ID:-}:${
 # apps' ports are closed to everything but this server (decision 0076). buildah, passt and uidmap: an app with a
 # Dockerfile is built into an image here, and runs in a network of its own (decision 0077). openssl: the release is
 # checked against Weft's signature (decision 0189).
-archive_packages ca-certificates curl git iproute2 nftables runc buildah passt uidmap openssl $criu
+# libatomic1: builds and apps see this server's own libraries, and Node 25 and later from nodejs.org (26 among them)
+# link libatomic.so.1, which a stock Ubuntu 24.04 or Debian server does not have: without it every Node command on
+# such a Node stops with "libatomic.so.1: cannot open shared object file".
+archive_packages ca-certificates curl git iproute2 nftables runc buildah passt uidmap openssl libatomic1 $criu
 # pasta: begin
 # pasta makes each app's and each build's network (decision 0166) in a user namespace of the app's user. Where AppArmor
 # lets only a program its profile allows make one ($1, the kernel's switch, is 1), and no profile in $2 is pasta's

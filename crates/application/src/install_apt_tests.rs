@@ -9,6 +9,7 @@ use std::process::Command;
 use weft_testkit::TempDir;
 
 use super::tests::{at, script};
+use super::{InstallSettings, ServerId, install_script};
 
 /// What running the script's `archive_indexes` did, with an `apt-get` whose first `failures` updates fail as a
 /// mirror mid-sync makes them fail, and a `sleep` that only notes how long it was asked to wait.
@@ -257,7 +258,7 @@ const SETTINGS: &str = " | DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1"
 fn installs_criu_with_everything_else_in_one_run_where_the_archive_has_it() {
     let policy = "criu:\n  Installed: (none)\n  Candidate: 4.1.1-1\n  Version table:\n";
     let installed = install_packages(("ubuntu", "resolute"), policy);
-    let everything = "install -y -qq -o DPkg::Lock::Timeout=300 ca-certificates curl git iproute2 nftables runc buildah passt uidmap openssl criu";
+    let everything = "install -y -qq -o DPkg::Lock::Timeout=300 ca-certificates curl git iproute2 nftables runc buildah passt uidmap openssl libatomic1 criu";
     assert_eq!(installed.runs, ["update -qq".to_owned() + SETTINGS, everything.to_owned() + SETTINGS]);
     assert_eq!(installed.said, "");
 }
@@ -266,7 +267,7 @@ fn installs_criu_with_everything_else_in_one_run_where_the_archive_has_it() {
 fn says_frozen_apps_start_afresh_where_the_archive_has_no_criu_and_installs_the_rest() {
     for policy in ["criu:\n  Installed: (none)\n  Candidate: (none)\n  Version table:\n", ""] {
         let installed = install_packages(("debian", "bookworm"), policy);
-        let rest = "install -y -qq -o DPkg::Lock::Timeout=300 ca-certificates curl git iproute2 nftables runc buildah passt uidmap openssl";
+        let rest = "install -y -qq -o DPkg::Lock::Timeout=300 ca-certificates curl git iproute2 nftables runc buildah passt uidmap openssl libatomic1";
         assert_eq!(installed.runs, ["update -qq".to_owned() + SETTINGS, rest.to_owned() + SETTINGS]);
         assert!(installed.said.contains("CRIU is not in this system's archive"), "{}", installed.said);
     }
@@ -278,7 +279,7 @@ fn installs_criu_from_its_ppa_with_everything_else_on_ubuntu_24_04() {
         ("ubuntu", "noble"),
         "criu:\n  Installed: (none)\n  Candidate: (none)\n  Version table:\n",
     );
-    let everything = "install -y -qq -o DPkg::Lock::Timeout=300 ca-certificates curl git iproute2 nftables runc buildah passt uidmap openssl criu";
+    let everything = "install -y -qq -o DPkg::Lock::Timeout=300 ca-certificates curl git iproute2 nftables runc buildah passt uidmap openssl libatomic1 criu";
     assert_eq!(installed.runs.len(), 3, "{:?}", installed.runs);
     assert_eq!(installed.runs.first(), Some(&("update -qq".to_owned() + SETTINGS)));
     assert!(
@@ -288,4 +289,35 @@ fn installs_criu_from_its_ppa_with_everything_else_on_ubuntu_24_04() {
     );
     assert_eq!(installed.runs.get(2), Some(&(everything.to_owned() + SETTINGS)), "one install, CRIU in it");
     assert_eq!(installed.said, "");
+}
+
+/// The packages the script's one install of packages from the archive names, `$criu` left out.
+fn archive_package_list(script: &str) -> Vec<String> {
+    let line = script
+        .lines()
+        .find(|line| line.starts_with("archive_packages ca-certificates"))
+        .expect("the script installs its packages from the archive");
+    line.split_whitespace().skip(1).filter(|name| *name != "$criu").map(str::to_owned).collect()
+}
+
+#[test]
+fn installs_libatomic1_which_node_25_and_later_from_nodejs_org_link() {
+    // On 19 December 2026 the first deploy of a Node app (Node 26.15.1 from nodejs.org) on a server Weft made in
+    // DigitalOcean stopped at `npm install`: "node: error while loading shared libraries: libatomic.so.1: cannot open
+    // shared object file". Builds and apps see the server's own libraries, and the install left libatomic1 out.
+    let server = ServerId::parse("srv_abc").unwrap();
+    for locked_down in [false, true] {
+        let settings = InstallSettings {
+            server: &server,
+            control_plane: "https://cp.example.com/",
+            agent_token: "a-token-of-at-least-thirty-two-chars",
+            releases: "https://github.com/weftsh/weft/releases/download",
+            version: "0.1.0",
+            release_key: None,
+            locked_down,
+        };
+        let script = install_script(&settings).unwrap();
+        let packages = archive_package_list(&script);
+        assert!(packages.iter().any(|name| name == "libatomic1"), "locked down: {locked_down}: {packages:?}");
+    }
 }
