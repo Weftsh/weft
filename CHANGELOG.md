@@ -8,6 +8,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 ### Servers
 
 - A server's install puts `libatomic1` in place with its other packages. Builds and apps see the server's own libraries, and Node 25 and later from nodejs.org (26 among them) link `libatomic.so.1`, which a stock Ubuntu 24.04 server lacks: on a server Weft made, such a build stopped at `npm install` with "libatomic.so.1: cannot open shared object file". A server installed before gets it when it is installed again.
+- Draining a server now moves an app that has never deployed successfully. Such an app is placed on the server but nothing of it is routed, so the server it moved to never saw the move and never staged it, and the move stayed booked ("is getting its build") until it was cancelled after 45 minutes. Every deploy meanwhile was built on the draining server, so when that server could not build (one made before `libatomic1` was installed), each deploy failed there. A deploy of an app with nothing routed that is moving is now built on the server it moves to, which then stages it and the move goes on. Regression tests hold both this and that an app already live keeps building where it is placed while it moves.
 
 ### Billing
 

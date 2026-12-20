@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use weft_domain::{
     BuildEnd, EnvTarget, GitHubIds, Job, JobId, JobKind, JobState, Lease, LeaseError, NoPlacement, Project,
-    Revision, RevisionId, RevisionStatus, ServerId, TeamId, built_on,
+    ProjectId, Revision, RevisionId, RevisionStatus, ServerId, TeamId, built_on,
 };
 use weft_ports::{
     Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore, ServerStore, ServerStoreError,
@@ -208,7 +208,8 @@ impl<
         let placing = Placing { servers: self.servers, clock: self.clock };
         // A rebuild is for the one server that asked for it, and a prebuild for any build server: neither places.
         let deploys: Vec<Job> = waiting.iter().filter(|job| job.kind.is_deploy()).cloned().collect();
-        let mine = placing.apps_for(server, team, &deploys).await?;
+        let mut mine = placing.apps_for(server, team, &deploys).await?;
+        self.hand_to_move_target(server, &deploys, &mut mine).await?;
         let records = self.servers.list(team).await?;
         let here: Vec<&Job> = deploys.iter().filter(|job| mine.contains(&app_of(job))).collect();
         let ahead = self.ahead(server, &records, bucket, &waiting, &here).await?;
@@ -237,6 +238,67 @@ impl<
 
     pub async fn renew(&self, job: &JobId, server: &ServerId) -> Result<(), BuildError> {
         Ok(self.jobs.renew(job, server, self.clock.now(), self.policy.lease).await?)
+    }
+
+    /// A deploy of an app with nothing routed yet (no build of it ever went ready) that is moving off the server it
+    /// is placed on is built on the server it moves to, not on the one it leaves. Nothing of such an app is routed,
+    /// so the target never sees the move and never stages a build: the move stays booked, and every deploy kept
+    /// going to the server it leaves. When that server cannot build (one made before `libatomic1` was installed,
+    /// say), each deploy failed there and the app never moved. Once the target builds it, it is routed there as an
+    /// arriving app, the target stages it, and the move goes on. An app with a build routed keeps building where it
+    /// is placed until the switch, as before.
+    async fn hand_to_move_target(
+        &self,
+        server: &ServerId,
+        deploys: &[Job],
+        mine: &mut std::collections::BTreeSet<(ProjectId, EnvTarget)>,
+    ) -> Result<(), BuildError> {
+        let moving = self.servers.moving().await?;
+        let holding: Vec<_> = moving.iter().filter(|m| m.phase.holds_room()).collect();
+        if holding.is_empty() {
+            return Ok(());
+        }
+        let mut apps: Vec<(ProjectId, EnvTarget)> = Vec::new();
+        for app in deploys.iter().map(app_of) {
+            if !apps.contains(&app) {
+                apps.push(app);
+            }
+        }
+        for (project, environment) in apps {
+            let Some(moving) = holding
+                .iter()
+                .find(|m| m.project == project && m.environment == environment)
+                .filter(|m| &m.from == server || &m.to == server)
+            else {
+                continue;
+            };
+            // Placed on the server it leaves: otherwise it is not that move's app to hand over.
+            let placed_on_from = self
+                .servers
+                .placements()
+                .await?
+                .iter()
+                .any(|p| p.project == project && p.environment == environment && p.server == moving.from);
+            if !placed_on_from || !self.nothing_routed(&project, environment).await? {
+                continue;
+            }
+            if moving.from == *server {
+                mine.remove(&(project.clone(), environment));
+            }
+            if moving.to == *server {
+                mine.insert((project, environment));
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether nothing of `project`'s `environment` is routed: no revision of it is ready, so no server's routing
+    /// table names it, and a move of it is seen by neither server.
+    async fn nothing_routed(&self, project: &ProjectId, environment: EnvTarget) -> Result<bool, BuildError> {
+        let list = self.deployments().list(project).await?;
+        let ready = |r: &&Revision| r.status == RevisionStatus::Ready && r.environment == environment;
+        let production_live = environment == EnvTarget::Production && list.production.is_some();
+        Ok(!production_live && !list.revisions.iter().any(|r| ready(&r)))
     }
 
     /// An agent's report on a job it holds. Safe to retry: a repeated report of the outcome already accepted
