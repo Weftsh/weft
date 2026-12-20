@@ -1,7 +1,10 @@
 //! A rebuild for a server an app is moving to (decision 0071): the move holds room there, so the server may build
 //! the app before the switch places it there.
 
-use weft_domain::{AgentReport, EnvTarget, Move, MoveCause, MoveEvent, MoveId, MovePhase, TeamId, Timestamp};
+use weft_domain::{
+    AgentReport, BuildEnd, EnvTarget, JobId, Move, MoveCause, MoveEvent, MoveId, MovePhase, RevisionStatus,
+    Standing, TeamId, Timestamp,
+};
 use weft_ports::{MoveStore, ServerStore};
 use weft_testkit::block_on;
 
@@ -52,4 +55,78 @@ fn builds_an_app_again_for_the_server_it_moves_to_while_the_move_holds_room_ther
     assert!(block_on(world.servers.advance(&id, MoveEvent::Cancel, now, Some("stopped"))).unwrap());
     let cancelled = block_on(world.builds().rebuild(&project(), &revision, &server("s2"), "f2")).unwrap();
     assert_eq!(cancelled, None, "a cancelled move holds no room: shop stays on s1 alone");
+}
+
+/// Places shop's production on s1 by s1 claiming its first deploy, which then fails there, as a Node build does on a
+/// server without libatomic1: shop is placed on s1 and nothing of it is routed.
+fn failed_on_s1(world: &World) {
+    called_in(world, "s1");
+    called_in(world, "s2");
+    block_on(world.builds().deploy(&project(), "main", None)).unwrap();
+    let job = block_on(world.builds().claim(&server("s1"), &TeamId::first(), |_| true)).unwrap().unwrap();
+    let failed = BuildEnd::Failed("node: error while loading shared libraries: libatomic.so.1".to_owned());
+    block_on(world.builds().report(&job.id, &server("s1"), failed, Vec::new(), None)).unwrap();
+}
+
+fn drains_s1_onto_s2(world: &World) {
+    block_on(world.servers.stand(&server("s1"), Standing::Active, Standing::Draining, false)).unwrap();
+    assert!(block_on(world.servers.book(booking(EnvTarget::Production))).unwrap());
+}
+
+fn claimed_by(world: &World, id: &str) -> Option<JobId> {
+    block_on(world.builds().claim(&server(id), &TeamId::first(), |_| true)).unwrap().map(|job| job.id)
+}
+
+#[test]
+fn builds_a_deploy_of_an_app_with_nothing_routed_on_the_server_it_moves_to() {
+    let world = World::new();
+    failed_on_s1(&world);
+    drains_s1_onto_s2(&world);
+    let (again, job) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
+    assert_eq!(
+        claimed_by(&world, "s1"),
+        None,
+        "s1 is draining and shop is moving off it: s1 does not build it"
+    );
+    assert_eq!(claimed_by(&world, "s3"), None, "shop moves to s2, not s3");
+    assert_eq!(claimed_by(&world, "s2"), Some(job.id.clone()), "s2, where shop moves, builds the deploy");
+    let ready = block_on(world.builds().report(
+        &job.id,
+        &server("s2"),
+        BuildEnd::Ready,
+        Vec::new(),
+        Some("c".repeat(40)),
+    ))
+    .unwrap();
+    assert_eq!(ready.id, again.id);
+    assert_eq!(ready.status, RevisionStatus::Ready, "built on s2, shop's deploy goes live");
+}
+
+#[test]
+fn keeps_building_a_deploy_where_a_routed_app_is_placed_while_it_moves() {
+    let world = World::new();
+    called_in(&world, "s1");
+    called_in(&world, "s2");
+    live_on_s1(&world, &"c".repeat(40));
+    drains_s1_onto_s2(&world);
+    let (_, job) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
+    assert_eq!(
+        claimed_by(&world, "s2"),
+        None,
+        "shop is live on s1: s2 stages that build, it takes no deploy"
+    );
+    assert_eq!(
+        claimed_by(&world, "s1"),
+        Some(job.id),
+        "shop's deploys are built where it is placed until it moves"
+    );
+}
+
+#[test]
+fn builds_a_deploy_where_it_is_placed_while_no_move_of_it_is_booked() {
+    let world = World::new();
+    failed_on_s1(&world);
+    let (_, job) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
+    assert_eq!(claimed_by(&world, "s2"), None, "nothing moves shop to s2");
+    assert_eq!(claimed_by(&world, "s1"), Some(job.id));
 }
