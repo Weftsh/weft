@@ -51,6 +51,9 @@ pub(crate) fn projects(client: &Client, command: ProjectsCommand) -> Result<Done
         ProjectsCommand::Get { name } => {
             client.get(&format!("/v1/projects/{}", segment(&name))).map(Done::Project)
         }
+        ProjectsCommand::Delete { name } => {
+            client.delete(&format!("/v1/projects/{}", segment(&name))).map(Done::ProjectDeleted)
+        }
     }
 }
 

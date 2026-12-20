@@ -8,7 +8,9 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use weft_application::{AbuseError, NewProject};
-use weft_contracts::{CreateProject, DeploymentView, ErrorCode, ProjectView, TakedownView, UpdateProject};
+use weft_contracts::{
+    CreateProject, DeploymentView, ErrorCode, ProjectDeleted, ProjectView, TakedownView, UpdateProject,
+};
 use weft_domain::abuse::Takedown;
 use weft_domain::allowance::Added;
 use weft_domain::reputation::{reads_like_a_sign_in, sign_in_refusal};
@@ -163,4 +165,30 @@ async fn standing<S: Stores>(state: &AppState<S>, projects: &[Project]) -> Resul
         views.push(view);
     }
     Ok(views)
+}
+
+/// `projects.delete` (decision 0193): the project and everything kept for it go, in one transaction on Postgres. Its
+/// servers stop its apps and get their memory back as they next read their routing table, which no longer has it.
+pub(super) async fn delete<S: Stores + crate::project_deletion::DeleteProject>(
+    State(state): State<AppState<S>>,
+    Team(team): Team,
+    axum::Extension(caller): axum::Extension<weft_domain::Caller>,
+    Path(name): Path<String>,
+) -> Result<Json<ProjectDeleted>, Failure> {
+    // Guarded as production's, as every operation on a project's path is; but deleting takes production itself, so
+    // only a person or the operator does it, never an agent token that reaches production (decision 0193).
+    if matches!(caller, weft_domain::Caller::Agent { .. } | weft_domain::Caller::App(_)) {
+        return Err(Failure::new(
+            ErrorCode::Forbidden,
+            "only a person or the operator deletes a project, never an agent token or an app's key"
+                .to_owned(),
+        ));
+    }
+    let project = state.projects().get(&team, &name).await?;
+    let gone = S::delete_project(&state, &team, &project.name).await.map_err(|e| {
+        Failure::new(ErrorCode::Unavailable, format!("projects are unavailable right now: {e}"))
+    })?;
+    let domains =
+        gone.ok_or_else(|| Failure::from(weft_application::ProjectError::NotFound(name.clone())))?;
+    Ok(Json(ProjectDeleted { name: project.name.to_string(), domains }))
 }

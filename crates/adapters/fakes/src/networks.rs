@@ -56,6 +56,15 @@ impl NetworkStore for MemoryNetworks {
     }
 }
 
+impl MemoryNetworks {
+    /// Takes the project out of every network, for deleting it (decision 0193).
+    pub fn forget_project(&self, project: &weft_domain::ProjectId) {
+        for network in lock(&self.networks).values_mut() {
+            network.projects.remove(project);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::MemoryNetworks;

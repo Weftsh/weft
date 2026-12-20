@@ -97,6 +97,13 @@ impl UploadStore for MemoryUploads {
     }
 }
 
+impl MemoryUploads {
+    /// Forgets the folders uploaded for the project, for deleting it (decision 0193).
+    pub fn forget_project(&self, project: &ProjectId) {
+        lock(&self.uploads).retain(|_, (upload, _)| &upload.project != project);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

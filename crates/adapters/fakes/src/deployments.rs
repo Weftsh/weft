@@ -110,6 +110,19 @@ impl DeploymentStore for MemoryDeployments {
     }
 }
 
+impl MemoryDeployments {
+    /// Forgets the project's revisions and what production serves, for deleting it (decision 0193).
+    pub fn forget_project(&self, project: &ProjectId) {
+        let mut data = lock(&self.0);
+        if let Some(revisions) = data.revisions.remove(project) {
+            for revision in revisions {
+                data.keys.remove(&revision.id);
+            }
+        }
+        data.aliases.remove(project);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

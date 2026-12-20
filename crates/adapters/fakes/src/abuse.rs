@@ -155,6 +155,15 @@ impl UrlReputation for FakeReputation {
     }
 }
 
+impl MemoryAbuse {
+    /// Forgets reports of abuse and takedowns of the project, for deleting it (decision 0193).
+    pub fn forget_project(&self, project: &ProjectId) {
+        let mut held = lock(&self.0);
+        held.reports.retain(|report| &report.project != project);
+        held.standings.remove(project);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

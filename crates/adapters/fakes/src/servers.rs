@@ -276,6 +276,16 @@ impl ServerStore for MemoryServers {
     }
 }
 
+impl MemoryServers {
+    /// Forgets where the project's apps are placed, their moves and their spreads, for deleting it (decision
+    /// 0193): the memory they reserved on their servers is free again.
+    pub fn forget_project(&self, project: &weft_domain::ProjectId) {
+        lock(&self.2).retain(|(of, _), _| of != project);
+        lock(&self.3).retain(|_, moved| &moved.project != project);
+        lock(&self.7).retain(|(of, _), _| of != project);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -369,6 +369,12 @@ pub enum ProjectsCommand {
         /// The project's name
         name: String,
     },
+    /// Delete a project: its deployments, variables, domains and the rest go with it, its apps stop, and its servers
+    /// get their memory back. This cannot be undone
+    Delete {
+        /// The project's name
+        name: String,
+    },
 }
 
 /// The command an operation's CLI words name in `root`: subcommands, then a switch on the last of them when the

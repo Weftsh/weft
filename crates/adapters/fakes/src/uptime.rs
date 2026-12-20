@@ -68,6 +68,13 @@ impl UptimeStore for MemoryUptime {
     }
 }
 
+impl MemoryUptime {
+    /// Forgets the project's uptime checks, standing and outages, for deleting it (decision 0193).
+    pub fn forget_project(&self, project: &ProjectId) {
+        lock(&self.projects).remove(project);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

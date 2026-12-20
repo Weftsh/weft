@@ -2269,6 +2269,27 @@
         },
         "type": "object"
       },
+      "ProjectDeleted": {
+        "description": "What `projects.delete` did.",
+        "properties": {
+          "domains": {
+            "description": "The custom domains that pointed at it, which now point at nothing: their DNS records are removed by hand.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "description": "The project's name, free again for a new project.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "domains"
+        ],
+        "type": "object"
+      },
       "ProjectView": {
         "properties": {
           "build": {
@@ -6335,6 +6356,58 @@
       }
     },
     "/v1/projects/{name}": {
+      "delete": {
+        "operationId": "projects.delete",
+        "parameters": [
+          {
+            "description": "The project's name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The same key on a retry gets the first answer back, and the write happens once",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDeleted"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Delete a project: its deployments, variables, domains and the rest go with it, its apps stop, and its servers get their memory back; a person or the operator only, never an agent token",
+        "tags": [
+          "projects"
+        ],
+        "x-weft-cli": "weft projects delete",
+        "x-weft-mcp-tool": "delete_project",
+        "x-weft-token": "one that reaches the project's production"
+      },
       "get": {
         "operationId": "projects.get",
         "parameters": [

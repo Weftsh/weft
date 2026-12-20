@@ -49,6 +49,15 @@ impl AppKeyStore for MemoryAppKeys {
     }
 }
 
+impl MemoryAppKeys {
+    /// Forgets how often the project's production key was rotated and what its revisions were given, for deleting
+    /// it (decision 0193).
+    pub fn forget_project(&self, project: &ProjectId) {
+        lock(&self.production).remove(project);
+        lock(&self.given).retain(|(of, _), _| of != project);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

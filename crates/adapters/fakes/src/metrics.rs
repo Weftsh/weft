@@ -52,6 +52,13 @@ impl MetricStore for MemoryMetrics {
     }
 }
 
+impl MemoryMetrics {
+    /// Forgets the project's minutes, for deleting it (decision 0193).
+    pub fn forget_project(&self, project: &ProjectId) {
+        lock(&self.projects).remove(project);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

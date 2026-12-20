@@ -129,6 +129,27 @@ function NewOrImported({ onMade }: { onMade: () => void }) {
   return <NewProject onMade={onMade} other={vercel} />;
 }
 
+/** What the page says of a project just deleted from its Settings tab (`?deleted=<name>&domains=<a,b>`). */
+function deletedWords(): string | undefined {
+  if (typeof window === "undefined") return undefined;
+  const query = new URLSearchParams(window.location.search);
+  const name = query.get("deleted");
+  if (!name) return undefined;
+  const domains = (query.get("domains") ?? "").split(",").filter(Boolean);
+  const left = domains.map((domain) => ` ${domain} pointed at it: remove its DNS record.`).join("");
+  return `Deleted ${name}. Its deployments, variables and domains are gone, its apps stop within seconds, and its servers get their memory back.${left}`;
+}
+
+function JustDeleted() {
+  // Read after the page is on screen: the static export is built with no query string.
+  const [said, setSaid] = useState<string>();
+  useEffect(() => {
+    const words = deletedWords();
+    if (words) queueMicrotask(() => setSaid(words));
+  }, []);
+  return said ? <Notice>{said}</Notice> : null;
+}
+
 function Projects() {
   const projects = useOperation("projects.list", {});
   const { data, reload } = projects;
@@ -141,6 +162,7 @@ function Projects() {
   }, [building, data, reload]);
   return (
     <div className="grid gap-6">
+      <JustDeleted />
       <Reveal
         heading={<h1 className="text-2xl font-semibold tracking-tight">Projects</h1>}
         action="New project"

@@ -79,6 +79,17 @@ impl AccountStore for MemoryAccounts {
     }
 }
 
+impl MemoryAccounts {
+    /// Forgets the team's agent tokens for the project named `name`, for deleting it (decision 0193): left, one
+    /// would reach a new project given the name.
+    pub fn forget_agent_tokens(&self, team: &TeamId, name: &weft_domain::ProjectSlug) {
+        lock(&self.tokens).retain(|_, token| {
+            let of_project = token.agent.as_ref().is_some_and(|agent| &agent.scope.project == name);
+            !(&token.team == team && of_project)
+        });
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -334,3 +334,12 @@ pub struct KeyRevoked {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub left: Option<String>,
 }
+
+/// What `projects.delete` did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct ProjectDeleted {
+    /// The project's name, free again for a new project.
+    pub name: String,
+    /// The custom domains that pointed at it, which now point at nothing: their DNS records are removed by hand.
+    pub domains: Vec<String>,
+}

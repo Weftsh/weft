@@ -154,7 +154,8 @@ pub use preview::{
 };
 pub use projects::{
     ConnectServer, CreateProject, FreezeView, InstallScript, InstallServer, KeyRevoked, KeyRotated,
-    LabelServer, ProjectView, ServerConnected, ServerInstalled, ServerRemoved, ServerView, UpdateProject,
+    LabelServer, ProjectDeleted, ProjectView, ServerConnected, ServerInstalled, ServerRemoved, ServerView,
+    UpdateProject,
 };
 pub use router_grant::{Kept, ROUTER_GRANT_MS, RouterGrant, RouterLink, RouterLinks};
 pub use runs::{RunLine, RunOutput, RunView, StartRun, run_process};

@@ -64,6 +64,13 @@ impl ShareLinkStore for MemoryShareLinks {
     }
 }
 
+impl MemoryShareLinks {
+    /// Forgets the project's share links, for deleting it (decision 0193).
+    pub fn forget_project(&self, project: &ProjectId) {
+        lock(&self.links).retain(|(of, _)| of != project);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

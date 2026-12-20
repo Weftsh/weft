@@ -782,6 +782,18 @@ Change a project's settings: where it lives, its production branch and its build
 | `dev_command` | optional | The project's own development command for weft dev, used where the repository's vercel.json sets none; "" clears it |
 | `dockerfile_path` | optional | Relative Dockerfile path inside the project (such as ci_cd/Dockerfile), or `none` to skip root Dockerfile detection and use native framework detection; "" clears it |
 
+## `weft projects delete`
+
+Delete a project: its deployments, variables, domains and the rest go with it, its apps stop, and its servers get their memory back; a person or the operator only, never an agent token.
+
+- HTTP: `DELETE /v1/projects/{name}`
+- MCP tool: `delete_project`
+- Token: one that reaches the project's production
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+
 ## `weft deploy`
 
 Deploy a branch of a project; production's branch goes live when its build is ready, unless a newer deploy is live or production was rolled back.

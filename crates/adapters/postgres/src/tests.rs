@@ -38,6 +38,8 @@ mod offline;
 mod share_links;
 #[path = "tests_spreads.rs"]
 mod spreads;
+#[path = "tests_project_deletion.rs"]
+mod tests_project_deletion;
 #[path = "tests_uploads.rs"]
 mod uploads;
 

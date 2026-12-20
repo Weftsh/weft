@@ -15,7 +15,7 @@ use weft_ports::{
     Sealer, ServerStore, ShareLinkStore, SpreadStore, StorageStore, UploadStore, UptimeStore,
 };
 
-pub trait Stores: Send + Sync + 'static {
+pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::DeleteProject {
     type Projects: ProjectStore + 'static;
     type Deployments: DeploymentStore + KeyedRevisions + 'static;
     type Jobs: JobQueue + 'static;
