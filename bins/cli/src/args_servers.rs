@@ -120,6 +120,10 @@ pub enum CloudsCommand {
         /// The most servers Weft may run in the account
         #[arg(long)]
         max_servers: String,
+        /// The size of the servers Weft makes there, as the provider names it (`weft clouds sizes` lists them)
+        /// [default: 2 vCPUs and about 4 GB, or the size the account already has]
+        #[arg(long)]
+        size: Option<String>,
     },
     /// List the connected accounts and the servers Weft made in each
     List,
@@ -134,6 +138,27 @@ pub enum CloudsCommand {
         provider: String,
         /// on, dry-run or off
         mode: String,
+    },
+    /// Set the size of the servers Weft makes in an account from now on, as the provider names it; empty goes
+    /// back to the size Weft picks
+    Size {
+        /// digitalocean, hetzner or vultr
+        provider: String,
+        /// The size, as the provider names it (s-4vcpu-8gb, cx32, vc2-4c-8gb); "" for the size Weft picks
+        size: String,
+    },
+    /// List the sizes a connected account's provider offers in its region, with vCPUs, memory, disk and price
+    Sizes {
+        /// digitalocean, hetzner or vultr
+        provider: String,
+    },
+    /// List the sizes a provider offers in a region, with the account's token, before it is connected
+    SizesFor {
+        /// digitalocean, hetzner or vultr
+        provider: String,
+        /// Where to create servers, as the provider names it (fra1, nbg1, ams)
+        #[arg(long)]
+        region: String,
     },
     /// Set the most servers Weft may run in an account, never below those it runs there, and say what that costs
     /// a month at most

@@ -86,7 +86,12 @@ pub(crate) async fn start_control_plane(world: &mut Weft, sign_in: bool, open_si
     let cloud = weft_adapter_fakes::FakeCloud::for_token("provider-token")
         .offering(weft_domain::CloudKind::DigitalOcean.size(), &["ams3", "fra1", "nyc1"])
         .offering(weft_domain::CloudKind::Hetzner.size(), &["fsn1", "hel1", "nbg1"])
-        .offering(weft_domain::CloudKind::Vultr.size(), &["ams", "ewr", "fra"]);
+        .offering(weft_domain::CloudKind::Vultr.size(), &["ams", "ewr", "fra"])
+        // Sizes a team may pick instead, each where the provider has it.
+        .offering("cx32", &["fsn1", "hel1", "nbg1"])
+        .offering("cx42", &["nbg1"])
+        .offering("s-4vcpu-8gb", &["ams3", "fra1", "nyc1"])
+        .offering("vc2-4c-8gb", &["ams", "ewr", "fra"]);
     let cloud = std::sync::Arc::new(cloud);
     world.cloud = Some(std::sync::Arc::clone(&cloud));
     for kind in weft_domain::CloudKind::ALL {

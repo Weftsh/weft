@@ -790,6 +790,10 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "size": {
+            "description": "The size of the servers Weft makes there, as the provider names it: the one picked, or the one Weft picks.",
+            "type": "string"
           }
         },
         "required": [
@@ -3458,6 +3462,94 @@
         ],
         "type": "string"
       },
+      "SizeView": {
+        "description": "One size a provider offers in a region.",
+        "properties": {
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "default": {
+            "description": "Whether it is the size Weft picks when none is picked.",
+            "type": "boolean"
+          },
+          "disk_gb": {
+            "description": "Disk, in gigabytes.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "memory_mb": {
+            "description": "Memory, in megabytes.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "price_cents": {
+            "description": "What one server of it costs a month there, in the smallest unit of `currency`; absent when the provider\ndid not say.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "size": {
+            "description": "The provider's name for it: `s-2vcpu-4gb`, `cx32`.",
+            "type": "string"
+          },
+          "vcpus": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "size",
+          "vcpus",
+          "memory_mb",
+          "disk_gb",
+          "default"
+        ],
+        "type": "object"
+      },
+      "SizesView": {
+        "description": "The sizes a provider offers in a region, smallest first.",
+        "properties": {
+          "current": {
+            "description": "The account's size, when the team has an account with the provider in this region.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "default": {
+            "description": "The size Weft picks when none is picked.",
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "sizes": {
+            "items": {
+              "$ref": "#/components/schemas/SizeView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "provider",
+          "region",
+          "default",
+          "sizes"
+        ],
+        "type": "object"
+      },
       "SmokeTest": {
         "description": "`weft_domain::SmokeTest`: how a preview answered `GET /` once its server routed it.",
         "properties": {
@@ -4756,6 +4848,10 @@
                     "description": "Where to create servers, as the provider names it (fra1, nbg1, ams)",
                     "type": "string"
                   },
+                  "size": {
+                    "description": "The size of the servers Weft makes there, as the provider names it [default: 2 vCPUs and about 4 GB]",
+                    "type": "string"
+                  },
                   "token": {
                     "description": "An API token for the account, allowed to create and delete servers",
                     "type": "string"
@@ -4801,6 +4897,81 @@
         ],
         "x-weft-cli": "weft clouds connect",
         "x-weft-mcp-tool": "connect_cloud",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      }
+    },
+    "/v1/clouds/sizes": {
+      "post": {
+        "operationId": "clouds.sizes_for_token",
+        "parameters": [
+          {
+            "description": "The same key on a retry gets the first answer back, and the write happens once",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "provider": {
+                    "description": "digitalocean, hetzner or vultr",
+                    "type": "string"
+                  },
+                  "region": {
+                    "description": "Where to create servers, as the provider names it (fra1, nbg1, ams)",
+                    "type": "string"
+                  },
+                  "token": {
+                    "description": "An API token for the account, used for this call alone and never kept",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "provider",
+                  "region",
+                  "token"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SizesView"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "List the sizes a provider offers in a region, with a token for the account, before it is connected; the token is used for this call alone",
+        "tags": [
+          "clouds"
+        ],
+        "x-weft-cli": "weft clouds sizes-for",
+        "x-weft-mcp-tool": "list_cloud_sizes_for_token",
         "x-weft-token": "a person's or the operator's; never an agent token"
       }
     },
@@ -5057,6 +5228,125 @@
         ],
         "x-weft-cli": "weft servers create",
         "x-weft-mcp-tool": "create_server",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      }
+    },
+    "/v1/clouds/{provider}/size": {
+      "put": {
+        "operationId": "clouds.size",
+        "parameters": [
+          {
+            "description": "digitalocean, hetzner or vultr",
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The same key on a retry gets the first answer back, and the write happens once",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "size": {
+                    "description": "The size, as the provider names it (s-4vcpu-8gb, cx32, vc2-4c-8gb); empty for the size Weft picks",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "size"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudView"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Set the size of the servers Weft makes in a connected cloud account from now on, as the provider names it; empty goes back to the size Weft picks",
+        "tags": [
+          "clouds"
+        ],
+        "x-weft-cli": "weft clouds size",
+        "x-weft-mcp-tool": "set_cloud_size",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      }
+    },
+    "/v1/clouds/{provider}/sizes": {
+      "get": {
+        "operationId": "clouds.sizes",
+        "parameters": [
+          {
+            "description": "digitalocean, hetzner or vultr",
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SizesView"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "List the sizes a connected cloud account's provider offers in its region, with vCPUs, memory, disk and monthly price",
+        "tags": [
+          "clouds"
+        ],
+        "x-weft-cli": "weft clouds sizes",
+        "x-weft-mcp-tool": "list_cloud_sizes",
         "x-weft-token": "a person's or the operator's; never an agent token"
       }
     },

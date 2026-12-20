@@ -144,6 +144,35 @@ export interface Cloud {
   readonly headroom: string;
   /** What one click raises the limit to; absent at the largest limit. */
   readonly raise_to?: number;
+  /** The size of the servers Weft makes there, as the provider names it: the one picked, or the one Weft picks. */
+  readonly size?: string;
+}
+
+/** `SizeView`: one size a provider offers in a region. */
+export interface CloudSize {
+  /** The provider's name for it: `s-2vcpu-4gb`, `cx32`. */
+  readonly size: string;
+  readonly vcpus: number;
+  /** Memory, in megabytes. */
+  readonly memory_mb: number;
+  /** Disk, in gigabytes. */
+  readonly disk_gb: number;
+  /** What one server of it costs a month there, in cents of `currency`; absent when the provider did not say. */
+  readonly price_cents?: number;
+  readonly currency?: string;
+  /** Whether it is the size Weft picks when none is picked. */
+  readonly default: boolean;
+}
+
+/** `SizesView`: the sizes a provider offers in a region, smallest first. */
+export interface CloudSizes {
+  readonly provider: string;
+  readonly region: string;
+  /** The size Weft picks when none is picked. */
+  readonly default: string;
+  /** The account's size, when the team has an account with the provider in this region. */
+  readonly current?: string;
+  readonly sizes: readonly CloudSize[];
 }
 
 /** `CloudServerCreated`: a server made in a connected account; it installs Weft as it first boots. */

@@ -38,6 +38,8 @@ pub enum LimitSet {
 ///   `servers` lists a team's by id; `forget` drops one of the team's and says whether it was there
 ///   (`specs/tla/ServerLifecycle.tla`, `must-fail-crossteam`).
 /// - `set_scaling` changes an account's scaling mode, and says whether the team had such an account.
+/// - `set_size` changes the size of the servers an account makes from now on, and what one costs, and says whether
+///   the team had such an account.
 pub trait CloudStore: Send + Sync {
     fn connect(
         &self,
@@ -74,6 +76,16 @@ pub trait CloudStore: Send + Sync {
         team: &TeamId,
         kind: CloudKind,
         mode: ScalingMode,
+    ) -> impl Future<Output = Result<bool, CloudStoreError>> + Send;
+
+    /// Changes the size of the servers the team's account with `kind` makes from now on (`None`: the size Weft
+    /// picks) and what one costs, and says whether the team had such an account.
+    fn set_size(
+        &self,
+        team: &TeamId,
+        kind: CloudKind,
+        size: Option<String>,
+        price: Option<MonthlyPrice>,
     ) -> impl Future<Output = Result<bool, CloudStoreError>> + Send;
 
     fn servers(

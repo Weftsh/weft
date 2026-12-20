@@ -4,13 +4,19 @@
 // how many servers Weft may run there at most, and the account's token. The token and the region are checked with
 // the provider first (decision 0171), and the form says what token to make for the provider chosen; the token is
 // kept sealed, and never shown again; a browser agent is not let read it back (`data-agent-secret`).
+//
+// The server size stays under "Advanced": left alone, Weft makes servers of 2 vCPUs and about 4 GB. Opened, it
+// offers the sizes the provider has in the region, read with the token once both are filled in, each with its
+// vCPUs, memory, disk and monthly price.
 
-import { call } from "@weft/sdk";
+import { call, type CloudSizes } from "@weft/sdk";
 import { Button, Notice, RadioField, TextField } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
 import { aRegion, connected, PROVIDERS, tokenNeeds } from "./cloud-words.ts";
 import { Advanced } from "./advanced.tsx";
+import { SizePicker } from "./size-picker.tsx";
+import { defaultSize } from "./size-words.ts";
 import { asApiError } from "./use-operation.ts";
 
 /** The most servers a new account runs, unless a person says otherwise under "Advanced". */
@@ -20,6 +26,29 @@ export function ConnectCloud({ onConnected }: { onConnected: (said: string) => v
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
   const [provider, setProvider] = useState("hetzner");
+  const [size, setSize] = useState<string>();
+  const [offered, setOffered] = useState<CloudSizes>();
+  const [sizesSaid, setSizesSaid] = useState<string>();
+
+  /** Reads the sizes the provider offers in the region, with the token typed, once Advanced is opened. */
+  async function loadSizes(form: HTMLFormElement) {
+    const data = new FormData(form);
+    const region = String(data.get("region") ?? "").trim();
+    const token = String(data.get("token") ?? "").trim();
+    if (!region || !token) {
+      setSizesSaid("Fill in the region and the API token to see the sizes offered there.");
+      return;
+    }
+    if (offered && offered.provider === provider && offered.region === region.toLowerCase()) return;
+    setSizesSaid("Reading the sizes from the provider…");
+    try {
+      const read = await call("clouds.sizes_for_token", { provider, region, token });
+      setOffered(read);
+      setSizesSaid(read.sizes.length === 0 ? `${provider} offers no size in ${read.region} just now.` : undefined);
+    } catch (thrown) {
+      setSizesSaid(asApiError(thrown).message);
+    }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -35,6 +64,8 @@ export function ConnectCloud({ onConnected }: { onConnected: (said: string) => v
         // Left empty under "Advanced", it is what that says it comes to.
         max_servers: text("max_servers") || MOST,
         token: text("token"),
+        // Left alone, no size is sent: the size Weft picks, or the one the account already has.
+        ...(size ? { size } : {}),
       });
       onConnected(connected(cloud));
     } catch (thrown) {
@@ -44,9 +75,21 @@ export function ConnectCloud({ onConnected }: { onConnected: (said: string) => v
     }
   }
 
+  const chosen = size ?? defaultSize(provider);
   return (
     <form onSubmit={submit} aria-label="Connect a cloud account" className="grid gap-4">
-      <RadioField name="provider" label="Provider" options={PROVIDERS} defaultValue={provider} onChange={setProvider} />
+      <RadioField
+        name="provider"
+        label="Provider"
+        options={PROVIDERS}
+        defaultValue={provider}
+        onChange={(next) => {
+          setProvider(next);
+          setSize(undefined);
+          setOffered(undefined);
+          setSizesSaid(undefined);
+        }}
+      />
       <TextField
         name="region"
         label="Region"
@@ -67,17 +110,43 @@ export function ConnectCloud({ onConnected }: { onConnected: (said: string) => v
         description={`${tokenNeeds(provider)} Kept sealed, and never shown again.`}
         hint="Paste the account's API token."
       />
-      <Advanced defaults={`Weft runs at most ${MOST} servers there`}>
-        <TextField
-          name="max_servers"
-          label="Most servers"
-          defaultValue={MOST}
-          inputMode="numeric"
-          pattern="[0-9]+"
-          description="Weft never runs more than this there."
-          hint="A number of servers."
-        />
-      </Advanced>
+      <div
+        onClickCapture={(event) => {
+          const summary = (event.target as HTMLElement).closest("summary");
+          const details = summary?.parentElement as HTMLDetailsElement | null | undefined;
+          // A click on the closed summary opens it: read the sizes then.
+          if (details && !details.open) void loadSizes(event.currentTarget.closest("form") as HTMLFormElement);
+        }}
+        onKeyDownCapture={(event) => {
+          const summary = (event.target as HTMLElement).closest("summary");
+          const details = summary?.parentElement as HTMLDetailsElement | null | undefined;
+          if ((event.key === "Enter" || event.key === " ") && details && !details.open) {
+            void loadSizes(event.currentTarget.closest("form") as HTMLFormElement);
+          }
+        }}
+      >
+        <Advanced defaults={`Weft runs at most ${MOST} servers there, each of ${chosen}`} className="grid">
+          <TextField
+            name="max_servers"
+            label="Most servers"
+            defaultValue={MOST}
+            inputMode="numeric"
+            pattern="[0-9]+"
+            description="Weft never runs more than this there."
+            hint="A number of servers."
+          />
+          <SizePicker
+            provider={provider}
+            label="Server size"
+            offered={offered}
+            value={chosen}
+            onChange={setSize}
+            description={
+              sizesSaid ?? "The size of each server Weft makes there, from those the provider offers in the region."
+            }
+          />
+        </Advanced>
+      </div>
       <div>
         <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>
           {pending ? "Connecting…" : "Connect the account"}

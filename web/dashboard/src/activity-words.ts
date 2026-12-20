@@ -37,6 +37,8 @@ const SAYS: Partial<Record<OperationId, (p: Named) => string>> = {
   "clouds.disconnect": (p) => `disconnected ${p.provider}`,
   "clouds.scaling": (p) => `changed autoscaling in ${p.provider}`,
   "clouds.limit": (p) => `changed the server limit in ${p.provider}`,
+  "clouds.size": (p) => `changed the server size in ${p.provider}`,
+  "clouds.sizes_for_token": () => "looked up the server sizes a cloud provider offers",
   "edge.enable": () => "turned edge mode on",
   "edge.disable": () => "turned edge mode off",
   "billing.checkout": () => "opened a checkout for the plan",

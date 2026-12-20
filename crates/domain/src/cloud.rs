@@ -36,7 +36,8 @@ impl CloudKind {
         }
     }
 
-    /// The size Weft picks (customers never pick sizes): 2 vCPUs and 4 GB of memory, a little under or over.
+    /// The size Weft picks unless a team picks another for its account: 2 vCPUs and 4 GB of memory, a little
+    /// under or over.
     pub const fn size(self) -> &'static str {
         match self {
             Self::DigitalOcean => "s-2vcpu-4gb",
@@ -94,12 +95,42 @@ pub struct CloudAccount {
     /// What one server Weft makes there costs a month, as the provider said when the account was connected or its
     /// limit last changed; `None` when it did not say (decision 0073).
     pub price: Option<MonthlyPrice>,
+    /// The size the team picked for the servers Weft makes there, as the provider names it; `None` for the size
+    /// Weft picks ([`CloudKind::size`]), which every account connected before sizes could be picked has.
+    pub size: Option<String>,
 }
+
+/// The longest a provider's name for a size may be.
+const LONGEST_SIZE: usize = 64;
+
+/// A size as a team asked for it: trimmed and lowercased, as providers name them; `None` when none was asked (empty),
+/// which means the size Weft picks, or the one the account already has.
+///
+/// # Errors
+/// [`SizeError`] when it is not a name a provider gives a size: letters, digits, `-`, `_` and `.`.
+pub fn asked_size(asked: &str) -> Result<Option<String>, SizeError> {
+    let size = asked.trim().to_ascii_lowercase();
+    if size.is_empty() {
+        return Ok(None);
+    }
+    let named = size.len() <= LONGEST_SIZE
+        && size.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    if named { Ok(Some(size)) } else { Err(SizeError(asked.trim().to_owned())) }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("`{0}` is not a size name: a provider names its sizes with letters, digits, `-`, `_` and `.`")]
+pub struct SizeError(pub String);
 
 /// The most servers an account may be allowed, whatever is asked.
 pub const LARGEST_LIMIT: u32 = 100;
 
 impl CloudAccount {
+    /// The size of the servers Weft makes there: the one picked, or else the one Weft picks.
+    pub fn size(&self) -> &str {
+        self.size.as_deref().filter(|s| !s.is_empty()).unwrap_or_else(|| self.kind.size())
+    }
+
     /// What the account costs a month at most: every server its limit allows, at the provider's price.
     pub fn most_a_month(&self) -> Option<MonthlyPrice> {
         self.price.as_ref().map(|price| price.times(self.max_servers))
@@ -268,6 +299,7 @@ mod tests {
             sealed_token: Vec::new(),
             created_at: Timestamp::from_millis(0),
             price: None,
+            size: None,
         };
         assert_eq!(account(5).added("srv_a", 3), "added srv_a in hetzner");
         assert_eq!(
@@ -285,6 +317,38 @@ mod tests {
             "held at the limit of 5 servers in hetzner: raise it with `weft clouds limit hetzner 7`"
         );
         assert_eq!((account(99).raised(), account(100).raised()), (Some(100), None));
+    }
+
+    #[test]
+    fn an_account_makes_servers_of_the_size_picked_or_else_the_one_weft_picks() {
+        let mut account = CloudAccount {
+            team: TeamId::first(),
+            kind: CloudKind::DigitalOcean,
+            region: "sfo3".to_owned(),
+            max_servers: 3,
+            scaling: ScalingMode::On,
+            sealed_token: Vec::new(),
+            created_at: Timestamp::from_millis(0),
+            price: None,
+            size: None,
+        };
+        assert_eq!(account.size(), "s-2vcpu-4gb");
+        account.size = Some(String::new());
+        assert_eq!(account.size(), "s-2vcpu-4gb", "an empty size is none picked");
+        account.size = Some("s-4vcpu-8gb".to_owned());
+        assert_eq!(account.size(), "s-4vcpu-8gb");
+    }
+
+    #[test]
+    fn reads_a_size_as_the_provider_names_it_and_refuses_what_none_names() {
+        assert_eq!(asked_size(""), Ok(None));
+        assert_eq!(asked_size("   "), Ok(None));
+        assert_eq!(asked_size(" S-4VCPU-8GB "), Ok(Some("s-4vcpu-8gb".to_owned())));
+        assert_eq!(asked_size("cpx31"), Ok(Some("cpx31".to_owned())));
+        assert_eq!(asked_size("vc2-2c-4gb"), Ok(Some("vc2-2c-4gb".to_owned())));
+        for bad in ["s 2vcpu", "a/b", "cx22;drop", &"x".repeat(65)] {
+            assert_eq!(asked_size(bad), Err(SizeError(bad.to_owned())), "{bad}");
+        }
     }
 
     #[test]

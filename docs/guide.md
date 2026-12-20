@@ -114,7 +114,13 @@ To let Weft create servers in your own cloud account instead (decision 0021):
 `DIGITALOCEAN_TOKEN`, `vultr` with `VULTR_API_KEY`; the token can also be piped in), then
 `weft servers create hetzner`. The server installs Weft on its first boot with cloud-init, no SSH, and shows as
 `provisioning` until its agent calls; `weft servers destroy <id>` removes it. Weft never runs more than the
-account's limit, and lists and removes only servers it made. A server Weft made is locked down on that first boot
+account's limit, and lists and removes only servers it made. Unless you pick another, Weft makes servers of 2 vCPUs and about 4 GB (`cx22` on Hetzner,
+`s-2vcpu-4gb` on DigitalOcean, `vc2-2c-4gb` on Vultr). To pick another size, see what the provider offers in the
+region with `weft clouds sizes-for hetzner --region fsn1` (with the token, before connecting) or
+`weft clouds sizes hetzner` (once connected), and connect with `--size <size>`, or change a connected account's with
+`weft clouds size hetzner <size>`: the servers made after are of it, and those already made keep theirs. On the
+dashboard's Servers page the choice waits under "Advanced" when connecting, and "Change size" on the account's row
+changes it (decision 0191). A server Weft made is locked down on that first boot
 (decision 0108): nothing reaches it from outside but SSH and the router's two ports, SSH takes keys alone (add yours
 from the provider's console, which still takes the password the provider sent), security updates install themselves
 every day without restarting it, and a few kernel settings are kept to their safer side. A server you connect is

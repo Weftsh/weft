@@ -23,13 +23,42 @@ export interface SelectFieldProps {
   /** What the browser says when `required` is not met, in this field's words. */
   hint?: string;
   className?: string;
+  /** The option chosen at first, when the field is not controlled. */
+  defaultValue?: string;
+  /** The option chosen, when the field is controlled. */
+  value?: string;
+  onChange?: (value: string) => void;
+  disabled?: boolean;
+  /** What else describes the field, by id. */
+  describedBy?: string;
 }
 
-export function SelectField({ name, label, options, placeholder, required, hint, className }: SelectFieldProps) {
+export function SelectField({
+  name,
+  label,
+  options,
+  placeholder,
+  required,
+  hint,
+  className,
+  defaultValue,
+  value,
+  onChange,
+  disabled,
+  describedBy,
+}: SelectFieldProps) {
   return (
     <Field name={name} className={cx("grid min-w-0 content-start gap-1.5", className)}>
       <FieldLabel className="text-sm font-medium text-foreground">{label}</FieldLabel>
-      <FieldControl render={<select />} required={required} defaultValue="" className={inputClass}>
+      <FieldControl
+        render={<select />}
+        required={required}
+        {...(value === undefined ? { defaultValue: defaultValue ?? "" } : { value })}
+        onChange={onChange ? (event: { target: { value: string } }) => onChange(event.target.value) : undefined}
+        disabled={disabled}
+        aria-describedby={describedBy}
+        className={inputClass}
+      >
         {placeholder !== undefined ? (
           <option value="" disabled>
             {placeholder}

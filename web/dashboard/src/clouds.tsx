@@ -11,7 +11,9 @@ import { call, type Cloud } from "@weft/sdk";
 import { Button, Confirm, Notice, RadioField } from "@weft/ui";
 import { useState } from "react";
 
+import { AccountSize } from "./account-size.tsx";
 import { headroom, limited, made, most, providerName, SCALING, scaled } from "./cloud-words.ts";
+import { accountSize } from "./size-words.ts";
 import { EdgeAddress } from "./edge.tsx";
 import { Refused } from "./refused.tsx";
 import { asApiError, type Read } from "./use-operation.ts";
@@ -37,6 +39,11 @@ function Account({ cloud, onChanged }: { cloud: Cloud; onChanged: () => void }) 
     await act(async () => made(await call("servers.create", { provider: cloud.provider })));
     setMaking(false);
   };
+  const sizeChanged = (said: string) => {
+    setError(undefined);
+    setSaid(said);
+    onChanged();
+  };
   const raise = (to: number) =>
     act(async () => limited(await call("clouds.limit", { provider: cloud.provider, max_servers: String(to) })));
   const disconnect = async () => {
@@ -53,7 +60,8 @@ function Account({ cloud, onChanged }: { cloud: Cloud; onChanged: () => void }) 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <p className="text-sm font-medium">
-            {providerName(cloud.provider)} <span className="font-mono text-muted-foreground">{cloud.region}</span>
+            {providerName(cloud.provider)} <span className="font-mono text-muted-foreground">{cloud.region}</span>{" "}
+            <span className="font-mono text-xs text-muted-foreground">{accountSize(cloud)}</span>
           </p>
           <p className="text-xs text-muted-foreground">
             {running} of at most {cloud.max_servers} servers running ·{" "}
@@ -71,6 +79,7 @@ function Account({ cloud, onChanged }: { cloud: Cloud; onChanged: () => void }) 
           >
             {making ? "Making…" : "Make a server"}
           </Button>
+          <AccountSize cloud={cloud} onSaved={sizeChanged} />
           <Confirm
             verb="Disconnect"
             subject={cloud.provider}

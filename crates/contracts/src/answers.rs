@@ -17,8 +17,9 @@ use crate::{
     KeyRotated, LogView, MemberAdded, MemberList, MemberRemoved, MetricsView, NetworkDeleted, NetworkView,
     PortalLink, ProjectView, ReportDismissed, Restored, RolloutView, RouterLinks, RunOutput, RunView,
     SecretKeyView, ServerConnected, ServerDiagnosis, ServerDrained, ServerInstalled, ServerRemoved,
-    ServerUndrained, ServerView, ShareLinkList, ShareLinkRevoked, ShareLinkView, SignedBlob, StoragePolicy,
-    StorageStatus, TakedownView, TokenCreated, TokenRevoked, TokenView, UploadView, UptimeView, WhoAmI,
+    ServerUndrained, ServerView, ShareLinkList, ShareLinkRevoked, ShareLinkView, SignedBlob, SizesView,
+    StoragePolicy, StorageStatus, TakedownView, TokenCreated, TokenRevoked, TokenView, UploadView,
+    UptimeView, WhoAmI,
 };
 
 /// The JSON schemas a document's answers need, by name, as `#/components/schemas` holds them.
@@ -107,6 +108,9 @@ pub const ANSWERS: &[Answer] = &[
     Answer { id: "clouds.disconnect", statuses: &[200], body: one::<CloudDisconnected>(), dry_run: None },
     Answer { id: "clouds.scaling", statuses: &[200], body: one::<CloudView>(), dry_run: None },
     Answer { id: "clouds.limit", statuses: &[200], body: one::<CloudView>(), dry_run: None },
+    Answer { id: "clouds.size", statuses: &[200], body: one::<CloudView>(), dry_run: None },
+    Answer { id: "clouds.sizes", statuses: &[200], body: one::<SizesView>(), dry_run: None },
+    Answer { id: "clouds.sizes_for_token", statuses: &[200], body: one::<SizesView>(), dry_run: None },
     Answer { id: "activity.list", statuses: &[200], body: many::<ActivityView>(), dry_run: None },
     Answer { id: "servers.label", statuses: &[200], body: one::<ServerView>(), dry_run: None },
     Answer { id: "servers.create", statuses: &[201], body: one::<CloudServerCreated>(), dry_run: None },

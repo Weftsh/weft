@@ -255,6 +255,7 @@ Connect a DigitalOcean, Hetzner or Vultr account so Weft can create servers in i
 | `region` | required | Where to create servers, as the provider names it (fra1, nbg1, ams) |
 | `max_servers` | required | The most servers Weft may run in the account |
 | `token` | required | An API token for the account, allowed to create and delete servers |
+| `size` | optional | The size of the servers Weft makes there, as the provider names it [default: 2 vCPUs and about 4 GB] |
 
 ## `weft clouds list`
 
@@ -301,6 +302,45 @@ Set the most servers Weft may run in a connected cloud account, never below thos
 | --- | --- | --- |
 | `provider` | required | digitalocean, hetzner or vultr |
 | `max_servers` | required | The most servers Weft may run in the account |
+
+## `weft clouds size`
+
+Set the size of the servers Weft makes in a connected cloud account from now on, as the provider names it; empty goes back to the size Weft picks.
+
+- HTTP: `PUT /v1/clouds/{provider}/size`
+- MCP tool: `set_cloud_size`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `provider` | required | digitalocean, hetzner or vultr |
+| `size` | required | The size, as the provider names it (s-4vcpu-8gb, cx32, vc2-4c-8gb); empty for the size Weft picks |
+
+## `weft clouds sizes`
+
+List the sizes a connected cloud account's provider offers in its region, with vCPUs, memory, disk and monthly price.
+
+- HTTP: `GET /v1/clouds/{provider}/sizes`
+- MCP tool: `list_cloud_sizes`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `provider` | required | digitalocean, hetzner or vultr |
+
+## `weft clouds sizes-for`
+
+List the sizes a provider offers in a region, with a token for the account, before it is connected; the token is used for this call alone.
+
+- HTTP: `POST /v1/clouds/sizes`
+- MCP tool: `list_cloud_sizes_for_token`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `provider` | required | digitalocean, hetzner or vultr |
+| `region` | required | Where to create servers, as the provider names it (fra1, nbg1, ams) |
+| `token` | required | An API token for the account, used for this call alone and never kept |
 
 ## `weft activity`
 

@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use weft_domain::MonthlyPrice;
-use weft_ports::{ComputeProvider, FloatingAddress, Machine, NewMachine, ProviderError};
+use weft_ports::{ComputeProvider, FloatingAddress, Machine, NewMachine, OfferedSize, ProviderError};
 
 use crate::lock;
 
@@ -27,6 +27,10 @@ pub struct FakeCloud {
     routing_down: Mutex<bool>,
     /// The regions that offer a size, by size; any other size is offered in `fra1` alone.
     offered: BTreeMap<String, Vec<String>>,
+    /// The sizes it describes when asked what it offers in a region, besides those named by `offering`.
+    described: Vec<OfferedSize>,
+    /// The size each server was made of, by its name.
+    sizes_made: Mutex<BTreeMap<String, String>>,
 }
 
 impl FakeCloud {
@@ -41,7 +45,17 @@ impl FakeCloud {
             addresses: Mutex::default(),
             routing_down: Mutex::new(false),
             offered: BTreeMap::new(),
+            described: Vec::new(),
+            sizes_made: Mutex::default(),
         }
+    }
+
+    /// The account describes `sizes` when asked what it offers in a region: each is offered where `offering` says,
+    /// or in `fra1` alone.
+    #[must_use]
+    pub fn describing(mut self, sizes: Vec<OfferedSize>) -> Self {
+        self.described = sizes;
+        self
     }
 
     /// The account offers `size` in `regions` alone, as a provider offers each size where it has it.
@@ -88,6 +102,11 @@ impl FakeCloud {
         *lock(&self.price) = price;
     }
 
+    /// The size the server named `name` was made of.
+    pub fn size_made(&self, name: &str) -> Option<String> {
+        lock(&self.sizes_made).get(name).cloned()
+    }
+
     /// What the server named `name` runs on its first boot.
     pub fn user_data(&self, name: &str) -> Option<String> {
         lock(&self.machines).values().find(|(m, _, _)| m.name == name).map(|(_, _, data)| data.clone())
@@ -114,6 +133,7 @@ impl ComputeProvider for FakeCloud {
             ipv4: Some(format!("203.0.113.{}", *made % 250)),
         };
         let kept = (server.clone(), machine.tag.to_owned(), machine.user_data.to_owned());
+        lock(&self.sizes_made).insert(machine.name.to_owned(), machine.size.to_owned());
         lock(&self.machines).insert(id, kept);
         if std::mem::take(&mut *lock(&self.lose_next)) {
             return Err(ProviderError::Unavailable("the request timed out".to_owned()));
@@ -155,6 +175,33 @@ impl ComputeProvider for FakeCloud {
     async fn regions(&self, token: &str, size: &str) -> Result<Vec<String>, ProviderError> {
         self.check(token)?;
         Ok(self.regions_for(size))
+    }
+
+    async fn sizes(&self, token: &str, region: &str) -> Result<Vec<OfferedSize>, ProviderError> {
+        self.check(token)?;
+        let price = lock(&self.price).clone();
+        let mut names: Vec<String> = self.described.iter().map(|s| s.slug.clone()).collect();
+        names.extend(self.offered.keys().cloned());
+        for default in ["cx22", "s-2vcpu-4gb", "vc2-2c-4gb", "small"] {
+            names.push(default.to_owned());
+        }
+        names.sort();
+        names.dedup();
+        let mut offered: Vec<OfferedSize> = names
+            .into_iter()
+            .filter(|name| self.offers(region, Some(name)))
+            .map(|name| {
+                self.described.iter().find(|s| s.slug == name).cloned().unwrap_or(OfferedSize {
+                    slug: name,
+                    vcpus: 2,
+                    memory_mb: 4096,
+                    disk_gb: 40,
+                    price: price.clone(),
+                })
+            })
+            .collect();
+        offered.sort_by(|a, b| (a.memory_mb, a.vcpus, &a.slug).cmp(&(b.memory_mb, b.vcpus, &b.slug)));
+        Ok(offered)
     }
 
     async fn create_address(

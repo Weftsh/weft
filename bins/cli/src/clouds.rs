@@ -4,8 +4,8 @@
 use std::io::BufRead;
 
 use weft_contracts::{
-    ActivityView, ApiError, CloudServerCreated, CloudView, ConnectCloud, ErrorCode, SetLimit, SetScaling,
-    token_variable,
+    ActivityView, ApiError, CloudServerCreated, CloudView, ConnectCloud, ErrorCode, ListSizes, SetLimit,
+    SetScaling, SetSize, SizesView, token_variable,
 };
 use weft_domain::MonthlyPrice;
 
@@ -20,7 +20,7 @@ pub(crate) fn execute(
     input: &mut dyn BufRead,
 ) -> Result<Done, ApiError> {
     match command {
-        CloudsCommand::Connect { provider, region, max_servers } => {
+        CloudsCommand::Connect { provider, region, max_servers, size } => {
             let variable = token_variable(&provider).ok_or_else(|| {
                 ApiError::new(
                     ErrorCode::InvalidInput,
@@ -30,7 +30,7 @@ pub(crate) fn execute(
                 )
             })?;
             let token = crate::secret::read(env, variable, input, &format!("{provider} token"))?;
-            let request = ConnectCloud { provider, region, max_servers, token };
+            let request = ConnectCloud { provider, region, max_servers, token, size };
             client.post("/v1/clouds", &request).map(Done::CloudConnected)
         }
         CloudsCommand::List => client.get("/v1/clouds").map(Done::Clouds),
@@ -43,6 +43,18 @@ pub(crate) fn execute(
         CloudsCommand::Limit { provider, max_servers } => client
             .put(&format!("/v1/clouds/{}/limit", segment(&provider)), &SetLimit { max_servers })
             .map(|view| Done::CloudChanged(view, Changed::Limit)),
+        CloudsCommand::Size { provider, size } => client
+            .put(&format!("/v1/clouds/{}/size", segment(&provider)), &SetSize { size })
+            .map(|view| Done::CloudChanged(view, Changed::Size)),
+        CloudsCommand::Sizes { provider } => {
+            client.get(&format!("/v1/clouds/{}/sizes", segment(&provider))).map(Done::CloudSizes)
+        }
+        CloudsCommand::SizesFor { provider, region } => {
+            let variable = token_variable(&provider).ok_or_else(|| not_a_cloud(&provider))?;
+            let token = crate::secret::read(env, variable, input, &format!("{provider} token"))?;
+            let request = ListSizes { provider, region, token };
+            client.post("/v1/clouds/sizes", &request).map(Done::CloudSizes)
+        }
     }
 }
 
@@ -51,12 +63,19 @@ pub(crate) fn execute(
 pub(crate) enum Changed {
     Scaling,
     Limit,
+    Size,
 }
 
 pub(crate) fn changed(view: &CloudView, changed: Changed) -> String {
     match changed {
         Changed::Scaling => scaling(view),
         Changed::Limit => format!("{} may now run {}.", view.provider, up_to(view, "")),
+        Changed::Size => format!(
+            "{} now makes servers of {} from now on{}; those already made keep their size.",
+            view.provider,
+            view.size,
+            price(view).map_or_else(String::new, |each| format!(", {} a month each", each.words()))
+        ),
     }
 }
 
@@ -231,4 +250,61 @@ pub(crate) fn created(server: &CloudServerCreated) -> String {
          servers list` once its agent calls, in a few minutes.",
         server.id, server.provider, server.region, server.machine
     )
+}
+
+fn not_a_cloud(provider: &str) -> ApiError {
+    ApiError::new(
+        ErrorCode::InvalidInput,
+        format!("`{provider}` is not a cloud Weft creates servers in: digitalocean, hetzner or vultr"),
+    )
+}
+
+/// The sizes a provider offers, smallest first, with the account's own marked.
+pub(crate) fn sizes(view: &SizesView) -> String {
+    let mut lines = vec![format!(
+        "{} in {}: the size Weft picks is {}{}",
+        view.provider,
+        view.region,
+        view.default,
+        view.current.as_ref().map_or_else(String::new, |c| format!("; this account makes servers of {c}"))
+    )];
+    if view.sizes.is_empty() {
+        lines.push(format!("{} offers no size there just now.", view.provider));
+        return lines.join("\n");
+    }
+    lines.push(format!("{:<18} {:<6} {:<8} {:<6} {:<10} ", "SIZE", "VCPUS", "MEMORY", "DISK", "A MONTH"));
+    for size in &view.sizes {
+        let memory = if size.memory_mb % 1024 == 0 {
+            format!("{} GB", size.memory_mb / 1024)
+        } else {
+            format!("{:.1} GB", f64::from(size.memory_mb) / 1024.0)
+        };
+        let price = match (size.price_cents, size.currency.as_deref()) {
+            (Some(cents), Some(currency)) => MonthlyPrice { cents, currency: currency.to_owned() }.words(),
+            _ => "unknown".to_owned(),
+        };
+        let marks: Vec<&str> =
+            [(size.default, "default"), (view.current.as_deref() == Some(size.size.as_str()), "current")]
+                .into_iter()
+                .filter_map(|(on, mark)| on.then_some(mark))
+                .collect();
+        let marks = if marks.is_empty() { String::new() } else { format!(" ({})", marks.join(", ")) };
+        lines.push(
+            format!(
+                "{:<18} {:<6} {:<8} {:<6} {:<10}{marks}",
+                size.size,
+                size.vcpus,
+                memory,
+                format!("{} GB", size.disk_gb),
+                price
+            )
+            .trim_end()
+            .to_owned(),
+        );
+    }
+    lines.push(format!(
+        "Pick one with `weft clouds size {} <size>`, or when connecting with `--size <size>`.",
+        view.provider
+    ));
+    lines.join("\n")
 }

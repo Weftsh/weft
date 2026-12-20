@@ -19,6 +19,7 @@ mod bypass;
 mod call_signature;
 mod challenges;
 mod cli_login;
+mod cloud_sizes;
 mod clouds;
 mod cookies;
 mod dashboard;
@@ -113,6 +114,16 @@ fn agent_routes<S: Stores>(state: &AppState<S>) -> Router<AppState<S>> {
         .route_layer(middleware::from_fn_with_state(state.clone(), agent_caller::require_agent::<S>))
 }
 
+/// The cloud accounts' routes: connecting, disconnecting, scaling, the limit, and the server size.
+fn cloud_routes<S: Stores>() -> Router<AppState<S>> {
+    Router::new()
+        .route("/v1/clouds", get(clouds::list::<S>).post(clouds::connect::<S>))
+        .route("/v1/clouds/{provider}", delete(clouds::disconnect::<S>))
+        .route("/v1/clouds/{provider}/scaling", put(clouds::scaling::<S>))
+        .route("/v1/clouds/{provider}/limit", put(clouds::limit::<S>))
+        .merge(cloud_sizes::routes::<S>())
+}
+
 pub fn router<S: Stores>(state: AppState<S>) -> Router {
     let api = Router::new()
         .route("/v1/projects", post(projects::create::<S>).get(projects::list::<S>))
@@ -151,10 +162,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/servers/{id}/revoke-key", post(ssh_keys::revoke::<S>))
         .route("/v1/servers/{id}", delete(clouds::destroy_server::<S>))
         .route("/v1/servers/{id}/labels", put(servers::label::<S>))
-        .route("/v1/clouds", get(clouds::list::<S>).post(clouds::connect::<S>))
-        .route("/v1/clouds/{provider}", delete(clouds::disconnect::<S>))
-        .route("/v1/clouds/{provider}/scaling", put(clouds::scaling::<S>))
-        .route("/v1/clouds/{provider}/limit", put(clouds::limit::<S>))
+        .merge(cloud_routes::<S>())
         .route("/v1/activity", get(clouds::activity::<S>))
         .route("/v1/edge", get(edge::show::<S>).post(edge::enable::<S>).delete(edge::disable::<S>))
         .route("/v1/billing", get(billing::show::<S>))

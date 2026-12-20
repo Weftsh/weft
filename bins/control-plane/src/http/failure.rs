@@ -108,6 +108,8 @@ impl From<CloudError> for Failure {
             | CloudError::NoSuchRegion { .. }
             | CloudError::TokenRefused { .. }
             | CloudError::InvalidLimit(_)
+            | CloudError::InvalidSize(_)
+            | CloudError::NoSuchSize { .. }
             | CloudError::Provider(ProviderError::Refused(_) | ProviderError::Rejected(_)) => {
                 ErrorCode::InvalidInput
             }
