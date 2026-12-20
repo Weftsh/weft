@@ -214,7 +214,7 @@ pub enum Command {
     /// The team's own S3 bucket: where builds and snapshots are kept, so an app moves between servers
     #[command(subcommand)]
     Storage(StorageCommand),
-    /// One address for every app of the team, on two of its servers in a connected cloud, that survives either
+    /// One permanent address for every app of the team in a connected cloud, with automatic failover standby once a second server joins
     Edge(EdgeArgs),
     /// The team's plan on a hosted control plane: where it stands, a link to pay, and Stripe's portal
     Billing(crate::billing::BillingArgs),

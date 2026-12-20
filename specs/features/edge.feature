@@ -1,7 +1,8 @@
 Feature: Edge mode: one address for every app of a team, which survives a server
   A team whose servers are in a connected cloud account can give every app one address that never changes: the
-  provider's floating address, on two of its servers, the holder and the standby. Every name points at it, and when
-  the holder stops, the standby takes the address (decision 0086). Servers here are named by the memory each
+  provider's floating address, starting on one online production server (the holder) and automatically adding a
+  standby when a second online production server joins. Every name points at it, and when the holder stops, the
+  standby takes the address (decision 0086). Servers here are named by the memory each
   reported, since their ids come from a counter every scenario shares: "the 4096 MB server" stands for its id.
 
   Background:
@@ -25,18 +26,34 @@ Feature: Edge mode: one address for every app of a team, which survives a server
     And "main--shop.preview.test" resolves to 95.217.0.50
     And `weft activity` says once "edge mode is on: every app answers at 95.217.0.50, held by the 4096 MB server", each server by its id
 
-  Scenario: Edge mode needs two servers in the account that can hold the address
+  Scenario: Edge mode turns on with one server and automatically assigns a standby when a second server joins
     Given the servers Weft made in hetzner have called in with 4096 MB
+    And a server at 95.217.0.10 with 8192 MB is connected
+    And I ran `weft deploy shop`
+    And the server took its next job
+    When I run `weft edge enable --cloud hetzner`
+    Then it prints "every app answers at 95.217.0.50"
+    And it prints "held by the 4096 MB server, with nothing standing by (single-server mode", each server by its id
+    And the cloud routes 95.217.0.50 to the 4096 MB server
+    And "shop.weft.test" resolves to 95.217.0.50
+    And `weft activity` says once "edge mode is on: every app answers at 95.217.0.50, held by the 4096 MB server", each server by its id
+    When another server Weft made in hetzner calls in with 2048 MB
+    And Weft looks at its servers
+    Then `weft edge` says "held by the 4096 MB server, with the 2048 MB server standing by (HA standby active)", each server by its id
+    And the cloud routes 95.217.0.50 to the 4096 MB server
+    And `weft activity` says once "the 2048 MB server stands by for the edge address 95.217.0.50", each server by its id
+
+  Scenario: Edge mode needs at least one online production server in the account
     When I run `weft edge enable --cloud hetzner`
     Then the command fails with exit code 6
-    And it says "edge mode needs two of your servers in hetzner that are online and take production: 1 is"
+    And it says "edge mode needs at least one of your servers in hetzner that is online and takes production: none are"
     And the cloud holds no edge address of Weft's
 
   Scenario: A server connected over SSH cannot hold the address
     Given a server is connected
     When I run `weft edge enable --cloud hetzner`
     Then the command fails with exit code 6
-    And it says "edge mode needs two of your servers in hetzner that are online and take production: 0 are"
+    And it says "edge mode needs at least one of your servers in hetzner that is online and takes production: none are"
 
   Scenario: Edge mode is turned on only in a cloud account that is connected
     When I run `weft edge enable --cloud digitalocean`

@@ -1,5 +1,5 @@
-//! `edge.show`, `edge.enable` and `edge.disable` (decision 0086): one address for every app of the team, on two of
-//! its servers in a connected cloud account.
+//! `edge.show`, `edge.enable` and `edge.disable` (decision 0086): one permanent address for every app of the team
+//! in a connected cloud account, with automatic failover standby once a second server joins.
 
 use axum::Json;
 use axum::extract::State;

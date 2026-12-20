@@ -1,7 +1,7 @@
 //! A team's edge address (decision 0086, `specs/tla/EdgeAddress.tla`): an address the provider can move between
-//! servers, on two of the team's servers in one connected cloud account, the holder (to which the provider routes it)
-//! and the standby, which takes it when the holder stops. Which servers may hold it is the model's `Eligible`, and
-//! which a pass chooses its `Chosen`.
+//! servers in one connected cloud account, on the holder (to which the provider routes it) and, once a second
+//! eligible server is online, the standby, which takes it when the holder stops. Which servers may hold it is the
+//! model's `Eligible`, and which a pass chooses its `Chosen`.
 
 use core::net::IpAddr;
 use std::collections::{BTreeMap, BTreeSet};

@@ -425,7 +425,7 @@ Show edge mode: the one address every app of the team answers at, and the server
 
 ## `weft edge enable`
 
-Turn edge mode on: an address the cloud moves between two of the team's servers there, which every app answers at, and which survives either server.
+Turn edge mode on: one permanent address every app answers at, held by an online production server in the cloud account with automatic failover standby once a second joins.
 
 - HTTP: `POST /v1/edge`
 - MCP tool: `enable_edge`

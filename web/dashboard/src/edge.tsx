@@ -7,11 +7,11 @@
 // a pass chooses shows without reloading the page.
 
 import { call, type Cloud } from "@weft/sdk";
-import { Button, Confirm, Notice, Words } from "@weft/ui";
+import { Badge, Button, Confirm, Notice, Words } from "@weft/ui";
 import { useEffect, useState } from "react";
 
 import { providerName } from "./cloud-words.ts";
-import { standing, turnedOn } from "./edge-words.ts";
+import { edgeBadge, standing, turnedOn } from "./edge-words.ts";
 import { asApiError, useOperation } from "./use-operation.ts";
 
 export function EdgeAddress({ clouds }: { clouds: readonly Cloud[] }) {
@@ -25,6 +25,7 @@ export function EdgeAddress({ clouds }: { clouds: readonly Cloud[] }) {
   if (!read.data) return null;
   const { edge } = read.data;
   const on = edge !== undefined && edge.ending === undefined;
+  const status = edgeBadge(edge);
   const turnOn = async (cloud: string) => {
     setTurning(true);
     setSaid(undefined);
@@ -44,11 +45,14 @@ export function EdgeAddress({ clouds }: { clouds: readonly Cloud[] }) {
   };
   return (
     <section aria-labelledby="edge-heading" className="grid gap-3">
-      <h2 id="edge-heading" className="text-base font-semibold">
-        Edge address
-      </h2>
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 id="edge-heading" className="text-base font-semibold">
+          Edge address
+        </h2>
+        {status ? <Badge tone={status.tone}>{status.label}</Badge> : null}
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3">
-        <p className="min-w-0 flex-1 basis-80 text-sm">
+        <p className="min-w-0 flex-1 basis-60 break-words text-sm">
           <Words text={standing(edge)} />
         </p>
         {on ? (

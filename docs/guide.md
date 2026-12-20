@@ -206,11 +206,12 @@ spread, and a server whose agent is from before spreads gets none until it is up
 
 ### One address for every app (edge mode)
 
-With servers in a connected account, edge mode gives every app one address that survives a server (decision
-0086): `weft edge enable --cloud hetzner` takes a floating address from the provider (a Floating IP on Hetzner, a
-Reserved IP on DigitalOcean or Vultr) and puts it on the two servers there with the most room. The holder
-answers at it, the standby takes it when the holder goes offline or its router stops, and Weft's names point at
-it. A connection for an app on another of your servers is passed on whole by the holder, its TLS untouched, with
+With one or more online production servers in a connected account, edge mode gives every app one permanent address
+(decision 0086): `weft edge enable --cloud hetzner` takes a floating address from the provider (a Floating IP on
+Hetzner, a Reserved IP on DigitalOcean or Vultr) and puts it on the server there with the most room as the holder
+(and assigns the next server as standby when a second server is online, or automatically as soon as one joins).
+The holder answers at it, the standby takes it when the holder goes offline or its router stops, and Weft's names
+point at it. A connection for an app on another of your servers is passed on whole by the holder, its TLS untouched, with
 a PROXY header naming the visitor, so that app's firewall and access log see who it was. A production spread across
 servers (above) is passed to each server serving it in turn, connection by connection, and an edge server that runs it
 answers its own turns. `weft edge` says who

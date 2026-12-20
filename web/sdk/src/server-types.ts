@@ -1,6 +1,6 @@
 // The team's servers and the cloud accounts Weft makes them in, on the wire: each server as `weft servers list` shows
 // it, its SSH key, connecting and installing it, draining it (decision 0071), cloud accounts (decision 0023) and the
-// edge address on two of them (decision 0086).
+// edge address on them (decision 0086).
 // Kept apart from `types.ts` so each file holds one part of the API.
 
 import type { Domain } from "./domain-types.ts";
@@ -184,7 +184,7 @@ export interface CloudServerMade {
   readonly ipv4?: string;
 }
 
-/** `EdgeView`: the team's edge (decision 0086), one address every app answers at, on two of its servers in `cloud`. */
+/** `EdgeView`: the team's edge (decision 0086), one permanent address every app answers at in `cloud`, with automatic failover standby once a second server joins. */
 export interface Edge {
   readonly cloud: string;
   readonly address: string;

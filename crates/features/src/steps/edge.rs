@@ -182,6 +182,11 @@ async fn made_and_called_in(world: &mut Weft, list: String) {
     made(world, &list, WORKS).await;
 }
 
+#[when(regex = r"^another server Weft made in hetzner calls in with (\d+) MB$")]
+async fn another_made_and_called_in(world: &mut Weft, memory_mb: u64) {
+    made(world, &memory_mb.to_string(), WORKS).await;
+}
+
 /// Agents that take spreads (decision 0178).
 #[given(regex = r"^the servers Weft made in hetzner have called in with (.+) MB, taking spreads$")]
 async fn made_taking_spreads(world: &mut Weft, list: String) {

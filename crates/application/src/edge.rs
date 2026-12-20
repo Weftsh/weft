@@ -1,6 +1,7 @@
-//! A team's edge (decision 0086, `specs/tla/EdgeAddress.tla`): one address its provider moves between two of its
-//! servers in a connected cloud account, the holder (to which it is routed) and the standby. Turning it on asks the
-//! provider for the address and records it with the two servers chosen as placement chooses; turning it off points
+//! A team's edge (decision 0086, `specs/tla/EdgeAddress.tla`): one address its provider moves between its servers in
+//! a connected cloud account, the holder (to which it is routed) and, once a second eligible server is online, the
+//! standby. Turning it on asks the provider for the address and records it with the server (or two servers) chosen
+//! as placement chooses; turning it off points
 //! every name back at its server, and the address is given back once resolvers have let it go. Every half minute
 //! each team's edge is looked at (`Edge::pass`): a holder or standby that can no longer hold it is replaced by
 //! compare-and-set, judged against the servers as they stand, and the provider is brought to the record under the
@@ -32,8 +33,10 @@ fn label(team: &TeamId) -> String {
 pub enum EdgeError {
     #[error(transparent)]
     Clouds(#[from] CloudError),
-    #[error("edge mode needs two of your servers in {kind} that are online and take production: {}", count(*.fit))]
-    TooFew { kind: &'static str, fit: usize },
+    #[error(
+        "edge mode needs at least one of your servers in {kind} that is online and takes production: none are"
+    )]
+    TooFew { kind: &'static str },
     #[error("edge mode is on already: every app answers at {0}")]
     AlreadyOn(IpAddr),
     #[error("edge mode is turning off: {address} is given back at {at}, and it can be turned on again then")]
@@ -60,11 +63,6 @@ impl From<ActivityStoreError> for EdgeError {
     fn from(error: ActivityStoreError) -> Self {
         Self::Unavailable(error.to_string())
     }
-}
-
-/// "1 is", "0 are".
-fn count(fit: usize) -> String {
-    if fit == 1 { "1 is".to_owned() } else { format!("{fit} are") }
 }
 
 /// One team's edge, read and changed with that team's account and log.
@@ -121,9 +119,9 @@ where
         Ok(Sorted { fit, unfit, made })
     }
 
-    /// Turns edge mode on in `kind`'s account: an address from the provider, on the two servers there with the most
-    /// room that may hold it, routed to the first. Refused with fewer than two such servers, and while the team has
-    /// an edge already.
+    /// Turns edge mode on in `kind`'s account: an address from the provider, on the server there with the most room
+    /// that may hold it (and a standby from the next fit server, when one exists), routed to the holder. Refused
+    /// when no server in the account can hold it, and while the team has an edge already.
     pub async fn enable(
         &self,
         provider: &impl ComputeProvider,
@@ -134,8 +132,8 @@ where
         }
         let (account, token) = self.cloud().account(kind).await?;
         let sorted = self.sorted(kind).await?;
-        let (Some(holder), Some(standby)) = choose(None, None, &sorted.fit) else {
-            return Err(EdgeError::TooFew { kind: kind.as_str(), fit: sorted.fit.len() });
+        let (Some(holder), standby) = choose(None, None, &sorted.fit) else {
+            return Err(EdgeError::TooFew { kind: kind.as_str() });
         };
         let refused = |error| EdgeError::Provider { kind: kind.as_str(), error };
         let address =
@@ -146,7 +144,7 @@ where
             address_id: address.id.clone(),
             address: address.address,
             holder: Some(holder.clone()),
-            standby: Some(standby.clone()),
+            standby: standby.clone(),
             revision: 0,
             since: self.clock.now(),
             ending: None,
@@ -164,7 +162,7 @@ where
                 });
             }
         };
-        let (what, why) = turned_on(started.address, &holder, Some(&standby));
+        let (what, why) = turned_on(started.address, &holder, standby.as_ref());
         self.log(what, why).await?;
         // A route that fails now is made by the next pass.
         let _ = self.reconcile(provider, &token, &sorted.made).await;
