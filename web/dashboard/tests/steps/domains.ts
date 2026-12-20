@@ -92,10 +92,13 @@ Then(
       ["name", name],
       ["value", value],
     ] as const) {
-      await table
-        .getByRole("button", { name: `Copy the ${field} of the ${type} record for ${domain}`, exact: true })
-        .click();
-      await expect(table.getByRole("status").filter({ hasText: "Copied." })).toHaveCount(1);
+      const button = table.getByRole("button", {
+        name: `Copy the ${field} of the ${type} record for ${domain}`,
+        exact: true,
+      });
+      await button.click();
+      // The status beside this button: an earlier Copy's "Copied." stays beside its own button.
+      await expect(button.locator("xpath=following-sibling::*[@role='status']")).toHaveText("Copied.");
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(text);
     }
   },
