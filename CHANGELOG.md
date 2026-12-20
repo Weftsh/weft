@@ -5,6 +5,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+## 0.1.2 (2026-12-20)
+
 ### Site
 
 - weft.sh calls Weft open code, source-available under FSL-1.1-ALv2: the code is open to read, and anyone can self-host it. The home page's description and badge, the "No lock-in, ever" feature, the answers on Weft going away and on switching to self-host, and `llms.txt` said otherwise, as did the README's licence section's silence and the working guide. A site scenario reads every page, its title and meta tags, the Markdown the site serves, and the repository's own copy (the site, the dashboard, the README, the guides, the skill and the working guide), and fails if any of it calls Weft open source.
