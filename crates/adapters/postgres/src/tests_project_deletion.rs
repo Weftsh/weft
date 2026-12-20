@@ -69,12 +69,42 @@ async fn project(stores: &PgStores, id: &str, name: &str) {
         .unwrap();
 }
 
+/// The literal count of each table's rows for a project, by id or, for agent tokens, by name.
+const COUNTS: &[(&str, &str)] = &[
+    ("revisions", "SELECT count(*) FROM revisions WHERE project = $1"),
+    ("aliases", "SELECT count(*) FROM aliases WHERE project = $1"),
+    ("jobs", "SELECT count(*) FROM jobs WHERE project = $1"),
+    ("env_vars", "SELECT count(*) FROM env_vars WHERE project = $1"),
+    ("log_lines", "SELECT count(*) FROM log_lines WHERE project = $1"),
+    ("build_log_lines", "SELECT count(*) FROM build_log_lines WHERE project = $1"),
+    ("domains", "SELECT count(*) FROM domains WHERE project = $1"),
+    ("bypass_tokens", "SELECT count(*) FROM bypass_tokens WHERE project = $1"),
+    ("placements", "SELECT count(*) FROM placements WHERE project = $1"),
+    ("metric_minutes", "SELECT count(*) FROM metric_minutes WHERE project = $1"),
+    ("uptime_checks", "SELECT count(*) FROM uptime_checks WHERE project = $1"),
+    ("uptime_standing", "SELECT count(*) FROM uptime_standing WHERE project = $1"),
+    ("uptime_outages", "SELECT count(*) FROM uptime_outages WHERE project = $1"),
+    ("background_jobs", "SELECT count(*) FROM background_jobs WHERE project = $1"),
+    ("moves", "SELECT count(*) FROM moves WHERE project = $1"),
+    ("disk_writes", "SELECT count(*) FROM disk_writes WHERE project = $1"),
+    ("uploads", "SELECT count(*) FROM uploads WHERE project = $1"),
+    ("app_states", "SELECT count(*) FROM app_states WHERE project = $1"),
+    ("network_projects", "SELECT count(*) FROM network_projects WHERE project = $1"),
+    ("spreads", "SELECT count(*) FROM spreads WHERE project = $1"),
+    ("share_links", "SELECT count(*) FROM share_links WHERE project = $1"),
+    ("app_key_rotations", "SELECT count(*) FROM app_key_rotations WHERE project = $1"),
+    ("app_key_given", "SELECT count(*) FROM app_key_given WHERE project = $1"),
+    ("abuse_reports", "SELECT count(*) FROM abuse_reports WHERE project = $1"),
+    ("takedowns", "SELECT count(*) FROM takedowns WHERE project = $1"),
+    ("api_tokens", "SELECT count(*) FROM api_tokens WHERE agent_project = $1"),
+];
+
 /// How many rows `table` keeps for `project`, by id or, for agent tokens, by name.
 async fn kept(stores: &PgStores, table: &str, project: &str, name: &str) -> i64 {
-    let (column, value) = if table == "api_tokens" { ("agent_project", name) } else { ("project", project) };
-    let sql = format!("SELECT count(*) FROM {table} WHERE {column} = $1");
-    let (count,): (i64,) =
-        sqlx::query_as(sqlx::AssertSqlSafe(sql)).bind(value).fetch_one(&stores.pool).await.unwrap();
+    let counts =
+        COUNTS.iter().find(|(named, _)| *named == table).unwrap_or_else(|| panic!("no count for {table}"));
+    let value = if table == "api_tokens" { name } else { project };
+    let (count,): (i64,) = sqlx::query_as(counts.1).bind(value).fetch_one(&stores.pool).await.unwrap();
     count
 }
 
