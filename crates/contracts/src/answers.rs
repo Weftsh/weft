@@ -15,8 +15,8 @@ use crate::{
     DeploymentView, DomainList, DomainRemoved, DomainView, EdgeShown, EdgeView, EnvChanged, EnvList,
     EnvValues, FirewallView, GitHubRepositories, ImportReport, InstallScript, JobList, JobView, KeyRevoked,
     KeyRotated, LogView, MemberAdded, MemberList, MemberRemoved, MetricsView, NetworkDeleted, NetworkView,
-    PortalLink, ProjectView, ReportDismissed, Restored, RolloutView, RouterLinks, RunOutput, RunView,
-    SecretKeyView, ServerConnected, ServerDiagnosis, ServerDrained, ServerInstalled, ServerRemoved,
+    PortalLink, ProjectDeleted, ProjectView, ReportDismissed, Restored, RolloutView, RouterLinks, RunOutput,
+    RunView, SecretKeyView, ServerConnected, ServerDiagnosis, ServerDrained, ServerInstalled, ServerRemoved,
     ServerUndrained, ServerView, ShareLinkList, ShareLinkRevoked, ShareLinkView, SignedBlob, SizesView,
     StoragePolicy, StorageStatus, TakedownView, TokenCreated, TokenRevoked, TokenView, UploadView,
     UptimeView, WhoAmI,
@@ -153,6 +153,7 @@ pub const ANSWERS: &[Answer] = &[
     Answer { id: "projects.list", statuses: &[200], body: many::<ProjectView>(), dry_run: None },
     Answer { id: "projects.get", statuses: &[200], body: one::<ProjectView>(), dry_run: None },
     Answer { id: "projects.update", statuses: &[200], body: one::<ProjectView>(), dry_run: None },
+    Answer { id: "projects.delete", statuses: &[200], body: one::<ProjectDeleted>(), dry_run: None },
     Answer {
         id: "deployments.create",
         statuses: &[202],

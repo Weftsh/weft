@@ -107,8 +107,7 @@ fn domains_and_bypass(done: &Done) -> String {
 
 pub(crate) fn text(done: &Done) -> String {
     match done {
-        Done::Created(project) => format!("Created {}\n{}", project.name, crate::project_words::details(project)),
-        Done::Project(project) => format!("{}\n{}", project.name, crate::project_words::details(project)),
+        Done::Created(_) | Done::Project(_) | Done::ProjectDeleted(_) => projects_said(done),
         Done::Updated(project, changed) => crate::changes::updated(project, changed, &crate::project_words::details(project)),
         Done::Projects(projects) if projects.is_empty() => {
             "No projects yet. Create one with `weft projects create <name> --repo <owner/name>`.".to_owned()
@@ -226,6 +225,7 @@ pub(crate) fn json(done: &Done) -> String {
             serde_json::to_string_pretty(project)
         }
         Done::Projects(projects) => serde_json::to_string_pretty(projects),
+        Done::ProjectDeleted(gone) => serde_json::to_string_pretty(gone),
         Done::Deploying(_, d) | Done::Live(_, d) => serde_json::to_string_pretty(d),
         Done::DeployPlan(_, plan) => serde_json::to_string_pretty(plan),
         Done::Folder(done) => crate::deploy::json(done),
@@ -364,3 +364,28 @@ fn members(list: &MemberList) -> String {
 #[cfg(test)]
 #[path = "output_tests.rs"]
 mod tests;
+
+/// What `weft projects delete` says: that the project is gone, and each custom domain that pointed at it.
+fn deleted(gone: &weft_contracts::ProjectDeleted) -> String {
+    let mut lines = vec![format!(
+        "Deleted {}. Its deployments, variables and domains are gone, its apps stop within seconds, and its servers \
+         get their memory back.",
+        gone.name
+    )];
+    for domain in &gone.domains {
+        lines.push(format!("{domain} pointed at it: remove its DNS record."));
+    }
+    lines.join("\n")
+}
+
+/// A project created, shown, or deleted.
+fn projects_said(done: &Done) -> String {
+    match done {
+        Done::Created(project) => {
+            format!("Created {}\n{}", project.name, crate::project_words::details(project))
+        }
+        Done::Project(project) => format!("{}\n{}", project.name, crate::project_words::details(project)),
+        Done::ProjectDeleted(gone) => deleted(gone),
+        _ => String::new(),
+    }
+}

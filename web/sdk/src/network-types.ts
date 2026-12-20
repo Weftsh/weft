@@ -17,3 +17,11 @@ export interface NetworkDeleted {
   /** Whether the team had it. */
   readonly deleted: boolean;
 }
+
+/** `ProjectDeleted`: what deleting a project did (decision 0193). */
+export interface ProjectDeleted {
+  /** The project's name, free again for a new project. */
+  readonly name: string;
+  /** The custom domains that pointed at it, which now point at nothing. */
+  readonly domains: readonly string[];
+}

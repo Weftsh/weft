@@ -97,6 +97,13 @@ impl BackgroundJobStore for MemoryBackgroundJobs {
     }
 }
 
+impl MemoryBackgroundJobs {
+    /// Forgets the project's background jobs, for deleting it (decision 0193).
+    pub fn forget_project(&self, project: &ProjectId) {
+        lock(&self.jobs).retain(|job| &job.project != project);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

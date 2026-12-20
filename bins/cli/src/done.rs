@@ -23,6 +23,8 @@ pub(crate) enum Done {
     Created(ProjectView),
     Project(ProjectView),
     Projects(Vec<ProjectView>),
+    /// A project deleted, and the custom domains that pointed at it.
+    ProjectDeleted(weft_contracts::ProjectDeleted),
     /// A project changed, and which of its settings were asked to: they apply at different times.
     Updated(ProjectView, Changed),
     Deploying(String, DeploymentView),

@@ -1,0 +1,158 @@
+//! Deleting a project on Postgres (decision 0193): it and every row kept for it go, in one transaction, and nothing
+//! of another project does.
+
+use weft_domain::{ProjectSlug, TeamId};
+use weft_ports::ProjectStore;
+
+use super::{fresh, run};
+use crate::PgStores;
+use crate::project_deletion::BY_ID;
+
+/// One row for `project` (`prj_...`) in every table that keeps rows of a project, and an agent token for `name`.
+async fn fill(stores: &PgStores, project: &str, name: &str) {
+    let statements = [
+        "INSERT INTO revisions (id, project, branch, status, created_at) VALUES ('rev_' || $1, $1, 'main', 'ready', 1)",
+        "INSERT INTO aliases (project, current, previous, keep, version) VALUES ($1, 'rev_' || $1, '{}', 3, 1)",
+        "INSERT INTO jobs (id, work_key, kind, project, revision, repo, branch, state, attempts, max_attempts, \
+         renewals, max_renewals, created_at) VALUES ('job_' || $1, 'work_' || $1, 'build', $1, 'rev_' || $1, \
+         'acme/shop', 'main', 'queued', 0, 1, 0, 1, 1)",
+        "INSERT INTO env_vars (project, name, target, sealed, updated_at) VALUES ($1, 'API_URL', 'production', '\\x00', 1)",
+        "INSERT INTO log_lines (project, revision, process, at, text) VALUES ($1, 'rev_' || $1, 'web', 1, 'hello')",
+        "INSERT INTO build_log_lines (project, revision, at, text) VALUES ($1, 'rev_' || $1, 1, 'built')",
+        "INSERT INTO domains (domain, project) VALUES ($2 || '.example.com', $1)",
+        "INSERT INTO bypass_tokens (id, project, digest, scope, created_at) VALUES ('byp_' || $1, $1, 'd_' || $1, 'previews', 1)",
+        "INSERT INTO placements (project, environment, server, memory_mb, placed_at) VALUES ($1, 'production', 'srv_1', 512, 1)",
+        "INSERT INTO metric_minutes (project, revision, server, minute, requests, ok, redirects, client_errors, \
+         server_errors, p50_us, p95_us, bytes_out) VALUES ($1, 'rev_' || $1, 'srv_1', 1, 1, 1, 0, 0, 0, 1, 1, 1)",
+        "INSERT INTO uptime_checks (project, minute) VALUES ($1, 1)",
+        "INSERT INTO uptime_standing (project, down, since, fails, last_minute) VALUES ($1, false, 1, 0, 1)",
+        "INSERT INTO uptime_outages (project, started, reason) VALUES ($1, 1, 'down')",
+        "INSERT INTO background_jobs (id, team, project, path, payload, created_at, state, attempts, max_attempts) \
+         VALUES ('bgj_' || $1, 'team_default', $1, '/', '', 1, 'waiting', 0, 1)",
+        "INSERT INTO moves (id, team, project, environment, from_server, to_server, memory_mb, phase, cause, \
+         booked_at, changed_at) VALUES ('mov_' || $1, 'team_default', $1, 'production', 'srv_1', 'srv_2', 512, 'done', 'drain', 1, 1)",
+        "INSERT INTO disk_writes (project, revision, server, writes, at) VALUES ($1, 'rev_' || $1, 'srv_1', '{}', 1)",
+        "INSERT INTO uploads (id, team, project, bytes, sha256, place, created_at) VALUES ('upl_' || $1, 'team_default', $1, 1, 's', 'bucket', 1)",
+        "INSERT INTO app_state_words (server, team, at) VALUES ('srv_1', 'team_default', 1) ON CONFLICT DO NOTHING",
+        "INSERT INTO app_states (server, project, revision, awake) VALUES ('srv_1', $1, 'rev_' || $1, 'running')",
+        "INSERT INTO networks (team, name) VALUES ('team_default', 'pair') ON CONFLICT DO NOTHING",
+        "INSERT INTO network_projects (team, network, project) VALUES ('team_default', 'pair', $1)",
+        "INSERT INTO spreads (team, project, server, memory_mb, phase, made_at) VALUES ('team_default', $1, 'srv_2', 512, 'serving', 1)",
+        "INSERT INTO share_links (id, project, branch, made_by, made_at, expires_at) VALUES ('shl_' || $1, $1, 'main', 'octocat', 1, 2)",
+        "INSERT INTO app_key_rotations (project, generation, rotated_by, rotated_at) VALUES ($1, 1, 'octocat', 1)",
+        "INSERT INTO app_key_given (project, revision, generation) VALUES ($1, 'rev_' || $1, 1)",
+        "INSERT INTO abuse_reports (id, url, host, project, team, reason, details, reporter, times, first_at, last_at, \
+         state) VALUES ('abr_' || $1, 'https://x', 'x', $1, 'team_default', 'spam', '', 'r', 1, 1, 1, 'open')",
+        "INSERT INTO takedowns (project, down, cleared, taken_by, reason, taken_at) VALUES ($1, false, true, 'op', 'spam', 1)",
+    ];
+    for statement in statements {
+        let query = sqlx::query(statement).bind(project);
+        let query = if statement.contains("$2") { query.bind(name) } else { query };
+        query.execute(&stores.pool).await.unwrap_or_else(|e| panic!("{statement}: {e}"));
+    }
+    sqlx::query(
+        "INSERT INTO api_tokens (id, digest, login, created_at, agent_name, agent_project, agent_reach, team) \
+         VALUES ('tok_' || $1, 'digest_' || $1, 'octocat', 1, 'claude', $1, 'production', 'team_default')",
+    )
+    .bind(name)
+    .execute(&stores.pool)
+    .await
+    .unwrap();
+}
+
+async fn project(stores: &PgStores, id: &str, name: &str) {
+    sqlx::query("INSERT INTO projects (id, team, name, repo, created_at) VALUES ($1, 'team_default', $2, 'acme/x', 1)")
+        .bind(id)
+        .bind(name)
+        .execute(&stores.pool)
+        .await
+        .unwrap();
+}
+
+/// How many rows `table` keeps for `project`, by id or, for agent tokens, by name.
+async fn kept(stores: &PgStores, table: &str, project: &str, name: &str) -> i64 {
+    let (column, value) = if table == "api_tokens" { ("agent_project", name) } else { ("project", project) };
+    let sql = format!("SELECT count(*) FROM {table} WHERE {column} = $1");
+    let (count,): (i64,) =
+        sqlx::query_as(sqlx::AssertSqlSafe(sql)).bind(value).fetch_one(&stores.pool).await.unwrap();
+    count
+}
+
+const TABLES: &[&str] = &[
+    "revisions",
+    "aliases",
+    "jobs",
+    "env_vars",
+    "log_lines",
+    "build_log_lines",
+    "domains",
+    "bypass_tokens",
+    "placements",
+    "metric_minutes",
+    "uptime_checks",
+    "uptime_standing",
+    "uptime_outages",
+    "background_jobs",
+    "moves",
+    "disk_writes",
+    "uploads",
+    "app_states",
+    "network_projects",
+    "spreads",
+    "share_links",
+    "app_key_rotations",
+    "app_key_given",
+    "abuse_reports",
+    "takedowns",
+    "api_tokens",
+];
+
+#[test]
+fn deleting_a_project_takes_every_row_kept_for_it_and_nothing_of_another() {
+    run(async {
+        let (stores, ()) = fresh().await;
+        project(&stores, "prj_shop", "shop").await;
+        project(&stores, "prj_blog", "blog").await;
+        fill(&stores, "prj_shop", "shop").await;
+        fill(&stores, "prj_blog", "blog").await;
+        let team = TeamId::parse("team_default").unwrap();
+        let gone = stores.delete_project(&team, &ProjectSlug::parse("shop").unwrap()).await.unwrap();
+        assert_eq!(gone.expect("shop was there").domains, vec!["shop.example.com".to_owned()]);
+        for table in TABLES {
+            assert_eq!(kept(&stores, table, "prj_shop", "shop").await, 0, "{table} still keeps rows of shop");
+            assert_eq!(kept(&stores, table, "prj_blog", "blog").await, 1, "{table} lost rows of blog");
+        }
+        assert!(stores.by_id(&weft_domain::ProjectId::parse("prj_shop").unwrap()).await.unwrap().is_none());
+        assert!(stores.by_id(&weft_domain::ProjectId::parse("prj_blog").unwrap()).await.unwrap().is_some());
+        // Deleting it again, or another team's, finds nothing.
+        assert!(stores.delete_project(&team, &ProjectSlug::parse("shop").unwrap()).await.unwrap().is_none());
+        let other = TeamId::parse("team_other").unwrap();
+        assert!(stores.delete_project(&other, &ProjectSlug::parse("blog").unwrap()).await.unwrap().is_none());
+    });
+}
+
+/// Every table with a column naming a project is one deletion clears: a new such table fails here until it is.
+#[test]
+fn every_table_that_names_a_project_is_cleared_when_it_is_deleted() {
+    run(async {
+        let (stores, ()) = fresh().await;
+        let named: Vec<(String,)> = sqlx::query_as(
+            "SELECT table_name::text FROM information_schema.columns WHERE table_schema = 'public' \
+             AND column_name IN ('project', 'agent_project') ORDER BY table_name",
+        )
+        .fetch_all(&stores.pool)
+        .await
+        .unwrap();
+        let cleared: Vec<&str> = BY_ID
+            .iter()
+            .map(|statement| statement.split_whitespace().nth(2).unwrap())
+            .chain(["api_tokens"])
+            .collect();
+        for (table,) in named {
+            assert!(
+                cleared.contains(&table.as_str()),
+                "{table} keeps rows of a project, and deleting it leaves them"
+            );
+        }
+    });
+}

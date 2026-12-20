@@ -85,6 +85,16 @@ impl JobQueue for MemoryJobs {
     }
 }
 
+impl MemoryJobs {
+    /// Forgets the project's builds and runs, for deleting it (decision 0193).
+    pub fn forget_project(&self, project: &weft_domain::ProjectId) {
+        crate::lock(&self.0).retain(|job| match &job.kind {
+            weft_domain::JobKind::Build { project: of, .. }
+            | weft_domain::JobKind::Run { project: of, .. } => of != project,
+        });
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

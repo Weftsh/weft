@@ -29,6 +29,13 @@ impl EnvStore for MemoryEnv {
     }
 }
 
+impl MemoryEnv {
+    /// Forgets the project's variables, for deleting it (decision 0193).
+    pub fn forget_project(&self, project: &ProjectId) {
+        lock(&self.values).retain(|(of, _, _), _| of != project);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

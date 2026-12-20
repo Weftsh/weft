@@ -94,6 +94,15 @@ impl LogStore for MemoryLogs {
     }
 }
 
+impl MemoryLogs {
+    /// Forgets the project's logs and its builds' logs, for deleting it (decision 0193).
+    pub fn forget_project(&self, project: &weft_domain::ProjectId) {
+        let mut data = lock(&self.data);
+        data.streams.remove(project);
+        data.builds.remove(project);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

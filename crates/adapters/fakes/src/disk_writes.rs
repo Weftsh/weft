@@ -52,6 +52,13 @@ impl DiskWriteStore for MemoryDiskWrites {
     }
 }
 
+impl MemoryDiskWrites {
+    /// Forgets what the project's apps wrote to disks, for deleting it (decision 0193).
+    pub fn forget_project(&self, project: &ProjectId) {
+        lock(&self.projects).remove(project);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

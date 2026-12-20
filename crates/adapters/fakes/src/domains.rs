@@ -53,6 +53,18 @@ impl DomainStore for MemoryDomains {
     }
 }
 
+impl MemoryDomains {
+    /// Forgets the custom domains that pointed at the project, for deleting it (decision 0193), and returns them.
+    pub fn forget_project(&self, project: &ProjectId) -> Vec<String> {
+        let mut owners = lock(&self.owners);
+        let mut gone: Vec<String> =
+            owners.iter().filter(|(_, of)| *of == project).map(|(domain, _)| domain.to_string()).collect();
+        gone.sort();
+        owners.retain(|_, of| of != project);
+        gone
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

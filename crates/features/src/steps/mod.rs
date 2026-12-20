@@ -65,6 +65,7 @@ mod placement;
 pub(crate) mod pool;
 pub(crate) mod preview_sign_in;
 pub(crate) mod programs;
+mod project_deletion;
 pub(crate) mod projects;
 mod pull_requests;
 mod push;

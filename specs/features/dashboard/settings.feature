@@ -155,3 +155,15 @@ Feature: The dashboard: a project's settings
     When I open the build settings
     Then axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
+
+  Scenario: A member deletes a project from its settings, after typing its name
+    Given the team has a project "gone-soon" from "acme/gone-soon"
+    When I open the settings of "gone-soon" signed in as "octocat"
+    And I start deleting the project "gone-soon"
+    Then deleting stays shut until "gone-soon" is typed
+    And deleting is marked for a person to confirm
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+    When I type "gone-soon" and delete the project
+    Then I see "Deleted gone-soon."
+    And the API no longer has a project "gone-soon"

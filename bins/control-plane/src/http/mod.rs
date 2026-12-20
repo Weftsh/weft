@@ -128,6 +128,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
     let api = Router::new()
         .route("/v1/projects", post(projects::create::<S>).get(projects::list::<S>))
         .route("/v1/projects/{name}", get(projects::show::<S>).put(projects::update::<S>))
+        .route("/v1/projects/{name}", delete(projects::delete::<S>))
         .merge(access::routes::<S>())
         .merge(share_links::routes::<S>())
         .merge(production_key::routes::<S>())

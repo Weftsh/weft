@@ -124,3 +124,17 @@ pub(crate) const UPDATE: Operation = Operation {
         DOCKERFILE_PATH,
     ],
 };
+
+/// Deleting a project (decision 0193): guarded as production's, as every operation on a project's path is, and held
+/// further by the control plane to a person or the operator, so no agent token deletes a project.
+pub(crate) const DELETE: Operation = Operation {
+    id: "projects.delete",
+    guard: Guard::Production,
+    method: Method::Delete,
+    path: "/v1/projects/{name}",
+    cli: &["projects", "delete"],
+    mcp_tool: "delete_project",
+    summary: "Delete a project: its deployments, variables, domains and the rest go with it, its apps stop, and its \
+              servers get their memory back; a person or the operator only, never an agent token",
+    inputs: &[PROJECT],
+};

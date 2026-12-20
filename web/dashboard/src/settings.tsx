@@ -6,7 +6,8 @@
 // vercel.json in that folder, or the framework Weft finds there, and the project's own build settings fill what
 // vercel.json leaves unset (decision 0098, build-settings.tsx); each deploy lists what it did not apply. Then when the
 // project's apps freeze once nobody opens them, changed at once (freeze.tsx), and last production's own key, rotated
-// when it leaked (decision 0187, production-key.tsx).
+// when it leaked (decision 0187, production-key.tsx). Under that, the project is deleted, after typing its name, as
+// `weft projects delete` does (decision 0193, delete-project.tsx).
 
 import { call, type Project } from "@weft/sdk";
 import { Words } from "@weft/ui";
@@ -15,6 +16,7 @@ import { BuildSettings } from "./build-settings.tsx";
 import { buildsWith } from "./build-words.ts";
 import { FreezeSettings } from "./freeze.tsx";
 import { freezes } from "./freeze-words.ts";
+import { DeleteProject } from "./delete-project.tsx";
 import { ProductionKey } from "./production-key.tsx";
 import { Setting } from "./setting.tsx";
 import { SettingField } from "./setting-field.tsx";
@@ -99,6 +101,7 @@ export function Settings({ project, onChanged }: { project: Project; onChanged: 
         </Setting>
       ) : null}
       <ProductionKey project={project} onChanged={onChanged} />
+      <DeleteProject project={project} />
     </ul>
   );
 }

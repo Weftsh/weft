@@ -35,6 +35,13 @@ impl BypassStore for MemoryBypass {
     }
 }
 
+impl MemoryBypass {
+    /// Forgets the project's bypass tokens, for deleting it (decision 0193).
+    pub fn forget_project(&self, project: &ProjectId) {
+        lock(&self.tokens).retain(|(of, _)| of != project);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

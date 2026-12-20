@@ -1,0 +1,26 @@
+# 0193: a project is deleted with everything kept for it
+
+Date: 2026-12-20. Status: accepted. Adds to decisions 0024 (placement), 0030 (agent tokens) and 0042 (the dashboard).
+
+## Question
+
+A project could be made but not deleted: a throwaway app, or one made by mistake, stayed, kept its name, and kept
+its apps on their servers with the memory they reserved there. Removing it by hand from the database would leave rows
+behind in the tables that name a project, and a new project given the name could meet them, or the agent tokens made
+for the old one, which reach a project by name.
+
+## Decision
+
+- **One operation**: `projects.delete`, `DELETE /v1/projects/{name}`, `weft projects delete <name>`, and a Delete
+  project line last on the dashboard's Settings tab, confirmed by typing the project's name. It is the team's own, as
+  making a project is (`Guard::Team`): a person or the operator, never an agent token, even one that reaches the
+  project's production.
+- **Everything kept for it goes, in one transaction** on Postgres: revisions, aliases, jobs, variables, logs, build
+  logs, domains, bypass tokens, placements, metrics, uptime, background jobs, moves, disk writes, uploads, app states,
+  network memberships, spreads, share links, production key rotations, abuse reports, takedowns, and the agent tokens
+  made for the project by name. The project row is locked first. A test reads every table with a column naming a
+  project from the schema, and fails if deleting leaves one out, so a new such table cannot be forgotten.
+- **Servers clean up on their next routing table**: the deleted project is no longer in it, so each agent stops its
+  processes, frozen ones included, forgets what it froze, and the router stops answering for it; its placements are
+  gone, so its servers have the memory it reserved free again.
+- **The answer** names the project and the custom domains that pointed at it, so their DNS records can be removed.

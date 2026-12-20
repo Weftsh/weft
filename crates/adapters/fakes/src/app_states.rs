@@ -35,6 +35,15 @@ impl AppStateStore for MemoryAppStates {
     }
 }
 
+impl MemoryAppStates {
+    /// Forgets what servers said of the project's apps, for deleting it (decision 0193).
+    pub fn forget_project(&self, project: &weft_domain::ProjectId) {
+        for (_, said) in lock(&self.servers).values_mut() {
+            said.apps.retain(|app| &app.project != project);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

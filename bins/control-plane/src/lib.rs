@@ -36,6 +36,7 @@ pub mod moving;
 pub mod names;
 mod names_settings;
 pub mod offline;
+mod project_deletion;
 mod pull_requests;
 mod refusals;
 pub mod rekeying;

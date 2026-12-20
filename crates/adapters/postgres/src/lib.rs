@@ -33,6 +33,7 @@ mod migrate;
 mod moves;
 mod networks;
 mod pool;
+mod project_deletion;
 mod projects;
 mod rollouts;
 mod sealed;

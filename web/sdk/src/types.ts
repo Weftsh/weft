@@ -11,7 +11,7 @@ import type { Domain, DomainTarget } from "./domain-types.ts";
 import type { EnvChanged, EnvVar } from "./env-types.ts";
 import type { Job, JobList } from "./job-types.ts";
 import type { MetricsView, UptimeView } from "./metrics-types.ts";
-import type { Network, NetworkDeleted } from "./network-types.ts";
+import type { Network, NetworkDeleted, ProjectDeleted } from "./network-types.ts";
 import type { RouterLink } from "./router-link.ts";
 import type {
   Cloud,
@@ -381,6 +381,7 @@ interface Known extends AccessAnswers, AppKeyAnswers {
   "networks.show": Network;
   "networks.create": Network;
   "networks.delete": NetworkDeleted;
+  "projects.delete": ProjectDeleted;
   "networks.add": Network;
   "networks.remove": Network;
   "networks.previews_reach_production": Network;

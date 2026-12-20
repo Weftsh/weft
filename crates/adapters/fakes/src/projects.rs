@@ -131,6 +131,13 @@ impl ProjectStore for MemoryProjects {
     }
 }
 
+impl MemoryProjects {
+    /// Forgets the team's project `name`, for deleting it (decision 0193); `None` when the team has none.
+    pub fn forget_project(&self, team: &TeamId, name: &ProjectSlug) -> Option<Project> {
+        lock(&self.0).remove(&(team.clone(), name.clone()))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -8,6 +8,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 ### Site
 
 - weft.sh calls Weft open code, source-available under FSL-1.1-ALv2: the code is open to read, and anyone can self-host it. The home page's description and badge, the "No lock-in, ever" feature, the answers on Weft going away and on switching to self-host, and `llms.txt` said otherwise, as did the README's licence section's silence and the working guide. A site scenario reads every page, its title and meta tags, the Markdown the site serves, and the repository's own copy (the site, the dashboard, the README, the guides, the skill and the working guide), and fails if any of it calls Weft open source.
+### Projects
+
+- `weft projects delete <name>` (`DELETE /v1/projects/{name}`, and a Delete project line last on the dashboard's Settings tab, confirmed by typing the name) deletes a project with everything kept for it: its deployments, variables, custom domains, logs and the rest, and the agent tokens made for it. Its servers stop its apps, frozen ones too, stop answering for it, and get back the memory it reserved on them. Its name is free again. Only a person or the operator deletes a project, never an agent token (decision 0193).
 
 ### Environment variables
 
