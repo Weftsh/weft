@@ -268,3 +268,6 @@ fn takes_its_reserve_again_only_where_that_leaves_the_disk_above_its_floor() {
     agent.look_at_disk();
     assert!(reserve.is_file(), "taken again once that leaves the disk above its floor");
 }
+
+#[path = "image_prune_tests.rs"]
+mod image_prune_tests;

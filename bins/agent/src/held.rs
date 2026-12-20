@@ -123,6 +123,9 @@ impl Agent {
             Err(TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
             Err(TryLockError::WouldBlock) => None,
         };
+        if free.is_some() {
+            self.prune_images_if_due();
+        }
         if let Some(_free) = free
             && let Some(table) = self.last_routes()
         {

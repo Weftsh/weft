@@ -6,7 +6,10 @@
 //! (the project's build variables, secrets among them) go to it in a file only its user can read, never on its
 //! command line, and its environment is the agent's minus everything else (its token among it).
 
+mod prune;
 mod run;
+
+use std::sync::Arc;
 
 use std::io::Write;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -42,22 +45,34 @@ const PASSED_THROUGH: [&str; 17] = [
 #[derive(Debug, Clone)]
 pub struct Buildah {
     program: PathBuf,
+    builds: Arc<prune::Builds>,
 }
 
 impl Default for Buildah {
     fn default() -> Self {
-        Self { program: PathBuf::from("buildah") }
+        Self { program: PathBuf::from("buildah"), builds: Self::with_builds(PathBuf::from("buildah")) }
     }
 }
 
 impl Buildah {
+    /// buildah at `program`, for a test that runs it against a store of its own.
+    #[cfg(test)]
+    fn at(program: PathBuf) -> Self {
+        Self { builds: Self::with_builds(program.clone()), program }
+    }
+
     /// Whether buildah can be run here.
     pub fn available(&self) -> bool {
         self.command().arg("--version").output().is_ok_and(|out| out.status.success())
     }
 
     fn command(&self) -> Command {
-        let mut command = Command::new(&self.program);
+        Self::command_for(&self.program)
+    }
+
+    /// buildah at `program`, given only what it may see of the agent's environment.
+    fn command_for(program: &std::path::Path) -> Command {
+        let mut command = Command::new(program);
         command.env_clear().envs(PASSED_THROUGH.iter().filter_map(|k| std::env::var_os(k).map(|v| (k, v))));
         command
     }
@@ -81,6 +96,18 @@ impl Buildah {
 
 impl ImageBuilder for Buildah {
     fn build(&self, build: &ImageBuild<'_>) -> Result<ImageConfig, ImageBuildError> {
+        // Counted as under way until this returns, then what it left unused is pruned.
+        let _under_way = self.builds.start();
+        self.build_image(build)
+    }
+
+    fn prune_unused(&self) {
+        self.prune_store();
+    }
+}
+
+impl Buildah {
+    fn build_image(&self, build: &ImageBuild<'_>) -> Result<ImageConfig, ImageBuildError> {
         let rootfs = build.rootfs.to_str().filter(|path| !path.contains(',')).ok_or_else(|| {
             ImageBuildError::Unavailable(format!("{} cannot be named to buildah", build.rootfs.display()))
         })?;
@@ -189,6 +216,10 @@ impl From<OciConfig> for ImageConfig {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "prune_tests.rs"]
+mod prune_tests;
 
 #[cfg(test)]
 mod tests {

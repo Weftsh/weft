@@ -66,6 +66,7 @@ impl Agent {
                 done
             });
         self.prune_toolchains();
+        self.prune_images();
         done.map_err(|reason| redact(&reason, secrets(env)))
     }
 
