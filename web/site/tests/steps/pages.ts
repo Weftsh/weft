@@ -6,7 +6,21 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 
 import { CTA_EVENT, CTA_LABEL, EXPERIMENTS, NO_CARD, PAGES, SHARE_IMAGE, SITE } from "../../src/content";
-import { DESKTOP, gathered, Given, PATHS, PHONE, REPO, ROOT, state, Then, When, type Recorded } from "./common";
+import {
+  DESKTOP,
+  gathered,
+  Given,
+  MARKDOWN,
+  PATHS,
+  PHONE,
+  REPO,
+  ROOT,
+  served,
+  state,
+  Then,
+  When,
+  type Recorded,
+} from "./common";
 
 const DEPLOY = '[data-cta="deploy-with-github"]';
 const recorded = (page: Page) => page.evaluate(() => (window.weftEvents ?? []) as Recorded[]);
@@ -288,9 +302,6 @@ Then("every call to action to deploy says {string}", async ({ page }, words: str
  * "[--user deploy]") is left out by the callers, so neither counts.
  */
 const PLACEHOLDER = /\[[A-Z][A-Za-z]*(?:[ -][A-Za-z]+)*\](?!\()/g;
-/** The Markdown the site serves beside its pages, which agents read. */
-const MARKDOWN = ["/llms.txt", "/docs/guide.md", "/docs/self-hosting.md", "/docs/reference.md"];
-const served: { path: string; text: string }[] = [];
 
 When("a visitor opens each page and an agent reads the Markdown the site serves", async ({ page, request }) => {
   served.length = 0;

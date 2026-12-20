@@ -112,8 +112,9 @@ and what is built and left to do in [ROADMAP.md](ROADMAP.md).
 ## License
 
 Weft is available under the [Functional Source License, Version 1.1, ALv2 Future License](LICENSE.md)
-(FSL-1.1-ALv2). You can use, modify and self-host it for any purpose other than offering a competing commercial
-service. Each release becomes available under the Apache License 2.0 two years after it is published.
+(FSL-1.1-ALv2), a source-available license: the code is open to read, and you can use, modify and
+self-host it for any purpose other than offering a competing commercial service. Each release becomes
+available under the Apache License 2.0 two years after it is published.
 
 Contributions are welcome. Your first pull request adds your GitHub login to `.github/cla-signatures.txt`, which
 signs the [contributor licence agreement](CLA.md).

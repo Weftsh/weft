@@ -15,6 +15,11 @@ export const DESKTOP = { width: 1280, height: 900 };
 export const PHONE = { width: 375, height: 844 };
 /** The repository, as the site links its files, and where they are in this checkout. */
 export const REPO = "https://github.com/weftsh/weft/blob/main/";
+/** The Markdown the site serves beside its pages, which agents read. */
+export const MARKDOWN = ["/llms.txt", "/docs/guide.md", "/docs/self-hosting.md", "/docs/reference.md"];
+/** What the placeholder and open-code scenarios read: every page's text, then every Markdown file. */
+export const served: { path: string; text: string }[] = [];
+
 export const ROOT = new URL("../../../../", import.meta.url);
 
 export type Recorded = { event: string; properties: Record<string, string> };

@@ -5,6 +5,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Site
+
+- weft.sh calls Weft open code, source-available under FSL-1.1-ALv2: the code is open to read, and anyone can self-host it. The home page's description and badge, the "No lock-in, ever" feature, the answers on Weft going away and on switching to self-host, and `llms.txt` said otherwise, as did the README's licence section's silence and the working guide. A site scenario reads every page, its title and meta tags, the Markdown the site serves, and the repository's own copy (the site, the dashboard, the README, the guides, the skill and the working guide), and fails if any of it calls Weft open source.
+
 ### Environment variables
 
 - `weft env set <project> <key> --environment both` sets the variable for production and previews, as leaving `--environment` out does and as its help says (`production, preview, or both comma-separated [default: both]`). It was refused with "`both` is not an environment: use production, preview, or both". A domain test and a feature scenario hold `both`, `all`, each environment and the default.

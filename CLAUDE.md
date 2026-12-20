@@ -2,7 +2,7 @@
 
 Weft Deploy (weft.sh) is a Vercel-simple app platform on servers people bring: any Linux box over SSH, storage in their own S3.
 Sign in with GitHub, connect a server, pick a repo, get a URL; every branch gets a protected preview; idle apps
-freeze so one server holds many. Open source under FSL; the hosted version runs only the control plane. The
+freeze so one server holds many. Open code, source-available under FSL-1.1-ALv2; the hosted version runs only the control plane. The
 product spec is the PRD ("App Platform PRD"); where this file and the code disagree with it, say so and ask.
 
 This repo is held to the gates below from the first commit. No change, by an agent or a person, merges unless
