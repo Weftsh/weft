@@ -1093,6 +1093,17 @@
               "$ref": "#/components/schemas/DomainView"
             },
             "type": "array"
+          },
+          "target": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DomainTarget",
+                "description": "Where production is reached now, so a custom domain's DNS can be made before the domain is added. Left out\nwhile there is nothing to point a domain at."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -1142,6 +1153,32 @@
         "required": [
           "domain",
           "removed"
+        ],
+        "type": "object"
+      },
+      "DomainTarget": {
+        "description": "Where a project's production is reached, as a custom domain's DNS points at it (decision 0064).",
+        "properties": {
+          "addresses": {
+            "description": "The addresses production is reached at; none while it runs on no server and the team has no edge.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "host": {
+            "description": "Production's own name on the platform domain, such as `shop.weft.sh`.",
+            "type": "string"
+          },
+          "published": {
+            "description": "Whether Weft publishes the host in DNS, so a subdomain may be a CNAME to it and follow production to whichever\nserver runs it. Otherwise, and at a zone's apex, a domain points at the addresses.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "host",
+          "published",
+          "addresses"
         ],
         "type": "object"
       },

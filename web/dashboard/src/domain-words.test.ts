@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import type { Domain } from "@weft/sdk";
 
-import { added, noDomainWhilePrivate, standing, waiting, where } from "./domain-words.ts";
+import { added, checks, noDomainWhilePrivate, standing, targetRecords, waiting, where } from "./domain-words.ts";
 
 const cname: Domain = {
   domain: "www.shop.example",
@@ -63,4 +63,35 @@ test("a private project says why it can have no domain, and how to give it one",
     noDomainWhilePrivate("inner"),
     "inner is private: it has no public address, so it can have no domain. The projects in its networks reach it at `http://inner.internal`. To give it a domain, make it public first: `weft access private inner off`.",
   );
+});
+
+test("a domain's DNS and HTTPS checks are said apart", () => {
+  assert.deepEqual(checks({ ...cname, status: "waiting" }), {
+    dns: { state: "waiting", said: "No record for it yet: make the record shown." },
+    https: { state: "waiting", said: "Its certificate is issued once DNS points at production." },
+  });
+  assert.deepEqual(checks({ ...cname, status: "live" }), {
+    dns: { state: "done", said: "It points at production." },
+    https: { state: "done", said: "Production serves a valid certificate for it." },
+  });
+  const certificate = checks({ ...cname, status: "certificate", status_detail: "nothing answered HTTPS" });
+  assert.equal(certificate?.dns.state, "done");
+  assert.equal(certificate?.https.said, "Its certificate is not served yet (nothing answered HTTPS).");
+  assert.equal(checks(cname), undefined, "a control plane that does not check says nothing of it");
+});
+
+test("before a domain is added, the records it would need are said from where production is reached", () => {
+  assert.deepEqual(targetRecords({ host: "shop.weft.sh", published: true, addresses: ["203.0.113.20"] }), [
+    { type: "CNAME", applies: "A subdomain (such as www.example.com)", value: "shop.weft.sh" },
+    { type: "A", applies: "The domain itself (a zone's apex, such as example.com)", value: "203.0.113.20" },
+  ]);
+  assert.deepEqual(
+    targetRecords({ host: "shop.weft.sh", published: false, addresses: ["203.0.113.20", "2001:db8::1"] }),
+    [
+      { type: "A", applies: "Any custom domain", value: "203.0.113.20" },
+      { type: "AAAA", applies: "Any custom domain", value: "2001:db8::1" },
+    ],
+  );
+  assert.deepEqual(targetRecords(undefined), []);
+  assert.deepEqual(targetRecords({ host: "shop.weft.sh", published: false, addresses: [] }), []);
 });

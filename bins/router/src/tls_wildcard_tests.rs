@@ -1,6 +1,6 @@
 //! The previews wildcard (decision 0101): proved by a DNS-01 value the router hands its agent, which has the control
 //! plane publish it, and then serving every preview with no certificate of its own; a router that cannot have it
-//! gives each preview one by HTTP-01, and asks again an hour later.
+//! gives each preview one by HTTP-01, and asks again after a wait that grows from 30 seconds.
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -176,8 +176,8 @@ async fn gives_each_preview_its_own_certificate_until_it_has_the_wildcard() {
     assert_eq!(authority.issued(), [PREVIEW], "by HTTP-01, as any host");
     let address = serve(&state).await;
     assert!(https_get(address, PREVIEW, &authority.root_pem()).await.is_ok());
-    // Not asked for again within the hour.
-    clock.advance(Duration::from_secs(1800));
+    // Not asked for again before the wait after its first refusal, 30 seconds.
+    clock.advance(Duration::from_secs(29));
     agent.0.refusing.store(false, Ordering::SeqCst);
     state.issue_certificates().await;
     assert_eq!(agent.said().len(), 1);

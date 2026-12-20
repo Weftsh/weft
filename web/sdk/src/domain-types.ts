@@ -27,3 +27,14 @@ export interface Domain {
  * served for it yet, live, live over HTTP (a name no public authority issues for), DNS gave no answer, or resolving
  * to Cloudflare, which Weft cannot see past (decision 0102). */
 export type DomainStatus = "waiting" | "elsewhere" | "certificate" | "live" | "http" | "unchecked" | "cloudflare";
+
+/** `DomainTarget`: where a project's production is reached, as a custom domain's DNS points at it (decision 0064). */
+export interface DomainTarget {
+  /** Production's own name on the platform domain, such as `shop.weft.sh`. */
+  readonly host: string;
+  /** Whether Weft publishes `host` in DNS, so a subdomain may be a CNAME to it. Otherwise, and at a zone's
+   * apex, a domain points at `addresses`. */
+  readonly published: boolean;
+  /** The addresses production is reached at; none while it runs on no server and the team has no edge. */
+  readonly addresses: readonly string[];
+}

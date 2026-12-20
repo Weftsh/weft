@@ -273,3 +273,66 @@ async fn over_https_a_session_planted_under_the_plain_name_signs_nobody_in() {
         assert_eq!(response.status(), status, "{cookie}: sent to sign in, as if it sent nothing");
     }
 }
+
+/// Sign in on weft.sh links to `/v1/auth/github` with no `next`. A browser not signed in goes through GitHub, and
+/// GitHub's callback then lands it on the dashboard, not on the plain "Signed in" page, which led nowhere.
+#[tokio::test]
+async fn a_sign_in_that_names_nowhere_lands_on_the_dashboard() {
+    let github = Arc::new(FakeGitHub::default());
+    let state = state().with_github(Arc::clone(&github));
+    let (status, location, cookies, _) = send(&state, get("/v1/auth/github")).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let nonce = location.unwrap().split("state=").nth(1).unwrap().split('&').next().unwrap().to_owned();
+    let code = github.sign_in_as(1, "octocat", &["acme"], &[]).unwrap();
+    let mut back = get(&format!("/v1/auth/github/callback?code={code}&state={nonce}"));
+    let cookie = cookies.first().unwrap().split(';').next().unwrap().to_owned();
+    back.headers_mut().insert(header::COOKIE, cookie.parse().unwrap());
+    let (status, location, _, _) = send(&state, back).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(location.as_deref(), Some("/"), "the dashboard, not the plain Signed in page");
+}
+
+/// Someone already signed in who clicks Sign in on weft.sh goes straight to the dashboard, not through GitHub and
+/// not to a dead-end page; a `next` it names is kept, and one that leaves this control plane is not followed.
+#[tokio::test]
+async fn a_browser_already_signed_in_goes_straight_to_the_dashboard() {
+    let github = Arc::new(FakeGitHub::default());
+    let state = state().with_github(Arc::clone(&github));
+    let session = sign_in_again(&state, &github, None).await;
+    let with_session = |path: &str| {
+        let mut request = get(path);
+        request
+            .headers_mut()
+            .insert(header::COOKIE, format!("__Host-weft_session={session}").parse().unwrap());
+        request
+    };
+    let (status, location, _, _) = send(&state, with_session("/v1/auth/github")).await;
+    assert_eq!((status, location.as_deref()), (StatusCode::SEE_OTHER, Some("/")));
+    let (_, location, _, _) = send(&state, with_session("/v1/auth/github?next=/servers")).await;
+    assert_eq!(location.as_deref(), Some("/servers"));
+    let (_, location, _, _) =
+        send(&state, with_session("/v1/auth/github?next=https://evil.example/steal")).await;
+    assert_eq!(location.as_deref(), Some("/"), "never off this control plane");
+    // Not signed in, or with a session it never issued: off to GitHub, as before.
+    for cookie in [None, Some("__Host-weft_session=wbt_test_token_000099")] {
+        let mut request = get("/v1/auth/github");
+        if let Some(cookie) = cookie {
+            request.headers_mut().insert(header::COOKIE, cookie.parse().unwrap());
+        }
+        let (_, location, _, _) = send(&state, request).await;
+        assert!(location.unwrap().starts_with("https://github.test/login/oauth/authorize?"));
+    }
+}
+
+/// Linking an installation of Weft's GitHub App goes through GitHub even when signed in, since GitHub says who is
+/// linking it (decision 0045).
+#[tokio::test]
+async fn linking_an_installation_goes_through_github_even_when_signed_in() {
+    let github = Arc::new(FakeGitHub::default());
+    let state = state().with_github(Arc::clone(&github));
+    let session = sign_in_again(&state, &github, None).await;
+    let mut request = get("/v1/auth/github?next=/&installation=7");
+    request.headers_mut().insert(header::COOKIE, format!("__Host-weft_session={session}").parse().unwrap());
+    let (_, location, _, _) = send(&state, request).await;
+    assert!(location.unwrap().starts_with("https://github.test/login/oauth/authorize?"));
+}

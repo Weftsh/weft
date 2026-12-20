@@ -5,6 +5,15 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Dashboard
+
+- The Domains tab shows each custom domain's DNS record as Type, Name and Value with a Copy button beside the name and the value, which says "Copied." once it copied, and says where the record goes above it rather than only to screen readers. Each domain's DNS and HTTPS checks are said apart, on their own lines under its badge. Before any domain is added, the tab says where the project's custom domains point (production's name for a subdomain's CNAME where Weft publishes it, and the server's address), with Copy buttons, so the DNS can be made before the domain is added. `GET /v1/projects/{name}/domains` answers that as `target`. Browser scenarios and unit tests hold the Copy buttons, the checks and the target.
+- Sign in on weft.sh links to `/v1/auth/github` with no `next`, and a sign-in that named nowhere used to land on the plain "Signed in" page, a dead end. It now lands on the dashboard. A browser already signed in that opens `/v1/auth/github` goes straight on to the dashboard (or to `next`) instead of through GitHub again; one linking an installation of Weft's GitHub App still goes through GitHub. Tests hold both.
+
+### HTTPS
+
+- A host the certificate authority refused is asked for again after 30 seconds, then after 1, 2, 5 and 15 minutes, then after an hour at most, instead of a flat hour. A custom domain added before its DNS was made was held without HTTPS for an hour even once its DNS pointed here minutes later (calculator.adminremix.com). The wait starts again from 30 seconds after a success, and when the host leaves the routing table and comes back. Router tests hold the schedule, the retry minutes after DNS is made, and both resets.
+
 ### Cloud accounts
 
 - A team can pick the size of the servers Weft makes in its cloud account, from those the provider offers in the account's region, each with its vCPUs, memory, disk and monthly price (DigitalOcean, Hetzner and Vultr). Left alone, nothing changes: Weft makes servers of the size it picks (2 vCPUs and about 4 GB: `s-2vcpu-4gb`, `cx22`, `vc2-2c-4gb`). The connect form keeps the choice under "Advanced", which says what it comes to; a connected account shows its size on the Servers page, with "Change size" to change it for the servers made after. `weft clouds connect ... --size <size>` picks it when connecting, `weft clouds size <provider> <size>` changes it (empty goes back to the size Weft picks), and `weft clouds sizes <provider>` and `weft clouds sizes-for <provider> --region <region>` list what the provider offers. A size the provider does not offer in the region is refused, naming those it does, and nothing changes. The account's cost a month at most follows the size (decision 0191).

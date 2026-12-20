@@ -17,7 +17,18 @@ Feature: The dashboard: a project's custom domains
     Then I see the domain "www.doms.example"
     And I see "Make the record below at the DNS provider for doms.example"
     And "www.doms.example" says to make the record "A" "www" "203.0.113.20", as the API does for "doms"
+    And "www.doms.example" has Copy buttons for the "A" "www" "203.0.113.20" record, and copying each says so
+    And I see "Make the record below at the DNS provider for doms.example"
     And the API has the domain "www.doms.example" on "doms"
+
+  Scenario: Before any domain is added, the Domains tab says where custom domains point, with Copy buttons
+    Given the team has a project "doms-none" from "acme/doms"
+    And "doms-none" has two ready deployments of "main"
+    When I open the domains of "doms-none" signed in as "octocat"
+    Then I see "No custom domains yet"
+    And the domains to add say where custom domains point, with Copy buttons
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
 
   Scenario: A domain with nothing to point at yet says when it will have a record
     Given the team has a project "doms-new" with the domain "doms-new.example"
@@ -30,13 +41,15 @@ Feature: The dashboard: a project's custom domains
     And the team has a project "doms-dns" with the domain "doms-dns.example"
     When I open the domains of "doms-dns" signed in as "octocat"
     Then "www.doms-moving.example.com" stands "Points elsewhere" and says "It points at Vercel (cname.vercel-dns.com): change it to the record shown."
-    And "doms-dns.example" stands "Waiting for DNS" and says "DNS has no record for it yet: make the record shown."
+    And "doms-dns.example" stands "Waiting for DNS" and says "No record for it yet: make the record shown."
+    And "www.doms-moving.example.com" checks say DNS "It points at Vercel (cname.vercel-dns.com)" and HTTPS "once DNS points at production"
+    And "doms-dns.example" checks say DNS "No record for it yet" and HTTPS "once DNS points at production"
 
   Scenario: A domain behind Cloudflare says so, and offers to put Cloudflare in front until it is
     Given DNS answers "www.doms-cf.example.com" with the address "104.21.48.1"
     And the team has a project "doms-cf" with the domain "www.doms-cf.example.com"
     When I open the domains of "doms-cf" signed in as "octocat"
-    Then "www.doms-cf.example.com" stands "Through Cloudflare" and says "it resolves to Cloudflare, which Weft cannot see past"
+    Then "www.doms-cf.example.com" stands "Through Cloudflare" and says "It resolves to Cloudflare, which Weft cannot see past"
     And I see "Cloudflare is not in front of doms-cf yet: its custom domains still answer every address, so Cloudflare's firewall and cache can be gone around."
     And the button "Put Cloudflare in front" is marked for a person to confirm
     And axe finds nothing wrong at desktop and phone widths
@@ -80,5 +93,6 @@ Feature: The dashboard: a project's custom domains
     And the team has a project "doms-read" with the domain "doms-read.example"
     When I open the domains of "doms-read" signed in as "octocat"
     Then "doms-read.example" says to make the record "A" "@" "203.0.113.20", as the API does for "doms-read"
+    And "doms-read.example" checks say DNS "No record for it yet" and HTTPS "once DNS points at production"
     Then axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
