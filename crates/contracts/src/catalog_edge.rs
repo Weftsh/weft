@@ -1,5 +1,6 @@
-//! Edge mode's operations (decision 0086): one address for every app of a team, on two of its servers in a connected
-//! cloud account, listed in `OPERATIONS`.
+//! Edge mode's operations (decision 0086): one permanent address for every app of a team in a connected cloud
+//! account, starting with one online production server and adding automatic failover standby when a second joins,
+//! listed in `OPERATIONS`.
 
 use crate::operations::{Guard, Input, Method, Operation};
 
@@ -21,8 +22,8 @@ pub(crate) const ENABLE: Operation = Operation {
     path: "/v1/edge",
     cli: &["edge", "enable"],
     mcp_tool: "enable_edge",
-    summary: "Turn edge mode on: an address the cloud moves between two of the team's servers there, which every \
-              app answers at, and which survives either server",
+    summary: "Turn edge mode on: one permanent address every app answers at, held by an online production server \
+              in the cloud account with automatic failover standby once a second joins",
     inputs: &[Input {
         name: "cloud",
         summary: "The connected account whose servers hold it: digitalocean, hetzner or vultr",

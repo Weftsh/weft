@@ -1,6 +1,6 @@
 # 0086: Edge mode: one stable address on two of a team's cloud servers, which fail over between them
 
-Date: 2026-12-05. Status: accepted.
+Date: 2026-12-05 (amended 2026-12-20: allow enabling with one online production server; standby activates automatically when a second joins). Status: accepted.
 
 ## Question
 
@@ -15,10 +15,11 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
 - **Per team, in one connected cloud account.** `weft edge enable --cloud hetzner` (`edge.enable`, the MCP tool
   `enable_edge`, and the dashboard's Servers page) asks that provider for an address it can move between servers (a
   Hetzner Floating IP, a DigitalOcean Reserved IP, a Vultr Reserved IP) in the account's region, through the provider
-  adapter, and puts it on two of the team's servers in that account: the holder, to which the provider routes it, and
-  the standby. They are chosen as placement chooses (decision 0024): active, labelled `prod`, online, their router up,
-  most free memory first. With fewer than two such servers it is refused, saying how many there are; edge mode never
-  makes a server (`weft servers create` does). A server connected over SSH has no provider behind it, so it cannot
+  adapter, and puts it on the team's fit servers in that account: the holder, to which the provider routes it, and
+  the standby once a second fit server is online. They are chosen as placement chooses (decision 0024): active,
+  labelled `prod`, online, their router up, most free memory first. Enabling succeeds with one or more such servers
+  (leaving `standby` unset until a second online production server joins, when the next reconciler pass promotes it
+  automatically); with zero fit servers it is refused. Edge mode never makes a server (`weft servers create` does). A server connected over SSH has no provider behind it, so it cannot
   hold the address: the PRD's "where the provider offers one". `weft edge` (`edge.show`, `show_edge`) says where it is;
   `weft edge disable` (`edge.disable`, `disable_edge`) gives it back.
 - **Every name of the team points at it.** While edge mode is on, Weft's DNS (decision 0050) answers each of the

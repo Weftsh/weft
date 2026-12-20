@@ -45,13 +45,23 @@ async fn turns_edge_mode_on_with_the_two_roomiest_servers_and_shows_it() {
 }
 
 #[tokio::test]
-async fn refuses_edge_mode_with_one_server_or_an_account_not_connected() {
-    let (app, _) = account(&[4096]).await;
+async fn turns_edge_mode_on_with_one_server_and_leaves_standby_unset() {
+    let (app, ids) = account(&[4096]).await;
+    let (status, edge) = enable(&app, "hetzner").await;
+    assert_eq!(status, StatusCode::CREATED, "{edge}");
+    assert_eq!((edge["cloud"].as_str(), edge["address"].as_str()), (Some("hetzner"), Some("95.217.0.50")));
+    assert_eq!((edge["holder"].as_str(), edge.get("standby")), (Some(&*ids[0]), None));
+    assert_eq!(authed(&app, Method::GET, "/v1/edge", None).await.1, json!({"edge": edge}));
+}
+
+#[tokio::test]
+async fn refuses_edge_mode_with_no_online_servers_or_an_account_not_connected() {
+    let (app, _) = account(&[]).await;
     let (status, refused) = enable(&app, "hetzner").await;
     assert_eq!(status, StatusCode::CONFLICT, "{refused}");
     assert_eq!(
         refused["message"],
-        "edge mode needs two of your servers in hetzner that are online and take production: 1 is"
+        "edge mode needs at least one of your servers in hetzner that is online and takes production: none are"
     );
     let (status, unconnected) = enable(&app, "digitalocean").await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{unconnected}");

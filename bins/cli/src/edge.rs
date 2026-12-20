@@ -1,5 +1,5 @@
-//! `weft edge` (decision 0086): one address for every app of the team, on two of its servers in a connected cloud
-//! account, that survives either.
+//! `weft edge` (decision 0086): one permanent address for every app of the team in a connected cloud account,
+//! starting with one online production server and adding automatic failover standby once a second joins.
 
 use weft_contracts::{ApiError, EdgeShown, EdgeView, EnableEdge};
 use weft_domain::Timestamp;
@@ -56,18 +56,24 @@ pub(crate) fn text(done: &EdgeDone) -> String {
         EdgeDone::Shown(EdgeShown { edge: None }) => {
             "Edge mode is off: each app answers at its own server's \
                                                       address. Turn it on with `weft edge enable --cloud \
-                                                      <provider>`: one address for every app, on two of your \
-                                                      servers there, that survives either."
+                                                      <provider>`: one permanent address for every app, \
+                                                      starting with one online production server and adding \
+                                                      automatic failover standby when a second joins."
                 .to_owned()
         }
     }
 }
 
-/// `held by srv_1, with srv_2 standing by`.
+/// `held by srv_1, with srv_2 standing by (HA standby active)`.
 fn held(view: &EdgeView) -> String {
     match (&view.holder, &view.standby) {
-        (Some(holder), Some(standby)) => format!("held by {holder}, with {standby} standing by"),
-        (Some(holder), None) => format!("held by {holder}, with nothing standing by"),
+        (Some(holder), Some(standby)) => {
+            format!("held by {holder}, with {standby} standing by (HA standby active)")
+        }
+        (Some(holder), None) => format!(
+            "held by {holder}, with nothing standing by (single-server mode: standby activates automatically when a \
+             second online production server joins)"
+        ),
         (None, _) => format!(
             "held by no server: none in {} can hold it now, so each app answers at its own server's address until one \
              can",
@@ -100,12 +106,19 @@ mod tests {
     fn says_where_every_app_answers_and_who_holds_it() {
         let on = text(&EdgeDone::On(view(Some("srv_1"), Some("srv_2"), None)));
         assert!(on.starts_with(
-            "Edge mode is on: every app answers at 95.217.0.50, held by srv_1, with srv_2 standing by."
+            "Edge mode is on: every app answers at 95.217.0.50, held by srv_1, with srv_2 standing by (HA standby \
+             active)."
+        ));
+        let single_on = text(&EdgeDone::On(view(Some("srv_1"), None, None)));
+        assert!(single_on.starts_with(
+            "Edge mode is on: every app answers at 95.217.0.50, held by srv_1, with nothing standing by \
+             (single-server mode: standby activates automatically when a second online production server joins)."
         ));
         let shown = EdgeDone::Shown(EdgeShown { edge: Some(view(Some("srv_2"), None, None)) });
         assert_eq!(
             text(&shown),
-            "Every app answers at 95.217.0.50 (hetzner), held by srv_2, with nothing standing by."
+            "Every app answers at 95.217.0.50 (hetzner), held by srv_2, with nothing standing by (single-server \
+             mode: standby activates automatically when a second online production server joins)."
         );
         let nobody = EdgeDone::Shown(EdgeShown { edge: Some(view(None, None, None)) });
         assert!(text(&nobody).ends_with(

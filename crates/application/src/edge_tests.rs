@@ -107,17 +107,50 @@ fn turns_on_with_the_two_roomiest_servers_and_routes_the_address_to_the_first() 
 }
 
 #[test]
-fn refuses_to_turn_on_with_fewer_than_two_servers_that_may_hold_it() {
-    let world = World::new(&[4096, 4096]);
-    world.call_in(&world.id(1), 4096, false);
-    assert_eq!(world.enable(), Err(EdgeError::TooFew { kind: "hetzner", fit: 1 }));
+fn refuses_to_turn_on_with_no_servers_that_may_hold_it() {
+    let world = World::new(&[4096]);
+    world.call_in(&world.id(0), 4096, false);
+    assert_eq!(world.enable(), Err(EdgeError::TooFew { kind: "hetzner" }));
     assert_eq!(
         world.enable().unwrap_err().to_string(),
-        "edge mode needs two of your servers in hetzner that are online and take production: 1 is"
+        "edge mode needs at least one of your servers in hetzner that is online and takes production: none are"
     );
     assert!(world.cloud.addresses().is_empty(), "nothing was asked of the provider");
     let unconnected = block_on(world.edge().enable(&world.cloud, CloudKind::DigitalOcean));
     assert!(matches!(unconnected, Err(EdgeError::Clouds(CloudError::NotConnected(_)))), "{unconnected:?}");
+}
+
+#[test]
+fn turns_on_with_one_server_and_automatically_assigns_standby_when_a_second_joins() {
+    let world = World::new(&[4096]);
+    let one = world.id(0);
+    let edge = world.enable().unwrap();
+    assert_eq!((edge.holder.clone(), edge.standby.clone()), (Some(one.clone()), None));
+    assert_eq!(world.routed_to(), Some(one.clone()));
+    let logged = block_on(world.activity.recent_by(&world.team, EDGE, 5)).unwrap();
+    assert_eq!(logged.len(), 1);
+    assert_eq!(logged[0].why, "nothing stands by yet");
+    assert!(world.pass().is_empty(), "nothing changed while still one server");
+
+    let (two, _) =
+        block_on(world.edge().cloud().create_server(&world.cloud, CloudKind::Hetzner, &test_release()))
+            .unwrap();
+    world.call_in(&two.id, 8192, true);
+    let told = world.pass();
+    assert_eq!(world.pair(), (Some(one.clone()), Some(two.id.clone())));
+    assert_eq!(world.routed_to(), Some(one), "holder kept while healthy");
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0].what, format!("{} stands by for the edge address {}", two.id, edge.address));
+    assert_eq!(told[0].why, "nothing stood by");
+    assert!(world.pass().is_empty(), "standby promotion said once");
+
+    world.clock.advance(Duration::from_secs(120));
+    world.call_in(&two.id, 8192, true);
+    let failover = world.pass();
+    assert_eq!(world.pair(), (Some(two.id.clone()), None));
+    assert_eq!(world.routed_to(), Some(two.id.clone()));
+    assert_eq!(failover.len(), 1);
+    assert!(failover[0].what.contains(&format!("{} took the edge address", two.id)));
 }
 
 #[test]

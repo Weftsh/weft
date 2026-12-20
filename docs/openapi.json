@@ -5192,7 +5192,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Turn edge mode on: an address the cloud moves between two of the team's servers there, which every app answers at, and which survives either server",
+        "summary": "Turn edge mode on: one permanent address every app answers at, held by an online production server in the cloud account with automatic failover standby once a second joins",
         "tags": [
           "edge"
         ],

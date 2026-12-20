@@ -207,6 +207,15 @@ fn says_who_stands_by_when_only_the_standby_changed_and_nothing_when_neither_did
     assert_eq!(what, "nothing stands by for the edge address 203.0.113.50");
     let none = |_: &ServerId| None;
     assert_eq!(changed(&before, Some(&id("srv_1")), Some(&id("srv_2")), &none), None);
+    let single = record(Some("srv_1"), None);
+    assert_eq!(
+        choose(Some(&id("srv_1")), None, &[id("srv_2"), id("srv_1")]),
+        (Some(id("srv_1")), Some(id("srv_2")))
+    );
+    assert_eq!(
+        changed(&single, Some(&id("srv_1")), Some(&id("srv_2")), &none),
+        Some(("srv_2 stands by for the edge address 203.0.113.50".into(), "nothing stood by".into()))
+    );
 }
 
 #[test]
