@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct SetEnv {
     pub value: String,
-    /// `production`, `preview`, both comma-separated, or `all`; absent means both.
+    /// `production`, `preview`, both comma-separated, `both` or `all`; absent means both.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environments: Option<String>,
     /// Say what would change, with the same checks, and change nothing.

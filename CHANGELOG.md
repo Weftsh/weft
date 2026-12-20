@@ -5,6 +5,14 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Environment variables
+
+- `weft env set <project> <key> --environment both` sets the variable for production and previews, as leaving `--environment` out does and as its help says (`production, preview, or both comma-separated [default: both]`). It was refused with "`both` is not an environment: use production, preview, or both". A domain test and a feature scenario hold `both`, `all`, each environment and the default.
+
+### Builds
+
+- A Dockerfile build is handed only the project's build variables its Dockerfile declares as `ARG` (and the proxy variables every build takes). buildah warned of every other one by name ("one or more build args were not consumed: [SECRET_KEY, ...]"), which wrote the names of a project's secret variables into its build log. The declared ones still reach the build. Unit tests of how the `ARG`s are read, and a buildah test of the build log, hold it.
+
 ### Self-hosting
 
 - The control plane's pool to its Postgres database opens 10 connections at most, as before, or as many as `WEFT_DATABASE_MAX_CONNECTIONS` says, so a database shared with others, or reached through a connection pooler with a small pool of its own, can be given fewer. It must be 2 or more: listening for changes other control planes announce holds one connection of the pool for as long as the control plane runs. Anything else stops the control plane at start, saying what it takes.

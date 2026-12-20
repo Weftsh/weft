@@ -23,6 +23,16 @@ Feature: Environment variables
     Then `weft env pull shop --environment production` prints "API_URL=https://api.example.com"
     And `weft env pull shop --environment preview` prints "API_URL=https://staging.example.com"
 
+  Scenario: "both" names both environments, as the help of `weft env set` says
+    When I run `weft env set shop BOTH_VAR x --environment both --no-redeploy`
+    Then `weft env list shop` shows "BOTH_VAR" for "production, preview"
+    When I run `weft env set shop ALL_VAR x --environment all --no-redeploy`
+    Then `weft env list shop` shows "ALL_VAR" for "production, preview"
+    When I run `weft env set shop DEFAULT_VAR x --no-redeploy`
+    Then `weft env list shop` shows "DEFAULT_VAR" for "production, preview"
+    When I run `weft env set shop STAGING_VAR x --environment staging --no-redeploy`
+    Then the command fails with exit code 3 saying "`staging` is not an environment"
+
   Scenario: Names a shell would not accept, and the platform's own, are refused
     When I run `weft env set shop 9LIVES x`
     Then the command fails with exit code 3 saying "letters, digits and `_`"
