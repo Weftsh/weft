@@ -136,6 +136,11 @@ their team's alone: `weft github repos` lists what it covers. Each build then cl
 that one repository, read-only, for an hour, a push the App delivers deploys only that team's projects, and each
 pull request's comment is written with a token that writes that repository's pull requests alone.
 
+One GitHub App can be both: give it the callback `<WEFT_PUBLIC_URL>/v1/auth/github/callback` as well, and
+point `WEFT_GITHUB_CLIENT_ID` and `WEFT_GITHUB_CLIENT_SECRET` at it. Then also give it "Members: Read-only" under
+Organization permissions, or `GET /user/memberships/orgs` does not say which organisations the person is an admin
+of, and linking an organisation's installation to their team is refused.
+
 Pushes reach the control plane through the webhook described in the guide
 ([on every push](guide.md#on-every-push-with-a-comment-on-each-pull-request)).
 
@@ -218,6 +223,10 @@ and directly, never through a proxy that would be judged in their place, so noth
 plane at the network it runs on (decision 0111). On a network of your own, `WEFT_STORAGE_PRIVATE_ENDPOINTS=1` lets buckets be at private addresses (a
 MinIO beside the control plane), `WEFT_SSH_PRIVATE_ADDRESSES=1` servers, and `WEFT_DNS_PRIVATE_ADDRESSES=1` custom
 domains.
+
+On DigitalOcean, a droplet's resolver answers from the VPC's own view, where `*.digitaloceanspaces.com` in the
+same region resolves to private `10.x` addresses, which the control plane refuses as not public. Give a control
+plane there a public resolver, such as `1.1.1.1` or `8.8.8.8`, in `/etc/resolv.conf`.
 
 ## How much the API takes
 
@@ -392,3 +401,11 @@ its own and the wildcard is asked for again an hour later ([the guide](guide.md#
 | A key the operator gave the control plane (SMTP, Stripe, Web Risk, PostHog, Cloudflare, Route 53) | Make a new one with its provider, put it in `/etc/weft/control-plane.env`, restart the control plane, then delete the old one |
 | An app's own key (`WEFT_TOKEN` in an app) | Production's reaches only its own project's background jobs and files, and a preview's reaches neither (decisions 0057, 0058). `weft app-key rotate <project>` refuses production's at once and deploys production again with a new one; `weft app-key show <project>` says when production holds it (decision 0187) |
 | `WEFT_SECRET_KEY` | It seals every secret Weft keeps and signs every server's and app's key. Change it ([Changing the secret key](#changing-the-secret-key)): once the change ends, the old key opens and signs nothing Weft holds. A copy of the database taken before then still opens under it, so treat it as a leak of each secret in the database as well, and replace each at its source as above |
+
+### A Node build stops on `libatomic.so.1`
+
+A build log that says `node: error while loading shared libraries: libatomic.so.1: cannot open shared object file`
+comes from a server installed before Weft put `libatomic1` on every server: builds see the server's own libraries,
+and Node 25 and later from nodejs.org link `libatomic.so.1`, which a stock Ubuntu or Debian server lacks. Install the
+server again (`weft servers install <id>`, or its install script), which installs `libatomic1` with the rest and
+leaves its apps serving, or run `apt-get install -y libatomic1` on it; then deploy again.
