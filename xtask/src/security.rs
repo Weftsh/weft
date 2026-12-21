@@ -4,6 +4,7 @@
 use std::path::Path;
 
 mod body_limits;
+mod browser_tells;
 mod threat_model;
 mod unit_files;
 
@@ -13,6 +14,7 @@ pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
     let mut problems = body_limits::shape(&code);
     problems.extend(unit_files::shape(&code));
     problems.extend(threat_model::shape(root, files));
+    problems.extend(browser_tells::shape(root, files));
     problems
 }
 
