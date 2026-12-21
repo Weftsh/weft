@@ -43,6 +43,8 @@ weft_testkit::sealed_values_contract!(Variables; async fresh(), run);
 weft_testkit::sealed_values_contract!(SshKeys; async fresh(), run);
 weft_testkit::sealed_values_contract!(CloudTokens; async fresh(), run);
 weft_testkit::sealed_values_contract!(BucketSecrets; async fresh(), run);
+weft_testkit::sealed_values_contract!(ServicePasswords; async fresh(), run);
+weft_testkit::sealed_values_contract!(BackupSecrets; async fresh(), run);
 weft_testkit::sealed_values_contract!(Answers; async fresh(), run);
 weft_testkit::webhook_store_contract!(async fresh(), run);
 weft_testkit::sealed_values_contract!(WebhookSecrets; async fresh(), run);

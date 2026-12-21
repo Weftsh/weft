@@ -191,8 +191,8 @@ where
         let place =
             BucketPlace::parse(&input.endpoint, &input.region, &input.bucket, input.prefix.as_deref())?;
         let access_key = input.access_key.trim();
-        let sealed_secret =
-            self.sealer.seal(input.secret.trim(), &backup_secret_context(&service.id, access_key));
+        let context = backup_secret_context(&service.id, team, &place, access_key);
+        let sealed_secret = self.sealer.seal(input.secret.trim(), &context);
         self.services
             .set_backup_config(MarketplaceBackupConfig {
                 service: service.id.clone(),
@@ -343,8 +343,15 @@ pub fn password_context(service: &ServiceId) -> String {
     format!("marketplace-password/{service}")
 }
 
-pub fn backup_secret_context(service: &ServiceId, access_key: &str) -> String {
-    format!("marketplace-backup/{service}/{access_key}")
+/// What a backup bucket's secret is sealed to: its service and team, and the bucket and key it opens, as a team's own
+/// bucket's is, so a secret moved beside another endpoint does not open and is never used there.
+pub fn backup_secret_context(
+    service: &ServiceId,
+    team: &TeamId,
+    place: &BucketPlace,
+    access_key: &str,
+) -> String {
+    format!("marketplace-backup/{service}/{team}/{}/{}/{access_key}", place.endpoint, place.bucket)
 }
 
 fn parse_targets(targets: &str) -> Result<Vec<EnvTarget>, MarketplaceError> {

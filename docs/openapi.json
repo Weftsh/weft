@@ -3398,7 +3398,7 @@
         "description": "How many values of one kind are under the key a change moves away from, and under no key held.",
         "properties": {
           "kind": {
-            "description": "`variables`, `ssh_keys`, `cloud_tokens`, `bucket_secrets` or `answers`.",
+            "description": "`variables`, `ssh_keys`, `cloud_tokens`, `bucket_secrets`, `service_passwords`, `backup_secrets` or `answers`.",
             "type": "string"
           },
           "leaving": {

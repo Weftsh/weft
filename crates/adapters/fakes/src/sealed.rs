@@ -6,7 +6,9 @@ use std::ops::Bound;
 
 use weft_ports::{SealedAt, SealedKind, SealedStoreError, SealedValue, SealedValues};
 
-use crate::{MemoryClouds, MemoryEnv, MemoryIdempotency, MemoryServers, MemoryStorage, lock};
+use crate::{
+    MemoryClouds, MemoryEnv, MemoryIdempotency, MemoryMarketplace, MemoryServers, MemoryStorage, lock,
+};
 
 /// Up to `limit` values of `map` after the key `after`, those `value` gives one for.
 fn page<K: Ord, V>(
@@ -155,6 +157,61 @@ impl SealedValues for MemoryStorage {
     }
 }
 
+/// A marketplace store keeps two kinds: each service's password, and the secret of the bucket it is backed up to.
+impl SealedValues for MemoryMarketplace {
+    async fn sealed(
+        &self,
+        kind: SealedKind,
+        after: Option<&SealedAt>,
+        limit: usize,
+    ) -> Result<Vec<SealedValue>, SealedStoreError> {
+        if after.is_some_and(|after| after.kind() != kind) {
+            return Ok(Vec::new());
+        }
+        let after = match after {
+            Some(SealedAt::ServicePassword { service, .. } | SealedAt::BackupSecret { service, .. }) => {
+                Some(service.clone())
+            }
+            _ => None,
+        };
+        Ok(match kind {
+            SealedKind::ServicePasswords => {
+                let services = lock(&self.services);
+                let by_id = services.values().map(|held| (held.id.clone(), held)).collect();
+                page(&by_id, after, limit, |id, held| {
+                    let at = SealedAt::ServicePassword { service: id.clone(), team: held.team.clone() };
+                    Some(SealedValue { at, sealed: held.sealed_password.clone() })
+                })
+            }
+            SealedKind::BackupSecrets => page(&lock(&self.backup_configs), after, limit, |id, config| {
+                let at = SealedAt::BackupSecret {
+                    service: id.clone(),
+                    team: config.team.clone(),
+                    place: config.place.clone(),
+                    access_key: config.access_key.clone(),
+                };
+                Some(SealedValue { at, sealed: config.sealed_secret.clone() })
+            }),
+            _ => Vec::new(),
+        })
+    }
+
+    async fn reseal(&self, value: &SealedValue, now: &[u8]) -> Result<bool, SealedStoreError> {
+        Ok(match &value.at {
+            SealedAt::ServicePassword { service, .. } => {
+                let mut services = lock(&self.services);
+                let held = services.values_mut().find(|held| held.id == *service);
+                swap(held.map(|held| &mut held.sealed_password), &value.sealed, now)
+            }
+            SealedAt::BackupSecret { service, .. } => {
+                let mut configs = lock(&self.backup_configs);
+                swap(configs.get_mut(service).map(|held| &mut held.sealed_secret), &value.sealed, now)
+            }
+            _ => false,
+        })
+    }
+}
+
 impl SealedValues for MemoryIdempotency {
     async fn sealed(
         &self,
@@ -195,5 +252,7 @@ mod tests {
     weft_testkit::sealed_values_contract!(SshKeys; (MemoryServers::default(), ()));
     weft_testkit::sealed_values_contract!(CloudTokens; (MemoryClouds::default(), ()));
     weft_testkit::sealed_values_contract!(BucketSecrets; (MemoryStorage::default(), ()));
+    weft_testkit::sealed_values_contract!(ServicePasswords; (MemoryMarketplace::default(), ()));
+    weft_testkit::sealed_values_contract!(BackupSecrets; (MemoryMarketplace::default(), ()));
     weft_testkit::sealed_values_contract!(Answers; (MemoryIdempotency::default(), ()));
 }

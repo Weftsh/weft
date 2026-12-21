@@ -14,10 +14,10 @@ use crate::lock;
 
 #[derive(Debug, Default)]
 pub struct MemoryMarketplace {
-    services: Mutex<BTreeMap<(TeamId, MarketplaceName), MarketplaceService>>,
+    pub(crate) services: Mutex<BTreeMap<(TeamId, MarketplaceName), MarketplaceService>>,
     by_id: Mutex<BTreeMap<ServiceId, (TeamId, MarketplaceName)>>,
     backups: Mutex<BTreeMap<ServiceId, Vec<BackupRecord>>>,
-    backup_configs: Mutex<BTreeMap<ServiceId, MarketplaceBackupConfig>>,
+    pub(crate) backup_configs: Mutex<BTreeMap<ServiceId, MarketplaceBackupConfig>>,
 }
 
 impl MarketplaceStore for MemoryMarketplace {

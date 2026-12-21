@@ -2,7 +2,7 @@
 //! `UPDATE` that matches the bytes read, so the compare and the set are one statement (decision 0176).
 
 use sqlx::PgPool;
-use weft_domain::{BucketPlace, CloudKind, EnvName, EnvTarget, ProjectId, ServerId, TeamId};
+use weft_domain::{BucketPlace, CloudKind, EnvName, EnvTarget, ProjectId, ServerId, ServiceId, TeamId};
 use weft_ports::{SealedAt, SealedKind, SealedStoreError, SealedValue, SealedValues};
 
 use crate::{PgStores, corrupt};
@@ -129,6 +129,62 @@ async fn bucket_secrets(
         .collect()
 }
 
+async fn service_passwords(
+    pool: &PgPool,
+    after: Option<&str>,
+    n: usize,
+) -> Result<Vec<SealedValue>, SealedStoreError> {
+    let rows: Vec<(String, String, Vec<u8>)> = sqlx::query_as(
+        "SELECT id, team, sealed_password FROM marketplace_services \
+         WHERE $1::text IS NULL OR id > $1 ORDER BY id LIMIT $2",
+    )
+    .bind(after)
+    .bind(limit(n))
+    .fetch_all(pool)
+    .await
+    .map_err(unavailable)?;
+    rows.into_iter()
+        .map(|(service, team, sealed)| {
+            let at = SealedAt::ServicePassword {
+                service: ServiceId::parse(&service).map_err(|e| bad("marketplace_services", &e))?,
+                team: TeamId::parse(&team).map_err(|e| bad("marketplace_services", &e))?,
+            };
+            Ok(SealedValue { at, sealed })
+        })
+        .collect()
+}
+
+type BackupRow = (String, String, String, String, String, String, String, Vec<u8>);
+
+async fn backup_secrets(
+    pool: &PgPool,
+    after: Option<&str>,
+    n: usize,
+) -> Result<Vec<SealedValue>, SealedStoreError> {
+    let rows: Vec<BackupRow> = sqlx::query_as(
+        "SELECT service, team, endpoint, region, bucket, prefix, access_key, sealed_secret \
+         FROM marketplace_backup_config WHERE $1::text IS NULL OR service > $1 ORDER BY service LIMIT $2",
+    )
+    .bind(after)
+    .bind(limit(n))
+    .fetch_all(pool)
+    .await
+    .map_err(unavailable)?;
+    rows.into_iter()
+        .map(|(service, team, endpoint, region, bucket, prefix, access_key, sealed)| {
+            let table = "marketplace_backup_config";
+            let at = SealedAt::BackupSecret {
+                service: ServiceId::parse(&service).map_err(|e| bad(table, &e))?,
+                team: TeamId::parse(&team).map_err(|e| bad(table, &e))?,
+                place: BucketPlace::parse(&endpoint, &region, &bucket, Some(&prefix))
+                    .map_err(|e| bad(table, &e))?,
+                access_key,
+            };
+            Ok(SealedValue { at, sealed })
+        })
+        .collect()
+}
+
 async fn answers(
     pool: &PgPool,
     after: Option<(&str, &str)>,
@@ -189,6 +245,14 @@ impl SealedValues for PgStores {
                 bucket_secrets(pool, Some(team.as_str()), n).await
             }
             (SealedKind::BucketSecrets, _) => bucket_secrets(pool, None, n).await,
+            (SealedKind::ServicePasswords, Some(SealedAt::ServicePassword { service, .. })) => {
+                service_passwords(pool, Some(service.as_str()), n).await
+            }
+            (SealedKind::ServicePasswords, _) => service_passwords(pool, None, n).await,
+            (SealedKind::BackupSecrets, Some(SealedAt::BackupSecret { service, .. })) => {
+                backup_secrets(pool, Some(service.as_str()), n).await
+            }
+            (SealedKind::BackupSecrets, _) => backup_secrets(pool, None, n).await,
             (SealedKind::Answers, Some(SealedAt::Answer { scope, key })) => {
                 answers(pool, Some((scope, key)), n).await
             }
@@ -238,6 +302,26 @@ impl SealedValues for PgStores {
                     .execute(pool)
                     .await
             }
+            SealedAt::ServicePassword { service, team } => sqlx::query(
+                "UPDATE marketplace_services SET sealed_password = $3 \
+                 WHERE id = $1 AND sealed_password = $2 AND team = $4",
+            )
+            .bind(service.as_str())
+            .bind(was)
+            .bind(now)
+            .bind(team.as_str())
+            .execute(pool)
+            .await,
+            SealedAt::BackupSecret { service, team, .. } => sqlx::query(
+                "UPDATE marketplace_backup_config SET sealed_secret = $3 \
+                 WHERE service = $1 AND sealed_secret = $2 AND team = $4",
+            )
+            .bind(service.as_str())
+            .bind(was)
+            .bind(now)
+            .bind(team.as_str())
+            .execute(pool)
+            .await,
             SealedAt::Answer { scope, key } => {
                 sqlx::query("UPDATE idempotency_keys SET body = $4 WHERE scope = $1 AND key = $2 AND body = $3")
                     .bind(scope)

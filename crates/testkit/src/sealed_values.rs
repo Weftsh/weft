@@ -5,7 +5,8 @@
 use weft_ports::{SealedKind, SealedValue, SealedValues};
 
 pub use crate::sealed_kinds::{
-    Answers, BucketSecrets, CloudTokens, Kind, SshKeys, Variables, WebhookSecrets,
+    Answers, BackupSecrets, BucketSecrets, CloudTokens, Kind, ServicePasswords, SshKeys, Variables,
+    WebhookSecrets,
 };
 
 async fn every<K: Kind>(kind: &K, limit: usize) -> Vec<SealedValue> {
@@ -37,7 +38,7 @@ pub async fn gives_every_value_a_page_at_a_time<K: Kind>(kind: &K) {
     assert_eq!(sealed, (1..=5).map(|n| vec![n, 0, 255, n]).collect::<Vec<_>>(), "each value once: {all:?}");
     assert!(all.iter().all(|value| value.at.kind() == K::KIND));
     assert_eq!(every(kind, 2).await, all, "the same order every time");
-    for other in SealedKind::ALL.into_iter().filter(|other| *other != K::KIND) {
+    for other in SealedKind::ALL.into_iter().filter(|other| *other != K::KIND && !K::BESIDE.contains(other)) {
         assert!(kind.store().sealed(other, None, 10).await.unwrap().is_empty(), "{other:?}");
     }
 }
@@ -125,6 +126,8 @@ macro_rules! __paste_sealed_module {
     (SshKeys { $($cases:tt)* }) => { mod sealed_ssh_keys_contract { #[allow(unused_imports)] use super::*; $($cases)* } };
     (CloudTokens { $($cases:tt)* }) => { mod sealed_cloud_tokens_contract { #[allow(unused_imports)] use super::*; $($cases)* } };
     (BucketSecrets { $($cases:tt)* }) => { mod sealed_bucket_secrets_contract { #[allow(unused_imports)] use super::*; $($cases)* } };
+    (ServicePasswords { $($cases:tt)* }) => { mod sealed_service_passwords_contract { #[allow(unused_imports)] use super::*; $($cases)* } };
+    (BackupSecrets { $($cases:tt)* }) => { mod sealed_backup_secrets_contract { #[allow(unused_imports)] use super::*; $($cases)* } };
     (Answers { $($cases:tt)* }) => { mod sealed_answers_contract { #[allow(unused_imports)] use super::*; $($cases)* } };
     (WebhookSecrets { $($cases:tt)* }) => { mod sealed_webhook_secrets_contract { #[allow(unused_imports)] use super::*; $($cases)* } };
 }
