@@ -90,10 +90,7 @@ Then("the link opens the preview of {string} of {string}", async ({ page }, bran
   // Scoped free hosts are `<branch>--<project>-<scope>.…` (decision 0194); unscoped `<branch>--<project>.…` is left for
   // older fixtures. Either form is the preview of this branch and project.
   const label = `${branch.replaceAll("/", "-")}--${name}`;
-  expect(
-    url.hostname.startsWith(`${label}.`) || url.hostname.startsWith(`${label}-`),
-    url.hostname,
-  ).toBe(true);
+  expect(url.hostname.startsWith(`${label}.`) || url.hostname.startsWith(`${label}-`), url.hostname).toBe(true);
   expect(url.pathname).toBe("/.weft/share");
   expect(url.searchParams.get("link")).toMatch(/^[0-9a-f]+\.[0-9a-f]+$/);
 });
