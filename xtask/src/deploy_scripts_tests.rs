@@ -169,6 +169,8 @@ impl Sandbox {
             .env("WEFT_DEPLOY_KEEP", &self.keep)
             .env("WEFT_DEPLOY_RECORD", &self.record)
             .env("WEFT_DEPLOY_ETC_WEFT", &self.etc_weft)
+            // Unit tests shim chown; skip the fail-loud owner check (covered in etc_weft_tests).
+            .env("WEFT_DEPLOY_SKIP_ETC_WEFT_VERIFY", "1")
             .env("WEFT_DEPLOY_HEALTH_URL", health_url)
             .env("WEFT_DEPLOY_HEALTH_TRIES", "2")
             .env("WEFT_DEPLOY_HEALTH_SLEEP", "0")
@@ -213,7 +215,7 @@ fn write_deploy_shims(shim_bin: &Path, caddy_log: &Path, systemctl_log: &Path, h
     );
     write_executable(
         &shim_bin.join("chmod"),
-        &format!("#!/bin/sh\necho \"chmod $*\" >> '{heal_log}'\nexit 0\n"),
+        &format!("#!/bin/sh\necho \"chmod $*\" >> '{heal_log}'\nexec /bin/chmod \"$@\"\n"),
     );
 }
 
@@ -287,12 +289,15 @@ fn install_swaps_atomically_and_records_commit_when_healthy() {
     assert!(!box_env.stage.exists(), "staging dir should be removed after healthy deploy");
 }
 
-/// Deploy heals `/etc/weft` to `root:weft` `0750` before restarting the control plane, so a prior
-/// `weft-uninstall` that left the directory `root:root` cannot break `WEFT_GITHUB_APP_KEY` (decision 0205).
+/// Deploy heals the whole `/etc/weft` tree to `root:weft` (dirs `0750`, files never world-readable)
+/// before restarting the control plane (decision 0205).
 #[test]
 fn install_heals_etc_weft_ownership_before_restarting_the_control_plane() {
     let box_env = Sandbox::new("heal-etc-weft");
     let health = HealthServer::start("200 OK");
+    // World-readable secrets must be tightened without being removed.
+    std::fs::set_permissions(box_env.etc_weft.join("github-app.pem"), std::fs::Permissions::from_mode(0o644))
+        .expect("chmod pem");
 
     let out = box_env.run_install(&health.url, "heal0205");
     assert!(
@@ -303,19 +308,23 @@ fn install_heals_etc_weft_ownership_before_restarting_the_control_plane() {
     let heal = std::fs::read_to_string(&box_env.heal_log).expect("heal log");
     let etc = box_env.etc_weft.display().to_string();
     assert!(
-        heal.contains(&format!("chown root:weft {etc}")),
-        "expected chown root:weft before restart: {heal}"
+        heal.contains(&format!("chown -R root:weft {etc}")),
+        "expected chown -R root:weft before restart: {heal}"
     );
-    assert!(heal.contains(&format!("chmod 0750 {etc}")), "expected chmod 0750 before restart: {heal}");
+    assert!(
+        heal.contains("chmod 0750") && heal.contains("chmod o-rwx"),
+        "expected dir 0750 and file o-rwx heals: {heal}"
+    );
     let systemctl = std::fs::read_to_string(&box_env.systemctl_log).expect("systemctl log");
-    let chown_at = heal.find("chown root:weft").expect("chown");
-    // Restart is logged by the systemctl shim; heal must happen in the same successful deploy.
     assert!(systemctl.contains("restart weft-control-plane"), "restart missing: {systemctl}");
-    assert!(chown_at < heal.len(), "chown recorded");
     assert!(
         box_env.etc_weft.join("github-app.pem").is_file(),
         "control-plane secrets under /etc/weft must stay"
     );
+    let pem_mode =
+        std::fs::metadata(box_env.etc_weft.join("github-app.pem")).expect("pem meta").permissions().mode()
+            & 0o777;
+    assert_eq!(pem_mode & 0o007, 0, "pem must not be world-accessible, got {pem_mode:o}");
 }
 
 #[test]

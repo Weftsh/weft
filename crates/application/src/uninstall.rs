@@ -10,7 +10,8 @@
 //! (decision 0060), so that folder goes only when nothing else is left in it.
 //!
 //! When a control plane is co-located (`/etc/weft/control-plane.env` or `weft-control-plane.service`), the `weft`
-//! user/group and `/etc/weft` as `root:weft` `0750` stay: the control plane reads secrets there (decision 0205).
+//! user/group and the whole `/etc/weft` tree as `root:weft` (dirs `0750`, files never world-readable) stay: the
+//! control plane reads secrets there (decision 0205).
 
 pub(crate) const UNINSTALL: &str = r#"#!/bin/sh
 # Takes Weft off this server (decision 0063): its agent and router, every app and build they ran, and all they
@@ -63,13 +64,15 @@ rm -rf "$root/var/lib/weft" "$root/var/lib/weft-runtime" "$root/etc/weft/agent.e
   "$root/etc/systemd/system/weft-edge.path" \
   "$root/usr/local/bin/weft-agent" "$root/usr/local/bin/weft-router" "$root/usr/local/lib/weft"
 if command -v systemctl >/dev/null 2>&1; then systemctl daemon-reload >/dev/null 2>&1 || true; fi
-# Co-located control plane (decision 0205): keep the weft user/group and /etc/weft as root:weft 0750 so secrets
-# the control plane reads (WEFT_GITHUB_APP_KEY and the rest) stay reachable after the agent and router are gone.
+# Co-located control plane (decision 0205): keep the weft user/group and heal the whole /etc/weft tree
+# (root:weft, dirs 0750, strip world bits on files without loosening 0600 secrets) so WEFT_GITHUB_APP_KEY
+# and the rest stay reachable after the agent and router are gone.
 if [ -f "$root/etc/weft/control-plane.env" ] \
   || [ -f "$root/etc/systemd/system/weft-control-plane.service" ]; then
-  if getent group weft >/dev/null 2>&1; then
-    chown root:weft "$root/etc/weft" 2>/dev/null || true
-    chmod 0750 "$root/etc/weft" 2>/dev/null || true
+  if getent group weft >/dev/null 2>&1 && [ -d "$root/etc/weft" ]; then
+    chown -R root:weft "$root/etc/weft" 2>/dev/null || true
+    find "$root/etc/weft" -type d -exec chmod 0750 {} + 2>/dev/null || true
+    find "$root/etc/weft" -type f -exec chmod o-rwx {} + 2>/dev/null || true
   fi
   rm -f "$root/usr/local/bin/weft-uninstall"
   echo "Weft's agent and router are off this server; the control plane's /etc/weft was left as it was"

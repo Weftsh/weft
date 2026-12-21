@@ -1,5 +1,5 @@
 //! Static syntax checks for the production deploy scripts under `.github/deploy/`, and that install /
-//! deploy pack, validate, reload and roll back the weft-sh Caddyfile.
+//! deploy pack, validate, reload and roll back the weft-sh Caddyfile, and heal/verify `/etc/weft`.
 
 use std::path::Path;
 use std::process::Command;
@@ -7,9 +7,10 @@ use std::process::Command;
 /// Where the deploy scripts live.
 pub(crate) const DIR: &str = ".github/deploy";
 const INSTALL: &str = ".github/deploy/install.sh";
+const ETC_WEFT: &str = ".github/deploy/etc-weft.sh";
 const DEPLOY_YML: &str = ".github/workflows/deploy.yml";
 
-/// What install.sh must do with an optional packed Caddyfile, and heal `/etc/weft` before restart (0205).
+/// What install.sh must do with an optional packed Caddyfile, and heal/verify `/etc/weft` before restart (0205).
 const INSTALL_NEEDLES: &[&str] = &[
     "WEFT_DEPLOY_CADDYFILE",
     "WEFT_DEPLOY_CADDY_BIN",
@@ -19,19 +20,36 @@ const INSTALL_NEEDLES: &[&str] = &[
     "keep/Caddyfile",
     "keep/deployed",
     "heal_etc_weft",
-    "chown root:weft",
-    "chmod 0750",
+    "verify_etc_weft",
+    "etc-weft.sh",
     "WEFT_DEPLOY_ETC_WEFT",
 ];
 
-/// What deploy.yml must do so production actually receives and can roll back the Caddyfile, and heal `/etc/weft`.
+/// Shared heal/verify for the whole `/etc/weft` control-plane tree (decision 0205).
+const ETC_WEFT_NEEDLES: &[&str] = &[
+    "chown -R root:weft",
+    "find \"$etc\" -type d -exec chmod 0750",
+    "find \"$etc\" -type f -exec chmod o-rwx",
+    "stat -c '%U'",
+    "stat -c '%G'",
+    "stat -c '%a'",
+    "world-readable",
+    "ownership or mode drifted",
+    "want root:weft 750",
+];
+
+/// What deploy.yml must do so production actually receives and can roll back the Caddyfile, and fail-loud
+/// verify the whole `/etc/weft` tree after deploy (decision 0205).
 const DEPLOY_NEEDLES: &[&str] = &[
     "cp .github/deploy/Caddyfile dist/Caddyfile",
     "keep/Caddyfile",
     "keep/deployed",
     "reload caddy",
-    "chown root:weft /etc/weft",
-    "chmod 0750 /etc/weft",
+    "etc-weft.sh",
+    "bash /tmp/weft-etc-weft.sh verify",
+    "bash /tmp/weft-etc-weft.sh heal",
+    "Verify /etc/weft ownership and mode",
+    "steps.etc_weft.outcome",
 ];
 
 /// verify-live.sh must assert the referral short-link redirect (HTTP 302 + Location), not only page 200s.
@@ -46,10 +64,11 @@ const VERIFY_NEEDLES: &[&str] = &[
 ];
 
 /// Runs `bash -n` on every `.sh` script in `.github/deploy/` so syntax errors fail the static checks,
-/// and holds install.sh / deploy.yml to packing, validating, reloading and rolling back the Caddyfile.
+/// and holds install.sh / deploy.yml / etc-weft.sh to packing, validating, reloading, healing and verifying.
 pub(crate) fn shape(root: &Path) -> Vec<String> {
     let mut problems = bash_syntax(root);
     problems.extend(file_has(root, INSTALL, INSTALL_NEEDLES));
+    problems.extend(file_has(root, ETC_WEFT, ETC_WEFT_NEEDLES));
     problems.extend(file_has(root, DEPLOY_YML, DEPLOY_NEEDLES));
     problems.extend(file_has(root, VERIFY_LIVE, VERIFY_NEEDLES));
     problems
@@ -92,10 +111,14 @@ fn file_has(root: &Path, rel: &str, needles: &[&str]) -> Vec<String> {
     needles
         .iter()
         .filter(|needle| !text.contains(*needle))
-        .map(|needle| format!("{rel}: missing `{needle}` (deploy Caddyfile gate)"))
+        .map(|needle| format!("{rel}: missing `{needle}` (deploy /etc/weft gate)"))
         .collect()
 }
 
 #[cfg(test)]
 #[path = "deploy_scripts_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "deploy_scripts_etc_weft_tests.rs"]
+mod etc_weft_tests;

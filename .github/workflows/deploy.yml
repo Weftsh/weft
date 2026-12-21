@@ -163,8 +163,18 @@ jobs:
           opts=(-i "$HOME/.ssh/weft_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o BatchMode=yes)
           dir="/tmp/weft-deploy-$GITHUB_RUN_ID"
           ssh "${opts[@]}" "root@$DEPLOY_HOST" "mkdir -p '$dir'"
-          scp "${opts[@]}" deploy.tgz deploy.tgz.sha256 .github/deploy/install.sh "root@$DEPLOY_HOST:$dir/"
+          scp "${opts[@]}" deploy.tgz deploy.tgz.sha256 .github/deploy/install.sh .github/deploy/etc-weft.sh \
+            "root@$DEPLOY_HOST:$dir/"
           ssh "${opts[@]}" "root@$DEPLOY_HOST" "bash '$dir/install.sh' '$dir' '$DEPLOY_SHA'"
+
+      # Fail loud if /etc/weft ownership/mode drifted after deploy (decision 0205): do not rely only on
+      # silent heal. Inspects the whole control-plane tree (root:weft, dirs 750, no world-readable secrets).
+      - name: Verify /etc/weft ownership and mode
+        id: etc_weft
+        run: |
+          opts=(-i "$HOME/.ssh/weft_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o BatchMode=yes)
+          scp "${opts[@]}" .github/deploy/etc-weft.sh "root@$DEPLOY_HOST:/tmp/weft-etc-weft.sh"
+          ssh "${opts[@]}" "root@$DEPLOY_HOST" "bash /tmp/weft-etc-weft.sh verify"
 
       # The full live check (.github/deploy/verify-live.sh): health, the dashboard and its OpenAPI, the marketing
       # pages, every referenced asset, signed-out writes refused, the referral short-link redirect
@@ -182,12 +192,13 @@ jobs:
       # A deploy that went out but fails the live check is put back: the control plane, dashboard, site, Caddyfile
       # and deployed marker kept in /var/lib/weft-deploy/previous by install.sh, the same way install.sh puts them back.
       - name: Roll back to the previous deploy
-        if: failure() && steps.deploy.outcome == 'success' && steps.health.outcome == 'failure'
+        if: failure() && steps.deploy.outcome == 'success' && (steps.health.outcome == 'failure' || steps.etc_weft.outcome == 'failure')
         env:
           DEPLOY_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
         run: |
           opts=(-i "$HOME/.ssh/weft_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o BatchMode=yes)
-          echo "::warning::the live check failed after deploying $DEPLOY_SHA; putting the previous deploy back"
+          echo "::warning::the live check or /etc/weft verify failed after deploying $DEPLOY_SHA; putting the previous deploy back"
+          scp "${opts[@]}" .github/deploy/etc-weft.sh "root@$DEPLOY_HOST:/tmp/weft-etc-weft.sh"
           ssh "${opts[@]}" "root@$DEPLOY_HOST" 'bash -s' <<'REMOTE'
           set -euo pipefail
           keep=/var/lib/weft-deploy/previous
@@ -220,11 +231,9 @@ jobs:
           else
             rm -f "$deployed_file"
           fi
-          # Heal /etc/weft if a prior agent uninstall left it root:root (decision 0205).
-          if [ -d /etc/weft ] && getent group weft >/dev/null 2>&1; then
-            chown root:weft /etc/weft 2>/dev/null || true
-            chmod 0750 /etc/weft 2>/dev/null || true
-          fi
+          # Heal the whole /etc/weft tree, then fail loud if it still drifted (decision 0205).
+          bash /tmp/weft-etc-weft.sh heal
+          bash /tmp/weft-etc-weft.sh verify
           systemctl restart weft-control-plane
           for _ in $(seq 1 30); do
             if [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4700/healthz)" = 200 ] &&
