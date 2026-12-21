@@ -25,7 +25,7 @@ const HOME: &str = "95.217.0.51";
 /// A server some other app moved here from.
 const LEFT: &str = "95.217.0.52";
 const THEIRS: &str = "93.184.216.34";
-const THEIRS_V6: &str = "2606:2800:220:1::1";
+const THEIRS_V6: &str = "2a01:4f8::7";
 
 #[test]
 fn leads_here_at_this_servers_address_or_one_that_passes_challenges_on() {
