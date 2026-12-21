@@ -56,9 +56,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   tab and `weft referrals` say what was earned in dollars.
 - A team can pay again when Stripe no longer has the customer or the plan kept of it (deleted in Stripe's dashboard, or
   an operator who moved from test keys to live ones). Before, every try was refused.
-- One app at a time is free, and that is now held to however the deploys arrive: of several asked for before any is live
-  (a push to a repository three projects build), the first to go live is the free one, and the others end saying they
-  need a card, in `weft deployments` and the activity log. Deleting that app makes room for another, as before.
+- One app at a time is free without a card, and that is now held to however the deploys arrive: of several asked for
+  before any is live, the first to go live is the free one, and the others end saying they need a card, in
+  `weft deployments` and the activity log. Deleting that app makes room for another, as before.
   Everything a team has live stays live, and a team on the plan notices nothing.
 - A plan that ended or changed at Stripe is found out even when Stripe's word of it never arrives: as someone opens the
   plan, as the team asks to pay, and once its month is over. Before, such a team stayed on a plan that was no more, and
@@ -71,6 +71,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   tab and `weft referrals` say what was earned in dollars.
 - A team can pay again when Stripe no longer has the customer or the plan kept of it (deleted in Stripe's dashboard, or
   an operator who moved from test keys to live ones). Before, every try was refused.
+- One app at a time is free, and that is now held to however the deploys arrive: of several asked for before any is live
+  (a push to a repository three projects build), the first to go live is the free one, and the others end saying they
+  need a card, in `weft deployments` and the activity log. Deleting that app makes room for another, as before.
+  Everything a team has live stays live, and a team on the plan notices nothing.
 
 ### Marketplace
 

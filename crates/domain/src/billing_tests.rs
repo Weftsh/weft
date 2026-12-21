@@ -97,6 +97,22 @@ fn no_card_until_the_first_app_is_live() {
 }
 
 #[test]
+fn a_deploy_accepted_goes_on_while_no_other_app_is_live_or_on_the_plan() {
+    let app =
+        |branch: &str| BranchApp { project: ProjectId::parse("prj_1").unwrap(), branch: branch.to_owned() };
+    let (main, login) = (app("main"), app("login"));
+    let live = [main.clone()];
+    for off in [PlanStanding::None, PlanStanding::Incomplete, PlanStanding::Lapsed] {
+        assert_eq!(may_go_on(off, &[], &login), Ok(()), "{off:?}: nothing is live");
+        assert_eq!(may_go_on(off, &live, &main), Ok(()), "{off:?}: the app that is live");
+        assert!(may_go_on(off, &live, &login).is_err(), "{off:?}: another");
+    }
+    assert_eq!(may_go_on(PlanStanding::None, &live, &login), Err(NeedsPlan::FirstAppLive));
+    assert_eq!(may_go_on(PlanStanding::Lapsed, &live, &login), Err(NeedsPlan::Lapsed));
+    assert_eq!(may_go_on(PlanStanding::PastDue, &live, &login), Ok(()));
+}
+
+#[test]
 fn two_servers_without_a_card_and_any_number_on_the_plan() {
     for standing in [PlanStanding::None, PlanStanding::Incomplete] {
         let cap = server_cap(standing).unwrap();

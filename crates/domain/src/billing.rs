@@ -1,7 +1,7 @@
 //! The hosted plan (decision 0087): $5 a month with two servers, $3 for each after, by the team's connected
 //! servers; what Stripe's standing of a subscription means; and when a team may build or add a server.
 
-use crate::ids::TeamId;
+use crate::ids::{ProjectId, TeamId};
 use crate::price::MonthlyPrice;
 use crate::time::Timestamp;
 
@@ -189,6 +189,20 @@ pub const fn may_build(standing: PlanStanding, first_app_live: bool) -> Result<(
         PlanStanding::None | PlanStanding::Incomplete if first_app_live => Err(NeedsPlan::FirstAppLive),
         _ => Ok(()),
     }
+}
+
+/// An app as the plan counts them: what a project serves of one branch, production's or a preview (decision 0087).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BranchApp {
+    pub project: ProjectId,
+    pub branch: String,
+}
+
+/// Whether a deploy of `app`, accepted already, goes on, by the apps the team has live now: while there are none, or as
+/// a deploy of one of them. Any number may be accepted before the first is live, so each is judged again as its build
+/// starts and as it goes live.
+pub fn may_go_on(standing: PlanStanding, live: &[BranchApp], app: &BranchApp) -> Result<(), NeedsPlan> {
+    if live.is_empty() || live.contains(app) { Ok(()) } else { may_build(standing, true) }
 }
 
 /// The most servers a team may hold while no plan is on, and why not one more. The store that keeps a new server counts

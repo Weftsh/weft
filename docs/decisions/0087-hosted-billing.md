@@ -206,3 +206,26 @@ That Stripe has no such thing is read from its error's code (`resource_missing`)
 a proxy between answers too, and a missing customer is an answer of its own (`BillingError::NoCustomer`). A referral's
 credit to a customer that is gone makes the team another and credits that one, once. A plan that has ended no longer
 says who the team's customer is, so a late event of it brings no deleted one back.
+
+## Changed 22 December 2026: a deploy is judged as it is built and as it goes live
+
+The gate asked one thing at one moment: whether an app was live as a deploy was asked for. Several deploys may be
+accepted before the first is live, so what a team with no card has live is now judged again:
+
+- **As a server asks for work**, before a deploy's app has a place or anything of it is built, and **as it ends built**.
+  There the team's deploys take turns, by the lock its billing is written under: each is judged by what is live, and goes
+  live, before the next is judged, so of two that end at once on two servers one goes live. A team on the plan takes no
+  turns.
+- **A deploy held back ends as failed**, saying what `weft deploy` says ("Your first app is live. Add a card to keep
+  deploying: ..."), and the activity log says it was held back. It does not wait for the card: what waits unseen would go
+  live on the day someone pays, whatever was meant by then.
+- **A deploy of an app that is live already goes on**, so two pushes a minute apart both go live, the later one last. So
+  does every deploy while a plan is on.
+- **One app at a time is free, not one for good**: the place comes back when the app that held it is deleted, as it
+  always did, and a deploy that fails never takes it.
+- **Nothing live is touched**: a team that has more live than the one keeps all of it, and rebuilds, moves, promotes,
+  rollbacks and commands are never asked about.
+
+`specs/tla/FreeGate.tla` holds it, with the gate as it was, one that is not asked as a build ends, and one that is asked
+then with no turn as the versions that must break. In code `Builds` holds a `PlanGate`, so handing out a deploy without
+one does not compile.

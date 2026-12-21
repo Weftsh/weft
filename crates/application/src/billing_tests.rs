@@ -78,12 +78,11 @@ impl World {
         block_on(self.servers.seen(&id, &self.team, &report, self.clock.now())).unwrap();
     }
 
-    /// The team's first app, built and live.
-    fn live(&self) {
+    fn project(&self, id: &str, name: &str) -> Project {
         let project = Project {
-            id: ProjectId::parse("prj_1").unwrap(),
+            id: ProjectId::parse(id).unwrap(),
             team: self.team.clone(),
-            name: weft_domain::ProjectSlug::parse("shop").unwrap(),
+            name: weft_domain::ProjectSlug::parse(name).unwrap(),
             repo: RepoRef::parse("acme/shop").unwrap(),
             root: None,
             access: weft_domain::AccessPolicy::default(),
@@ -102,6 +101,12 @@ impl World {
             created_at: Timestamp::from_millis(0),
         };
         block_on(self.projects.create(project.clone())).unwrap();
+        project
+    }
+
+    /// The team's first app, built and live.
+    fn live(&self) {
+        let project = self.project("prj_1", "shop");
         let deployments = Deployments { store: &self.deployments, ids: &self.ids, clock: &self.clock };
         let revision = block_on(deployments.start(&project, "main", None)).unwrap();
         block_on(deployments.finish(&project.id, &revision.id, BuildEnd::Ready, Vec::new(), None, None))
@@ -371,5 +376,7 @@ fn says_what_a_month_costs_in_words() {
 
 #[path = "billing_discount_tests.rs"]
 mod discounts;
+#[path = "free_gate_tests.rs"]
+mod free_gate;
 #[path = "billing_standing_tests.rs"]
 mod standing;

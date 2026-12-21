@@ -8,7 +8,8 @@ use std::collections::BTreeSet;
 
 use weft_domain::billing::{ServerCap, may_build, monthly, server_cap};
 use weft_domain::{
-    MonthlyPrice, NeedsPlan, PlanStanding, RevisionStatus, Standing, TeamBilling, TeamId, Timestamp,
+    BranchApp, MonthlyPrice, NeedsPlan, PlanStanding, RevisionStatus, Standing, TeamBilling, TeamId,
+    Timestamp,
 };
 use weft_domain::{discounted, running};
 use weft_ports::{
@@ -132,18 +133,29 @@ where
         Ok(held.difference(&retired).count() as u64)
     }
 
-    /// Whether one of the team's deployments, production's or a preview, was built and so is served.
-    pub async fn first_app_live(&self, team: &TeamId) -> Result<bool, PlanError> {
+    /// The team's apps that are live: each branch, production's or a preview, with a deployment that was built and so is
+    /// served. A project that is deleted has none.
+    pub(crate) async fn live_apps(&self, team: &TeamId) -> Result<Vec<BranchApp>, PlanError> {
+        let mut live = Vec::new();
         for project in self.projects.list(team).await.map_err(unavailable)? {
             let revisions = self.deployments.revisions(&project.id).await.map_err(unavailable)?;
-            if revisions.iter().any(|r| r.status == RevisionStatus::Ready) {
-                return Ok(true);
+            for built in revisions.into_iter().filter(|r| r.status == RevisionStatus::Ready) {
+                let app = BranchApp { project: built.project, branch: built.branch };
+                if !live.contains(&app) {
+                    live.push(app);
+                }
             }
         }
-        Ok(false)
+        Ok(live)
     }
 
-    /// Whether the team may start a new build: no card until its first app is live (decision 0087).
+    /// Whether one of the team's apps is live.
+    pub async fn first_app_live(&self, team: &TeamId) -> Result<bool, PlanError> {
+        Ok(!self.live_apps(team).await?.is_empty())
+    }
+
+    /// Whether the team may start a new build: no card until its first app is live (decision 0087). One that may is
+    /// judged again before it is built and before it is live (`free_gate.rs`).
     pub async fn may_build(&self, team: &TeamId) -> Result<(), PlanError> {
         let standing = self.billing(team).await?.standing;
         if standing.is_on() {

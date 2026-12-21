@@ -29,10 +29,12 @@ impl World {
         }
     }
 
-    fn builds(&self) -> Builds<'_, MemoryJobs, MemoryDeployments, MemoryServers, SequentialIds, ManualClock> {
+    fn builds(
+        &self,
+    ) -> Builds<'_, MemoryJobs, MemoryDeployments, MemoryServers, SequentialIds, ManualClock, Unbilled> {
         let (jobs, deployments, servers, ids, clock) =
             (&self.jobs, &self.deployments, &self.servers, &self.ids, &self.clock);
-        Builds { jobs, deployments, servers, ids, clock, policy: POLICY }
+        Builds { jobs, deployments, servers, ids, clock, policy: POLICY, gate: Unbilled }
     }
 
     fn runs(&self) -> Runs<'_, MemoryJobs, MemoryDeployments, MemoryServers, SequentialIds, ManualClock> {

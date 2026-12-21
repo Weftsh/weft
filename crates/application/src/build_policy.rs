@@ -1,7 +1,18 @@
 //! How long a build may take under leases: the agent renews every third of the lease, so the wall-clock budget
-//! is `(lease / 3) × max_renewals`, not `lease × max_renewals`.
+//! is `(lease / 3) × max_renewals`, not `lease × max_renewals`. And what a server's claim of one comes to.
 
 use std::time::Duration;
+
+use weft_domain::{Job, Revision};
+
+/// A claim: the job handed out, if any; whether it queued a prebuild (decision 0094); and the deploys it ended with no
+/// work done, as the team has no plan for them (decision 0087).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Claim {
+    pub job: Option<Job>,
+    pub queued_ahead: bool,
+    pub refused: Vec<Revision>,
+}
 
 /// How builds are leased: how long a lease lasts, how often a build is tried, how long it may take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

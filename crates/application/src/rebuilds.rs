@@ -13,6 +13,7 @@ use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore
 
 use crate::builds::{BuildError, Builds};
 use crate::deployments::DeployError;
+use crate::free_gate::PlanGate;
 
 /// The most rebuilds one server asks for at once.
 pub const MOST_AT_ONCE: usize = 50;
@@ -23,7 +24,8 @@ impl<
     S: ServerStore + MoveStore + SpreadStore,
     I: Ids + ?Sized,
     C: Clock + ?Sized,
-> Builds<'_, Q, D, S, I, C>
+    G: PlanGate,
+> Builds<'_, Q, D, S, I, C, G>
 {
     /// A build of `revision` again, for `server` alone, which lacks it in the data folder `folder`. None when
     /// it is not a ready revision of an app placed on `server`, moving to it with room held there or, for production,

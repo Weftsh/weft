@@ -82,6 +82,7 @@ async fn claim_one<S: Stores>(
     if claim.queued_ahead {
         state.changes.announce(Some(team)).await;
     }
+    held_back(state, team, &claim.refused).await;
     let Some(job) = claim.job else {
         return Ok(None);
     };
@@ -290,17 +291,30 @@ pub(super) async fn report<S: Stores>(
     if let Some(why) = failed {
         move_failed(&state, &agent.team, &server, &job, &why).await?;
     }
-    // A deploy's folder goes once its build has ended (decision 0096); a prebuild's report ends nothing.
-    if revision.status != RevisionStatus::Building {
-        super::uploads::ended(&state, &agent.team, &revision.project, &revision.id).await;
-    }
+    ended(&state, &agent.team, &revision).await;
     // A build that went live moves routing tables: the team's held claims look again (decision 0043).
     state.changes.announce(Some(&agent.team)).await;
-    state.tell_pull_requests(&revision.project, &revision.branch);
     if revision.status == RevisionStatus::Ready && revision.environment == EnvTarget::Production {
         live_url_event(&state, &agent.team, &revision).await;
     }
     Ok(Json(serde_json::json!({ "revision": revision.id.to_string() })))
+}
+
+/// Says of deploys the team has no plan for that they ended, failed, with nothing of them built (decision 0087).
+async fn held_back<S: Stores>(state: &AppState<S>, team: &TeamId, refused: &[weft_domain::Revision]) {
+    for revision in refused {
+        crate::hooks::deploy_reported(state, team, true, revision).await;
+        ended(state, team, revision).await;
+    }
+}
+
+/// What follows a deployment's end: a deploy's folder goes once its build has ended (decision 0096; a prebuild's report
+/// ends nothing), and the pull requests of its branch are told.
+async fn ended<S: Stores>(state: &AppState<S>, team: &TeamId, revision: &weft_domain::Revision) {
+    if revision.status != RevisionStatus::Building {
+        super::uploads::ended(state, team, &revision.project, &revision.id).await;
+    }
+    state.tell_pull_requests(&revision.project, &revision.branch);
 }
 
 /// A rebuild that failed on a server an app was moving to is that move's stage failing (decision 0071): the move is

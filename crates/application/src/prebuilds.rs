@@ -13,6 +13,7 @@ use weft_domain::{
 use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore, ServerStore, SpreadStore};
 
 use crate::builds::{BuildError, Builds};
+use crate::free_gate::PlanGate;
 
 /// Why a prebuild nobody needs any more is closed without being built.
 const NOT_NEEDED: &str = "its app's server took the deploy's job first: nothing was built ahead";
@@ -50,7 +51,8 @@ impl<
     S: ServerStore + MoveStore + SpreadStore,
     I: Ids + ?Sized,
     C: Clock + ?Sized,
-> Builds<'_, Q, D, S, I, C>
+    G: PlanGate,
+> Builds<'_, Q, D, S, I, C, G>
 {
     /// The prebuilds of the deploys among `waiting` whose apps are on `server` (`mine`), each queued once if
     /// `server` hands its builds over (decision 0094); and the prebuilds no deploy waits for any more, closed.
