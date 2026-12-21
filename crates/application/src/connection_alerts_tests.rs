@@ -132,7 +132,7 @@ impl World {
 
     fn planned_upgrade(&self, at_secs: u64) {
         let mut rollout = Rollout::new("0.2.0", at_secs);
-        rollout.took(&id("srv_a"), "0.1.0", at_secs);
+        rollout.took((&id("srv_a"), &team()), "0.1.0", at_secs);
         assert!(block_on(self.rollouts.save(&rollout, None)).unwrap().is_some());
     }
 }

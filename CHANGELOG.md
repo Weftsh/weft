@@ -102,6 +102,14 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   plane together; Linux jobs honour `WEFT_LINUX_RUNNER` for larger runners (decision 0208). Weft remains
   open-code / source-available under FSL-1.1-ALv2.
 
+### Agents and servers
+
+- A server that goes back from an agent release keeps that release from its own team's servers
+  alone: every other team's servers take it as before. The release stops for everyone only when the operator halts it,
+  or when servers of two teams or more, and at least a quarter of the teams that took it, cannot run it; and never once
+  every server has had an hour with it. `weft agents rollout` and the API say which teams it is held back from
+  (`held_back`). A server that calls in and never takes the release holds a stage up for an hour at most.
+
 ## 0.1.9 (2026-12-21)
 
 ### Platform

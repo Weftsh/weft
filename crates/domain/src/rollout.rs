@@ -1,12 +1,14 @@
 //! Staged agent updates (decision 0069): a signed release reaches the canary (1% of the servers it moves, at
 //! least one), then early (10%, at least one), then all of them, moving on only when every server the stage
-//! reaches has taken it and reported healthy. One unhealthy server halts the rollout, as does the kill switch, and halted servers go
-//! back to the version they ran before. `specs/tla/AgentUpdate.tla` models control planes sharing the rollout,
-//! answers on their way, and servers updating, failing, vanishing and going back at once.
+//! reaches has taken it and reported healthy. How a server is comes from that server alone, and the servers are many
+//! teams': one unhealthy server holds the release back from its own team, whose servers go back to the version they
+//! ran before, and only servers of several teams halt it for everyone, as does the kill switch. A server that takes
+//! it once the rollout has finished is alone if it fails. `specs/tla/AgentUpdate.tla` models control planes sharing
+//! the rollout, answers on their way, and servers updating, failing, vanishing and going back at once.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use crate::ids::ServerId;
+use crate::ids::{ServerId, TeamId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Stage {
@@ -84,6 +86,16 @@ pub enum RolloutError {
 /// How long a server that took the release has to call in on it before it counts as unhealthy.
 pub const TAKE_WITHIN_SECONDS: u64 = 600;
 
+/// How long nobody takes the release before the rollout moves on without those who might: longer than a build may
+/// keep an agent from asking for work. A stage then stops waiting for a server it reaches that calls in and never
+/// asks, and whichever asks next takes its place; and once every stage is reached, the rollout has finished.
+pub const QUIET_SECONDS: u64 = 3600;
+
+/// The fewest teams whose servers must be unhealthy for a release to be judged bad for every team's.
+const TEAMS_TO_HALT: usize = 2;
+/// And the part of the teams that took it which they must be: one in this many.
+const SHARE_TO_HALT: usize = 4;
+
 /// Where a server falls in every rollout, 0 to 99: stable, so the same servers go first each time and a
 /// server's place does not change between releases.
 pub fn cohort(server: &ServerId) -> u8 {
@@ -92,9 +104,17 @@ pub fn cohort(server: &ServerId) -> u8 {
     u8::try_from(hash % 100).unwrap_or(0)
 }
 
-/// A server that took the release: the version it ran before, when it took it, and how it went.
+/// A server the rollout moves, and the team it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Moved {
+    pub server: ServerId,
+    pub team: TeamId,
+}
+
+/// A server that took the release: whose it is, the version it ran before, when it took it, and how it went.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Taken {
+    pub team: TeamId,
     pub previous: String,
     pub at: u64,
     pub health: Option<Health>,
@@ -120,6 +140,9 @@ pub struct Rollout {
     /// Why it halted: the kill switch, or what the first unhealthy server said.
     pub halted_because: Option<String>,
     pub started_at: u64,
+    /// When it had finished: set as a server takes the release long after every other did. From then on no
+    /// server's word halts it or sends another server back: only the kill switch does.
+    pub finished_at: Option<u64>,
     taken: BTreeMap<ServerId, Taken>,
 }
 
@@ -131,6 +154,7 @@ impl Rollout {
             halted: false,
             halted_because: None,
             started_at,
+            finished_at: None,
             taken: BTreeMap::new(),
         }
     }
@@ -142,9 +166,10 @@ impl Rollout {
         halted: bool,
         halted_because: Option<String>,
         started_at: u64,
+        finished_at: Option<u64>,
         taken: BTreeMap<ServerId, Taken>,
     ) -> Self {
-        Self { version, stage, halted, halted_because, started_at, taken }
+        Self { version, stage, halted, halted_because, started_at, finished_at, taken }
     }
 
     pub fn taken(&self) -> &BTreeMap<ServerId, Taken> {
@@ -152,32 +177,71 @@ impl Rollout {
     }
 
     /// The servers this rollout moves, in the order the stages reach them: every server that called in on
-    /// another version, and every one that took it. `servers` is each known server and the version it runs.
-    pub fn moves<'a>(&self, servers: impl IntoIterator<Item = (&'a ServerId, &'a str)>) -> Vec<ServerId> {
-        let mut moved: Vec<ServerId> = servers
+    /// another version, and every one that took it. `servers` is each known server, its team and the version it runs.
+    /// The operator's own team's come first, so a control plane others sign up to tries a release on servers whose
+    /// word its operator can trust before it does on anyone else's.
+    pub fn moves<'a>(
+        &self,
+        servers: impl IntoIterator<Item = (&'a ServerId, &'a TeamId, &'a str)>,
+    ) -> Vec<Moved> {
+        let mut moved: BTreeMap<&ServerId, &TeamId> = servers
             .into_iter()
-            .filter(|(id, runs)| *runs != self.version || self.taken.contains_key(*id))
-            .map(|(id, _)| id.clone())
+            .filter(|(id, _, runs)| *runs != self.version || self.taken.contains_key(*id))
+            .map(|(id, team, _)| (id, team))
             .collect();
-        for id in self.taken.keys() {
-            if !moved.contains(id) {
-                moved.push(id.clone());
-            }
-        }
-        moved.sort_by(|a, b| cohort(a).cmp(&cohort(b)).then_with(|| a.cmp(b)));
+        moved.extend(self.taken.iter().map(|(id, taken)| (id, &taken.team)));
+        let mut moved: Vec<Moved> =
+            moved.into_iter().map(|(id, team)| Moved { server: id.clone(), team: team.clone() }).collect();
+        let operators = TeamId::first();
+        moved.sort_by_cached_key(|m| (m.team != operators, cohort(&m.server), m.server.clone()));
         moved
     }
 
-    /// Whether the current stage reaches `server`, among the servers the rollout moves (`moves`).
-    pub fn reaches(&self, server: &ServerId, moved: &[ServerId]) -> bool {
-        let reach = self.stage.reach(moved.len());
-        !self.halted && moved.iter().take(reach).any(|s| s == server)
+    /// The teams the release is held back from: those with a server that took it before the rollout finished and
+    /// was unhealthy. Their servers that took it go back, and the rest do not take it.
+    pub fn held_back(&self) -> BTreeSet<&TeamId> {
+        let counts = |t: &&Taken| {
+            t.health == Some(Health::Unhealthy) && self.finished_at.is_none_or(|finished| t.at < finished)
+        };
+        self.taken.values().filter(counts).map(|t| &t.team).collect()
     }
 
-    /// What to tell `server`, which runs `runs`: to take the release, to go back, or nothing.
-    pub fn instruction(&self, server: &ServerId, runs: &str, moved: &[ServerId]) -> Option<Instruction> {
+    /// Whether the current stage reaches `server`, among the servers the rollout moves (`moves`), at `now`.
+    fn reaches(&self, server: &ServerId, moved: &[Moved], now: u64) -> bool {
+        self.stage == Stage::All
+            || self.quiet(now)
+            || self.reached(moved, &self.held_back()).any(|s| s == server)
+    }
+
+    /// The servers the current stage reaches: the first of those moved, but for the teams it is held back from,
+    /// whose place the next in order take.
+    fn reached<'a>(
+        &self,
+        moved: &'a [Moved],
+        held_back: &BTreeSet<&TeamId>,
+    ) -> impl Iterator<Item = &'a ServerId> {
+        let left: Vec<&ServerId> =
+            moved.iter().filter(|m| !held_back.contains(&m.team)).map(|m| &m.server).collect();
+        let reach = self.stage.reach(left.len());
+        left.into_iter().take(reach)
+    }
+
+    /// Whether nobody has taken the release for `QUIET_SECONDS`.
+    fn quiet(&self, now: u64) -> bool {
+        let last = self.taken.values().map(|t| t.at).fold(self.started_at, u64::max);
+        now >= last.saturating_add(QUIET_SECONDS)
+    }
+
+    /// What to tell `server` of `team`, which runs `runs`: to take the release, to go back, or nothing.
+    pub fn instruction(
+        &self,
+        (server, team): (&ServerId, &TeamId),
+        runs: &str,
+        moved: &[Moved],
+        now: u64,
+    ) -> Option<Instruction> {
         let taken = self.taken.get(server);
-        if self.halted {
+        if self.halted || self.held_back().contains(team) {
             return (taken.is_some() && runs == self.version).then_some(Instruction::GoBack);
         }
         if runs == self.version {
@@ -187,13 +251,20 @@ impl Rollout {
             // It took it and has not reported: the answer may have been lost, so it is given again.
             Some(t) if t.health.is_none() => Some(Instruction::Take),
             Some(_) => None,
-            None => self.reaches(server, moved).then_some(Instruction::Take),
+            None => self.reaches(server, moved, now).then_some(Instruction::Take),
         }
     }
 
-    /// Records that `server`, running `previous`, took the release at `at`.
-    pub fn took(&mut self, server: &ServerId, previous: &str, at: u64) {
+    /// Records that `server` of `team`, running `previous`, took the release at `at`. With every stage reached and
+    /// nobody taking it for so long, the rollout had finished before this one: it takes the release alone, however
+    /// far behind this control plane's clock is.
+    pub fn took(&mut self, (server, team): (&ServerId, &TeamId), previous: &str, at: u64) {
+        if self.stage == Stage::All && self.finished_at.is_none() && self.quiet(at) {
+            self.finished_at = Some(at);
+        }
+        let at = self.finished_at.map_or(at, |finished| finished.max(at));
         self.taken.entry(server.clone()).or_insert(Taken {
+            team: team.clone(),
             previous: previous.to_owned(),
             at,
             health: None,
@@ -202,7 +273,7 @@ impl Rollout {
     }
 
     /// What `server`'s claim says: the version it runs, and the release it could not run (it went back from it, or
-    /// would not take it), with why. Running the release is healthy; not running it is not, and halts the rollout.
+    /// would not take it), with why. Running the release is healthy; not running it is not.
     pub fn heard(&mut self, server: &ServerId, runs: &str, failed: Option<(&str, &str)>) {
         let Some(taken) = self.taken.get_mut(server) else { return };
         if taken.health.is_some() {
@@ -211,30 +282,56 @@ impl Rollout {
         if runs == self.version {
             taken.health = Some(Health::Healthy);
         } else if let Some((version, why)) = failed.filter(|(version, _)| *version == self.version) {
-            let detail = format!("did not run {version}: {why}");
             taken.health = Some(Health::Unhealthy);
-            taken.detail = Some(detail.clone());
-            self.halt(format!("{server} {detail}"));
+            taken.detail = Some(format!("did not run {version}: {why}"));
         }
     }
 
     /// Counts as unhealthy every server that took the release and has not called in on it within
-    /// `TAKE_WITHIN_SECONDS`, halting the rollout.
+    /// `TAKE_WITHIN_SECONDS`.
     pub fn overdue(&mut self, now: u64) {
-        let late: Vec<ServerId> = self
-            .taken
-            .iter()
-            .filter(|(_, t)| t.health.is_none() && now >= t.at + TAKE_WITHIN_SECONDS)
-            .map(|(id, _)| id.clone())
-            .collect();
-        for server in late {
-            let detail = format!("took {} and has not called in on it within ten minutes", self.version);
-            self.halt(format!("{server} {detail}"));
-            if let Some(taken) = self.taken.get_mut(&server) {
-                taken.health = Some(Health::Unhealthy);
-                taken.detail = Some(detail);
-            }
+        let detail = format!("took {} and has not called in on it within ten minutes", self.version);
+        let late = |t: &&mut Taken| t.health.is_none() && now >= t.at + TAKE_WITHIN_SECONDS;
+        for taken in self.taken.values_mut().filter(late) {
+            taken.health = Some(Health::Unhealthy);
+            taken.detail = Some(detail.clone());
         }
+    }
+
+    /// Takes in what `heard` and `overdue` recorded: halts the rollout if that is enough to, or else moves it on as
+    /// many stages as it may, among the servers it moves (`moves`).
+    pub fn settle(&mut self, moved: &[Moved], now: u64) {
+        if self.finished_at.is_none() && self.judged_bad() {
+            self.halt(self.first_unhealthy().unwrap_or_default());
+        }
+        while self.advance(moved, now).is_ok() {}
+    }
+
+    /// Whether what its servers said is enough to say the release is bad for every team's: servers of at least two
+    /// teams were unhealthy, and of a fair share of the teams that took it. One team's servers alone, whatever they
+    /// say and however many they are, never decide for another's.
+    fn judged_bad(&self) -> bool {
+        let held_back = self.held_back().len();
+        let took = self.taken.values().map(|t| &t.team).collect::<BTreeSet<_>>().len();
+        held_back >= TEAMS_TO_HALT && held_back * SHARE_TO_HALT >= took
+    }
+
+    /// Why no server it moves (`moves`) takes the release any more: the rollout is halted, or it is held back from
+    /// every team it moves, as from the one team of a control plane that has one.
+    pub fn stopped(&self, moved: &[Moved]) -> Option<String> {
+        if self.halted {
+            return self.halted_because.clone();
+        }
+        let held_back = self.held_back();
+        let mut teams = self.taken.values().map(|t| &t.team).chain(moved.iter().map(|m| &m.team));
+        teams.all(|team| held_back.contains(team)).then(|| self.first_unhealthy()).flatten()
+    }
+
+    /// The first unhealthy server and what it said, or why it counts as unhealthy.
+    fn first_unhealthy(&self) -> Option<String> {
+        let unhealthy = self.taken.iter().filter(|(_, t)| t.health == Some(Health::Unhealthy));
+        let (server, taken) = unhealthy.min_by_key(|(_, t)| t.at)?;
+        Some(format!("{server} {}", taken.detail.as_deref().unwrap_or("is unhealthy")))
     }
 
     /// The kill switch: no server takes the release any more, and those that did go back.
@@ -250,19 +347,26 @@ impl Rollout {
     }
 
     /// Moves to the next stage once every server the current stage reaches, among those the rollout moves
-    /// (`moves`), has taken the release and reported healthy, as has every other server that took it.
-    pub fn advance(&mut self, moved: &[ServerId]) -> Result<Stage, RolloutError> {
+    /// (`moves`), has taken the release and reported healthy, as has every other server that took it. Servers of
+    /// the teams it is held back from are not waited for.
+    pub fn advance(&mut self, moved: &[Moved], now: u64) -> Result<Stage, RolloutError> {
         if self.halted {
             return Err(RolloutError::Halted);
         }
         let next = self.stage.next().ok_or(RolloutError::Complete)?;
-        let reached = moved.iter().take(self.stage.reach(moved.len()));
-        let mut counted: Vec<&ServerId> = reached.chain(self.taken.keys()).collect();
-        counted.sort();
-        counted.dedup();
-        let healthy = |s: &&ServerId| self.taken.get(*s).is_some_and(|t| t.health == Some(Health::Healthy));
-        let waiting = counted.iter().filter(|s| !healthy(s)).count();
-        if waiting > 0 || counted.is_empty() {
+        let held_back = self.held_back();
+        let took = || self.taken.iter().filter(|(_, t)| !held_back.contains(&t.team));
+        let healthy: BTreeSet<&ServerId> =
+            took().filter(|(_, t)| t.health == Some(Health::Healthy)).map(|(id, _)| id).collect();
+        let mut waiting = took().count() - healthy.len();
+        let reached: Vec<&ServerId> = self.reached(moved, &held_back).collect();
+        if self.quiet(now) {
+            // Others stand in for those it reaches that never take it: as many of them.
+            waiting = waiting.max(reached.len().saturating_sub(healthy.len()));
+        } else {
+            waiting += reached.iter().filter(|s| !self.taken.contains_key(**s)).count();
+        }
+        if waiting > 0 || healthy.is_empty() {
             return Err(RolloutError::Waiting { waiting });
         }
         self.stage = next;

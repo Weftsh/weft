@@ -7,9 +7,9 @@ use axum::Json;
 use axum::extract::{Path, State};
 use weft_contracts::{
     ActivityView, AgentHealth, BucketNamed, BucketUnanswered, DIAGNOSIS_ACTIVITY, ErrorCode, PlacedApp,
-    ServerDiagnosis, StorageKept, TlsHostStatus, TookView, VERSION,
+    ServerDiagnosis, StorageKept, TlsHostStatus, VERSION,
 };
-use weft_domain::{Health, ServerRecord, TeamId, Timestamp};
+use weft_domain::{ServerRecord, TeamId, Timestamp};
 use weft_ports::{ActivityStore, ProjectStore, RolloutStore, ServerStore};
 
 use super::Team;
@@ -76,13 +76,7 @@ async fn health<S: Stores>(
         .map(|(rollout, _)| rollout)
         .filter(|rollout| rollout.version == state.release_version)
         .and_then(|rollout| {
-            rollout.taken().get(&record.id).map(|t| TookView {
-                server: record.id.to_string(),
-                previous: t.previous.clone(),
-                at: t.at,
-                health: t.health.map(|h| Health::as_str(h).to_owned()),
-                detail: t.detail.clone(),
-            })
+            rollout.taken().get(&record.id).map(|t| super::agent_updates::took(&record.id, t))
         });
     Ok(AgentHealth {
         version: record.agent_version.clone(),

@@ -32,7 +32,7 @@ Two kinds of specification live here, and both are executable.
 | `JobLease.tla` | One job handed to agents under leases (`crates/domain/src/job.rs`): agents claiming, renewing, finishing, crashing, and losing the network and coming back after their lease ran out; leases ticking down; the last attempt expiring | **Yes**, every CI run that touches a spec: every state of `JobLeaseMC` (601 of them: two agents, three attempts, two renewals per attempt), with every job settling. Accepting a report from any agent that was working on the job must break |
 | `RunOnceMC` (of `JobLease.tla`) | A one-off command's job (decision 0083): the job lease with one attempt, as `JobKind::Run` is queued | **Yes**, every CI run that touches a spec: every state of `RunOnceMC` (97 of them: two agents, one attempt, two renewals), with every run settling and never two servers at work on it. A run tried as often as a build must break |
 | `BackgroundJobs.tla` | One background job delivered to its app (decision 0057; `crates/domain/src/background_job.rs`): agents claiming it once it is due, POSTing it to the app and reporting the answer; failures and leases that run out putting it back to wait out a backoff; the last attempt's failure making it dead; agents crashing, losing the network and answering long after; production moving between servers; a slow app answering a delivery its successor already replaced | **Yes**, every CI run that touches a spec: every state of `BackgroundJobsMC` (881 of them: two agents, three attempts), with every job settling. Three naive control planes must break: one that takes a report from any delivery still under way, one that retries for ever, and one that hands a job out before its backoff has passed |
-| `AgentUpdate.tla` | A staged agent update (decision 0069; `crates/domain/src/rollout.rs`): two control planes keeping the rollout in one record, each working from what it last read and writing by compare-and-set; servers told to take the release in the answer to a claim and acting on it later, reporting healthy or not, failing to start, or vanishing; an unhealthy report, silence after taking it or the kill switch halting it, and halted servers told to go back. A good and a bad release are both explored | **Yes**, every CI run that touches a spec: every state of `AgentUpdateMC` (4,611 of them: three servers, one first reached by each stage, the last free to vanish, and two control planes), with halted rollouts rolling back and good releases reaching every server still calling in. Advancing without waiting for health reports, advancing before the servers a stage reaches have taken the release, writing a stale read over the record, and answering "take it" before the record says so must each break |
+| `AgentUpdate.tla` | A staged agent update (decision 0069; `crates/domain/src/rollout.rs`): two control planes keeping the rollout in one record, each working from what it last read and writing by compare-and-set; servers told to take the release in the answer to a claim and acting on it later, reporting healthy or not, failing to start, vanishing, calling in late or never asking for work; an unhealthy report, or silence after taking it, holding the release back from that server's own team, whose servers go back, and unhealthy servers of two teams or the kill switch halting it for everyone, until it has finished, when only the kill switch does. A good release, a bad one, and one that fails on one team's servers or some of each are explored | **Yes**, every CI run that touches a spec: every state of `AgentUpdateMC` (9,350 of them: three servers of two teams, one first reached by each stage, the last free to vanish, and two control planes) and of `AgentUpdateTeamsMC` (20,991: four servers of two teams, one that may never ask for work, one free to vanish, one that may call in late), with halted and held-back servers rolling back and the release reaching every other server it runs on. Advancing without waiting for health reports, advancing before the servers a stage reaches have taken the release, writing a stale read over the record, answering "take it" before the record says so, halting for everyone at one unhealthy server, and waiting for one that never asks must each break |
 | `SshKey.tla` | A server's SSH key rotated and revoked (decision 0070; `crates/application/src/ssh_key.rs`): the control plane's store, changed by compare-and-set, and the lines the server's sshd honours, the owner's own among them; two rotations and a revocation at once, each SSH run signing in at one step and changing the file at a later one; a server that may not honour a line added; a revoked key replaced by one for the owner to add by hand | **Yes**, every CI run that touches a spec: every state of `SshKeyMC` (2,108 of them: two rotations and a revocation), with every run ending. Five naive versions must break: tidying every line marked as Weft's, swapping without signing in with the new key, removing the old key signing in with the new one, a rotation that lost leaving its key, and a revocation that removes the key before forgetting it |
 | `AuthSession.tla` | Preview sessions at a router (`crates/domain/src/session.rs`): people signing in through the control plane, being removed from the org, revocations reaching the router while the control plane goes up and down, requests decided by the router alone | **Yes**, every CI run that touches a spec: every state of `AuthSessionMC` (72 of them, two people), with every revocation arriving. Two naive routers must break: one that caches whom it let in, one that fails open during an outage |
 | `MembershipRefresh.tla` | GitHub organisation membership read again on a refresh (decision 0072; `crates/domain/src/account.rs`): a person signing in through GitHub, which says whether they are in the organisation; the control plane signing preview grants from what their session read; the router letting requests in on a grant alone; GitHub dropping them from the organisation, and taking them back, at any time and telling nobody; the clock running on | **Yes**, every CI run that touches a spec: every state of `MembershipRefreshMC` (4,410 of them: one person, a window of two ticks, sessions of five, the clock to eight), deadlock checking on. Two naive versions must break: grants that run out with the session, and grants that are short but signed from whatever the session read at sign-in |
@@ -218,17 +218,27 @@ notice a repeat.
 ## What `AgentUpdate` claims
 
 - `BadNeverPassesCanary`: a bad release never passes its current rollout stage.
-- `NoStageSkipped`: no stage is passed before every server it reached that still calls in has taken the release.
+- `NoStageSkipped`: no stage is passed before every server it reached that still calls in and asks for work has taken
+  the release, but for those of a team it is held back from.
+- `OneTeamDecidesForItself`: one team's servers alone, whatever they say of the release, however many they are and
+  whenever they say it, never halt the rollout for another team's servers and never send one back.
+- `FinishedStays`: once the rollout has finished, only the kill switch halts it, and a server that then takes the
+  release and fails holds it back from nobody, its own team included.
 - `CanAlwaysGoBack`: every server running the release can return to the version it ran before.
 - `HaltStopsEverything`: the kill switch halts every stage and stays pressed; once halted, the rollout stays
   halted, no stage advances and no server is told to take the release.
-- `HaltedRollsBack`, `GoodReleaseReachesAll`: a halted rollout ends with every server still calling in back on its
-  previous version, one whose answer to take it was on its way included, and a good release nobody halts reaches
-  every server still calling in.
+- `HaltedRollsBack`, `HeldBackRollsBack`: a halted rollout ends with every server still calling in back on its
+  previous version, one whose answer to take it was on its way included, and one held back from a team with every one
+  of that team's: where a control plane has one team, one unhealthy server sends every server back.
+- `ReachesAllItRunsOn`: a release not halted reaches every server it runs on that asks for work, but for the teams it is
+  held back from.
 
 What it does not claim: that no server takes the release once it is halted. An answer to take it may be on its
 way as the kill switch is pressed; that server takes it, and is told to go back at its next claim. Nor that a bad
-release is caught when the agent's own checks pass it: "bad" is a release that fails them or does not start.
+release is caught when the agent's own checks pass it: "bad" is a release that fails them or does not start. Nor how
+long anything takes: the hour a stage waits for a server that never asks, and the hour with nobody taking the release
+that says a rollout has finished, are the code's (`QUIET_SECONDS`). Nor that two teams whose servers both lie are not
+one person: they halt a rollout that has not finished, when they are a quarter of the teams that took it.
 
 `AgentUpdateMC.must-fail.cfg` advances a stage once its servers have the release, without waiting for their
 health reports: a bad release gets past the canary. `Rollout::advance` waits for every updated server to
@@ -239,6 +249,10 @@ another wrote since: an advance read before the kill switch is written after it,
 store changes a rollout by compare-and-set. `AgentUpdateMC.must-fail-answer.cfg` tells a server to take the
 release whether or not the record took it: the kill switch pressed in between leaves a server on the release that
 is never told to go back. A control plane answers "take it" only after its write of that succeeds.
+`AgentUpdateTeamsMC.must-fail.cfg` is the rule before 21 December 2026: one unhealthy server halted the rollout for
+every team's, whenever it took the release, so any team's server could send every other's back from a release they had
+long run. `AgentUpdateTeamsMC.must-fail-idle.cfg` waits for a server a stage reaches as long as it calls in: one that
+never asks for work keeps the release from everyone.
 
 ## What `FreezeWake` claims
 

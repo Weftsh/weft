@@ -109,7 +109,8 @@ release, its servers' agents move to it in stages, as they claim work: the canar
 10%, then all, each stage once every server it reached runs the release. An agent takes a release only once Weft's
 signature on its `SHA256SUMS` (`SHA256SUMS.sig`) checks against the key it was built with, keeps the release before
 it, and goes back to it by itself when the new one will not start three times or cannot reach the control plane. A
-server that goes back halts the rollout, and `weft agents halt` does the same: every server that took it goes back.
+server that goes back halts the rollout for its team, servers of several teams for everyone, and `weft agents halt`
+does the same at once: every server that took it goes back.
 `weft agents rollout` says where it stands, and which servers cannot update themselves and must be installed again
 (both are the operator's, with `WEFT_TOKEN`; decision 0069). Your own builds are checked as they install, and
 update themselves, only when built (the control plane too) with `WEFT_RELEASE_PUBLIC_KEY` (the raw Ed25519 public

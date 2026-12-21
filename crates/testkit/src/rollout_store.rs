@@ -4,26 +4,30 @@
 
 use std::collections::BTreeMap;
 
-use weft_domain::{Health, Rollout, ServerId, Stage, Taken};
+use weft_domain::{Health, Rollout, ServerId, Stage, Taken, TeamId};
 use weft_ports::RolloutStore;
 
 fn server(id: &str) -> ServerId {
     ServerId::parse(id).unwrap()
 }
 
-fn taken(previous: &str, at: u64, health: Option<Health>, detail: Option<&str>) -> Taken {
-    Taken { previous: previous.to_owned(), at, health, detail: detail.map(str::to_owned) }
+fn team(id: &str) -> TeamId {
+    TeamId::parse(id).unwrap()
 }
 
-/// A rollout part way through: early, halted by a server that went back, with one server of each kind.
+fn taken(of: &str, previous: &str, at: u64, health: Option<Health>, detail: Option<&str>) -> Taken {
+    Taken { team: team(of), previous: previous.to_owned(), at, health, detail: detail.map(str::to_owned) }
+}
+
+/// A rollout part way through: early, halted by a server that went back, with one server of each kind, of two teams.
 fn halted_at_early() -> Rollout {
     let went_back = "srv_b did not run 1.4.0: it did not start";
     let servers = BTreeMap::from([
-        (server("srv_a"), taken("1.3.0", 1_000, Some(Health::Healthy), None)),
-        (server("srv_b"), taken("1.2.9", 2_000, Some(Health::Unhealthy), Some(went_back))),
-        (server("srv_c"), taken("1.3.0", 3_000, None, None)),
+        (server("srv_a"), taken("team_a", "1.3.0", 1_000, Some(Health::Healthy), None)),
+        (server("srv_b"), taken("team_a", "1.2.9", 2_000, Some(Health::Unhealthy), Some(went_back))),
+        (server("srv_c"), taken("team_b", "1.3.0", 3_000, None, None)),
     ]);
-    Rollout::from_parts("1.4.0".into(), Stage::Early, true, Some(went_back.into()), 500, servers)
+    Rollout::from_parts("1.4.0".into(), Stage::Early, true, Some(went_back.into()), 500, None, servers)
 }
 
 pub async fn keeps_nothing_until_a_rollout_is_saved(store: &impl RolloutStore) {
@@ -39,12 +43,25 @@ pub async fn saves_a_rollout_whole_and_reads_it_back(store: &impl RolloutStore) 
     assert_eq!(store.current().await.unwrap(), Some((rollout, revision)));
 }
 
+pub async fn keeps_when_a_rollout_finished_until_another_starts(store: &impl RolloutStore) {
+    let servers = BTreeMap::from([
+        (server("srv_a"), taken("team_a", "1.3.0", 1_000, Some(Health::Healthy), None)),
+        (server("srv_b"), taken("team_b", "1.3.0", 9_000, None, None)),
+    ]);
+    let finished = Rollout::from_parts("1.4.0".into(), Stage::All, false, None, 500, Some(9_000), servers);
+    let revision = store.save(&finished, None).await.unwrap().unwrap();
+    assert_eq!(store.current().await.unwrap(), Some((finished, revision)));
+    let next = Rollout::new("1.4.1", 10_000);
+    let after = store.save(&next, Some(revision)).await.unwrap().unwrap();
+    assert_eq!(store.current().await.unwrap(), Some((next, after)), "a new one has not");
+}
+
 pub async fn refuses_a_save_from_a_stale_read(store: &impl RolloutStore) {
     let first = Rollout::new("1.4.0", 500);
     let read = store.save(&first, None).await.unwrap().unwrap();
     assert_eq!(store.save(&first, None).await.unwrap(), None, "one was saved already");
     let mut took = first.clone();
-    took.took(&server("srv_a"), "1.3.0", 600);
+    took.took((&server("srv_a"), &team("team_a")), "1.3.0", 600);
     let after = store.save(&took, Some(read)).await.unwrap().expect("saved over what it read");
     assert_ne!(after, read, "every save moves the revision on");
     let mut halted = first.clone();
@@ -56,7 +73,7 @@ pub async fn refuses_a_save_from_a_stale_read(store: &impl RolloutStore) {
 pub async fn keeps_only_the_servers_the_saved_rollout_holds(store: &impl RolloutStore) {
     let read = store.save(&halted_at_early(), None).await.unwrap().unwrap();
     let mut next = Rollout::new("1.4.1", 9_000);
-    next.took(&server("srv_d"), "1.4.0", 9_100);
+    next.took((&server("srv_d"), &team("team_a")), "1.4.0", 9_100);
     let after = store.save(&next, Some(read)).await.unwrap().unwrap();
     let (kept, revision) = store.current().await.unwrap().unwrap();
     assert_eq!(revision, after);
@@ -69,7 +86,7 @@ pub async fn keeps_one_of_two_saves_from_the_same_read(store: &impl RolloutStore
     let saves: Vec<Rollout> = (0..8)
         .map(|n| {
             let mut rollout = Rollout::new("1.4.0", 500);
-            rollout.took(&server(&format!("srv_{n}")), "1.3.0", 600);
+            rollout.took((&server(&format!("srv_{n}")), &team("team_a")), "1.3.0", 600);
             rollout
         })
         .collect();
@@ -89,6 +106,7 @@ macro_rules! rollout_store_contract {
             use super::*;
             $crate::__contract_cases!(rollout_store; async $make, $run;
                 keeps_nothing_until_a_rollout_is_saved, saves_a_rollout_whole_and_reads_it_back,
+                keeps_when_a_rollout_finished_until_another_starts,
                 refuses_a_save_from_a_stale_read, keeps_only_the_servers_the_saved_rollout_holds,
                 keeps_one_of_two_saves_from_the_same_read);
         }
@@ -99,6 +117,7 @@ macro_rules! rollout_store_contract {
             use super::*;
             $crate::__contract_cases!(rollout_store; sync $make;
                 keeps_nothing_until_a_rollout_is_saved, saves_a_rollout_whole_and_reads_it_back,
+                keeps_when_a_rollout_finished_until_another_starts,
                 refuses_a_save_from_a_stale_read, keeps_only_the_servers_the_saved_rollout_holds,
                 keeps_one_of_two_saves_from_the_same_read);
         }

@@ -50,7 +50,7 @@ impl<R: RolloutStore> World<R> {
     ) -> Option<Instruction> {
         let report = AgentReport { updates_itself, ..AgentReport::new(runs, None) };
         block_on(self.servers.seen(server, &TeamId::first(), &report, self.clock.now())).unwrap();
-        let calling = Calling { server, runs, updates_itself, went_back };
+        let calling = Calling { server, team: &TeamId::first(), runs, updates_itself, went_back };
         block_on(self.updates().heard(calling)).unwrap()
     }
 
@@ -65,6 +65,11 @@ impl<R: RolloutStore> World<R> {
     /// Every one of `servers` claims on `runs`; the ones told to take the release.
     fn every_claim(&self, servers: &[ServerId], runs: &str) -> Vec<ServerId> {
         servers.iter().filter(|s| self.claim(s, runs, None) == Some(Instruction::Take)).cloned().collect()
+    }
+
+    /// Why no server takes the release any more, as the operator sees it.
+    fn stopped(&self) -> Option<String> {
+        block_on(self.updates().overview()).unwrap().stopped
     }
 
     fn rollout(&self) -> Rollout {
@@ -112,9 +117,7 @@ fn halts_when_a_server_goes_back_from_the_release_and_sends_back_those_that_took
     assert_eq!(canary.len(), 3);
     assert_eq!(world.claim(&canary[0], "1.4.0", None), None, "healthy");
     assert_eq!(world.claim(&canary[1], "1.3.0", Some(("1.4.0", "it did not start"))), None);
-    let rollout = world.rollout();
-    assert!(rollout.halted);
-    let why = rollout.halted_because.unwrap_or_default();
+    let why = world.stopped().unwrap_or_default();
     assert!(why.ends_with("did not run 1.4.0: it did not start"), "{why}");
     assert_eq!(world.claim(&canary[0], "1.4.0", None), Some(Instruction::GoBack));
     let never = servers.iter().find(|s| !canary.contains(s)).unwrap();
@@ -129,8 +132,7 @@ fn the_kill_switch_halts_the_rollout_and_sends_back_those_that_took_it() {
     world.called_in(&servers, "1.3.0");
     let canary = world.every_claim(&servers, "1.3.0");
     let overview = block_on(world.updates().halt()).unwrap();
-    let halted = overview.rollout.unwrap();
-    assert_eq!(halted.halted_because.as_deref(), Some("halted with `weft agents halt`"));
+    assert_eq!(overview.stopped.as_deref(), Some("halted with `weft agents halt`"));
     assert_eq!(world.claim(&canary[0], "1.4.0", None), Some(Instruction::GoBack));
     assert!(world.every_claim(&servers, "1.3.0").is_empty());
     assert_eq!(block_on(world.updates().halt()).unwrap().rollout.unwrap(), world.rollout(), "pressed once");
@@ -152,7 +154,7 @@ fn counts_a_server_that_took_the_release_and_went_quiet_for_ten_minutes_as_unhea
     world.clock.advance(Duration::from_secs(TAKE_WITHIN_SECONDS));
     let other = servers.iter().find(|s| !canary.contains(s)).unwrap();
     assert_eq!(world.claim(other, "1.3.0", None), None);
-    let why = world.rollout().halted_because.unwrap_or_default();
+    let why = world.stopped().unwrap_or_default();
     assert!(why.contains("has not called in on it within ten minutes"), "{why}");
 }
 
@@ -170,6 +172,21 @@ fn reaches_every_server_at_the_last_stage_and_leaves_a_finished_rollout_alone() 
     assert_eq!(rollout.stage, Stage::All);
     assert_eq!(rollout.taken().len(), 4, "every server took it");
     assert!(world.every_claim(&servers, "1.4.0").is_empty());
+}
+
+/// A new release's first stage waits for a server that calls in and never asks for work, but from when the first server
+/// asked about it: a rollout nobody has taken yet is kept, so how long it has waited is.
+#[test]
+fn passes_over_a_server_that_never_asks_for_work_after_an_hour() {
+    let world = world();
+    let servers = fleet(4);
+    world.called_in(&servers, "1.3.0");
+    let order = block_on(world.updates().overview()).unwrap().moved;
+    let asks: Vec<ServerId> = order.iter().skip(1).map(|m| m.server.clone()).collect();
+    assert!(world.every_claim(&asks, "1.3.0").is_empty(), "the canary is {}", order[0].server);
+    world.clock.advance(Duration::from_secs(weft_domain::QUIET_SECONDS));
+    world.called_in(&servers, "1.3.0");
+    assert_eq!(world.every_claim(&asks, "1.3.0").len(), 1, "another takes its place");
 }
 
 /// A store in which another control plane presses the kill switch between this one's read and its first save.

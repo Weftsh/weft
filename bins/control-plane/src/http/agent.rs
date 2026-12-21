@@ -32,7 +32,7 @@ pub(super) async fn claim<S: Stores>(
     heartbeat(&state, &agent.team, &server, &hello).await?;
     take_moves(&state, &agent.team, &server, &hello).await?;
     // Moving the agent comes before any work: it is told with no job, so it is idle when it acts (decision 0069).
-    if let Some(update) = super::agent_updates::update_for(&state, &server, &hello).await {
+    if let Some(update) = super::agent_updates::update_for(&state, &agent.team, &server, &hello).await {
         return Ok(Json(Claimed { job: None, changed: false, update: Some(update) }));
     }
     rebuild_missing(&state, &agent.team, &server, &hello).await?;

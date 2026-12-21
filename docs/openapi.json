@@ -3076,6 +3076,7 @@
             "type": "array"
           },
           "halted": {
+            "description": "Whether no server takes it any more and those that did go back.",
             "type": "boolean"
           },
           "halted_because": {
@@ -3084,6 +3085,13 @@
               "string",
               "null"
             ]
+          },
+          "held_back": {
+            "description": "The teams it is held back from, as one of a team's servers took it and was unhealthy: that team's servers go\nback, and no other's do.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "moving": {
             "description": "How many servers the rollout moves, those that took it included.",
@@ -4667,6 +4675,13 @@
           },
           "server": {
             "type": "string"
+          },
+          "team": {
+            "description": "The team it is (a control plane before this one does not say).",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [

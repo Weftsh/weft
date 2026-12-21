@@ -14,7 +14,8 @@ pub(crate) fn report(hello: &AgentHello) -> AgentReport {
         bucket_away: hello.bucket_away.as_ref().map(|why| why.chars().take(LONGEST_REASON).collect()),
         cpus: hello.cpus,
         address: hello.address,
-        updates_itself: hello.updates_itself,
+        // One that does not say what it runs is never told to take a release: nothing may wait for it to.
+        updates_itself: hello.updates_itself && hello.version.is_some(),
         router_down: hello.router_down,
         edge_ready: hello.edge_ready,
         builds_ahead: hello.builds_ahead,
