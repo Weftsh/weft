@@ -5,7 +5,7 @@
 
 use weft_domain::{
     BuildEnd, EnvTarget, GitHubIds, Job, JobId, JobKind, JobState, Lease, LeaseError, NoPlacement, Project,
-    ProjectId, Revision, RevisionId, RevisionStatus, ServerId, TeamId, built_on,
+    ProjectId, Revision, RevisionId, RevisionStatus, ServerId, TeamId, built_on, routed_as,
 };
 use weft_ports::{
     Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore, ServerStore, ServerStoreError,
@@ -294,13 +294,11 @@ impl<
         Ok(())
     }
 
-    /// Whether nothing of `project`'s `environment` is routed: no revision of it is ready, so no server's routing
-    /// table names it, and a move of it is seen by neither server.
+    /// Whether nothing of `project`'s `environment` is routed: no server's routing table names it, and a move of it is
+    /// seen by neither server.
     async fn nothing_routed(&self, project: &ProjectId, environment: EnvTarget) -> Result<bool, BuildError> {
         let list = self.deployments().list(project).await?;
-        let ready = |r: &&Revision| r.status == RevisionStatus::Ready && r.environment == environment;
-        let production_live = environment == EnvTarget::Production && list.production.is_some();
-        Ok(!production_live && !list.revisions.iter().any(|r| ready(&r)))
+        Ok(routed_as(environment, list.production.as_ref(), &list.revisions).is_empty())
     }
 
     /// An agent's report on a job it holds. Safe to retry: a repeated report of the outcome already accepted

@@ -146,17 +146,34 @@ pub fn app_names(
         revision: revision.clone(),
         runs_as: EnvTarget::Production,
     });
-    let mut seen = std::collections::BTreeSet::new();
-    let previews = revisions.iter().filter(|r| r.status == RevisionStatus::Ready).filter_map(|revision| {
-        let label = BranchLabel::from_branch(&revision.branch);
-        seen.insert(label.clone()).then(|| AppName {
-            host: preview_host(&label, project, &scope, domains.previews),
-            environment: EnvTarget::Preview,
-            revision: revision.id.clone(),
-            runs_as: revision.environment,
-        })
+    let previews = newest_of_each_branch(revisions).map(|(label, revision)| AppName {
+        host: preview_host(&label, project, &scope, domains.previews),
+        environment: EnvTarget::Preview,
+        revision: revision.id.clone(),
+        runs_as: revision.environment,
     });
     live.into_iter().chain(previews).collect()
+}
+
+/// The deployments routing tables name of one app, a project's production or its previews, by what `app_names` serves
+/// there. None: no agent sees the app, wherever it is placed.
+pub fn routed_as<'a>(
+    app: EnvTarget,
+    production: Option<&RevisionId>,
+    revisions: &'a [Revision],
+) -> Vec<&'a Revision> {
+    let live = revisions.iter().find(|r| app == EnvTarget::Production && Some(&r.id) == production);
+    let previews = newest_of_each_branch(revisions).map(|(_, revision)| revision);
+    live.into_iter().chain(previews.filter(|r| r.environment == app)).collect()
+}
+
+/// The newest ready build of each branch (`revisions` newest first), by the branch's label.
+fn newest_of_each_branch(revisions: &[Revision]) -> impl Iterator<Item = (BranchLabel, &Revision)> {
+    let mut seen = std::collections::BTreeSet::new();
+    revisions.iter().filter(|r| r.status == RevisionStatus::Ready).filter_map(move |revision| {
+        let label = BranchLabel::from_branch(&revision.branch);
+        seen.insert(label.clone()).then_some((label, revision))
+    })
 }
 
 #[cfg(test)]

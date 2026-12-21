@@ -255,6 +255,8 @@ where
                     "it did not switch within 45 minutes of its booking".to_owned()
                 };
                 changed |= self.cancel(moving, &why).await?;
+            } else if moving.start_overdue(now) {
+                changed |= self.start_unreported(moving).await?;
             } else if matches!(moving.phase, MovePhase::Switched | MovePhase::Started)
                 && moving.names_at.is_none()
                 && !names_published
@@ -325,7 +327,7 @@ where
 
     /// Cancels `moving`, which stops the drain it was part of, if any, as an app that fits nowhere does: the server it
     /// was leaving runs it again and takes apps again. Draining it again tries once more.
-    async fn cancel(&self, moving: &Move, why: &str) -> Result<bool, MoveError> {
+    pub(crate) async fn cancel(&self, moving: &Move, why: &str) -> Result<bool, MoveError> {
         if !self.servers.advance(&moving.id, MoveEvent::Cancel, self.clock.now(), Some(why)).await? {
             return Ok(false);
         }

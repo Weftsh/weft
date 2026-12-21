@@ -1,12 +1,13 @@
 //! The loop over apps moving between servers (decision 0071, `specs/tla/Moves.tla`): every half minute, on every
 //! control plane that runs, each team with a move under way, a server draining or a spread leaving (decision 0178)
-//! takes one turn of `Moving::step`.
+//! takes one turn of `Moving::step`, and of `Moving::carry_unrouted` before it.
 //! Two control planes taking a turn at once never take a step twice: each is a compare-and-set in the store.
 
 use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use weft_application::Unrouted;
 use weft_domain::{Move, ServerRecord, Spread, SpreadPhase, Standing, TeamId, Timestamp};
 use weft_ports::{MoveStore, ServerStore, SpreadStore};
 
@@ -26,13 +27,27 @@ pub async fn step_every_team<S: Stores>(state: &AppState<S>) -> Vec<(TeamId, Res
     let names_published = state.names_published.load(Ordering::Relaxed);
     let mut done = Vec::with_capacity(teams.len());
     for team in teams {
-        let outcome = state.moving(&team).step(names_published).await.map_err(|e| e.to_string());
+        let outcome = step_team(state, &team, names_published).await;
         if outcome == Ok(true) {
             state.changes.announce(Some(&team)).await;
         }
         done.push((team, outcome));
     }
     done
+}
+
+/// One team's turn. The moves no agent sees go first, so a server they leave free books its next app in the same turn.
+async fn step_team<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    names_published: bool,
+) -> Result<bool, String> {
+    // A connection that cannot be read holds back no move: an app whose only build may be on its server stays there.
+    let bucket = state.storage(team).connection().await.is_ok_and(|connected| connected.is_some());
+    let unrouted = Unrouted { deployments: &*state.deployments, abuse: &*state.reports, bucket };
+    let moving = state.moving(team);
+    let carried = moving.carry_unrouted(unrouted).await.map_err(|e| e.to_string())?;
+    Ok(moving.step(names_published).await.map_err(|e| e.to_string())? || carried)
 }
 
 /// The teams with a move in flight, a server draining or a spread leaving (decision 0178).
