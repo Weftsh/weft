@@ -312,6 +312,34 @@ async fn a_certificate_that_cannot_be_kept_is_served_and_not_asked_for_again_at_
     assert_eq!(rig.status().unwrap().detail, None);
 }
 
+/// Issues what no server can serve.
+struct Unreadable;
+
+impl CertificateAuthority for Unreadable {
+    async fn issue(&self, _: &str, _: &dyn Http01) -> Result<IssuedCertificate, CertError> {
+        let until = weft_domain::Timestamp::from_millis(u64::MAX);
+        Ok(IssuedCertificate { chain_pem: "none".to_owned(), key_pem: "none".to_owned(), not_after: until })
+    }
+
+    async fn issue_wildcard(&self, domain: &str, _: &dyn Dns01) -> Result<IssuedCertificate, CertError> {
+        Err(CertError::Refused { host: domain.to_owned(), detail: "unread".to_owned() })
+    }
+}
+
+#[tokio::test]
+async fn a_certificate_this_server_cannot_serve_counts_as_a_refusal() {
+    let dir = site();
+    let clock = Arc::new(ManualClock::at(0));
+    let state = with_dns(&dir, Unreadable, SwitchableDns::pointing_at(&[HERE]), &clock);
+    for failures in 1..=2 {
+        state.issue_certificates().await;
+        let said =
+            state.certificates.as_ref().unwrap().status(&[HOST.to_owned()], clock.now()).pop().unwrap();
+        assert_eq!((said.state.as_str(), said.failures), ("refused", Some(failures)), "{said:?}");
+        clock.advance(Duration::from_secs(30));
+    }
+}
+
 /// Never answers for `HOST`, and says every other name is here.
 struct Silent;
 

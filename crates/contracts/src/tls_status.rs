@@ -8,7 +8,7 @@ use weft_domain::{HostTls, SaidTls, Timestamp};
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct TlsHostStatus {
     pub host: String,
-    /// `active` while a certificate in force serves it (with `detail` where its next one is in trouble),
+    /// `active` while a certificate in force serves it (with `detail` where its next one is in trouble, or it could not be kept),
     /// `waiting_dns`, `refused`, or `expired` where its certificate ran out and nothing is said of the next.
     pub state: String,
     /// Why it has no certificate, or not its next one yet: observed vs expected addresses, or the ACME error text.

@@ -11,6 +11,7 @@ use weft_domain::Timestamp;
 use weft_domain::certificate_orders::{HELD_AT_MOST, Leads, Refused, due};
 
 use super::Certificates;
+use super::tls_keep::wildcard_over;
 
 /// While DNS does not say a host leads here, how long before looking it up again.
 pub(crate) const DNS_RETRY: Duration = Duration::from_secs(20);
@@ -209,9 +210,22 @@ impl Certificates {
                 host: host.clone(),
                 state: "active".to_owned(),
                 not_after: Some(until.as_millis()),
-                ..trouble.unwrap_or_default()
+                ..trouble.or_else(|| self.unkept(host)).unwrap_or_default()
             })
         };
         hosts.iter().filter_map(of).collect()
+    }
+
+    /// Why the certificate serving `host`, its own or a wildcard's, is in memory alone, where it is.
+    fn unkept(&self, host: &str) -> Option<TlsHostStatus> {
+        let loaded = self.loaded.read().unwrap_or_else(PoisonError::into_inner);
+        let wildcard = wildcard_over(host);
+        let unkept = |name: &str| loaded.get(name)?.unkept.as_ref();
+        let unkept = unkept(host).or_else(|| unkept(wildcard.as_deref()?))?;
+        Some(TlsHostStatus {
+            detail: Some(unkept.why.clone()),
+            retry_at: Some(unkept.again.as_millis()),
+            ..TlsHostStatus::default()
+        })
     }
 }

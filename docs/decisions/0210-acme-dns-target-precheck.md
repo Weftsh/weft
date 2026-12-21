@@ -100,3 +100,9 @@ hosts was parked for good, renewals too, so its certificate would have run out w
 - **`active` means a certificate in force serves the host.** One that ran out is `expired`, or said as what keeps its next
   one; one whose renewal is refused or waits is `active` with `detail`, `failures` and `retry_at` beside it. Domain
   status takes no server's word for `active` past the certificate's end.
+- **A certificate is ordered again only when one is needed.** A wildcard clears its hosts' refusals only while it covers
+  them (15 days left, one `covered` that every reader shares); one near its end used to clear them every ten seconds, and
+  each preview was then ordered every ten seconds. A certificate that cannot be written, as on a full disk, is served
+  from memory, said beside `active`, and written again on the ladder of decision 0018 with no new order; one that cannot
+  be read counts as a refusal. Each used to be ordered again every ten seconds, and Let's Encrypt issues five of the
+  same in a week.

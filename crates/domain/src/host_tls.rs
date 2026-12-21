@@ -64,6 +64,8 @@ pub enum TlsWhy {
     WaitingDns { observed: Vec<IpAddr>, expected: Vec<IpAddr> },
     /// The authority refused it, so many times in a row.
     Refused { failures: u32 },
+    /// Nothing but its own server, which serves the certificate it has from memory and could not write it down.
+    Unkept,
 }
 
 impl HostTls {
@@ -84,7 +86,10 @@ impl HostTls {
             // An active certificate says why the next one is not here in the fields that wait or refusal has.
             "active" if said.failures.is_some() => (Some(said.not_after?), Some(refused)),
             "active" if by_dns => (Some(said.not_after?), Some(waiting)),
-            "active" => (Some(said.not_after?), None),
+            "active" => {
+                let unkept = said.detail.as_ref().is_some_and(|detail| !detail.is_empty());
+                (Some(said.not_after?), unkept.then_some(TlsWhy::Unkept))
+            }
             "waiting_dns" => (None, Some(waiting)),
             "refused" => (None, Some(refused)),
             _ => return None,
@@ -132,6 +137,7 @@ impl TlsWhy {
         match self {
             Self::WaitingDns { .. } => "waiting_dns",
             Self::Refused { .. } => "refused",
+            Self::Unkept => "expired",
         }
     }
 }
@@ -150,6 +156,7 @@ impl From<HostTls> for SaidTls {
                     said.expected = words(expected);
                 }
                 TlsWhy::Refused { failures } => said.failures = Some(failures),
+                TlsWhy::Unkept => {}
             }
         }
         if let Some(until) = host.until {

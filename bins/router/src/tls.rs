@@ -36,7 +36,7 @@ mod tls_run_out;
 mod tls_status;
 
 pub use tls_dns::{AlwaysResolves, HostDns, SystemDns};
-use tls_keep::{Loaded, certified, keep, wildcard_over};
+use tls_keep::{Loaded, Unkept, wildcard_over};
 use tls_status::{Looked, Next, Pending, said};
 
 #[cfg(test)]
@@ -128,14 +128,11 @@ impl Certificates {
             if path.extension().and_then(|e| e.to_str()) != Some("json") {
                 continue;
             }
-            let kept = std::fs::read(&path)
-                .ok()
-                .and_then(|bytes| serde_json::from_slice::<tls_keep::Kept>(&bytes).ok());
-            match kept.map(|kept| (certified(&kept.chain_pem, &kept.key_pem), kept.not_after)) {
-                Some((Ok(key), not_after)) => {
-                    loaded.insert(host, Loaded { key, not_after: Timestamp::from_millis(not_after) });
+            match Loaded::read(&path) {
+                Some(kept) => {
+                    loaded.insert(host, kept);
                 }
-                _ => eprintln!(
+                None => eprintln!(
                     "{} is not a certificate Weft can serve; it will be issued again",
                     path.display()
                 ),
@@ -218,6 +215,25 @@ impl Certificates {
         self.wildcard_runs_out(host).is_some_and(|until| now.plus(COVERS_FOR) < until)
     }
 
+    /// Writes again the certificates served from memory alone whose turn it is: a router started now would not have
+    /// them, and would spend the few duplicates the authority issues in a week on new ones. What still fails, for the
+    /// log.
+    fn keep_again(&self, now: Timestamp) -> Vec<String> {
+        let loaded = self.loaded.read().unwrap_or_else(PoisonError::into_inner);
+        let unkept = loaded.iter().filter_map(|(host, cert)| Some((host.clone(), cert.unkept.clone()?)));
+        let again: Vec<_> = unkept.filter(|(_, unkept)| unkept.again <= now).collect();
+        drop(loaded);
+        let write = |(host, unkept): (String, Unkept)| {
+            let unkept = unkept.write(&self.dir, &host, now);
+            let problem = unkept.as_ref().map(|unkept| format!("{host}: {}", unkept.why));
+            if let Some(cert) = self.loaded.write().unwrap_or_else(PoisonError::into_inner).get_mut(&host) {
+                cert.unkept = unkept;
+            }
+            problem
+        };
+        again.into_iter().filter_map(write).collect()
+    }
+
     fn wants(&self, host: &str, now: Timestamp) -> bool {
         let name = host.strip_prefix("*.").unwrap_or(host);
         if self.pending.rests(host, now)
@@ -236,7 +252,7 @@ impl Certificates {
         previews: Option<(&str, &dyn Dns01)>,
         now: Timestamp,
     ) -> Vec<String> {
-        let mut problems = Vec::new();
+        let mut problems = self.keep_again(now);
         let wildcard = previews.map(|(domain, _)| format!("*.{domain}"));
         self.forget_hosts_gone(hosts, wildcard.as_deref());
         problems.extend(self.forget_run_out(hosts, wildcard.as_deref(), now));
@@ -246,13 +262,11 @@ impl Certificates {
                 let issued = self.authority.issue_wildcard(domain, dns01).await;
                 problems.extend(self.issued(&wildcard, issued, Leads::Here, now));
             }
-            if self.has(&wildcard) {
-                for host in hosts {
-                    if wildcard_over(host).as_deref() == Some(wildcard.as_str()) {
-                        self.pending.clear(host);
-                    }
-                }
-            }
+        }
+        // Only one that serves its hosts for a while yet: a wildcard near its end has them asked for on their own again,
+        // and their refusals are counted.
+        for host in hosts.iter().filter(|host| self.covered(host, now)) {
+            self.pending.clear(host);
         }
         for host in hosts.iter().filter(|host| self.wants(host, now)) {
             let looked = self.look(host, now).await;
@@ -298,22 +312,17 @@ impl Certificates {
         led: Leads,
         now: Timestamp,
     ) -> Option<String> {
-        match issued {
-            Ok(issued) => {
+        // One this router cannot serve is an answer of the authority's like a refusal: asked again at once, it would
+        // spend the few duplicates of a certificate the authority issues in a week.
+        match issued.map_err(|error| error.to_string()).and_then(|issued| Loaded::of(&issued)) {
+            Ok((mut loaded, to_keep)) => {
                 self.pending.clear(host);
-                match keep(&self.dir, host, &issued) {
-                    Ok(loaded) => {
-                        self.loaded
-                            .write()
-                            .unwrap_or_else(PoisonError::into_inner)
-                            .insert(host.to_owned(), loaded);
-                        None
-                    }
-                    Err(reason) => Some(format!("{host}: {reason}")),
-                }
+                loaded.unkept = to_keep.write(&self.dir, host, now);
+                let problem = loaded.unkept.as_ref().map(|unkept| format!("{host}: {}", unkept.why));
+                self.loaded.write().unwrap_or_else(PoisonError::into_inner).insert(host.to_owned(), loaded);
+                problem
             }
-            Err(error) => {
-                let detail = error.to_string();
+            Err(detail) => {
                 let wait = self.pending.refuse(host, self.runs_out(host), led, detail.clone(), now);
                 Some(format!("{host}: {detail}; trying again in {}", said(wait)))
             }

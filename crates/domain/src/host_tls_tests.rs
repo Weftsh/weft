@@ -49,9 +49,13 @@ fn a_certificate_is_active_only_until_it_runs_out_whatever_is_said_beside_it() {
         SaidTls { failures: Some(3), detail: Some("rateLimited".to_owned()), ..active("a.example.com") };
     let unproved =
         SaidTls { state: "active".to_owned(), not_after: Some(90_000), ..waiting("b.example.com") };
-    for (said, then) in
-        [(active("c.example.com"), "expired"), (renewal, "refused"), (unproved, "waiting_dns")]
-    {
+    let unkept = SaidTls { detail: Some("cannot keep it".to_owned()), ..active("d.example.com") };
+    for (said, then) in [
+        (active("c.example.com"), "expired"),
+        (unkept, "expired"),
+        (renewal, "refused"),
+        (unproved, "waiting_dns"),
+    ] {
         let host = HostTls::held(said.clone()).unwrap();
         assert_eq!(SaidTls::from(host.clone()), said, "kept as it was said");
         let (just_before, after) = (Timestamp::from_millis(89_999), Timestamp::from_millis(90_000));
