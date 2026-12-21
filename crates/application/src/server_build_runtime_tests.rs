@@ -93,7 +93,13 @@ pub(super) fn build_with(
         systems: None,
     };
     let outcome = run_build(&request, &tools);
-    (outcome, runner.toolchains(), said.into_inner())
+    // Progress markers are held by their own test; other cases assert the human lines alone.
+    (outcome, runner.toolchains(), without_progress(said.into_inner()))
+}
+
+/// Drop `weft:progress` timeline markers (decision 0194) so assertions stay about what was said of the build.
+pub(super) fn without_progress(said: Vec<String>) -> Vec<String> {
+    said.into_iter().filter(|line| !line.starts_with("weft:progress ")).collect()
 }
 
 pub(super) fn folder(tool: &str, version: &str) -> PathBuf {
@@ -163,6 +169,56 @@ fn gives_no_runtime_to_a_repository_with_no_package_json() {
     assert_eq!(outcome.spec.unwrap().build.toolchain, None);
     assert_eq!((handed, said), (vec![Vec::new()], Vec::<String>::new()));
     assert!(toolchains.kept().is_empty());
+}
+
+#[test]
+fn emits_progress_markers_for_clone_and_build() {
+    let package = r#"{"scripts": {"build": "vite build"}}"#;
+    let source = FixtureSource::new("acme/shop", &[("package.json", package)]);
+    let runner = ScriptedRunner::default();
+    let dir = TempDir::new("progress-build");
+    let repo = RepoRef::parse("acme/shop").unwrap();
+    let env = BTreeMap::new();
+    let request = BuildRequest {
+        repo: &repo,
+        branch: "main",
+        commit: None,
+        token: None,
+        workdir: dir.path(),
+        root: None,
+        timeout: Duration::from_secs(60),
+        env: &env,
+        log: None,
+        pushed: false,
+        production: true,
+        release: true,
+        image: "localhost/weft-prj_shop",
+        toolchain: None,
+        settings: None,
+        deployment: crate::Deployment::default(),
+    };
+    let said = RefCell::new(Vec::new());
+    let say = |line: &str| said.borrow_mut().push(line.to_owned());
+    let configs: [&dyn ConfigSource; 1] = [&VercelJson];
+    let tools = BuildTools {
+        source: &source,
+        runner: &runner,
+        open: &open,
+        configs: &configs,
+        detector: &PackageJson,
+        images: None,
+        cache: None,
+        toolchains: Some(&toolchains()),
+        say: &say,
+        hooks: None,
+        systems: None,
+    };
+    assert_eq!(run_build(&request, &tools).result, Ok(()));
+    let said = said.into_inner();
+    assert!(said.iter().any(|line| line == "weft:progress step=clone"), "{said:?}");
+    assert!(said.iter().any(|line| line == "weft:progress step=clone done"), "{said:?}");
+    assert!(said.iter().any(|line| line == "weft:progress step=build"), "{said:?}");
+    assert!(said.iter().any(|line| line == "weft:progress step=build done"), "{said:?}");
 }
 
 #[path = "server_build_program_tests.rs"]

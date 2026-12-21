@@ -1,7 +1,9 @@
 //! Deployments on the wire.
 
 use serde::{Deserialize, Serialize};
-use weft_domain::{BranchLabel, Project, Revision, RevisionStatus, preview_host, production_host};
+use weft_domain::{BranchLabel, Project, Revision, RevisionStatus, Timestamp, preview_host, production_host};
+
+use crate::TimelineView;
 
 /// What to deploy. Without a branch, the production branch.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
@@ -113,6 +115,9 @@ pub struct DeploymentView {
     /// web processes besides, oldest first. Empty while it runs on its home alone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub runs_on: Vec<RunsOnView>,
+    /// A live multi-step timeline of this deploy (decision 0194): coarse from status and waits; fine events later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeline: Option<TimelineView>,
 }
 
 /// One of the servers a production spread across the team's servers runs on (decision 0178).
@@ -135,11 +140,12 @@ pub struct Domains {
 
 impl DeploymentView {
     pub fn of(project: &Project, revision: &Revision, production: bool, domains: &Domains) -> Self {
-        Self {
+        let status = DeploymentStatus::from(revision.status);
+        let mut view = Self {
             id: revision.id.to_string(),
             branch: revision.branch.clone(),
             commit: revision.commit.clone(),
-            status: revision.status.into(),
+            status,
             error: revision.failure.clone().filter(|_| revision.status != RevisionStatus::Skipped),
             skipped: revision.failure.clone().filter(|_| revision.status == RevisionStatus::Skipped),
             warnings: revision.warnings.clone(),
@@ -153,7 +159,29 @@ impl DeploymentView {
             disk_writes: None,
             app: None,
             runs_on: Vec::new(),
-        }
+            timeline: None,
+        };
+        view.refresh_timeline(revision.created_at);
+        view
+    }
+
+    /// Rebuilds the coarse timeline from `status` and `waits` (decision 0194).
+    pub fn refresh_timeline(&mut self, now: Timestamp) {
+        let started_at = Timestamp::from_millis(self.created_at);
+        let building = self.status == DeploymentStatus::Building;
+        let failed = self.status == DeploymentStatus::Failed;
+        let finished_ok = matches!(self.status, DeploymentStatus::Ready | DeploymentStatus::Skipped);
+        let chips = if self.production { vec!["production".to_owned()] } else { vec!["preview".to_owned()] };
+        self.timeline = Some(TimelineView::deploy(
+            format!("Deploy {}", self.branch),
+            chips,
+            building,
+            failed,
+            finished_ok,
+            self.waits.as_deref(),
+            started_at,
+            now,
+        ));
     }
 }
 

@@ -1,0 +1,181 @@
+use super::*;
+
+fn at(ms: u64) -> Timestamp {
+    Timestamp::from_millis(ms)
+}
+
+fn event(step: &str, sub: Option<&str>, retry: Option<(&str, u32)>, done: bool, ms: u64) -> ProgressEvent {
+    ProgressEvent {
+        step: step.to_owned(),
+        sub_status: sub.map(str::to_owned),
+        retry: retry.map(|(reason, n)| (reason.to_owned(), n)),
+        done,
+        at: at(ms),
+    }
+}
+
+#[test]
+fn deploy_steps_map_in_order_from_events() {
+    let events = [
+        event("clone", None, None, false, 1_000),
+        event("clone", None, None, true, 2_000),
+        event("build", Some("Installing dependencies"), None, false, 3_000),
+        event("build", None, None, true, 4_000),
+        event("health", Some("Waiting on 3000"), None, false, 5_000),
+        event("cutover", None, None, false, 6_000),
+    ];
+    let timeline = timeline_of(
+        RunKind::Deploy,
+        "Deploy main".into(),
+        vec!["preview".into()],
+        at(0),
+        at(6_000),
+        None,
+        &events,
+        None,
+    );
+    assert_eq!(timeline.steps.len(), 4);
+    assert_eq!(timeline.steps[0].name, "Clone");
+    assert_eq!(timeline.steps[0].state, StepState::Complete);
+    assert_eq!(timeline.steps[1].state, StepState::Complete);
+    assert_eq!(timeline.steps[2].state, StepState::Complete);
+    assert_eq!(timeline.steps[3].state, StepState::Active);
+    assert_eq!(timeline.current_index, 3);
+    assert!(timeline.finished_at.is_none());
+}
+
+#[test]
+fn waiting_hint_activates_clone_before_events() {
+    let timeline = timeline_of(
+        RunKind::Deploy,
+        "Deploy".into(),
+        vec![],
+        at(0),
+        at(1_000),
+        None,
+        &[],
+        Some("no server has room"),
+    );
+    assert_eq!(timeline.steps[0].state, StepState::Active);
+    assert_eq!(timeline.steps[0].sub_status.as_deref(), Some("no server has room"));
+    assert!(timeline.steps[1..].iter().all(|s| s.state == StepState::Pending));
+}
+
+#[test]
+fn retry_collapses_to_retry_count_after_recovery() {
+    let events = [
+        event("health", Some("Waiting on /healthz"), Some(("connection refused", 1)), false, 1_000),
+        event("health", Some("Waiting on /healthz"), Some(("connection refused", 2)), false, 2_000),
+        event("health", None, None, true, 3_000),
+        event("cutover", None, None, false, 4_000),
+    ];
+    let timeline =
+        timeline_of(RunKind::Deploy, "Deploy".into(), vec![], at(0), at(4_000), None, &events, None);
+    let health = &timeline.steps[2];
+    assert_eq!(health.state, StepState::Complete);
+    assert_eq!(health.retry_count, 2);
+    assert!(health.retry.is_none());
+    assert!(health.sub_status.is_none());
+    assert_eq!(timeline.steps[3].state, StepState::Active);
+}
+
+#[test]
+fn failed_terminal_marks_active_step() {
+    let events =
+        [event("clone", None, None, true, 1_000), event("build", Some("npm run build"), None, false, 2_000)];
+    let timeline =
+        timeline_of(RunKind::Deploy, "Deploy".into(), vec![], at(0), at(3_000), Some(Err(())), &events, None);
+    assert_eq!(timeline.steps[0].state, StepState::Complete);
+    assert_eq!(timeline.steps[1].state, StepState::Failed);
+    assert_eq!(timeline.steps[2].state, StepState::Pending);
+    assert_eq!(timeline.finished_at, Some(at(3_000)));
+    assert_eq!(timeline.current_index, 1);
+}
+
+#[test]
+fn success_terminal_completes_every_step() {
+    let events = [event("cutover", None, None, true, 1_000)];
+    let timeline =
+        timeline_of(RunKind::Deploy, "Deploy".into(), vec![], at(0), at(2_000), Some(Ok(())), &events, None);
+    assert!(timeline.steps.iter().all(|s| s.state == StepState::Complete));
+    assert_eq!(timeline.finished_at, Some(at(2_000)));
+}
+
+#[test]
+fn elapsed_words_formats_seconds_minutes_and_hours() {
+    assert_eq!(elapsed_words(at(0), at(14_000)), "14s");
+    assert_eq!(elapsed_words(at(0), at(65_000)), "1m 05s");
+    assert_eq!(elapsed_words(at(0), at(7_383_000)), "2h 03m");
+    assert_eq!(elapsed_words(at(1_000), at(1_000)), "0s");
+}
+
+#[test]
+fn parse_progress_line_reads_markers() {
+    let clone = parse_progress_line("weft:progress step=clone", at(1)).unwrap();
+    assert_eq!(clone.step, "clone");
+    assert!(!clone.done);
+    assert!(clone.sub_status.is_none());
+
+    let build = parse_progress_line("weft:progress step=build sub=Installing dependencies", at(2)).unwrap();
+    assert_eq!(build.sub_status.as_deref(), Some("Installing dependencies"));
+
+    let health = parse_progress_line(
+        "weft:progress step=health sub=Waiting on /healthz retry=2 reason=connection refused",
+        at(3),
+    )
+    .unwrap();
+    assert_eq!(health.retry, Some(("connection refused".into(), 2)));
+    assert_eq!(health.sub_status.as_deref(), Some("Waiting on /healthz"));
+
+    let done = parse_progress_line("weft:progress step=health done", at(4)).unwrap();
+    assert!(done.done);
+
+    assert!(parse_progress_line("npm ERR! failed", at(5)).is_none());
+    assert!(parse_progress_line("weft:progress", at(6)).is_none());
+}
+
+#[test]
+fn provision_timeline_from_server_standing() {
+    let creating =
+        provision_timeline("srv_1".into(), vec![], "provisioning", false, false, at(0), at(1_000), &[]);
+    assert_eq!(creating.steps[0].state, StepState::Active);
+    assert_eq!(creating.steps[0].name, "Create droplet");
+
+    let installing =
+        provision_timeline("srv_1".into(), vec![], "not installed", true, false, at(0), at(1_000), &[]);
+    assert_eq!(installing.steps[0].state, StepState::Complete);
+    assert_eq!(installing.steps[1].state, StepState::Active);
+
+    let edge = provision_timeline("srv_1".into(), vec![], "online", true, true, at(0), at(1_000), &[]);
+    assert_eq!(edge.steps[2].state, StepState::Active);
+    assert_eq!(edge.steps[2].name, "Connect edge");
+
+    let ready = provision_timeline("srv_1".into(), vec![], "online", true, false, at(0), at(1_000), &[]);
+    assert!(ready.steps.iter().all(|s| s.state == StepState::Complete));
+    assert_eq!(ready.finished_at, Some(at(1_000)));
+
+    let failed = provision_timeline("srv_1".into(), vec![], "offline", false, false, at(0), at(1_000), &[]);
+    assert_eq!(failed.steps.iter().filter(|s| s.state == StepState::Failed).count(), 1);
+}
+
+#[test]
+fn deploy_timeline_from_status() {
+    let waiting = deploy_timeline(
+        "main".into(),
+        vec!["production".into()],
+        true,
+        false,
+        false,
+        Some("no online server"),
+        at(0),
+        at(500),
+    );
+    assert_eq!(waiting.steps[0].sub_status.as_deref(), Some("no online server"));
+    assert!(waiting.finished_at.is_none());
+
+    let ready = deploy_timeline("main".into(), vec![], false, false, true, None, at(0), at(900));
+    assert!(ready.steps.iter().all(|s| s.state == StepState::Complete));
+
+    let failed = deploy_timeline("main".into(), vec![], false, true, false, None, at(0), at(900));
+    assert!(failed.steps.iter().any(|s| s.state == StepState::Failed));
+}

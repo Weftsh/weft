@@ -4,6 +4,7 @@
 // Kept apart from `types.ts` so each file holds one part of the API.
 
 import type { Domain } from "./domain-types.ts";
+import type { Timeline } from "./timeline-types.ts";
 
 /** `ServerView`: `status` is `online`, `offline`, `not installed`, `provisioning`, `draining` or `removed`. */
 export interface Server {
@@ -34,6 +35,8 @@ export interface Server {
   readonly states?: States;
   /** How many more apps fit in the memory its apps leave free, for an active server of known size. */
   readonly room?: RoomLeft;
+  /** A live multi-step timeline while the server is being made or installed (decision 0194). */
+  readonly timeline?: Timeline;
 }
 
 /** `StatesView`: how many of a server's apps run, idle, sleep, wake or were stopped for filling its disk; a state none is

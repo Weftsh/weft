@@ -27,7 +27,10 @@ import type {
   ServerInstalled,
   ServerUndrained,
 } from "./server-types.ts";
+import type { Timeline } from "./timeline-types.ts";
 import type { OperationId } from "./operations.ts";
+
+export type { Timeline, TimelineStep } from "./timeline-types.ts";
 
 /** `ProjectView` */
 export interface Project {
@@ -169,6 +172,8 @@ export interface Deployment {
   readonly app?: AppView;
   /** On production spread across the team's servers: its home first, then each spread (decision 0178). */
   readonly runs_on?: readonly RunsOn[];
+  /** A live multi-step timeline of this deploy (decision 0194). */
+  readonly timeline?: Timeline;
 }
 
 /** `RunsOnView`: one of the servers a production spread across the team's servers runs on (decision 0178). */
