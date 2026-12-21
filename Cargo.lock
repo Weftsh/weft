@@ -5003,6 +5003,7 @@ dependencies = [
  "anyhow",
  "axum",
  "http-body-util",
+ "hyper",
  "serde",
  "serde_json",
  "thiserror",
