@@ -166,13 +166,21 @@ impl DomainChecking {
         while let Some(done) = checks.join_next().await {
             let Ok((index, domain, status)) = done else { continue };
             let kept = Kept { at: now, against: against.clone(), status: status.clone() };
-            self.kept.lock().unwrap_or_else(PoisonError::into_inner).insert(domain.to_string(), kept);
+            self.keep(&domain, kept);
             if let Some(slot) = found.get_mut(index) {
                 *slot = Some(status);
             }
         }
         let stopped = || DomainStatus::Unchecked { why: "the check stopped before it finished".to_owned() };
         found.into_iter().map(|status| status.unwrap_or_else(stopped)).collect()
+    }
+
+    /// Keeps a check, and lets go of every one too old to answer with: what is kept is what was asked about lately,
+    /// not every domain anyone ever named.
+    fn keep(&self, domain: &CustomDomain, check: Kept) {
+        let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.retain(|_, old| check.at.since(old.at) < KEPT_FOR);
+        kept.insert(domain.to_string(), check);
     }
 
     fn kept(

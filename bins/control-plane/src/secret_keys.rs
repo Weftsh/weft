@@ -157,8 +157,11 @@ impl Recorded {
         written.get(server).is_none_or(|(was, at)| was != key || now.duration_since(*at) >= RECORD_AGAIN)
     }
 
+    /// Notes that `server`'s record was written, and forgets every one that is due again anyway, so that what is held is
+    /// the servers calling in, not every server there ever was.
     pub fn wrote(&self, server: &ServerId, key: &KeyId, now: Instant) {
         let mut written = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        written.retain(|_, (_, at)| now.duration_since(*at) < RECORD_AGAIN);
         written.insert(server.clone(), (key.clone(), now));
     }
 }

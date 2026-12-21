@@ -115,3 +115,18 @@ fn a_servers_record_is_written_when_its_key_changes_and_once_a_minute_otherwise(
     assert!(recorded.due(&server, &new, now + Duration::from_secs(1)), "another key");
     assert!(recorded.due(&server, &old, now + RECORD_AGAIN), "another control plane may have written since");
 }
+
+#[test]
+fn forgets_the_servers_that_have_not_called_for_a_minute() {
+    use std::time::Instant;
+
+    use crate::secret_keys::{RECORD_AGAIN, Recorded};
+
+    let recorded = Recorded::default();
+    let key = KeyId::parse("key").unwrap();
+    let server = |n: u32| weft_domain::ServerId::parse(&format!("srv_{n}")).unwrap();
+    let now = Instant::now();
+    (0..50).for_each(|n| recorded.wrote(&server(n), &key, now));
+    recorded.wrote(&server(50), &key, now + RECORD_AGAIN);
+    assert_eq!(recorded.0.lock().unwrap().len(), 1, "every other is written again when it next calls in");
+}
