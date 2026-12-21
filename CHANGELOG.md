@@ -7,6 +7,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Platform
 
+- Idle TCP connections from an app (Redis/Valkey with `keepAlive`, Node `setKeepAlive`, Postgres with
+  `SO_KEEPALIVE`, and the like) no longer drop with `ETIMEDOUT` about ten seconds after the first keep-alive
+  probe on Ubuntu 24.04. New installs and agent rollouts that restart `weft-runtime` install Ubuntu 26.04's
+  pasta (which acknowledges the probes) and restart each app's pasta so the fix applies without a hand
+  reinstall; `weft servers install` still does the same for servers that cannot self-update.
 - DigitalOcean droplets Weft makes carry a per-team tag `weft-team-<slug>` beside the existing `weft` tag, so
   Managed Postgres, Redis/Valkey and Cloud Firewall trusted sources can trust the team's servers as Weft scales
   them up and down. The Servers page and `clouds.list` show both tags for a connected DigitalOcean account, with
