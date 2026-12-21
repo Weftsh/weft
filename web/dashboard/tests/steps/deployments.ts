@@ -6,6 +6,7 @@ import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { asAgent, asOperator, buildEverything, claim, type Claimed, report, reveal, SERVER, test } from "./fixtures.ts";
+import { getRunningBuild, setRunningBuild } from "./live-run-timeline-job.ts";
 
 const { Given, When, Then } = createBdd(test);
 
@@ -29,9 +30,6 @@ Given("{string} has two ready deployments of {string}", async ({ request }, name
   }
 });
 
-/** The build a server is running in this scenario. */
-let running: Claimed | undefined;
-
 async function printBuild(request: Parameters<typeof asOperator>[0], job: Claimed, texts: readonly string[]) {
   const { project, revision } = job.work;
   const lines = texts.map((text) => ({ project, revision, process: "build", at: Date.now(), text }));
@@ -51,13 +49,15 @@ Given(
     // Whatever else was waiting first, so the build it claims next is this one.
     await buildEverything(request);
     await asOperator(request, "POST", `/v1/projects/${name}/deployments`, { branch: "main" });
-    running = await claim(request);
+    const running = await claim(request);
     if (!running) throw new Error("no build was waiting");
+    setRunningBuild(running);
     await printBuild(request, running, [first, second]);
   },
 );
 
 When("the build prints {string} and fails", async ({ request }, text: string) => {
+  const running = getRunningBuild();
   if (!running) throw new Error("no build is running");
   await printBuild(request, running, [text]);
   await report(request, running, { succeeded: false, detail: text });

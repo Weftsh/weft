@@ -1,0 +1,57 @@
+@browser
+Feature: The dashboard: live run timeline
+  While a deploy builds or a server provisions, the dashboard shows a Live Run Timeline card: collapsed
+  with step progress and elapsed time, expandable to discrete steps with live sub-status from
+  `weft:progress` log lines, a retry branch that collapses to a ↻ N pill, and raw logs one click away.
+  Idle list rows stay flat. The card holds at phone and desktop widths in light and dark.
+
+  Background:
+    Given octocat is a member of the team
+
+  Scenario: An active deploy shows the live timeline, advances from progress logs, retries, then raw logs
+    Given the team has a project "loom" from "acme/loom"
+    And a server is connected
+    And a server is building a deployment of "loom" that has printed "weft:progress step=clone done" then "weft:progress step=build sub=npm-ci"
+    When I open the project "loom" signed in as "octocat"
+    Then the live deploy timeline is on the newest deployment
+    And the live deploy timeline says "Step 2 of 4"
+    When I expand the live deploy timeline on the newest deployment
+    Then the live deploy timeline lists the steps "Clone", "Build", "Health check", "Cutover & TLS"
+    And the live deploy timeline shows the step "Build" as active with "npm-ci"
+    When the build prints the progress "weft:progress step=build retry=2 reason=registry-timeout"
+    Then the live deploy timeline shows a retry "Retry 2: registry-timeout"
+    When the build prints the progress "weft:progress step=build done" then "weft:progress step=health sub=GET-/"
+    Then the live deploy timeline shows the step "Build" complete with retries "↻ 2"
+    And the live deploy timeline shows the step "Health check" as active with "GET-/"
+    When I open raw logs from the live deploy timeline on the newest deployment
+    Then the newest deployment's build output is open
+
+  Scenario: Idle ready deployments do not show the live timeline until Run details is opened
+    Given the team has a project "calm" from "acme/calm"
+    And "calm" has two ready deployments of "main"
+    When I open the project "calm" signed in as "octocat"
+    Then no live run timeline is on the deployments list
+    When I open Run details on the newest deployment
+    Then the live deploy timeline is on the newest deployment
+
+  Scenario: A provisioning server shows the live timeline; an online one does not
+    Given the team has a Hetzner account in "nbg1"
+    When I open the servers signed in as "octocat"
+    And I make a server in hetzner
+    Then the new server is listed as "provisioning", made in hetzner
+    And the live provision timeline is on the new server
+    And the live provision timeline on the new server says "Step 1 of 4"
+    When I expand the live provision timeline on the new server
+    Then the live provision timeline on the new server lists the steps "Create droplet", "Install runtime", "Connect edge", "Ready"
+    Given the team has a project "steady" from "acme/steady"
+    And "steady" has two ready deployments of "main"
+    When I open the servers signed in as "octocat"
+    Then the server "srv_browser" is "online", running "steady"
+    And no live run timeline is on the server "srv_browser"
+
+  Scenario: The live timeline does not scroll sideways at phone and desktop widths, in light and dark
+    Given the team has a project "weave" from "acme/weave"
+    And a server is connected
+    And a server is building a deployment of "weave" that has printed "weft:progress step=clone done" then "weft:progress step=build sub=compiling"
+    When I open the project "weave" signed in as "octocat"
+    Then the live deploy timeline fits without sideways scroll at 375, 390, 414, 768 and 1280 in light and dark
