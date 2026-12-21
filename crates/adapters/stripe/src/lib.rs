@@ -12,6 +12,9 @@ use weft_ports::{BillingError, BillingProvider, CheckoutSession, NewCheckout, Su
 use api::{Api, Call, blocking};
 use read::TEAM_KEY;
 
+/// Read each discount's coupon with the subscription: unexpanded, `discounts` is only ids.
+const EXPAND_DISCOUNTS: [(&str, &str); 2] = [("expand[]", "discounts"), ("expand[]", "items.data.discounts")];
+
 /// Stripe's own API.
 pub const API: &str = "https://api.stripe.com";
 
@@ -115,7 +118,7 @@ impl BillingProvider for Stripe {
     async fn subscription(&self, id: &str) -> Result<Subscription, BillingError> {
         let path = format!("/v1/subscriptions/{}", segment(id)?);
         let what = format!("subscription {id}");
-        self.call(move |api| read::subscription(&api.call(Call::Get(&[]), &path, &what)?)).await
+        self.call(move |api| read::subscription(&api.call(Call::Get(&EXPAND_DISCOUNTS), &path, &what)?)).await
     }
 
     async fn set_quantity(
@@ -133,6 +136,8 @@ impl BillingProvider for Stripe {
                 ("items[0][id]", item.as_str()),
                 ("items[0][quantity]", quantity.as_str()),
                 ("proration_behavior", "create_prorations"),
+                EXPAND_DISCOUNTS[0],
+                EXPAND_DISCOUNTS[1],
             ];
             read::subscription(&api.call(Call::Post(&form), &path, &what)?)
         })
@@ -140,7 +145,10 @@ impl BillingProvider for Stripe {
     }
 
     async fn cancel(&self, subscription: &str) -> Result<Subscription, BillingError> {
-        let path = format!("/v1/subscriptions/{}", segment(subscription)?);
+        let path = format!(
+            "/v1/subscriptions/{}?expand[]=discounts&expand[]=items.data.discounts",
+            segment(subscription)?
+        );
         let what = format!("subscription {subscription}");
         self.call(move |api| read::subscription(&api.call(Call::Delete, &path, &what)?)).await
     }

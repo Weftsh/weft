@@ -17,6 +17,21 @@ use crate::lock;
 /// The id of the plan's price in a `FakeStripe`.
 pub const PLAN_PRICE: &str = "price_plan";
 
+/// Promotion codes a checkout can carry, and the discount each puts on the subscription it makes, as the Stripe
+/// stand-in for browser tests has them.
+fn promos() -> [(&'static str, weft_domain::Discount); 2] {
+    let coupon = |name: &str, duration: &str| weft_domain::Discount {
+        name: Some(name.to_owned()),
+        percent_off: Some(10_000),
+        amount_off: None,
+        currency: None,
+        duration: duration.to_owned(),
+        duration_in_months: None,
+        ends_at: None,
+    };
+    [("ADMINREMIX", coupon("AdminRemix 100% off", "forever")), ("FIRSTMONTH", coupon("First month", "once"))]
+}
+
 #[derive(Debug, Default)]
 struct Held {
     price: Option<PriceTiers>,
@@ -64,6 +79,14 @@ impl FakeStripe {
             period_end: None,
             ends_at_period_end: false,
             team: Some(asked.team.clone()),
+            discounts: asked
+                .promo_code
+                .as_deref()
+                .and_then(|code| {
+                    promos().into_iter().find(|(c, _)| c.eq_ignore_ascii_case(code.trim())).map(|(_, d)| d)
+                })
+                .map(|d| vec![d])
+                .unwrap_or_default(),
         };
         held.subscriptions.insert(id.clone(), subscription);
         let done = CheckoutSession {
@@ -74,6 +97,13 @@ impl FakeStripe {
             ..open
         };
         held.sessions.insert(session.to_owned(), (asked, done));
+    }
+
+    /// The subscription has `discounts` from now on, as a coupon applied or removed at Stripe.
+    pub fn set_discounts(&self, subscription: &str, discounts: Vec<weft_domain::Discount>) {
+        if let Some(found) = lock(&self.0).subscriptions.get_mut(subscription) {
+            found.discounts = discounts;
+        }
     }
 
     /// Stripe moves a subscription to `status`.

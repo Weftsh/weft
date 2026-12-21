@@ -214,3 +214,32 @@ async fn checkout_forwards_promo_code_and_refuses_unknown_codes_with_400() {
     assert_eq!(refused["code"], "invalid_input");
     assert!(refused["message"].as_str().unwrap_or_default().contains("Promotion code not found or inactive"));
 }
+
+#[tokio::test]
+async fn the_plan_answers_what_a_month_costs_after_the_subscriptions_discount() {
+    let (app, stripe) = billing();
+    authed(&app, Method::POST, "/v1/billing/checkout", None).await;
+    paid(&app, &stripe).await;
+    let (_, shown) = authed(&app, Method::GET, "/v1/billing", None).await;
+    assert_eq!(shown["says"], "on: 1 server, $5.00 a month", "{shown}");
+    let subscription = stripe.subscriptions_for(&TeamId::first()).remove(0).id;
+    let coupon = |percent: u32| weft_domain::Discount {
+        name: None,
+        percent_off: Some(percent),
+        amount_off: None,
+        currency: None,
+        duration: "forever".to_owned(),
+        duration_in_months: None,
+        ends_at: None,
+    };
+    // EARLY25, applied at Stripe with no webhook: the next read says the discounted price.
+    stripe.set_discounts(&subscription, vec![coupon(8_000)]);
+    let (_, shown) = authed(&app, Method::GET, "/v1/billing", None).await;
+    assert_eq!(shown["says"], "on: 1 server, $1.00 a month (80% off forever)", "{shown}");
+    assert_eq!(shown["monthly_cents"], 100, "{shown}");
+    // AdminRemix's 100% off forever.
+    stripe.set_discounts(&subscription, vec![coupon(10_000)]);
+    let (_, shown) = authed(&app, Method::GET, "/v1/billing", None).await;
+    assert_eq!(shown["says"], "on: 1 server, $0.00 a month (100% off forever)", "{shown}");
+    assert_eq!(shown["monthly_cents"], 0, "{shown}");
+}

@@ -190,3 +190,36 @@ async fn signed_with_another_secret(world: &mut Weft) {
 fn the_control_plane_answers(world: &mut Weft, status: u16) {
     assert_eq!(world.stripe_answer, Some(status));
 }
+
+fn coupon(percent: Option<u32>, amount: Option<u64>) -> weft_domain::Discount {
+    weft_domain::Discount {
+        name: None,
+        percent_off: percent,
+        amount_off: amount,
+        currency: amount.map(|_| "usd".to_owned()),
+        duration: "forever".to_owned(),
+        duration_in_months: None,
+        ends_at: None,
+    }
+}
+
+/// Stripe puts a coupon on the team's subscription, as its dashboard or a promotion code would, and sends no event.
+fn discount(world: &Weft, discounts: Vec<weft_domain::Discount>) {
+    let id = subscription(world).id;
+    stripe(world).set_discounts(&id, discounts);
+}
+
+#[when(regex = r"^Stripe discounts the team's subscription by (\d+)% off forever$")]
+fn stripe_discounts_by_percent(world: &mut Weft, percent: u32) {
+    discount(world, vec![coupon(Some(percent * 100), None)]);
+}
+
+#[when(regex = r"^Stripe discounts the team's subscription by \$(\d+)\.00 off forever$")]
+fn stripe_discounts_by_amount(world: &mut Weft, dollars: u64) {
+    discount(world, vec![coupon(None, Some(dollars * 100))]);
+}
+
+#[when("Stripe removes the discount from the team's subscription")]
+fn stripe_removes_the_discount(world: &mut Weft) {
+    discount(world, Vec::new());
+}

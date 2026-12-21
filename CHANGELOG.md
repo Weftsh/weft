@@ -14,6 +14,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 - A production that is down says how long it has been down ("Down for 7m"), the same in every time zone, and the badge opens, by tap, click or keyboard, since when it has been down in the reader's own time zone and why the checks failed. The reason was only in a hover title, which a phone cannot show. Unit and browser tests hold it.
 
+### Billing
+
+- Team, Plan, and `weft billing` say what a month really costs after the discounts on the team's Stripe subscription: `On: 2 servers, $0.00 a month (100% off forever)` for a 100% off forever coupon, `On: 2 servers, $1.00 a month (80% off forever)` with `EARLY25`, and extra servers discounted the same way, where they said the list price (`$5.00 a month`). The discounts are read from Stripe's `discounts` array (and the older `discount`), kept with the team's billing whenever Stripe's webhook or the quantity pass reads the subscription, and read again from Stripe whenever the plan is read, so a coupon applied or removed at Stripe, or one on a subscription from before, shows without waiting for a new webhook. An amount off never takes the price below $0.00, and a discount past its end no longer counts.
+
 ## 0.1.2 (2026-12-20)
 
 ### Site

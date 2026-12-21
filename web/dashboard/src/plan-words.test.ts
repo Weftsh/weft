@@ -48,3 +48,18 @@ test("tells a refusal that waits for the plan from the rest", () => {
   assert.equal(waitsForPlan("there is no project shop"), false);
   assert.equal(withoutCommand("there is no project shop"), "there is no project shop");
 });
+
+test("heads the tab with the discounted price and the discount, as weft billing says them", () => {
+  assert.equal(
+    headline("on: 2 servers, $0.00 a month (100% off forever)"),
+    "On: 2 servers, $0.00 a month (100% off forever)",
+  );
+  assert.equal(
+    headline("on: 3 servers, $1.60 a month (80% off forever)"),
+    "On: 3 servers, $1.60 a month (80% off forever)",
+  );
+  assert.equal(
+    headline("on until the period ends, then off: 2 servers, $1.00 a month (80% off forever)"),
+    "On until the period ends, then off: 2 servers, $1.00 a month (80% off forever)",
+  );
+});

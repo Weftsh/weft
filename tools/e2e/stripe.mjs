@@ -22,6 +22,8 @@ const VERSION = "2025-03-31.basil";
 const PROMOS = [
   { id: "promo_forever_100", code: "ADMINREMIX", active: true, coupon: { id: "c_forever_100", valid: true, percent_off: 100, duration: "forever" } },
   { id: "promo_once_100", code: "FIRSTMONTH", active: true, coupon: { id: "c_once_100", valid: true, percent_off: 100, duration: "once" } },
+  { id: "promo_early25", code: "EARLY25", active: true, coupon: { id: "oOtLgvyz", name: "Early 25 (80% off forever)", valid: true, percent_off: 80, duration: "forever" } },
+  { id: "promo_two_off", code: "TWOOFF", active: true, coupon: { id: "c_two_off", valid: true, amount_off: 200, currency: "usd", percent_off: null, duration: "forever" } },
 ];
 const PRICE = {
   id: "price_weft_plan", object: "price", currency: "usd", billing_scheme: "tiered", tiers_mode: "graduated",
@@ -97,7 +99,12 @@ async function pay(session) {
   const subscription = {
     id: id("sub"), object: "subscription", customer, status: "active", cancel_at_period_end: false,
     metadata: { weft_team: session.x_team },
-    items: { data: [{ id: id("si"), quantity: session.x_quantity, price: { id: PRICE.id }, current_period_end: now() + MONTH }] },
+    items: { data: [{ id: id("si"), quantity: session.x_quantity, price: { id: PRICE.id }, current_period_end: now() + MONTH, discounts: [] }] },
+    discount: null,
+    discounts: session.x_promo
+      ? [{ id: id("di"), object: "discount", coupon: { amount_off: null, currency: null, duration_in_months: null, ...session.x_promo.coupon },
+          promotion_code: session.x_promo.id, end: null, subscription: null }]
+      : [],
   };
   subscriptions.set(subscription.id, subscription);
   prorations.set(subscription.id, []);
@@ -115,7 +122,12 @@ async function setStatus(subscription, status) {
   await deliver(status === "canceled" ? "customer.subscription.deleted" : "customer.subscription.updated", subscription);
 }
 
-const shownSession = ({ x_quantity, x_team, ...session }) => session;
+/** A subscription as Stripe answers it: `discounts` expanded into objects only when `expand[]=discounts` asks. */
+const answered = (subscription, url) => url.searchParams.getAll("expand[]").includes("discounts")
+  ? subscription
+  : { ...subscription, discounts: subscription.discounts.map((d) => d.id) };
+
+const shownSession = ({ x_quantity, x_team, x_promo, ...session }) => session;
 
 async function api(req, res, url) {
   const key = (req.headers.authorization ?? "").replace(/^Bearer /, "");
@@ -148,6 +160,7 @@ async function api(req, res, url) {
       x_quantity: Number(asked.get("line_items[0][quantity]") ?? 1),
       x_team: asked.get("subscription_data[metadata][weft_team]"),
       x_payment_method_collection: asked.get("payment_method_collection") ?? "always",
+      x_promo: PROMOS.find((p) => p.id === asked.get("discounts[0][promotion_code]")) ?? null,
     };
     sessions.set(sid, session);
     return send(res, 200, shownSession(session));
@@ -160,7 +173,7 @@ async function api(req, res, url) {
   const sub = path.match(/^\/v1\/subscriptions\/(\w+)$/);
   const found = sub && subscriptions.get(sub[1]);
   if (sub && !found) return missing(res, `subscription: '${sub[1]}'`);
-  if (req.method === "GET" && sub) return send(res, 200, found);
+  if (req.method === "GET" && sub) return send(res, 200, answered(found, url));
   if (req.method === "POST" && sub) {
     if (found.status === "canceled") {
       return refuse(res, 400, "A canceled subscription can only update its cancellation_details and metadata.");
@@ -212,18 +225,35 @@ async function pages(req, res, url) {
     await pay(session);
     return redirect(res, session.success_url.replace("{CHECKOUT_SESSION_ID}", session.id));
   }
-  const portal = url.pathname.match(/^\/p\/session\/(\w+)(\/cancel|\/fail)?$/);
+  const portal = url.pathname.match(/^\/p\/session\/(\w+)(\/cancel|\/fail|\/discount)?$/);
   const opened = portal && sessions.get(portal[1]);
   if (opened?.portal) {
     const theirs = [...subscriptions.values()].filter((s) => s.customer === opened.portal && s.status !== "canceled");
+    if (req.method === "POST" && portal[2] === "/discount") {
+      // A coupon applied or removed in Stripe's portal: kept on the subscription, and no event sent, so Weft
+      // learns of it only by reading the subscription.
+      const code = ((await readBody(req)).get("code") ?? "").trim().toUpperCase();
+      const promo = PROMOS.find((p) => p.code === code);
+      if (code && !promo) return page(res, "Billing", `<p>Promotion code not found or inactive</p>`);
+      for (const s of theirs) {
+        s.discounts = promo ? [{ id: id("di"), object: "discount",
+          coupon: { amount_off: null, currency: null, duration_in_months: null, ...promo.coupon },
+          promotion_code: promo.id, end: null }] : [];
+      }
+      return redirect(res, opened.return_url);
+    }
     if (req.method === "POST" && portal[2]) {
       for (const s of theirs) await setStatus(s, portal[2] === "/cancel" ? "canceled" : "past_due");
       return redirect(res, opened.return_url);
     }
-    const listed = theirs.map((s) => `<li>${s.items.data[0].quantity} servers, ${s.status}</li>`).join("");
+    const listed = theirs.map((s) => `<li>${s.items.data[0].quantity} servers, ${s.status}` +
+      `${s.discounts.length ? `, ${escape(s.discounts[0].coupon.name ?? s.discounts[0].coupon.id)}` : ""}</li>`).join("");
     return page(res, "Billing", `<h1>Your plan</h1><ul>${listed || "<li>No plan</li>"}</ul>` +
       `<form method="post" action="${url.pathname}/cancel"><button>Cancel plan</button></form>` +
       `<form method="post" action="${url.pathname}/fail"><button>Make the card fail</button></form>` +
+      `<form method="post" action="${url.pathname}/discount"><label>Promotion code <input name="code"></label>` +
+      `<button>Apply promotion code</button></form><form method="post" action="${url.pathname}/discount">` +
+      `<button>Remove discount</button></form>` +
       `<p><a href="${escape(opened.return_url)}">Return to Weft</a></p>`);
   }
   return refuse(res, 404, "not found");
