@@ -265,6 +265,45 @@ Then("auto-deploy off fits desktop and phone widths", async ({ page }) => {
   }
 });
 
+When("I turn on worker-only", async ({ page }) => {
+  await page.getByRole("button", { name: "Turn on worker-only" }).click();
+  await expect(page.getByRole("listitem", { name: "Worker-only" })).toContainText(
+    "On: the next Dockerfile deploy is a background worker with no HTTP PORT.",
+  );
+});
+
+When("I turn off worker-only", async ({ page }) => {
+  await page.getByRole("button", { name: "Turn off worker-only" }).click();
+  await expect(page.getByRole("listitem", { name: "Worker-only" })).toContainText(
+    "Off: a Dockerfile deploy is a web process that listens on PORT.",
+  );
+});
+
+Then("the API says {string} has worker-only on", async ({ request }, name: string) => {
+  const project = (await asOperator(request, "GET", `/v1/projects/${name}`)) as { worker_only?: boolean };
+  expect(project.worker_only).toBe(true);
+});
+
+Then("the API says {string} has worker-only off", async ({ request }, name: string) => {
+  const project = (await asOperator(request, "GET", `/v1/projects/${name}`)) as { worker_only?: boolean };
+  expect(project.worker_only).not.toBe(true);
+});
+
+Then("worker-only on fits desktop and phone widths", async ({ page }) => {
+  const dir = "/opt/cursor/artifacts";
+  mkdirSync(dir, { recursive: true });
+  for (const width of [1280, 375] as const) {
+    await page.setViewportSize({ width, height: width === 1280 ? 800 : 844 });
+    await expect(page.getByRole("listitem", { name: "Worker-only" })).toBeVisible();
+    await expect(page.getByRole("listitem", { name: "Worker-only" })).toContainText(
+      "On: the next Dockerfile deploy is a background worker with no HTTP PORT.",
+    );
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow, `sideways scroll at ${width}px`).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: `${dir}/worker-only-on-${width}.png`, fullPage: true });
+  }
+});
+
 Then("the Node version override fits desktop and phone widths", async ({ page }) => {
   for (const width of [1280, 375] as const) {
     await page.setViewportSize({ width, height: width === 1280 ? 800 : 844 });

@@ -11,12 +11,14 @@ Feature: The dashboard: a project's settings
   opens them, and a member changes it for previews and for production apart, as `weft projects update
   --freeze-previews --freeze-production` does, at once (decision 0051). It says whether GitHub pushes deploy at all
   (auto-deploy), and a member turns that off or on as `weft projects update --auto-deploy` does, at once (decision
-  0203); when off, the header and Deployments tab say so, and Deploy a branch still works. It says whether branch
-  previews deploy on push, and a member turns them off or on as `weft projects update --branch-previews` does, at
-  once. Last, it says when production's own key (`WEFT_TOKEN`) was rotated and whether production's app holds the
-  key now in use, as `weft app-key show` does; a member who thinks it leaked rotates it, after typing the project's
-  name, as `weft app-key rotate` does: the old key is refused at once, and production is deployed again so its app
-  is given the new one (decision 0187).
+  0203); when off, the header and Deployments tab say so, and Deploy a branch still works. It says whether a
+  Dockerfile project runs as a worker only, and a member turns that on or off as `weft projects update
+  --worker-only` does, from the next deploy (decision 0206). It says whether branch previews deploy on push, and a
+  member turns them off or on as `weft projects update --branch-previews` does, at once. Last, it says when
+  production's own key (`WEFT_TOKEN`) was rotated and whether production's app holds the key now in use, as `weft
+  app-key show` does; a member who thinks it leaked rotates it, after typing the project's name, as `weft app-key
+  rotate` does: the old key is refused at once, and production is deployed again so its app is given the new one
+  (decision 0187).
 
   Background:
     Given octocat is a member of the team
@@ -148,6 +150,20 @@ Feature: The dashboard: a project's settings
     And I turn on auto-deploy
     Then the line "Auto-deploy" says "On: GitHub pushes deploy automatically."
     And the API says "manual" has auto-deploy on
+
+  Scenario: A member turns worker-only on, then off again
+    Given the team has a project "jobs" from "acme/jobs"
+    When I open the settings of "jobs" signed in as "octocat"
+    Then the line "Worker-only" says "Off: a Dockerfile deploy is a web process that listens on PORT."
+    When I turn on worker-only
+    Then the line "Worker-only" says "On: the next Dockerfile deploy is a background worker with no HTTP PORT."
+    And the API says "jobs" has worker-only on
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+    And worker-only on fits desktop and phone widths
+    When I turn off worker-only
+    Then the line "Worker-only" says "Off: a Dockerfile deploy is a web process that listens on PORT."
+    And the API says "jobs" has worker-only off
 
   Scenario: A member keeps previews on, then leaves them to Weft again
     Given the team has a project "idle" from "acme/idle"

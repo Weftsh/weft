@@ -48,6 +48,8 @@ export interface Project {
   readonly branch_previews_enabled?: boolean;
   /** Whether GitHub pushes create deployments (default true, decision 0200). */
   readonly auto_deploy?: boolean;
+  /** Whether a Dockerfile deploy is a worker with no HTTP PORT (default false, decision 0206). */
+  readonly worker_only?: boolean;
   /** Production down/up mailed (default true, decision 0197). */
   readonly uptime_alerts_enabled?: boolean;
   /** Recovery mail after a mailed down (default true). */
