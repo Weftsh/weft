@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 /// The body of `env.set`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SetEnv {
     /// The value; empty keeps the sealed plaintext when the name already exists (edit scopes only).
     pub value: String,
@@ -24,6 +25,7 @@ pub struct SetEnv {
 
 /// The query of `env.unset`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct UnsetEnv {
     /// Say whether anything would be removed, and remove nothing.
     #[serde(default)]
@@ -94,6 +96,7 @@ pub struct EnvValues {
 
 /// The body of `env.copy_from`: copy sealed variables from another project on the same team.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct CopyEnv {
     /// The source project's name on this team.
     pub from: String,
@@ -137,6 +140,7 @@ pub struct EnvCopied {
 
 /// The body of `env.export`: email an encrypted `.env` for one environment (decision 0200).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ExportEnv {
     /// `production` or `preview`.
     pub environment: String,

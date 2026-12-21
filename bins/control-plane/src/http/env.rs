@@ -7,7 +7,8 @@ use std::collections::BTreeSet;
 use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::response::{IntoResponse, Response};
-use axum::{Extension, Json};
+use axum::routing::{get, post, put};
+use axum::{Extension, Json, Router};
 use weft_application::PlanError;
 use weft_contracts::{
     CopyEnv, EnvChanged, EnvCopied, EnvList, EnvValues, EnvVarView, ErrorCode, RedeployView, SetEnv,
@@ -19,6 +20,16 @@ use super::Team;
 use super::failure::Failure;
 use crate::analytics::DryRun;
 use crate::state::{AppState, Stores};
+
+/// List, set, unset, pull, same-team copy, encrypted export (decision 0200).
+pub(super) fn routes<S: Stores>() -> Router<AppState<S>> {
+    Router::new()
+        .route("/v1/projects/{name}/env", get(list::<S>))
+        .route("/v1/projects/{name}/env/copy-from", post(copy_from::<S>))
+        .route("/v1/projects/{name}/env/export", post(super::env_export::export::<S>))
+        .route("/v1/projects/{name}/env/{key}", put(set::<S>).delete(unset::<S>))
+        .route("/v1/projects/{name}/env/values/{environment}", get(pull::<S>))
+}
 
 pub(super) async fn list<S: Stores>(
     State(state): State<AppState<S>>,

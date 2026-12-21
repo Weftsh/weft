@@ -13,7 +13,7 @@ use super::*;
 use crate::config::Config;
 use crate::state::InMemory;
 
-pub(super) const TOKEN: &str = "test-token-test-token-test-token-0";
+pub(crate) const TOKEN: &str = "test-token-test-token-test-token-0";
 pub(super) const AGENT_TOKEN: &str = "agent-token-agent-token-agent-token";
 
 pub(super) type State = AppState<InMemory>;
@@ -199,7 +199,7 @@ async fn serves_every_operation_in_the_contract() {
     }
 }
 
-fn method(op: &Operation) -> Method {
+pub(crate) fn method(op: &Operation) -> Method {
     http_method(op.method)
 }
 
@@ -212,7 +212,7 @@ fn http_method(method: weft_contracts::Method) -> Method {
     }
 }
 
-fn path(op: &Operation) -> String {
+pub(crate) fn path(op: &Operation) -> String {
     op.path.replace("{name}", "parity-probe").replace("{id}", "rev_probe")
 }
 
