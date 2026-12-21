@@ -105,9 +105,12 @@ jobs:
         working-directory: web
         run: |
           [ -n "$PUBLIC_POSTHOG_KEY" ] || { echo "::error::the WEFT_POSTHOG_KEY secret is not set"; exit 1; }
+          # Refuse a malformed WEFT_POSTHOG_KEY before it can bake into site/dist/_astro/*.js (401 too_long).
+          bash ../.github/deploy/posthog-key.sh validate "$PUBLIC_POSTHOG_KEY"
           pnpm --dir site run build
           grep -q 'https://app.weft.sh/v1/auth/github' site/dist/index.html
           grep -q 'https://app.weft.sh/report' site/dist/index.html
+          bash ../.github/deploy/posthog-key.sh check-bundle site/dist/_astro
 
       - name: The toolchain pinned in rust-toolchain.toml, for the target
         run: rustup show active-toolchain && rustup target add "$TARGET"

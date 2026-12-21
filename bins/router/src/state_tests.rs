@@ -27,14 +27,14 @@ fn route() -> HostRoute {
 /// the load suite's wake storms (decision 0118).
 #[test]
 fn a_request_let_go_as_the_app_wakes_finds_the_replica_another_is_reading() {
+    // Equal-length replica strings (`…41000` / `…41001`) plus a same-second mtime used to leave `fresh` on the
+    // held table: the stamp includes the inode, and the write renames in as the agent does (`whole::write`).
     for before in ["", r#""127.0.0.1:41000""#] {
         let dir = weft_testkit::TempDir::new("router-state");
         let state = RouterState::new(dir.path());
         let route = route();
         let key = Upstreams::key(&route.project, &route.revision);
         let upstreams = dir.path().join("upstreams.json");
-        // As the agent does: beside the path, then renamed in. An in-place overwrite of the same length can keep
-        // the old mtime on some filesystems, so the watcher would never see the wake's new replica.
         let write = |replicas: &str, generation: u64| {
             let json = format!(r#"{{"upstreams": {{"{key}": [{replicas}]}}, "generation": {generation}}}"#);
             crate::whole::write(&upstreams, json.as_bytes()).unwrap();

@@ -11,8 +11,8 @@ use std::time::SystemTime;
 
 use serde::de::DeserializeOwned;
 
-/// A file's last good contents, read again whenever its modification time or length changes. A file that cannot be
-/// read or parsed keeps the last good contents.
+/// A file's last good contents, read again whenever its modification time, length or inode changes. A file that
+/// cannot be read or parsed keeps the last good contents.
 #[derive(Debug, Default)]
 pub(crate) struct Watched<T> {
     held: RwLock<Held<T>>,

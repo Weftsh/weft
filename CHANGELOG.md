@@ -5,6 +5,20 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Site
+
+- Deploy and the gates refuse a malformed `WEFT_POSTHOG_KEY` before it can bake into weft.sh: the key must match `phc_` then at least 40 alphanumeric characters on one line (no whitespace, no shell noise). `cargo xtask check` holds the marketing site's PostHog bootstrap, `deploy.yml`'s validate-and-check-bundle steps, the live verifier's PostHog probes, and the dashboard CSP's `connect-src 'self'`. `.github/deploy/verify-live.sh` fails a deploy whose served `/_astro/*.js` has a bad key, lacks `product:"weft"` / `surface:"site"`, whose CSP blocks PostHog, or whose key gets HTTP 401 from PostHog `/flags/?v=2`.
+
+### CLI
+
+- `weft link` (no project name) recognises a GitHub `origin` remote even when git has rewritten it with a token in the URL (`https://x-access-token:…@github.com/…`), as CI and many agent environments do via `url.*.insteadOf`. It reads the remote as configured (`remote.origin.url`), not as a rewritten fetch URL, and still parses a userinfo HTTPS remote if one is stored that way. It only matched bare `https://github.com/` and SSH forms before, so linking from the checkout's remote failed with "is not a GitHub repository".
+
+### Dashboard
+
+- The Metrics tab's slowest requests each show a thin duration bar sized against the slowest in the list and tinted by HTTP status (5xx red, 4xx amber), with the same method, path, duration, status and time as before; on a narrow phone the bar sits full-width under the path. Busiest routes open as a period total, a stacked share of the top routes plus "Other" (the router's `(other)` folded in), and ranked rows with count and share, with a toggle for the full table of up to 50 — still using the tab's existing range control. Answer latency is drawn as each bucket's p50 → p95 range from the figures the servers already return, with no invented SLA target. Unit tests hold the bar math, route folding and ranges; browser tests hold all three at desktop and phone widths in light and dark with no sideways scroll.
+
+## 0.1.3 (2026-12-20)
+
 ### Builds
 
 - Unpinned Node.js projects (no project override, `engines.node`, `.nvmrc` or `.node-version`) build and run on **Node 22 LTS**, not the newest LTS line. Active LTS past 22 removes APIs production apps still need (for example `SlowBuffer`). Precedence is project `node_version` → `engines.node` → `.nvmrc` → `.node-version` → Node 22 LTS. Domain and toolchain tests hold that a published Node 24 or 26 LTS never becomes the default.
@@ -15,13 +29,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A project whose production answers on a verified custom domain is shown, and linked, at that domain everywhere production's address appears: the projects list, the project's page header, the production deployment, deploy and redeploy answers, and the CLI and MCP, which read the same API. It showed `https://<project>.<platform domain>` even when the project had a verified custom domain. A domain counts as verified when it is live with a valid certificate, live over HTTP where no public authority issues one, or through Cloudflare while production serves a certificate for it; a domain still waiting for DNS, pointing elsewhere or without its certificate does not. Of several verified domains the shortest is shown, then the first by name, as `VERCEL_PROJECT_PRODUCTION_URL` is picked, so an apex wins over its `www`. A project with no verified custom domain keeps `<project>.<platform domain>`, and a private project `http://<project>.internal`. Domain, control plane and dashboard browser tests (desktop and phone widths) hold it.
 - Uptime checks ask production at the same address: its verified custom domain when it has one. They asked `<project>.<platform domain>` only, so a project whose platform name did not answer over HTTPS was shown "Down" while its custom domain answered visitors. A use case test and a control plane test hold it.
 
-### CLI
-
-- `weft link` (with no project name) finds the project from the folder's GitHub remote even when the remote URL carries a userinfo token (`https://x-access-token:…@github.com/…`), as credential helpers and managed git auth write. It reads the remote as configured, not as a rewritten fetch URL.
-
 ### Dashboard
 
-- The Metrics tab's slowest requests each show a thin duration bar sized against the slowest in the list and tinted by HTTP status (5xx red, 4xx amber), with the same method, path, duration, status and time as before; on a narrow phone the bar sits full-width under the path. Busiest routes open as a period total, a stacked share of the top routes plus "Other" (the router's `(other)` folded in), and ranked rows with count and share, with a toggle for the full table of up to 50 — still using the tab's existing range control. Answer latency is drawn as each bucket's p50 → p95 range from the figures the servers already return, with no invented SLA target. Unit tests hold the bar math, route folding and ranges; browser tests hold all three at desktop and phone widths in light and dark with no sideways scroll.
 - A production that is down says how long it has been down ("Down for 7m"), the same in every time zone, and the badge opens, by tap, click or keyboard, since when it has been down in the reader's own time zone and why the checks failed. The reason was only in a hover title, which a phone cannot show. Unit and browser tests hold it.
 - Destroying a server Weft made asks for its id first in a confirmation that names the exact impact: which apps it hosts and which have no other server (those go offline), that the cloud VM and its disk are permanently deleted, any edge holder or standby role, and how the cloud account's server count changes. The Destroy button is a danger action, kept apart from Diagnose and Drain on desktop and phone so it cannot be fat-fingered. Removing a BYO server and draining one name the same kind of impact before the typed confirm. Revoking an SSH key, stopping someone from opening previews, and turning share links off also ask for a typed confirm first.
 

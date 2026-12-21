@@ -31,13 +31,19 @@ declare global {
 
 const UTM = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"];
 const FIRST_TOUCH = "weft:first-touch";
+/** A baked `PUBLIC_POSTHOG_KEY` must be a single `phc_` token; refuse shell noise or whitespace. */
+const POSTHOG_KEY_SHAPE = /^phc_[A-Za-z0-9]{40,}$/;
 
 const events = (window.weftEvents ??= []);
-let posthog: PostHogLike | undefined;
+let analytics: PostHogLike | undefined;
+
+function usablePosthogKey(key: string): boolean {
+  return POSTHOG_KEY_SHAPE.test(key);
+}
 
 function track(event: string, properties: Properties): void {
   events.push({ event, properties });
-  posthog?.capture(event, properties);
+  analytics?.capture(event, properties);
 }
 
 /** The first UTM parameters and outside referrer seen this session; a later visit's own UTM wins. */
@@ -98,8 +104,9 @@ function onClick(event: MouseEvent): void {
 }
 
 async function loadPostHog(): Promise<void> {
-  const { default: client } = await import("posthog-js");
-  client.init(POSTHOG_KEY, {
+  if (!usablePosthogKey(POSTHOG_KEY)) return;
+  const { default: posthog } = await import("posthog-js");
+  posthog.init(POSTHOG_KEY, {
     api_host: POSTHOG_HOST,
     capture_pageview: true,
     person_profiles: "identified_only",
@@ -107,15 +114,15 @@ async function loadPostHog(): Promise<void> {
     capture_exceptions: true,
   });
   // Every event from the site says where it came from, so its errors are told from other products' in one project.
-  client.register({ product: "weft", source: "weft-frontend", surface: "site", app: "weft" });
-  posthog = client;
-  for (const { event, properties } of events) client.capture(event, properties);
-  client.onFeatureFlags(() => {
+  posthog.register({ product: "weft", source: "weft-frontend", surface: "site", app: "weft" });
+  analytics = posthog;
+  for (const { event, properties } of events) posthog.capture(event, properties);
+  posthog.onFeatureFlags(() => {
     applyFlags({
       payload: (flag) => {
         // Reading the flag records the exposure for the experiment.
-        client.getFeatureFlag(flag);
-        return client.getFeatureFlagPayload(flag);
+        posthog.getFeatureFlag(flag);
+        return posthog.getFeatureFlagPayload(flag);
       },
     });
   });
@@ -127,7 +134,7 @@ if (window.__WEFT_FLAGS__) {
   const given = window.__WEFT_FLAGS__;
   applyFlags({ payload: (flag) => given[flag] });
 }
-if (POSTHOG_KEY) {
+if (usablePosthogKey(POSTHOG_KEY)) {
   const later = () => {
     const idle = window.requestIdleCallback ?? ((run: () => void) => setTimeout(run, 1));
     idle(() => void loadPostHog());

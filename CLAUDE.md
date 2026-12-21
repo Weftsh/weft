@@ -149,6 +149,15 @@ down gets paid for again.
 
 ### Known fixes
 
+- `weft link` (no project name) failed in this cloud sandbox with "`https://x-access-token:…@github.com/…` is not a
+  GitHub repository": git's `url.*.insteadOf` makes `git remote get-url` print a token URL, and `github_repo` only
+  stripped the bare host. It reads `remote.origin.url` from config (the URL as stored), and still parses a userinfo
+  HTTPS remote if one is configured that way. A features scenario that links from the checkout's remote fails with
+  empty stdout and that stderr when the parser is wrong.
+- A router test (`a_request_let_go_as_the_app_wakes_finds_the_replica_another_is_reading`) kept the old replica: an
+  in-place `std::fs::write` of the same length left mtime unchanged on this filesystem, so `Watched` never re-read.
+  The stamp includes the inode (rename always changes it, as the agent writes), and the race test writes through
+  `whole::write`.
 - `fsl.software` is unreachable from the cloud sandbox: the FSL-1.1-ALv2 text comes from the npm package
   `spdx-license-list` (`licenses/FSL-1.1-ALv2.json`), which is how `LICENSE.md` was made.
 - cargo-deny 0.22 takes `--config` before the subcommand: `cargo deny --config .unslop/deny.toml check`.
@@ -615,13 +624,6 @@ down gets paid for again.
 - The control plane's feedback tests failed under load (`left: 429, right: 204`): `FEEDBACK_SEEN` is one process-wide
   minute counter, and the case that spends the quota raced the case that posts once. The feedback HTTP tests take turns
   on a mutex and clear the quota first (`clear_feedback_quota` in `feedback.rs`).
-- `weft link` with no project name said "`https://x-access-token:…@github.com/…` is not a GitHub repository": this
-  environment's git `insteadOf` makes `git remote get-url` print a token URL. It reads `remote.origin.url` from
-  config (the URL as stored), and still parses a userinfo HTTPS remote if one is configured that way.
-- Router `a_request_let_go_as_the_app_wakes_finds_the_replica_another_is_reading` kept the old replica: an in-place
-  `std::fs::write` of the same length left mtime unchanged on this filesystem, so `Watched` never re-read. The
-  stamp includes the inode (rename always changes it, as the agent writes), and the race test writes through
-  `whole::write`.
 
 ## Map
 

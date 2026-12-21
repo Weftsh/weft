@@ -93,19 +93,18 @@ fn from_remote(client: &Client, folder: &Path) -> Result<String, ApiError> {
     }
 }
 
-/// `owner/name` of a GitHub remote, over HTTPS or SSH (with or without a userinfo token in the URL).
+/// `owner/name` of a GitHub remote, over HTTPS or SSH (including HTTPS with a userinfo token, as CI and
+/// `url.*.insteadOf` often rewrite `https://github.com/` to `https://x-access-token:…@github.com/`).
 fn github_repo(url: &str) -> Option<String> {
-    let path = url
-        .strip_prefix("https://github.com/")
-        .or_else(|| url.strip_prefix("http://github.com/"))
-        .or_else(|| url.strip_prefix("git@github.com:"))
-        .or_else(|| url.strip_prefix("ssh://git@github.com/"))
-        .or_else(|| {
-            // `https://x-access-token:…@github.com/owner/repo` (credential helpers, CI, managed auth).
-            let https = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;
-            let host = https.find("@github.com/")?;
-            Some(&https[host + "@github.com/".len()..])
-        })?;
+    let path = if let Some(path) = url.strip_prefix("https://github.com/") {
+        path
+    } else if let Some(rest) = url.strip_prefix("https://") {
+        // https://user:token@github.com/owner/name(.git)
+        let host_path = rest.split_once('@').map_or(rest, |(_, after)| after);
+        host_path.strip_prefix("github.com/")?
+    } else {
+        url.strip_prefix("git@github.com:").or_else(|| url.strip_prefix("ssh://git@github.com/"))?
+    };
     let path = path.trim_end_matches('/').trim_end_matches(".git");
     (path.split('/').count() == 2).then(|| path.to_owned())
 }
@@ -125,10 +124,10 @@ mod tests {
     fn reads_a_github_remote_over_https_or_ssh() {
         for url in [
             "https://github.com/acme/shop.git",
-            "git@github.com:acme/shop.git",
-            "ssh://git@github.com/acme/shop",
             "https://x-access-token:ghs_example@github.com/acme/shop.git",
             "https://oauth2:secret@github.com/acme/shop",
+            "git@github.com:acme/shop.git",
+            "ssh://git@github.com/acme/shop",
         ] {
             assert_eq!(github_repo(url).as_deref(), Some("acme/shop"), "{url}");
         }
