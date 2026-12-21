@@ -78,3 +78,10 @@ JSON list (`["previews-and-production"]`), which serde fills a type from in orde
   sends fewer names, never others. A newer CLI asking an older control plane for something new is told so as well, once
   that control plane has this change, where it used to be done without it. What agents and the control plane say to each
   other stays tolerant (`crates/contracts/src/agent.rs`), as the two change releases at different times.
+
+**Every project a request names is judged, not only its path's.** `env.copy_from` took its source by name in its body,
+where the check did not look, so a token for one project's previews read another project's values by copying them into
+its own. An input that names a project is known by its name in the contract (`Input::names_a_project`, held by a test
+that no input's words speak of another project without it), and the check holds the token to each
+(`bins/control-plane/src/scopes.rs`). A test asks every operation with another project's name in each such input. The
+activity log says which project it was, as the entry's why (`from blog`).

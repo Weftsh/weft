@@ -18,8 +18,9 @@ export {
   type OperationSpec,
   type OperatorOperationId,
   type SessionOperationId,
+  type TokenOperationId,
 } from "./operations.ts";
-export { OPERATOR_ROUTES } from "./operator-routes.ts";
+export { OPERATOR_ROUTES, TOKEN_ROUTES } from "./operator-routes.ts";
 export { readLink, type RouterLink } from "./router-link.ts";
 export type * from "./access-types.ts";
 export type * from "./alert-types.ts";

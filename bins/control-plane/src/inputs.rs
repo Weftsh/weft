@@ -14,6 +14,7 @@ use axum::response::{IntoResponse, Response};
 use serde_json::{Map, Value};
 use weft_contracts::{ErrorCode, Operation, operation_at};
 
+use crate::audit::AlsoNamed;
 use crate::http::Failure;
 
 /// The most of a body read: what axum gives a handler unless its route says otherwise, and none here does.
@@ -83,8 +84,27 @@ pub(crate) async fn read_inputs(request: Request, next: Next) -> Response {
         Ok((query, body)) => inputs.0.extend(query.into_iter().chain(body)),
         Err(why) => return refused(why),
     }
+    let also = projects_beside(op, &inputs);
     parts.extensions.insert(inputs);
-    next.run(Request::from_parts(parts, Body::from(bytes))).await
+    let mut response = next.run(Request::from_parts(parts, Body::from(bytes))).await;
+    // Only a request that succeeded: its handler found each project it named, so what is logged is a project's name.
+    if response.status().is_success()
+        && let Some(also) = also
+    {
+        response.extensions_mut().insert(also);
+    }
+    response
+}
+
+/// The projects a request names beside its path's, for the activity log (`from blog`).
+fn projects_beside(op: &Operation, inputs: &Inputs) -> Option<AlsoNamed> {
+    let named: Vec<String> = op
+        .inputs
+        .iter()
+        .filter(|input| input.names_a_project() && !op.in_path(input.name))
+        .filter_map(|input| Some(format!("{} {}", input.name, inputs.text(input.name)?)))
+        .collect();
+    (!named.is_empty()).then(|| AlsoNamed(named.join(", ")))
 }
 
 fn refused(why: String) -> Response {

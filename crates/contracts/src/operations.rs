@@ -55,6 +55,15 @@ pub struct Input {
     pub flag: bool,
 }
 
+impl Input {
+    /// Whether it names one of the team's projects, wherever an operation takes it: `from` and `project` say nothing
+    /// else, in any operation (a test over the contract holds it). A token's scope is asked about each project a
+    /// request names, not only the path's (decision 0030), and the activity log says each.
+    pub fn names_a_project(&self) -> bool {
+        matches!(self.name, "from" | "project")
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Operation {
     /// Stable name: `projects.create`.

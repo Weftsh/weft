@@ -4,9 +4,10 @@
 // holds that, and the reads that hand out a secret have theirs too. Entries the autoscaler writes are sentences
 // already and pass through.
 
-// `ROUTES`, not `OPERATIONS`: the log needs each route, not each summary. And `OPERATOR_ROUTES`, read only here: what
-// the operator's token did is logged too, though no page ever sends it.
-import { OPERATOR_ROUTES, ROUTES, type OperationId } from "@weft/sdk";
+// `ROUTES`, not `OPERATIONS`: the log needs each route, not each summary. And `OPERATOR_ROUTES` and `TOKEN_ROUTES`,
+// read only here: what the operator's token did, and the secrets a token read, are logged too, though no page ever
+// sends either.
+import { OPERATOR_ROUTES, ROUTES, TOKEN_ROUTES, type OperationId } from "@weft/sdk";
 
 type Named = Readonly<Record<string, string>>;
 
@@ -104,6 +105,7 @@ export function named(route: string, path: string): Named | undefined {
 const EVERY_ROUTE: { readonly [Id in OperationId]: readonly [string, string, ...string[]] } = {
   ...ROUTES,
   ...OPERATOR_ROUTES,
+  ...TOKEN_ROUTES,
 };
 
 function isOperation(id: string): id is OperationId {

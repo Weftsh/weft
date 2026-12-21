@@ -65,6 +65,27 @@ fn every_project_guard_names_its_project_in_the_path() {
     }
 }
 
+/// An operation on a project may name a second one beside it (`env.copy_from`), which an agent token's scope is asked
+/// about too: each such input is one the contract knows for a project's name, and nothing else is.
+#[test]
+fn an_input_that_names_a_project_is_known_for_one() {
+    for op in OPERATIONS {
+        for input in op.inputs.iter().filter(|input| !(op.in_path("name") && input.name == "name")) {
+            let says = input.summary.to_lowercase();
+            let names_one = ["project's name", "the one project"].iter().any(|words| says.contains(words));
+            // A project not made yet is nobody's: only a team's own operations make one.
+            let makes_one = input.name == "name" && op.guard == Guard::Team;
+            assert!(
+                input.names_a_project() == names_one || makes_one,
+                "{}: `{}` ({}) and `Input::names_a_project` do not agree",
+                op.id,
+                input.name,
+                input.summary
+            );
+        }
+    }
+}
+
 /// The check on a token's scope reads the one input the guard names (decision 0030). One its operation did not take
 /// would read as left out whatever the handler was told, and `env.copy_from` once named its environment in a field the
 /// check looked for second.

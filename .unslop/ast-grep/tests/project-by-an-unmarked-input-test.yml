@@ -1,0 +1,10 @@
+id: project-by-an-unmarked-input
+valid:
+  - 'async fn f() { let source = state.projects().get(&team, &input.from).await?; }'
+  - 'async fn f() { let project = state.projects().get(&team, &input.project).await?; }'
+  - 'async fn f() { let project = state.projects().get(&team, &name).await?; }'
+  - 'async fn f() { let project = state.projects().get(&key.team, key.project.as_str()).await?; }'
+invalid:
+  - 'async fn f() { let source = state.projects().get(&team, &input.source).await?; }'
+  - 'async fn f() { let source = state.projects().get(&team, input.copy_of.as_str()).await?; }'
+  - 'async fn f() { let source = state.projects().get(&team, &query.other).await?; }'
