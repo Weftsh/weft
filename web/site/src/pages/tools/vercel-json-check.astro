@@ -1,0 +1,307 @@
+---
+import Base from "../../layouts/Base.astro";
+import FinalCta from "../../components/FinalCta.astro";
+import { NO_CARD, PAGES } from "../../content";
+---
+
+<Base page={PAGES.vercelJsonCheck}>
+  <section class="wrap page-head vj-head" aria-labelledby="vj-title">
+    <p class="eyebrow">
+      <a href={PAGES.tools.path}>Tools</a> · vercel.json
+    </p>
+    <h1 id="vj-title">vercel.json compatibility</h1>
+    <p class="lead">
+      Paste a <code>vercel.json</code> and see what Weft applies, what it maps to autoscaling, and what it still ignores
+      — using the same key map as the real deploy parser.
+    </p>
+  </section>
+
+  <section class="wrap vj" aria-label="vercel.json checker" data-vercel-json-check>
+    <div class="vj-presets" role="group" aria-label="Sample presets">
+      <button type="button" class="button-quiet" data-preset="next-rewrites-headers">
+        Next.js rewrites / headers
+      </button>
+      <button type="button" class="button-quiet" data-preset="redirects-crons">
+        Redirects / crons
+      </button>
+      <button type="button" class="button-quiet" data-preset="unsupported-edge-kv">
+        Unsupported Edge / KV
+      </button>
+    </div>
+
+    <label class="vj-editor-label" for="vj-editor">
+      vercel.json
+    </label>
+    <textarea id="vj-editor" class="vj-editor" spellcheck="false" rows="16"></textarea>
+
+    <div class="vj-actions">
+      <button type="button" class="cta" id="vj-run">
+        Check compatibility
+      </button>
+      <p class="vj-status" id="vj-status" role="status" aria-live="polite">
+        Load a preset or paste JSON.
+      </p>
+    </div>
+
+    <article class="vj-card" id="vj-card" hidden aria-labelledby="vj-card-title">
+      <header class="vj-card-head">
+        <h2 id="vj-card-title">Compatibility</h2>
+        <p class="vj-grade" id="vj-grade" data-grade="A">
+          A
+        </p>
+      </header>
+      <p class="vj-summary" id="vj-summary"></p>
+      <p class="vj-fatal" id="vj-fatal" hidden></p>
+
+      <div class="vj-columns">
+        <section aria-labelledby="vj-supported-title">
+          <h3 id="vj-supported-title">
+            <span class="badge supported">Supported</span>
+          </h3>
+          <ul id="vj-supported"></ul>
+        </section>
+        <section aria-labelledby="vj-mapped-title">
+          <h3 id="vj-mapped-title">
+            <span class="badge mapped">Mapped</span>
+          </h3>
+          <ul id="vj-mapped"></ul>
+        </section>
+        <section aria-labelledby="vj-warnings-title">
+          <h3 id="vj-warnings-title">
+            <span class="badge warned">Warned</span>
+          </h3>
+          <ul id="vj-warnings"></ul>
+        </section>
+        <section aria-labelledby="vj-unsupported-title">
+          <h3 id="vj-unsupported-title">
+            <span class="badge unsupported">Unsupported</span>
+          </h3>
+          <ul id="vj-unsupported"></ul>
+        </section>
+      </div>
+
+      <div class="vj-share">
+        <button type="button" class="button-quiet" id="vj-copy">
+          Copy shareable summary
+        </button>
+      </div>
+    </article>
+  </section>
+
+  <FinalCta title="Ship on servers you own" note={NO_CARD} />
+</Base>
+
+<style>
+  .vj-head .eyebrow {
+    margin: 0 0 12px;
+    color: var(--muted);
+  }
+
+  .vj-head .eyebrow a {
+    color: inherit;
+  }
+
+  .vj {
+    padding-bottom: 72px;
+    min-width: 0;
+  }
+
+  .vj-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 20px;
+  }
+
+  /* Pricing uses full-width quiet buttons; tools rows stay intrinsic / side-by-side. */
+  .vj-presets .button-quiet,
+  .vj-share .button-quiet {
+    width: auto;
+  }
+
+  .vj-editor-label {
+    display: block;
+    font: 500 14px/1.4 var(--sans);
+    margin-bottom: 8px;
+  }
+
+  .vj-editor {
+    box-sizing: border-box;
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    min-height: 280px;
+    padding: 16px;
+    border: 1px solid var(--rule);
+    border-radius: 4px;
+    background: var(--paper-2, #f7f5f0);
+    color: var(--ink);
+    font: 400 13px/1.45 var(--mono);
+    resize: vertical;
+    overflow-x: auto;
+  }
+
+  .vj-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+    margin: 16px 0 28px;
+  }
+
+  .vj-status {
+    margin: 0;
+    color: var(--muted);
+    font: 400 14px/1.4 var(--sans);
+  }
+
+  .vj-status[data-tone="error"] {
+    color: var(--clay-ink, #8a3b22);
+  }
+
+  .vj-card {
+    border-top: 1px solid var(--rule);
+    padding-top: 28px;
+  }
+
+  .vj-card-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .vj-card-head h2 {
+    font: 500 22px/1.25 var(--sans);
+    margin: 0;
+  }
+
+  .vj-grade {
+    margin: 0;
+    font: 500 40px/1 var(--serif, Newsreader, Georgia, serif);
+    letter-spacing: 0.02em;
+  }
+
+  .vj-grade[data-grade="A"] {
+    color: #2f6b3a;
+  }
+  .vj-grade[data-grade="B"] {
+    color: #3d6b2f;
+  }
+  .vj-grade[data-grade="C"] {
+    color: #6b5218;
+  }
+  .vj-grade[data-grade="D"],
+  .vj-grade[data-grade="F"] {
+    color: #8a3b22;
+  }
+
+  .vj-summary {
+    margin: 12px 0 20px;
+    color: var(--ink-soft);
+    max-width: 48em;
+  }
+
+  .vj-fatal {
+    margin: 0 0 20px;
+    padding: 12px 14px;
+    border-left: 3px solid #8a3b22;
+    color: #8a3b22;
+    background: color-mix(in srgb, #8a3b22 8%, transparent);
+  }
+
+  .vj-columns {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px 32px;
+    min-width: 0;
+  }
+
+  .vj-columns > section {
+    min-width: 0;
+  }
+
+  .vj-columns h3 {
+    margin: 0 0 10px;
+    font: 500 14px/1.3 var(--sans);
+  }
+
+  .badge {
+    display: inline-block;
+    font: 500 12px/1.2 var(--sans);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+  }
+
+  .badge.supported {
+    color: #2f6b3a;
+  }
+  .badge.mapped {
+    color: #3d5a8a;
+  }
+  .badge.warned {
+    color: #6b5218;
+  }
+  .badge.unsupported {
+    color: #8a3b22;
+  }
+
+  .vj-columns ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* Notes are built in the client script, so styles must be :global or they never apply. */
+  :global(.vj-note) {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    font: 400 14px/1.4 var(--sans);
+    color: var(--muted);
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  :global(.vj-note-path) {
+    display: block;
+    max-width: 100%;
+    font: 500 13px/1.35 var(--mono);
+    color: var(--ink);
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  :global(.vj-note-msg) {
+    display: block;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .vj-columns li.empty {
+    color: var(--muted);
+    font-style: italic;
+  }
+
+  .vj-share {
+    margin-top: 28px;
+  }
+
+  @media (max-width: 720px) {
+    .vj-columns {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+
+<script>
+  import "../../scripts/vercel-json-check.ts";
+</script>

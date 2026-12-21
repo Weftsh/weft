@@ -1,6 +1,6 @@
 [package]
 name = "weft-adapter-config-vercel"
-description = "ConfigSource for vercel.json, honoured key by key (every key not applied listed as a warning); for platform.json, Weft's own file (vercel.json's keys that Weft applies, said the same way, crons that run a command, and a Procfile's processes), every key checked against its published schema; and for the Build Output API v3 a build leaves in .vercel/output (routes, static files, Node functions)"
+description = "ConfigSource for vercel.json, honoured key by key (every key not applied listed as a warning); for platform.json, Weft's own file (vercel.json's keys that Weft applies, said the same way, crons that run a command, and a Procfile's processes), every key checked against its published schema; for the Build Output API v3 a build leaves in .vercel/output (routes, static files, Node functions); and CompatibilityReport via analyze(), the same key map as a deploy, for the weft.sh vercel.json checker"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,6 +11,7 @@ publish = false
 doctest = false
 
 [dependencies]
+serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 sha2.workspace = true
 weft-domain.workspace = true

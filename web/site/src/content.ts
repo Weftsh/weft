@@ -74,13 +74,19 @@ export const PAGES = {
     path: "/tools",
     title: "Tools: calculators and agent APIs · Weft",
     description:
-      "Keyless micro-tools for Weft: compare a Vercel Pro bill to Weft on DigitalOcean, with a shareable savings receipt.",
+      "Keyless micro-tools for Weft: compare a Vercel Pro bill to Weft on DigitalOcean, and check vercel.json compatibility.",
   },
   vercelCalculator: {
     path: "/tools/vercel-calculator",
     title: "Vercel bill → Weft savings calculator · Weft",
     description:
       "Compare Vercel Pro seats and overages to Weft at $5/mo plus DigitalOcean droplets at cost. Share a PNG receipt.",
+  },
+  vercelJsonCheck: {
+    path: "/tools/vercel-json-check",
+    title: "vercel.json compatibility checker · Weft",
+    description:
+      "Paste a vercel.json and see which keys Weft supports, maps, warns on, or still ignores — same map as the deploy parser.",
   },
 } satisfies Record<string, Page>;
 
@@ -92,16 +98,7 @@ export const NAV = [
   { label: "GitHub", href: LINKS.repo },
 ] as const;
 
-/** Micro-tools listed at /tools (WEF-62+). */
-export const TOOLS = [
-  {
-    id: "vercel-calculator",
-    title: "Vercel bill → Weft",
-    body: "Compare Vercel Pro to Weft on DigitalOcean. Live estimate, shareable URL, PNG receipt.",
-    href: PAGES.vercelCalculator.path,
-    api: "POST /api/tools/vercel-savings",
-  },
-] as const;
+export { TOOLS } from "./content-tools";
 
 export const HOME = {
   badge: "Open code · Runs on any cloud",

@@ -1,7 +1,7 @@
 {
   "name": "@weft/site",
   "private": true,
-  "description": "weft.sh: the marketing site, pricing and move pages, the Vercel savings calculator, the guides in docs/ rendered at /docs, keyless tools APIs, and the docs agents read (llms.txt)",
+  "description": "weft.sh: the marketing site, pricing and move pages, the Vercel savings calculator and vercel.json checker widgets (their /api/tools/* JSON APIs are weft-control-plane, proxied by Caddy), the guides in docs/ rendered at /docs, and the docs agents read (llms.txt)",
   "type": "module",
   "scripts": {
     "dev": "astro dev",

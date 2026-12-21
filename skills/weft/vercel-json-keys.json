@@ -1,0 +1,59 @@
+{
+  "$comment": "Shared vercel.json key map for Weft compatibility. Held equal to apply() in crates/adapters/config-vercel by its tests; compiled into analyze() for POST /api/tools/vercel-json-check on weft-control-plane.",
+  "supported": [
+    "buildCommand",
+    "installCommand",
+    "outputDirectory",
+    "devCommand",
+    "framework",
+    "rewrites",
+    "redirects",
+    "headers",
+    "cleanUrls",
+    "trailingSlash",
+    "crons",
+    "functions",
+    "images",
+    "git",
+    "ignoreCommand",
+    "bunVersion",
+    "build",
+    "env",
+    "relatedProjects"
+  ],
+  "mapped": {
+    "regions": {
+      "message": "ignored: autoscaling decides placement",
+      "weft": "Autoscaling places apps; there is no regions pin"
+    },
+    "functionFailoverRegions": {
+      "message": "ignored: autoscaling decides placement",
+      "weft": "Autoscaling places apps; there is no regions pin"
+    }
+  },
+  "silent": ["$schema"],
+  "fatal": {
+    "services": "Weft does not deploy several services from one repository yet. Deploy each service as its own project."
+  },
+  "nested": {
+    "functions": {
+      "supported": ["maxDuration"],
+      "mapped": {
+        "memory": {
+          "message": "ignored: autoscaling decides memory",
+          "weft": "Autoscaling decides memory per app"
+        }
+      }
+    },
+    "images": {
+      "supported": ["sizes", "formats", "domains", "remotePatterns", "minimumCacheTTL"],
+      "remotePatternFields": ["protocol", "hostname", "port", "pathname", "search"]
+    },
+    "git": {
+      "supported": ["deploymentEnabled"]
+    },
+    "build": {
+      "supported": ["env"]
+    }
+  }
+}

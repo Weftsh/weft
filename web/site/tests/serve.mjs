@@ -1,22 +1,17 @@
-// Serves the built site (`dist/`) as the Weft router would: a path that is a directory serves its
-// `index.html`, anything else is the file or a 404. For the tests and Lighthouse; `node tests/serve.mjs`.
+// Serves the built site (`dist/`) as Caddy does on weft.sh: static files, with `/api/tools/*`
+// proxied to weft-control-plane (the same Rust handlers production uses).
 //
-// Also mounts POST /api/tools/vercel-savings with the same handler Vercel Edge runs in production, so the
-// Playwright features exercise the keyless tools API against a local process.
+// `WEFT_TOOLS_ORIGIN` (default `http://127.0.0.1:4790`) is the control plane Playwright starts.
 //
-// `serve(port, { split: true })` sends each page in two pieces, everything before `<main` and then the rest
-// a tenth of a second later, as a phone on 4G gets a page larger than TCP's first window and as a busy machine's
-// parser can take it. Chrome may paint the first piece alone, and Lighthouse then counts every request that
-// ended before the page's content as part of its largest paint (900 ms more on /pricing): the page must paint
-// whole whichever way it arrives.
+// `serve(port, { split: true })` sends each page in two pieces for Lighthouse first-paint checks.
 
 import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../dist/", import.meta.url));
-const HANDLER = fileURLToPath(new URL("../src/tools/vercel-savings/handler.ts", import.meta.url));
+const TOOLS_ORIGIN = (process.env.WEFT_TOOLS_ORIGIN ?? "http://127.0.0.1:4790").replace(/\/$/, "");
 const TYPES = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
@@ -29,16 +24,6 @@ const TYPES = {
   ".json": "application/json; charset=utf-8",
 };
 
-/** Lazy-load the TypeScript handler (Node strip-types) once per process. */
-let savingsHandler;
-async function vercelSavings() {
-  if (!savingsHandler) {
-    const mod = await import(pathToFileURL(HANDLER).href);
-    savingsHandler = mod.handleVercelSavings;
-  }
-  return savingsHandler;
-}
-
 async function resolve(urlPath) {
   const path = normalize(join(ROOT, decodeURIComponent(urlPath)));
   if (!path.startsWith(ROOT.replace(/\/$/, ""))) return null;
@@ -50,46 +35,42 @@ async function resolve(urlPath) {
   }
 }
 
-/** Turn a Node request into a Fetch API Request so the Edge handler can run unchanged. */
-function toFetchRequest(request, body) {
-  const host = request.headers.host ?? "127.0.0.1";
-  const url = new URL(request.url ?? "/", `http://${host}`);
-  const headers = new Headers();
-  for (const [key, value] of Object.entries(request.headers)) {
-    if (value !== undefined) headers.set(key, Array.isArray(value) ? value.join(", ") : value);
-  }
-  const init = { method: request.method, headers };
-  if (body.length > 0 && request.method !== "GET" && request.method !== "HEAD") {
-    init.body = body;
-  }
-  return new Request(url, init);
-}
-
 async function readBody(request) {
   const chunks = [];
   for await (const chunk of request) chunks.push(chunk);
   return Buffer.concat(chunks);
 }
 
-async function writeFetchResponse(nodeResponse, response) {
-  const headers = Object.fromEntries(response.headers.entries());
-  const body = Buffer.from(await response.arrayBuffer());
-  nodeResponse.writeHead(response.status, headers);
-  nodeResponse.end(body);
+async function proxyTools(request, response, pathname) {
+  const body = await readBody(request);
+  const headers = {};
+  for (const [key, value] of Object.entries(request.headers)) {
+    if (value === undefined || key === "host" || key === "connection") continue;
+    headers[key] = Array.isArray(value) ? value.join(", ") : value;
+  }
+  const upstream = await fetch(`${TOOLS_ORIGIN}${pathname}`, {
+    method: request.method,
+    headers,
+    body: body.length > 0 && request.method !== "GET" && request.method !== "HEAD" ? body : undefined,
+  });
+  const answer = Buffer.from(await upstream.arrayBuffer());
+  const out = {};
+  upstream.headers.forEach((value, key) => {
+    out[key] = value;
+  });
+  response.writeHead(upstream.status, out);
+  response.end(answer);
 }
 
 export function serve(port, { split = false } = {}) {
   const server = createServer(async (request, response) => {
     const url = new URL(request.url ?? "/", "http://site");
-    if (url.pathname === "/api/tools/vercel-savings") {
+    if (url.pathname.startsWith("/api/tools/")) {
       try {
-        const body = await readBody(request);
-        const handle = await vercelSavings();
-        const answer = await handle(toFetchRequest(request, body));
-        await writeFetchResponse(response, answer);
+        await proxyTools(request, response, url.pathname);
       } catch (error) {
-        response.writeHead(500, { "content-type": "application/json; charset=utf-8" });
-        response.end(JSON.stringify({ error: String(error) }));
+        response.writeHead(502, { "content-type": "application/json; charset=utf-8" });
+        response.end(JSON.stringify({ error: `tools proxy: ${error}` }));
       }
       return;
     }
@@ -120,5 +101,5 @@ export function serve(port, { split = false } = {}) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT ?? 4410);
   await serve(port);
-  console.log(`serving dist on http://127.0.0.1:${port}`);
+  console.log(`serving dist on http://127.0.0.1:${port} (tools → ${TOOLS_ORIGIN})`);
 }
