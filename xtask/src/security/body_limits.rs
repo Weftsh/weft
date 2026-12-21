@@ -15,8 +15,8 @@ const HTTP: &str = "bins/control-plane/src/http/";
 
 /// What is listed, each file under `bins/control-plane/src/http/` unless its path is whole.
 const LISTED: &[Listed] = &[
-    ("mod.rs", "DefaultBodyLimit::max(LARGEST_CLIENT_ERROR)", "anyone, 32 KB"),
-    ("mod.rs", "DefaultBodyLimit::max(feedback::LARGEST_FEEDBACK_BODY)", "anyone, a few KB"),
+    ("routes.rs", "DefaultBodyLimit::max(LARGEST_CLIENT_ERROR)", "anyone, 32 KB"),
+    ("routes.rs", "DefaultBodyLimit::max(feedback::LARGEST_FEEDBACK_BODY)", "anyone, a few KB"),
     ("tools/mod.rs", "DefaultBodyLimit::max(vercel_json::LARGEST_BODY)", "anyone, within the tools' rate"),
     ("tools/mod.rs", "DefaultBodyLimit::max(vercel_savings::LARGEST_BODY)", "anyone, within the tools' rate"),
     ("tools/mod.rs", "DefaultBodyLimit::max(vps_size::LARGEST_BODY)", "anyone, within the tools' rate"),
