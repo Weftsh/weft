@@ -65,9 +65,13 @@ pub(crate) fn link(
 
 fn from_remote(client: &Client, folder: &Path) -> Result<String, ApiError> {
     let refuse = |message: String| ApiError::new(ErrorCode::InvalidInput, message);
-    let url = git(folder, &["remote", "get-url", "origin"]).ok_or_else(|| {
-        refuse("this folder has no git remote `origin`: name the project, `weft link <project>`".into())
-    })?;
+    // The URL as configured, not as a credential helper or `insteadOf` rewrite would fetch it: those put tokens
+    // in the URL `git remote get-url` prints, which we never need for matching the project's repository.
+    let url = git(folder, &["config", "--get", "remote.origin.url"])
+        .or_else(|| git(folder, &["remote", "get-url", "origin"]))
+        .ok_or_else(|| {
+            refuse("this folder has no git remote `origin`: name the project, `weft link <project>`".into())
+        })?;
     let repo = github_repo(&url)
         .ok_or_else(|| refuse(format!("`{url}` is not a GitHub repository: name the project")))?;
     let top = git(folder, &["rev-parse", "--show-toplevel"]).map(PathBuf::from);
@@ -89,12 +93,19 @@ fn from_remote(client: &Client, folder: &Path) -> Result<String, ApiError> {
     }
 }
 
-/// `owner/name` of a GitHub remote, over HTTPS or SSH.
+/// `owner/name` of a GitHub remote, over HTTPS or SSH (with or without a userinfo token in the URL).
 fn github_repo(url: &str) -> Option<String> {
     let path = url
         .strip_prefix("https://github.com/")
+        .or_else(|| url.strip_prefix("http://github.com/"))
         .or_else(|| url.strip_prefix("git@github.com:"))
-        .or_else(|| url.strip_prefix("ssh://git@github.com/"))?;
+        .or_else(|| url.strip_prefix("ssh://git@github.com/"))
+        .or_else(|| {
+            // `https://x-access-token:…@github.com/owner/repo` (credential helpers, CI, managed auth).
+            let https = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;
+            let host = https.find("@github.com/")?;
+            Some(&https[host + "@github.com/".len()..])
+        })?;
     let path = path.trim_end_matches('/').trim_end_matches(".git");
     (path.split('/').count() == 2).then(|| path.to_owned())
 }
@@ -116,9 +127,12 @@ mod tests {
             "https://github.com/acme/shop.git",
             "git@github.com:acme/shop.git",
             "ssh://git@github.com/acme/shop",
+            "https://x-access-token:ghs_example@github.com/acme/shop.git",
+            "https://oauth2:secret@github.com/acme/shop",
         ] {
             assert_eq!(github_repo(url).as_deref(), Some("acme/shop"), "{url}");
         }
         assert_eq!(github_repo("https://gitlab.com/acme/shop.git"), None);
+        assert_eq!(github_repo("https://x-access-token:ghs_example@gitlab.com/acme/shop.git"), None);
     }
 }
