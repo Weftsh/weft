@@ -82,6 +82,20 @@ When("the browser's agent tries to remove {string}", async ({ page }, name: stri
   ]);
 });
 
+When("the browser's agent tries to add {string} to the team", async ({ page }, login: string) => {
+  await expect
+    .poll(() => page.evaluate(() => Object.keys((window as { weftTools?: object }).weftTools ?? {})))
+    .toContain("act");
+  await expect(page.getByRole("button", { name: "Add a member" })).toHaveAttribute("aria-expanded", "false");
+  await act(page, [
+    { ref: "Add a member", action: "press" },
+    { ref: "GitHub login", action: "setValue", args: [login] },
+  ]);
+  // "Add" alone names "Add a member" too: the agent takes the button by its reference.
+  const components = (await tool(page, "snapshot", {})) as { label?: string; ref: string }[];
+  await act(page, [{ ref: components.find((c) => c.label === "Add")?.ref, action: "press" }]);
+});
+
 When("the browser's agent presses {string}", async ({ page }, button: string) => {
   await expect
     .poll(() => page.evaluate(() => Object.keys((window as { weftTools?: object }).weftTools ?? {})))

@@ -143,6 +143,7 @@ export function InstallServer({
       {script ? (
         <Command
           caption="Or run this on the server as root. It holds the server's own key: run it there and nowhere else."
+          secret
           text={script}
           what={`the install script for ${id}`}
         />

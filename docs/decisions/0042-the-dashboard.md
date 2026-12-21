@@ -39,23 +39,31 @@ and what makes it safe and easy for an agent in a browser to drive?
   styled with shadcn/ui's look in Tailwind. Nothing else imports them; `web/dashboard` writes no raw
   `<button>`, `<input>`, `<select>`, `<textarea>`, `<dialog>`, no `fetch` and no `/v1/` path. A static check
   holds both lines.
-- **Rules for browser agents** (PRD, "Dashboard rules for browser agents"): every control has a visible name
-  or an `aria-label` (the types in `web/ui` require one where a control has no text); view state lives in the
-  URL, which whoever sends a link writes: it is read in one place (`src/asked.ts`), which gives back a tab, a period
+- **Rules for browser agents** (PRD, "Dashboard rules for browser agents"): every control has a visible name or
+  an `aria-label` (the types in `web/ui` require one where a control has no text); view state lives in the URL,
+  which whoever sends a link writes: it is read in one place (`src/asked.ts`), which gives back a tab, a period
   or a name it knows, never words to draw (changed 21 December 2026: `/?deleted=…` drew any text as Weft's own
-  notice, which now comes from the tab's own storage); nothing happens only on hover or only by dragging; a destructive dialog says exactly what goes and
-  stays, and opens its button only once the resource's name is typed. Such a button carries
-  `data-agent-confirm`, so the UI SDK's agent bridge leaves it to a person.
+  notice, which now comes from the tab's own storage); nothing happens only on hover or only by dragging; a
+  destructive dialog says exactly what goes and stays, and opens its button only once the resource's name is
+  typed. Such a button carries `data-agent-confirm`, so the UI SDK's agent bridge leaves it to a person.
 - **WebMCP: yes.** The PRD asked whether the dashboard's actions could be WebMCP tools. The UI SDK's agent
   bridge registers `snapshot`, `act` and `query` with `document.modelContext` in a browser that offers it
   (`registerTools`), and does nothing in one that does not. The dashboard registers them, with an `allow` that
-  refuses any step on a control marked `data-agent-confirm`: an agent in the browser reads and changes what
-  a person could, in one call instead of a dozen clicks, and the irreversible stays a person's. The refusal
-  tells the agent, in the UI SDK's words, "Needs a person: … Ask them to do it themselves" (a bare `false`
-  would read as "the person said no"), and the steps before it stay done, so the person finds the dialog open
-  with the name typed. The bridge (`bridgeToBrowserAgent` in `web/ui`, 20 KB gzipped) loads only where
-  `document.modelContext` exists; it hears controls made before it, so it comes after the first render. Its
-  loader costs every page about a kilobyte.
+  refuses any step on a control marked `data-agent-confirm`: an agent in the browser reads and changes what a
+  person could, in one call instead of a dozen clicks, and the irreversible stays a person's. The refusal tells
+  the agent, in the UI SDK's words, "Needs a person: … Ask them to do it themselves" (a bare `false` would read
+  as "the person said no"), and the steps before it stay done, so the person finds the dialog open with the name
+  typed. Changed 21 December 2026: giving someone or something access is a person's too. What the agent reads on
+  a page anyone can write, a commit's message or a line of an app's log, and what a new member or a token takes
+  before it is removed is not given back; the API refuses an agent's token the same (decision 0030). So the
+  buttons that add a member, make a token, a bypass token or a share link, let someone into previews, mail the
+  alerts or the encrypted variables, copy variables to another project, or connect a server, a cloud account or
+  a bucket carry the mark, each saying what it gives; and a secret shown once carries `data-agent-hidden`, which
+  leaves it out of what the three tools say. An agent still fills the form in, for a person to press. Every
+  operation the dashboard sends that changes something is listed as a person's or an agent's too, with why
+  (`web/dashboard/src/browser-agent.test.ts`), so a new one is decided as it is written. The bridge
+  (`bridgeToBrowserAgent` in `web/ui`, 20 KB gzipped) loads only where `document.modelContext` exists; it hears
+  controls made before it, so it comes after the first render. Its loader costs every page about a kilobyte.
 - **Proved in a browser, against the real control plane.** The dashboard's promises are scenarios in
   `specs/features/dashboard/`, tagged `@browser` (which the Rust runner leaves to Playwright), run by
   Playwright through `playwright-bdd` against the real control plane binary (data in memory) and a GitHub

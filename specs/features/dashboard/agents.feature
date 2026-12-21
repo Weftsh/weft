@@ -3,8 +3,8 @@ Feature: The dashboard: an AI agent in the browser
   In a browser that offers WebMCP (`document.modelContext`), the dashboard hands the browser's AI agent the UI
   SDK's three tools: `snapshot` reads the page, `query` finds what is on it, and `act` does a task in one call
   through the same controls a person uses. It never reads a value typed into a secret field, and what moves
-  production or removes something stays a person's: the agent is told to ask them. A browser without WebMCP loads
-  none of this (decision 0042).
+  production, removes something or gives someone access stays a person's: the agent is told to ask them. A browser
+  without WebMCP loads none of this (decision 0042).
 
   Background:
     Given octocat is a member of the team
@@ -41,6 +41,13 @@ Feature: The dashboard: an AI agent in the browser
     And the browser's agent presses "Roll back"
     Then the agent is told a person must do it
     And the newest deployment serves production
+
+  Scenario: An agent cannot add someone to the team, whatever it read: it is told to ask a person
+    Given a browser that offers WebMCP
+    When I open the team's members signed in as "octocat"
+    And the browser's agent tries to add "mallory" to the team
+    Then the agent is told a person must do it
+    And the API does not list "mallory" as a member
 
   Scenario: A browser without WebMCP loads none of the agent's code
     Given the team has a project "agent-none" from "acme/vars"
