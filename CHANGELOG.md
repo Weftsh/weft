@@ -5,6 +5,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+## 0.1.3 (2026-12-20)
+
 ### Builds
 
 - Unpinned Node.js projects (no project override, `engines.node`, `.nvmrc` or `.node-version`) build and run on **Node 22 LTS**, not the newest LTS line. Active LTS past 22 removes APIs production apps still need (for example `SlowBuffer`). Precedence is project `node_version` → `engines.node` → `.nvmrc` → `.node-version` → Node 22 LTS. Domain and toolchain tests hold that a published Node 24 or 26 LTS never becomes the default.
