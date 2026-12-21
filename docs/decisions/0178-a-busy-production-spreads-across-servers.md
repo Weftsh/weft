@@ -86,6 +86,8 @@ several servers running one app?
   a spread. A plain request on port 80 takes its turn the same way, and a request that came in over TLS on its turn
   here is answered here. Only an edge server whose agent takes spreads is told of the others; one from before them
   passes everything to the home.
+  Changed 21 December 2026: an edge server's own requests (its crons, jobs and smoke tests) take no turn. They were sent
+  on in plain HTTP every other time, answered with a redirect they do not follow, and the run was lost.
 - **A router sends on what its own replicas cannot serve now.** Each server's routing table names, for a production it
   runs, the app's other serving servers and the revision each one's agent says runs there. The home is named first. A
   router whose own replicas of the routed revision are not up sends the request on to one of those servers that runs
