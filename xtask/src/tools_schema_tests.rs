@@ -107,3 +107,50 @@ fn integer_vs_number_is_reported() {
     let problems = diff_for_test(&rust, &ts);
     assert!(problems.iter().any(|p| p.contains("type")), "{problems:?}");
 }
+
+#[test]
+fn prose_inside_oneof_branches_is_ignored() {
+    let rust = json!({
+        "type": "object",
+        "properties": {
+            "value": {
+                "oneOf": [{ "type": "object" }, { "type": "string" }]
+            }
+        }
+    });
+    let ts = json!({
+        "type": "object",
+        "properties": {
+            "value": {
+                "oneOf": [
+                    { "type": "object", "description": "structured" },
+                    { "type": "string", "examples": ["ok"] }
+                ]
+            }
+        }
+    });
+    assert_eq!(diff_for_test(&rust, &ts), Vec::<String>::new());
+}
+
+#[test]
+fn oneof_presence_mismatch_is_reported_once() {
+    let rust = json!({
+        "type": "object",
+        "properties": {
+            "value": { "type": "string" }
+        }
+    });
+    let ts = json!({
+        "type": "object",
+        "properties": {
+            "value": {
+                "type": "string",
+                "oneOf": [{ "type": "string" }]
+            }
+        }
+    });
+    let problems = diff_for_test(&rust, &ts);
+    let oneof = problems.iter().filter(|p| p.contains("oneOf")).count();
+    assert_eq!(oneof, 1, "{problems:?}");
+    assert!(problems.iter().any(|p| p.contains("presence")), "{problems:?}");
+}

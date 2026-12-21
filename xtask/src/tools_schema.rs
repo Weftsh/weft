@@ -16,9 +16,10 @@ use parse::{extract_rust_schema_hint, extract_ts_request_schema, tool_slug_from_
 const RUST_TOOLS: &str = "bins/control-plane/src/http/tools";
 const TS_TOOLS: &str = "web/site/src/tools";
 
-/// Keys compared on the schema root and on each property (prose and examples left out).
+/// Keys compared with raw equality (prose and examples left out). `required` and `oneOf` are
+/// handled separately so array order / prose inside branches do not false-positive.
 const COMPARED: &[&str] =
-    &["type", "required", "enum", "minimum", "maximum", "minLength", "maxLength", "default", "oneOf"];
+    &["type", "enum", "minimum", "maximum", "minLength", "maxLength", "default"];
 
 /// Problems when a Rust `SCHEMA_HINT` and its TS `REQUEST_SCHEMA_HINT` disagree, or one side is missing.
 pub(crate) fn shape(root: &Path) -> Vec<String> {
@@ -126,9 +127,6 @@ fn compare_root(prefix: &str, rust: &Value, ts: &Value, problems: &mut Vec<Strin
         return;
     };
     for key in COMPARED {
-        if *key == "required" {
-            continue;
-        }
         match (r.get(*key), t.get(*key)) {
             (None, None) => {}
             (Some(a), Some(b)) if a == b => {}
@@ -169,26 +167,29 @@ fn compare_property(prefix: &str, name: &str, rust: &Value, ts: &Value, problems
     };
     let path = format!("properties.{name}");
     for key in COMPARED {
-        if *key == "required" {
-            continue;
-        }
         match (r.get(*key), t.get(*key)) {
             (None, None) => {}
             (Some(a), Some(b)) if numbers_equal(a, b) || a == b => {}
             (a, b) => problems.push(format!("{prefix}: {path}.{key} differs: rust={a:?} ts={b:?}")),
         }
     }
-    if let (Some(Value::Array(ra)), Some(Value::Array(ta))) = (r.get("oneOf"), t.get("oneOf")) {
-        if ra.len() != ta.len() {
-            problems.push(format!(
-                "{prefix}: {path}.oneOf length differs: rust={} ts={}",
-                ra.len(),
-                ta.len()
-            ));
-        } else {
-            for (i, (a, b)) in ra.iter().zip(ta.iter()).enumerate() {
-                compare_oneof_entry(prefix, &format!("{path}.oneOf[{i}]"), a, b, problems);
+    match (r.get("oneOf"), t.get("oneOf")) {
+        (None, None) => {}
+        (Some(Value::Array(ra)), Some(Value::Array(ta))) => {
+            if ra.len() != ta.len() {
+                problems.push(format!(
+                    "{prefix}: {path}.oneOf length differs: rust={} ts={}",
+                    ra.len(),
+                    ta.len()
+                ));
+            } else {
+                for (i, (a, b)) in ra.iter().zip(ta.iter()).enumerate() {
+                    compare_oneof_entry(prefix, &format!("{path}.oneOf[{i}]"), a, b, problems);
+                }
             }
+        }
+        (a, b) => {
+            problems.push(format!("{prefix}: {path}.oneOf presence differs: rust={a:?} ts={b:?}"));
         }
     }
 }
@@ -201,9 +202,6 @@ fn compare_oneof_entry(prefix: &str, path: &str, rust: &Value, ts: &Value, probl
         return;
     };
     for key in COMPARED {
-        if *key == "required" {
-            continue;
-        }
         match (r.get(*key), t.get(*key)) {
             (None, None) => {}
             (Some(a), Some(b)) if a == b => {}
