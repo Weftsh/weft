@@ -29,10 +29,11 @@ including servers already provisioned, through the normal agent upgrade path?
   `weft-router` (decision 0069); host packages are not in the tarball. When the agent moves to a release that
   includes this check, `weft-runtime` follows that release and restarts as root. On start (and before a root
   agent makes a network), the runtime reads `pasta --version` and, on Ubuntu 24.04 with an old date, installs
-  the same pinned `.deb` the install uses, then ends running `pasta` / `pasta.avx2` processes so each app reads
-  as exited (decision 0166) and the agent starts it again with the new pasta. No sysctl, systemd unit flag, or
-  pasta CLI flag is involved — only the package on disk and the processes that still hold the old binary. A
-  non-root process that still sees an old pasta refuses to make a network and says how to fix it.
+  the same pinned `.deb` the install uses. Live pasta processes are left alone (decision 0207): a bare
+  `pkill` orphans containers. Each container whose pasta still maps the replaced binary (`(deleted)` in
+  `/proc/<pid>/exe`) is stopped cleanly through the runtime so the agent starts it again with the new pasta.
+  No sysctl, systemd unit flag, or pasta CLI flag is involved. A non-root process that still sees an old pasta
+  waits/retries for weft-runtime, then refuses to make a network and says how to fix it.
 - **The runtime refuses an old pasta** that it could not upgrade (wrong OS, not root, bad sum, or unsupported
   arch). An agent that somehow still has Ubuntu 24.04's package never starts apps into a network that will drop
   keep-alives.

@@ -99,6 +99,18 @@ impl ProcessRuntime {
 
 impl Runtime for ProcessRuntime {
     fn start(&self, spec: &ProcessSpec) -> Result<(), RuntimeError> {
+        // An OCI/Dockerfile image must run inside a container runtime: its ENTRYPOINT (e.g. docker-entrypoint.sh)
+        // is not a host shell command. Silently running it as `sh -c` caused the v0.1.8 outage (decision 0207).
+        if spec.image.is_some() {
+            return Err(RuntimeError::Start {
+                id: spec.id.clone(),
+                reason: "this app is built from a Dockerfile image: ProcessRuntime cannot run it as a host \
+                         process (its ENTRYPOINT would be `sh -c` on the server). Use containers \
+                         (weft-runtime / runc); refusing so docker-entrypoint.sh is never sought on the host \
+                         (decision 0207)"
+                    .to_owned(),
+            });
+        }
         let mut processes = self.table();
         if let Some(child) = processes.get_mut(&spec.id)
             && matches!(child.try_wait(), Ok(None))

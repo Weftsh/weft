@@ -3,11 +3,12 @@
 //! hand reinstall — the same path as the install script's `pasta_keeps_tcp_alive`, with the same package and sums.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::version::{SINCE, date_in, version_line};
-use super::{PASTAS, PATH};
+use super::{PASTA, PASTAS, PATH};
+use crate::procs::Proc;
 
 /// Ubuntu 26.04's passt: new enough for keep-alives, depends only on libc6 (>= 2.38) as 24.04's.
 pub(crate) const PACKAGE: &str = "0.0~git20260120.386b5f5-1";
@@ -46,12 +47,13 @@ fn effective_uid() -> Option<u32> {
     })
 }
 
-/// When pasta is already new enough, Ok. When it is old on Ubuntu 24.04 and this process is root, installs the pinned
-/// package, ends pasta processes still running the old binary, and Ok. Otherwise Err with why.
-pub(crate) fn ensure(host: &Host) -> Result<(), String> {
+/// When pasta is already new enough, Ok(false). When it is old on Ubuntu 24.04 and this process is root, installs the
+/// pinned package and Ok(true). Live pasta processes are left alone: killing them orphans containers (decision 0207).
+/// The runtime then restarts each container whose pasta still maps the replaced binary. Otherwise Err with why.
+pub(crate) fn ensure(host: &Host) -> Result<bool, String> {
     let line = version_line(&host.path)?;
     if date_in(&line).is_some_and(|date| date >= SINCE) {
-        return Ok(());
+        return Ok(false);
     }
     if !host.root {
         return Err(too_old(&line, "this process is not root, so it cannot install pasta"));
@@ -86,17 +88,17 @@ pub(crate) fn ensure(host: &Host) -> Result<(), String> {
     if !date_in(&after).is_some_and(|date| date >= SINCE) {
         return Err(format!("pasta is still too old after installing {deb} ({after})"));
     }
-    // Apps keep the pasta process they already have until it ends; end those so the agent starts them again.
-    end_running_pastas(&host.path);
-    Ok(())
+    // Do not pkill pasta: that severs port forwarding while leaving container processes unreachable. Each
+    // container whose pasta still maps the replaced binary is restarted by the runtime (decision 0207).
+    Ok(true)
 }
 
 fn too_old(line: &str, why: &str) -> String {
     format!(
         "pasta {line} drops idle TCP connections that use SO_KEEPALIVE (~10 s after the first probe): need \
          git{SINCE} or later (decision 0202). {why}. On Ubuntu 24.04 the weft-runtime service upgrades pasta when \
-         the agent moves to a release that includes this check; or re-run `weft servers install`, then restart each \
-         app (or `pkill -x pasta; pkill -x pasta.avx2`)"
+         the agent moves to a release that includes this check; or re-run `weft servers install`, then let the \
+         agent restart each app whose pasta still maps the old binary (decision 0207)"
     )
 }
 
@@ -166,11 +168,18 @@ fn tempfile_dir() -> std::io::Result<PathBuf> {
     Ok(dir)
 }
 
-/// Ends pasta processes still running (the old binary stays mapped until they exit).
-fn end_running_pastas(path: &str) {
-    for name in PASTAS {
-        let _ = Command::new("pkill").env_clear().env("PATH", path).args(["-x", name]).status();
-    }
+/// Whether this container's pasta still maps a binary the package manager has replaced: `/proc/<pid>/exe` then ends
+/// with ` (deleted)`. After a pasta package upgrade the runtime restarts those containers one by one so each gets the
+/// new binary, instead of a bare `pkill` that orphans every app at once (decision 0207).
+pub(crate) fn pasta_binary_replaced(bundle: &Path) -> bool {
+    let Some(kept) = fs::read_to_string(bundle.join(PASTA)).ok() else {
+        return false;
+    };
+    let Some(pasta) = Proc::read(&kept).filter(|pasta| pasta.runs_as(&PASTAS)) else {
+        return false;
+    };
+    fs::read_link(format!("/proc/{}/exe", pasta.pid))
+        .is_ok_and(|exe| exe.to_string_lossy().contains("(deleted)"))
 }
 
 #[cfg(test)]
@@ -178,7 +187,13 @@ mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
 
-    fn stand_in(version: &str, system: &str, arch: &str, deb: Option<(&str, &str)>) -> (Host, PathBuf) {
+    /// Host, path that records a successful dpkg, and a file pkill would write if called.
+    fn stand_in(
+        version: &str,
+        system: &str,
+        arch: &str,
+        deb: Option<(&str, &str)>,
+    ) -> (Host, PathBuf, PathBuf) {
         use std::sync::atomic::{AtomicU64, Ordering};
         static N: AtomicU64 = AtomicU64::new(0);
         let root = std::env::temp_dir().join(format!(
@@ -195,6 +210,7 @@ mod tests {
         let (id, code) = system.split_once(':').unwrap();
         fs::write(&os, format!("ID={id}\nVERSION_CODENAME={code}\n")).unwrap();
         let noted = root.join("installed");
+        let pkill_log = root.join("pkill.log");
         fs::write(
             root.join("bin/dpkg"),
             format!(
@@ -233,7 +249,12 @@ mod tests {
         for name in ["curl", "sha256sum"] {
             fs::set_permissions(root.join("bin").join(name), fs::Permissions::from_mode(0o755)).unwrap();
         }
-        fs::write(root.join("bin/pkill"), "#!/bin/sh\nexit 0\n").unwrap();
+        // A trap: an upgrade must never call pkill (decision 0207). Writing here fails the regression.
+        fs::write(
+            root.join("bin/pkill"),
+            format!("#!/bin/sh\necho \"$*\" >> '{}'\nexit 0\n", pkill_log.display()),
+        )
+        .unwrap();
         fs::set_permissions(root.join("bin/pkill"), fs::Permissions::from_mode(0o755)).unwrap();
         let host = Host {
             path: format!("{}:/usr/bin:/bin", root.join("bin").display()),
@@ -241,32 +262,34 @@ mod tests {
             arch: arch.to_owned(),
             root: true,
         };
-        (host, noted)
+        (host, noted, pkill_log)
     }
 
     #[test]
     fn leaves_a_new_enough_pasta_alone() {
-        let (host, noted) = stand_in("0.0~git20260120.386b5f5-1", "ubuntu:noble", "x86_64", None);
-        assert!(ensure(&host).is_ok());
+        let (host, noted, pkill) = stand_in("0.0~git20260120.386b5f5-1", "ubuntu:noble", "x86_64", None);
+        assert_eq!(ensure(&host), Ok(false));
         assert!(!noted.exists());
+        assert!(!pkill.exists(), "must not pkill pasta when leaving it alone");
     }
 
     #[test]
-    fn upgrades_ubuntu_24_04_when_root() {
-        let (host, noted) = stand_in(
+    fn upgrades_ubuntu_24_04_when_root_without_killing_live_pasta() {
+        let (host, noted, pkill) = stand_in(
             "0.0~git20240220.1e6f92b-1",
             "ubuntu:noble",
             "x86_64",
             Some(("passt_0.0~git20260120.386b5f5-1_amd64.deb", SUM_AMD64)),
         );
-        assert!(ensure(&host).is_ok(), "upgrade must succeed");
+        assert_eq!(ensure(&host), Ok(true), "upgrade must succeed");
         let installed = fs::read_to_string(&noted).unwrap();
         assert!(installed.contains("passt_0.0~git20260120.386b5f5-1_amd64.deb"), "{installed}");
+        assert!(!pkill.exists(), "must not pkill pasta under live containers (decision 0207)");
     }
 
     #[test]
     fn refuses_when_not_root() {
-        let (mut host, noted) = stand_in("0.0~git20240220.1e6f92b-1", "ubuntu:noble", "x86_64", None);
+        let (mut host, noted, _) = stand_in("0.0~git20240220.1e6f92b-1", "ubuntu:noble", "x86_64", None);
         host.root = false;
         let err = ensure(&host).unwrap_err();
         assert!(err.contains("not root"), "{err}");
@@ -275,7 +298,7 @@ mod tests {
 
     #[test]
     fn refuses_a_bad_sum() {
-        let (host, noted) = stand_in(
+        let (host, noted, pkill) = stand_in(
             "0.0~git20240220.1e6f92b-1",
             "ubuntu:noble",
             "x86_64",
@@ -284,5 +307,67 @@ mod tests {
         let err = ensure(&host).unwrap_err();
         assert!(err.contains("did not match its sum"), "{err}");
         assert!(!noted.exists());
+        assert!(!pkill.exists());
+    }
+
+    /// A live pasta-shaped process must survive `ensure`: the v0.1.8 outage killed every pasta under running
+    /// containers with `pkill -x pasta`, leaving apps unreachable (decision 0207).
+    #[test]
+    fn upgrading_pasta_leaves_a_live_pasta_process_running() {
+        use std::process::{Command, Stdio};
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static N: AtomicU64 = AtomicU64::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "weft-pasta-live-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("bin")).unwrap();
+        // A real binary named `pasta` so `/proc/<pid>/stat` reports that name (a shebang would show `sh`).
+        // Do not copy `/bin/sleep`: on Ubuntu 26.04 it is rust coreutils' multicall binary, which exits when
+        // argv[0] is not a known applet. Bash (or dash) keeps running under the copied name.
+        let pasta_bin = root.join("bin/pasta");
+        let shell = ["/bin/bash", "/bin/sh"].iter().copied().find(|p| Path::new(p).is_file()).unwrap();
+        fs::copy(shell, &pasta_bin).unwrap();
+        fs::set_permissions(&pasta_bin, fs::Permissions::from_mode(0o755)).unwrap();
+        let mut child = Command::new(&pasta_bin)
+            .args(["-c", "while :; do sleep 60; done"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        let bundle = root.join("bundle");
+        fs::create_dir_all(&bundle).unwrap();
+        let proc = Proc::now(pid).expect("pasta process");
+        fs::write(bundle.join(PASTA), proc.kept()).unwrap();
+        assert!(proc.runs_as(&PASTAS), "stand-in must look like pasta");
+        assert!(!pasta_binary_replaced(&bundle));
+
+        let (host, _noted, pkill) = stand_in(
+            "0.0~git20240220.1e6f92b-1",
+            "ubuntu:noble",
+            "x86_64",
+            Some(("passt_0.0~git20260120.386b5f5-1_amd64.deb", SUM_AMD64)),
+        );
+        assert_eq!(ensure(&host), Ok(true));
+        assert!(!pkill.exists(), "ensure must not call pkill");
+        assert!(proc.runs_as(&PASTAS), "live pasta must still run after the package upgrade");
+        assert!(matches!(child.try_wait(), Ok(None)), "child must not have been killed");
+
+        // Replacing the on-disk binary while it runs (rename, not in-place write: ETXTBSY) marks
+        // /proc/<pid>/exe as (deleted).
+        let replacement = root.join("bin/pasta.new");
+        fs::write(&replacement, b"replaced").unwrap();
+        fs::rename(&replacement, &pasta_bin).unwrap();
+        assert!(
+            pasta_binary_replaced(&bundle),
+            "a replaced binary must be visible so the runtime can restart that container alone"
+        );
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = fs::remove_dir_all(&root);
     }
 }

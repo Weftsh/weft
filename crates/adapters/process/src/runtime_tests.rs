@@ -216,6 +216,25 @@ fn reads_what_a_running_process_and_its_children_have_used() {
 }
 
 #[test]
+fn refuses_a_dockerfile_image_instead_of_running_its_entrypoint_on_the_host() {
+    use weft_domain::ImageConfig;
+    use weft_ports::ImageProcess;
+    let (runtime, dir) = runtime();
+    let rootfs = dir.path().join("rootfs");
+    std::fs::create_dir_all(&rootfs).unwrap();
+    let image = ProcessSpec {
+        image: Some(ImageProcess { rootfs, config: ImageConfig::default(), port: 20_001 }),
+        command: "docker-entrypoint.sh npm start".to_owned(),
+        ..spec("prj.rev.web", "docker-entrypoint.sh npm start", &dir)
+    };
+    let err = runtime.start(&image).unwrap_err();
+    let said = err.to_string();
+    assert!(said.contains("Dockerfile image"), "{said}");
+    assert!(said.contains("decision 0207"), "{said}");
+    assert!(!said.contains("not found"), "must refuse before spawning sh -c");
+}
+
+#[test]
 fn says_which_processes_an_app_runs_as_its_own_and_what_it_started() {
     let (runtime, dir) = runtime();
     runtime.start(&spec("p.r.pids", "sleep 60 & echo $! > child.txt; wait", &dir)).unwrap();

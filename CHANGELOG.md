@@ -12,6 +12,13 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   `worker` process that does not listen on `PORT` (BullMQ, Sidekiq, Celery, cron loops); the agent no longer
   waits sixty seconds for a port that never opens. Uptime probes skip the project while the setting is on.
   Default stays off (a Dockerfile is still a web process). Applies from the next deploy (decision 0206).
+- Agent/runtime upgrades no longer orphan live apps when pasta is upgraded for TCP keep-alives. Installing a
+  newer pasta package never runs `pkill` under running containers; each container whose pasta still maps the
+  replaced binary is restarted cleanly through the runtime. The agent waits for pasta / `weft-runtime` instead
+  of silently falling back to plain host processes when containers already exist, and `ProcessRuntime` refuses
+  Dockerfile/OCI image apps so an image `ENTRYPOINT` (e.g. `docker-entrypoint.sh`) can never run as `sh -c` on
+  the host. A `cargo xtask` static gate refuses any new bare pasta process kill in production code
+  (decision 0207).
 - `weft-uninstall` on a host that also runs the control plane no longer removes the `weft` user/group or
   runs `chgrp root /etc/weft`. It leaves control-plane secrets in place and heals the **whole** `/etc/weft`
   tree to `root:weft` (directories `0750`, files never world-readable, without loosening owner-only secrets),
@@ -42,7 +49,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - Idle TCP connections from an app (Redis/Valkey with `keepAlive`, Node `setKeepAlive`, Postgres with
   `SO_KEEPALIVE`, and the like) no longer drop with `ETIMEDOUT` about ten seconds after the first keep-alive
   probe on Ubuntu 24.04. New installs and agent rollouts that restart `weft-runtime` install Ubuntu 26.04's
-  pasta (which acknowledges the probes) and restart each app's pasta so the fix applies without a hand
+  pasta (which acknowledges the probes). Live pasta is not mass-killed; each app whose binary was replaced is
+  restarted cleanly so the fix applies without a hand
   reinstall; `weft servers install` still does the same for servers that cannot self-update.
 - DigitalOcean droplets Weft makes carry a per-team tag `weft-team-<slug>` beside the existing `weft` tag, so
   Managed Postgres, Redis/Valkey and Cloud Firewall trusted sources can trust the team's servers as Weft scales

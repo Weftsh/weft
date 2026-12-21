@@ -17,8 +17,9 @@ use crate::config::{Config, RuntimeChoice};
 
 type Held = Box<dyn Runtime + Send + Sync>;
 
-/// How long the agent waits for a runtime service starting beside it.
-const SERVICE_WAIT: Duration = Duration::from_secs(10);
+/// How long the agent waits for a runtime service starting beside it (covers a pasta package upgrade on
+/// weft-runtime start, decision 0207).
+const SERVICE_WAIT: Duration = crate::runtimes::PASTA_WAIT;
 
 /// What apps run in: `own`, the runtime the agent picked, or the runtime service its unit names
 /// (`WEFT_RUNTIME_SOCKET`) beside it, where apps run in containers. The agent says which. Under
@@ -35,6 +36,18 @@ pub(crate) fn split(config: &Config, own: Held) -> std::io::Result<Held> {
             Ok(service) => break service,
             Err(_) if started.elapsed() < SERVICE_WAIT => std::thread::sleep(Duration::from_millis(250)),
             Err(error) if config.runtime == RuntimeChoice::Either => {
+                if crate::runtimes::held_containers(Path::new("/var/lib/weft-runtime/containers"))
+                    || std::env::var_os("WEFT_RUNTIME_HOME").is_some_and(|home| {
+                        crate::runtimes::held_containers(&Path::new(&home).join("containers"))
+                    })
+                {
+                    return Err(std::io::Error::other(format!(
+                        "refusing to run without the runtime service at {}: this server already has containers \
+                         there, and falling back would leave them orphaned or run Dockerfile images on the host \
+                         (decision 0207): {error}",
+                        socket.display()
+                    )));
+                }
                 eprintln!(
                     "apps run in the agent's own runtime: the runtime service at {} does not answer: {error}",
                     socket.display()

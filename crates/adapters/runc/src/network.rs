@@ -1,12 +1,9 @@
-//! A container's network of its own (decisions 0077 and 0166): namespaces of its own, joined to the server's network
-//! by pasta.
+//! A container's network of its own (decisions 0077 and 0166): namespaces of its own, joined to the server's by pasta.
 //!
-//! pasta makes them, run as the user the container runs as on the server (never root): a user namespace whose root
-//! is that user and no one else, and a network inside it, which it configures and then runs a holder in (`sleep`, see
-//! `HOLDING`) for the container to join. pasta, not a program of Weft's, makes them because Ubuntu (from 24.04) gives a
-//! user namespace made by an unprivileged program no capabilities, and so no network of its own inside, unless an
-//! AppArmor profile lets that program make one: pasta's does. pasta and the holder stay as long as the container: pasta
-//! ends when the holder does, which `disconnect` ends.
+//! pasta makes them as the container's user (never root): a user namespace whose root is that user, and a network
+//! inside it with a holder (`sleep`, see `HOLDING`) for the container to join. Ubuntu (from 24.04) gives an
+//! unprivileged user namespace no capabilities unless an AppArmor profile allows it — pasta's does. pasta and the
+//! holder stay as long as the container; `disconnect` ends them.
 
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -26,12 +23,15 @@ mod version;
 
 /// Upgrades pasta when this process is root on Ubuntu 24.04, then refuses any pasta still too old for TCP
 /// keep-alives (decision 0202). Called when the runtime service starts and before each new network.
-pub(crate) fn ensure_keeps_tcp_alive() -> Result<(), String> {
+/// Ok(true) when this call installed a newer package; live pasta processes are never killed (decision 0207).
+pub(crate) fn ensure_keeps_tcp_alive() -> Result<bool, String> {
     version::keeps_tcp_alive()
 }
 
+pub(crate) use upgrade::pasta_binary_replaced;
+
 /// The files in a container's bundle that keep pasta and the holder (`Proc::kept`), for `disconnect`.
-const PASTA: &str = "pasta.pid";
+pub(crate) const PASTA: &str = "pasta.pid";
 const HOLDER: &str = "holder.pid";
 
 /// pasta's names as the system knows it: its own, or the build Debian's and Ubuntu's `pasta` runs on a processor that
