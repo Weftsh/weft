@@ -89,12 +89,18 @@ fn from_remote(client: &Client, folder: &Path) -> Result<String, ApiError> {
     }
 }
 
-/// `owner/name` of a GitHub remote, over HTTPS or SSH.
+/// `owner/name` of a GitHub remote, over HTTPS or SSH (including HTTPS with a userinfo token, as CI and
+/// `url.*.insteadOf` often rewrite `https://github.com/` to `https://x-access-token:…@github.com/`).
 fn github_repo(url: &str) -> Option<String> {
-    let path = url
-        .strip_prefix("https://github.com/")
-        .or_else(|| url.strip_prefix("git@github.com:"))
-        .or_else(|| url.strip_prefix("ssh://git@github.com/"))?;
+    let path = if let Some(path) = url.strip_prefix("https://github.com/") {
+        path
+    } else if let Some(rest) = url.strip_prefix("https://") {
+        // https://user:token@github.com/owner/name(.git)
+        let host_path = rest.split_once('@').map_or(rest, |(_, after)| after);
+        host_path.strip_prefix("github.com/")?
+    } else {
+        url.strip_prefix("git@github.com:").or_else(|| url.strip_prefix("ssh://git@github.com/"))?
+    };
     let path = path.trim_end_matches('/').trim_end_matches(".git");
     (path.split('/').count() == 2).then(|| path.to_owned())
 }
@@ -114,11 +120,13 @@ mod tests {
     fn reads_a_github_remote_over_https_or_ssh() {
         for url in [
             "https://github.com/acme/shop.git",
+            "https://x-access-token:ghs_example@github.com/acme/shop.git",
             "git@github.com:acme/shop.git",
             "ssh://git@github.com/acme/shop",
         ] {
             assert_eq!(github_repo(url).as_deref(), Some("acme/shop"), "{url}");
         }
         assert_eq!(github_repo("https://gitlab.com/acme/shop.git"), None);
+        assert_eq!(github_repo("https://x-access-token:ghs_example@gitlab.com/acme/shop.git"), None);
     }
 }

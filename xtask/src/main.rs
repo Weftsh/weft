@@ -19,6 +19,7 @@ mod metadata;
 mod migrations;
 mod mutants;
 mod postgres;
+mod posthog;
 mod rule_pack;
 mod rust_tests;
 mod scan;
