@@ -56,6 +56,12 @@ impl NameServer {
         Self { inner: Arc::new(inner) }
     }
 
+    /// What goes back to whoever a datagram holding `request` says it is from, or nothing. The name server's fuzz
+    /// target holds it: anyone may write another's address there, so no query gets back more than it should.
+    pub fn answer_datagram(&self, request: &[u8]) -> Option<Vec<u8>> {
+        self.answer(request, Transport::Udp)
+    }
+
     fn answer(&self, request: &[u8], transport: Transport) -> Option<Vec<u8>> {
         let zone = self.inner.zone.read().unwrap_or_else(PoisonError::into_inner);
         let challenges = self.inner.challenges.read().unwrap_or_else(PoisonError::into_inner);

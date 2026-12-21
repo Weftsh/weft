@@ -36,6 +36,9 @@ toolchain and the workspace forbids `unsafe`?
     is checked against yield a sum or nothing.
   - `upload_archive`: whatever an uploaded folder's archive holds, unpacking it writes only into the deploy's folder
     (nothing beside it, through `..`, an absolute path, a link or a hard link) and keeps no set-id bit.
+  - `name_server` (added 21 December 2026): whatever a datagram holds, what Weft's name server sends back fits one
+    packet, is an answer and is never answered itself; and a query that does not ask exactly one question gets back no
+    more than it sent, whoever it says it is from (decision 0050).
 
   Everything else a visitor sends is read by hyper, rustls and serde, which are fuzzed upstream.
 - **Seeds in the repository, run by every affected run.** `crates/fuzz/seeds/<target>/` holds inputs that reach each

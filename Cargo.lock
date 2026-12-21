@@ -5101,6 +5101,7 @@ dependencies = [
  "weft-adapter-config-vercel",
  "weft-adapter-fakes",
  "weft-adapter-frameworks",
+ "weft-adapter-nameserver",
  "weft-agent",
  "weft-contracts",
  "weft-domain",

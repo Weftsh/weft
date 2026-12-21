@@ -48,7 +48,10 @@ control plane need to know, and how does it keep the records true?
   with the SOA otherwise; any other name is REFUSED and nothing is ever looked up for anyone, so it cannot be
   used to resolve or to amplify. Answers over UDP stay within 1232 bytes and go out truncated beyond, for the
   resolver to ask again over TCP; TCP takes 256 connections at once, each closed after 10 s without a whole
-  question. A name server may not be named inside a domain it serves: its address would have to be glue only
+  question. Changed 21 December 2026: "or to amplify" did not hold for a query that was malformed. A question is now
+  said back only when it is the one question of its query, an answer still too large once truncated is not sent, one
+  host (an IPv4 address, or an IPv6 /64) holds 8 connections at most, and none lasts longer than 60 s. The fuzz target
+  `name_server` holds the first two (decision 0117). A name server may not be named inside a domain it serves: its address would have to be glue only
   a registrar can hold, so the operator names it elsewhere (the control plane's own host by default).
 - The loop (the fourth): with `WEFT_DNS_LISTEN` set, the control plane runs the name server and a pass at
   once, then one every 30 s and one whenever anything changes, here or, through the change feed, on another
