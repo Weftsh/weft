@@ -50,9 +50,9 @@ impl Recording {
 
 #[test]
 fn every_build_passes_ulimit_nofile_clamped_to_the_host() {
-    let Some(n) = nofile::for_host() else {
-        return;
-    };
+    let n = nofile::for_host().expect(
+        "host hard nofile must be known so buildah gets --ulimit (raise the agent limit, or set a finite hard RLIMIT_NOFILE)",
+    );
     let recording = Recording::new();
     let context = recording.path().join("context");
     std::fs::create_dir_all(&context).unwrap();
@@ -79,9 +79,9 @@ fn every_build_passes_ulimit_nofile_clamped_to_the_host() {
 
 #[test]
 fn a_dockerfile_run_sees_the_raised_limit_and_opens_thousands_of_files() {
-    let Some(n) = nofile::for_host() else {
-        return;
-    };
+    let n = nofile::for_host().expect(
+        "host hard nofile must be known so Dockerfile RUN sees a raised ulimit -n (finite hard RLIMIT_NOFILE required)",
+    );
     assert!(
         Buildah::default().available(),
         "these tests need buildah: `apt install buildah` (decision 0077)"
