@@ -13,6 +13,7 @@ import { useState } from "react";
 
 import { AccountSize } from "./account-size.tsx";
 import { headroom, limited, made, most, providerName, SCALING, scaled } from "./cloud-words.ts";
+import { DoFirewallTags } from "./do-firewall-tags.tsx";
 import { accountSize } from "./size-words.ts";
 import { EdgeAddress } from "./edge.tsx";
 import { Refused } from "./refused.tsx";
@@ -107,6 +108,7 @@ function Account({ cloud, onChanged }: { cloud: Cloud; onChanged: () => void }) 
         defaultValue={cloud.scaling}
         onChange={scale}
       />
+      {cloud.firewall_tags ? <DoFirewallTags tags={cloud.firewall_tags} /> : null}
       {error ? <Refused text={error} /> : null}
       {said ? <Notice>{said}</Notice> : null}
     </li>

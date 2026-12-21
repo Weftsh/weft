@@ -366,6 +366,8 @@ mod app_states_tests;
 #[cfg(test)]
 mod build_log_tests;
 #[cfg(test)]
+mod clouds_tests;
+#[cfg(test)]
 mod deployment_tests;
 #[cfg(test)]
 mod diagnose_tests;

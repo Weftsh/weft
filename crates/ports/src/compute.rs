@@ -17,6 +17,8 @@ pub struct NewMachine<'a> {
     pub user_data: &'a str,
     /// Marks every server Weft made in the account, so it lists and removes only its own.
     pub tag: &'a str,
+    /// Further tags the provider attaches (DigitalOcean's per-team firewall tag); discovery still uses `tag` alone.
+    pub extra_tags: &'a [&'a str],
 }
 
 impl std::fmt::Debug for NewMachine<'_> {

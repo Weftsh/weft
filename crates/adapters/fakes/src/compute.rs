@@ -11,11 +11,19 @@ use weft_ports::{ComputeProvider, FloatingAddress, Machine, NewMachine, OfferedS
 
 use crate::lock;
 
+/// One server the fake made: what list returns, the tags create attached, and its cloud-init.
+#[derive(Debug, Clone)]
+struct Kept {
+    machine: Machine,
+    tags: Vec<String>,
+    user_data: String,
+}
+
 #[derive(Debug)]
 pub struct FakeCloud {
     token: String,
-    /// By id: the server, its tag and its user data.
-    machines: Mutex<BTreeMap<String, (Machine, String, String)>>,
+    /// By id: every server made in the account.
+    machines: Mutex<BTreeMap<String, Kept>>,
     made: Mutex<u64>,
     /// The next create makes its machine and then answers as if the provider could not be reached.
     lose_next: Mutex<bool>,
@@ -109,7 +117,12 @@ impl FakeCloud {
 
     /// What the server named `name` runs on its first boot.
     pub fn user_data(&self, name: &str) -> Option<String> {
-        lock(&self.machines).values().find(|(m, _, _)| m.name == name).map(|(_, _, data)| data.clone())
+        lock(&self.machines).values().find(|k| k.machine.name == name).map(|k| k.user_data.clone())
+    }
+
+    /// The tags the server named `name` was created with.
+    pub fn tags_of(&self, name: &str) -> Option<Vec<String>> {
+        lock(&self.machines).values().find(|k| k.machine.name == name).map(|k| k.tags.clone())
     }
 
     fn check(&self, token: &str) -> Result<(), ProviderError> {
@@ -132,7 +145,10 @@ impl ComputeProvider for FakeCloud {
             region: machine.region.to_owned(),
             ipv4: Some(format!("203.0.113.{}", *made % 250)),
         };
-        let kept = (server.clone(), machine.tag.to_owned(), machine.user_data.to_owned());
+        let mut tags = Vec::with_capacity(1 + machine.extra_tags.len());
+        tags.push(machine.tag.to_owned());
+        tags.extend(machine.extra_tags.iter().map(|t| (*t).to_owned()));
+        let kept = Kept { machine: server.clone(), tags, user_data: machine.user_data.to_owned() };
         lock(&self.sizes_made).insert(machine.name.to_owned(), machine.size.to_owned());
         lock(&self.machines).insert(id, kept);
         if std::mem::take(&mut *lock(&self.lose_next)) {
@@ -143,7 +159,11 @@ impl ComputeProvider for FakeCloud {
 
     async fn list(&self, token: &str, tag: &str) -> Result<Vec<Machine>, ProviderError> {
         self.check(token)?;
-        Ok(lock(&self.machines).values().filter(|(_, t, _)| t == tag).map(|(m, _, _)| m.clone()).collect())
+        Ok(lock(&self.machines)
+            .values()
+            .filter(|k| k.tags.iter().any(|t| t == tag))
+            .map(|k| k.machine.clone())
+            .collect())
     }
 
     async fn destroy(&self, token: &str, id: &str) -> Result<(), ProviderError> {
@@ -271,7 +291,14 @@ mod tests {
                 ["fra1"],
                 "any other size where it always was"
             );
-            let machine = |region| NewMachine { name: "n", region, size: "cx22", user_data: "", tag: "weft" };
+            let machine = |region| NewMachine {
+                name: "n",
+                region,
+                size: "cx22",
+                user_data: "",
+                tag: "weft",
+                extra_tags: &[],
+            };
             let refused = cloud.create("t", &machine("fra1")).await;
             assert!(matches!(refused, Err(ProviderError::Rejected(_))), "{refused:?}");
             assert_eq!(cloud.create("t", &machine("fsn1")).await.unwrap().region, "fsn1");
