@@ -19,7 +19,11 @@ run, on a server Weft does not own?
   Its filesystem is exported into the revision's folder (`.weft-image/rootfs`, whose folders are made as every
   folder of a build is, so the app's user can pass through them to start from it), how it runs (entrypoint, command,
   variables, working directory, exposed ports) is kept in the revision's deploy spec, and its build output goes to
-  the build log. The build arguments reach buildah in a file only the agent's user can read, never on its command
+  the build log. (Changed 21 December 2026: buildah writes the filesystem to a fresh folder of the agent's beside
+  the checkout, whatever the project's directory is, and it is moved into the revision's folder once built, in
+  place of whatever the repository has at `.weft-image`. A repository that committed `.weft-image`, or its
+  `rootfs`, as a link had the image unpacked, and what was there removed, wherever the link led: another project's
+  build, or the agent's own programs.) The build arguments reach buildah in a file only the agent's user can read, never on its command
   line. buildah runs as the agent's user with no daemon; the layers stay in its store on the
   server, so the next build of an unchanged Dockerfile reuses them. The PRD names rootless BuildKit: buildah reads
   the same Dockerfiles, needs no daemon, and is packaged by Ubuntu and Debian, which BuildKit is not.
