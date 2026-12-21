@@ -84,7 +84,7 @@ async fn told_servers_claim_on(world: &mut Weft, version: String) {
 )]
 async fn one_goes_back(world: &mut Weft, runs: String, from: String, why: String) {
     let server = fleet(world).told.iter().next().cloned().expect("a server was told to take the release");
-    let went_back = WentBack { version: from, why };
+    let went_back = WentBack { version: from.into(), why: why.into() };
     assert_eq!(claim(world, &server, &runs, Some(went_back)).await, None);
     fleet(world).went_back = Some(server);
 }
@@ -147,7 +147,7 @@ fn takes(update: Option<&Update>, release: &str) -> bool {
 async fn claim(world: &Weft, server: &str, runs: &str, went_back: Option<WentBack>) -> Option<Update> {
     let hello = AgentHello {
         server: server.to_owned(),
-        version: Some(runs.to_owned()),
+        version: Some(runs.into()),
         memory_mb: None,
         cpus: None,
         address: None,

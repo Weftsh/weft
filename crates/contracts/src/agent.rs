@@ -2,6 +2,7 @@
 //! not user operations, so they are not in `OPERATIONS`; `AGENT_ROUTES` lists them for the routing test.
 
 use serde::{Deserialize, Serialize};
+use weft_domain::{SaidReason, SaidVersion};
 
 use crate::operations::Method;
 pub use crate::work::{AssignedJob, Work};
@@ -36,7 +37,7 @@ pub const WEBHOOK_ROUTES: &[(Method, &str)] =
 pub struct AgentHello {
     pub server: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub version: Option<String>,
+    pub version: Option<SaidVersion>,
     /// The server's memory, which placement weighs (decision 0024); absent from an agent that cannot tell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_mb: Option<u64>,
@@ -49,7 +50,11 @@ pub struct AgentHello {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<core::net::IpAddr>,
     /// The id of the agent's data folder, made when the folder was: a server that loses its folder has a new one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "weft_domain::cut_to::<64, _, _>"
+    )]
     pub folder: Option<String>,
     /// Revisions routed to this server that it has no build for, to be built again here (decision 0036).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -97,19 +102,23 @@ pub struct AgentHello {
     pub plain_processes: bool,
     /// The public half of the key the server's router proves itself with to the team's other routers
     /// (`ed25519:<hex>`, decision 0167); absent from an agent before them, whose server no call from another reaches.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "weft_domain::cut_to::<128, _, _>"
+    )]
     pub router_key: Option<String>,
     /// Why the team's bucket does not answer this server (decision 0169): the last call of some kind (writing,
     /// reading, deleting, listing) failed, and none of that kind has been answered since. Absent while it answers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bucket_away: Option<String>,
+    pub bucket_away: Option<SaidReason>,
 }
 
 /// A release a server tried and went back from, with why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WentBack {
-    pub version: String,
-    pub why: String,
+    pub version: SaidVersion,
+    pub why: SaidReason,
 }
 
 /// The longest a claim is held (decision 0043): a server counts as offline after a minute without one.
@@ -139,7 +148,11 @@ pub struct Report {
     pub server: String,
     pub succeeded: bool,
     /// Why it failed, in a line a person can act on.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "weft_domain::cut_to::<8192, _, _>"
+    )]
     pub detail: Option<String>,
     /// What the build's configuration asked for that Weft did not do, one line each.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -349,3 +362,7 @@ fn one_or_many<'de, D: serde::Deserializer<'de>>(
         })
         .collect())
 }
+
+#[cfg(test)]
+#[path = "agent_tests.rs"]
+mod tests;

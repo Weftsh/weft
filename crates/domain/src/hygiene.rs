@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ServerId, Timestamp};
+use crate::{OneLine, SaidReason, SaidVersion, ServerId, Timestamp};
 
 /// How long a hygiene report stays fresh on `servers.list` (twice the agent's usual full send).
 pub const FRESH_MS: u64 = 2 * 60 * 60_000;
@@ -75,11 +75,11 @@ impl UnattendedStanding {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CveSummary {
     /// Where the summary came from (`osv`, `trivy`, `none`, …).
-    pub source: String,
+    pub source: OneLine<32>,
     /// How many findings that source named; 0 when none or the source was not run.
     pub findings: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub note: Option<String>,
+    pub note: Option<SaidReason>,
 }
 
 /// One server's last hygiene report. `server` and `at` live in store columns; the JSON body is [`HygieneBody`].
@@ -95,10 +95,10 @@ pub struct ServerHygiene {
     pub ssh_password_auth: Option<bool>,
     /// Whether a firewall is configured, by its files: what the kernel has loaded takes root to read.
     pub firewall_active: Option<bool>,
-    /// Fewest days left on any certificate the router keeps; absent when none were found.
+    /// Fewest days left on the certificate of any name the server serves; absent when none was read.
     pub tls_cert_expires_in_days: Option<i64>,
-    pub agent_version: Option<String>,
-    pub runtime_version: Option<String>,
+    pub agent_version: Option<SaidVersion>,
+    pub runtime_version: Option<SaidVersion>,
     /// The release the control plane moves agents to; filled when the list is built.
     pub target_version: Option<String>,
     pub version_drift: bool,
@@ -121,9 +121,9 @@ pub struct HygieneBody {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_cert_expires_in_days: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub agent_version: Option<String>,
+    pub agent_version: Option<SaidVersion>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub runtime_version: Option<String>,
+    pub runtime_version: Option<SaidVersion>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_version: Option<String>,
     pub version_drift: bool,
@@ -306,7 +306,7 @@ impl ServerHygiene {
             UnattendedStanding::Active => {}
         }
         if let Some(cve) = cve_summary
-            && cve.source != "none"
+            && &*cve.source != "none"
             && cve.findings > 0
         {
             attention.push(counted(cve.findings, "CVE finding"));

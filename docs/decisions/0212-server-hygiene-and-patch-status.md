@@ -58,6 +58,11 @@ security product (EDR, intrusion detection, or 0-day protection)?
     update of them all succeeds (`/var/lib/apt/periodic/update-success-stamp`). The counts' own file is written again
     after any package changes, from the same old lists, so its age says nothing. A mirror that serves old lists,
     signed and still in date, is not seen.
+- **A server's words are cut where they are read** (changed 21 December 2026). Whoever has a server's key writes what
+  they like in its report, and everyone who reads the server is shown it, in a terminal too. The words an agent says of
+  itself are `OneLine<N>` in the domain: reading one keeps at most `N` characters and makes a space of anything that
+  would break the line or move the cursor, so neither the wire nor a row kept before this can bring more. The agent's
+  other calls are held the same way (its version, why it went back from a release, why its bucket does not answer).
 - **Certificates are those visitors meet** (changed 21 December 2026). The router keeps a certificate's file when its
   name is gone, so a preview closed long ago read as a certificate that ran out. `tls_cert_expires_in_days` is now the
   fewest days left over the names this server's routing table serves, each by the later of its own certificate and the
@@ -89,6 +94,8 @@ security product (EDR, intrusion detection, or 0-day protection)?
 - The Rust rule pack refuses a read in the collector that goes around `host_files` (`hygiene-read-around`), and a call
   to the control plane made with the lock a job is worked on under held (`call-under-job-lock`): the report was once
   sent so, and a job claimed meanwhile lost its lease.
+- `cargo xtask check` names every text field an agent can fill, through the types inside its calls, that nothing holds to
+  a length (`xtask/src/security/agent_words.rs`).
 - `HygieneStore` contract over fakes and Postgres; HTTP tests for team isolation and stale omission (>2h).
 - A test over the migrations: every table with a column that names a server is cleared as the server is removed, or is
   listed with why its rows stay (`crates/adapters/postgres/src/pool_tests.rs`).

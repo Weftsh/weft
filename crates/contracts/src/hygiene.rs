@@ -2,6 +2,7 @@
 //! You own your server's security; this is informational posture, not managed security.
 
 use serde::{Deserialize, Serialize};
+use weft_domain::{OneLine, SaidReason, SaidVersion};
 
 /// Agent route that keeps a server's hygiene report.
 pub const HYGIENE_ROUTE: (crate::operations::Method, &str) =
@@ -10,10 +11,12 @@ pub const HYGIENE_ROUTE: (crate::operations::Method, &str) =
 /// Optional informational CVE summary (OSV / Trivy / …). Never blocks a deploy.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct CveSummaryView {
-    pub source: String,
+    #[schema(value_type = String)]
+    pub source: OneLine<32>,
     pub findings: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub note: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub note: Option<SaidReason>,
 }
 
 /// Body of `POST /v1/agent/hygiene`.
@@ -23,7 +26,8 @@ pub struct HygieneReport {
     pub hygiene: HygienePayload,
 }
 
-/// Structured posture checks the agent gathered (read-only).
+/// Structured posture checks the agent gathered (read-only). Its words are a server's own, whose key anyone who has the
+/// server holds, and everyone who reads the server is shown them: each is cut to a line of its length as it is read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct HygienePayload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -43,9 +47,11 @@ pub struct HygienePayload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_cert_expires_in_days: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub agent_version: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub agent_version: Option<SaidVersion>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub runtime_version: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub runtime_version: Option<SaidVersion>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cve_summary: Option<CveSummaryView>,
 }
@@ -116,8 +122,8 @@ impl From<weft_domain::ServerHygiene> for HygieneView {
             ssh_password_auth: h.ssh_password_auth,
             firewall_active: h.firewall_active,
             tls_cert_expires_in_days: h.tls_cert_expires_in_days,
-            agent_version: h.agent_version,
-            runtime_version: h.runtime_version,
+            agent_version: h.agent_version.map(String::from),
+            runtime_version: h.runtime_version.map(String::from),
             target_version: h.target_version,
             version_drift: h.version_drift,
             cve_summary: h.cve_summary.map(|c| CveSummaryView {

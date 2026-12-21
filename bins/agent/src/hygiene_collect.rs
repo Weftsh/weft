@@ -8,7 +8,7 @@ use std::path::Path;
 
 use weft_contracts::{CveSummaryView, HygienePayload, VERSION};
 use weft_domain::{
-    HostFile, LOCKDOWN_TABLE, TLS_ATTENTION_DAYS, Timestamp, UnattendedStanding, apt_reads,
+    HostFile, LOCKDOWN_TABLE, SaidVersion, TLS_ATTENTION_DAYS, Timestamp, UnattendedStanding, apt_reads,
     apt_upgrades_itself, cert_days_left, nft_has_table, reboot_required, sshd_takes_passwords, ufw_active,
     updates_available,
 };
@@ -49,12 +49,12 @@ pub(crate) fn collect_from(
         ssh_password_auth,
         firewall_active,
         tls_cert_expires_in_days,
-        agent_version: Some(VERSION.to_owned()),
+        agent_version: Some(VERSION.into()),
         runtime_version,
         cve_summary: Some(CveSummaryView {
-            source: "none".to_owned(),
+            source: "none".into(),
             findings: 0,
-            note: Some("optional OSV/Trivy summary not configured".to_owned()),
+            note: Some("optional OSV/Trivy summary not configured".into()),
         }),
     }
 }
@@ -181,9 +181,9 @@ fn not_after(certificate: &str) -> Option<u64> {
     serde_json::from_str::<serde_json::Value>(certificate).ok()?.get("not_after")?.as_u64()
 }
 
-fn runtime_version(data_dir: &Path) -> Option<String> {
+fn runtime_version(data_dir: &Path) -> Option<SaidVersion> {
     let target = host_files::link(&data_dir.join("releases").join("current"))?;
-    target.file_name().and_then(|name| name.to_str()).filter(|name| !name.is_empty()).map(str::to_owned)
+    target.file_name().and_then(|name| name.to_str()).filter(|name| !name.is_empty()).map(SaidVersion::new)
 }
 
 #[cfg(test)]

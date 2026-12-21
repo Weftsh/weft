@@ -133,6 +133,40 @@ async fn a_report_that_could_not_read_every_check_names_them_in_the_list_and_in_
     }
 }
 
+/// The words a server says of itself are shown to everyone who reads it, in a terminal too, and whoever has its key
+/// writes them.
+#[tokio::test]
+async fn keeps_a_servers_words_cut_to_a_line_a_person_reads() {
+    let app = crate::router(state());
+    let forged = format!("0.1.9\u{1b}[2K\r\nsrv_2  online{}", "!".repeat(100_000));
+    let hello = json!({ "server": "srv_1", "version": forged });
+    let (status, body) = agent(&app, "/v1/agent/claim", hello).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let hygiene = json!({
+        "server": "srv_1",
+        "hygiene": {
+            "reboot_required": false, "unattended_upgrades": forged, "agent_version": forged,
+            "runtime_version": forged, "cve_summary": { "source": forged, "findings": 1, "note": forged }
+        }
+    });
+    let (status, body) = agent(&app, "/v1/agent/hygiene", hygiene).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (_, shown) = call(&app, Method::GET, "/v1/servers/srv_1/diagnose", None, Some(TOKEN)).await;
+    let (server, hygiene) = (&shown["server"], &shown["server"]["hygiene"]);
+    for (said, most) in [
+        (&server["agent_version"], 64),
+        (&hygiene["agent_version"], 64),
+        (&hygiene["runtime_version"], 64),
+        (&hygiene["cve_summary"]["source"], 32),
+        (&hygiene["cve_summary"]["note"], 300),
+    ] {
+        let said = said.as_str().unwrap_or_else(|| panic!("nothing said in {shown:.2000}"));
+        assert!(said.starts_with("0.1.9 [2K  srv_2  online"), "{said:.80}");
+        assert!(said.chars().count() <= most && !said.chars().any(char::is_control), "{said:.80}");
+    }
+}
+
 #[tokio::test]
 async fn a_stale_hygiene_report_is_omitted_from_servers_list() {
     use std::sync::Arc;

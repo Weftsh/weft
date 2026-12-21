@@ -93,6 +93,7 @@ pub mod negotiation;
 pub mod network;
 pub mod never_served;
 pub mod oauth;
+pub mod one_line;
 pub mod output_conditions;
 pub mod output_within;
 pub mod placement;
@@ -291,6 +292,7 @@ pub use names::{
     project_scope,
 };
 pub use never_served::never_served;
+pub use one_line::{Cut, OneLine, SaidReason, SaidVersion, cut_to};
 pub use output_conditions::{ConditionField, ConditionValue, OutputCondition, Seen};
 pub use output_within::OutputWithin;
 pub use placement::{
