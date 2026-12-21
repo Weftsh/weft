@@ -69,7 +69,10 @@ fn leaves_out_a_state_that_is_not_one_and_a_host_no_name_can_be() {
     let asleep = SaidTls { state: "asleep".to_owned(), ..waiting("a.example.com") };
     let endless = active(&"a".repeat(254));
     let unended = SaidTls { not_after: None, ..active("a.example.com") };
-    assert_eq!(ServerTls::held([asleep, endless, unended, active("")]), ServerTls::default());
+    let unnamed =
+        ["", "shop example.com", "\u{1b}[31mshop.example.com", "shop.example.com\n", "*.example.com"]
+            .map(active);
+    assert_eq!(ServerTls::held([asleep, endless, unended].into_iter().chain(unnamed)), ServerTls::default());
 }
 
 #[test]
@@ -88,7 +91,8 @@ fn said() -> impl Strategy<Value = SaidTls> {
     let address = prop_oneof![Just("203.0.113.9".to_owned()), Just("2001:db8::1".to_owned()), ".{0,80}"];
     let addresses = proptest::collection::vec(address, 0..40);
     let state = prop_oneof![Just("active"), Just("waiting_dns"), Just("refused"), Just("asleep")];
-    (".{0,300}", state, proptest::option::of(".{0,900}"), any::<Option<u64>>(), addresses.clone(), addresses)
+    let host = prop_oneof!["[a-z]{1,9}\\.example\\.com", "[a-zA-Z0-9.-]{0,300}", ".{0,300}"];
+    (host, state, proptest::option::of("(?s).{0,900}"), any::<Option<u64>>(), addresses.clone(), addresses)
         .prop_map(|(host, state, detail, at, observed, expected)| SaidTls {
             host,
             state: state.to_owned(),
@@ -114,7 +118,8 @@ proptest! {
         let stored = serde_json::to_string(&held).unwrap();
         for host in serde_json::from_str::<Vec<SaidTls>>(&stored).unwrap() {
             prop_assert!(host.host.len() <= 253);
-            prop_assert!(host.detail.unwrap_or_default().chars().count() <= MAX_TLS_DETAIL);
+            let detail = host.detail.unwrap_or_default();
+            prop_assert!(detail.chars().count() <= MAX_TLS_DETAIL && !detail.chars().any(char::is_control));
             for addresses in [host.observed, host.expected] {
                 prop_assert!(addresses.len() <= MAX_TLS_ADDRESSES);
                 prop_assert!(addresses.iter().all(|address| address.parse::<IpAddr>().is_ok()));

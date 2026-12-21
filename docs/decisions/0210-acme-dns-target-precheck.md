@@ -106,3 +106,15 @@ hosts was parked for good, renewals too, so its certificate would have run out w
   from memory, said beside `active`, and written again on the ladder of decision 0018 with no new order; one that cannot
   be read counts as a refusal. Each used to be ordered again every ten seconds, and Let's Encrypt issues five of the
   same in a week.
+
+## Changed 21 December 2026: whose word a domain's status takes, and for what
+
+- **A router's words say only why a certificate is missing** (`DomainStatus::explained_by`): they stand for the reason of
+  `certificate`, and of `cloudflare` where production serves none. They used to replace the detail of every status but
+  `live`; for `elsewhere` that detail is where the domain points, so the cutover above read "It points at
+  api.example.com: waiting for DNS to point here before asking the authority".
+- **Only a server that runs the app is believed.** A server's word on a domain counts where that server's own routing
+  table names the domain, so where it runs the project's production, or an app moving or spread through it. Any server
+  of the team could say what it liked of any of the team's domains, `active` for all is well included.
+- **What is kept is plain text.** A host is a host's name or is left out, and a control character or one that turns text
+  the other way is a space: the words are printed on terminals and drawn on pages.

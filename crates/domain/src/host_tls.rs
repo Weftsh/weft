@@ -9,6 +9,7 @@ use core::net::IpAddr;
 
 use serde::{Deserialize, Serialize};
 
+use crate::custom_domain::is_hostname;
 use crate::time::Timestamp;
 
 /// The most hosts one server's word is kept of, those with something wrong first.
@@ -17,8 +18,6 @@ pub const MAX_TLS_HOSTS: usize = 1000;
 pub const MAX_TLS_DETAIL: usize = 500;
 /// The most addresses kept of those DNS gives a host, and of those its server is reached at.
 pub const MAX_TLS_ADDRESSES: usize = 16;
-/// The longest name DNS has.
-const MAX_HOST: usize = 253;
 
 /// One host's standing as it is sent and stored: nothing in it is checked, so nothing reads it but `HostTls::held`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,10 +68,10 @@ pub enum TlsWhy {
 }
 
 impl HostTls {
-    /// `said`, each text and list in it cut to its limit; `None` for a host longer than a name can be, and for a
-    /// state that is not one.
+    /// `said`, each text and list in it cut to its limit; `None` for a host that is no host's name, and for a state
+    /// that is not one.
     pub fn held(said: SaidTls) -> Option<Self> {
-        if said.host.is_empty() || said.host.len() > MAX_HOST {
+        if !is_hostname(&said.host) {
             return None;
         }
         let addresses = |said: &[String]| -> Vec<IpAddr> {
@@ -96,7 +95,7 @@ impl HostTls {
         };
         let trouble = why.map(|why| TlsTrouble {
             why,
-            detail: said.detail.unwrap_or_default().chars().take(MAX_TLS_DETAIL).collect(),
+            detail: said.detail.unwrap_or_default().chars().take(MAX_TLS_DETAIL).map(shown).collect(),
             retry_at: said.retry_at.map(Timestamp::from_millis),
         });
         Some(Self { host: said.host, until: until.map(Timestamp::from_millis), trouble })
@@ -129,6 +128,16 @@ impl HostTls {
     /// What stands between it and its next certificate, for diagnose and domain status.
     pub const fn trouble(&self) -> Option<&TlsTrouble> {
         self.trouble.as_ref()
+    }
+}
+
+/// `c` as it is kept: a space for one that does something to a terminal or a page rather than showing on it, a control
+/// character or one that turns the text around it the other way (a server's words are printed and drawn as they are).
+fn shown(c: char) -> char {
+    match c {
+        c if c.is_control() => ' ',
+        '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => ' ',
+        c => c,
     }
 }
 
