@@ -246,11 +246,11 @@ ExecStartPre=/usr/local/lib/weft/agent-trial
 ExecStart=/var/lib/weft/releases/current/weft-agent
 # Stopping or restarting signals the agent alone so apps keep serving (decision 0034); systemd's default would kill them.
 KillMode=process
-# Ahead of buildah so heartbeats keep running under a heavy Dockerfile build (decision 0194).
+# Ahead of buildah (0194); open-file ceiling for builds (0204); delegated cgroup (0078).
 CPUWeight=500
 Nice=-5
 OOMScoreAdjust=-500
-# Its cgroup is its own (decision 0078): started in subgroup agent; containers' cgroups are made beside it.
+LimitNOFILE=65536
 Delegate=cpu memory pids
 DelegateSubgroup=agent
 Restart=always

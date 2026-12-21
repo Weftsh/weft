@@ -24,6 +24,9 @@ pub fn serve_runtime(get: impl Fn(&str) -> Option<String>) -> Result<(), String>
     let path = |key: &str, default: &str| {
         PathBuf::from(get(key).filter(|value| !value.is_empty()).unwrap_or_else(|| default.to_owned()))
     };
+    // Root: raise hard/soft if needed, and write LimitNOFILE drop-ins for units installed before 0204.
+    crate::nofile_limit::raise_for_this_process();
+    crate::nofile_limit::reconcile_systemd_units();
     let data = path("WEFT_DATA_DIR", "/var/lib/weft");
     let home = path("WEFT_RUNTIME_HOME", "/var/lib/weft-runtime");
     let socket = path("WEFT_RUNTIME_SOCKET", SOCKET);
