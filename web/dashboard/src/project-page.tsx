@@ -16,17 +16,33 @@ import { Shell } from "./session.tsx";
 import { Access, Domains, Jobs, Logs, Metrics, Settings, Variables } from "./tab-code.ts";
 import { standing } from "./uptime-words.ts";
 import { useOperation } from "./use-operation.ts";
-import { minuteOf } from "./when.ts";
 
 /** Whether Weft's checks from outside find production up, beside its address; nothing before the first. */
 function Uptime({ name }: { name: string }) {
   const uptime = useOperation("uptime.get", { name });
-  const said = uptime.data ? standing(uptime.data, (at) => minuteOf(at)) : undefined;
+  const said = uptime.data ? standing(uptime.data) : undefined;
   if (!said) return null;
+  if (!said.detail) {
+    return (
+      <span title={said.title}>
+        <Badge tone={said.tone}>{said.text}</Badge>
+      </span>
+    );
+  }
+  // Down: a button anyone can tap, click or reach by keyboard to read since when, in their time zone, and why.
   return (
-    <span title={said.title}>
-      <Badge tone={said.tone}>{said.text}</Badge>
-    </span>
+    <details className="inline-block">
+      <summary
+        title={said.title}
+        aria-label={`${said.text}: show why`}
+        className="inline-flex cursor-pointer list-none rounded-full focus-visible:outline-2 [&::-webkit-details-marker]:hidden"
+      >
+        <Badge tone={said.tone}>{said.text} ▾</Badge>
+      </summary>
+      <p role="note" className="mt-1 max-w-xs rounded-md border bg-background p-2 text-xs text-foreground">
+        {said.detail}
+      </p>
+    </details>
   );
 }
 

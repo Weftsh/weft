@@ -50,7 +50,13 @@ pub(super) async fn start<S: Stores>(
         Some(upload) => super::uploads::deploy(&state, &project, &branch, upload).await?,
         None => state.builds().deploy(&project, &branch, input.commit).await?.0,
     };
-    let view = DeploymentView::of(&project, &revision, false, &state.domains);
+    let mut view = DeploymentView::of(&project, &revision, false, &state.domains);
+    // A deploy of the production branch is production's once ready: say where production is served.
+    if branch == project.production_branch
+        && let Some(domain) = super::canonical::verified_domain(&state, &project).await?
+    {
+        view.url = format!("https://{domain}");
+    }
     Ok((StatusCode::ACCEPTED, Json(view)).into_response())
 }
 
@@ -64,8 +70,13 @@ async fn plan<S: Stores>(
     let plan = state.builds().plan(project, &branch, commit.as_deref()).await?;
     let variables = state.env_vars().list(&project.id).await?;
     let production = plan.environment == EnvTarget::Production;
+    let custom = super::canonical::verified_domain(state, project).await?.filter(|_| production);
+    let url = custom.map_or_else(
+        || url_of(project, &branch, production, &state.domains),
+        |domain| format!("https://{domain}"),
+    );
     Ok(DeployPlan {
-        url: url_of(project, &branch, production, &state.domains),
+        url,
         branch,
         commit,
         environment: plan.environment.to_string(),
@@ -134,6 +145,11 @@ async fn views<S: Stores>(state: &AppState<S>, project: &Project) -> Result<Vec<
             view.runs_on = runs_on(state, project, &r.id, &words).await?;
         }
         views.push(view);
+    }
+    if let Some(domain) = super::canonical::verified_domain(state, project).await? {
+        for view in &mut views {
+            view.serve_at(&domain);
+        }
     }
     Ok(views)
 }

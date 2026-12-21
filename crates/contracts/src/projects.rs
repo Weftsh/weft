@@ -81,7 +81,9 @@ pub struct ProjectView {
     /// The branch whose deploys go to production; `main` from a control plane older than decision 0065.
     #[serde(default = "main_branch")]
     pub production_branch: String,
-    /// Where production is served; for a private project, where its networks reach it, `http://<project>.internal`.
+    /// Where production is served: its verified custom domain when it has one (the shortest, then the first by
+    /// name), else `https://<project>.<platform domain>`; for a private project, where its networks reach it,
+    /// `http://<project>.internal`.
     pub url: String,
     /// No public address (decision 0167): visitors are answered 404 on its names, and only the projects in its
     /// networks reach it, at `url`.
@@ -158,6 +160,18 @@ impl ProjectView {
             production: None,
             newest: None,
             taken_down: None,
+        }
+    }
+
+    /// Shows production at `domain`, the project's verified custom domain, unless the project is private (decision
+    /// 0167): its own address, and that of the deployment production serves.
+    pub fn serve_at(&mut self, domain: &str) {
+        if self.private {
+            return;
+        }
+        self.url = format!("https://{domain}");
+        if let Some(production) = self.production.as_mut().filter(|d| d.production) {
+            production.serve_at(domain);
         }
     }
 }

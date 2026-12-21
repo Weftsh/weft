@@ -109,3 +109,21 @@ Feature: The dashboard: signing in and projects
     And I sign in with GitHub as "octocat"
     Then axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
+
+  Scenario: A project with a verified custom domain shows that domain, not its platform name, in the list and on its page
+    Given octocat is a member of the team
+    And the team has a project "domshop" from "acme/domshop"
+    And "domshop" has two ready deployments of "main"
+    And DNS answers "domshop.example" with production's address
+    And the team has a project "domshop" with the domain "domshop.example"
+    And the team has a project "domshop" with the domain "waiting.domshop.com"
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    Then the project "domshop" links to "https://domshop.example" showing "domshop.example"
+    And the project "domshop" does not show "domshop.weft.localhost"
+    And the API shows "domshop" at "https://domshop.example"
+    When I open the project "domshop" from the list
+    Then the project header links to "https://domshop.example" showing "domshop.example"
+    And the production deployment links to "https://domshop.example" showing "domshop.example"
+    And the project page does not show "domshop.weft.localhost"
+    And the custom domain links fit desktop and phone widths

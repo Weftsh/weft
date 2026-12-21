@@ -156,5 +156,5 @@ pub use ssh_sessions::Audited;
 pub use storage::{BucketAccess, Storage, StorageError};
 pub use storage_check::{StorageCheckError, check_storage};
 pub use uploads::{FetchFrom, SendTo, Uploads, UploadsError};
-pub use uptime::{Checked, UPTIME, Uptime, UptimeError, UptimeReport};
+pub use uptime::{CanonicalProduction, Checked, PlatformOnly, UPTIME, Uptime, UptimeError, UptimeReport};
 pub use whereabouts::Whereabouts;
