@@ -22,6 +22,7 @@ pub fn project(id: &str, team: &str, name: &str) -> Project {
         production_branch: "main".to_owned(),
         branch_previews_enabled: true,
         auto_deploy: true,
+        worker_only: false,
         uptime_alerts_enabled: true,
         uptime_recovery_alerts: true,
         downtime_alert_delay_seconds: None,
@@ -189,6 +190,18 @@ pub async fn keeps_whether_auto_deploy_runs(store: &impl ProjectStore) {
     assert!(!store.set_auto_deploy(&ProjectId::parse("prj_9").unwrap(), false).await.unwrap());
 }
 
+pub async fn keeps_whether_a_dockerfile_project_is_worker_only(store: &impl ProjectStore) {
+    let shop = project("prj_1", "team_a", "shop");
+    store.create(shop.clone()).await.unwrap();
+    let found = store.find(&team("team_a"), &slug("shop")).await.unwrap().unwrap();
+    assert!(!found.worker_only, "new projects run a Dockerfile as web");
+    assert!(store.set_worker_only(&shop.id, true).await.unwrap());
+    assert!(store.by_id(&shop.id).await.unwrap().unwrap().worker_only);
+    assert!(store.set_worker_only(&shop.id, false).await.unwrap());
+    assert!(!store.list(&team("team_a")).await.unwrap()[0].worker_only);
+    assert!(!store.set_worker_only(&ProjectId::parse("prj_9").unwrap(), true).await.unwrap());
+}
+
 pub async fn keeps_when_a_projects_apps_freeze(store: &impl ProjectStore) {
     let mut shop = project("prj_1", "team_a", "shop");
     shop.freeze.production = FreezeAfter::Minutes(45);
@@ -338,6 +351,7 @@ macro_rules! project_store_contract {
                 keeps_who_may_open_a_project,
                 keeps_whether_branch_previews_deploy,
                 keeps_whether_auto_deploy_runs,
+                keeps_whether_a_dockerfile_project_is_worker_only,
                 keeps_when_a_projects_apps_freeze,
                 keeps_a_projects_build_settings,
                 keeps_the_vercel_project_a_project_was_imported_from,
@@ -362,6 +376,7 @@ macro_rules! project_store_contract {
                 keeps_who_may_open_a_project,
                 keeps_whether_branch_previews_deploy,
                 keeps_whether_auto_deploy_runs,
+                keeps_whether_a_dockerfile_project_is_worker_only,
                 keeps_when_a_projects_apps_freeze,
                 keeps_a_projects_build_settings,
                 keeps_the_vercel_project_a_project_was_imported_from,
