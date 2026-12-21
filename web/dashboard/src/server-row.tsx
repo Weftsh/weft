@@ -10,7 +10,7 @@
 // and each custom domain it still forwards after a move, is named under its apps (decision 0071). Any can be
 // diagnosed: what Weft knows of it saved as a file for support (decision 0081).
 
-import type { Server, ServerInstalled } from "@weft/sdk";
+import type { Cloud, Edge, Server, ServerInstalled } from "@weft/sdk";
 import { Badge, Button, cx, type Tone } from "@weft/ui";
 import { useState } from "react";
 
@@ -149,15 +149,19 @@ function What({ server, onChanged }: { server: Server; onChanged: () => void }) 
 
 interface RowProps {
   server: Server;
-  cloud?: string | undefined;
+  /** Every server of the team, so Destroy / Remove / Drain can name apps with nowhere else to go. */
+  peers: readonly Server[];
+  cloud?: Cloud | undefined;
+  edge?: Edge | undefined;
   onChanged: () => void;
   onRemoved: (said: string) => void;
 }
 
-export function ServerRow({ server, cloud, onChanged, onRemoved }: RowProps) {
+export function ServerRow({ server, peers, cloud, edge, onChanged, onRemoved }: RowProps) {
   const [installed, setInstalled] = useState<ServerInstalled>();
   const room = roomOn(server);
-  const where = cloud ? `Made in ${server.host ?? cloud}` : server.host;
+  const provider = cloud?.provider;
+  const where = provider ? `Made in ${server.host ?? provider}` : server.host;
   const agent = server.agent_version !== "-" ? `agent ${server.agent_version}` : undefined;
   const running = server.status !== "not installed" && server.status !== "provisioning";
   // A draining server takes no new apps whatever its labels say, so it says nothing of what it takes.
@@ -205,18 +209,29 @@ export function ServerRow({ server, cloud, onChanged, onRemoved }: RowProps) {
       {server.ssh_key === "revoked" || (server.ssh_key === "held" && !server.add_key) ? (
         <SshKey server={server} onChanged={onChanged} />
       ) : null}
-      <div className="flex flex-wrap gap-2">
+      {/* Safe actions left; Destroy / Remove on their own row on a phone, and past a rule on a desktop, so they
+          cannot be fat-fingered next to Diagnose. */}
+      <div className="flex w-full flex-wrap items-center gap-2">
         <DiagnoseServer id={server.id} />
         {/* Only an active server with apps on it has something to move off. */}
         {(server.status === "online" || server.status === "offline") && (server.apps?.length ?? 0) > 0 ? (
-          <DrainServer id={server.id} onDrained={onRemoved} />
+          <DrainServer server={server} peers={peers} onDrained={onRemoved} />
         ) : null}
         {server.status === "draining" ? <UndrainServer id={server.id} onUndrained={onRemoved} /> : null}
-        {cloud ? (
-          <DestroyServer id={server.id} cloud={cloud} onDestroyed={onRemoved} />
-        ) : (
-          <RemoveServer id={server.id} onRemoved={onRemoved} />
-        )}
+        <div className="flex min-w-0 basis-full justify-end border-t border-border pt-3 sm:ml-auto sm:basis-auto sm:border-l sm:border-t-0 sm:pl-3 sm:pt-0">
+          {provider && cloud ? (
+            <DestroyServer
+              server={server}
+              peers={peers}
+              cloud={provider}
+              cloudAccount={cloud}
+              edge={edge}
+              onDestroyed={onRemoved}
+            />
+          ) : (
+            <RemoveServer server={server} peers={peers} onRemoved={onRemoved} />
+          )}
+        </div>
       </div>
     </li>
   );

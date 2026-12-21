@@ -31,10 +31,16 @@ When("I let in {string}", async ({ page }, who: string) => {
 
 When("I stop letting in {string}", async ({ page }, who: string) => {
   await reveal(page, "Change who may open previews");
-  await page.getByRole("button", { name: `Stop letting in ${who}` }).click();
+  await startConfirming(page, "Stop letting in", who);
+  await typeAndConfirm(page, "Stop letting in", who);
 });
 
 When("I press {string}", async ({ page }, name: string) => {
+  if (name === "Turn share links off") {
+    await startConfirming(page, "Turn share links off", "share-links", "Turn share links off");
+    await typeAndConfirm(page, "Turn share links off", "share-links", "Turn share links off");
+    return;
+  }
   await page.getByRole("button", { name, exact: true }).click();
 });
 

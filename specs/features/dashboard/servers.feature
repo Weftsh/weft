@@ -80,7 +80,8 @@ Feature: The dashboard: a team's servers
     Given a server "srv_gone" with 256 MB has called in
     When I open the servers signed in as "octocat"
     And I start removing "srv_gone"
-    Then removing stays shut until "srv_gone" is typed
+    Then the remove dialog says Weft leaves the machine and only takes itself off
+    And removing stays shut until "srv_gone" is typed
     When I type "srv_gone" and remove it
     Then I see "Removed srv_gone: its agent is answered no more."
     And what removing it said shows "sudo weft-uninstall" as code, as the API wrote it between backticks
@@ -92,7 +93,8 @@ Feature: The dashboard: a team's servers
     When I open the servers signed in as "octocat"
     Then the server "srv_drained" is "online", running "drains"
     When I start draining "srv_drained"
-    Then draining stays shut until "srv_drained" is typed
+    Then the drain dialog names "drains" as an app that will move
+    And draining stays shut until "srv_drained" is typed
     When I type "srv_drained" and drain it
     Then I see "Moving drains from srv_drained to srv_browser."
     And the API lists "srv_drained" as "draining"

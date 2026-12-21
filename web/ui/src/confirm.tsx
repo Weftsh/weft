@@ -3,7 +3,8 @@
 // Asking before something that cannot be undone (decision 0042, rules for browser agents): the dialog says what
 // goes, and its button opens only once the thing's name is typed. The button carries `data-agent-confirm`, so the
 // UI SDK's agent bridge leaves it to a person. The work runs inside the dialog: it stays open, the button pending,
-// until the API answers, and says why when it refuses.
+// until the API answers, and says why when it refuses. A destroy may pass `details` (the exact impact) and a danger
+// trigger so it cannot sit beside a safe action as a plain ghost button.
 
 import {
   AlertDialog,
@@ -16,9 +17,9 @@ import {
 } from "@ui-sdk/react/alert-dialog";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
-import { buttonClass } from "./button.tsx";
+import { buttonClass, type ButtonVariant } from "./button.tsx";
 import { cx } from "./cx.ts";
 import { inputClass } from "./field.tsx";
 import { Words } from "./words.tsx";
@@ -32,14 +33,34 @@ export interface ConfirmProps {
   /** What happens, in a sentence: it is also what a browser agent is told needs a person. */
   readonly consequence: string;
   readonly action: () => Promise<unknown>;
+  /** Exact impact above the consequence: apps, infrastructure, billing. */
+  readonly details?: ReactNode;
+  /** Trigger look; ghost by default. Use danger for irreversible destroys. */
+  readonly triggerVariant?: ButtonVariant;
+  /** Accessible name of the trigger; defaults to `${verb} ${subject}`. */
+  readonly name?: string;
+  /** Confirm button label; defaults to `${verb} ${subject}`. */
+  readonly confirmLabel?: string;
 }
 
-export function Confirm({ verb, subject, title, consequence, action }: ConfirmProps) {
+export function Confirm({
+  verb,
+  subject,
+  title,
+  consequence,
+  action,
+  details,
+  triggerVariant = "ghost",
+  name,
+  confirmLabel,
+}: ConfirmProps) {
   const [typed, setTyped] = useState("");
   const ready = typed === subject;
+  const triggerName = name ?? `${verb} ${subject}`;
+  const confirmName = confirmLabel ?? `${verb} ${subject}`;
   return (
     <AlertDialog pendingAnnouncement={`${verb} ${subject}…`} onOpenChange={(open) => open && setTyped("")}>
-      <AlertDialogTrigger className={buttonClass("ghost", "sm")} aria-label={`${verb} ${subject}`}>
+      <AlertDialogTrigger className={buttonClass(triggerVariant, "sm")} aria-label={triggerName}>
         {verb}
       </AlertDialogTrigger>
       <AlertDialogBackdrop className="fixed inset-0 bg-black/40" />
@@ -49,8 +70,9 @@ export function Confirm({ verb, subject, title, consequence, action }: ConfirmPr
           "rounded-lg border border-border bg-card p-6 text-foreground shadow-lg",
         )}
       >
-        <div className="grid gap-2">
+        <div className="grid gap-3">
           <AlertDialogTitle className="text-lg font-semibold">{title}</AlertDialogTitle>
+          {details ? <div className="text-sm text-muted-foreground">{details}</div> : null}
           <AlertDialogDescription className="text-sm text-muted-foreground">{consequence}</AlertDialogDescription>
         </div>
         <Field className="grid gap-1.5">
@@ -80,7 +102,7 @@ export function Confirm({ verb, subject, title, consequence, action }: ConfirmPr
               <div className="flex flex-wrap justify-end gap-2">
                 <AlertDialogClose className={buttonClass("secondary")}>Cancel</AlertDialogClose>
                 <button {...props} className={buttonClass("danger")}>
-                  {state.pending ? `${verb}…` : `${verb} ${subject}`}
+                  {state.pending ? `${confirmName}…` : confirmName}
                 </button>
               </div>
             </div>

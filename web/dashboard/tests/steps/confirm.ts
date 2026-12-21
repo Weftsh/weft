@@ -11,8 +11,13 @@ const { When, Then } = createBdd(test);
 
 const dialog = (page: Page) => page.getByRole("alertdialog");
 
-export async function startConfirming(page: Page, verb: string, subject: string): Promise<void> {
-  await page.getByRole("button", { name: `${verb} ${subject}` }).click();
+export async function startConfirming(
+  page: Page,
+  verb: string,
+  subject: string,
+  triggerName = `${verb} ${subject}`,
+): Promise<void> {
+  await page.getByRole("button", { name: triggerName }).click();
   await expect(dialog(page)).toBeVisible();
   await expect.poll(() => onScreen(page), { message: "the dialog lies wholly on screen" }).toBe(true);
 }
@@ -26,16 +31,24 @@ async function onScreen(page: Page): Promise<boolean> {
   return box.x >= 0 && box.y >= 0 && box.x + box.width <= window.width && box.y + box.height <= window.height;
 }
 
-export async function typeAndConfirm(page: Page, verb: string, subject: string): Promise<void> {
+export async function typeAndConfirm(
+  page: Page,
+  verb: string,
+  subject: string,
+  confirmName = `${verb} ${subject}`,
+): Promise<void> {
   await dialog(page).getByLabel(`Type ${subject} to confirm`).fill(subject);
-  await dialog(page)
-    .getByRole("button", { name: `${verb} ${subject}` })
-    .click();
+  await dialog(page).getByRole("button", { name: confirmName }).click();
   await expect(dialog(page)).toHaveCount(0);
 }
 
-export async function staysShutUntilTyped(page: Page, verb: string, subject: string): Promise<void> {
-  const button = dialog(page).getByRole("button", { name: `${verb} ${subject}` });
+export async function staysShutUntilTyped(
+  page: Page,
+  verb: string,
+  subject: string,
+  confirmName = `${verb} ${subject}`,
+): Promise<void> {
+  const button = dialog(page).getByRole("button", { name: confirmName });
   const typed = dialog(page).getByLabel(`Type ${subject} to confirm`);
   await expect(button).toBeDisabled();
   await typed.fill(subject.slice(0, -1));
@@ -60,4 +73,11 @@ Then("removing stays shut until {string} is typed", async ({ page }, subject: st
 Then("removing is marked for a person to confirm", async ({ page }) => {
   const remove = dialog(page).getByRole("button", { name: /^Remove / });
   await expect(remove).toHaveAttribute("data-agent-confirm", /\w/);
+});
+
+Then("the remove dialog says Weft leaves the machine and only takes itself off", async ({ page }) => {
+  const open = dialog(page);
+  await expect(open.getByText("Infrastructure")).toBeVisible();
+  await expect(open.getByText(/does not delete the VM/)).toBeVisible();
+  await expect(open.getByText("Billing")).toBeVisible();
 });

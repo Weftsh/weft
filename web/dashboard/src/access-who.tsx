@@ -1,12 +1,12 @@
 "use client";
 
 // Who may open a project's previews, opened from their row on the Access tab: each one the policy names (share
-// links have a row of their own), with a button to stop letting them in, and a form to let someone else in, as `weft
+// links have a row of their own), with a confirm to stop letting them in, and a form to let someone else in, as `weft
 // access allow` and `weft access deny` do. Whoever is signed in is checked again on
 // their next request, so stopping someone takes effect at once.
 
 import { call } from "@weft/sdk";
-import { Button, Notice, TextField, Words } from "@weft/ui";
+import { Button, Confirm, Notice, TextField, Words } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
 import { describeGrantee } from "./grantees.ts";
@@ -91,9 +91,14 @@ export function AccessWho({
                 <p className="text-sm">{describeGrantee(who)}</p>
                 <p className="break-all font-mono text-xs text-muted-foreground">{who}</p>
               </div>
-              <Button size="sm" variant="ghost" onClick={deny(who)} aria-label={`Stop letting in ${who}`}>
-                Stop letting in
-              </Button>
+              <Confirm
+                verb="Stop letting in"
+                subject={who}
+                title={`Stop letting in ${who}?`}
+                consequence={`${describeGrantee(who)} (${who}) can no longer open ${name}'s previews. Anyone already signed in is checked again on their next request.`}
+                triggerVariant="danger"
+                action={deny(who)}
+              />
             </li>
           ))}
         </ul>
