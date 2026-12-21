@@ -55,13 +55,24 @@ async fn get(world: &Weft, host: &str, got: &mut Vec<u8>, stage: &mut &'static s
     *stage = "no whole answer";
     let mut buffer = [0u8; 4096];
     loop {
-        let read = stream.read(&mut buffer).await.unwrap();
-        if read == 0 {
-            return;
+        match stream.read(&mut buffer).await {
+            Ok(0) => return,
+            Ok(read) => got.extend_from_slice(buffer.get(..read).expect("read past buffer")),
+            Err(error) if answer_ended(&error, got) => return,
+            Err(error) => panic!("GET https://{host}/ failed after {stage}: {error}"),
         }
-        got.extend_from_slice(buffer.get(..read).unwrap());
     }
 }
+
+/// `Connection: close` often ends with a TCP FIN and no TLS close_notify; rustls then reports UnexpectedEof
+/// after the HTTP answer is already in `got` (CI run 50895617272 under load).
+fn answer_ended(error: &std::io::Error, got: &[u8]) -> bool {
+    error.kind() == std::io::ErrorKind::UnexpectedEof && !got.is_empty()
+}
+
+#[cfg(test)]
+#[path = "https_tests.rs"]
+mod tests;
 
 #[then(expr = "{string} answers over HTTPS with {string}")]
 async fn answers_over_https(world: &mut Weft, host: String, body: String) {

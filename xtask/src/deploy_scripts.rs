@@ -1,5 +1,7 @@
 //! Static syntax checks for the production deploy scripts under `.github/deploy/`, and that install /
 //! deploy pack, validate, reload and roll back the weft-sh Caddyfile, and heal/verify `/etc/weft`.
+//! Also runs the shared helpers under `tools/lib/` (`tools_lib`): `bash -n` and every `*_test.sh`
+//! (decision 0208), so those smoke tests cannot sit green while broken.
 
 use std::path::Path;
 use std::process::Command;
@@ -64,13 +66,15 @@ const VERIFY_NEEDLES: &[&str] = &[
 ];
 
 /// Runs `bash -n` on every `.sh` script in `.github/deploy/` so syntax errors fail the static checks,
-/// and holds install.sh / deploy.yml / etc-weft.sh to packing, validating, reloading, healing and verifying.
+/// holds install.sh / deploy.yml / etc-weft.sh to packing, validating, reloading, healing and verifying,
+/// and runs the `tools/lib/` helpers' syntax and `*_test.sh` smoke checks (decision 0208).
 pub(crate) fn shape(root: &Path) -> Vec<String> {
     let mut problems = bash_syntax(root);
     problems.extend(file_has(root, INSTALL, INSTALL_NEEDLES));
     problems.extend(file_has(root, ETC_WEFT, ETC_WEFT_NEEDLES));
     problems.extend(file_has(root, DEPLOY_YML, DEPLOY_NEEDLES));
     problems.extend(file_has(root, VERIFY_LIVE, VERIFY_NEEDLES));
+    problems.extend(crate::tools_lib::shape(root));
     problems
 }
 

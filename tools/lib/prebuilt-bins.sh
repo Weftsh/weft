@@ -37,7 +37,6 @@ weft_release_bins() {
     esac
   done
   echo "building this tree as a release" >&2
-  # shellcheck disable=SC2086
   (cd "$ROOT" && cargo build --release --locked -q "${packages[@]}")
   printf '%s\n' "${CARGO_TARGET_DIR:-$ROOT/target}/release"
 }

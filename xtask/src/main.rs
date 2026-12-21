@@ -30,6 +30,7 @@ mod site;
 mod specs;
 mod tlc;
 mod tool_hosts;
+mod tools_lib;
 mod tools_proxy;
 mod upgrade_wiring;
 mod web_graph;

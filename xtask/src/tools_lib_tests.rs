@@ -1,0 +1,58 @@
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use super::shape;
+
+fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
+}
+
+fn temp_dir(label: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "xtask-tools-lib-{label}-{}-{}",
+        std::process::id(),
+        SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos()
+    ));
+    std::fs::create_dir_all(dir.join("tools/lib")).unwrap();
+    dir
+}
+
+#[test]
+fn passes_the_repos_own_tools_lib() {
+    assert_eq!(shape(&repo_root()), Vec::<String>::new());
+}
+
+#[test]
+fn catches_a_syntax_error_in_tools_lib() {
+    let root = temp_dir("syntax");
+    std::fs::write(root.join("tools/lib/broken.sh"), "if true\n  echo hi\n").unwrap();
+    let found = shape(&root);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("bash -n failed"), "{found:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn catches_a_failing_tools_lib_test_script() {
+    let root = temp_dir("failing-test");
+    std::fs::write(root.join("tools/lib/ok.sh"), "echo ok\n").unwrap();
+    std::fs::write(
+        root.join("tools/lib/ok_test.sh"),
+        "#!/usr/bin/env bash\necho 'deliberate failure' >&2\nexit 1\n",
+    )
+    .unwrap();
+    let found = shape(&root);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("ok_test.sh"), "{found:?}");
+    assert!(found[0].contains("deliberate failure") || found[0].contains("exited"), "{found:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_passing_tools_lib_test_script_is_silent() {
+    let root = temp_dir("passing-test");
+    std::fs::write(root.join("tools/lib/helper.sh"), "true\n").unwrap();
+    std::fs::write(root.join("tools/lib/helper_test.sh"), "#!/usr/bin/env bash\nexit 0\n").unwrap();
+    assert_eq!(shape(&root), Vec::<String>::new());
+    let _ = std::fs::remove_dir_all(&root);
+}

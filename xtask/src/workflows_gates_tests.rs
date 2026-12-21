@@ -1,0 +1,185 @@
+//! Fixtures for CI's required `gates` aggregator and npm Trusted Publishing OIDC (decisions 0208, 0105).
+
+use super::jobs::{ci_gates_problems, npm_oidc_problems, problems as job_problems};
+use super::shape;
+use std::path::Path;
+
+const GOOD_CI: &str = r#"
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    steps:
+      - run: true
+  rust:
+    needs: plan
+    steps:
+      - run: true
+  site:
+    needs: plan
+    if: needs.plan.outputs.site == 'true'
+    steps:
+      - run: true
+  gates:
+    if: always() && !cancelled()
+    needs: [plan, rust, site]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every CI leg green
+        env:
+          PLAN: ${{ needs.plan.result }}
+          RUST: ${{ needs.rust.result }}
+          SITE: ${{ needs.site.result }}
+        run: |
+          [ "$PLAN" = success ]
+          [ "$RUST" = success ]
+          [ "$SITE" = success ] || [ "$SITE" = skipped ]
+"#;
+
+const GOOD_NPM: &str = r#"
+jobs:
+  npm:
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: web/.node-version
+      - run: npm publish --provenance --access public
+"#;
+
+#[test]
+fn passes_the_repos_own_workflows_including_ci_and_release() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    assert_eq!(shape(&root), Vec::<String>::new());
+}
+
+#[test]
+fn passes_a_complete_gates_aggregator() {
+    assert_eq!(ci_gates_problems(GOOD_CI), Vec::new());
+}
+
+#[test]
+fn rejects_gates_without_always_cancelled() {
+    let text = GOOD_CI.replace("if: always() && !cancelled()", "if: always()");
+    let found = ci_gates_problems(&text);
+    assert!(found.iter().any(|(_, p)| p.contains("always() && !cancelled()")), "{found:?}");
+}
+
+#[test]
+fn rejects_gates_missing_a_needed_job() {
+    let text = GOOD_CI.replace("needs: [plan, rust, site]", "needs: [plan, rust]");
+    let found = ci_gates_problems(&text);
+    assert!(found.iter().any(|(_, p)| p.contains("gates.needs is missing `site`")), "{found:?}");
+}
+
+#[test]
+fn rejects_gates_that_omit_a_jobs_result_check() {
+    let text = GOOD_CI.replace("SITE: ${{ needs.site.result }}\n", "");
+    let found = ci_gates_problems(&text);
+    assert!(found.iter().any(|(_, p)| p.contains("needs.site.result")), "{found:?}");
+}
+
+#[test]
+fn rejects_ci_without_a_gates_job() {
+    let text = "jobs:\n  plan:\n    steps:\n      - run: true\n";
+    let found = ci_gates_problems(text);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].1.contains("no `gates` job"), "{found:?}");
+}
+
+#[test]
+fn passes_a_clean_oidc_npm_publish_job() {
+    assert_eq!(npm_oidc_problems(GOOD_NPM), Vec::new());
+}
+
+#[test]
+fn ignores_id_token_jobs_that_do_not_npm_publish() {
+    let text = r#"
+jobs:
+  publish:
+    permissions:
+      id-token: write
+    steps:
+      - run: echo sigstore only
+"#;
+    assert_eq!(npm_oidc_problems(text), Vec::new());
+}
+
+#[test]
+fn rejects_setup_node_registry_url_on_oidc_publish() {
+    let text = GOOD_NPM.replace(
+        "node-version-file: web/.node-version",
+        "node-version-file: web/.node-version\n          registry-url: https://registry.npmjs.org",
+    );
+    let found = npm_oidc_problems(&text);
+    assert!(found.iter().any(|(_, p)| p.contains("registry-url")), "{found:?}");
+}
+
+#[test]
+fn rejects_setup_node_cache_on_oidc_publish() {
+    let text = GOOD_NPM.replace(
+        "node-version-file: web/.node-version",
+        "node-version-file: web/.node-version\n          cache: npm",
+    );
+    let found = npm_oidc_problems(&text);
+    assert!(found.iter().any(|(_, p)| p.contains("`cache:`")), "{found:?}");
+}
+
+#[test]
+fn rejects_node_auth_token_on_oidc_publish() {
+    let text = GOOD_NPM.replace(
+        "- run: npm publish --provenance --access public",
+        "- env:\n          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}\n        run: npm publish --provenance --access public",
+    );
+    let found = npm_oidc_problems(&text);
+    assert!(found.iter().any(|(_, p)| p.contains("NODE_AUTH_TOKEN")), "{found:?}");
+}
+
+#[test]
+fn rejects_npm_token_on_oidc_publish() {
+    let text = r#"
+jobs:
+  npm:
+    permissions:
+      id-token: write
+    env:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: npm publish
+"#;
+    let found = npm_oidc_problems(text);
+    assert!(found.iter().any(|(_, p)| p.contains("NPM_TOKEN")), "{found:?}");
+}
+
+#[test]
+fn rejects_continue_on_error_on_npm_publish() {
+    let text = GOOD_NPM.replace(
+        "- run: npm publish --provenance --access public",
+        "- continue-on-error: true\n        run: npm publish --provenance --access public",
+    );
+    let found = npm_oidc_problems(&text);
+    assert!(found.iter().any(|(_, p)| p.contains("continue-on-error")), "{found:?}");
+}
+
+#[test]
+fn rejects_soft_pass_npm_publish() {
+    let text = GOOD_NPM.replace(
+        "npm publish --provenance --access public",
+        "npm publish --provenance --access public || true",
+    );
+    let found = npm_oidc_problems(&text);
+    assert!(found.iter().any(|(_, p)| p.contains("|| true")), "{found:?}");
+}
+
+#[test]
+fn job_problems_only_applies_ci_gates_to_ci_yml() {
+    // A non-ci workflow may have a differently shaped gates job; only ci.yml is held to the aggregator rule.
+    let other = "jobs:\n  gates:\n    steps:\n      - run: true\n";
+    assert_eq!(job_problems("release.yml", other), Vec::new());
+    assert!(!job_problems("ci.yml", other).is_empty());
+}
