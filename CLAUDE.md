@@ -676,6 +676,9 @@ down gets paid for again.
   the step those tests extract once ended at `tmp="$(mktemp -d)"`, and decision 0202 put `pasta_keeps_tcp_alive`
   (and pasta's AppArmor) in that range, so the apt mock hit the real host. Cut the step at `pasta_keeps_tcp_alive`;
   keepalive and AppArmor have their own tests.
+- `https.feature`'s "answers over HTTPS" panicked `UnexpectedEof` / missing TLS close_notify under load (run
+  50895617272): the step asks `Connection: close`, and rustls treats a FIN without close_notify as an error once
+  the HTTP body is already read. `https_get` treats that UnexpectedEof as end-of-stream when bytes have arrived.
 
 ## Map
 
