@@ -95,6 +95,8 @@ fn deployment(id: &str, branch: &str, status: DeploymentStatus, production: bool
         id: id.to_owned(),
         branch: branch.to_owned(),
         commit: None,
+        commit_title: None,
+        commit_body: None,
         status,
         error: None,
         skipped: None,

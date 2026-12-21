@@ -25,6 +25,7 @@ impl DeploymentStore for MemoryDeployments {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)] // mirrors DeploymentStore::set_status
     async fn set_status(
         &self,
         project: &ProjectId,
@@ -33,6 +34,7 @@ impl DeploymentStore for MemoryDeployments {
         failure: Option<String>,
         warnings: Vec<String>,
         commit: Option<String>,
+        commit_message: Option<String>,
     ) -> Result<(), DeploymentStoreError> {
         let mut data = lock(&self.0);
         let found =
@@ -42,6 +44,7 @@ impl DeploymentStore for MemoryDeployments {
         found.failure = failure;
         found.warnings = warnings;
         found.commit = found.commit.take().or(commit);
+        found.commit_message = found.commit_message.take().or(commit_message);
         Ok(())
     }
 

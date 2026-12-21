@@ -24,7 +24,7 @@ async fn built(app: &Router, state: &State, branch: &str) -> String {
     let id = RevisionId::parse(started["id"].as_str().unwrap()).unwrap();
     state
         .deployments()
-        .finish(&project.id, &id, weft_domain::BuildEnd::Ready, Vec::new(), None)
+        .finish(&project.id, &id, weft_domain::BuildEnd::Ready, Vec::new(), None, None)
         .await
         .unwrap();
     id.to_string()
@@ -59,7 +59,7 @@ async fn a_new_production_branch_applies_from_the_next_deploy() {
     let before = RevisionId::parse(before["id"].as_str().unwrap()).unwrap();
     state
         .deployments()
-        .finish(&project.id, &before, weft_domain::BuildEnd::Ready, Vec::new(), None)
+        .finish(&project.id, &before, weft_domain::BuildEnd::Ready, Vec::new(), None, None)
         .await
         .unwrap();
     assert_eq!(production(&app).await, json!(main), "made as a preview, it stays one");

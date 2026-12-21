@@ -20,11 +20,13 @@ type Row = (
     Option<String>,
     Option<String>,
     Option<String>,
+    Option<String>,
 );
 /// The columns a revision is read from, as a macro so every query stays a literal `concat!` builds.
 macro_rules! columns {
     () => {
-        "id, project, branch, commit_sha, status, failure, warnings, created_at, environment, running, smoke, github"
+        "id, project, branch, commit_sha, status, failure, warnings, created_at, environment, running, smoke, github, \
+         commit_message"
     };
 }
 
@@ -32,7 +34,7 @@ macro_rules! columns {
 macro_rules! joined_columns {
     () => {
         "r.id, r.project, r.branch, r.commit_sha, r.status, r.failure, r.warnings, r.created_at, r.environment, r.running, \
-         r.smoke, r.github"
+         r.smoke, r.github, r.commit_message"
     };
 }
 
@@ -65,7 +67,21 @@ fn status_text(status: RevisionStatus) -> &'static str {
 }
 
 fn revision(
-    (id, project, branch, commit, status, failure, warnings, created_at, environment, running, smoke, github): Row,
+    (
+        id,
+        project,
+        branch,
+        commit,
+        status,
+        failure,
+        warnings,
+        created_at,
+        environment,
+        running,
+        smoke,
+        github,
+        commit_message,
+    ): Row,
 ) -> Result<Revision, DeploymentStoreError> {
     let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("revisions", e));
     Ok(Revision {
@@ -74,6 +90,7 @@ fn revision(
         environment: crate::environment(environment.as_deref(), &branch).map_err(|e| bad(&e))?,
         branch,
         commit,
+        commit_message,
         status: match status.as_str() {
             "building" => RevisionStatus::Building,
             "ready" => RevisionStatus::Ready,
@@ -98,7 +115,7 @@ impl DeploymentStore for PgStores {
         sqlx::query(concat!(
             "INSERT INTO revisions (",
             columns!(),
-            ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)"
+            ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)"
         ))
         .bind(r.id.as_str())
         .bind(r.project.as_str())
@@ -112,12 +129,14 @@ impl DeploymentStore for PgStores {
         .bind(r.running.as_ref().map(json).transpose()?)
         .bind(r.smoke.as_ref().map(smoke_json).transpose()?)
         .bind(r.github.as_ref().map(github_json).transpose()?)
+        .bind(&r.commit_message)
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)] // mirrors DeploymentStore::set_status
     async fn set_status(
         &self,
         project: &ProjectId,
@@ -126,10 +145,12 @@ impl DeploymentStore for PgStores {
         failure: Option<String>,
         warnings: Vec<String>,
         commit: Option<String>,
+        commit_message: Option<String>,
     ) -> Result<(), DeploymentStoreError> {
         let done = sqlx::query(
             "UPDATE revisions SET status = $3, failure = $4, warnings = $5, \
-             commit_sha = COALESCE(commit_sha, $6) WHERE project = $1 AND id = $2",
+             commit_sha = COALESCE(commit_sha, $6), commit_message = COALESCE(commit_message, $7) \
+             WHERE project = $1 AND id = $2",
         )
         .bind(project.as_str())
         .bind(revision.as_str())
@@ -137,6 +158,7 @@ impl DeploymentStore for PgStores {
         .bind(failure)
         .bind(warnings)
         .bind(commit)
+        .bind(commit_message)
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;

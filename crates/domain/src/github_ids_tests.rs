@@ -9,6 +9,7 @@ fn revision(id: &str, branch: &str, commit: Option<&str>, at: u64, github: Optio
         branch: branch.to_owned(),
         environment: crate::env::EnvTarget::Production,
         commit: commit.map(ToOwned::to_owned),
+        commit_message: None,
         status: RevisionStatus::Ready,
         failure: None,
         warnings: Vec::new(),

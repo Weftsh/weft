@@ -6,24 +6,25 @@ use super::*;
 fn deploys_a_pushed_commit_once_however_often_it_is_delivered() {
     let world = World::new();
     let first =
-        block_on(world.builds().deploy_push(&project(), "feature/x", PUSHED, GitHubIds::default())).unwrap();
+        block_on(world.builds().deploy_push(&project(), "feature/x", PUSHED, GitHubIds::default(), None))
+            .unwrap();
     let (revision, job) = first.expect("the first delivery deploys");
     assert_eq!(revision.commit.as_deref(), Some(PUSHED));
     let JobKind::Build { commit, .. } = &job.kind else { panic!("a build") };
     assert_eq!(commit.as_deref(), Some(PUSHED));
     assert!(
-        block_on(world.builds().deploy_push(&project(), "feature/x", PUSHED, GitHubIds::default()))
+        block_on(world.builds().deploy_push(&project(), "feature/x", PUSHED, GitHubIds::default(), None))
             .unwrap()
             .is_none()
     );
     // The same commit on another branch, or the next commit, is a deploy of its own.
     assert!(
-        block_on(world.builds().deploy_push(&project(), "main", PUSHED, GitHubIds::default()))
+        block_on(world.builds().deploy_push(&project(), "main", PUSHED, GitHubIds::default(), None))
             .unwrap()
             .is_some()
     );
     assert!(
-        block_on(world.builds().deploy_push(&project(), "feature/x", NEXT, GitHubIds::default()))
+        block_on(world.builds().deploy_push(&project(), "feature/x", NEXT, GitHubIds::default(), None))
             .unwrap()
             .is_some()
     );
@@ -32,9 +33,10 @@ fn deploys_a_pushed_commit_once_however_often_it_is_delivered() {
 #[test]
 fn deploys_a_pushed_commit_again_after_it_failed() {
     let world = World::new();
-    let (_, job) = block_on(world.builds().deploy_push(&project(), "main", PUSHED, GitHubIds::default()))
-        .unwrap()
-        .unwrap();
+    let (_, job) =
+        block_on(world.builds().deploy_push(&project(), "main", PUSHED, GitHubIds::default(), None))
+            .unwrap()
+            .unwrap();
     let claimed = block_on(world.builds().claim(&server("s1"), &TeamId::first(), |_| true)).unwrap().unwrap();
     assert_eq!(claimed.id, job.id);
     block_on(world.builds().report(
@@ -43,10 +45,11 @@ fn deploys_a_pushed_commit_again_after_it_failed() {
         BuildEnd::Failed("flaky".into()),
         Vec::new(),
         None,
+        None,
     ))
     .unwrap();
     assert!(
-        block_on(world.builds().deploy_push(&project(), "main", PUSHED, GitHubIds::default()))
+        block_on(world.builds().deploy_push(&project(), "main", PUSHED, GitHubIds::default(), None))
             .unwrap()
             .is_some()
     );
@@ -54,7 +57,7 @@ fn deploys_a_pushed_commit_again_after_it_failed() {
 
 /// A push of `commit` to `branch`, as GitHub said it, and the revision it made.
 fn push(world: &World, branch: &str, commit: &str, said: GitHubIds) -> Revision {
-    block_on(world.builds().deploy_push(&project(), branch, commit, said)).unwrap().unwrap().0
+    block_on(world.builds().deploy_push(&project(), branch, commit, said, None)).unwrap().unwrap().0
 }
 
 #[test]
@@ -88,4 +91,42 @@ fn a_project_no_push_reached_says_nothing_of_github() {
     assert_eq!(asked.github, None);
     let said = push(&world, "main", NEXT, GitHubIds::default());
     assert_eq!(said.github, Some(GitHubIds::default()), "a push that said nothing is still GitHub's");
+}
+
+#[test]
+fn a_push_keeps_the_commits_message_and_a_redeploy_of_that_commit_keeps_it_too() {
+    let world = World::new();
+    let message = "Fix the cart\n\nIt dropped the last item.";
+    let (pushed, _) =
+        block_on(world.builds().deploy_push(&project(), "main", PUSHED, GitHubIds::default(), Some(message)))
+            .unwrap()
+            .unwrap();
+    assert_eq!(pushed.commit_message.as_deref(), Some("Fix the cart\n\nIt dropped the last item."));
+    let (again, _) = block_on(world.builds().deploy(&project(), "main", Some(PUSHED.to_owned()))).unwrap();
+    assert_eq!(
+        again.commit_message.as_deref(),
+        Some("Fix the cart\n\nIt dropped the last item."),
+        "a redeploy of the same commit keeps the message the push kept"
+    );
+}
+
+#[test]
+fn a_build_report_fills_in_a_message_the_push_did_not_say() {
+    let world = World::new();
+    let (_, job) =
+        block_on(world.builds().deploy_push(&project(), "main", PUSHED, GitHubIds::default(), None))
+            .unwrap()
+            .unwrap();
+    let claimed = block_on(world.builds().claim(&server("s1"), &TeamId::first(), |_| true)).unwrap().unwrap();
+    assert_eq!(claimed.id, job.id);
+    let finished = block_on(world.builds().report(
+        &job.id,
+        &server("s1"),
+        BuildEnd::Ready,
+        Vec::new(),
+        Some(PUSHED.to_owned()),
+        Some("Bump deps\n\nLockfile only.".into()),
+    ))
+    .unwrap();
+    assert_eq!(finished.commit_message.as_deref(), Some("Bump deps\n\nLockfile only."));
 }

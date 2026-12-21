@@ -977,6 +977,20 @@
               "null"
             ]
           },
+          "commit_body": {
+            "description": "The rest of the commit message after the subject, when there is one (decision 0199).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "commit_title": {
+            "description": "The commit's subject line (first line of its message), when known (decision 0199).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "created_at": {
             "format": "int64",
             "minimum": 0,

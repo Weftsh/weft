@@ -47,8 +47,9 @@ pub trait DeploymentStore: Send + Sync {
     ) -> impl Future<Output = Result<(), DeploymentStoreError>> + Send;
 
     /// Records how a build ended: why it failed when it did, what its configuration asked for that Weft did not
-    /// do, and the commit it was built from. A revision's commit, once known, never changes: `commit` is kept
-    /// only when the revision has none.
+    /// do, the commit it was built from, and that commit's message when said (decision 0199). A revision's commit
+    /// and message, once known, never change: each is kept only when the revision has none.
+    #[allow(clippy::too_many_arguments)] // status, failure, warnings, commit and message stay named for each adapter
     fn set_status(
         &self,
         project: &ProjectId,
@@ -57,6 +58,7 @@ pub trait DeploymentStore: Send + Sync {
         failure: Option<String>,
         warnings: Vec<String>,
         commit: Option<String>,
+        commit_message: Option<String>,
     ) -> impl Future<Output = Result<(), DeploymentStoreError>> + Send;
 
     /// Records what a revision's build found it runs (decision 0080), in place of what was recorded before.

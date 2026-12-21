@@ -23,6 +23,7 @@ mod build_hook;
 mod build_policy;
 pub mod build_system;
 pub mod builds;
+mod builds_kept;
 pub mod bypass;
 pub mod challenges;
 pub mod cloud_errors;

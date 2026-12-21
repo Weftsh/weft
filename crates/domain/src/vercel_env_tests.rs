@@ -208,6 +208,7 @@ fn revision(id: &str, branch: &str, commit: Option<&str>, status: RevisionStatus
         branch: branch.to_owned(),
         environment: crate::env::EnvTarget::Production,
         commit: commit.map(ToOwned::to_owned),
+        commit_message: None,
         status,
         failure: None,
         warnings: Vec::new(),

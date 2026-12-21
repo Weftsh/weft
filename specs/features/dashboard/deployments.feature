@@ -139,6 +139,23 @@ Feature: The dashboard: a project's deployments
     When I open the newest deployment's configuration warnings
     Then its warnings list "regions: Weft runs every app on the team's own servers"
 
+  Scenario: A deployment shows its commit title beside the SHA, and opens the description only when there is one
+    Given the team has a project "notes" from "acme/notes"
+    And a server is connected
+    And "notes" has a ready deployment of "main" whose commit "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" says "Fix the cart" with description "It dropped the last item."
+    And "notes" has a ready deployment of "main" whose commit "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" says only "Bump deps"
+    When I open the project "notes" signed in as "octocat" watching for page errors
+    Then the newest deployment shows commit "bbbbbbb" titled "Bump deps"
+    And the newest deployment offers no commit description
+    And the deployment before the newest shows commit "aaaaaaa" titled "Fix the cart"
+    When I show the commit description on the deployment before the newest
+    Then that deployment shows the commit description "It dropped the last item."
+    When I hide the commit description on the deployment before the newest
+    Then that deployment hides the commit description
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways at 1280px or 375px
+    And the page held no console error, threw nothing, and no request answered 4xx or 5xx
+
   Scenario: A project that is not the team's is not found
     When I open the project "nowhere" signed in as "octocat"
     Then I see "no project called nowhere"

@@ -84,7 +84,11 @@ async fn github_pushes_with_its_ids(
     let mut payload = push(&format!("refs/heads/{branch}"), &commit, &repo);
     // What GitHub says of the push and git does not (decision 0142).
     payload["repository"]["id"] = id.into();
-    payload["head_commit"] = serde_json::json!({ "id": commit, "author": { "username": login } });
+    payload["head_commit"] = serde_json::json!({
+        "id": commit,
+        "message": "Pushed from the features harness",
+        "author": { "username": login }
+    });
     deliver(world, payload, WEBHOOK_SECRET).await;
 }
 

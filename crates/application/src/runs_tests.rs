@@ -45,7 +45,8 @@ impl World {
     fn deployed(&self, branch: &str, on: &str) -> RevisionId {
         let (revision, _) = block_on(self.builds().deploy(&project(), branch, None)).unwrap();
         let job = self.claim(on, true).unwrap();
-        block_on(self.builds().report(&job.id, &server(on), BuildEnd::Ready, Vec::new(), None)).unwrap();
+        block_on(self.builds().report(&job.id, &server(on), BuildEnd::Ready, Vec::new(), None, None))
+            .unwrap();
         revision.id
     }
 

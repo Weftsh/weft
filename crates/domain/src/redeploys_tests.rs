@@ -11,6 +11,7 @@ fn revision(id: &str, branch: &str, environment: EnvTarget, commit: Option<&str>
         branch: branch.to_owned(),
         environment,
         commit: commit.map(str::to_owned),
+        commit_message: None,
         status: RevisionStatus::Ready,
         failure: None,
         warnings: Vec::new(),

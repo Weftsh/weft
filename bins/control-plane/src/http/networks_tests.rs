@@ -122,7 +122,7 @@ async fn two_live_projects() -> axum::Router {
         let project = state.projects().get(&TeamId::first(), name).await.unwrap();
         let id = weft_domain::RevisionId::parse(started["id"].as_str().unwrap()).unwrap();
         let ready = weft_domain::BuildEnd::Ready;
-        state.deployments().finish(&project.id, &id, ready, Vec::new(), None).await.unwrap();
+        state.deployments().finish(&project.id, &id, ready, Vec::new(), None, None).await.unwrap();
     }
     app
 }
@@ -196,7 +196,7 @@ async fn lists_the_server_an_app_in_a_network_runs_on_with_its_routers_key() {
     let project = state.projects().get(&TeamId::first(), "web").await.unwrap();
     let id = weft_domain::RevisionId::parse(started["id"].as_str().unwrap()).unwrap();
     let ready = weft_domain::BuildEnd::Ready;
-    state.deployments().finish(&project.id, &id, ready, Vec::new(), None).await.unwrap();
+    state.deployments().finish(&project.id, &id, ready, Vec::new(), None, None).await.unwrap();
     authed(&app, Method::POST, "/v1/networks", Some(json!({"name": "shop"}))).await;
     authed(&app, Method::POST, "/v1/networks/shop/projects", Some(json!({"project": "web"}))).await;
     let asked = "/v1/agent/routes?server=srv_1";
