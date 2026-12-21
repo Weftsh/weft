@@ -3,9 +3,10 @@ use std::time::Duration;
 
 use weft_adapter_fakes::{ManualClock, MemoryActivity, MemoryDeployments, MemoryProjects, MemoryUptime};
 use weft_domain::{
-    AccessPolicy, Found, FreezePolicy, ProductionAlias, Project, ProjectId, ProjectSlug, RepoRef, Revision,
-    RevisionId, RevisionStatus, TeamId, Timestamp, UptimeStatus,
+    ACME_TLS_GRACE, ALERT_LEASE, AccessPolicy, EmailAddress, Found, FreezePolicy, ProductionAlias, Project,
+    ProjectId, ProjectSlug, RepoRef, Revision, RevisionId, RevisionStatus, TeamId, Timestamp, UptimeStatus,
 };
+use weft_ports::AlertStore;
 use weft_testkit::block_on;
 
 use super::*;
@@ -241,4 +242,76 @@ fn reads_no_address_for_a_project_with_no_production() {
     let report = block_on(world.uptime().read(&blog)).unwrap();
     assert_eq!(report.url, None);
     assert_eq!(report.answered, (0, 0));
+}
+
+fn tls_fail() -> Found {
+    Found::Failed {
+        why: "HTTPS at 203.0.113.1 has no certificate for shop.weft.test yet".into(),
+        took_ms: 40,
+    }
+}
+
+fn confirm_alerts(world: &World) {
+    let team = TeamId::parse("team_acme").unwrap();
+    let address = EmailAddress::parse("ops@example.com").unwrap();
+    let now = world.clock.now();
+    block_on(world.activity.add_address(&team, &address, "digest", now, now.plus(Duration::from_secs(3600))))
+        .unwrap();
+    assert!(block_on(world.activity.confirm("digest", now)).unwrap().is_some());
+}
+
+fn due_whats(world: &World) -> Vec<String> {
+    block_on(world.activity.claim_alerts(world.clock.now(), ALERT_LEASE, 10))
+        .unwrap()
+        .into_iter()
+        .map(|a| a.entry.what)
+        .collect()
+}
+
+#[test]
+fn first_deploy_tls_failure_within_acme_grace_is_logged_but_not_mailed_yet() {
+    let world = World::new();
+    confirm_alerts(&world);
+    let shop = world.project("prj_shop", "shop", true);
+    world.check(&shop, tls_fail());
+    world.check(&shop, tls_fail());
+    assert!(
+        world.log().iter().any(|line| line.contains("production is down") && line.contains("certificate")),
+        "probe state and activity still record the outage: {:?}",
+        world.log()
+    );
+    let due = due_whats(&world);
+    assert!(due.is_empty(), "mail waits for the ACME grace: {due:?}");
+}
+
+#[test]
+fn first_deploy_tls_failure_past_acme_grace_is_mailed() {
+    let world = World::new();
+    confirm_alerts(&world);
+    let shop = world.project("prj_shop", "shop", true);
+    let first = world.check(&shop, tls_fail()).unwrap().check.at;
+    world.check(&shop, tls_fail());
+    world.clock.advance(ACME_TLS_GRACE);
+    let whats = due_whats(&world);
+    assert_eq!(whats.len(), 1, "{whats:?}");
+    assert!(whats[0].contains("production is down"), "{whats:?}");
+    assert!(whats[0].contains("certificate"), "{whats:?}");
+    assert!(world.clock.now().since(first) >= ACME_TLS_GRACE);
+}
+
+#[test]
+fn first_deploy_tls_recovery_inside_grace_withdraws_the_deferred_mail() {
+    let world = World::new();
+    confirm_alerts(&world);
+    let shop = world.project("prj_shop", "shop", true);
+    world.check(&shop, tls_fail());
+    world.check(&shop, tls_fail());
+    world.check(&shop, status(200));
+    assert!(
+        world.log().iter().any(|line| line.contains("back up")),
+        "recovery is in the activity log: {:?}",
+        world.log()
+    );
+    world.clock.advance(ACME_TLS_GRACE);
+    assert!(due_whats(&world).is_empty(), "deferred down mail was withdrawn on recovery");
 }

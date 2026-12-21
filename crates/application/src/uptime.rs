@@ -4,12 +4,13 @@
 //! them: a minute's check is claimed in the store before it is made, and its result moves the standing there.
 
 use weft_domain::{
-    Activity, Check, DOWN_AFTER, KEPT_UPTIME_CHECKS, Project, UptimeChange, answered, check_minute,
-    in_minutes, production_host,
+    ACME_TLS_GRACE, Activity, Check, DOWN_AFTER, KEPT_UPTIME_CHECKS, Project, RevisionStatus, UptimeChange,
+    answered, check_minute, in_minutes, is_tls_issuance_failure, production_host,
 };
 use weft_ports::{
-    ActivityStore, ActivityStoreError, AlertStore, Clock, DeploymentStore, DeploymentStoreError,
-    ProjectStore, ProjectStoreError, UptimeProbe, UptimeRecord, UptimeStore, UptimeStoreError,
+    ActivityStore, ActivityStoreError, AlertStore, AlertStoreError, Clock, DeploymentStore,
+    DeploymentStoreError, ProjectStore, ProjectStoreError, UptimeProbe, UptimeRecord, UptimeStore,
+    UptimeStoreError,
 };
 
 /// Who an uptime entry in the activity log is from.
@@ -31,7 +32,13 @@ macro_rules! unavailable_from {
     )*};
 }
 
-unavailable_from!(UptimeStoreError, ProjectStoreError, DeploymentStoreError, ActivityStoreError);
+unavailable_from!(
+    UptimeStoreError,
+    ProjectStoreError,
+    DeploymentStoreError,
+    ActivityStoreError,
+    AlertStoreError
+);
 
 /// One check made: what it found, and the change it made, if any (already in the activity log).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -135,12 +142,59 @@ where
         let check = Check { minute, at, found: probe.check(&url).await };
         let change = self.store.record(&project.id, check.clone()).await?;
         if let Some(change) = &change {
-            activity
-                .record_alert(entry(project, &url, &check, change))
-                .await
-                .map_err(ActivityStoreError::from)?;
+            self.tell(project, &url, &check, change, activity).await?;
         }
         Ok(Some(Checked { check, change }))
+    }
+
+    /// Writes the activity entry and, when it should be mailed, an outbox row — deferred for first-deploy ACME TLS
+    /// failures (decision 0196), withdrawn if production recovers before the grace ends.
+    async fn tell<A: ActivityStore + AlertStore>(
+        &self,
+        project: &Project,
+        url: &str,
+        check: &Check,
+        change: &UptimeChange,
+        activity: &A,
+    ) -> Result<(), UptimeError> {
+        let entry = entry(project, url, check, change);
+        match change {
+            UptimeChange::Down { reason, since, .. } => {
+                if self.defer_tls_alert(project, reason).await? {
+                    activity.record(entry.clone()).await?;
+                    activity.enqueue_alert(entry, since.plus(ACME_TLS_GRACE)).await?;
+                    return Ok(());
+                }
+                activity.record_alert(entry).await?;
+            }
+            UptimeChange::Up { .. } => {
+                let prefix = format!("{}'s production is down", project.name);
+                let withdrawn = activity.withdraw_unsent(&project.team, &prefix).await?;
+                if withdrawn > 0 {
+                    activity.record(entry).await?;
+                } else {
+                    activity.record_alert(entry).await?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// First production only, TLS/certificate failures: the activity log and probe state move at once, but the mail
+    /// waits three minutes from the first failed check so ACME can finish issuing.
+    async fn defer_tls_alert(&self, project: &Project, reason: &str) -> Result<bool, UptimeError> {
+        if !is_tls_issuance_failure(reason) {
+            return Ok(false);
+        }
+        let alias = self.deployments.alias(&project.id).await?;
+        if !alias.previous().is_empty() {
+            return Ok(false);
+        }
+        let Some(current) = alias.current() else { return Ok(false) };
+        let Some(revision) = self.deployments.revision(&project.id, current).await? else {
+            return Ok(false);
+        };
+        Ok(revision.status == RevisionStatus::Ready)
     }
 
     /// `project`'s uptime: where it is checked, its standing, the last day's checks and the outages kept.

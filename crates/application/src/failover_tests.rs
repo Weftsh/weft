@@ -3,7 +3,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use weft_adapter_fakes::{
-    ManualClock, MemoryActivity, MemoryDomains, MemoryProjects, MemoryServers, SequentialIds,
+    ManualClock, MemoryActivity, MemoryDomains, MemoryProjects, MemoryRollouts, MemoryServers, SequentialIds,
 };
 use weft_domain::{
     AccessPolicy, AgentReport, CustomDomain, EnvTarget, Firewall, FreezePolicy, MovePhase, ProjectId,
@@ -41,6 +41,7 @@ struct World {
     routers: Routers,
     clock: ManualClock,
     started: Timestamp,
+    rollouts: MemoryRollouts,
 }
 
 fn server(id: &str) -> ServerId {
@@ -58,13 +59,22 @@ impl World {
             routers: Routers::default(),
             clock: ManualClock::at(1_000_000),
             started: Timestamp::from_millis(0),
+            rollouts: MemoryRollouts::default(),
         }
     }
 
     fn failing_over(
         &self,
-    ) -> FailingOver<'_, MemoryServers, MemoryProjects, MemoryActivity, MemoryDomains, Routers, ManualClock>
-    {
+    ) -> FailingOver<
+        '_,
+        MemoryServers,
+        MemoryProjects,
+        MemoryActivity,
+        MemoryDomains,
+        Routers,
+        ManualClock,
+        MemoryRollouts,
+    > {
         FailingOver {
             servers: &self.servers,
             projects: &self.projects,
@@ -74,6 +84,7 @@ impl World {
             probe: &self.routers,
             clock: &self.clock,
             started: self.started,
+            rollouts: &self.rollouts,
         }
     }
 

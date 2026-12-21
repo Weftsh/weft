@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use weft_adapter_fakes::{ManualClock, MemoryActivity, MemoryServers};
+use weft_adapter_fakes::{ManualClock, MemoryActivity, MemoryRollouts, MemoryServers};
 use weft_domain::{AgentReport, EnvTarget, Found, Placement, ProjectId, ServerId, TeamId};
 use weft_testkit::block_on;
 
@@ -59,7 +59,13 @@ fn tells_each_team_once_its_server_goes_offline_and_once_it_is_back() {
     let (ours, theirs) = (TeamId::first(), TeamId::parse("team_b").unwrap());
     call(&store, &clock, "srv_a", &ours);
     call(&store, &clock, "srv_b", &theirs);
-    let offline = Offline { servers: &store, activity: &activity, probe: &answering(), clock: &clock };
+    let offline = Offline {
+        servers: &store,
+        activity: &activity,
+        probe: &answering(),
+        clock: &clock,
+        rollouts: &MemoryRollouts::default(),
+    };
     assert_eq!(block_on(offline.look()).unwrap(), [], "both online");
     clock.advance(Duration::from_secs(150));
     call(&store, &clock, "srv_b", &theirs);
@@ -94,7 +100,13 @@ fn leaves_an_offline_servers_apps_where_they_are() {
     let placement = shop_on("srv_a", &clock);
     assert_eq!(block_on(store.place(placement.clone())).unwrap(), Some(placement.clone()));
     clock.advance(Duration::from_secs(120));
-    let offline = Offline { servers: &store, activity: &activity, probe: &answering(), clock: &clock };
+    let offline = Offline {
+        servers: &store,
+        activity: &activity,
+        probe: &answering(),
+        clock: &clock,
+        rollouts: &MemoryRollouts::default(),
+    };
     assert_eq!(block_on(offline.look()).unwrap().len(), 1);
     assert_eq!(block_on(store.placements()).unwrap(), [placement], "its app stays placed on it");
     let record = &block_on(store.list(&team)).unwrap()[0];
@@ -106,7 +118,13 @@ fn never_tells_of_a_retired_server() {
     let (store, activity, clock) = (MemoryServers::default(), MemoryActivity::default(), ManualClock::at(0));
     assert!(block_on(store.bury(&id("srv_gone"), &TeamId::first(), clock.now())).unwrap());
     clock.advance(Duration::from_secs(3600));
-    let offline = Offline { servers: &store, activity: &activity, probe: &answering(), clock: &clock };
+    let offline = Offline {
+        servers: &store,
+        activity: &activity,
+        probe: &answering(),
+        clock: &clock,
+        rollouts: &MemoryRollouts::default(),
+    };
     assert_eq!(block_on(offline.look()).unwrap(), []);
 }
 
@@ -121,7 +139,13 @@ fn says_what_became_of_a_failed_servers_apps() {
     assert!(block_on(store.place(shop_on("srv_a", &clock))).unwrap().is_some());
     clock.advance(Duration::from_secs(120));
     let gone = Routers(BTreeSet::new());
-    let offline = Offline { servers: &store, activity: &activity, probe: &gone, clock: &clock };
+    let offline = Offline {
+        servers: &store,
+        activity: &activity,
+        probe: &gone,
+        clock: &clock,
+        rollouts: &MemoryRollouts::default(),
+    };
     let told = block_on(offline.look()).unwrap();
     let whats: Vec<(&str, &str)> = told.iter().map(|t| (t.server.as_str(), t.entry.what.as_str())).collect();
     assert_eq!(
@@ -159,7 +183,13 @@ fn says_why_a_failed_servers_router_was_not_reached() {
     let (store, activity, clock) = (MemoryServers::default(), MemoryActivity::default(), ManualClock::at(0));
     call(&store, &clock, "srv_a", &TeamId::first());
     clock.advance(Duration::from_secs(120));
-    let offline = Offline { servers: &store, activity: &activity, probe: &Unasked, clock: &clock };
+    let offline = Offline {
+        servers: &store,
+        activity: &activity,
+        probe: &Unasked,
+        clock: &clock,
+        rollouts: &MemoryRollouts::default(),
+    };
     let told = block_on(offline.look()).unwrap();
     assert_eq!(
         (told[0].entry.what.as_str(), told[0].entry.why.as_str()),
@@ -178,7 +208,13 @@ fn counts_a_server_with_no_address_as_one_whose_router_does_not_answer() {
     let (store, activity, clock) = (MemoryServers::default(), MemoryActivity::default(), ManualClock::at(0));
     call(&store, &clock, "srv_nowhere", &TeamId::first());
     clock.advance(Duration::from_secs(120));
-    let offline = Offline { servers: &store, activity: &activity, probe: &answering(), clock: &clock };
+    let offline = Offline {
+        servers: &store,
+        activity: &activity,
+        probe: &answering(),
+        clock: &clock,
+        rollouts: &MemoryRollouts::default(),
+    };
     let told = block_on(offline.look()).unwrap();
     assert!(told[0].entry.what.ends_with("any apps it ran were started again on the team's other servers"));
     assert_eq!(
