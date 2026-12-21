@@ -9,21 +9,22 @@ use weft_ports::ActivityStore;
 
 use crate::state::{AppState, Stores};
 
-/// Operations that hand out a secret, by id: a project's variables (`env.pull`), a one-time export key
-/// (`env.export`, POST), and a server's install script with the key that enrols it. Every other read reveals
-/// nothing a member cannot see, and is not written down.
-pub(crate) const SECRET_READS: &[&str] = &["env.pull", "env.export", "servers.install_script"];
-
 /// Marks a refused answer (403) with the refusal's own words, in the response's extensions, which never leave the
 /// server: the activity log says why, as the caller was told.
 #[derive(Debug, Clone)]
 pub(crate) struct Refused(pub(crate) String);
 
+/// The projects a request that succeeded named beside its path's, in its answer's extensions: a copy of variables is
+/// logged with the project they came from (`from blog`), which its path does not say.
+#[derive(Debug, Clone)]
+pub(crate) struct AlsoNamed(pub(crate) String);
+
 /// What a request did, as the audit trail writes it.
 pub(crate) enum Done {
-    /// A change, or a dry run of one.
-    Change { dry_run: bool },
-    /// A read that handed out a secret.
+    /// A change, or a dry run of one, and the projects it named beside its path's.
+    Change { dry_run: bool, also: String },
+    /// A read that handed out a secret (`weft_contracts::secrets`): every other read reveals nothing a member cannot
+    /// see, and is not written down.
     SecretRead,
     /// Refused, and why.
     Refused(String),
@@ -42,12 +43,11 @@ pub(crate) struct Asked<'a> {
 pub(crate) async fn write<S: Stores>(state: &AppState<S>, asked: &Asked<'_>, done: Done) {
     let Asked { team, caller, operation, path } = asked;
     let (what, why, done) = match done {
-        Done::Change { dry_run: true } => {
-            (format!("{operation} {path} (dry run, not done)"), String::new(), false)
+        Done::Change { dry_run: true, also } => {
+            (format!("{operation} {path} (dry run, not done)"), also, false)
         }
-        Done::Change { dry_run: false } | Done::SecretRead => {
-            (format!("{operation} {path}"), String::new(), true)
-        }
+        Done::Change { dry_run: false, also } => (format!("{operation} {path}"), also, true),
+        Done::SecretRead => (format!("{operation} {path}"), String::new(), true),
         Done::Refused(why) => {
             let key = format!("{team}\n{}\n{operation}", caller.identity());
             if once_a_minute()

@@ -86,6 +86,7 @@ use axum::Router;
 use axum::middleware;
 use axum::routing::{delete, get, post, put};
 
+pub(crate) use self::auth::BySession;
 pub(crate) use self::failure::Failure;
 pub(crate) use self::team::Team;
 use crate::state::{AppState, Stores};

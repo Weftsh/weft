@@ -3,15 +3,17 @@
 //! from its operation's `Guard` in the contract, read with the request's own project and the one input that decides it;
 //! whether the token reaches that is the domain's rule (`weft_domain::allows`). People's and the operator's
 //! tokens pass straight through, but for the control plane's own operations (`Guard::Operator`), which only the
-//! operator's token reaches.
+//! operator's token reaches, and a browser's session is refused the secrets the contract says no session is given
+//! (`weft_contracts::secrets`).
 
 use axum::extract::{MatchedPath, Request, State};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use weft_contracts::{ErrorCode, Guard, operation_at};
-use weft_domain::{AppAsks, Caller, EnvTarget, Needs, Reach, TokenScope, allows};
+use weft_contracts::secrets::refused_to_a_session;
+use weft_contracts::{ErrorCode, Guard, Operation, operation_at};
+use weft_domain::{AgentScope, AppAsks, Caller, EnvTarget, Needs, Reach, TokenScope, allows};
 
-use crate::http::{Failure, Team};
+use crate::http::{BySession, Failure, Team};
 use crate::inputs::{Inputs, Said};
 use crate::state::{AppState, Stores};
 
@@ -25,10 +27,19 @@ pub(crate) async fn hold_agents_to_their_scope<S: Stores>(
     next: Next,
 ) -> Response {
     let matched = request.extensions().get::<MatchedPath>().map(|path| path.as_str().to_owned());
-    let guard = matched.as_deref().and_then(|path| guard_at(request.method().as_str(), path));
+    let operation = matched.as_deref().and_then(|path| operation_at(request.method().as_str(), path));
+    let guard = operation
+        .map(|op| op.guard)
+        .or_else(|| matched.as_deref().and_then(|path| upload_guard(request.method().as_str(), path)));
     let caller = request.extensions().get::<Caller>();
     if guard == Some(Guard::Operator) && !matches!(caller, Some(Caller::Operator)) {
         return Failure::new(ErrorCode::Forbidden, ONLY_THE_OPERATOR).into_response();
+    }
+    if request.extensions().get::<BySession>().is_some()
+        && let Some((out, instead)) = operation.and_then(|op| refused_to_a_session(op.id))
+    {
+        let why = format!("a browser's session is not given {}: run `{instead}`", out.what);
+        return Failure::new(ErrorCode::Forbidden, why).into_response();
     }
     let held = match caller {
         Some(Caller::Agent { scope, .. }) => Held::Agent(scope.clone()),
@@ -68,7 +79,9 @@ pub(crate) async fn hold_agents_to_their_scope<S: Stores>(
             };
             let found = Found { production_branch: production_branch.as_deref(), deployment };
             let needs = guard.map_or(Needs::Team, |guard| needs(guard, project, &inputs, found));
-            allows(&scope, &needs).map_err(|refused| refused.to_string())
+            allows(&scope, &needs)
+                .and_then(|()| each_project_named(operation, &inputs, &needs, &scope))
+                .map_err(|refused| refused.to_string())
         }
     };
     if let Err(why) = verdict {
@@ -77,19 +90,38 @@ pub(crate) async fn hold_agents_to_their_scope<S: Stores>(
     next.run(request).await
 }
 
-/// The guard of the route at `path`: its operation's, or, for the route a folder's archive is sent to (decision
-/// 0096), which hands out no operation of its own, the upload's.
-fn guard_at(method: &str, path: &str) -> Option<Guard> {
+/// The guard of the route a folder's archive is sent to (decision 0096), which is no operation of its own: the
+/// upload's.
+fn upload_guard(method: &str, path: &str) -> Option<Guard> {
     let (send_method, send_path) = weft_contracts::uploads::SEND_ROUTE;
-    if method == send_method.as_str() && path == send_path {
-        return Some(Guard::Upload);
+    (method == send_method.as_str() && path == send_path).then_some(Guard::Upload)
+}
+
+/// Whether `scope` reaches every project the request names beside its path's, as it must that one: a copy's source is
+/// read as its target is written.
+fn each_project_named(
+    operation: Option<&Operation>,
+    inputs: &Inputs,
+    needs: &Needs,
+    scope: &AgentScope,
+) -> Result<(), weft_domain::Refused> {
+    let Needs::Project { reach, .. } = needs else { return Ok(()) };
+    let beside =
+        operation.into_iter().flat_map(|op| op.inputs.iter().filter(|input| !op.in_path(input.name)));
+    for input in beside.filter(|input| input.names_a_project()) {
+        let needs = match inputs.said(input.name) {
+            Said::LeftOut => continue,
+            Said::Text(project) => Needs::Project { project: project.to_owned(), reach: *reach },
+            Said::Unreadable => Needs::Team,
+        };
+        allows(scope, &needs)?;
     }
-    operation_at(method, path).map(|op| op.guard)
+    Ok(())
 }
 
 /// Whose token a request carries, of the two this holds.
 enum Held {
-    Agent(weft_domain::AgentScope),
+    Agent(AgentScope),
     App(weft_domain::AppKey),
 }
 

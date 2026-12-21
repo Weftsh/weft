@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { OPERATIONS, OPERATOR_ROUTES, ROUTES, type OperationId } from "@weft/sdk";
+import { OPERATIONS, OPERATOR_ROUTES, ROUTES, TOKEN_ROUTES, type OperationId } from "@weft/sdk";
 
 import { named, refused, runs, said, unsaid } from "./activity-words.ts";
 
@@ -46,7 +46,11 @@ test("every operation that changes something has its words", () => {
 });
 
 test("every operation's words read whole with only the names its route gives", () => {
-  const routes: Record<string, readonly [string, string, ...string[]]> = { ...ROUTES, ...OPERATOR_ROUTES };
+  const routes: Record<string, readonly [string, string, ...string[]]> = {
+    ...ROUTES,
+    ...OPERATOR_ROUTES,
+    ...TOKEN_ROUTES,
+  };
   for (const [id, [method, route]] of Object.entries(routes)) {
     if (method === "GET") continue;
     const path = route.replace(/\{(\w+)\}/g, (_, name: string) => `the-${name}`);

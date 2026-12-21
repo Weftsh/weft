@@ -7,14 +7,12 @@ use std::time::Duration;
 use axum::http::{Method, StatusCode};
 use serde_json::json;
 use weft_adapter_fakes::ManualClock;
-use weft_contracts::{Method as Wire, OPERATIONS};
 use weft_domain::{Activity, TeamId};
 use weft_ports::ActivityStore;
 
 use super::super::router;
 use super::app_key_tests::{claimed_env_in, key_in};
 use super::tests::{State, TOKEN, call, state};
-use crate::audit::SECRET_READS;
 
 const SET: &str = "/v1/projects/shop/env/API_KEY";
 
@@ -143,16 +141,4 @@ async fn writes_down_a_read_that_hands_out_a_secret_and_no_other_read() {
     assert!(
         entries[0].done && entries[0].by == "the operator's token" && !entries[0].what.contains("s3cr3t")
     );
-}
-
-#[test]
-fn every_secret_read_is_in_the_contract() {
-    for id in SECRET_READS {
-        let found = OPERATIONS.iter().find(|op| op.id == *id);
-        assert!(found.is_some(), "{id} is not in the contract");
-        // `env.export` is POST: ciphertext by email, one-time key in the HTTP answer (decision 0200).
-        if *id != "env.export" {
-            assert!(found.is_some_and(|op| op.method == Wire::Get), "{id} is not a GET in the contract");
-        }
-    }
 }
