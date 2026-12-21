@@ -12,9 +12,8 @@ use weft_ports::{
     BillingStore, BypassStore, ChallengeStore, Clock, CloudStore, DeploymentStore, DiskWriteStore,
     DomainStore, EdgeStore, EnvStore, HygieneStore, IdempotencyStore, Ids, InstallKeyStore, JobQueue,
     KeyedRevisions, KeyedServers, LogStore, MarketplaceStore, MetricStore, MoveStore, NetworkStore,
-    ProjectStore,
-    ReferralStore, RolloutStore, SealedValues, Sealer, ServerStore, ShareLinkStore, SpreadStore,
-    StorageStore, UploadStore, UptimeStore,
+    ProjectStore, ReferralStore, RolloutStore, SealedValues, Sealer, ServerStore, ShareLinkStore,
+    SpreadStore, StorageStore, UploadStore, UptimeStore,
 };
 
 pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::DeleteProject {
