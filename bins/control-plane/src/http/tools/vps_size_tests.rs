@@ -55,3 +55,24 @@ async fn refuses_zero_productions_with_schema_hint() {
     assert!(json["schema"].is_object());
     assert!(json["fields"]["productions"].is_string());
 }
+
+#[tokio::test]
+async fn refuses_non_string_database() {
+    for body in [
+        r#"{"framework":"next","productions":1,"database":123}"#,
+        r#"{"framework":"next","productions":1,"database":null}"#,
+    ] {
+        let (status, json) = post_json(body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body} → {json}");
+        assert!(json["fields"]["database"].is_string(), "{body} → {json}");
+    }
+}
+
+#[tokio::test]
+async fn schema_hint_states_bandwidth_maximum() {
+    let (status, json) =
+        post_json(r#"{"framework":"next","productions":1,"monthly_bandwidth_gb":20000000}"#).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(json["schema"]["properties"]["monthly_bandwidth_gb"]["maximum"], 10_000_000);
+    assert!(json["fields"]["monthly_bandwidth_gb"].as_str().unwrap().contains("10000000"));
+}

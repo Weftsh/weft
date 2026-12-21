@@ -1,0 +1,51 @@
+id: json-as-unwrap-or
+language: Rust
+severity: error
+message: Optional JSON field coerced with Value::as_* / .as_*().unwrap_or collapses omitted and wrong-type into the default
+note: |
+  `object.get("field").and_then(Value::as_str).unwrap_or("default")` (and the same with as_u64 / as_bool / as_f64 /
+  as_i64, or `.as_str().unwrap_or`) treats a present non-string (or non-number) the same as an omitted field, so
+  request validation returns HTTP 200 with a silent default instead of HTTP 400. Match `object.get(...)` directly
+  (`None => default`, `Some(Value::String(s)) => ...`, `_ => error`). Vendor response parsers that intentionally
+  tolerate wrong types take `// ast-grep-ignore: json-as-unwrap-or` on the line before, with why (PR #79 / WEF-64).
+ignores:
+  - "**/*_tests.rs"
+  - "**/tests_*.rs"
+  - "**/tests.rs"
+  - "**/tests/**"
+  - "crates/testkit/**"
+  - "crates/features/**"
+  - "crates/adapters/**/stand_in.rs"
+  - "crates/adapters/**/stand_in_*.rs"
+rule:
+  any:
+    - pattern: $X.and_then(Value::as_str).unwrap_or($D)
+    - pattern: $X.and_then(Value::as_str).unwrap_or_else($D)
+    - pattern: $X.and_then(Value::as_str).unwrap_or_default()
+    - pattern: $X.and_then(Value::as_u64).unwrap_or($D)
+    - pattern: $X.and_then(Value::as_u64).unwrap_or_else($D)
+    - pattern: $X.and_then(Value::as_u64).unwrap_or_default()
+    - pattern: $X.and_then(Value::as_i64).unwrap_or($D)
+    - pattern: $X.and_then(Value::as_i64).unwrap_or_else($D)
+    - pattern: $X.and_then(Value::as_i64).unwrap_or_default()
+    - pattern: $X.and_then(Value::as_f64).unwrap_or($D)
+    - pattern: $X.and_then(Value::as_f64).unwrap_or_else($D)
+    - pattern: $X.and_then(Value::as_f64).unwrap_or_default()
+    - pattern: $X.and_then(Value::as_bool).unwrap_or($D)
+    - pattern: $X.and_then(Value::as_bool).unwrap_or_else($D)
+    - pattern: $X.and_then(Value::as_bool).unwrap_or_default()
+    - pattern: $X.as_str().unwrap_or($D)
+    - pattern: $X.as_str().unwrap_or_else($D)
+    - pattern: $X.as_str().unwrap_or_default()
+    - pattern: $X.as_u64().unwrap_or($D)
+    - pattern: $X.as_u64().unwrap_or_else($D)
+    - pattern: $X.as_u64().unwrap_or_default()
+    - pattern: $X.as_i64().unwrap_or($D)
+    - pattern: $X.as_i64().unwrap_or_else($D)
+    - pattern: $X.as_i64().unwrap_or_default()
+    - pattern: $X.as_f64().unwrap_or($D)
+    - pattern: $X.as_f64().unwrap_or_else($D)
+    - pattern: $X.as_f64().unwrap_or_default()
+    - pattern: $X.as_bool().unwrap_or($D)
+    - pattern: $X.as_bool().unwrap_or_else($D)
+    - pattern: $X.as_bool().unwrap_or_default()

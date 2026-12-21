@@ -54,6 +54,7 @@ pub(crate) fn read(
         None => None,
     };
     prerender.allow_query = set("allowQuery").map(|value| strings(value, &mut warn, "allowQuery"));
+    // ast-grep-ignore: json-as-unwrap-or — Build Output prerender passQuery defaults false when omitted or wrong
     prerender.pass_query = set("passQuery").and_then(Value::as_bool).unwrap_or(false);
     prerender.allow_header = set("allowHeader").map(|value| strings(value, &mut warn, "allowHeader"));
     prerender.initial_headers =

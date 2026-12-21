@@ -1,0 +1,31 @@
+id: json-as-unwrap-or
+valid:
+  - |
+    fn f(object: &Map<String, Value>) {
+      let database = match object.get("database") {
+        None => "none",
+        Some(Value::String(s)) => s.as_str(),
+        _ => { fields.insert("database".into(), json!("must be a string")); "none" }
+      };
+    }
+  - |
+    fn f(object: &Map<String, Value>) {
+      let n = match object.get("previews") {
+        None => Some(0),
+        Some(Value::Number(n)) => n.as_u64(),
+        _ => None,
+      };
+    }
+  - 'fn f(v: Option<&str>) { let s = v.unwrap_or("none"); }'
+  - 'fn f(v: Option<u64>) { let n = v.unwrap_or(0); }'
+  - 'fn f(s: String) { let t = s.as_str(); }'
+invalid:
+  - 'fn f(object: &Map<String, Value>) { let d = object.get("database").and_then(Value::as_str).unwrap_or("none"); }'
+  - 'fn f(object: &Map<String, Value>) { let d = object.get("database").and_then(Value::as_str).unwrap_or_else(|| "none"); }'
+  - 'fn f(object: &Map<String, Value>) { let d = object.get("name").and_then(Value::as_str).unwrap_or_default(); }'
+  - 'fn f(object: &Map<String, Value>) { let n = object.get("pages").and_then(Value::as_u64).unwrap_or(1); }'
+  - 'fn f(object: &Map<String, Value>) { let b = object.get("flag").and_then(Value::as_bool).unwrap_or(false); }'
+  - 'fn f(v: &Value) { let s = v.as_str().unwrap_or("none"); }'
+  - 'fn f(v: &Value) { let n = v.as_u64().unwrap_or_default(); }'
+  - 'fn f(v: &Value) { let b = v.as_bool().unwrap_or(false); }'
+  - 'fn f(body: &Value) { let m = body.pointer("/x").and_then(Value::as_str).unwrap_or_default(); }'

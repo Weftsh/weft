@@ -132,9 +132,11 @@ pub(crate) fn parse_manifest(json: &Value) -> Manifest {
     let mut depends_on = BTreeMap::new();
     for kind in ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"] {
         for (name, version) in json.get(kind).and_then(Value::as_object).into_iter().flatten() {
+            // ast-grep-ignore: json-as-unwrap-or — package.json ranges may be objects; empty string is fine for the graph
             depends_on.insert(name.clone(), version.as_str().unwrap_or_default().to_owned());
         }
     }
+    // ast-grep-ignore: json-as-unwrap-or — package.json name is required by npm, empty only for broken manifests
     Manifest { name: json.get("name").and_then(Value::as_str).unwrap_or_default().to_owned(), depends_on }
 }
 

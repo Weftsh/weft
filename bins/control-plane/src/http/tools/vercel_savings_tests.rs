@@ -55,3 +55,19 @@ async fn refuses_zero_seats_with_schema_hint() {
     assert!(json["schema"].is_object());
     assert!(json["fields"]["team_seats"].is_string());
 }
+
+#[tokio::test]
+async fn refuses_non_integer_function_invocations() {
+    let (status, json) =
+        post_json(r#"{"team_seats":1,"monthly_bandwidth_gb":10,"function_invocations":1.5}"#).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(json["fields"]["function_invocations"].is_string(), "{json}");
+}
+
+#[tokio::test]
+async fn schema_hint_states_bandwidth_maximum() {
+    let (status, json) = post_json(r#"{"team_seats":1,"monthly_bandwidth_gb":20000000}"#).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(json["schema"]["properties"]["monthly_bandwidth_gb"]["maximum"], 10_000_000);
+    assert_eq!(json["schema"]["properties"]["function_invocations"]["type"], "integer");
+}

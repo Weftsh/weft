@@ -167,6 +167,11 @@ down gets paid for again.
 - Every new static gate or Semgrep rule must include a verbatim negative regression test/fixture matching
   the exact failing syntax from the triggering PR/incident (use synthetic non-sensitive values for leak
   gates).
+- Keyless micro-tool request schemas stay paired: Rust `SCHEMA_HINT` in `bins/control-plane/src/http/tools/`
+  and TS `REQUEST_SCHEMA_HINT` in `web/site/src/tools/*/schema.ts` are held equal by `xtask` static checks
+  (type, required, property keys, bounds, enum, default, oneOf; prose description/examples ignored). Optional
+  JSON fields must not use `Value::as_*` / `.as_*().unwrap_or` (ast-grep `json-as-unwrap-or`): that collapses
+  omitted and wrong-type into the default and returns HTTP 200 (PR #79 / WEF-64).
 - Never assume `RoutingTable.addresses` or the router's `points_here()` always match a server's own direct
   IP. Any routing, DNS, or TLS change must preserve and test both: (a) non-edge servers in an edge-enabled
   team, whose public names resolve to the team's edge address rather than that server's IP (decision 0086);
@@ -177,6 +182,10 @@ down gets paid for again.
   them; encode as `xtask` gates or `weft-testkit` contracts when the surface lands on `main`.
 
 ### Known fixes
+
+- Optional JSON request fields that used `.and_then(Value::as_str).unwrap_or("…")` (vps-size `database`,
+  nextjs-dockerfile `package_manager`) accepted `123`/`null` as the default: match `object.get(...)`
+  directly (`None` / `Some(Value::String)` / `_`), held by unit tests and `json-as-unwrap-or`.
 
 - Semgrep `astro-set-html` / `astro-jsonld-stringify` also match comment text that quotes `set:html=…`: keep
   those literals out of comments; put `nosemgrep` on the tag line alone (JsonLd.astro).

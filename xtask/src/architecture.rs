@@ -78,6 +78,7 @@ impl Architecture {
             crates.insert(name.clone(), layer.to_owned());
             if entry.is_object() {
                 let reason =
+                    // ast-grep-ignore: json-as-unwrap-or — architecture.json closed-crate reason is optional prose
                     field(entry, "reason").as_str().unwrap_or("closed in architecture.json").to_owned();
                 closed.insert(
                     name.clone(),

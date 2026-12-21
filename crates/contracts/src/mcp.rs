@@ -109,6 +109,7 @@ pub fn step_on(message: &str, surface: Surface) -> Step {
     let Some(id) = request.get("id").cloned() else {
         return Step::Notification;
     };
+    // ast-grep-ignore: json-as-unwrap-or — MCP JSON-RPC may omit method; empty falls through to method-not-found
     let method = request.get("method").and_then(Value::as_str).unwrap_or_default();
     Step::Answer(match method {
         "initialize" => answer(
@@ -243,6 +244,7 @@ fn writes(op: &Operation) -> bool {
 
 /// The tool a call names, with its arguments, or the tool error that says why it cannot be made.
 fn checked_call(params: Option<&Value>, surface: Surface) -> Result<CallKind, Value> {
+    // ast-grep-ignore: json-as-unwrap-or — tools/call without a name becomes "no tool called ``"
     let name = params.and_then(|p| p.get("name")).and_then(Value::as_str).unwrap_or_default();
     let arguments =
         params.and_then(|p| p.get("arguments")).and_then(Value::as_object).cloned().unwrap_or_default();

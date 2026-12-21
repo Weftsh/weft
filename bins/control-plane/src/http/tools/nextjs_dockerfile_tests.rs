@@ -45,3 +45,12 @@ async fn refuses_bad_node_with_schema_hint() {
     assert!(json["schema"].is_object());
     assert!(json["fields"]["node_major"].is_string());
 }
+
+#[tokio::test]
+async fn refuses_non_string_package_manager() {
+    for body in [r#"{"package_manager":123}"#, r#"{"package_manager":null}"#] {
+        let (status, json) = post_json(body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body} → {json}");
+        assert!(json["fields"]["package_manager"].is_string(), "{body} → {json}");
+    }
+}
