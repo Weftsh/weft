@@ -16,10 +16,6 @@ const artifactsDir = () => process.env.WEFT_ARTIFACTS_DIR?.trim() || join(tmpdir
 
 const { Given, When, Then } = createBdd(test);
 
-function screenshotDir(): string {
-  return process.env.WEFT_SCREENSHOT_DIR ?? join(tmpdir(), "weft-dashboard-screenshots");
-}
-
 const rootOf = async (request: Parameters<typeof asOperator>[0], name: string) =>
   ((await asOperator(request, "GET", `/v1/projects/${name}`)) as { root_directory?: string }).root_directory;
 
