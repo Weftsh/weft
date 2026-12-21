@@ -118,17 +118,18 @@ healthy() {
   return 1
 }
 
-# Heal /etc/weft if a prior agent uninstall left it root:root while the control plane still reads secrets
-# there as group weft (decision 0205). WEFT_DEPLOY_ETC_WEFT is for tests only.
-etc_weft="${WEFT_DEPLOY_ETC_WEFT:-/etc/weft}"
-heal_etc_weft() {
-  if [ -d "$etc_weft" ] && getent group weft >/dev/null 2>&1; then
-    chown root:weft "$etc_weft" 2>/dev/null || true
-    chmod 0750 "$etc_weft" 2>/dev/null || true
-  fi
-}
+# Heal and verify the whole /etc/weft tree (decision 0205). WEFT_DEPLOY_ETC_WEFT is for tests only.
+# deploy.yml uploads etc-weft.sh beside this script; local tests run it from .github/deploy/.
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+if [ ! -f "$script_dir/etc-weft.sh" ]; then
+  echo "etc-weft.sh not found beside install.sh at $script_dir" >&2
+  exit 1
+fi
+# shellcheck source=etc-weft.sh
+source "$script_dir/etc-weft.sh"
 
 heal_etc_weft
+verify_etc_weft
 run_systemctl restart weft-control-plane
 if healthy && { [ -z "$systemctl_bin" ] || "$systemctl_bin" is-active --quiet weft-control-plane; }; then
   printf '%s %s\n' "$stamp" "$commit" > "$deployed_file"
@@ -155,6 +156,7 @@ elif [ -e "$deployed_file" ]; then
   rm -f "$deployed_file"
 fi
 heal_etc_weft
+verify_etc_weft
 run_systemctl restart weft-control-plane
 healthy || echo "the previous deploy is not healthy either" >&2
 exit 1

@@ -9,6 +9,9 @@ use weft_testkit::TempDir;
 use super::tests::{at, script};
 use crate::uninstall::UNINSTALL;
 
+#[path = "install_uninstall_etc_weft_tests.rs"]
+mod etc_weft_tests;
+
 struct UninstallRun {
     calls: Vec<String>,
     said: String,
@@ -52,7 +55,8 @@ fn uninstall_against(control_plane: bool, grep: &str) -> UninstallRun {
         ("rmdir", ""),
         ("chgrp", ""),
         ("chown", ""),
-        ("chmod", ""),
+        ("chmod", "exec /bin/chmod \"$@\""),
+        ("find", "exec /usr/bin/find \"$@\""),
         ("getent", "[ \"$1\" = group ] && [ \"$2\" = weft ]; exit $?"),
         ("nft", ""),
         ("runc", "[ \"$3\" = list ] && echo prj_a.rev_1.web; exit 0"),
@@ -186,13 +190,18 @@ fn with_a_co_located_control_plane_keeps_weft_user_and_etc_weft_permissions() {
         calls = run.calls
     );
     assert!(
-        run.calls.iter().any(|c| c == "chown root:weft /etc/weft"),
-        "must heal /etc/weft to root:weft: {calls:?}",
+        run.calls.iter().any(|c| c == "chown -R root:weft /etc/weft"),
+        "must heal the whole /etc/weft tree to root:weft: {calls:?}",
         calls = run.calls
     );
     assert!(
-        run.calls.iter().any(|c| c == "chmod 0750 /etc/weft"),
-        "must heal /etc/weft mode 0750: {calls:?}",
+        run.calls.iter().any(|c| c.starts_with("find /etc/weft -type d -exec chmod 0750")),
+        "must heal directory modes to 0750: {calls:?}",
+        calls = run.calls
+    );
+    assert!(
+        run.calls.iter().any(|c| c.starts_with("find /etc/weft -type f -exec chmod o-rwx")),
+        "must strip world bits on files without loosening secrets: {calls:?}",
         calls = run.calls
     );
     assert!(
@@ -247,7 +256,8 @@ fn with_a_control_plane_unit_alone_keeps_weft_user_and_etc_weft_permissions() {
         ("rmdir", ""),
         ("chgrp", ""),
         ("chown", ""),
-        ("chmod", ""),
+        ("chmod", "exec /bin/chmod \"$@\""),
+        ("find", "exec /usr/bin/find \"$@\""),
         ("getent", "[ \"$1\" = group ] && [ \"$2\" = weft ]; exit $?"),
         ("nft", ""),
         ("runc", "exit 0"),
@@ -274,7 +284,7 @@ fn with_a_control_plane_unit_alone_keeps_weft_user_and_etc_weft_permissions() {
         std::fs::read_to_string(&log).unwrap().lines().map(|l| l.replace(&root_s, "")).collect();
     assert!(calls.iter().all(|c| !c.starts_with("userdel ")), "{calls:?}");
     assert!(calls.iter().all(|c| !c.starts_with("chgrp root")), "{calls:?}");
-    assert!(calls.iter().any(|c| c == "chown root:weft /etc/weft"), "{calls:?}");
+    assert!(calls.iter().any(|c| c == "chown -R root:weft /etc/weft"), "{calls:?}");
 }
 
 /// The install gave pasta a profile where AppArmor kept it from making the apps' networks (decision 0166): taking

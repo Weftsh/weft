@@ -8,9 +8,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 ### Platform
 
 - `weft-uninstall` on a host that also runs the control plane no longer removes the `weft` user/group or
-  runs `chgrp root /etc/weft`. It leaves control-plane secrets in place and keeps `/etc/weft` as `root:weft`
-  `0750`, so a later control-plane restart (or deploy rollback) can still read `WEFT_GITHUB_APP_KEY` and the
-  rest. Deploy heals that ownership before restarting `weft-control-plane` as a backstop (decision 0205).
+  runs `chgrp root /etc/weft`. It leaves control-plane secrets in place and heals the **whole** `/etc/weft`
+  tree to `root:weft` (directories `0750`, files never world-readable, without loosening owner-only secrets),
+  so a later control-plane restart (or deploy rollback) can still read `WEFT_GITHUB_APP_KEY` and the rest.
+  Deploy heals that tree before restarting `weft-control-plane` and **fails loud** if ownership/mode drifted
+  (decision 0205).
 
 ## 0.1.8 (2026-12-21)
 
