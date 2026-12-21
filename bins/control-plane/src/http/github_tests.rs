@@ -29,6 +29,7 @@ async fn state() -> AppState<InMemory> {
         secret_key: None,
         github_webhook_secret: Some(SECRET.to_owned()),
         public_url: "http://cp.weft.test".to_owned(),
+        mcp_url: None,
         github_app: None,
         weft_app: None,
         releases_url: "https://releases.weft.test".to_owned(),

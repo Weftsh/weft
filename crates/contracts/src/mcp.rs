@@ -9,6 +9,8 @@
 use serde_json::{Map, Value, json};
 
 use crate::idempotency::IDEMPOTENCY_KEY_ARGUMENT;
+use crate::keyless_mcp::{self, KeylessTool};
+use crate::mcp_annotations;
 use crate::{ApiError, Method, OPERATIONS, Operation};
 
 /// The version of MCP this server prefers, which `initialize` answers a client asking for one it does not speak.
@@ -18,11 +20,23 @@ pub const PROTOCOL_VERSION: &str = "2025-06-18";
 /// header over HTTP: tools, called and listed, are all it offers, and they are the same in each.
 pub const PROTOCOL_VERSIONS: [&str; 3] = ["2025-03-26", "2025-06-18", "2025-11-25"];
 
-/// What a message needs: an answer now, an operation performed first, or nothing (a notification).
+/// Which MCP surface is answering: stdio and authenticated HTTP list operations; keyless HTTP lists calculators.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Surface {
+    /// `weft mcp` over stdin/stdout: every contract operation, after the person has signed in locally.
+    Stdio,
+    /// Authenticated `/v1/mcp`: every contract operation (OAuth 2.1 or bearer; decision 0161).
+    Http,
+    /// Unauthenticated `/v1/mcp/keyless`: the keyless tools in `keyless_mcp` only (decision 0213).
+    Keyless,
+}
+
+/// What a message needs: an answer now, an operation or keyless tool performed first, or nothing (a notification).
 #[derive(Debug)]
 pub enum Step {
     Answer(Value),
     Call(ToolCall),
+    Keyless(KeylessCall),
     Notification,
 }
 
@@ -34,23 +48,43 @@ pub struct ToolCall {
     pub arguments: Map<String, Value>,
 }
 
+/// A keyless tool's call: the control plane POSTs to `/api/tools/*` with `source: mcp-keyless`.
+#[derive(Debug)]
+pub struct KeylessCall {
+    id: Value,
+    pub tool: &'static KeylessTool,
+    pub arguments: Map<String, Value>,
+}
+
 impl ToolCall {
     /// The answer to the call, from what the API said.
     #[must_use]
     pub fn finish(self, outcome: Result<Value, ApiError>) -> Value {
-        let result = match outcome {
-            Ok(value) => json!({
-                "content": [{ "type": "text", "text": serde_json::to_string_pretty(&value).unwrap_or_default() }],
-                "isError": false
-            }),
-            Err(error) => tool_error(&format!(
-                "{} ({})",
-                error.message,
-                serde_json::to_value(error.code).unwrap_or_default().as_str().unwrap_or("error")
-            )),
-        };
-        answer(self.id, result)
+        finish_call(self.id, outcome)
     }
+}
+
+impl KeylessCall {
+    /// The answer to the call, from what the keyless tool said.
+    #[must_use]
+    pub fn finish(self, outcome: Result<Value, ApiError>) -> Value {
+        finish_call(self.id, outcome)
+    }
+}
+
+fn finish_call(id: Value, outcome: Result<Value, ApiError>) -> Value {
+    let result = match outcome {
+        Ok(value) => json!({
+            "content": [{ "type": "text", "text": serde_json::to_string_pretty(&value).unwrap_or_default() }],
+            "isError": false
+        }),
+        Err(error) => tool_error(&format!(
+            "{} ({})",
+            error.message,
+            serde_json::to_value(error.code).unwrap_or_default().as_str().unwrap_or("error")
+        )),
+    };
+    answer(id, result)
 }
 
 /// The version `initialize` answers with: the client's own when this server speaks it, as MCP's handshake asks,
@@ -59,9 +93,15 @@ fn spoken(asked: Option<&str>) -> &'static str {
     PROTOCOL_VERSIONS.into_iter().find(|version| Some(*version) == asked).unwrap_or(PROTOCOL_VERSION)
 }
 
-/// Reads one message.
+/// Reads one message on the stdio surface (`weft mcp`).
 #[must_use]
 pub fn step(message: &str) -> Step {
+    step_on(message, Surface::Stdio)
+}
+
+/// Reads one message for `surface` (stdio or HTTP, with or without a token).
+#[must_use]
+pub fn step_on(message: &str, surface: Surface) -> Step {
     let request: Value = match serde_json::from_str(message) {
         Ok(request) => request,
         Err(error) => return Step::Answer(failure(Value::Null, -32700, &format!("parse error: {error}"))),
@@ -80,19 +120,35 @@ pub fn step(message: &str) -> Step {
             }),
         ),
         "ping" => answer(id, json!({})),
-        "tools/list" => answer(id, json!({ "tools": OPERATIONS.iter().map(tool).collect::<Vec<_>>() })),
-        "tools/call" => match checked(request.get("params")) {
-            Ok((op, arguments)) => return Step::Call(ToolCall { id, op, arguments }),
+        "tools/list" => answer(id, json!({ "tools": listed(surface) })),
+        "tools/call" => match checked_call(request.get("params"), surface) {
+            Ok(CallKind::Operation(op, arguments)) => return Step::Call(ToolCall { id, op, arguments }),
+            Ok(CallKind::Keyless(tool, arguments)) => {
+                return Step::Keyless(KeylessCall { id, tool, arguments });
+            }
             Err(refused) => answer(id, refused),
         },
         _ => failure(id, -32601, &format!("method not found: {method}")),
     })
 }
 
+fn listed(surface: Surface) -> Vec<Value> {
+    match surface {
+        Surface::Stdio | Surface::Http => OPERATIONS.iter().map(tool).collect(),
+        Surface::Keyless => keyless_mcp::KEYLESS_TOOLS.iter().map(|t| t.as_mcp_tool()).collect(),
+    }
+}
+
+enum CallKind {
+    Operation(&'static Operation, Map<String, Value>),
+    Keyless(&'static KeylessTool, Map<String, Value>),
+}
+
 /// Performs one operation with a tool's arguments, as whoever serves the tools reaches the API.
 pub type Perform<'a> = dyn Fn(&Operation, &Map<String, Value>) -> Result<Value, ApiError> + 'a;
 
 /// The answer to one message, performing a tool's call with `call`; `None` for a notification.
+/// Stdio only: keyless tools are not offered on `weft mcp`.
 pub fn handle(message: &str, call: &Perform<'_>) -> Option<Value> {
     match step(message) {
         Step::Answer(answer) => Some(answer),
@@ -100,7 +156,7 @@ pub fn handle(message: &str, call: &Perform<'_>) -> Option<Value> {
             let outcome = call(tool_call.op, &tool_call.arguments);
             Some(tool_call.finish(outcome))
         }
-        Step::Notification => None,
+        Step::Keyless(_) | Step::Notification => None,
     }
 }
 
@@ -171,7 +227,8 @@ fn tool(op: &Operation) -> Value {
     json!({
         "name": op.mcp_tool,
         "description": op.summary,
-        "inputSchema": { "type": "object", "properties": properties, "required": required, "additionalProperties": false }
+        "inputSchema": { "type": "object", "properties": properties, "required": required, "additionalProperties": false },
+        "annotations": mcp_annotations::for_operation(op).as_json()
     })
 }
 
@@ -184,30 +241,67 @@ fn writes(op: &Operation) -> bool {
     op.method != Method::Get
 }
 
-/// The operation a call names, with its arguments, or the tool error that says why it cannot be made.
-fn checked(params: Option<&Value>) -> Result<(&'static Operation, Map<String, Value>), Value> {
+/// The tool a call names, with its arguments, or the tool error that says why it cannot be made.
+fn checked_call(params: Option<&Value>, surface: Surface) -> Result<CallKind, Value> {
     let name = params.and_then(|p| p.get("name")).and_then(Value::as_str).unwrap_or_default();
+    let arguments =
+        params.and_then(|p| p.get("arguments")).and_then(Value::as_object).cloned().unwrap_or_default();
+    if let Some(tool) = keyless_mcp::find(name) {
+        return match surface {
+            Surface::Stdio | Surface::Http => Err(tool_error(&format!("there is no tool called `{name}`"))),
+            Surface::Keyless => {
+                check_keyless_inputs(tool, &arguments)?;
+                Ok(CallKind::Keyless(tool, arguments))
+            }
+        };
+    }
     let Some(op) = OPERATIONS.iter().find(|op| op.mcp_tool == name) else {
         return Err(tool_error(&format!("there is no tool called `{name}`")));
     };
-    let arguments =
-        params.and_then(|p| p.get("arguments")).and_then(Value::as_object).cloned().unwrap_or_default();
+    // On the keyless surface, yield `Call` before input checks so the transport answers 401 + WWW-Authenticate
+    // (OAuth 2.1 discovery) instead of a 200 validation error for missing args (decision 0213).
+    if surface == Surface::Keyless {
+        return Ok(CallKind::Operation(op, arguments));
+    }
+    check_inputs(op.mcp_tool, op.inputs, writes(op), &arguments)?;
+    Ok(CallKind::Operation(op, arguments))
+}
+
+fn check_keyless_inputs(
+    tool: &keyless_mcp::KeylessTool,
+    arguments: &Map<String, Value>,
+) -> Result<(), Value> {
+    if let Some(missing) = tool.inputs.iter().find(|i| i.required && !arguments.contains_key(i.name)) {
+        return Err(tool_error(&format!("`{}` is required: {}", missing.name, missing.summary)));
+    }
+    if let Some(unknown) = arguments.keys().find(|k| !tool.inputs.iter().any(|i| i.name == *k)) {
+        return Err(tool_error(&format!("`{}` takes no `{unknown}`", tool.name)));
+    }
+    keyless_mcp::body_from_arguments(tool, arguments).map_err(|why| tool_error(&why))?;
+    Ok(())
+}
+
+fn check_inputs(
+    name: &str,
+    inputs: &[crate::Input],
+    takes_key: bool,
+    arguments: &Map<String, Value>,
+) -> Result<(), Value> {
     if let Some(missing) =
-        op.inputs.iter().find(|i| i.required && !arguments.get(i.name).is_some_and(Value::is_string))
+        inputs.iter().find(|i| i.required && !arguments.get(i.name).is_some_and(Value::is_string))
     {
         return Err(tool_error(&format!("`{}` is required: {}", missing.name, missing.summary)));
     }
-    let known =
-        |k: &str| op.inputs.iter().any(|i| i.name == k) || (writes(op) && k == IDEMPOTENCY_KEY_ARGUMENT);
+    let known = |k: &str| inputs.iter().any(|i| i.name == k) || (takes_key && k == IDEMPOTENCY_KEY_ARGUMENT);
     if let Some(unknown) = arguments.keys().find(|k| !known(k)) {
         return Err(tool_error(&format!("`{name}` takes no `{unknown}`")));
     }
     if let Some(flag) =
-        op.inputs.iter().find(|i| i.flag && arguments.get(i.name).is_some_and(|v| !v.is_boolean()))
+        inputs.iter().find(|i| i.flag && arguments.get(i.name).is_some_and(|v| !v.is_boolean()))
     {
         return Err(tool_error(&format!("`{}` is true or false: {}", flag.name, flag.summary)));
     }
-    Ok((op, arguments))
+    Ok(())
 }
 
 fn tool_error(message: &str) -> Value {

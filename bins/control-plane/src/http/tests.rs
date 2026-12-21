@@ -29,6 +29,7 @@ pub(crate) fn state() -> State {
         secret_key: None,
         github_webhook_secret: None,
         public_url: "http://cp.weft.test".to_owned(),
+        mcp_url: None,
         github_app: None,
         weft_app: None,
         releases_url: "https://releases.weft.test".to_owned(),

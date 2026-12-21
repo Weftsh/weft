@@ -42,7 +42,9 @@ fn asked<S: Stores>(state: &AppState<S>, fields: &str) -> Result<Authorization, 
         state: at(5),
         resource: at(6),
     };
-    oauth::authorize(&ask, &resource(state)).map_err(|refused| match refused {
+    let allowed = super::oauth::resources(state);
+    let allowed_refs: Vec<&str> = allowed.iter().map(String::as_str).collect();
+    oauth::authorize(&ask, &allowed_refs).map_err(|refused| match refused {
         AuthorizeRefused::Shown(why) => {
             let body = format!("<p>{}</p><p>Nothing was sent to the program.</p>", escape(&why.to_string()));
             (StatusCode::BAD_REQUEST, Html(page("This sign-in cannot go on", &body))).into_response()

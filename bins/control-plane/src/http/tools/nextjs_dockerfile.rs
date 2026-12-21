@@ -15,7 +15,7 @@ use weft_domain::Captured;
 
 use super::dockerfile_gen::{NormalizedInput, PackageManager, generate};
 use super::rate_limit::IpRateLimiter;
-use super::{client_ip, json_response, tool_source};
+use super::{client_ip, json_response, source_label, tool_source};
 use crate::state::{AppState, Stores};
 
 pub(super) const LARGEST_BODY: usize = 4_096;
@@ -156,10 +156,7 @@ fn track<S: Stores>(
     user_agent: &str,
 ) {
     let Some(analytics) = state.analytics.clone() else { return };
-    let source_label = match source {
-        super::ToolSource::WebWidget => "web-widget",
-        super::ToolSource::AgentApi => "agent-api",
-    };
+    let source_label = source_label(source);
     let pm = match input.package_manager {
         PackageManager::Npm => "npm",
         PackageManager::Pnpm => "pnpm",
