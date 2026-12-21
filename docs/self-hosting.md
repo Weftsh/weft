@@ -16,7 +16,9 @@ token (kept in `/etc/weft/token`, root alone) and the key that seals secrets, an
 or the next free one. It then connects the server to itself and installs its agent and router as on any other
 server, waits for it to come online, and says where the dashboard is and how to set up GitHub sign-in. Apps are named
 under `<address>.sslip.io`, which reaches the server with no DNS to set up, unless `WEFT_DOMAIN` names a domain of
-your own. Settings go after `sudo`: `... | sudo WEFT_DOMAIN=example.com bash`. Running it again keeps the token, the
+your own. Settings go after `sudo`: `... | sudo WEFT_DOMAIN=example.com bash`. Behind NAT, say where the internet
+reaches the server with `WEFT_ADDRESS=<its public address>`, which its agent is told too, then and at every later
+install (decision 0050). Running it again keeps the token, the
 key, the data, the ports and any line of your own in `/etc/weft/control-plane.env`. The control plane answers over
 plain HTTP until it is put behind HTTPS and `WEFT_PUBLIC_URL` names that address (decision 0060); from then on every
 answer tells browsers to come back to it over HTTPS alone (decision 0183).
@@ -390,7 +392,7 @@ it takes new apps again. What an app wrote to its own folder there stays on that
 Each agent keeps a floor of free space on the disk its data folder is on (decision 0185): a tenth of the space and a
 twentieth of the inodes, which the first lines it prints say. `WEFT_DISK_FLOOR` sets the space's, a percent from 1 to
 50 (the inodes' is half of it, at least 1): add it to `/etc/weft/agent.env`, which installing Weft on the server again
-writes afresh, and `systemctl restart weft-agent`. A value it cannot read stops the agent as it starts, naming the
+writes afresh (all but `WEFT_PUBLIC_ADDRESS`), and `systemctl restart weft-agent`. A value it cannot read stops the agent as it starts, naming the
 setting. It holds 1 MiB of the disk in `disk-reserve` in its data folder, let go of so that what it records as it stops
 an app is written even on a full disk.
 

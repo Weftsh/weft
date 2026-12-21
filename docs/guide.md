@@ -105,7 +105,9 @@ once it has it, so the servers that run apps stay calm while builds run. A build
 naming the build server, and the app's server builds nothing; with no build server online, or no bucket, the app's
 server builds it itself (decision 0094). It also shows where each server is reached: its agent reports the address its route to the
 control plane leaves from, which on most servers is their public one, or `WEFT_PUBLIC_ADDRESS` on a server
-behind NAT. That is where Weft points the names of the apps it serves (decision 0050).
+behind NAT: add `WEFT_PUBLIC_ADDRESS=<its public address>` to `/etc/weft/agent.env` there and run `systemctl restart
+weft-agent`, once, as installing Weft on it again keeps that line. That is where Weft points the names of the apps it
+serves (decision 0050).
 
 ### Servers in your own cloud account
 

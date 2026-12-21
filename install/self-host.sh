@@ -9,7 +9,8 @@
 #                      (default: <address>.sslip.io, which reaches this server with no DNS to set up)
 #   WEFT_PREVIEWS_DOMAIN  previews at <branch>--<project>.<this> instead: a domain of their own keeps their
 #                      cookies apart from the apps' and the dashboard's (default: preview.<domain>)
-#   WEFT_ADDRESS       this server's public address (default: the one it reaches the internet from)
+#   WEFT_ADDRESS       this server's public address (default: the one it reaches the internet from); behind NAT say it,
+#                      and its agent is told, now and at every later install
 #   WEFT_DATABASE_URL  a Postgres database to keep the data in (default: Postgres installed here)
 #   WEFT_LISTEN        where the control plane listens (default: every address, on 4700 or the next free port)
 #   WEFT_PUBLIC_URL    where browsers and agents reach the control plane (default: http://<address>:<port>)
@@ -306,6 +307,13 @@ cli() {
   WEFT_API_URL="$api" WEFT_TOKEN="$token" weft --json "$@"
 }
 
+# Where the internet reaches this server, when its operator said so in WEFT_ADDRESS: behind NAT that address is on no
+# interface its agent could find it on (decision 0050). Nothing when WEFT_ADDRESS is a name, which no agent can use.
+told_address() {
+  local ipv4='^([0-9]+\.){3}[0-9]+$' ipv6='^[0-9a-fA-F.:]*:[0-9a-fA-F.:]*:[0-9a-fA-F.:]*$'
+  if [[ "${WEFT_ADDRESS:-}" =~ $ipv4 || "${WEFT_ADDRESS:-}" =~ $ipv6 ]]; then echo "$WEFT_ADDRESS"; fi
+}
+
 # Connects this server to the control plane, once, and installs its agent and router with the control plane's own
 # install script.
 install_this_server() {
@@ -320,7 +328,8 @@ install_this_server() {
     echo "$server" > /etc/weft/server
   fi
   say "Installing this server's agent and router ($server)"
-  WEFT_API_URL="$api" WEFT_TOKEN="$token" weft servers install-script "$server" | bash
+  WEFT_API_URL="$api" WEFT_TOKEN="$token" weft servers install-script "$server" \
+    | WEFT_PUBLIC_ADDRESS="${WEFT_PUBLIC_ADDRESS:-$(told_address)}" bash
   say "Waiting for this server to call in"
   for _ in $(seq 60); do
     if cli servers list | tr -d '\n ' | grep -q "\"id\":\"$server\",[^}]*\"status\":\"online\""; then return 0; fi
