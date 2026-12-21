@@ -1,13 +1,39 @@
-//! Static syntax checks for the production deploy scripts under `.github/deploy/`.
+//! Static syntax checks for the production deploy scripts under `.github/deploy/`, and that install /
+//! deploy pack, validate, reload and roll back the weft-sh Caddyfile.
 
 use std::path::Path;
 use std::process::Command;
 
 /// Where the deploy scripts live.
 pub(crate) const DIR: &str = ".github/deploy";
+const INSTALL: &str = ".github/deploy/install.sh";
+const DEPLOY_YML: &str = ".github/workflows/deploy.yml";
 
-/// Runs `bash -n` on every `.sh` script in `.github/deploy/` so syntax errors fail the static checks.
+/// What install.sh must do with an optional packed Caddyfile.
+const INSTALL_NEEDLES: &[&str] = &[
+    "WEFT_DEPLOY_CADDYFILE",
+    "WEFT_DEPLOY_CADDY_BIN",
+    "validate --config",
+    "--adapter caddyfile",
+    "reload caddy",
+    "keep/Caddyfile",
+    "keep/deployed",
+];
+
+/// What deploy.yml must do so production actually receives and can roll back the Caddyfile.
+const DEPLOY_NEEDLES: &[&str] =
+    &["cp .github/deploy/Caddyfile dist/Caddyfile", "keep/Caddyfile", "keep/deployed", "reload caddy"];
+
+/// Runs `bash -n` on every `.sh` script in `.github/deploy/` so syntax errors fail the static checks,
+/// and holds install.sh / deploy.yml to packing, validating, reloading and rolling back the Caddyfile.
 pub(crate) fn shape(root: &Path) -> Vec<String> {
+    let mut problems = bash_syntax(root);
+    problems.extend(file_has(root, INSTALL, INSTALL_NEEDLES));
+    problems.extend(file_has(root, DEPLOY_YML, DEPLOY_NEEDLES));
+    problems
+}
+
+fn bash_syntax(root: &Path) -> Vec<String> {
     let dir = root.join(DIR);
     let entries = match std::fs::read_dir(&dir) {
         Ok(entries) => entries,
@@ -34,6 +60,18 @@ pub(crate) fn shape(root: &Path) -> Vec<String> {
         }
     }
     problems
+}
+
+fn file_has(root: &Path, rel: &str, needles: &[&str]) -> Vec<String> {
+    let text = match std::fs::read_to_string(root.join(rel)) {
+        Ok(text) => text,
+        Err(error) => return vec![format!("{rel} cannot be read: {error}")],
+    };
+    needles
+        .iter()
+        .filter(|needle| !text.contains(*needle))
+        .map(|needle| format!("{rel}: missing `{needle}` (deploy Caddyfile gate)"))
+        .collect()
 }
 
 #[cfg(test)]

@@ -1,5 +1,6 @@
 //! Holds every `/api/tools/*` route in `llms.txt` equal to weft-control-plane and the weft.sh Caddyfile:
 //! production serves those APIs from the control plane, proxied by Caddy — never from `web/site/api/`.
+//! Also holds the Caddyfile to weft-sh's real nginx-SNI topology (ports 4080/4443, bind 127.0.0.1).
 
 use std::fs;
 use std::path::Path;
@@ -8,6 +9,18 @@ const LLMS: &str = "web/site/src/pages/llms.txt.ts";
 const CADDY: &str = ".github/deploy/Caddyfile";
 const TOOLS_MOD: &str = "bins/control-plane/src/http/tools/mod.rs";
 const FORBIDDEN_API_DIR: &str = "web/site/api";
+
+/// Markers the production Caddyfile must keep so it works behind nginx stream SNI on weft-sh.
+const TOPOLOGY_NEEDLES: &[&str] = &[
+    "http_port 4080",
+    "https_port 4443",
+    "auto_https disable_redirects",
+    "bind 127.0.0.1",
+    "https://weft.sh",
+    "https://app.weft.sh",
+    "handle /api/tools/*",
+    "reverse_proxy 127.0.0.1:4700",
+];
 
 /// Every `/api/tools/<name>` path named in the llms.txt page source.
 fn paths_in_llms(root: &Path) -> Result<Vec<String>, String> {
@@ -33,16 +46,18 @@ fn paths_in_llms(root: &Path) -> Result<Vec<String>, String> {
     Ok(paths)
 }
 
-fn caddy_proxies_tools(root: &Path) -> Result<(), String> {
-    let text = fs::read_to_string(root.join(CADDY)).map_err(|e| format!("{CADDY}: {e}"))?;
-    let has_handle = text.contains("handle /api/tools/*") || text.contains("handle_path /api/tools/*");
-    let has_proxy = text.contains("reverse_proxy") && text.contains("4700");
-    if !has_handle || !has_proxy {
-        return Err(format!(
-            "{CADDY} must `handle /api/tools/*` with `reverse_proxy` to weft-control-plane on :4700"
-        ));
-    }
-    Ok(())
+fn caddy_matches_weft_sh(root: &Path) -> Vec<String> {
+    let text = match fs::read_to_string(root.join(CADDY)) {
+        Ok(text) => text,
+        Err(error) => return vec![format!("{CADDY}: {error}")],
+    };
+    TOPOLOGY_NEEDLES
+        .iter()
+        .filter(|needle| !text.contains(*needle))
+        .map(|needle| {
+            format!("{CADDY}: missing `{needle}` (weft-sh sits behind nginx SNI; Caddy must not bind 80/443)")
+        })
+        .collect()
 }
 
 fn control_plane_serves(root: &Path, path: &str) -> Result<(), String> {
@@ -65,9 +80,7 @@ pub(crate) fn shape(root: &Path) -> Vec<String> {
              proxied by Caddy (see {CADDY})"
         ));
     }
-    if let Err(error) = caddy_proxies_tools(root) {
-        problems.push(error);
-    }
+    problems.extend(caddy_matches_weft_sh(root));
     match paths_in_llms(root) {
         Ok(paths) => {
             for path in paths {
@@ -89,5 +102,11 @@ mod tests {
     fn llms_paths_are_served_and_proxied_in_this_tree() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
         assert_eq!(shape(root), Vec::<String>::new(), "{:?}", shape(root));
+    }
+
+    #[test]
+    fn caddyfile_keeps_weft_sh_nginx_sni_topology() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        assert_eq!(caddy_matches_weft_sh(root), Vec::<String>::new());
     }
 }

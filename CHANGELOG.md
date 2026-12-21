@@ -5,6 +5,12 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Platform
+
+- Production deploys pack, validate and reload weft-sh's real Caddyfile (nginx-SNI ports 4080/4443,
+  `bind 127.0.0.1`, `/api/tools/*` → control plane). A failed live check restores the previous Caddyfile and
+  the deployed commit marker, so rolled-back deploys no longer leave a stale SHA or a missing tools proxy.
+
 ### Alerts
 
 - Production uptime mail waits for a configurable downtime delay (team default five minutes; per-project override)
