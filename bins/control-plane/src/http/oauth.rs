@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::json;
 use weft_application::{AccountError, Begun};
 use weft_domain::oauth::{self, ClientRefused, IssuedCode, McpClient, TokenAsk, TokenRefused};
-use weft_domain::{GitHubLogin, TeamId, base64url};
+use weft_domain::{GitHubLogin, IdempotencyScope, TeamId, base64url};
 
 use super::pages::form_field;
 use crate::state::{AppState, Stores};
@@ -25,8 +25,6 @@ const TOKEN_PATH: &str = "/oauth/token";
 const REGISTER_PATH: &str = "/oauth/register";
 /// What a code is sealed to: a code is opened for nothing else, and nothing else opens as one.
 pub(super) const CODE_CONTEXT: &str = "mcp-authorization-code";
-/// The idempotency scope a code's nonce is taken under, once.
-const USED_CODES: &str = "oauth-code";
 
 /// What a client reads and asks of the control plane to sign in, with no credential but what it carries.
 pub(super) fn routes<S: Stores>() -> Router<AppState<S>> {
@@ -177,8 +175,9 @@ async fn token<S: Stores>(State(state): State<AppState<S>>, body: String) -> Res
 /// The token for `issued`, if its code has not been exchanged before: a second exchange, even a replay of the first
 /// answer, is refused, so a code seen by anyone else is worth nothing once its client has used it.
 async fn exchange_once<S: Stores>(state: &AppState<S>, issued: &IssuedCode) -> Response {
-    let used = state.idempotency();
-    match used.begin(USED_CODES, &issued.nonce, "exchanged").await {
+    // A code's nonce is taken as an idempotency key is, once.
+    let (used, codes) = (state.idempotency(), IdempotencyScope::used_codes());
+    match used.begin(&codes, &issued.nonce, b"exchanged").await {
         Ok(Begun::Run) => {}
         Ok(_) => {
             return refused(&TokenRefused::InvalidGrant("the code was exchanged already: sign in again"));
@@ -210,7 +209,7 @@ async fn exchange_once<S: Stores>(state: &AppState<S>, issued: &IssuedCode) -> R
         }
     };
     // Only that it was used is kept, never the token; a failure of ours gives the code back for a retry.
-    if let Err(error) = used.finish(USED_CODES, &issued.nonce, status.as_u16(), "exchanged").await {
+    if let Err(error) = used.finish(&codes, &issued.nonce, status.as_u16(), "exchanged").await {
         eprintln!("oauth: a code's use could not be kept: {error}");
     }
     answer

@@ -250,7 +250,7 @@ pub use host_tls::HostTls;
 pub use hostname::{
     AppName, OurDomains, PreviewLabel, ProductionLabel, app_names, preview_host, production_host,
 };
-pub use idempotency::{IdempotencyKeyError, KEY_KEPT_FOR, check_idempotency_key};
+pub use idempotency::{IdempotencyKeyError, IdempotencyScope, KEY_KEPT_FOR, check_idempotency_key};
 pub use ids::{BackgroundJobId, InvalidId, JobId, MoveId, ProjectId, RevisionId, ServerId, TeamId, UploadId};
 pub use image_config::ImageConfig;
 pub use images::{
