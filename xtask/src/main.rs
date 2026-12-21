@@ -22,6 +22,7 @@ mod mutants;
 mod orphan_kills;
 mod postgres;
 mod posthog;
+mod public_leaks;
 mod rule_pack;
 mod rust_tests;
 mod scan;

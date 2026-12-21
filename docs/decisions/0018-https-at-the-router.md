@@ -30,7 +30,7 @@ hosts get certificates, from whom, and what happens while one is on its way?
   Once DNS resolves it asks at once. A host the authority then refuses (DNS points elsewhere, or HTTP-01 fails)
   waits longer with each refusal in a row: 30 seconds, then 1, 2, 5 and 15 minutes, then an hour at most. A
   success, or the host leaving the routing table and coming back, starts the ACME wait again from 30 seconds.
-  (Changed 19 December 2026: a flat hour held calculator.adminremix.com without HTTPS for an hour after its DNS
+  (Changed 19 December 2026: a flat hour held calculator.example.com without HTTPS for an hour after its DNS
   pointed here. Changed 21 December 2026: DNS pre-flight before the ACME order, from community report that five
   real HTTP-01 attempts in 8.5 minutes exhausted the budget while DNS was still unset.)
 - **Certificates are kept in `<data>/certs/<host>.json`**, readable by the router alone, and loaded when it
