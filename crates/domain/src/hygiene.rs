@@ -172,61 +172,145 @@ impl HygieneBody {
     }
 }
 
+/// A check a report must answer before it may read `ok`. One nobody could read is said by name, never taken for good:
+/// a server whose waiting updates were never counted is not a patched one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HygieneCheck {
+    PatchStatus,
+    UnattendedUpgrades,
+    SshPasswords,
+    Firewall,
+}
+
+impl HygieneCheck {
+    /// The report's field that answers it, as the API names it.
+    #[must_use]
+    pub fn field(self) -> &'static str {
+        match self {
+            Self::PatchStatus => "security_updates_pending",
+            Self::UnattendedUpgrades => "unattended_upgrades",
+            Self::SshPasswords => "ssh_password_auth",
+            Self::Firewall => "firewall_active",
+        }
+    }
+
+    fn said(self) -> &'static str {
+        match self {
+            Self::PatchStatus => "patch status",
+            Self::UnattendedUpgrades => "unattended-upgrades",
+            Self::SshPasswords => "SSH passwords",
+            Self::Firewall => "firewall",
+        }
+    }
+}
+
+/// A report read through: what in it needs attention, in words, and the checks it leaves unanswered.
+struct Judged {
+    attention: Vec<String>,
+    unknown: Vec<HygieneCheck>,
+}
+
 impl ServerHygiene {
-    /// Overall standing from host posture checks that actually ran. Agent/runtime version and a default
-    /// `cve_summary` with `source: "none"` do not count; `reboot_required` counts only when true. Unknown when
-    /// nothing of the host was readable.
+    /// Overall standing: `attention` when any check that ran found something, `ok` only when every [`HygieneCheck`]
+    /// was answered and answered well, and `unknown` otherwise. A certificate, a scanner or a version alone never
+    /// makes a server `ok`; `reboot_required` has no word for "not known", so it counts only when true.
     #[must_use]
     pub fn standing(&self) -> HygieneStanding {
-        let mut known = 0u32;
-        let mut attention = false;
-        if let Some(n) = self.security_updates_pending {
-            known += 1;
-            attention |= n > 0;
+        let Judged { attention, unknown } = self.judged();
+        match (attention.is_empty(), unknown.is_empty()) {
+            (false, _) => HygieneStanding::Attention,
+            (true, true) => HygieneStanding::Ok,
+            (true, false) => HygieneStanding::Unknown,
         }
-        if self.updates_pending.is_some() {
-            known += 1;
+    }
+
+    /// The checks this report could not answer, in the order they are said.
+    #[must_use]
+    pub fn unknown(&self) -> Vec<HygieneCheck> {
+        self.judged().unknown
+    }
+
+    /// The report in one line, the same wherever a person reads it: what needs attention, then what is not known.
+    #[must_use]
+    pub fn summary(&self) -> String {
+        let Judged { attention, unknown } = self.judged();
+        let counted_none =
+            (self.security_updates_pending == Some(0)).then(|| "0 security updates".to_owned());
+        let found = counted_none.into_iter().chain(attention).collect::<Vec<_>>().join(", ");
+        let unknown: Vec<&str> = unknown.into_iter().map(HygieneCheck::said).collect();
+        let unknown = match unknown.split_last() {
+            None => return found,
+            Some((only, [])) => format!("{only} not known"),
+            Some((last, rest)) => format!("{} and {last} not known", rest.join(", ")),
+        };
+        if found.is_empty() { unknown } else { format!("{found} ({unknown})") }
+    }
+
+    fn judged(&self) -> Judged {
+        // Every field is named and none left to `..`: one added to the report does not compile until it is said here
+        // how it counts, so a check cannot be missing from the standing with nobody having decided so.
+        let Self {
+            server: _,
+            at: _,
+            security_updates_pending,
+            // Ordinary updates are said, and are nobody's emergency.
+            updates_pending: _,
+            reboot_required,
+            unattended_upgrades,
+            ssh_password_auth,
+            firewall_active,
+            tls_cert_expires_in_days,
+            // The three are read against each other as `version_drift`.
+            agent_version: _,
+            runtime_version: _,
+            target_version: _,
+            version_drift,
+            cve_summary,
+        } = self;
+        let mut attention = Vec::new();
+        let mut unknown = Vec::new();
+        match security_updates_pending {
+            None => unknown.push(HygieneCheck::PatchStatus),
+            Some(0) => {}
+            Some(n) => attention.push(counted(*n, "security update")),
         }
-        if self.reboot_required {
-            known += 1;
-            attention = true;
+        if *reboot_required {
+            attention.push("reboot required".to_owned());
         }
-        match self.unattended_upgrades {
-            UnattendedStanding::Unknown => {}
-            UnattendedStanding::Active => known += 1,
-            UnattendedStanding::Inactive => {
-                known += 1;
-                attention = true;
+        match ssh_password_auth {
+            None => unknown.push(HygieneCheck::SshPasswords),
+            Some(true) => attention.push("SSH passwords on".to_owned()),
+            Some(false) => {}
+        }
+        match firewall_active {
+            None => unknown.push(HygieneCheck::Firewall),
+            Some(false) => attention.push("firewall off".to_owned()),
+            Some(true) => {}
+        }
+        match tls_cert_expires_in_days {
+            Some(days) if *days < 0 => attention.push("a TLS certificate has expired".to_owned()),
+            Some(days) if *days < TLS_ATTENTION_DAYS => {
+                let left = if *days == 1 { "1 day".to_owned() } else { format!("{days} days") };
+                attention.push(format!("a TLS certificate expires in {left}"));
             }
+            // None left to read, or none kept: a server with no site over HTTPS has none.
+            Some(_) | None => {}
         }
-        if let Some(passwords) = self.ssh_password_auth {
-            known += 1;
-            attention |= passwords;
+        if *version_drift {
+            attention.push("version drift".to_owned());
         }
-        if let Some(active) = self.firewall_active {
-            known += 1;
-            attention |= !active;
+        match unattended_upgrades {
+            UnattendedStanding::Unknown => unknown.push(HygieneCheck::UnattendedUpgrades),
+            UnattendedStanding::Inactive => attention.push("unattended-upgrades inactive".to_owned()),
+            UnattendedStanding::Active => {}
         }
-        if let Some(days) = self.tls_cert_expires_in_days {
-            known += 1;
-            attention |= days < TLS_ATTENTION_DAYS;
-        }
-        if self.version_drift {
-            attention = true;
-        }
-        if let Some(cve) = &self.cve_summary
+        if let Some(cve) = cve_summary
             && cve.source != "none"
+            && cve.findings > 0
         {
-            known += 1;
-            attention |= cve.findings > 0;
+            attention.push(counted(cve.findings, "CVE finding"));
         }
-        if known == 0 {
-            HygieneStanding::Unknown
-        } else if attention {
-            HygieneStanding::Attention
-        } else {
-            HygieneStanding::Ok
-        }
+        Judged { attention, unknown }
     }
 
     /// Whether two versions name the same release (strip a leading `v`).
@@ -252,6 +336,10 @@ impl ServerHygiene {
             || (!runtime.is_empty() && Self::versions_differ(runtime, target));
         self
     }
+}
+
+fn counted(n: u32, one: &str) -> String {
+    if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") }
 }
 
 #[cfg(test)]

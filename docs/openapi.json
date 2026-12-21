@@ -1758,7 +1758,11 @@
             ]
           },
           "standing": {
-            "description": "`ok`, `attention`, or `unknown`.",
+            "description": "`attention` when a check found something; `ok` only when every check it rests on was answered and answered\nwell; `unknown` when one could not be read, which `unknown` names.",
+            "type": "string"
+          },
+          "summary": {
+            "description": "The report in one line, as `weft servers list` and the dashboard say it: what needs attention, then what is\nnot known.",
             "type": "string"
           },
           "target_version": {
@@ -1776,6 +1780,13 @@
           },
           "unattended_upgrades": {
             "type": "string"
+          },
+          "unknown": {
+            "description": "The checks nobody could read on this server, each by the name of its field here: they are not known to be\ngood. Left out when there are none.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "updates_pending": {
             "format": "int32",

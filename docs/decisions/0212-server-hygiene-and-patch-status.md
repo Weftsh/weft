@@ -25,6 +25,16 @@ security product (EDR, intrusion detection, or 0-day protection)?
   CLI, MCP, and the dashboard Server Hygiene & Patch Status card reuse that shape. Optional `cve_summary` is an
   informational extension point (e.g. OSV / Trivy) and never gates a deploy.
 
+- **`ok` is earned, and what is not known is said** (changed 21 December 2026). A report read `ok` when nothing it had
+  read was bad, so a Debian server (no update-notifier) or one with nothing readable but a certificate said "checks
+  look clear" with its patch status never learned. A report is now `attention` when any check found something, `ok`
+  only when all four checks it rests on (security updates waiting, unattended-upgrades, SSH passwords, firewall) were
+  answered and answered well, and `unknown` otherwise. The view names each unanswered one in `unknown`, and `summary`
+  says the whole report in one line, made once in the domain and shown as it is by `weft servers list`, `weft servers
+  diagnose` and the dashboard. `reboot_required` stays a plain bool on the wire: false means no file asks for a
+  restart. A server with none of Ubuntu's update-notifier therefore stays `unknown` however well it is kept, since
+  nobody counted its updates.
+
 ## Why
 
 - Teams bring their own Linux boxes. Hygiene facts help them see patch and posture debt on servers they already
@@ -38,6 +48,8 @@ security product (EDR, intrusion detection, or 0-day protection)?
 - Domain parsers for updates-available, sshd_config (`PasswordAuthentication` / `Match`), ufw/nftables, apt
   `Unattended-Upgrade` (last assignment wins), and reboot-required, with deterministic unit tests — including
   `HygieneStanding::Unknown` when only agent version / `cve_summary.source = "none"` are present.
+- A property over any report, `never_says_ok_while_a_check_is_unknown`; and the report is taken apart field by field
+  where it is judged, so a check added to it does not compile until someone says how it counts.
 - Agent `collect_from(root, …)` fixture test materialises Weft lockdown files (`00-weft.conf`,
   `52weft-upgrades`, `/etc/weft/firewall.nft`) beside conflicting provider defaults and asserts locked-down
   posture.

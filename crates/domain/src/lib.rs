@@ -253,7 +253,7 @@ pub use hostname::{
     AppName, OurDomains, PreviewLabel, ProductionLabel, app_names, preview_host, production_host,
 };
 pub use hygiene::{
-    CveSummary, FRESH_MS as HYGIENE_FRESH_MS, HygieneBody, HygieneStanding, ServerHygiene,
+    CveSummary, FRESH_MS as HYGIENE_FRESH_MS, HygieneBody, HygieneCheck, HygieneStanding, ServerHygiene,
     TLS_ATTENTION_DAYS, UnattendedStanding,
 };
 pub use hygiene_parse::{
