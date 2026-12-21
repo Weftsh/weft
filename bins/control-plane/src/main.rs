@@ -127,6 +127,7 @@ fn every_store(s: &PgStores) -> StoreSet<Postgres> {
         s.clone(),
         s.clone(),
         s.clone(),
+        s.clone(),
     )
 }
 
