@@ -3918,7 +3918,7 @@
             "type": "integer"
           },
           "elapsed": {
-            "description": "Elapsed words frozen once finished: `\"14s\"`, `\"1m 05s\"`, `\"2h 03m\"`.",
+            "description": "Elapsed words while running, or frozen once `finished_at` is known: `\"14s\"`, `\"1m 05s\"`,\n`\"2h 03m\"`. Omitted when a terminal run has no stored completion time (rather than inventing one).",
             "type": "string"
           },
           "finished_at": {
@@ -3953,7 +3953,6 @@
           "title",
           "steps",
           "started_at",
-          "elapsed",
           "current_index"
         ],
         "type": "object"

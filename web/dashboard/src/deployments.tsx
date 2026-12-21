@@ -118,9 +118,9 @@ function Row({ name, deployment, address, isPrivate, jobs, move }: RowProps) {
   const [runDetails, setRunDetails] = useState(false);
   const openBuildOutput = useRef<(() => void) | undefined>(undefined);
   return (
-    <li className="grid min-w-0 grid-cols-1 gap-2 overflow-hidden px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-4">
+    <li className="grid min-w-0 grid-cols-1 gap-2 overflow-hidden px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start sm:gap-4">
       <div className="grid min-w-0 gap-1">
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <p data-deploy-header className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <Status deployment={deployment} />
           {deployment.production ? <Badge tone="accent">Production</Badge> : null}
           {deployment.rolled_back ? <Badge>Rolled back</Badge> : null}
@@ -162,7 +162,7 @@ function Row({ name, deployment, address, isPrivate, jobs, move }: RowProps) {
             {deployment.error}
           </pre>
         ) : null}
-        {/* Live timeline only on an active build, or when someone opens Run details on a finished one. */}
+        {/* Live timeline on an active build; finished rows keep a single Run details disclosure into the steps. */}
         {building ? (
           <DeployRunTimeline name={name} deployment={deployment} onOpenLogs={() => openBuildOutput.current?.()} />
         ) : null}
@@ -170,11 +170,11 @@ function Row({ name, deployment, address, isPrivate, jobs, move }: RowProps) {
           <details className="text-sm" onToggle={(event) => setRunDetails(event.currentTarget.open)}>
             <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">Run details</summary>
             {runDetails ? (
-              <div className="mt-2 grid gap-2">
+              <div className="mt-2">
                 <DeployRunTimeline
                   name={name}
                   deployment={deployment}
-                  defaultOpen
+                  collapsible={false}
                   onOpenLogs={() => openBuildOutput.current?.()}
                 />
               </div>
@@ -187,7 +187,7 @@ function Row({ name, deployment, address, isPrivate, jobs, move }: RowProps) {
         {deployment.warnings?.length ? <ConfigWarnings warnings={deployment.warnings} /> : null}
       </div>
       {move ? (
-        <div>
+        <div className="sm:pt-0.5">
           <Button size="sm" onClick={move.act} data-agent-confirm={move.confirm} aria-label={move.names}>
             {move.label}
           </Button>

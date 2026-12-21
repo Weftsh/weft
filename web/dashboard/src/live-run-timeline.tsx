@@ -1,22 +1,29 @@
 "use client";
 
-// Collapsible Live Run Timeline card: discrete steps with connected nodes, live elapsed while
-// running, retry sub-branch that collapses to a `↻ N` pill, and raw logs one click away. Never
+// Collapsible Live Run Timeline: discrete steps with connected nodes, live elapsed while running,
+// frozen (or omitted) elapsed once terminal, retry sub-branch that collapses to a `↻ N` pill, and
+// raw logs one click away. Flush hairline surface inside the row — never a nested Card. Never
 // shows percentage bars.
 
-import { Badge, Button, Card, cx } from "@weft/ui";
+import { Badge, Button, cx } from "@weft/ui";
 import { useEffect, useId, useState, type ReactNode } from "react";
 
-import { elapsedWords, type RunTimelineView, type StepState, type TimelineStepView } from "./run-timeline.ts";
+import {
+  displayElapsed,
+  withoutEnvChips,
+  type RunTimelineView,
+  type StepState,
+  type TimelineStepView,
+} from "./run-timeline.ts";
 
-function useElapsed(startedAt: number, endedAt: number | undefined, running: boolean): string {
+function useElapsed(startedAt: number, endedAt: number | undefined, running: boolean): string | undefined {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!running) return;
     const id = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, [running, startedAt]);
-  return elapsedWords(startedAt, endedAt ?? now);
+  return displayElapsed(startedAt, endedAt, running, now);
 }
 
 function StateIcon({ state }: { state: RunTimelineView["state"] }) {
@@ -85,97 +92,141 @@ function StepNode({ step, last }: { step: TimelineStepView; last: boolean }) {
   );
 }
 
+function Steps({
+  timeline,
+  onOpenLogs,
+  logsSlot,
+}: {
+  readonly timeline: RunTimelineView;
+  readonly onOpenLogs?: () => void;
+  readonly logsSlot?: ReactNode;
+}) {
+  return (
+    <>
+      <ol aria-label="Run steps" className="min-w-0">
+        {timeline.steps.map((step, i) => (
+          <StepNode key={step.id} step={step} last={i === timeline.steps.length - 1} />
+        ))}
+      </ol>
+      {onOpenLogs ? (
+        <Button
+          type="button"
+          variant="link"
+          size="sm"
+          className="mt-2 px-0"
+          onClick={(event) => {
+            event.stopPropagation();
+            onOpenLogs();
+          }}
+        >
+          Raw logs
+        </Button>
+      ) : null}
+      {logsSlot ? (
+        <details className="mt-2 text-sm">
+          <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Raw logs</summary>
+          <div className="mt-2 min-w-0">{logsSlot}</div>
+        </details>
+      ) : null}
+    </>
+  );
+}
+
+/** Single hairline surface inside a deployment / server row — no nested Card padding. */
+const SURFACE = "min-w-0 overflow-hidden rounded-md border border-border bg-muted/40 px-3 py-2.5 dark:bg-muted/25";
+
 export function LiveRunTimelineCard({
   timeline,
   onOpenLogs,
   defaultOpen = false,
+  /** When false, steps show at once (finished "Run details") with no nested Details toggle. */
+  collapsible = true,
   logsSlot,
 }: {
   readonly timeline: RunTimelineView;
   /** Opens the raw build / install log (Build output, What it ran, …). */
   readonly onOpenLogs?: () => void;
   readonly defaultOpen?: boolean;
+  readonly collapsible?: boolean;
   /** Optional inline logs under the expanded timeline (details already on the page). */
   readonly logsSlot?: ReactNode;
 }) {
   const panelId = useId();
-  const [open, setOpen] = useState(defaultOpen);
+  const [open, setOpen] = useState(defaultOpen || !collapsible);
   const running = timeline.state === "running";
   const elapsed = useElapsed(timeline.startedAt, timeline.finishedAt, running);
+  const chips = withoutEnvChips(timeline.chips);
+
+  if (!collapsible) {
+    return (
+      <div data-live-run-timeline={timeline.kind} data-surface="hairline" className={SURFACE}>
+        {elapsed ? (
+          <p
+            className="mb-2 font-mono text-xs tabular-nums text-muted-foreground"
+            data-elapsed="frozen"
+            aria-live="off"
+          >
+            {elapsed}
+          </p>
+        ) : null}
+        <Steps timeline={timeline} onOpenLogs={onOpenLogs} logsSlot={logsSlot} />
+      </div>
+    );
+  }
 
   return (
-    <div data-live-run-timeline={timeline.kind} className="min-w-0">
-      <Card className="min-w-0 overflow-hidden">
-        <Button
-          type="button"
-          variant="ghost"
-          className="flex h-auto w-full min-w-0 items-start gap-3 px-0 py-0 text-left font-normal"
-          aria-expanded={open}
-          aria-controls={panelId}
-          onClick={() => setOpen((was) => !was)}
-        >
-          <StateIcon state={timeline.state} />
-          <span className="grid min-w-0 flex-1 gap-1">
-            <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-              <span className="truncate font-mono text-sm font-semibold text-foreground">{timeline.title}</span>
-              <span className="text-xs text-muted-foreground">
-                Step {timeline.stepOf} of {timeline.stepTotal}
-              </span>
-              <span className="font-mono text-xs tabular-nums text-muted-foreground" aria-live="polite">
-                {elapsed}
-              </span>
+    <div data-live-run-timeline={timeline.kind} data-surface="hairline" className={SURFACE}>
+      <Button
+        type="button"
+        variant="ghost"
+        className="flex h-auto w-full min-w-0 items-center gap-3 px-0 py-0 text-left font-normal"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen((was) => !was)}
+      >
+        <StateIcon state={timeline.state} />
+        <span className="grid min-w-0 flex-1 gap-0.5">
+          <span className="flex min-w-0 flex-nowrap items-baseline gap-x-2 overflow-hidden">
+            <span className="truncate font-mono text-sm font-semibold text-foreground">{timeline.title}</span>
+            <span className="shrink-0 text-xs text-muted-foreground">
+              Step {timeline.stepOf} of {timeline.stepTotal}
             </span>
-            {timeline.chips.length ? (
-              <span className="flex flex-wrap gap-1.5">
-                {timeline.chips.map((chip) => (
-                  <Badge key={chip}>{chip}</Badge>
-                ))}
+            {elapsed ? (
+              <span
+                className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground"
+                data-elapsed={running ? "live" : "frozen"}
+                aria-live="polite"
+              >
+                {elapsed}
               </span>
             ) : null}
           </span>
-          <span className="shrink-0 text-xs text-muted-foreground">{open ? "Hide" : "Details"}</span>
-        </Button>
-
-        <div
-          id={panelId}
-          role="region"
-          // `inert` when collapsed: descendants stay out of the a11y tree and are not focusable
-          // (axe `aria-hidden-focus` fails on a Raw logs button under `aria-hidden`).
-          inert={!open ? true : undefined}
-          className={cx(
-            "grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
-            open ? "mt-3 grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
-          )}
-        >
-          <div className="min-h-0 overflow-hidden">
-            <ol aria-label="Run steps" className="min-w-0">
-              {timeline.steps.map((step, i) => (
-                <StepNode key={step.id} step={step} last={i === timeline.steps.length - 1} />
+          {chips.length ? (
+            <span className="flex flex-wrap gap-1.5">
+              {chips.map((chip) => (
+                <Badge key={chip}>{chip}</Badge>
               ))}
-            </ol>
-            {onOpenLogs ? (
-              <Button
-                type="button"
-                variant="link"
-                size="sm"
-                className="mt-2 px-0"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onOpenLogs();
-                }}
-              >
-                Raw logs
-              </Button>
-            ) : null}
-            {logsSlot ? (
-              <details className="mt-2 text-sm">
-                <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Raw logs</summary>
-                <div className="mt-2 min-w-0">{logsSlot}</div>
-              </details>
-            ) : null}
-          </div>
+            </span>
+          ) : null}
+        </span>
+        <span className="shrink-0 text-xs text-muted-foreground">{open ? "Hide" : "Details"}</span>
+      </Button>
+
+      <div
+        id={panelId}
+        role="region"
+        // `inert` when collapsed: descendants stay out of the a11y tree and are not focusable
+        // (axe `aria-hidden-focus` fails on a Raw logs button under `aria-hidden`).
+        inert={!open ? true : undefined}
+        className={cx(
+          "grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
+          open ? "mt-3 grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
+        )}
+      >
+        <div className="min-h-0 overflow-hidden">
+          <Steps timeline={timeline} onOpenLogs={onOpenLogs} logsSlot={logsSlot} />
         </div>
-      </Card>
+      </div>
     </div>
   );
 }

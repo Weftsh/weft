@@ -17,7 +17,10 @@ pub struct TimelineView {
     pub started_at: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finished_at: Option<u64>,
-    /// Elapsed words frozen once finished: `"14s"`, `"1m 05s"`, `"2h 03m"`.
+    /// Elapsed words while running, or frozen once `finished_at` is known: `"14s"`, `"1m 05s"`,
+    /// `"2h 03m"`. Omitted when a terminal run has no stored completion time (rather than inventing one).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[schema(required = false)]
     pub elapsed: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub chips: Vec<String>,

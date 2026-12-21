@@ -4,11 +4,13 @@ import { test } from "node:test";
 import {
   buildTimeline,
   deployTitle,
+  displayElapsed,
   elapsedWords,
   eventsFromLogs,
   parseProgressLine,
   provisionTerminal,
   serverNeedsTimeline,
+  withoutEnvChips,
 } from "./run-timeline.ts";
 
 test("elapsedWords formats seconds, then minutes, then hours", () => {
@@ -17,6 +19,27 @@ test("elapsedWords formats seconds, then minutes, then hours", () => {
   assert.equal(elapsedWords(0, 3_600_000), "1h 00m");
   assert.equal(elapsedWords(0, 3_725_000), "1h 02m");
   assert.equal(elapsedWords(1000, 1000), "0s");
+});
+
+test("displayElapsed freezes terminal runs at finishedAt as the clock advances", () => {
+  assert.equal(displayElapsed(1_000, 5_000, false, 5_000), "4s");
+  assert.equal(displayElapsed(1_000, 5_000, false, 60_000), "4s");
+  assert.equal(displayElapsed(1_000, 5_000, false, 3_600_000), "4s");
+});
+
+test("displayElapsed omits the timer when a terminal run has no finishedAt", () => {
+  assert.equal(displayElapsed(1_000, undefined, false, 60_000), undefined);
+  assert.equal(displayElapsed(1_000, undefined, false, 3_600_000), undefined);
+});
+
+test("displayElapsed advances with now while the run is still going", () => {
+  assert.equal(displayElapsed(1_000, undefined, true, 2_000), "1s");
+  assert.equal(displayElapsed(1_000, undefined, true, 65_000), "1m 04s");
+});
+
+test("withoutEnvChips drops production and preview duplicates", () => {
+  assert.deepEqual(withoutEnvChips(["production", "srv_a", "Preview", "main"]), ["srv_a", "main"]);
+  assert.deepEqual(withoutEnvChips([]), []);
 });
 
 test("parseProgressLine reads weft:progress fields with spaced sub values", () => {
@@ -193,6 +216,58 @@ test("API timeline is used when no log events refine it", () => {
   assert.equal(view.title, "main@abc");
   assert.equal(view.startedAt, 50);
   assert.equal(view.steps[0]?.subStatus, "Starting");
+});
+
+test("API production chip is stripped; finished_at is kept for a frozen terminal elapsed", () => {
+  const view = buildTimeline({
+    kind: "deploy",
+    title: "ignored",
+    chips: ["production"],
+    startedAt: 0,
+    terminal: "ready",
+    api: {
+      kind: "deploy",
+      title: "main",
+      started_at: 1_000,
+      finished_at: 5_000,
+      elapsed: "4s",
+      current_index: 3,
+      chips: ["production", "srv_a"],
+      steps: [
+        { id: "clone", name: "Clone", state: "complete" },
+        { id: "build", name: "Build", state: "complete" },
+        { id: "health", name: "Health check", state: "complete" },
+        { id: "cutover", name: "Cutover & TLS", state: "complete" },
+      ],
+    },
+  });
+  assert.deepEqual(view.chips, ["srv_a"]);
+  assert.equal(view.finishedAt, 5_000);
+  assert.equal(displayElapsed(view.startedAt, view.finishedAt, false, 99_000), "4s");
+});
+
+test("terminal API timeline without finished_at omits a ticking elapsed", () => {
+  const view = buildTimeline({
+    kind: "deploy",
+    title: "main",
+    chips: [],
+    startedAt: 1_000,
+    terminal: "ready",
+    api: {
+      kind: "deploy",
+      title: "main",
+      started_at: 1_000,
+      current_index: 3,
+      steps: [
+        { id: "clone", name: "Clone", state: "complete" },
+        { id: "build", name: "Build", state: "complete" },
+        { id: "health", name: "Health check", state: "complete" },
+        { id: "cutover", name: "Cutover & TLS", state: "complete" },
+      ],
+    },
+  });
+  assert.equal(view.finishedAt, undefined);
+  assert.equal(displayElapsed(view.startedAt, view.finishedAt, false, 40 * 60_000), undefined);
 });
 
 test("provision steps; idle online needs no card", () => {

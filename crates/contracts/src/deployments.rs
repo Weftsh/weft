@@ -166,22 +166,30 @@ impl DeploymentView {
     }
 
     /// Rebuilds the coarse timeline from `status` and `waits` (decision 0194).
+    ///
+    /// Chips stay empty here: the deployment row already shows Production / branch. Terminal runs
+    /// without a stored completion time omit `finished_at` (and clear `elapsed`) so the dashboard
+    /// never treats list-poll time as the run's end and counts up forever.
     pub fn refresh_timeline(&mut self, now: Timestamp) {
         let started_at = Timestamp::from_millis(self.created_at);
         let building = self.status == DeploymentStatus::Building;
         let failed = self.status == DeploymentStatus::Failed;
         let finished_ok = matches!(self.status, DeploymentStatus::Ready | DeploymentStatus::Skipped);
-        let chips = if self.production { vec!["production".to_owned()] } else { vec!["preview".to_owned()] };
-        self.timeline = Some(TimelineView::deploy(
+        let mut timeline = TimelineView::deploy(
             format!("Deploy {}", self.branch),
-            chips,
+            Vec::new(),
             building,
             failed,
             finished_ok,
             self.waits.as_deref(),
             started_at,
             now,
-        ));
+        );
+        if !building {
+            timeline.finished_at = None;
+            timeline.elapsed = String::new();
+        }
+        self.timeline = Some(timeline);
     }
 }
 

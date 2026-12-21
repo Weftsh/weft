@@ -9,7 +9,8 @@ import { getRunningBuild } from "./live-run-timeline-job.ts";
 
 const { When, Then } = createBdd(test);
 
-const deployRows = (page: Page) => page.getByRole("list", { name: "Deployments" }).getByRole("listitem");
+// Direct children only: an expanded Run details timeline nests its own step listitems.
+const deployRows = (page: Page) => page.getByRole("list", { name: "Deployments" }).locator(":scope > li");
 const newestDeploy = (page: Page) => deployRows(page).first();
 const deployTimeline = (page: Page) => newestDeploy(page).locator('[data-live-run-timeline="deploy"]');
 
@@ -103,6 +104,77 @@ When("I open Run details on the newest deployment", async ({ page }) => {
   await newestDeploy(page).getByText("Run details", { exact: true }).click();
   await expect(deployTimeline(page)).toBeVisible();
 });
+
+Then("the live deploy timeline has no nested Details toggle", async ({ page }) => {
+  const card = deployTimeline(page);
+  await expect(card.getByText("Details", { exact: true })).toHaveCount(0);
+  await expect(card.getByText("Hide", { exact: true })).toHaveCount(0);
+  await expect(card.getByRole("button", { name: /^(Details|Hide)$/ })).toHaveCount(0);
+});
+
+Then("the live deploy timeline has no production chip", async ({ page }) => {
+  const card = deployTimeline(page);
+  await expect(card.getByText("production", { exact: true })).toHaveCount(0);
+  await expect(card.getByText("Production", { exact: true })).toHaveCount(0);
+  // The row header may still show Production; that sits outside the timeline.
+  await expect(
+    newestDeploy(page).locator("[data-deploy-header]").getByText("Production", { exact: true }),
+  ).toBeVisible();
+});
+
+Then("the live deploy timeline omits a ticking elapsed timer", async ({ page }) => {
+  // Historical ready rows have no finished_at: the card must not invent a live Date.now() timer.
+  await expect(deployTimeline(page).locator("[data-elapsed]")).toHaveCount(0);
+});
+
+Then("the live deploy timeline is a single flush hairline surface", async ({ page }) => {
+  const card = deployTimeline(page);
+  await expect(card).toHaveAttribute("data-surface", "hairline");
+  // Card from @weft/ui is a <section>; the timeline must not nest one.
+  await expect(card.locator("section")).toHaveCount(0);
+});
+
+async function assertTopAligned(row: ReturnType<typeof newestDeploy>, buttonName: RegExp, label: string) {
+  const header = row.locator("[data-deploy-header]");
+  const button = row.getByRole("button", { name: buttonName });
+  await expect(button).toBeVisible();
+  const headerBox = await header.boundingBox();
+  const buttonBox = await button.boundingBox();
+  expect(headerBox, `${label} header box`).toBeTruthy();
+  expect(buttonBox, `${label} button box`).toBeTruthy();
+  expect(
+    Math.abs((buttonBox?.y ?? 0) - (headerBox?.y ?? 0)),
+    `${label} should share the header's top`,
+  ).toBeLessThanOrEqual(8);
+}
+
+Then("Roll back on the newest deployment is top-aligned with the row header", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await assertTopAligned(newestDeploy(page), /^Roll back$/, "Roll back");
+});
+
+Then("Promote on the older deployment is top-aligned with the row header", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await assertTopAligned(deployRows(page).nth(1), /^Promote /, "Promote");
+});
+
+Then(
+  "the finished live deploy timeline fits without sideways scroll at 375, 390 and 1280 in light and dark",
+  async ({ page }) => {
+    const widths = [375, 390, 1280];
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const width of widths) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(deployTimeline(page)).toBeVisible();
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
+        expect(overflow, `${scheme} at ${width}px`).toBeLessThanOrEqual(0);
+      }
+    }
+  },
+);
 
 Then("the live provision timeline is on the new server", async ({ page }) => {
   await expect(provisionTimeline(page)).toBeVisible();

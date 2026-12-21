@@ -11,9 +11,6 @@ GET /v1/projects/shop/deployments
     "production": false,
     "status": "building",
     "timeline": {
-      "chips": [
-        "preview"
-      ],
       "current_index": 0,
       "elapsed": "0s",
       "kind": "deploy",
@@ -53,9 +50,6 @@ GET /v1/projects/shop/deployments
     "production": false,
     "status": "building",
     "timeline": {
-      "chips": [
-        "preview"
-      ],
       "current_index": 0,
       "elapsed": "0s",
       "kind": "deploy",

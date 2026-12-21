@@ -5,6 +5,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Dashboard
+
+- The Live Run Timeline on a deployment row is a single flush hairline surface (no nested card), finished rows open with one disclosure straight into the four steps (no nested Details toggle), the timeline no longer repeats a `production` chip the row header already shows, Roll back / Promote sit top-aligned with the row header, and finished runs freeze elapsed at `finished_at` (or omit the timer when a historical deploy has no completion time) instead of counting up from `Date.now()`. Unit and browser tests hold it at phone and desktop widths in light and dark.
+
 ### Projects and domains
 
 - Customer apps get free hosts on a domain of their own (`WEFT_PLATFORM_DOMAIN` / `WEFT_PREVIEWS_DOMAIN`, `weft.cx` and `preview.weft.cx` on the hosted control plane), never under `weft.sh`: production is `https://<project>-<scope>.<platform domain>` and a preview `https://<branch>--<project>-<scope>.<previews domain>`, with `<scope>` eight characters from the project id so two teams' projects of the same name never share a host (decision 0195). A project's name is unique in its team alone. Where the control plane publishes Weft's names, DigitalOcean Domains is a fourth place beside the built-in name server, Cloudflare and Route 53 (`WEFT_DIGITALOCEAN_DNS_TOKEN`, optional `WEFT_DIGITALOCEAN_DNS_API_URL`): A/AAAA records stay pointed at each app's server or the team's edge address, including when a project moves or edge mode toggles, and go when the project does, so ACME HTTPS works on first deploy. A verified custom domain still wins as the shown production URL and the uptime target. Domain, application, DNS adapter, feature and dashboard browser tests hold it.

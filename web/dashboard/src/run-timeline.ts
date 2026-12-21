@@ -70,6 +70,28 @@ export function elapsedWords(startedMs: number, endMs: number): string {
   return `${hours}h ${String(minutes).padStart(2, "0")}m`;
 }
 
+/**
+ * What the card shows for elapsed time. Terminal runs freeze at `finishedAt`; without a completion
+ * timestamp they omit the timer rather than counting up from `startedAt` forever. Running runs use `now`.
+ */
+export function displayElapsed(
+  startedAt: number,
+  finishedAt: number | undefined,
+  running: boolean,
+  now: number,
+): string | undefined {
+  if (!running && finishedAt === undefined) return undefined;
+  return elapsedWords(startedAt, finishedAt ?? now);
+}
+
+/** Drop `production` / `preview` — the deployment row header already shows that. */
+export function withoutEnvChips(chips: readonly string[]): string[] {
+  return chips.filter((chip) => {
+    const lower = chip.trim().toLowerCase();
+    return lower !== "production" && lower !== "preview";
+  });
+}
+
 /** Parse `weft:progress` fields: values may hold spaces until the next `key=`. */
 function fields(rest: string): readonly [string, string][] {
   const out: [string, string][] = [];
@@ -224,9 +246,10 @@ function fromApi(api: ApiTimeline, runState: RunState): RunTimelineView {
     title: api.title,
     state: runState,
     startedAt: api.started_at,
+    // Prefer the API's finished_at; never invent Date.now() for terminal runs here.
     finishedAt: api.finished_at,
     steps,
-    chips: api.chips ?? [],
+    chips: withoutEnvChips(api.chips ?? []),
     stepOf: Math.min(api.current_index, steps.length - 1) + 1,
     stepTotal: steps.length,
   };
@@ -293,7 +316,7 @@ export function buildTimeline(args: BuildArgs): RunTimelineView {
     startedAt: args.api?.started_at ?? args.startedAt,
     finishedAt: args.terminal ? (args.finishedAt ?? args.api?.finished_at) : args.finishedAt,
     steps,
-    chips: args.chips,
+    chips: withoutEnvChips(args.chips),
     stepOf: currentIndex + 1,
     stepTotal: steps.length,
   };

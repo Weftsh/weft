@@ -41,9 +41,6 @@ exit 0
       ],
       "started_at": 1000,
       "elapsed": "0s",
-      "chips": [
-        "preview"
-      ],
       "current_index": 0
     }
   },
@@ -83,9 +80,6 @@ exit 0
       ],
       "started_at": 1000,
       "elapsed": "0s",
-      "chips": [
-        "preview"
-      ],
       "current_index": 0
     }
   }
