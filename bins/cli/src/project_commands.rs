@@ -29,39 +29,35 @@ pub(crate) fn projects(client: &Client, command: ProjectsCommand) -> Result<Done
             };
             client.post("/v1/projects", &new).map(Done::Created)
         }
-        ProjectsCommand::Update {
-            name,
-            root_directory,
-            production_branch,
-            freeze_previews,
-            freeze_production,
-            install_command,
-            build_command,
-            output_directory,
-            dev_command,
-            dockerfile_path,
-            node_version,
-            branch_previews_enabled,
-        } => {
+        ProjectsCommand::Update(args) => {
             let update = UpdateProject {
-                root_directory,
-                production_branch,
-                freeze_previews,
-                freeze_production,
-                install_command,
-                build_command,
-                output_directory,
-                dev_command,
-                dockerfile_path,
-                node_version,
-                branch_previews_enabled,
+                root_directory: args.root_directory,
+                production_branch: args.production_branch,
+                freeze_previews: args.freeze_previews,
+                freeze_production: args.freeze_production,
+                install_command: args.install_command,
+                build_command: args.build_command,
+                output_directory: args.output_directory,
+                dev_command: args.dev_command,
+                dockerfile_path: args.dockerfile_path,
+                node_version: args.node_version,
+                branch_previews_enabled: args.branch_previews_enabled,
+                uptime_alerts_enabled: args.uptime_alerts_enabled,
+                uptime_recovery_alerts: args.uptime_recovery_alerts,
+                downtime_alert_delay_seconds: args.downtime_alert_delay_seconds,
+                pause_alerts_during_deploy: args.pause_alerts_during_deploy,
             };
+            let name = args.name;
             let changed = done::Changed {
                 next_deploy: update.root_directory.is_some()
                     || update.production_branch.is_some()
                     || !update.build_changes().is_empty(),
                 freeze: update.freeze_previews.is_some() || update.freeze_production.is_some(),
-                branch_previews: update.branch_previews_enabled.is_some(),
+                branch_previews: update.branch_previews_enabled.is_some()
+                    || update.uptime_alerts_enabled.is_some()
+                    || update.uptime_recovery_alerts.is_some()
+                    || update.downtime_alert_delay_seconds.is_some()
+                    || update.pause_alerts_during_deploy.is_some(),
             };
             let updated = client.put(&format!("/v1/projects/{}", segment(&name)), &update);
             updated.map(|project| Done::Updated(project, changed))

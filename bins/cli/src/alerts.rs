@@ -1,13 +1,16 @@
-//! `weft alerts` (decision 0100): the addresses the team's alerts are mailed to, each confirmed by a link mailed to it
-//! before it gets anything.
+//! `weft alerts` (decisions 0100, 0197): the addresses the team's alerts are mailed to, each confirmed by a link
+//! mailed to it before it gets anything; and the team's defaults for production uptime mail.
 
 use clap::{Args, Subcommand};
-use weft_contracts::{AddAlertAddress, AlertAddressAdded, AlertAddressRemoved, AlertAddressView, ApiError};
+use weft_contracts::{
+    AddAlertAddress, AlertAddressAdded, AlertAddressRemoved, AlertAddressView, AlertSettingsView, ApiError,
+    UpdateAlertSettings,
+};
 
 use crate::Done;
 use crate::client::{Client, segment};
 
-/// `weft alerts`: lists the addresses, or names or removes one.
+/// `weft alerts`: lists the addresses, or names or removes one, or shows/changes settings.
 #[derive(Debug, Args)]
 pub struct AlertsArgs {
     #[command(subcommand)]
@@ -27,6 +30,24 @@ pub enum AlertsCommand {
         /// The email address, from `weft alerts`
         address: String,
     },
+    /// Show or change the team's defaults for production uptime mail
+    Settings {
+        #[command(subcommand)]
+        command: Option<AlertsSettingsCommand>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum AlertsSettingsCommand {
+    /// Change the team's defaults for production uptime mail
+    Set {
+        /// Continuous downtime before a production-down mail, in seconds (60–3600)
+        #[arg(long = "downtime-alert-delay", value_name = "SECONDS")]
+        downtime_alert_delay_seconds: Option<u64>,
+        /// Whether deploys and promotions pause uptime mail: on or off
+        #[arg(long = "pause-alerts-during-deploy", value_name = "on|off")]
+        pause_alerts_during_deploy: Option<String>,
+    },
 }
 
 /// What `weft alerts` did.
@@ -35,6 +56,7 @@ pub(crate) enum AlertsDone {
     Listed(Vec<AlertAddressView>),
     Added(AlertAddressAdded),
     Removed(AlertAddressRemoved),
+    Settings(AlertSettingsView),
 }
 
 pub(crate) fn execute(client: &Client, command: Option<AlertsCommand>) -> Result<Done, ApiError> {
@@ -46,6 +68,19 @@ pub(crate) fn execute(client: &Client, command: Option<AlertsCommand>) -> Result
         Some(AlertsCommand::Remove { address }) => {
             AlertsDone::Removed(client.delete(&format!("/v1/alerts/{}", segment(&address)))?)
         }
+        Some(AlertsCommand::Settings { command: None }) => {
+            AlertsDone::Settings(client.get("/v1/alerts/settings")?)
+        }
+        Some(AlertsCommand::Settings {
+            command:
+                Some(AlertsSettingsCommand::Set { downtime_alert_delay_seconds, pause_alerts_during_deploy }),
+        }) => AlertsDone::Settings(client.put(
+            "/v1/alerts/settings",
+            &UpdateAlertSettings {
+                downtime_alert_delay_seconds: downtime_alert_delay_seconds.map(|s| s.to_string()),
+                pause_alerts_during_deploy,
+            },
+        )?),
     };
     Ok(Done::Alerts(done))
 }
@@ -55,6 +90,7 @@ pub(crate) fn json(done: &AlertsDone) -> serde_json::Result<String> {
         AlertsDone::Listed(list) => serde_json::to_string_pretty(list),
         AlertsDone::Added(added) => serde_json::to_string_pretty(added),
         AlertsDone::Removed(removed) => serde_json::to_string_pretty(removed),
+        AlertsDone::Settings(settings) => serde_json::to_string_pretty(settings),
     }
 }
 
@@ -79,6 +115,7 @@ pub(crate) fn text(done: &AlertsDone) -> String {
         AlertsDone::Removed(AlertAddressRemoved { address, removed: false }) => {
             format!("The team does not name {address}: nothing changed.")
         }
+        AlertsDone::Settings(settings) => settings_text(settings),
     }
 }
 
@@ -95,6 +132,15 @@ fn listed(list: &[AlertAddressView]) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+fn settings_text(settings: &AlertSettingsView) -> String {
+    let pause = if settings.pause_alerts_during_deploy { "on" } else { "off" };
+    format!(
+        "downtime alert delay  {} seconds\n\
+         pause during deploy   {pause}",
+        settings.downtime_alert_delay_seconds
+    )
 }
 
 #[cfg(test)]
@@ -114,5 +160,15 @@ mod tests {
              dev@example.com  waiting for confirmation: nothing is mailed to it until someone opens its link"
         );
         assert!(text(&AlertsDone::Listed(Vec::new())).contains("weft alerts add"));
+    }
+
+    #[test]
+    fn shows_team_uptime_mail_defaults() {
+        let settings =
+            AlertSettingsView { downtime_alert_delay_seconds: 300, pause_alerts_during_deploy: true };
+        assert_eq!(
+            text(&AlertsDone::Settings(settings)),
+            "downtime alert delay  300 seconds\npause during deploy   on"
+        );
     }
 }

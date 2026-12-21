@@ -1,7 +1,7 @@
-//! A project's bypass tokens, custom domains and variables on the command line: `weft bypass`, `weft domains`
-//! and `weft env`.
+//! A project's command line: `weft projects`, plus bypass tokens, custom domains and variables
+//! (`weft bypass`, `weft domains`, `weft env`).
 
-use clap::Subcommand;
+use clap::{Args, Subcommand};
 
 #[derive(Debug, Subcommand)]
 pub enum BypassCommand {
@@ -96,4 +96,97 @@ pub enum EnvCommand {
         #[arg(long, default_value = "production")]
         environment: String,
     },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ProjectsCommand {
+    /// Create a project that deploys a GitHub repository
+    Create {
+        /// The project's name: lowercase letters, digits and single hyphens
+        name: String,
+        /// The repository, as owner/name
+        #[arg(long)]
+        repo: String,
+        /// Where in the repository the project lives, such as web/site [default: the repository's root]
+        #[arg(long)]
+        root_directory: Option<String>,
+        /// The branch whose deploys go to production; every other branch deploys a preview [default: the
+        /// repository's default branch, when Weft's GitHub App reads it, else main]
+        #[arg(long)]
+        production_branch: Option<String>,
+        /// Relative Dockerfile path inside the project (such as ci_cd/Dockerfile), or `none` to skip root
+        /// Dockerfile detection and use native framework detection
+        #[arg(long = "dockerfile", alias = "dockerfile-path")]
+        dockerfile_path: Option<String>,
+        /// Node version for builds; wins over repo pins
+        #[arg(long = "node-version")]
+        node_version: Option<String>,
+    },
+    /// Change a project's settings (root, branch, build, freeze, branch previews, uptime mail)
+    Update(Box<ProjectUpdate>),
+    /// List the team's projects
+    List,
+    /// Show one project and its URL
+    Get {
+        /// The project's name
+        name: String,
+    },
+    /// Delete a project: its deployments, variables, domains and the rest go with it, its apps stop, and its servers
+    /// get their memory back. This cannot be undone
+    Delete {
+        /// The project's name
+        name: String,
+    },
+}
+
+/// Fields of `weft projects update` (boxed so `ProjectsCommand` stays small).
+#[derive(Debug, Args)]
+pub struct ProjectUpdate {
+    /// The project's name
+    pub name: String,
+    /// Where in the repository the project lives, such as web/site; "" for the repository's root
+    #[arg(long)]
+    pub root_directory: Option<String>,
+    /// The branch whose deploys go to production from its next deploy
+    #[arg(long)]
+    pub production_branch: Option<String>,
+    /// When its previews freeze once nobody opens them: idle minutes (1 to 10080), never, or default
+    #[arg(long)]
+    pub freeze_previews: Option<String>,
+    /// When production freezes once nobody opens it: idle minutes (1 to 10080), never, or default (never)
+    #[arg(long)]
+    pub freeze_production: Option<String>,
+    /// The project's own install command, used where the repository's vercel.json sets none; "" clears it
+    #[arg(long)]
+    pub install_command: Option<String>,
+    /// The project's own build command, used where the repository's vercel.json sets none; "" clears it
+    #[arg(long)]
+    pub build_command: Option<String>,
+    /// The project's own output directory, inside the project's, used where vercel.json sets none; "" clears it
+    #[arg(long)]
+    pub output_directory: Option<String>,
+    /// The project's own development command for weft dev, used where vercel.json sets none; "" clears it
+    #[arg(long)]
+    pub dev_command: Option<String>,
+    /// Relative Dockerfile path, or `none` to skip root Dockerfile detection; "" clears it
+    #[arg(long = "dockerfile", alias = "dockerfile-path")]
+    pub dockerfile_path: Option<String>,
+    /// Node version for builds; `auto` or "" clears to auto-detect (repo pin, else Node 22 LTS)
+    #[arg(long = "node-version")]
+    pub node_version: Option<String>,
+    /// Whether non-production branches create preview deployments: on or off
+    #[arg(long = "branch-previews", value_name = "on|off")]
+    pub branch_previews_enabled: Option<String>,
+    /// Whether production down/up is mailed: on or off
+    #[arg(long = "uptime-alerts", value_name = "on|off")]
+    pub uptime_alerts_enabled: Option<String>,
+    /// Whether recovery (back up) mails are sent: on or off
+    #[arg(long = "uptime-recovery-alerts", value_name = "on|off")]
+    pub uptime_recovery_alerts: Option<String>,
+    /// Continuous downtime before a production-down mail, in seconds; `default` clears the override
+    #[arg(long = "downtime-alert-delay", value_name = "SECONDS|default")]
+    pub downtime_alert_delay_seconds: Option<String>,
+    /// Whether deploys pause uptime mail: on, off, or default (inherit the team)
+    #[arg(long = "pause-alerts-during-deploy", value_name = "on|off|default")]
+    pub pause_alerts_during_deploy: Option<String>,
 }

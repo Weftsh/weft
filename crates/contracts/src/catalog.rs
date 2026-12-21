@@ -384,6 +384,8 @@ pub const OPERATIONS: &[Operation] = &[
     catalog_alerts::LIST,
     catalog_alerts::ADD,
     catalog_alerts::REMOVE,
+    catalog_alerts::SETTINGS_GET,
+    catalog_alerts::SETTINGS_UPDATE,
 ];
 
 #[cfg(test)]

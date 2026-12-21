@@ -83,6 +83,10 @@ impl World {
             firewall: weft_domain::Firewall::default(),
             production_branch: "main".to_owned(),
             branch_previews_enabled: true,
+            uptime_alerts_enabled: true,
+            uptime_recovery_alerts: true,
+            downtime_alert_delay_seconds: None,
+            pause_alerts_during_deploy: None,
             imported_from: None,
             build: Default::default(),
             created_at: Timestamp::from_millis(0),
@@ -102,7 +106,7 @@ impl World {
                 running: None,
                 smoke: None,
                 github: None,
-                created_at: Timestamp::from_millis(0),
+                created_at: self.clock.now(),
             }))
             .unwrap();
             let mut alias = ProductionAlias::default();
@@ -209,12 +213,14 @@ fn tells_the_team_once_when_production_goes_down_and_once_when_it_comes_back() {
         world.log(),
         [
             format!(
-                "weft: shop's production is down: no answer within 10 seconds from https://shop-{}.weft.sh/ \
+                "weft: shop's production is down [{}]: no answer within 10 seconds from https://shop-{}.weft.sh/ \
              (2 checks in a row got no answer or a server error)",
+                shop.id,
                 weft_domain::project_scope(&shop.id)
             ),
             format!(
-                "weft: shop's production is back up after 3 minutes (https://shop-{}.weft.sh/ answered 200 in 12 ms)",
+                "weft: shop's production is back up [{}] after 3 minutes (https://shop-{}.weft.sh/ answered 200 in 12 ms)",
+                shop.id,
                 weft_domain::project_scope(&shop.id)
             ),
         ]
@@ -286,7 +292,7 @@ fn first_deploy_tls_failure_within_acme_grace_is_logged_but_not_mailed_yet() {
 }
 
 #[test]
-fn first_deploy_tls_failure_past_acme_grace_is_mailed() {
+fn first_deploy_tls_failure_past_acme_grace_is_still_unmailed_without_a_healthy_baseline() {
     let world = World::new();
     confirm_alerts(&world);
     let shop = world.project("prj_shop", "shop", true);
@@ -294,9 +300,7 @@ fn first_deploy_tls_failure_past_acme_grace_is_mailed() {
     world.check(&shop, tls_fail());
     world.clock.advance(ACME_TLS_GRACE);
     let whats = due_whats(&world);
-    assert_eq!(whats.len(), 1, "{whats:?}");
-    assert!(whats[0].contains("production is down"), "{whats:?}");
-    assert!(whats[0].contains("certificate"), "{whats:?}");
+    assert!(whats.is_empty(), "decision 0197: no uptime mail until production has answered once: {whats:?}");
     assert!(world.clock.now().since(first) >= ACME_TLS_GRACE);
 }
 
@@ -316,3 +320,6 @@ fn first_deploy_tls_recovery_inside_grace_withdraws_the_deferred_mail() {
     world.clock.advance(ACME_TLS_GRACE);
     assert!(due_whats(&world).is_empty(), "deferred down mail was withdrawn on recovery");
 }
+
+#[path = "uptime_noise_tests.rs"]
+mod noise;

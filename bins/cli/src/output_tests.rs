@@ -11,6 +11,10 @@ fn project(name: &str) -> ProjectView {
         root_directory: None,
         production_branch: "main".to_owned(),
         branch_previews_enabled: true,
+        uptime_alerts_enabled: true,
+        uptime_recovery_alerts: true,
+        downtime_alert_delay_seconds: None,
+        pause_alerts_during_deploy: None,
         url: format!("https://{name}.weft.test"),
         private: false,
         freeze: Some(FreezeView {

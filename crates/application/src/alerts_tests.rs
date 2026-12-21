@@ -165,15 +165,40 @@ fn a_refused_mail_is_tried_again_later_and_the_others_are_not_mailed_twice() {
 }
 
 #[test]
-fn holds_alerts_past_the_teams_hourly_cap() {
+fn holds_alerts_past_the_teams_burst_cap_with_one_digest() {
     let world = World::new();
     world.confirmed("ops@example.com");
-    for n in 0..=ALERTS_PER_HOUR {
+    for n in 0..=ALERTS_PER_BURST {
         block_on(world.store.record_alert(offline(&world.clock, &format!("srv_{n} went offline")))).unwrap();
     }
     let first = block_on(world.alerts().deliver()).unwrap();
-    let second = block_on(world.alerts().deliver()).unwrap();
-    assert_eq!((first.mails + second.mails, first.held + second.held), (ALERTS_PER_HOUR, 1));
+    // Ten alert mails, then one digest as the eleventh is held.
+    assert_eq!((first.mails, first.held), (ALERTS_PER_BURST + 1, 1));
+    assert_eq!(
+        block_on(world.alerts().deliver()).unwrap(),
+        Delivered::default(),
+        "a held alert is not mailed later in the same burst window"
+    );
+    let subjects: Vec<_> = world.mailer.sent().iter().map(|m| m.subject.clone()).collect();
+    assert!(subjects.iter().any(|s| s.contains("further alerts held")), "digest mailed once: {subjects:?}");
+}
+
+#[test]
+fn holds_alerts_past_the_teams_hourly_cap() {
+    let world = World::new();
+    world.confirmed("ops@example.com");
+    // Space bursts so the hourly cap is what bites, not the fifteen-minute burst (decision 0197).
+    for n in 0..ALERTS_PER_HOUR {
+        block_on(world.store.record_alert(offline(&world.clock, &format!("srv_{n} went offline")))).unwrap();
+        assert_eq!(block_on(world.alerts().deliver()).unwrap().mails, 1);
+        if (n + 1) % ALERTS_PER_BURST == 0 {
+            // Past the window's inclusive edge so the prior burst's mails drop out of `mails_since`.
+            world.clock.advance(ALERT_BURST_WINDOW + Duration::from_secs(1));
+        }
+    }
+    block_on(world.store.record_alert(offline(&world.clock, "srv_over went offline"))).unwrap();
+    let over = block_on(world.alerts().deliver()).unwrap();
+    assert_eq!((over.mails, over.held), (0, 1));
     assert_eq!(
         block_on(world.alerts().deliver()).unwrap(),
         Delivered::default(),

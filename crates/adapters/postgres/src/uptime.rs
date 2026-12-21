@@ -38,15 +38,16 @@ fn check((minute, at, status, why, took_ms): CheckRow) -> Check {
     Check { minute: unsigned(minute), at: time(at), found }
 }
 
-type StandingRow = (bool, i64, i32, Option<i64>, i64);
+type StandingRow = (bool, i64, i32, Option<i64>, i64, bool);
 
-fn standing((down, since, fails, failing_since, last_minute): StandingRow) -> UptimeStanding {
+fn standing((down, since, fails, failing_since, last_minute, ever_healthy): StandingRow) -> UptimeStanding {
     UptimeStanding {
         status: if down { UptimeStatus::Down } else { UptimeStatus::Up },
         since: time(since),
         fails: u32::try_from(fails).unwrap_or(0),
         failing_since: failing_since.map(time),
         last_minute: unsigned(last_minute),
+        ever_healthy,
     }
 }
 
@@ -82,10 +83,10 @@ async fn stand(
     next: &UptimeStanding,
 ) -> Result<(), UptimeStoreError> {
     sqlx::query(
-        "INSERT INTO uptime_standing (project, down, since, fails, failing_since, last_minute) \
-         VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (project) DO UPDATE SET down = EXCLUDED.down, \
+        "INSERT INTO uptime_standing (project, down, since, fails, failing_since, last_minute, ever_healthy) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (project) DO UPDATE SET down = EXCLUDED.down, \
          since = EXCLUDED.since, fails = EXCLUDED.fails, failing_since = EXCLUDED.failing_since, \
-         last_minute = EXCLUDED.last_minute",
+         last_minute = EXCLUDED.last_minute, ever_healthy = EXCLUDED.ever_healthy",
     )
     .bind(project.as_str())
     .bind(next.status == UptimeStatus::Down)
@@ -93,6 +94,7 @@ async fn stand(
     .bind(i32::try_from(next.fails).unwrap_or(i32::MAX))
     .bind(next.failing_since.map(|at| signed(at.as_millis())))
     .bind(signed(next.last_minute))
+    .bind(next.ever_healthy)
     .execute(&mut **tx)
     .await
     .map_err(unavailable)?;
@@ -147,7 +149,7 @@ async fn standing_of<'e>(
     project: &ProjectId,
 ) -> Result<Option<UptimeStanding>, UptimeStoreError> {
     let row: Option<StandingRow> = sqlx::query_as(
-        "SELECT down, since, fails, failing_since, last_minute FROM uptime_standing WHERE project = $1",
+        "SELECT down, since, fails, failing_since, last_minute, ever_healthy FROM uptime_standing WHERE project = $1",
     )
     .bind(project.as_str())
     .fetch_optional(executor)

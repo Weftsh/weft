@@ -3,7 +3,8 @@ Feature: Alerts by email
   the addresses it names, each once it has confirmed it wants them: a server gone offline and back, the servers limit
   near, production down and back up. Never twice, never to an address that did not confirm, and at most 30 an hour
   (decision 0100). Offline mails wait for sustained quiet and skip blips inside the debounce; first-deploy TLS
-  failures wait for ACME (decision 0196).
+  failures wait for ACME (decision 0196). Production-down mail waits a configurable downtime delay and can pause
+  during deploys (decision 0197).
 
   Background:
     Given the control plane is running and sends mail
@@ -57,6 +58,7 @@ Feature: Alerts by email
 
   Scenario: Production going down is mailed
     Given ops@example.com confirmed Weft's alerts
+    And I ran `weft alerts settings set --downtime-alert-delay 60 --pause-alerts-during-deploy off`
     And I ran `weft projects create shop --repo acme/shop`
     And the repository acme/shop changes to answer "hello"
     And I ran `weft deploy shop`
@@ -65,8 +67,9 @@ Feature: Alerts by email
     When the app's process on that server dies
     And a minute later Weft checks production
     And a minute later Weft checks production
+    And a minute later Weft checks production
     And Weft sends its alerts
-    Then ops@example.com was mailed once "Weft: shop's production is down"
+    Then ops@example.com was mailed once "Weft: shop's production is down [prj_1]"
 
   Scenario: A send that fails is tried again
     Given ops@example.com confirmed Weft's alerts

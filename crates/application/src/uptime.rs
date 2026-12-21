@@ -4,14 +4,16 @@
 //! them: a minute's check is claimed in the store before it is made, and its result moves the standing there.
 
 use weft_domain::{
-    ACME_TLS_GRACE, Activity, Check, DOWN_AFTER, KEPT_UPTIME_CHECKS, Project, RevisionStatus, UptimeChange,
-    answered, check_minute, in_minutes, is_tls_issuance_failure, production_host,
+    Activity, Check, DOWN_AFTER, KEPT_UPTIME_CHECKS, Project, UptimeChange, answered, check_minute,
+    in_minutes, production_host, resolve_alert_prefs,
 };
 use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, AlertStoreError, Clock, DeploymentStore,
     DeploymentStoreError, ProjectStore, ProjectStoreError, UptimeProbe, UptimeRecord, UptimeStore,
     UptimeStoreError,
 };
+
+use crate::uptime_mail;
 
 /// Who an uptime entry in the activity log is from.
 pub const UPTIME: &str = "weft";
@@ -147,8 +149,7 @@ where
         Ok(Some(Checked { check, change }))
     }
 
-    /// Writes the activity entry and, when it should be mailed, an outbox row — deferred for first-deploy ACME TLS
-    /// failures (decision 0196), withdrawn if production recovers before the grace ends.
+    /// Writes the activity entry, then enqueues mail when the team's prefs and decision 0197 allow it.
     async fn tell<A: ActivityStore + AlertStore>(
         &self,
         project: &Project,
@@ -158,43 +159,23 @@ where
         activity: &A,
     ) -> Result<(), UptimeError> {
         let entry = entry(project, url, check, change);
-        match change {
-            UptimeChange::Down { reason, since, .. } => {
-                if self.defer_tls_alert(project, reason).await? {
-                    activity.record(entry.clone()).await?;
-                    activity.enqueue_alert(entry, since.plus(ACME_TLS_GRACE)).await?;
-                    return Ok(());
-                }
-                activity.record_alert(entry).await?;
-            }
-            UptimeChange::Up { .. } => {
-                let prefix = format!("{}'s production is down", project.name);
-                let withdrawn = activity.withdraw_unsent(&project.team, &prefix).await?;
-                if withdrawn > 0 {
-                    activity.record(entry).await?;
-                } else {
-                    activity.record_alert(entry).await?;
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// First production only, TLS/certificate failures: the activity log and probe state move at once, but the mail
-    /// waits three minutes from the first failed check so ACME can finish issuing.
-    async fn defer_tls_alert(&self, project: &Project, reason: &str) -> Result<bool, UptimeError> {
-        if !is_tls_issuance_failure(reason) {
-            return Ok(false);
-        }
-        let alias = self.deployments.alias(&project.id).await?;
-        if !alias.previous().is_empty() {
-            return Ok(false);
-        }
-        let Some(current) = alias.current() else { return Ok(false) };
-        let Some(revision) = self.deployments.revision(&project.id, current).await? else {
-            return Ok(false);
-        };
-        Ok(revision.status == RevisionStatus::Ready)
+        activity.record(entry.clone()).await?;
+        let team = activity.team_alert_settings(&project.team).await?;
+        let prefs = resolve_alert_prefs(&team, project);
+        let standing = self.store.read(&project.id, check.minute).await?.standing;
+        // Down preserves ever_healthy from before any success; without a baseline, down is logged but not mailed.
+        let ever_healthy = standing.as_ref().is_some_and(|s| s.ever_healthy);
+        uptime_mail::after_change(
+            activity,
+            self.deployments,
+            project,
+            &prefs,
+            entry,
+            change,
+            ever_healthy,
+            check.at,
+        )
+        .await
     }
 
     /// `project`'s uptime: where it is checked, its standing, the last day's checks and the outages kept.
@@ -219,11 +200,16 @@ where
 fn entry(project: &Project, url: &str, check: &Check, change: &UptimeChange) -> Activity {
     let (what, why) = match change {
         UptimeChange::Down { reason, .. } => (
-            format!("{}'s production is down: {reason} from {url}", project.name),
+            format!("{}'s production is down [{}]: {reason} from {url}", project.name, project.id),
             format!("{DOWN_AFTER} checks in a row got no answer or a server error"),
         ),
         UptimeChange::Up { down_for, .. } => (
-            format!("{}'s production is back up after {}", project.name, in_minutes(*down_for)),
+            format!(
+                "{}'s production is back up [{}] after {}",
+                project.name,
+                project.id,
+                in_minutes(*down_for)
+            ),
             format!("{url} answered {} in {} ms", check.found.reason(), check.found.took_ms()),
         ),
     };

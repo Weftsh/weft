@@ -10,16 +10,16 @@ use utoipa::ToSchema;
 
 use crate::{
     AbuseView, AccessView, ActivityView, AlertAddressAdded, AlertAddressRemoved, AlertAddressView,
-    AppKeyRotated, AppKeyView, BillingView, BlobList, BlobRemoved, BypassCreated, BypassList, BypassRevoked,
-    CheckoutLink, CloudDisconnected, CloudServerCreated, CloudServerDestroyed, CloudView, DeployPlan,
-    DeploymentView, DomainList, DomainRemoved, DomainView, EdgeShown, EdgeView, EnvChanged, EnvList,
-    EnvValues, FirewallView, GitHubRepositories, ImportReport, InstallScript, JobList, JobView, KeyRevoked,
-    KeyRotated, LogView, MemberAdded, MemberList, MemberRemoved, MetricsView, NetworkDeleted, NetworkView,
-    PortalLink, ProjectDeleted, ProjectView, ReportDismissed, Restored, RolloutView, RouterLinks, RunOutput,
-    RunView, SecretKeyView, ServerConnected, ServerDiagnosis, ServerDrained, ServerInstalled, ServerRemoved,
-    ServerUndrained, ServerView, ShareLinkList, ShareLinkRevoked, ShareLinkView, SignedBlob, SizesView,
-    StoragePolicy, StorageStatus, TakedownView, TokenCreated, TokenRevoked, TokenView, UploadView,
-    UptimeView, WhoAmI,
+    AlertSettingsView, AppKeyRotated, AppKeyView, BillingView, BlobList, BlobRemoved, BypassCreated,
+    BypassList, BypassRevoked, CheckoutLink, CloudDisconnected, CloudServerCreated, CloudServerDestroyed,
+    CloudView, DeployPlan, DeploymentView, DomainList, DomainRemoved, DomainView, EdgeShown, EdgeView,
+    EnvChanged, EnvList, EnvValues, FirewallView, GitHubRepositories, ImportReport, InstallScript, JobList,
+    JobView, KeyRevoked, KeyRotated, LogView, MemberAdded, MemberList, MemberRemoved, MetricsView,
+    NetworkDeleted, NetworkView, PortalLink, ProjectDeleted, ProjectView, ReportDismissed, Restored,
+    RolloutView, RouterLinks, RunOutput, RunView, SecretKeyView, ServerConnected, ServerDiagnosis,
+    ServerDrained, ServerInstalled, ServerRemoved, ServerUndrained, ServerView, ShareLinkList,
+    ShareLinkRevoked, ShareLinkView, SignedBlob, SizesView, StoragePolicy, StorageStatus, TakedownView,
+    TokenCreated, TokenRevoked, TokenView, UploadView, UptimeView, WhoAmI,
 };
 
 /// The JSON schemas a document's answers need, by name, as `#/components/schemas` holds them.
@@ -201,6 +201,13 @@ pub const ANSWERS: &[Answer] = &[
     Answer { id: "alerts.list", statuses: &[200], body: many::<AlertAddressView>(), dry_run: None },
     Answer { id: "alerts.add", statuses: &[201, 200], body: one::<AlertAddressAdded>(), dry_run: None },
     Answer { id: "alerts.remove", statuses: &[200], body: one::<AlertAddressRemoved>(), dry_run: None },
+    Answer { id: "alerts.settings.get", statuses: &[200], body: one::<AlertSettingsView>(), dry_run: None },
+    Answer {
+        id: "alerts.settings.update",
+        statuses: &[200],
+        body: one::<AlertSettingsView>(),
+        dry_run: None,
+    },
 ];
 
 #[cfg(test)]

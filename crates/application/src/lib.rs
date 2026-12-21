@@ -94,6 +94,7 @@ mod traced_jobs;
 mod uninstall;
 pub mod uploads;
 pub mod uptime;
+mod uptime_mail;
 pub mod whereabouts;
 
 pub use abuse::{Abuse, AbuseError, AbuseOverview, RawReport, ReportOf, TakedownOf, takedown_refusal};

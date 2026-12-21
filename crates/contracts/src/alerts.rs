@@ -1,4 +1,4 @@
-//! Alerts by email on the wire (decision 0100).
+//! Alerts by email on the wire (decisions 0100, 0197).
 
 use serde::{Deserialize, Serialize};
 
@@ -34,4 +34,24 @@ pub struct AlertAddressRemoved {
     pub address: String,
     /// Whether the team named it.
     pub removed: bool,
+}
+
+/// Team defaults for production uptime mail (decision 0197): `weft alerts settings`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct AlertSettingsView {
+    /// Continuous downtime before a production-down mail, in seconds (default 300).
+    pub downtime_alert_delay_seconds: u64,
+    /// Whether deploys and promotions pause uptime mail (default true).
+    pub pause_alerts_during_deploy: bool,
+}
+
+/// Body of `weft alerts settings` (PUT): each field optional; omitted leaves the current value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema, Default)]
+pub struct UpdateAlertSettings {
+    /// Continuous downtime before a production-down mail, in seconds (60–3600), as digits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub downtime_alert_delay_seconds: Option<String>,
+    /// Whether deploys pause uptime mail: `on` or `off`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pause_alerts_during_deploy: Option<String>,
 }

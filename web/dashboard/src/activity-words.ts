@@ -76,6 +76,7 @@ const SAYS: Partial<Record<OperationId, (p: Named) => string>> = {
   "tokens.revoke": (p) => `revoked ${p.id}`,
   "alerts.add": () => "named an address for the team's alerts",
   "alerts.remove": (p) => `stopped mailing alerts to ${p.address}`,
+  "alerts.settings.update": () => "changed the team's uptime mail defaults",
   "agents.halt": () => "halted the agent rollout",
   "abuse.takedown": (p) => `took ${p.project} down`,
   "abuse.restore": (p) => `put ${p.project} back`,

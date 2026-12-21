@@ -45,3 +45,38 @@ pub(crate) const REMOVE: Operation = Operation {
         flag: false,
     }],
 };
+
+pub(crate) const SETTINGS_GET: Operation = Operation {
+    id: "alerts.settings.get",
+    guard: Guard::Team,
+    method: Method::Get,
+    path: "/v1/alerts/settings",
+    cli: &["alerts", "settings"],
+    mcp_tool: "get_alert_settings",
+    summary: "Show the team's defaults for production uptime mail: how long downtime waits before a mail, and whether deploys pause those mails",
+    inputs: &[],
+};
+
+pub(crate) const SETTINGS_UPDATE: Operation = Operation {
+    id: "alerts.settings.update",
+    guard: Guard::Team,
+    method: Method::Put,
+    path: "/v1/alerts/settings",
+    cli: &["alerts", "settings", "set"],
+    mcp_tool: "update_alert_settings",
+    summary: "Change the team's defaults for production uptime mail (projects may override each)",
+    inputs: &[
+        Input {
+            name: "downtime_alert_delay_seconds",
+            summary: "Continuous downtime before a production-down mail, in seconds (60–3600; default 300)",
+            required: false,
+            flag: false,
+        },
+        Input {
+            name: "pause_alerts_during_deploy",
+            summary: "Whether deploys and promotions pause uptime mail: on or off (default on)",
+            required: false,
+            flag: false,
+        },
+    ],
+};

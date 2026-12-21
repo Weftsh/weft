@@ -89,6 +89,50 @@ impl ProjectStore for MemoryProjects {
         Ok(true)
     }
 
+    async fn set_uptime_alerts_enabled(
+        &self,
+        project: &ProjectId,
+        enabled: bool,
+    ) -> Result<bool, ProjectStoreError> {
+        let mut projects = lock(&self.0);
+        let Some(found) = projects.values_mut().find(|p| p.id == *project) else { return Ok(false) };
+        found.uptime_alerts_enabled = enabled;
+        Ok(true)
+    }
+
+    async fn set_uptime_recovery_alerts(
+        &self,
+        project: &ProjectId,
+        enabled: bool,
+    ) -> Result<bool, ProjectStoreError> {
+        let mut projects = lock(&self.0);
+        let Some(found) = projects.values_mut().find(|p| p.id == *project) else { return Ok(false) };
+        found.uptime_recovery_alerts = enabled;
+        Ok(true)
+    }
+
+    async fn set_downtime_alert_delay_seconds(
+        &self,
+        project: &ProjectId,
+        seconds: Option<u32>,
+    ) -> Result<bool, ProjectStoreError> {
+        let mut projects = lock(&self.0);
+        let Some(found) = projects.values_mut().find(|p| p.id == *project) else { return Ok(false) };
+        found.downtime_alert_delay_seconds = seconds;
+        Ok(true)
+    }
+
+    async fn set_pause_alerts_during_deploy(
+        &self,
+        project: &ProjectId,
+        pause: Option<bool>,
+    ) -> Result<bool, ProjectStoreError> {
+        let mut projects = lock(&self.0);
+        let Some(found) = projects.values_mut().find(|p| p.id == *project) else { return Ok(false) };
+        found.pause_alerts_during_deploy = pause;
+        Ok(true)
+    }
+
     async fn set_access(
         &self,
         project: &ProjectId,

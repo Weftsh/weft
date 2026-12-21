@@ -1,9 +1,10 @@
 //! The activity log in memory, with the addresses alerts go to and the outbox beside it (`alerts.rs`), so an alert
 //! is written with its entry.
 
+use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use weft_domain::{Activity, AlertAddress, EmailAddress, TeamId, Timestamp};
+use weft_domain::{Activity, AlertAddress, EmailAddress, TeamAlertSettings, TeamId, Timestamp};
 use weft_ports::{ActivityStore, ActivityStoreError};
 
 use crate::lock;
@@ -20,6 +21,8 @@ pub(crate) struct Log {
     pub(crate) mails: Vec<(TeamId, Timestamp)>,
     /// When a connection incident was last mailed, by team and key (decision 0196).
     pub(crate) incidents: Vec<(TeamId, String, Timestamp)>,
+    /// Team uptime alert defaults (decision 0197).
+    pub(crate) team_settings: BTreeMap<TeamId, TeamAlertSettings>,
     pub(crate) next_alert: u64,
 }
 

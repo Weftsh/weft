@@ -8,6 +8,7 @@ import { call, type AlertAddressView } from "@weft/sdk";
 import { Badge, Button, Card, Confirm, Notice, TextField, Words } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
+import { AlertSettings } from "./alert-settings.tsx";
 import { Reveal } from "./reveal.tsx";
 import { asApiError, useOperation } from "./use-operation.ts";
 import { ago, at } from "./when.ts";
@@ -156,6 +157,7 @@ export function Alerts() {
           ))}
         </ul>
       ) : null}
+      <AlertSettings />
     </section>
   );
 }

@@ -4,9 +4,11 @@
 use std::time::Duration;
 
 use weft_domain::{
-    ALERT_LEASE, ALERTS_PER_HOUR, Alert, AlertAddress, AlertEnd, CONFIRM_WITHIN, EmailAddress,
-    EmailAddressError, GIVE_UP_AFTER, MOST_ALERT_ADDRESSES, TeamId, Timestamp, alert_mail, confirmation_mail,
-    incident_server, is_connection_incident, server_incident_key,
+    ALERT_BURST_WINDOW, ALERT_LEASE, ALERTS_PER_BURST, ALERTS_PER_HOUR, Alert, AlertAddress, AlertEnd,
+    CONFIRM_WITHIN, EmailAddress, EmailAddressError, GIVE_UP_AFTER, MOST_ALERT_ADDRESSES, TeamAlertSettings,
+    TeamId, Timestamp, alert_mail, burst_digest_entry, burst_digest_key, clamp_downtime_delay,
+    confirmation_mail, incident_project, incident_server, is_burst_digest, is_connection_incident,
+    is_uptime_incident, server_incident_key, uptime_incident_key,
 };
 use weft_ports::{AddedAddress, AlertStore, AlertStoreError, Clock, Mailer, MailerError, Tokens};
 
@@ -122,6 +124,29 @@ where
         Ok(self.store.addresses(team).await?)
     }
 
+    /// The team's defaults for production uptime mail (decision 0197).
+    pub async fn settings(&self, team: &TeamId) -> Result<TeamAlertSettings, AlertsError> {
+        Ok(self.store.team_alert_settings(team).await?)
+    }
+
+    /// Keeps the team's defaults for production uptime mail.
+    pub async fn set_settings(
+        &self,
+        team: &TeamId,
+        downtime_alert_delay_seconds: Option<u64>,
+        pause_alerts_during_deploy: Option<bool>,
+    ) -> Result<TeamAlertSettings, AlertsError> {
+        let mut settings = self.store.team_alert_settings(team).await?;
+        if let Some(seconds) = downtime_alert_delay_seconds {
+            settings.downtime_alert_delay = clamp_downtime_delay(seconds);
+        }
+        if let Some(pause) = pause_alerts_during_deploy {
+            settings.pause_alerts_during_deploy = pause;
+        }
+        self.store.set_team_alert_settings(team, &settings).await?;
+        Ok(settings)
+    }
+
     /// Mails the alerts that are due, each claimed under its own lease: to each confirmed address it has not been
     /// mailed to, while the lease has `SEND_MARGIN` left and the team is under its hourly cap.
     pub async fn deliver(&self) -> Result<Delivered, AlertsError> {
@@ -178,6 +203,10 @@ where
             if self.store.mails_since(team, now.minus(HOUR)).await? >= ALERTS_PER_HOUR {
                 return Ok(Some(AlertEnd::Held));
             }
+            if self.store.mails_since(team, now.minus(ALERT_BURST_WINDOW)).await? >= ALERTS_PER_BURST {
+                self.maybe_burst_digest(mailer, alert, now, delivered).await?;
+                return Ok(Some(AlertEnd::Held));
+            }
             match mailer.send(&alert_mail(&alert.entry, &address, self.public_url)).await {
                 Ok(()) => {
                     delivered.mails += 1;
@@ -200,13 +229,60 @@ where
         }))
     }
 
-    /// Starts the flap cooldown once a connection incident has been mailed (decision 0196).
+    /// Remembers a mailed connection or uptime incident for flap cooldown / recovery gating (0196, 0197).
     async fn note_connection_incident(&self, alert: &Alert, at: Timestamp) -> Result<(), AlertsError> {
-        if !is_connection_incident(&alert.entry.what) {
+        let what = &alert.entry.what;
+        if is_burst_digest(what) {
             return Ok(());
         }
-        let Some(server) = incident_server(&alert.entry.what) else { return Ok(()) };
-        self.store.note_incident(&alert.entry.team, &server_incident_key(&server), at).await?;
+        if is_connection_incident(what) {
+            let Some(server) = incident_server(what) else { return Ok(()) };
+            self.store.note_incident(&alert.entry.team, &server_incident_key(&server), at).await?;
+            return Ok(());
+        }
+        if is_uptime_incident(what) {
+            // Only a down mail gates recovery; noting recovery would extend the flap cooldown wrongly.
+            if what.contains("'s production is back up") {
+                return Ok(());
+            }
+            if let Some(project) = incident_project(what) {
+                self.store.note_incident(&alert.entry.team, &uptime_incident_key(&project), at).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Once per burst window, mail a digest that further alerts were held (decision 0197).
+    async fn maybe_burst_digest(
+        &self,
+        mailer: &M,
+        held: &Alert,
+        now: Timestamp,
+        delivered: &mut Delivered,
+    ) -> Result<(), AlertsError> {
+        let team = &held.entry.team;
+        let last = self.store.last_incident(team, burst_digest_key()).await?;
+        if last.is_some_and(|at| now.since(at) < ALERT_BURST_WINDOW) {
+            return Ok(());
+        }
+        let entry = burst_digest_entry(team.clone(), now, &held.entry.what);
+        let to: Vec<EmailAddress> = self
+            .store
+            .addresses(team)
+            .await?
+            .into_iter()
+            .filter(|named| named.confirmed())
+            .map(|named| named.address)
+            .collect();
+        for address in to {
+            mailer
+                .send(&alert_mail(&entry, &address, self.public_url))
+                .await
+                .map_err(|error| AlertsError::NotMailed(address.clone(), error))?;
+            delivered.mails += 1;
+        }
+        // Digest mails skip `mailed()` so they do not inflate the burst counter; the incident key gates once.
+        self.store.note_incident(team, burst_digest_key(), now).await?;
         Ok(())
     }
 }

@@ -96,6 +96,34 @@ const BRANCH_PREVIEWS: Input = Input {
     flag: false,
 };
 
+const UPTIME_ALERTS: Input = Input {
+    name: "uptime_alerts_enabled",
+    summary: "Whether production down/up is mailed for this project: on or off (default on)",
+    required: false,
+    flag: false,
+};
+
+const UPTIME_RECOVERY: Input = Input {
+    name: "uptime_recovery_alerts",
+    summary: "Whether recovery (back up) mails are sent after a mailed down: on or off (default on)",
+    required: false,
+    flag: false,
+};
+
+const DOWNTIME_DELAY: Input = Input {
+    name: "downtime_alert_delay_seconds",
+    summary: "Continuous downtime before a production-down mail, in seconds; default clears the override",
+    required: false,
+    flag: false,
+};
+
+const PAUSE_DEPLOY: Input = Input {
+    name: "pause_alerts_during_deploy",
+    summary: "Whether deploys pause uptime mail: on, off, or default (inherit the team)",
+    required: false,
+    flag: false,
+};
+
 pub(crate) const CREATE: Operation = Operation {
     id: "projects.create",
     guard: Guard::Team,
@@ -127,7 +155,7 @@ pub(crate) const UPDATE: Operation = Operation {
     cli: &["projects", "update"],
     mcp_tool: "update_project",
     summary: "Change a project's settings: where it lives, its production branch and its build settings apply from \
-              its next deploy, when it freezes at once, and whether branch previews deploy",
+              its next deploy, when it freezes at once, whether branch previews deploy, and uptime alert prefs",
     inputs: &[
         PROJECT,
         ROOT_DIRECTORY,
@@ -141,6 +169,10 @@ pub(crate) const UPDATE: Operation = Operation {
         DOCKERFILE_PATH,
         NODE_VERSION,
         BRANCH_PREVIEWS,
+        UPTIME_ALERTS,
+        UPTIME_RECOVERY,
+        DOWNTIME_DELAY,
+        PAUSE_DEPLOY,
     ],
 };
 
