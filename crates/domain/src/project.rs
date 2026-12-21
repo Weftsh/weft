@@ -123,7 +123,7 @@ pub struct Project {
     /// Whether GitHub pushes and pull requests to non-production branches create preview deployments. Production
     /// branch pushes always deploy. Defaults to `true`.
     pub branch_previews_enabled: bool,
-    /// Whether GitHub pushes create deployments at all (decision 0202). When off, production and preview pushes
+    /// Whether GitHub pushes create deployments at all (decision 0203). When off, production and preview pushes
     /// are skipped; a deploy someone asks for (CLI, API, dashboard) still builds. Defaults to `true`.
     pub auto_deploy: bool,
     /// Whether production down/up is mailed for this project (decision 0197). Defaults to `true`.

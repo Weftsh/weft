@@ -2447,7 +2447,7 @@
       "ProjectView": {
         "properties": {
           "auto_deploy": {
-            "description": "Whether GitHub pushes create deployments; `true` from a control plane that does not say (decision 0200).",
+            "description": "Whether GitHub pushes create deployments; `true` from a control plane that does not say (decision 0203).",
             "type": "boolean"
           },
           "branch_previews_enabled": {

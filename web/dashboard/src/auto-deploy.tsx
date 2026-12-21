@@ -2,7 +2,7 @@
 
 // The button that turns automatic GitHub push deploys on or off, as `weft projects update --auto-deploy` does;
 // the Settings tab's row says how it stands. Either way changes at once what the next push does; a deploy someone
-// asks for still builds when off (decision 0202).
+// asks for still builds when off (decision 0203).
 
 import { call, type Project } from "@weft/sdk";
 import { Button, Notice } from "@weft/ui";

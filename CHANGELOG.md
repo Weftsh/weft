@@ -11,7 +11,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   Deploy a branch / `weft deploy` / a specific commit still build. Default stays on for new and existing projects.
   Toggle it in Project Settings, with `weft projects update --auto-deploy on|off`, or `projects.update`. When off,
   the project header shows "Auto-deploy off" and the Deployments tab shows "Manual deploys" beside the Deploy
-  action. (decision 0202)
+  action. (decision 0203)
 - DigitalOcean droplets Weft makes carry a per-team tag `weft-team-<slug>` beside the existing `weft` tag, so
   Managed Postgres, Redis/Valkey and Cloud Firewall trusted sources can trust the team's servers as Weft scales
   them up and down. The Servers page and `clouds.list` show both tags for a connected DigitalOcean account, with

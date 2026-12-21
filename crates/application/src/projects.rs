@@ -261,7 +261,7 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
         Ok(project)
     }
 
-    /// Turns automatic GitHub push deploys on or off (decision 0202). Manual deploys still build when off.
+    /// Turns automatic GitHub push deploys on or off (decision 0203). Manual deploys still build when off.
     pub async fn set_auto_deploy(
         &self,
         team: &TeamId,

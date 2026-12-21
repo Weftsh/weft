@@ -6,7 +6,7 @@ Feature: Deploy on push
   the commit the branch last went live with, what the pushed commit says of itself and what GitHub says of the push: the
   repository's id, the login of the commit's author and the pull request open from the branch (decision 0142). A deploy
   someone asks for builds whatever they say. A project can turn auto-deploy off so every push is skipped while a
-  deploy someone asks for still builds (decision 0202).
+  deploy someone asks for still builds (decision 0203).
 
   Background:
     Given the control plane is running

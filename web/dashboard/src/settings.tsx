@@ -6,7 +6,7 @@
 // vercel.json in that folder, or the framework Weft finds there, and the project's own build settings fill what
 // vercel.json leaves unset (decision 0098, build-settings.tsx); each deploy lists what it did not apply. Then when the
 // project's apps freeze once nobody opens them, changed at once (freeze.tsx), whether GitHub pushes deploy at all
-// (auto-deploy.tsx, decision 0202), whether branch previews deploy on push (branch-previews.tsx), uptime mail mute /
+// (auto-deploy.tsx, decision 0203), whether branch previews deploy on push (branch-previews.tsx), uptime mail mute /
 // recovery / delay / deploy-pause (decision 0197, uptime-alerts.tsx), and production's own key, rotated when it leaked
 // (decision 0187, production-key.tsx). Under that, the project is deleted, after typing its name, as
 // `weft projects delete` does (decision 0193, delete-project.tsx).
