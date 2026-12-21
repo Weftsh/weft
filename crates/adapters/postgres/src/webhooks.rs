@@ -267,20 +267,22 @@ impl WebhookStore for PgStores {
         let tries = i32::try_from(row.tries).unwrap_or(i32::MAX);
         let done = match end {
             WebhookDeliveryEnd::Sent { at, status_code } => sqlx::query(
-                "UPDATE webhook_deliveries SET status = 'succeeded', delivered_at = $3, last_status_code = $4, \
-                 last_error = NULL, lease_until = 0 WHERE id = $1 AND tries = $2",
+                "UPDATE webhook_deliveries SET status = 'succeeded', delivered_at = $4, last_status_code = $5, \
+                 last_error = NULL, lease_until = 0 WHERE id = $1 AND team = $2 AND tries = $3",
             )
             .bind(row.id)
+            .bind(row.team.as_str())
             .bind(tries)
             .bind(millis(at))
             .bind(i32::from(status_code))
             .execute(&self.pool)
             .await,
             WebhookDeliveryEnd::Retry { due, status_code, error } => sqlx::query(
-                "UPDATE webhook_deliveries SET status = 'failed', due = $3, last_status_code = $4, last_error = $5, \
-                 lease_until = 0 WHERE id = $1 AND tries = $2",
+                "UPDATE webhook_deliveries SET status = 'failed', due = $4, last_status_code = $5, last_error = $6, \
+                 lease_until = 0 WHERE id = $1 AND team = $2 AND tries = $3",
             )
             .bind(row.id)
+            .bind(row.team.as_str())
             .bind(tries)
             .bind(millis(due))
             .bind(status_code.map(i32::from))
@@ -288,10 +290,11 @@ impl WebhookStore for PgStores {
             .execute(&self.pool)
             .await,
             WebhookDeliveryEnd::GaveUp { error } => sqlx::query(
-                "UPDATE webhook_deliveries SET status = 'gave_up', last_error = $3, lease_until = 0 \
-                 WHERE id = $1 AND tries = $2",
+                "UPDATE webhook_deliveries SET status = 'gave_up', last_error = $4, lease_until = 0 \
+                 WHERE id = $1 AND team = $2 AND tries = $3",
             )
             .bind(row.id)
+            .bind(row.team.as_str())
             .bind(tries)
             .bind(error)
             .execute(&self.pool)
@@ -344,9 +347,9 @@ async fn prune_oldest(
     endpoint_id: &WebhookEndpointId,
 ) -> Result<(), WebhookStoreError> {
     sqlx::query(
-        "DELETE FROM webhook_deliveries WHERE id IN (SELECT id FROM webhook_deliveries \
-         WHERE team = $1 AND endpoint_id = $2 AND status IN ('succeeded', 'gave_up') \
-         ORDER BY id DESC OFFSET $3)",
+        "DELETE FROM webhook_deliveries WHERE team = $1 AND endpoint_id = $2 AND id IN (\
+         SELECT id FROM webhook_deliveries WHERE team = $1 AND endpoint_id = $2 \
+         AND status IN ('succeeded', 'gave_up') ORDER BY id DESC OFFSET $3)",
     )
     .bind(team.as_str())
     .bind(endpoint_id.as_str())
