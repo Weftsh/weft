@@ -24,6 +24,7 @@ fn shows_each_server_with_how_long_ago_it_called() {
         moving: Vec::new(),
         forwards: Vec::new(),
         states: None,
+        hygiene: None,
         room: None,
         timeline: None,
     };
@@ -69,6 +70,7 @@ fn says_under_each_server_what_moves_onto_or_off_it_and_what_it_still_forwards()
         moving: Vec::new(),
         forwards: Vec::new(),
         states: None,
+        hygiene: None,
         room: None,
         timeline: None,
     };
@@ -137,6 +139,7 @@ fn shows_where_each_server_is_once_one_says() {
         moving: Vec::new(),
         forwards: Vec::new(),
         states: None,
+        hygiene: None,
         room: None,
         timeline: None,
     };

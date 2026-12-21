@@ -71,8 +71,10 @@ pub(crate) fn servers(list: &[ServerView], now: u64) -> String {
         // How many of its apps run or sleep, and how many more fit (decision 0097).
         let states = s.states.as_ref().map(weft_contracts::StatesView::said).filter(|said| !said.is_empty());
         let room = s.room.as_ref().map(weft_contracts::RoomView::said);
+        let hygiene = s.hygiene.as_ref().map(weft_contracts::HygieneView::said);
         let apps = (!s.apps.is_empty()).then(|| s.apps.join(", "));
-        let under: Vec<String> = [apps, states, room, takes, key, revoked].into_iter().flatten().collect();
+        let under: Vec<String> =
+            [apps, states, room, hygiene, takes, key, revoked].into_iter().flatten().collect();
         let mut row = if under.is_empty() { row } else { format!("{row}\n    {}", under.join("; ")) };
         // Each move and each domain forwarded on a line of its own: the record a person makes copies whole.
         for line in s.moving.iter().map(moving).chain(s.forwards.iter().flat_map(forwards)) {

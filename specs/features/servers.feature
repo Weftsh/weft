@@ -14,6 +14,11 @@ Feature: Servers
     And it prints "srv_1"
     And it prints "online"
 
+  Scenario: A server shows Server Hygiene & Patch Status when its agent reports posture
+    Given the server reports 2 pending security updates and reboot required
+    When I run `weft servers list`
+    Then it prints Server Hygiene & Patch Status needing attention
+
   Scenario: A connected server shows where it is reached, which is where its apps' names will point
     When I run `weft servers list`
     Then it prints "ADDRESS"

@@ -37,6 +37,39 @@ export interface Server {
   readonly room?: RoomLeft;
   /** A live multi-step timeline while the server is being made or installed (decision 0194). */
   readonly timeline?: Timeline;
+  /**
+   * Server Hygiene & Patch Status as the agent last reported (decision 0208).
+   * You own your server's security; informational posture, not managed security.
+   */
+  readonly hygiene?: Hygiene;
+}
+
+/** `HygieneView`: Server Hygiene & Patch Status on a server (decision 0208). */
+export interface Hygiene {
+  readonly checked_at: number;
+  /** `ok`, `attention`, or `unknown`. */
+  readonly standing: string;
+  readonly security_updates_pending?: number;
+  readonly updates_pending?: number;
+  readonly reboot_required: boolean;
+  /** `active`, `inactive`, or `unknown`. */
+  readonly unattended_upgrades: string;
+  /** `true` when SSH password authentication is enabled. */
+  readonly ssh_password_auth?: boolean;
+  readonly firewall_active?: boolean;
+  readonly tls_cert_expires_in_days?: number;
+  readonly agent_version?: string;
+  readonly runtime_version?: string;
+  readonly target_version?: string;
+  readonly version_drift: boolean;
+  readonly cve_summary?: CveSummary;
+}
+
+/** Optional informational CVE summary (OSV / Trivy / …). Never blocks a deploy. */
+export interface CveSummary {
+  readonly source: string;
+  readonly findings: number;
+  readonly note?: string;
 }
 
 /** `StatesView`: how many of a server's apps run, idle, sleep, wake or were stopped for filling its disk; a state none is

@@ -7,6 +7,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Platform
 
+- Each server's **Server Hygiene & Patch Status** is reported by its agent (pending Ubuntu security updates,
+  `unattended-upgrades`, reboot-required, SSH password auth, firewall, TLS cert expiry, and agent/runtime
+  version drift) and shown on `weft servers list`, diagnose, MCP, and the dashboard server row. You own your
+  server's security — these checks are informational, not 0-day protection, EDR, or managed security
+  (decision 0212).
 - Custom domains no longer burn Let's Encrypt's failed-validation quota while DNS still points at another host
   (for example Coolify during a zero-downtime cutover). `weft-router` waits until the name resolves to this
   server or edge address before any HTTP-01 order, retries that check every 20 seconds with the observed vs

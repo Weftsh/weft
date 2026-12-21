@@ -33,6 +33,8 @@ mod equip;
 mod folder;
 mod held;
 mod hosts;
+mod hygiene;
+mod hygiene_collect;
 mod image_prune;
 mod keeping;
 pub mod lines;
@@ -134,6 +136,8 @@ pub struct Agent {
     disk: disk::DiskWatch,
     /// What the control plane last took of the apps this server serves (decision 0097).
     states: app_states::StatesSent,
+    /// What the control plane last took of this server's hygiene (decision 0208).
+    hygiene: hygiene::HygieneSent,
     /// What the caches of the apps built here sent to the team's bucket (decision 0106).
     caches: caches::Caches,
     /// The floor of free disk kept on this server (decision 0185).
@@ -199,6 +203,7 @@ impl Agent {
             images_pruned: Mutex::new(None),
             disk: disk::DiskWatch::default(),
             states: app_states::StatesSent::default(),
+            hygiene: hygiene::HygieneSent::default(),
             caches: caches::Caches::default(),
             floor,
         }
@@ -272,6 +277,7 @@ impl Agent {
         self.ship_metrics();
         self.ship_disk();
         self.ship_states();
+        self.ship_hygiene();
         self.ship_caches();
         self.keep_waiting();
         self.watch_bucket();

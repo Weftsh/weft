@@ -1,0 +1,58 @@
+use super::*;
+use crate::Timestamp;
+use crate::hygiene::UnattendedStanding;
+
+#[test]
+fn apt_check_reads_updates_and_security() {
+    assert_eq!(apt_check("12;3\n"), Some((12, 3)));
+    assert_eq!(apt_check("0;0"), Some((0, 0)));
+    assert_eq!(apt_check("not a count"), None);
+}
+
+#[test]
+fn updates_available_reads_ubuntu_notifier_text() {
+    let text = "\n5 updates can be applied immediately.\n2 of these updates are security updates.\n";
+    assert_eq!(updates_available(text), Some((5, 2)));
+    assert_eq!(updates_available("1 update can be applied immediately.\n"), Some((1, 0)));
+}
+
+#[test]
+fn sshd_password_auth_reads_sshd_t_and_config() {
+    assert_eq!(sshd_password_auth("passwordauthentication no\n"), Some(false));
+    assert_eq!(sshd_password_auth("PasswordAuthentication yes"), Some(true));
+    assert_eq!(sshd_password_auth("# PasswordAuthentication yes\nPermitRootLogin no\n"), None);
+}
+
+#[test]
+fn ufw_active_reads_status_line() {
+    assert_eq!(ufw_active("Status: active\n"), Some(true));
+    assert_eq!(ufw_active("Status: inactive\n"), Some(false));
+    assert_eq!(ufw_active("nothing here"), None);
+}
+
+#[test]
+fn nft_has_table_finds_named_table() {
+    assert!(nft_has_table("table inet weft_lockdown\ntable ip filter\n", "weft_lockdown"));
+    assert!(!nft_has_table("table inet filter\n", "weft_lockdown"));
+}
+
+#[test]
+fn unattended_standing_from_systemctl_words() {
+    assert_eq!(unattended_standing("active\n"), UnattendedStanding::Active);
+    assert_eq!(unattended_standing("inactive"), UnattendedStanding::Inactive);
+    assert_eq!(unattended_standing(""), UnattendedStanding::Unknown);
+}
+
+#[test]
+fn reboot_required_is_the_path_exists_flag() {
+    assert!(reboot_required(true));
+    assert!(!reboot_required(false));
+}
+
+#[test]
+fn cert_days_left_counts_whole_days() {
+    let now = Timestamp::from_millis(1_000_000_000_000);
+    let in_two_days = now.as_millis() + 2 * 86_400_000 + 1_000;
+    assert_eq!(cert_days_left(in_two_days, now), 2);
+    assert_eq!(cert_days_left(now.as_millis().saturating_sub(86_400_000), now), -1);
+}

@@ -880,6 +880,30 @@
           }
         ]
       },
+      "CveSummaryView": {
+        "description": "Optional informational CVE summary (OSV / Trivy / …). Never blocks a deploy.",
+        "properties": {
+          "findings": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "findings"
+        ],
+        "type": "object"
+      },
       "DeployPlan": {
         "description": "What a deploy would do, the answer to a dry run. Nothing is queued or built.",
         "properties": {
@@ -1676,6 +1700,101 @@
         "required": [
           "repo",
           "private"
+        ],
+        "type": "object"
+      },
+      "HygieneView": {
+        "description": "What `servers.list` shows of a server's hygiene when a fresh report exists.",
+        "properties": {
+          "agent_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checked_at": {
+            "description": "When the agent last reported, in milliseconds since the epoch.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cve_summary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CveSummaryView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "firewall_active": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "reboot_required": {
+            "type": "boolean"
+          },
+          "runtime_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "security_updates_pending": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "ssh_password_auth": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "standing": {
+            "description": "`ok`, `attention`, or `unknown`.",
+            "type": "string"
+          },
+          "target_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tls_cert_expires_in_days": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "unattended_upgrades": {
+            "type": "string"
+          },
+          "updates_pending": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "version_drift": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "checked_at",
+          "standing",
+          "reboot_required",
+          "unattended_upgrades",
+          "version_drift"
         ],
         "type": "object"
       },
@@ -3434,6 +3553,17 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "hygiene": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HygieneView",
+                "description": "Server Hygiene & Patch Status as the agent last reported (decision 0208): absent when stale or never sent.\nYou own your server's security; this is informational posture, not managed security."
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "id": {

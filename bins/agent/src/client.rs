@@ -257,6 +257,13 @@ impl Client {
         Ok(())
     }
 
+    /// Sends Server Hygiene & Patch Status (decision 0208).
+    pub(crate) fn hygiene(&self, hygiene: &weft_contracts::HygienePayload) -> Result<(), ApiError> {
+        let report = weft_contracts::HygieneReport { server: self.server.clone(), hygiene: hygiene.clone() };
+        let _: serde_json::Value = self.post(weft_contracts::HYGIENE_ROUTE.1, &report)?;
+        Ok(())
+    }
+
     /// Says how a preview built here answered its smoke test (decision 0084).
     pub(crate) fn smoke_test(&self, report: &weft_contracts::SmokeReport) -> Result<(), ApiError> {
         let _: serde_json::Value = self.post("/v1/agent/smoke-tests", report)?;

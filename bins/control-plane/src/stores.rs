@@ -10,9 +10,10 @@ use weft_ports::AppKeyStore;
 use weft_ports::{
     AbuseStore, AccountStore, ActivityStore, AlertStore, AllowanceStore, AppStateStore, BackgroundJobStore,
     BillingStore, BypassStore, ChallengeStore, Clock, CloudStore, DeploymentStore, DiskWriteStore,
-    DomainStore, EdgeStore, EnvStore, IdempotencyStore, Ids, InstallKeyStore, JobQueue, KeyedRevisions,
-    KeyedServers, LogStore, MetricStore, MoveStore, NetworkStore, ProjectStore, ReferralStore, RolloutStore,
-    SealedValues, Sealer, ServerStore, ShareLinkStore, SpreadStore, StorageStore, UploadStore, UptimeStore,
+    DomainStore, EdgeStore, EnvStore, HygieneStore, IdempotencyStore, Ids, InstallKeyStore, JobQueue,
+    KeyedRevisions, KeyedServers, LogStore, MetricStore, MoveStore, NetworkStore, ProjectStore,
+    ReferralStore, RolloutStore, SealedValues, Sealer, ServerStore, ShareLinkStore, SpreadStore,
+    StorageStore, UploadStore, UptimeStore,
 };
 
 pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::DeleteProject {
@@ -66,6 +67,8 @@ pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::Delet
     type AppKeys: AppKeyStore + 'static;
     /// Personal referral codes and attributed signups (decision 0197).
     type Referrals: ReferralStore + 'static;
+    /// Server Hygiene & Patch Status reports (decision 0208).
+    type Hygiene: HygieneStore + 'static;
 }
 
 /// Everything in memory: tests, and a control plane started without a database (lost when it stops).
@@ -100,6 +103,7 @@ impl Stores for InMemory {
     type ShareLinks = weft_adapter_fakes::MemoryShareLinks;
     type AppKeys = weft_adapter_fakes::MemoryAppKeys;
     type Referrals = weft_adapter_fakes::MemoryReferrals;
+    type Hygiene = weft_adapter_fakes::MemoryHygiene;
 }
 
 /// Everything in Postgres, over one connection pool: what survives a restart, and what several control-plane
@@ -135,6 +139,7 @@ impl Stores for Postgres {
     type ShareLinks = PgStores;
     type AppKeys = PgStores;
     type Referrals = PgStores;
+    type Hygiene = PgStores;
 }
 
 /// The autoscaler over this control plane's stores.
@@ -204,4 +209,5 @@ pub type StoreSet<S> = (
     <S as Stores>::ShareLinks,
     <S as Stores>::AppKeys,
     <S as Stores>::Referrals,
+    <S as Stores>::Hygiene,
 );
