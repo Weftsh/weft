@@ -91,6 +91,7 @@ pub(super) async fn disconnect<S: Stores>(
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct PolicyQuery {
     bucket: Option<String>,
     prefix: Option<String>,

@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 /// `storage.connect`'s input. The secret is read from `AWS_SECRET_ACCESS_KEY` by the CLI, never from a flag.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ConnectStorage {
     pub endpoint: String,
     pub region: String,

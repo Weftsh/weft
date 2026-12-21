@@ -51,6 +51,7 @@ impl ShareLink {
 
 /// A link to one branch's preview, `main`'s unless another is named, lasting `days` (7 unless said).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct CreateShareLink {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,

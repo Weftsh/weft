@@ -79,6 +79,7 @@ pub mod router_grant;
 pub mod runs;
 mod schemas;
 pub mod secret_key;
+pub mod secrets;
 mod server_views;
 pub mod share;
 pub mod smoke;

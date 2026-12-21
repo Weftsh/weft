@@ -13,11 +13,12 @@ use axum::extract::{MatchedPath, Request, State};
 use axum::http::StatusCode;
 use axum::middleware::Next;
 use axum::response::Response;
+use weft_contracts::secrets::handed_out_by;
 use weft_contracts::{Method, operation_at};
 use weft_domain::{Caller, Captured, TeamId};
 use weft_ports::{Analytics, AnalyticsError};
 
-use crate::audit::{self, Asked, Done, Refused, SECRET_READS};
+use crate::audit::{self, AlsoNamed, Asked, Done, Refused};
 use crate::http::Team;
 use crate::state::{AppState, Stores};
 
@@ -102,10 +103,11 @@ pub(crate) async fn capture_operations<S: Stores>(
     }
     state.capture(&team, operation.id, properties);
     // Secret reads first: `env.export` is POST but still hands out a one-time key (decision 0200).
-    if SECRET_READS.contains(&operation.id) {
+    if handed_out_by(operation.id).is_some() {
         audit::write(&state, &asked, Done::SecretRead).await;
     } else if operation.method != Method::Get {
-        audit::write(&state, &asked, Done::Change { dry_run }).await;
+        let also = response.extensions().get::<AlsoNamed>().map(|AlsoNamed(also)| also.clone());
+        audit::write(&state, &asked, Done::Change { dry_run, also: also.unwrap_or_default() }).await;
     }
     response
 }

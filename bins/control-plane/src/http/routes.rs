@@ -9,10 +9,10 @@ use axum::routing::{delete, get, post, put};
 use super::{
     LARGEST_CLIENT_ERROR, abuse, access, agent, agent_caller, agent_updates, alerts, app_states, auth,
     billing, blobs, bypass, challenges, cli_login, cloud_sizes, clouds, dashboard, deliveries, deployments,
-    diagnose, disk, domains, drain, edge, env, env_export, feedback, firewall, github, github_app, hygiene,
-    import, jobs, logs, mcp_http, members, metrics, networks, oauth, openapi, page_policy, preview_sign_in,
-    production_key, projects, referrals, report, router_links, routing_table, runs, secret_key, server_list,
-    servers, share_links, sign_in, smoke, ssh_keys, storage, tokens, tools, uploads, uptime,
+    diagnose, disk, domains, drain, edge, env, feedback, firewall, github, github_app, hygiene, import, jobs,
+    logs, mcp_http, members, metrics, networks, oauth, openapi, page_policy, preview_sign_in, production_key,
+    projects, referrals, report, router_links, routing_table, runs, secret_key, server_list, servers,
+    share_links, sign_in, smoke, ssh_keys, storage, tokens, tools, uploads, uptime,
 };
 use crate::state::{AppState, Stores};
 
@@ -22,16 +22,6 @@ fn project_parts<S: Stores>() -> Router<AppState<S>> {
     let parts = firewall::routes::<S>().merge(jobs::routes::<S>()).merge(runs::routes::<S>());
     let parts = parts.merge(blobs::routes::<S>()).merge(uploads::routes::<S>());
     parts.merge(networks::routes::<S>())
-}
-
-/// Environment variables: list, set, unset, pull, same-team copy, encrypted export (decision 0200).
-fn env_routes<S: Stores>() -> Router<AppState<S>> {
-    Router::new()
-        .route("/v1/projects/{name}/env", get(env::list::<S>))
-        .route("/v1/projects/{name}/env/copy-from", post(env::copy_from::<S>))
-        .route("/v1/projects/{name}/env/export", post(env_export::export::<S>))
-        .route("/v1/projects/{name}/env/{key}", put(env::set::<S>).delete(env::unset::<S>))
-        .route("/v1/projects/{name}/env/values/{environment}", get(env::pull::<S>))
 }
 
 /// What agents call (`weft_contracts::AGENT_ROUTES`), each with a server's key or the agents' token.
@@ -67,8 +57,9 @@ fn cloud_routes<S: Stores>() -> Router<AppState<S>> {
         .merge(cloud_sizes::routes::<S>())
 }
 
-pub fn router<S: Stores>(state: AppState<S>) -> Router {
-    let api = Router::new()
+/// Every operation's route (`weft_contracts::OPERATIONS`), and the one a folder's archive is sent to.
+pub(super) fn operations<S: Stores>() -> Router<AppState<S>> {
+    Router::new()
         .route("/v1/projects", post(projects::create::<S>).get(projects::list::<S>))
         .route("/v1/projects/{name}", get(projects::show::<S>).put(projects::update::<S>))
         .route("/v1/projects/{name}", delete(projects::delete::<S>))
@@ -83,7 +74,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/projects/{name}/deployments/{id}/promote", post(deployments::promote::<S>))
         .route("/v1/projects/{name}/deployments/{id}/logs", get(logs::build::<S>))
         .route("/v1/projects/{name}/rollback", post(deployments::rollback::<S>))
-        .merge(env_routes::<S>())
+        .merge(env::routes::<S>())
         .route("/v1/projects/{name}/logs", get(logs::get::<S>))
         .route("/v1/projects/{name}/logs/whole", get(router_links::whole_log::<S>))
         .route("/v1/projects/{name}/metrics/full", get(router_links::full_metrics::<S>))
@@ -125,12 +116,18 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/tokens", post(tokens::create::<S>).get(tokens::list::<S>))
         .route("/v1/tokens/{id}", delete(tokens::revoke::<S>))
         .merge(alerts::routes::<S>())
+}
+
+pub fn router<S: Stores>(state: AppState<S>) -> Router {
+    let api = operations::<S>()
         // Inside the token check (layers added later run first), so both see who called. An agent token is
         // held to its scope innermost, so a request it may not make is neither run nor counted.
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             crate::scopes::hold_agents_to_their_scope::<S>,
         ))
+        // What the check on the scope and the handler read is read once, and has one reading.
+        .route_layer(middleware::from_fn(crate::inputs::read_inputs))
         .route_layer(middleware::from_fn_with_state(state.clone(), crate::analytics::capture_operations::<S>))
         // Outside the counting, so an answer given again is neither run nor counted twice (decision 0031).
         .route_layer(middleware::from_fn_with_state(state.clone(), crate::idempotency::once_per_key::<S>))
