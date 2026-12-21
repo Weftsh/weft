@@ -1,5 +1,6 @@
 //! The hosted plan's operations (decision 0087): a person's, never an agent's, listed in `OPERATIONS`.
 
+use crate::effect::Effect;
 use crate::operations::{Guard, Input, Method, Operation};
 
 pub(crate) const SHOW: Operation = Operation {
@@ -9,6 +10,7 @@ pub(crate) const SHOW: Operation = Operation {
     path: "/v1/billing",
     cli: &["billing"],
     mcp_tool: "show_billing",
+    effect: Effect::READS,
     summary: "Show the team's plan: whether this control plane bills, where the plan stands, the servers it counts, \
               what a month costs, and whether the team may deploy now",
     inputs: &[],
@@ -21,6 +23,7 @@ pub(crate) const CHECKOUT: Operation = Operation {
     path: "/v1/billing/checkout",
     cli: &["billing", "checkout"],
     mcp_tool: "start_checkout",
+    effect: Effect::ADDS.outside(),
     summary: "Get a Stripe Checkout link to pay for the plan at: $5 a month with 2 servers, $3 for each after, \
               prorated. Asked again, the same link",
     inputs: &[Input {
@@ -38,6 +41,7 @@ pub(crate) const PORTAL: Operation = Operation {
     path: "/v1/billing/portal",
     cli: &["billing", "portal"],
     mcp_tool: "open_billing_portal",
+    effect: Effect::HANDS_OUT.every_time().outside(),
     summary: "Get a link to Stripe's billing portal, where the card is changed, invoices read and the plan \
               cancelled",
     inputs: &[],

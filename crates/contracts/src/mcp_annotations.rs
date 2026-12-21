@@ -3,7 +3,8 @@
 
 use serde_json::{Value, json};
 
-use crate::{Method, Operation};
+use crate::Operation;
+use crate::effect::Does;
 
 /// The four MCP ToolAnnotations hints, plus an optional display title.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,17 +35,17 @@ impl Annotations {
     }
 }
 
-/// Hints for a contract operation: reads are closed and read-only; writes that remove or undo are destructive;
-/// every write takes an idempotency key so retries are safe; most writes reach servers or GitHub (open world).
+/// Hints for a contract operation, each from what the operation says it does (`Operation::effect`). One that hands out a
+/// secret changes nothing and is still not marked read-only: a client may run what only reads without asking anyone.
 #[must_use]
-pub fn for_operation(op: &Operation) -> Annotations {
-    let read = op.method == Method::Get;
+pub const fn for_operation(op: &Operation) -> Annotations {
+    let effect = op.effect;
     Annotations {
         title: None,
-        read_only_hint: read,
-        destructive_hint: !read && destructive(op),
-        idempotent_hint: !read,
-        open_world_hint: !read && open_world(op),
+        read_only_hint: matches!(effect.does, Does::Reads),
+        destructive_hint: matches!(effect.does, Does::Overwrites),
+        idempotent_hint: !effect.every_time,
+        open_world_hint: effect.outside,
     }
 }
 
@@ -60,76 +61,6 @@ pub const fn keyless_read_only() -> Annotations {
     }
 }
 
-fn destructive(op: &Operation) -> bool {
-    let id = op.id;
-    let tool = op.mcp_tool;
-    [
-        "remove",
-        "delete",
-        "revoke",
-        "rollback",
-        "destroy",
-        "take_down",
-        "halt",
-        "disconnect",
-        "disable",
-        "deny",
-        "unset",
-        "block",
-        "dismiss",
-    ]
-    .iter()
-    .any(|word| id.contains(word) || tool.contains(word))
-}
-
-fn open_world(op: &Operation) -> bool {
-    // Reaches GitHub, a cloud provider, a customer server, Stripe, or DNS outside Weft's own stores.
-    let id = op.id;
-    id.starts_with("servers.")
-        || id.starts_with("clouds.")
-        || id.starts_with("deployments.")
-        || id.starts_with("import.")
-        || id.starts_with("billing.")
-        || id.starts_with("domains.")
-        || id.starts_with("agents.")
-        || id.starts_with("edge.")
-        || id.starts_with("runs.")
-        || id.contains("install")
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::OPERATIONS;
-
-    #[test]
-    fn every_get_is_read_only_and_closed() {
-        for op in OPERATIONS.iter().filter(|op| op.method == Method::Get) {
-            let hints = for_operation(op);
-            assert!(hints.read_only_hint, "{}", op.id);
-            assert!(!hints.destructive_hint, "{}", op.id);
-            assert!(!hints.open_world_hint, "{}", op.id);
-        }
-    }
-
-    #[test]
-    fn rollback_and_delete_are_destructive_writes() {
-        for id in ["projects.rollback", "projects.delete", "servers.destroy", "env.unset"] {
-            let op = OPERATIONS.iter().find(|op| op.id == id).unwrap_or_else(|| panic!("missing {id}"));
-            let hints = for_operation(op);
-            assert!(!hints.read_only_hint, "{id}");
-            assert!(hints.destructive_hint, "{id}");
-            assert!(hints.idempotent_hint, "{id}");
-        }
-    }
-
-    #[test]
-    fn deploy_is_an_open_world_write() {
-        let op = OPERATIONS.iter().find(|op| op.id == "deployments.create").unwrap();
-        let hints = for_operation(op);
-        assert!(!hints.read_only_hint);
-        assert!(!hints.destructive_hint, "deploy is additive");
-        assert!(hints.open_world_hint);
-        assert!(hints.idempotent_hint);
-    }
-}
+#[path = "mcp_annotations_tests.rs"]
+mod tests;

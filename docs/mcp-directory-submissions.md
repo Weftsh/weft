@@ -107,36 +107,22 @@ Submit at [https://grok.com/marketplace/submit-a-plugin](https://grok.com/market
 
 ### Read / write classification (Muse)
 
-Matches live MCP annotations from `weft_contracts::mcp_annotations` and `keyless_mcp`.
+Every tool with its four hints, to paste whole: [`crates/contracts/mcp-tools.md`](../crates/contracts/mcp-tools.md). It is made from what
+each operation says it does (`Operation::effect`), the same as the live annotations on `tools/list`, and a test holds it to them.
 
-**Read-only (`readOnlyHint: true`, closed world):**
+| What a tool does | Hints | Examples |
+| --- | --- | --- |
+| Only reads | `readOnlyHint: true` | `whoami`, `list_projects`, `get_logs`, `list_servers`, and the five keyless tools |
+| Changes nothing, and hands out a secret or a link that opens something | `readOnlyHint: false`, `destructiveHint: false` | `pull_env`, `get_install_script`, `blob_url`, `get_whole_log`, `get_full_metrics`, `export_env` |
+| Adds, and takes nothing away | `readOnlyHint: false`, `destructiveHint: false` | `deploy`, `create_project`, `add_domain`, `create_token`, `create_server` |
+| Replaces or takes away what is there | `destructiveHint: true` | `set_env`, `run_command`, `promote_deployment`, `rollback`, `rotate_app_key`, `update_project`, `connect_storage`, every `delete_`, `remove_` and `revoke_` tool |
 
-| Tool | Notes |
-| --- | --- |
-| `vercel_savings` | Keyless cost estimate |
-| `vercel_json_check` | Keyless compatibility report |
-| `vps_size` | Keyless droplet recommendation |
-| `nextjs_dockerfile` | Keyless Dockerfile text |
-| `domain_check` | Keyless DNS/HTTPS advice (no live probe) |
-| Every contract tool whose HTTP method is `GET` | e.g. `whoami`, `list_projects`, `get_project`, `list_deployments`, `get_logs`, `list_env`, `list_domains`, `list_servers`, status/list reads |
-
-**Writes, non-destructive (`readOnlyHint: false`, `destructiveHint: false`, usually `openWorldHint: true`):**
-
-| Examples | Notes |
-| --- | --- |
-| `deploy` / `deployments.create` | Creates a deployment |
-| `env.set` | Sets variables (idempotent retries) |
-| `domains.add` / attach-style domain tools | Attaches a domain |
-| `create_project`, server connect/install, cloud create | Additive platform changes |
-
-**Destructive writes (`destructiveHint: true`):**
-
-| Examples | Notes |
-| --- | --- |
-| `rollback` / `projects.rollback` | Restores a prior production |
-| `delete` / `remove` / `revoke` / `destroy` / `unset` / `disconnect` / `halt` / take-down style ids | Removes or undoes |
-
-All writes are marked `idempotentHint: true` because the API takes idempotency keys. Annotations are **hints for UX and review**, not authorization.
+- `idempotentHint: true` means that asking the same again changes nothing more. A tool that does its work again each time (`deploy`,
+  `run_command`, `create_server`, `create_token`, `enqueue_job`, `set_env`, which deploys again) says `false`. Sent with the same
+  `idempotency_key` a write happens once all the same, whatever its hint.
+- `openWorldHint: true` marks what reaches outside Weft (GitHub, a cloud account, a server, Stripe) and what brings back words
+  somebody outside the team can write: an app's logs, its busiest routes, a report of abuse.
+- Annotations are **hints for UX and review**, not authorization.
 
 ---
 

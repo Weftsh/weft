@@ -44,6 +44,11 @@ duplicating the control plane or breaking OAuth 2.1 discovery?
   strings). Keyless tool argument names match the `/api/tools/*` handlers (e.g. `node_major`, `productions`).
 - **Tool annotations** (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) come from
   `weft_contracts::mcp_annotations`. Hints for clients and directory reviewers, never a security boundary.
+  *Changed 21 December 2026:* they came from an operation's HTTP method and from words in its name, so `pull_env` said it only
+  read, `run_command` and `set_env` did not say they were destructive, and every write said that repeating it was safe. Each
+  operation now says what it does (`Operation::effect`: reads, hands out a secret, adds, or overwrites; whether it happens again
+  each time; whether it reaches outside Weft), a field none can leave out, and the hints are read off it.
+  `crates/contracts/mcp-tools.md` lists every tool's, held by a test.
 - **Discovery.** `GET /.well-known/mcp.json` names the authenticated URL, `keyless_url`, Host-aware `health`,
   OAuth well-knowns, license (`FSL-1.1-ALv2`), and keyless tool names. Directory copy:
   `docs/mcp-directory-submissions.md`.

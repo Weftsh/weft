@@ -1,5 +1,6 @@
 //! Blobs' operations (decision 0058), listed in `OPERATIONS`.
 
+use crate::effect::Effect;
 use crate::operations::{Guard, Input, Method, Operation};
 
 const PROJECT: Input = Input { name: "name", summary: "The project's name", required: true, flag: false };
@@ -19,6 +20,7 @@ pub(crate) const UPLOAD: Operation = Operation {
     path: "/v1/projects/{name}/blobs",
     cli: &["blobs", "put"],
     mcp_tool: "upload_blob",
+    effect: Effect::OVERWRITES.outside(),
     summary: "A URL to PUT a file to, in the team's own bucket, for 15 minutes: the file goes straight there, never \
               through Weft, and replaces any file at that path",
     inputs: &[PROJECT, PATH],
@@ -31,6 +33,7 @@ pub(crate) const URL: Operation = Operation {
     path: "/v1/projects/{name}/blobs/url",
     cli: &["blobs", "url"],
     mcp_tool: "blob_url",
+    effect: Effect::HANDS_OUT.outside(),
     summary: "A URL anyone holding it can GET a file from, straight from the team's own bucket, until it expires",
     inputs: &[
         PROJECT,
@@ -51,6 +54,7 @@ pub(crate) const LIST: Operation = Operation {
     path: "/v1/projects/{name}/blobs",
     cli: &["blobs", "list"],
     mcp_tool: "list_blobs",
+    effect: Effect::READS.outside(),
     summary: "A project's files, by path, with their sizes and when each was written: the first thousand",
     inputs: &[
         PROJECT,
@@ -70,6 +74,7 @@ pub(crate) const DELETE: Operation = Operation {
     path: "/v1/projects/{name}/blobs",
     cli: &["blobs", "rm"],
     mcp_tool: "delete_blob",
+    effect: Effect::OVERWRITES.outside(),
     summary: "Remove a file from the project's blobs; removing one that is not there is done too",
     inputs: &[PROJECT, PATH],
 };
