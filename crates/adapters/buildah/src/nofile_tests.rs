@@ -3,12 +3,17 @@
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::Duration;
 
 use weft_ports::{ImageBuild, ImageBuilder};
 use weft_testkit::TempDir;
 
 use super::{Buildah, nofile};
+
+/// Alpine base for Dockerfile `RUN` proofs: buildah builds with `--pull=false`, so cold CI runners need it
+/// in the store first (same pattern as `prune_tests`).
+const ALPINE: &str = "docker.io/library/alpine:3.20";
 
 /// buildah through a wrapper that records every argv, against a store of its own.
 struct Recording {
@@ -81,7 +86,24 @@ fn a_dockerfile_run_sees_the_raised_limit_and_opens_thousands_of_files() {
         Buildah::default().available(),
         "these tests need buildah: `apt install buildah` (decision 0077)"
     );
+    // Own store + pull first: adapter builds with `--pull=false`, so a cold runner has no alpine yet.
     let dir = TempDir::new("buildah-nofile-run");
+    let wrapper = dir.path().join("buildah");
+    let root = dir.path().join("store");
+    let runroot = dir.path().join("run");
+    std::fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\nexec buildah --root '{}' --runroot '{}' \"$@\"\n",
+            root.display(),
+            runroot.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let pulled = Command::new(&wrapper).args(["pull", ALPINE]).output().unwrap();
+    assert!(pulled.status.success(), "pull {ALPINE}: {}", String::from_utf8_lossy(&pulled.stderr));
+    let buildah = Buildah::at(wrapper);
     let context = dir.path().join("context");
     std::fs::create_dir_all(&context).unwrap();
     // Alpine's busybox: prove the soft limit, then open well past the default 1,024 that caused EMFILE.
@@ -95,12 +117,11 @@ got=$(ulimit -n) && echo \"$got\" > /nofile.txt \
 && echo opened_3000 > /opened.txt && echo __STAMP__ > /stamp.txt"
         .replace("__NOFILE__", &n.to_string())
         .replace("__STAMP__", &stamp.to_string());
-    std::fs::write(context.join("Dockerfile"), format!("FROM docker.io/library/alpine:3.20\nRUN {run}\n"))
-        .unwrap();
+    std::fs::write(context.join("Dockerfile"), format!("FROM {ALPINE}\nRUN {run}\n")).unwrap();
     let rootfs = dir.path().join("rootfs");
     let log = dir.path().join("build.log");
     let tag = format!("localhost/weft-nofile-run:{stamp}");
-    Buildah::default()
+    buildah
         .build(&ImageBuild {
             context: &context,
             dockerfile: "Dockerfile",
