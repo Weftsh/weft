@@ -2,8 +2,9 @@
 
 use std::time::Duration;
 
-use crate::agent_token::AgentScope;
+use crate::agent_token::{AgentScope, Reach};
 use crate::app_key::AppKey;
+use crate::env::EnvTarget;
 use crate::github::{GitHubLogin, GitHubUser};
 use crate::ids::TeamId;
 use crate::session::SESSION_LENGTH;
@@ -108,6 +109,17 @@ pub enum Caller {
 }
 
 impl Caller {
+    /// What it reaches of a project it may act on: everything, but for an agent token and an app's key held to
+    /// previews.
+    pub fn reach(&self) -> Reach {
+        match self {
+            Self::Operator | Self::Member(_) => Reach::Production,
+            Self::Agent { scope, .. } => scope.reach,
+            Self::App(key) if key.environment == EnvTarget::Production => Reach::Production,
+            Self::App(_) => Reach::Previews,
+        }
+    }
+
     /// Who it is, across every team they act for: the operator, a member, one agent token, or one environment's app.
     /// What is one team's is kept by the team too (`IdempotencyScope`).
     pub fn identity(&self) -> String {

@@ -485,9 +485,14 @@ and given to builds and apps (decision 0006):
 ```sh
 weft env set hello DATABASE_URL postgres://...     # or pipe the value in, out of shell history
 weft env set hello DATABASE_URL x --dry-run        # what it would replace and deploy again; nothing changes
+weft env set hello DATABASE_URL "" --environment production --only   # keep production's value, remove previews'
 weft env list hello                                # names and environments, never values
 weft env pull hello --environment preview > .env
 ```
+
+With an empty value, each environment named keeps the value it has, and one that has none takes the other's (a token held
+to previews is refused production's). `--only` takes the variable away from the environment not named, as unticking it
+in the dashboard's Edit does.
 
 A deploy keeps the values it was built with, so `env set` and `env unset` deploy again what each environment they
 touch runs, at the same commit (decision 0109): production, and the preview of each branch deployed in the last 14

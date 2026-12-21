@@ -52,7 +52,7 @@ pub(crate) const SET: Operation = Operation {
         ENV_KEY,
         Input {
             name: "value",
-            summary: "The value, kept encrypted; empty keeps the sealed value when editing scopes",
+            summary: "The value, kept encrypted; empty, each environment named keeps the one it has",
             required: true,
             flag: false,
         },
@@ -61,6 +61,12 @@ pub(crate) const SET: Operation = Operation {
             summary: "production, preview, or both comma-separated (default: both)",
             required: false,
             flag: false,
+        },
+        Input {
+            name: "only",
+            summary: "Take the value away from every environment not named",
+            required: false,
+            flag: true,
         },
         DRY_RUN,
         NO_REDEPLOY,

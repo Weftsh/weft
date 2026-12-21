@@ -92,6 +92,13 @@ When(
   },
 );
 
+When("I save the edit of {string} with previews unticked and no new value", async ({ page }, key: string) => {
+  const form = page.getByRole("form", { name: `Edit ${key}` });
+  await form.getByRole("checkbox", { name: "Previews" }).uncheck();
+  await form.getByRole("button", { name: "Save changes" }).click();
+  await expect(form).toHaveCount(0);
+});
+
 When("I open copy from project", async ({ page }) => {
   await reveal(page, "Copy from project");
   await expect(page.getByRole("form", { name: "Copy variables from another project" })).toBeVisible();

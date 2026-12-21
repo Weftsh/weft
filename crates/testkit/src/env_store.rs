@@ -63,6 +63,20 @@ pub async fn unsets_a_name_from_every_environment(store: &impl EnvStore) {
     );
 }
 
+pub async fn unsets_a_name_from_one_environment_alone(store: &impl EnvStore) {
+    let shop = project("prj_shop");
+    store.set(&shop, stored("KEY", EnvTarget::Production, b"p", 1)).await.unwrap();
+    store.set(&shop, stored("KEY", EnvTarget::Preview, b"v", 1)).await.unwrap();
+    let key = EnvName::parse("KEY").unwrap();
+    assert!(!store.unset_in(&project("prj_other"), &key, EnvTarget::Production).await.unwrap());
+    assert!(store.unset_in(&shop, &key, EnvTarget::Production).await.unwrap());
+    assert!(!store.unset_in(&shop, &key, EnvTarget::Production).await.unwrap());
+    assert_eq!(
+        summary(&store.list(&shop).await.unwrap()),
+        [("KEY".to_owned(), EnvTarget::Preview, b"v".to_vec())]
+    );
+}
+
 pub async fn keeps_projects_apart(store: &impl EnvStore) {
     store.set(&project("prj_a"), stored("KEY", EnvTarget::Production, b"a", 1)).await.unwrap();
     store.set(&project("prj_b"), stored("KEY", EnvTarget::Production, b"b", 1)).await.unwrap();
@@ -79,7 +93,7 @@ macro_rules! env_store_contract {
             use super::*;
             $crate::__contract_cases!(env_store; async $make, $run; keeps_a_value_per_name_and_environment,
                 replaces_the_value_an_environment_had, unsets_a_name_from_every_environment,
-                keeps_projects_apart);
+                unsets_a_name_from_one_environment_alone, keeps_projects_apart);
         }
     };
     ($make:expr) => {
@@ -88,7 +102,7 @@ macro_rules! env_store_contract {
             use super::*;
             $crate::__contract_cases!(env_store; sync $make; keeps_a_value_per_name_and_environment,
                 replaces_the_value_an_environment_had, unsets_a_name_from_every_environment,
-                keeps_projects_apart);
+                unsets_a_name_from_one_environment_alone, keeps_projects_apart);
         }
     };
 }

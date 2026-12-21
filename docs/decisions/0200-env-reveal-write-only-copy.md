@@ -12,8 +12,8 @@ variables on the same team, and take a local `.env` without putting plaintext on
 
 - **Listings stay value-free.** `env.list` answers metadata only: name, environments, `updated_at`. It
   never carries plaintext. The dashboard never reveals or copies a value in the browser.
-- **Inline edit.** The Variables tab's Edit pre-fills the name and environment scopes; an empty value
-  keeps the sealed plaintext while scopes change. Values stay write-only on the page.
+- **Inline edit.** The Variables tab's Edit pre-fills the name and environment scopes; with an empty value each
+  environment ticked keeps its own, and one unticked loses it (changed below). Values stay write-only on the page.
 - **Copy within a team, server-side.** `env.copy_from` (`POST …/env/copy-from`) takes a source project on
   the **same team**, an environment, optional keys, overwrite and dry-run. Preview and result name keys
   and overwrite flags only — never values. The control plane opens sealed bytes and reseals under the
@@ -36,3 +36,26 @@ variables on the same team, and take a local `.env` without putting plaintext on
 
 - A personal verified email on the member, apart from team alert addresses.
 - Attachments on `Mail` instead of a delimited base64 block in the plain-text body.
+
+## Changed 21 December 2026: whose value an edit keeps
+
+An edit with no value took the first value the variable had, production's, and wrote it to every environment named. So
+an edit that touched nothing replaced a preview's own value with production's; and since `env.set` for previews is open
+to a token held to previews, one request had production's value copied to where that token may read it.
+
+- **With no value given, each environment named keeps the one it has**, untouched (`unchanged` in the answer). One that
+  has none takes the other's.
+- **Production's value goes to a preview only by the hand of someone who reaches production** (`Caller::reach`): people
+  and the operator do, a token held to previews is refused (`403`), a dry run too. A value opened from the store carries
+  the environment it is for (`Opened` in `crates/application/src/env_edit.rs`) and is written for that one alone;
+  `carried_to`, the one way to another, asks who wants it.
+- **An environment unticked in the dashboard's Edit loses its value**, where it was left as it was and the page said
+  otherwise. `env.set` takes it as an input of its own, `only` (`weft env set <project> KEY "" --environment production
+  --only`), so a client that does not say it changes nothing it does not name. Taking production's away needs
+  production's reach.
+- **Only what changed is deployed again**: an environment that keeps its value is left running.
+- **The environment is not part of what a value is sealed to** (`<project>/<name>`), so the database, not the seal, says
+  which environment a row is for. Binding it would need every row sealed again before the old form could be refused;
+  until then the old form would still open, and hold nothing. It can go with the next change that seals every row again.
+- "A stolen session cookie alone does not yield both halves" is true since a session is no longer given `env.pull`
+  (decision 0042).
