@@ -1,9 +1,11 @@
 // `/llms.txt` (llmstxt.org): what Weft is, pricing, where its docs are, and keyless tool APIs, as Markdown.
 import type { APIRoute } from "astro";
 import { SITE } from "../content";
-import { REQUEST_SCHEMA_HINT } from "../tools/vercel-savings/schema.ts";
+import { REQUEST_SCHEMA_HINT as SAVINGS_SCHEMA } from "../tools/vercel-savings/schema.ts";
+import { REQUEST_SCHEMA_HINT as VERCEL_JSON_SCHEMA } from "../tools/vercel-json-check/schema.ts";
 
-const schemaJson = JSON.stringify(REQUEST_SCHEMA_HINT, null, 2);
+const schemaJson = JSON.stringify(SAVINGS_SCHEMA, null, 2);
+const vercelJsonSchemaJson = JSON.stringify(VERCEL_JSON_SCHEMA, null, 2);
 
 export const GET: APIRoute = () =>
   new Response(
@@ -42,9 +44,10 @@ Human-readable pricing: ${SITE.url}/pricing
 
 ## Keyless tool APIs
 
-Stateless JSON endpoints on ${SITE.url}. No API key. CORS enabled (\`Access-Control-Allow-Origin: *\`).
-IP rate-limited (about 30 requests / minute / address). Send \`X-Weft-Tool-Source: web-widget\` from the
-site widgets, or omit it (defaults to \`agent-api\`) for direct agent/script callers.
+Stateless JSON endpoints on ${SITE.url}, served by Weft's control plane and proxied by Caddy (not static
+files). No API key. CORS enabled (\`Access-Control-Allow-Origin: *\`). IP rate-limited (about 30 requests /
+minute / address). Send \`X-Weft-Tool-Source: web-widget\` from the site widgets, or omit it (defaults to
+\`agent-api\`) for direct agent/script callers.
 
 ### POST ${SITE.url}/api/tools/vercel-savings
 
@@ -98,7 +101,65 @@ X-Weft-Tool-Source: agent-api
 Validation errors are HTTP 400 with \`error\`, optional \`fields\`, and the same \`schema\` object.
 Rate limits are HTTP 429 with \`Retry-After\`.
 
-<!-- Future tools (WEF-63, WEF-64, …): append another ### POST section under Keyless tool APIs. -->
+### POST ${SITE.url}/api/tools/vercel-json-check
+
+Classify a \`vercel.json\` against Weft's real deploy key map: supported features, mapped features (with Weft
+equivalents such as autoscaling for \`regions\` / function memory), warnings, and unsupported keys, plus an
+overall grade (\`A\`–\`F\`) and summary. Stateless and keyless. When the document uses unsupported keys, Weft
+records an anonymized PostHog event whose \`unsupported_paths\` property lists **only** those key/feature
+paths (never env values, domains, URLs, or PII), tagged with \`source\` and \`user_agent\`.
+
+UI: ${SITE.url}/tools/vercel-json-check
+
+#### Request JSON schema
+
+\`\`\`json
+${vercelJsonSchemaJson}
+\`\`\`
+
+#### Example request
+
+\`\`\`http
+POST /api/tools/vercel-json-check HTTP/1.1
+Host: weft.sh
+Content-Type: application/json
+X-Weft-Tool-Source: agent-api
+
+{
+  "vercel_json": {
+    "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }],
+    "regions": ["iad1"],
+    "kv": { "store": "sessions" }
+  }
+}
+\`\`\`
+
+A bare \`vercel.json\` object as the body (without the \`vercel_json\` wrapper) is also accepted.
+
+#### Example response (shape)
+
+\`\`\`json
+{
+  "supported": [{ "path": "rewrites", "message": "applied as Vercel documents it" }],
+  "mapped": [{
+    "path": "regions",
+    "message": "ignored: autoscaling decides placement",
+    "weft": "Autoscaling places apps; there is no regions pin"
+  }],
+  "warnings": [],
+  "unsupported": [{ "path": "kv", "message": "not supported by Weft; ignored" }],
+  "fatal": null,
+  "grade": "C",
+  "summary": "Mostly compatible; some keys Weft ignores (1 supported, 1 mapped to Weft equivalents, 1 unsupported).",
+  "counts": { "supported": 1, "mapped": 1, "warnings": 0, "unsupported": 1 },
+  "source": "agent-api"
+}
+\`\`\`
+
+Validation errors are HTTP 400 with \`error\`, optional \`fields\`, and the same \`schema\` object.
+Rate limits are HTTP 429 with \`Retry-After\`.
+
+<!-- Future tools (WEF-64, …): append another ### POST section under Keyless tool APIs. -->
 `,
     { headers: { "content-type": "text/plain; charset=utf-8" } },
   );

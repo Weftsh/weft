@@ -1,4 +1,4 @@
-// Tools scenarios (specs/features/site/tools.feature): calculator API, URL restore, PNG receipt.
+// Tools scenarios (specs/features/site/tools.feature): calculator + vercel.json checker APIs and UIs.
 
 import { expect } from "@playwright/test";
 
@@ -10,6 +10,17 @@ When("an agent posts to {string} with:", async ({ request }, path: string, table
     body[key] = Number(value);
   }
   const answer = await request.post(path, { data: body });
+  state.read = JSON.stringify({
+    status: answer.status(),
+    body: await answer.json(),
+  });
+});
+
+When("an agent posts JSON to {string} with body:", async ({ request }, path: string, body: string) => {
+  const answer = await request.post(path, {
+    data: JSON.parse(body),
+    headers: { "content-type": "application/json" },
+  });
   state.read = JSON.stringify({
     status: answer.status(),
     body: await answer.json(),
@@ -106,4 +117,102 @@ Then("it documents {string}", async ({}, snippet: string) => {
 Then("it says Weft is {string} with {string} for each extra server", async ({}, base: string, extra: string) => {
   expect(state.read).toContain(base);
   expect(state.read).toContain(extra);
+});
+
+Then(
+  "the vercel.json check names supported {string}, mapped {string}, unsupported {string}, and source {string}",
+  async ({}, supported: string, mapped: string, unsupported: string, source: string) => {
+    const { status, body } = JSON.parse(state.read) as {
+      status: number;
+      body: {
+        source: string;
+        supported: { path: string }[];
+        mapped: { path: string }[];
+        unsupported: { path: string }[];
+        grade: string;
+      };
+    };
+    expect(status).toBe(200);
+    expect(body.source).toBe(source);
+    expect(body.supported.some((n) => n.path === supported)).toBe(true);
+    expect(body.mapped.some((n) => n.path === mapped)).toBe(true);
+    expect(body.unsupported.some((n) => n.path === unsupported)).toBe(true);
+    expect(body.grade).toBeTruthy();
+  },
+);
+
+When("a visitor opens the vercel.json checker with preset {string} on a desktop", async ({ page }, preset: string) => {
+  await page.setViewportSize(DESKTOP);
+  await page.goto(`/tools/vercel-json-check?preset=${preset}`);
+  await expect(page.locator("#vj-card")).toBeVisible({ timeout: 15_000 });
+});
+
+Then("the compatibility card shows grade {string} or {string}", async ({ page }, a: string, b: string) => {
+  const grade = (await page.locator("#vj-grade").innerText()).trim();
+  expect([a, b]).toContain(grade);
+});
+
+Then("the unsupported list mentions {string}", async ({ page }, path: string) => {
+  await expect(page.locator("#vj-unsupported")).toContainText(path);
+});
+
+/** Chrome's unstyled `<button>` face; Weft's `.cta` / `.button-quiet` must never leave this. */
+const UA_BUTTON_FACE = "rgb(239, 239, 239)";
+/** Editorial `--ink` (#1f1e1b) as Chrome reports it for `.cta`. */
+const WEFT_INK_FILL = "rgb(31, 30, 27)";
+
+Then("every visible button uses Weft's button styles, not the browser default", async ({ page }) => {
+  const offenders = await page.evaluate(
+    ({ uaFace, inkFill }) => {
+      const bad: string[] = [];
+      for (const button of document.querySelectorAll("button")) {
+        const style = getComputedStyle(button);
+        if (style.display === "none" || style.visibility === "hidden") continue;
+        if (button.getClientRects().length === 0) continue;
+        const bg = style.backgroundColor;
+        const classes = button.className.trim() || "(none)";
+        const id = button.id ? `#${button.id}` : button.textContent?.trim().slice(0, 40) || "button";
+        const isCta = button.classList.contains("cta");
+        const isQuiet = button.classList.contains("button-quiet");
+        if (!isCta && !isQuiet) {
+          bad.push(`${id}: missing .cta or .button-quiet (class="${classes}")`);
+          continue;
+        }
+        if (bg === uaFace || bg === "rgba(239, 239, 239, 1)") {
+          bad.push(`${id}: UA button face ${bg} (class="${classes}")`);
+        }
+        if (isCta && bg !== inkFill) {
+          bad.push(`${id}: .cta background is ${bg}, expected Weft ink ${inkFill}`);
+        }
+        if (isQuiet) {
+          const borderW = Number.parseFloat(style.borderTopWidth);
+          if (!(borderW > 0) || style.borderTopStyle === "none") {
+            bad.push(`${id}: .button-quiet has no warm border`);
+          }
+        }
+      }
+      return bad;
+    },
+    { uaFace: UA_BUTTON_FACE, inkFill: WEFT_INK_FILL },
+  );
+  expect(offenders, offenders.join("; ")).toEqual([]);
+});
+
+Then("copying the shareable summary yields text with the grade", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.locator("#vj-copy").click();
+  const text = await page.evaluate(() => navigator.clipboard.readText());
+  const grade = (await page.locator("#vj-grade").innerText()).trim();
+  expect(text).toContain(`grade ${grade}`);
+});
+
+When("they open the same vercel.json checker URL on a phone", async ({ page }) => {
+  const url = page.url();
+  await page.setViewportSize(PHONE);
+  await page.goto(url);
+  await expect(page.locator("#vj-card")).toBeVisible({ timeout: 15_000 });
+});
+
+Then("it mentions {string} anonymized demand tracking", async ({}, snippet: string) => {
+  expect(state.read).toContain(snippet);
 });

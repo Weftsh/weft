@@ -1,0 +1,189 @@
+// vercel.json compatibility widget: presets, POST /api/tools/vercel-json-check, shareable summary.
+
+interface FeatureNote {
+  path: string;
+  message: string;
+  weft?: string;
+}
+
+interface CheckAnswer {
+  supported: FeatureNote[];
+  mapped: FeatureNote[];
+  warnings: FeatureNote[];
+  unsupported: FeatureNote[];
+  fatal: FeatureNote | null;
+  grade: string;
+  summary: string;
+  source: string;
+}
+
+const PRESETS: Record<string, object> = {
+  "next-rewrites-headers": {
+    rewrites: [{ source: "/blog/:slug", destination: "/news/:slug" }],
+    headers: [
+      {
+        source: "/(.*)",
+        headers: [
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+        ],
+      },
+    ],
+    cleanUrls: true,
+  },
+  "redirects-crons": {
+    redirects: [
+      { source: "/old", destination: "/new", permanent: true },
+      { source: "/tmp", destination: "/t", statusCode: 302 },
+    ],
+    crons: [{ path: "/api/cleanup", schedule: "0 5 * * *" }],
+    functions: { "api/*.js": { maxDuration: 30 } },
+  },
+  "unsupported-edge-kv": {
+    rewrites: [{ source: "/(.*)", destination: "/index.html" }],
+    regions: ["iad1"],
+    functions: {
+      "api/edge.ts": { runtime: "edge", memory: 1024, maxDuration: 10 },
+    },
+    kv: { store: "sessions" },
+    edge: { regions: ["iad1"] },
+  },
+};
+
+function root(): HTMLElement | null {
+  return document.querySelector("[data-vercel-json-check]");
+}
+
+function editor(el: HTMLElement): HTMLTextAreaElement {
+  return el.querySelector("#vj-editor") as HTMLTextAreaElement;
+}
+
+function listNotes(ul: HTMLUListElement, notes: FeatureNote[], empty: string): void {
+  if (notes.length === 0) {
+    const li = document.createElement("li");
+    li.className = "empty";
+    li.textContent = empty;
+    ul.replaceChildren(li);
+    return;
+  }
+  ul.replaceChildren(
+    ...notes.map((note) => {
+      const li = document.createElement("li");
+      const path = document.createElement("code");
+      path.textContent = note.path;
+      const msg = document.createElement("span");
+      msg.textContent = note.weft ? `${note.message} · Weft: ${note.weft}` : note.message;
+      li.append(path, msg);
+      return li;
+    }),
+  );
+}
+
+function render(el: HTMLElement, answer: CheckAnswer): void {
+  const grade = el.querySelector("#vj-grade") as HTMLElement;
+  const summary = el.querySelector("#vj-summary") as HTMLElement;
+  const card = el.querySelector("#vj-card") as HTMLElement;
+  grade.textContent = answer.grade;
+  grade.dataset.grade = answer.grade;
+  summary.textContent = answer.summary;
+  card.hidden = false;
+  listNotes(el.querySelector("#vj-supported") as HTMLUListElement, answer.supported, "None");
+  listNotes(el.querySelector("#vj-mapped") as HTMLUListElement, answer.mapped, "None");
+  listNotes(el.querySelector("#vj-warnings") as HTMLUListElement, answer.warnings, "None");
+  listNotes(el.querySelector("#vj-unsupported") as HTMLUListElement, answer.unsupported, "None");
+  const fatal = el.querySelector("#vj-fatal") as HTMLElement;
+  if (answer.fatal) {
+    fatal.hidden = false;
+    fatal.textContent = `${answer.fatal.path}: ${answer.fatal.message}`;
+  } else {
+    fatal.hidden = true;
+    fatal.textContent = "";
+  }
+  el.dataset.lastAnswer = JSON.stringify(answer);
+}
+
+async function check(el: HTMLElement): Promise<void> {
+  const status = el.querySelector("#vj-status") as HTMLElement;
+  const text = editor(el).value;
+  status.dataset.tone = "";
+  status.textContent = "Checking…";
+  let documentJson: unknown;
+  try {
+    documentJson = JSON.parse(text);
+  } catch {
+    status.dataset.tone = "error";
+    status.textContent = "Editor must hold valid JSON.";
+    return;
+  }
+  try {
+    const response = await fetch("/api/tools/vercel-json-check?source=web-widget", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-weft-tool-source": "web-widget",
+      },
+      body: JSON.stringify({ vercel_json: documentJson }),
+    });
+    const payload = await response.json();
+    if (!response.ok) {
+      status.dataset.tone = "error";
+      status.textContent = payload.error ?? `Request failed (${response.status})`;
+      return;
+    }
+    render(el, payload as CheckAnswer);
+    status.textContent = "Updated from POST /api/tools/vercel-json-check";
+  } catch (error) {
+    status.dataset.tone = "error";
+    status.textContent = error instanceof Error ? error.message : "Could not reach the API.";
+  }
+}
+
+function applyPreset(el: HTMLElement, id: string): void {
+  const preset = PRESETS[id];
+  if (!preset) return;
+  editor(el).value = JSON.stringify(preset, null, 2);
+  const url = new URL(location.href);
+  url.searchParams.set("preset", id);
+  history.replaceState(null, "", url);
+  void check(el);
+}
+
+function boot(): void {
+  const el = root();
+  if (!el) return;
+  const url = new URL(location.href);
+  const preset = url.searchParams.get("preset") ?? "next-rewrites-headers";
+  if (PRESETS[preset]) applyPreset(el, preset);
+  else {
+    editor(el).value = JSON.stringify(PRESETS["next-rewrites-headers"], null, 2);
+    void check(el);
+  }
+
+  el.querySelectorAll("[data-preset]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const id = (button as HTMLElement).dataset.preset;
+      if (id) applyPreset(el, id);
+    });
+  });
+
+  el.querySelector("#vj-run")?.addEventListener("click", () => void check(el));
+  editor(el).addEventListener("keydown", (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+      event.preventDefault();
+      void check(el);
+    }
+  });
+
+  el.querySelector("#vj-copy")?.addEventListener("click", async () => {
+    const answer = el.dataset.lastAnswer;
+    if (!answer) return;
+    const parsed = JSON.parse(answer) as CheckAnswer;
+    const text = `Weft vercel.json compatibility: grade ${parsed.grade}\n${parsed.summary}\n${location.href}`;
+    await navigator.clipboard.writeText(text);
+    const status = el.querySelector("#vj-status") as HTMLElement;
+    status.dataset.tone = "";
+    status.textContent = "Summary copied.";
+  });
+}
+
+boot();

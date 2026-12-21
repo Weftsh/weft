@@ -110,4 +110,4 @@ export const REQUEST_SCHEMA_HINT = {
   },
 } as const;
 
-export type ToolSource = "agent-api" | "web-widget";
+export type { ToolSource } from "../common/http.ts";
