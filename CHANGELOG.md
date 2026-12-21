@@ -5,6 +5,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+## 0.1.9 (2026-12-21)
+
 ### Platform
 
 - Dockerfile projects can run as a **worker only**: turn on `worker_only` in Project Settings, with
