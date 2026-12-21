@@ -22,10 +22,10 @@ pub(crate) async fn answer(
     let (uri, headers) = (request.uri().clone(), request.headers().clone());
     let request_headers: Vec<(String, String)> = headers
         .iter()
-        .filter_map(|(k, v)| v.to_str().ok().map(|v| (k.as_str().to_owned(), v.to_owned())))
+        .map(|(k, v)| (k.as_str().to_owned(), String::from_utf8_lossy(v.as_bytes()).into_owned()))
         .collect();
-    let cookies = parse_pairs(headers.get(header::COOKIE).and_then(|c| c.to_str().ok()).unwrap_or(""), ';');
-    let query = parse_pairs(uri.query().unwrap_or(""), '&');
+    let cookies = crate::cookies::readable(&headers);
+    let query = parse_query(uri.query().unwrap_or(""));
     let route_request = RouteRequest {
         path: uri.path(),
         host: target.host,
@@ -67,8 +67,8 @@ pub(crate) async fn answer(
     (response, resolution.headers)
 }
 
-fn parse_pairs(text: &str, separator: char) -> Vec<(String, String)> {
-    text.split(separator)
+fn parse_query(text: &str) -> Vec<(String, String)> {
+    text.split('&')
         .filter_map(|pair| {
             let pair = pair.trim();
             (!pair.is_empty()).then(|| match pair.split_once('=') {

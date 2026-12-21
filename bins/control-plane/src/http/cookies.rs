@@ -17,12 +17,12 @@ fn https(public_url: &str) -> bool {
 /// The cookie `name`, by the name it goes by for a control plane at `public_url`.
 pub(super) fn read<'a>(headers: &'a HeaderMap, name: &str, public_url: &str) -> Option<&'a str> {
     let name = own_cookie(name, https(public_url));
-    headers
-        .get_all(header::COOKIE)
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|value| value.split(';'))
-        .find_map(|pair| pair.trim().strip_prefix(name.as_str())?.strip_prefix('='))
+    // Among bytes: one cookie holding what no header's text may, set for the whole domain by a page beside this one, would
+    // otherwise hide every other.
+    let mut pairs =
+        headers.get_all(header::COOKIE).iter().flat_map(|value| value.as_bytes().split(|byte| *byte == b';'));
+    let value = pairs.find_map(|pair| pair.trim_ascii().strip_prefix(name.as_bytes())?.strip_prefix(b"="))?;
+    std::str::from_utf8(value).ok()
 }
 
 /// A `Set-Cookie` value for the whole of this host: `max_age` in seconds, 0 to clear it.
@@ -48,6 +48,16 @@ mod tests {
         headers.insert(header::COOKIE, HeaderValue::from_static("a=1; weft_session=wbt_x; weft_sessionx=2"));
         assert_eq!(read(&headers, SESSION, HTTP), Some("wbt_x"));
         assert_eq!(read(&headers, "missing", HTTP), None);
+    }
+
+    /// A page on a site beside the control plane's sets a cookie for the whole domain with a name or a city in it.
+    #[test]
+    fn a_cookie_that_is_not_ascii_signs_nobody_out() {
+        let mut headers = HeaderMap::new();
+        let sent = b"city=G\xf6teborg; weft_session=wbt_x; weft_oauth=s\xf6";
+        headers.insert(header::COOKIE, HeaderValue::from_bytes(sent).unwrap());
+        assert_eq!(read(&headers, SESSION, HTTP), Some("wbt_x"));
+        assert_eq!(read(&headers, OAUTH, HTTP), None, "one of its own that is no text is none");
     }
 
     #[test]

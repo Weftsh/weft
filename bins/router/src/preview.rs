@@ -16,7 +16,7 @@ use weft_domain::{AccessPolicy, Decision, Environment, GitHubIdentity, ProjectId
 use weft_ports::{SignatureCheck, Tokens};
 
 use crate::access::{At, Seen};
-use crate::cookies::{cookie, either, own};
+use crate::cookies::{cookie, own};
 use crate::percent::{self, Malformed};
 use crate::proxy::plain as text;
 use crate::state::RouterState;
@@ -355,29 +355,8 @@ fn take_grant(
     Some((redirect(&path, &[session, cleared]), grant.login))
 }
 
-/// The request's `Cookie` header without Weft's own cookies, by either name, which are no business of the app's.
+/// The request without what opens a preview, which is no business of the app's.
 pub(crate) fn strip_credentials(headers: &mut HeaderMap) {
-    let kept: Vec<String> = headers
-        .get_all(header::COOKIE)
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|value| value.split(';'))
-        .map(str::trim)
-        .filter(|pair| {
-            let name = pair.split('=').next().unwrap_or_default();
-            !pair.is_empty()
-                && ![PREVIEW_COOKIE, PENDING_COOKIE, BYPASS_COOKIE, SHARE_COOKIE]
-                    .iter()
-                    .any(|ours| either(name, ours))
-        })
-        .map(str::to_owned)
-        .collect();
-    headers.remove(header::COOKIE);
+    crate::cookies::take_ours(headers);
     headers.remove(BYPASS_HEADER);
-    if let Ok(value) = HeaderValue::try_from(kept.join("; "))
-        .map_err(|_| ())
-        .and_then(|v| if kept.is_empty() { Err(()) } else { Ok(v) })
-    {
-        headers.insert(header::COOKIE, value);
-    }
 }
