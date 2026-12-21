@@ -302,6 +302,10 @@ down gets paid for again.
   command or shell: Permission denied" for the holder, `sleep`: its profile runs only `/{usr/,}bin/**`, judged by where a
   link leads, and 26.04's coreutils are Rust's, links into `/usr/lib/cargo/bin/coreutils`. The holder is started through
   `sh` (dash, a file in `/usr/bin`), which then runs unconfined; a test holds the holder's first program to the profile.
+- Idle TCP with `SO_KEEPALIVE` inside a Weft container dropped with `ETIMEDOUT` at `delay + ~10s` on Ubuntu 24.04
+  (`keepAlive: 5000` → ~15.6 s): 24.04's pasta (`0.0~git20240220`) treated keep-alive probes as duplicate ACKs
+  (passt 2024_11_21 / decision 0200). Install and `weft-runtime` on start (agent rollout) replace it with Ubuntu
+  26.04's `passt` and end old pasta processes so apps restart with the new binary.
 - On Ubuntu 24.04 the VM test's agent ran apps as plain processes and its runtime service restarted over and over:
   pasta said "Couldn't write to /proc/self/uid_map: Operation not permitted". 24.04's `passt` ships an AppArmor profile
   for `passt` but none for `pasta`, and 24.04 gives a user namespace no capabilities unless a profile allows its program

@@ -99,18 +99,12 @@ archive_indexes
 # system's archive, or on Ubuntu 24.04, whose archive has none, from CRIU's own PPA (decision 0168); with neither, a
 # frozen app is stopped, and started afresh when woken. In the same run as the rest, so dpkg's triggers run once.
 criu="$(criu_package /etc/apt "$(. /etc/os-release 2>/dev/null; echo "${ID:-}:${VERSION_CODENAME:-}")")"
-# runc: each app, and each build command, runs in a container of its own (decisions 0047 and 0062). nftables: the
-# apps' ports are closed to everything but this server (decision 0076). buildah, passt and uidmap: an app with a
-# Dockerfile is built into an image here, and runs in a network of its own (decision 0077). openssl: the release is
-# checked against Weft's signature (decision 0189).
-# libatomic1: builds and apps see this server's own libraries, and Node 25 and later from nodejs.org (26 among them)
-# link libatomic.so.1, which a stock Ubuntu 24.04 or Debian server does not have: without it every Node command on
-# such a Node stops with "libatomic.so.1: cannot open shared object file".
+# runc (0047, 0062), nftables (0076), buildah/passt/uidmap (0077), openssl (0189), libatomic1 (Node 25+).
 archive_packages ca-certificates curl git iproute2 nftables runc buildah passt uidmap openssl libatomic1 $criu
+{pasta_keepalive}pasta_keeps_tcp_alive "$(. /etc/os-release 2>/dev/null; echo "${ID:-}:${VERSION_CODENAME:-}")" "$(uname -m)"
 # pasta: begin
-# pasta makes each app's and each build's network (decision 0166) in a user namespace of the app's user. Where AppArmor
-# lets only a program its profile allows make one ($1, the kernel's switch, is 1), and no profile in $2 is pasta's
-# (Ubuntu 24.04's passt has none; 26.04's has), pasta is given the profile Ubuntu gives runc, loaded with $3.
+# pasta makes each app's network (0166). Where AppArmor restricts user namespaces ($1 is 1) and no profile in $2
+# is pasta's (24.04 has none; 26.04's package has, including after a keepalive upgrade, 0200), give runc's.
 pasta_may_make_namespaces() {
   [ "$(cat "$1" 2>/dev/null)" = 1 ] || return 0
   if grep -lqsE '^[[:space:]]*profile[[:space:]]+[^[:space:]]+[[:space:]]+/usr/bin/pasta' "$2"/*; then return 0; fi
@@ -371,6 +365,7 @@ pub fn install_script(settings: &InstallSettings<'_>) -> Result<String, UnsafeSe
         .replace("{apt}", crate::install_apt::APT)
         .replace("{fetch_release}", crate::install_release::FETCH_RELEASE)
         .replace("{criu}", crate::install_criu::CRIU)
+        .replace("{pasta_keepalive}", crate::install_pasta_keepalive::PASTA_KEEPALIVE)
         .replace("{router}", crate::install_router::ROUTER)
         .replace("{uninstall}", UNINSTALL))
 }
@@ -398,3 +393,7 @@ mod apt_tests;
 #[cfg(test)]
 #[path = "install_pasta_tests.rs"]
 mod pasta_tests;
+
+#[cfg(test)]
+#[path = "install_pasta_keepalive_tests.rs"]
+mod pasta_keepalive_tests;

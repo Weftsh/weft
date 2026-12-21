@@ -60,6 +60,9 @@ impl RuntimeService {
         for dir in [home.to_path_buf(), home.join("pins"), home.join("snapshots")] {
             own(&dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
         }
+        // Before taking over apps: Ubuntu 24.04's pasta may still be the archive's; upgrade it here so an agent
+        // rollout that restarts this service fixes keep-alives without a hand reinstall (decision 0200).
+        crate::network::ensure_keeps_tcp_alive()?;
         let runtime = RuncRuntime::new(home.join("containers"), cgroups).map_err(|e| e.to_string())?;
         runtime.check()?;
         let service = Self {
