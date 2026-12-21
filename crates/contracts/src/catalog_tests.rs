@@ -64,3 +64,34 @@ fn every_project_guard_names_its_project_in_the_path() {
         }
     }
 }
+
+/// The check on a token's scope reads the one input the guard names (decision 0030). One its operation did not take
+/// would read as left out whatever the handler was told, and `env.copy_from` once named its environment in a field the
+/// check looked for second.
+#[test]
+fn a_guard_decided_by_an_input_names_one_its_operation_takes() {
+    for op in OPERATIONS {
+        let Some(decides) = op.guard.decided_by() else { continue };
+        let input = op.inputs.iter().find(|input| input.name == decides);
+        assert!(input.is_some_and(|input| !input.flag), "{} takes no value `{decides}`", op.id);
+        assert_ne!(decides, "name", "{}: the project is not what decides its guard", op.id);
+    }
+}
+
+/// A write that says which environment, branch, scope or deployment it is for is judged by that very input, or needs
+/// production whatever it says.
+#[test]
+fn a_write_that_says_what_it_touches_is_guarded_by_it_or_needs_production() {
+    let says = ["environment", "environments", "branch", "scope", "deployment"];
+    for op in OPERATIONS.iter().filter(|op| op.path.starts_with("/v1/projects/{name}") && !op.uses_query()) {
+        for input in op.inputs.iter().filter(|input| says.contains(&input.name)) {
+            let decided = op.guard.decided_by() == Some(input.name);
+            assert!(
+                decided || op.guard == Guard::Production,
+                "{} is not guarded by its `{}`",
+                op.id,
+                input.name
+            );
+        }
+    }
+}

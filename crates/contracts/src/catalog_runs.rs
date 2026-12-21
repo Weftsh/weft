@@ -6,7 +6,7 @@ const PROJECT: Input = Input { name: "name", summary: "The project's name", requ
 
 pub(crate) const CREATE: Operation = Operation {
     id: "runs.create",
-    guard: Guard::Run,
+    guard: Guard::Run("deployment"),
     method: Method::Post,
     path: "/v1/projects/{name}/runs",
     cli: &["run"],
