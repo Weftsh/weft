@@ -75,6 +75,16 @@ Feature: The dashboard: new-user onboarding
     And axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
 
+  Scenario: Long repository names stay left-aligned and distinguishable on a phone
+    Given octocat is a member of the team
+    And a server is connected
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    And I install Weft's GitHub App on "octocat"'s repositories "mes-admin mes-backend mes-qwik-lander" from the new project form
+    Then the repository picker shows distinguishable names "mes-admin", "mes-backend" and "mes-qwik-lander" for owner "octocat"
+    And the repository picker rows are left-aligned at 1280
+    And the repository picker fits without sideways scroll at 375 and 1280
+
   Scenario: The first deploy opens build output, and a live URL has Copy and Open
     Given octocat is a member of the team
     And the team has a project "arrive" from "acme/arrive"

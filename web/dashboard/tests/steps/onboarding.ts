@@ -82,6 +82,87 @@ When("I pick the repository {string} on the new project form", async ({ page }, 
     .click();
 });
 
+// Space-separated repository names under one account, as the GitHub App stand-in's install form takes them.
+When(
+  "I install Weft's GitHub App on {string}'s repositories {string} from the new project form",
+  async ({ page }, account: string, repositories: string) => {
+    await reveal(page, "New project");
+    const install = page
+      .getByRole("link", { name: "Install Weft's GitHub App" })
+      .or(page.getByRole("link", { name: "Install it on more" }));
+    await install.click();
+    await page.getByLabel("Account").fill(account);
+    await page.getByLabel("Private repositories, by name, separated by spaces").fill(repositories);
+    await page.getByRole("button", { name: "Install" }).click();
+    // A User installation can only be connected by that account (decision 0045).
+    await page.getByLabel("GitHub login").fill(account);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  },
+);
+
+Then(
+  "the repository picker shows distinguishable names {string}, {string} and {string} for owner {string}",
+  async ({ page }, first: string, second: string, third: string, owner: string) => {
+    await reveal(page, "New project");
+    const list = page.getByRole("listbox", { name: "Repositories Weft can read" });
+    await page.setViewportSize({ width: 375, height: 800 });
+    for (const name of [first, second, third]) {
+      const full = `${owner}/${name}`;
+      const option = list.getByRole("option", { name: full });
+      await expect(option).toBeVisible();
+      const nameEl = option.locator("[data-repo-name]");
+      await expect(nameEl).toHaveText(name);
+      // The leaf name must not ellipsize: the old single-line owner/repo+badges layout clipped every
+      // admin-remix/mes-* to the same admin-remix/mes-… string.
+      const clipped = await nameEl.evaluate((el) => el.scrollWidth - el.clientWidth);
+      expect(clipped, `${full} name clipped at 375px`).toBeLessThanOrEqual(0);
+      await expect(option.locator("[data-repo-owner]")).toHaveText(`${owner}/`);
+      // Contiguous owner/name remains in the option's text (for hasText steps and screen readers).
+      await expect(option).toContainText(full);
+    }
+    const names = await list.getByRole("option").evaluateAll((nodes) =>
+      nodes.map((n) => {
+        const ownerEl = n.querySelector("[data-repo-owner]");
+        const nameEl = n.querySelector("[data-repo-name]");
+        return `${ownerEl?.textContent ?? ""}${nameEl?.textContent ?? ""}`;
+      }),
+    );
+    expect(names.filter((label) => label.startsWith(`${owner}/`)).sort()).toEqual(
+      [`${owner}/${first}`, `${owner}/${second}`, `${owner}/${third}`].sort(),
+    );
+  },
+);
+
+Then("the repository picker rows are left-aligned at 1280", async ({ page }) => {
+  await reveal(page, "New project");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const list = page.getByRole("listbox", { name: "Repositories Weft can read" });
+  const option = list.getByRole("option").first();
+  await expect(option).toBeVisible();
+  const layout = await option.evaluate((el) => {
+    const style = getComputedStyle(el);
+    const listBox = el.closest('[role="listbox"]')!.getBoundingClientRect();
+    const nameBox = el.querySelector("[data-repo-name]")!.getBoundingClientRect();
+    return {
+      textAlign: style.textAlign,
+      justifyContent: style.justifyContent,
+      nameLeft: nameBox.left - listBox.left,
+      listWidth: listBox.width,
+    };
+  });
+  expect(layout.textAlign).toBe("left");
+  expect(layout.justifyContent).toBe("space-between");
+  // Name sits in the left padding of the row, not centred in the list.
+  expect(layout.nameLeft, "repo name should sit near the left edge").toBeLessThan(layout.listWidth / 4);
+});
+
+Then("the repository picker fits without sideways scroll at 375 and 1280", async ({ page }) => {
+  await reveal(page, "New project");
+  await expect(page.getByRole("listbox", { name: "Repositories Weft can read" })).toBeVisible();
+  await noSideways(page, [375, 1280]);
+});
+
 Then("the project name is {string}", async ({ page }, name: string) => {
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue(name);
 });
