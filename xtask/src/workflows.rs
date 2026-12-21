@@ -57,6 +57,7 @@ pub(crate) fn shape(root: &Path) -> Vec<String> {
             found.extend(rust_timeout_budget(text));
         }
     }
+    found.extend(jobs::deploys_what_ci_passes(&files));
     if files.iter().all(|(name, _)| name != CI_YML) {
         found.push(format!("{DIR}/{CI_YML} is missing: the rust job timeout budget cannot be checked"));
     }

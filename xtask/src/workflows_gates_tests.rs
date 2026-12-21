@@ -272,7 +272,7 @@ jobs:
 #[test]
 fn job_problems_only_applies_ci_gates_to_ci_yml() {
     // A non-ci workflow may have a differently shaped gates job; only ci.yml is held to the aggregator rule.
-    let other = "jobs:\n  gates:\n    steps:\n      - run: true\n";
+    let other = "permissions:\n  contents: read\ndefaults:\n  run:\n    shell: bash\njobs:\n  gates:\n    steps:\n      - run: true\n";
     assert_eq!(job_problems("release.yml", other), Vec::new());
     assert!(!job_problems("ci.yml", other).is_empty());
 }
