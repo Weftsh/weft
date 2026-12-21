@@ -104,7 +104,7 @@ archive_packages ca-certificates curl git iproute2 nftables runc buildah passt u
 {pasta_keepalive}pasta_keeps_tcp_alive "$(. /etc/os-release 2>/dev/null; echo "${ID:-}:${VERSION_CODENAME:-}")" "$(uname -m)"
 # pasta: begin
 # pasta makes each app's network (0166). Where AppArmor restricts user namespaces ($1 is 1) and no profile in $2
-# is pasta's (24.04 has none; 26.04's package has, including after a keepalive upgrade, 0204), give runc's.
+# is pasta's (24.04 has none; 26.04's package has, including after a keepalive upgrade, 0202), give runc's.
 pasta_may_make_namespaces() {
   [ "$(cat "$1" 2>/dev/null)" = 1 ] || return 0
   if grep -lqsE '^[[:space:]]*profile[[:space:]]+[^[:space:]]+[[:space:]]+/usr/bin/pasta' "$2"/*; then return 0; fi
