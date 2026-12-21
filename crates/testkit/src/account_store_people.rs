@@ -46,8 +46,8 @@ async fn listed(store: &impl AccountStore, of: &str) -> Vec<(String, Option<u64>
     store.members(&team(of)).await.unwrap().into_iter().map(|m| (m.login.to_string(), m.github_id)).collect()
 }
 
-async fn add_token(store: &impl AccountStore, of: &str, name: &str, digest: &str) {
-    let token = ApiToken {
+fn personal_token(of: &str, name: &str, digest: &str) -> ApiToken {
+    ApiToken {
         id: format!("tok_{digest}"),
         team: team(of),
         digest: digest.to_owned(),
@@ -56,12 +56,42 @@ async fn add_token(store: &impl AccountStore, of: &str, name: &str, digest: &str
         expires_at: Timestamp::from_millis(7_776_000_005),
         agent: None,
         client: None,
-    };
-    store.add_token(token).await.unwrap();
+    }
+}
+
+async fn add_token(store: &impl AccountStore, of: &str, name: &str, digest: &str) {
+    assert!(store.add_token(personal_token(of, name, digest)).await.unwrap());
 }
 
 async fn token_of(store: &impl AccountStore, digest: &str) -> Option<String> {
     store.token(digest).await.unwrap().and_then(|t| t.login).map(|l| l.to_string())
+}
+
+/// The attack: someone removed is added again a year later, and a token they, or whoever took it from them, still has
+/// works again.
+pub async fn removing_a_member_forgets_their_tokens_for_good(store: &impl AccountStore) {
+    for of in ["team_a", "team_b"] {
+        store.add_member(&team(of), member("octocat", 1)).await.unwrap();
+        add_token(store, of, "octocat", &format!("{of}-octocat")).await;
+    }
+    store.add_member(&team("team_a"), member("hubot", 1)).await.unwrap();
+    add_token(store, "team_a", "hubot", "team_a-hubot").await;
+    assert!(store.remove_member(&team("team_a"), &login("octocat")).await.unwrap());
+    assert!(store.add_member(&team("team_a"), member("octocat", 2)).await.unwrap());
+    assert_eq!(token_of(store, "team_a-octocat").await, None);
+    assert_eq!(token_of(store, "team_a-hubot").await.as_deref(), Some("hubot"), "another member's stays");
+    assert_eq!(
+        token_of(store, "team_b-octocat").await.as_deref(),
+        Some("octocat"),
+        "and theirs for another team"
+    );
+}
+
+pub async fn keeps_no_token_of_someone_who_is_not_on_its_team(store: &impl AccountStore) {
+    store.add_member(&team("team_b"), member("octocat", 1)).await.unwrap();
+    let token = personal_token("team_a", "octocat", "digest-1");
+    assert!(!store.add_token(token).await.unwrap());
+    assert_eq!(token_of(store, "digest-1").await, None);
 }
 
 pub async fn lists_the_teams_of_a_member_in_the_order_they_joined(store: &impl AccountStore) {

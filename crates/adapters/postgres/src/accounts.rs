@@ -31,13 +31,10 @@ impl AccountStore for PgStores {
     }
 
     async fn remove_member(&self, team: &TeamId, login: &GitHubLogin) -> Result<bool, AccountStoreError> {
-        let removed = sqlx::query("DELETE FROM members WHERE team = $1 AND login = $2")
-            .bind(team.as_str())
-            .bind(login.as_str())
-            .execute(&self.pool)
-            .await
-            .map_err(unavailable)?;
-        Ok(removed.rows_affected() > 0)
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let removed = members::remove(&mut tx, team, login).await?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok(removed)
     }
 
     async fn members(&self, team: &TeamId) -> Result<Vec<Member>, AccountStoreError> {
@@ -153,7 +150,7 @@ impl AccountStore for PgStores {
         Ok(ended.rows_affected())
     }
 
-    async fn add_token(&self, token: ApiToken) -> Result<(), AccountStoreError> {
+    async fn add_token(&self, token: ApiToken) -> Result<bool, AccountStoreError> {
         api_tokens::add(&self.pool, token).await
     }
 

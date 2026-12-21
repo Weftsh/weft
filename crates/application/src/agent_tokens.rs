@@ -60,7 +60,12 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
             agent: Some(AgentGrant { name: new.name, scope: AgentScope { project: new.project, reach } }),
             client: None,
         };
-        self.store.add_token(kept.clone()).await?;
+        // Not kept: removed from the team since it was looked at above.
+        if !self.store.add_token(kept.clone()).await?
+            && let Some(login) = kept.login
+        {
+            return Err(AccountError::NotAMember(login));
+        }
         Ok((token, kept))
     }
 

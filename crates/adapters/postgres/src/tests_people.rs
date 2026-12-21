@@ -2,7 +2,7 @@
 //! release before, and what one process of that release may still write beside this one.
 
 use sqlx::PgPool;
-use weft_domain::{GitHubAccount, GitHubLogin, ProjectId, TeamId, Timestamp};
+use weft_domain::{ApiToken, GitHubAccount, GitHubLogin, ProjectId, TeamId, Timestamp};
 use weft_ports::AccountStore;
 
 use super::{empty, fresh, run};
@@ -49,6 +49,11 @@ fn an_upgrade_knows_whose_each_login_was_from_the_sessions_kept() {
                  ('d7', 22, 'bob', NULL, '{}', '{}', 86400600)",
                 "INSERT INTO projects (id, team, name, repo, created_at, access_grantees) VALUES \
                  ('prj_shop', 'team_default', 'shop', 'acme/shop', 1, 'org:acme user:alice user:nobody-yet')",
+                // A member's token, the operator's for an agent, and one of somebody removed since.
+                "INSERT INTO api_tokens (id, digest, login, created_at, team) VALUES \
+                 ('tok_1', 't1', 'hubot', 1, 'team_default'), ('tok_3', 't3', 'gone', 1, 'team_default')",
+                "INSERT INTO api_tokens (id, digest, login, created_at, agent_name, agent_project, agent_reach, \
+                 expires_at, team) VALUES ('tok_2', 't2', NULL, 1, 'ci', 'shop', 'previews', 5, 'team_default')",
             ],
         )
         .await;
@@ -65,6 +70,8 @@ fn an_upgrade_knows_whose_each_login_was_from_the_sessions_kept() {
         assert!(stores.is_named(&shop, &account(7, "alice")).await.unwrap());
         assert!(!stores.is_named(&shop, &account(9, "alice")).await.unwrap());
         assert!(stores.is_named(&shop, &account(3, "nobody-yet")).await.unwrap(), "the first to come");
+        let tokens = stores.tokens(&team("team_default")).await.unwrap();
+        assert_eq!(tokens.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["tok_1", "tok_2"]);
     });
 }
 
@@ -89,6 +96,43 @@ fn a_member_the_release_before_adds_is_on_their_team_and_known_at_their_next_sig
         let members = stores.members(&team("team_a")).await.unwrap();
         assert_eq!(members.iter().map(|m| m.github_id).collect::<Vec<_>>(), [Some(7)]);
         assert_eq!(teams(&stores, &account(9, "alice")).await, [""; 0]);
+    });
+}
+
+/// A token asked for as its member is being removed is not kept: it waits for the removal, and finds them gone.
+#[test]
+fn a_token_on_its_way_as_its_member_is_removed_is_not_kept() {
+    run(async {
+        let (stores, ()) = fresh().await;
+        let of = team("team_a");
+        sql(&stores.pool, &["INSERT INTO members (team, login, added_at) VALUES ('team_a', 'alice', 1)"])
+            .await;
+        let mut removing = stores.pool.begin().await.unwrap();
+        assert!(crate::members::remove(&mut removing, &of, account(7, "alice").login()).await.unwrap());
+        let token = ApiToken {
+            id: "tok_1".to_owned(),
+            team: of.clone(),
+            digest: "t1".to_owned(),
+            login: Some(GitHubLogin::parse("alice").unwrap()),
+            created_at: Timestamp::from_millis(1),
+            expires_at: Timestamp::from_millis(5),
+            agent: None,
+            client: None,
+        };
+        let asked = stores.clone();
+        let adding = tokio::spawn(async move { asked.add_token(token).await.unwrap() });
+        let held = "SELECT count(*) FROM pg_stat_activity \
+                    WHERE datname = current_database() AND wait_event_type = 'Lock'";
+        while !adding.is_finished() {
+            let (waiting,): (i64,) = sqlx::query_as(held).fetch_one(&stores.pool).await.unwrap();
+            if waiting > 0 {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        removing.commit().await.unwrap();
+        assert!(!adding.await.unwrap());
+        assert!(stores.tokens(&of).await.unwrap().is_empty());
     });
 }
 

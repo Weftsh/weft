@@ -43,6 +43,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   sign in: they start another. The last member of a team started that way cannot be removed.
 - The page that signs the CLI in, and every other that acts for a signed-in browser, takes only what this control plane's
   own pages send.
+- Removing a member forgets the tokens they made, for good: adding the same login again brings none of them back.
 
 ### Marketplace
 

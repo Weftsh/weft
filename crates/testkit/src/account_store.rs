@@ -127,7 +127,8 @@ pub fn personal_token(made: Timestamp, stops: Timestamp) -> ApiToken {
 /// A personal token keeps the moment it stops (decision 0066), as an agent's does.
 pub async fn finds_a_token_by_its_digest(store: &impl AccountStore) {
     let token = personal_token(Timestamp::from_millis(5), Timestamp::from_millis(7_776_000_005));
-    store.add_token(token.clone()).await.unwrap();
+    store.add_member(&team("team_a"), member("octocat", 1)).await.unwrap();
+    assert!(store.add_token(token.clone()).await.unwrap());
     assert_eq!(store.token("digest-1").await.unwrap(), Some(token));
     assert_eq!(store.token("digest-2").await.unwrap(), None);
 }
@@ -136,7 +137,8 @@ pub async fn finds_a_token_by_its_digest(store: &impl AccountStore) {
 pub async fn keeps_the_client_a_token_was_given_to(store: &impl AccountStore) {
     let own = personal_token(Timestamp::from_millis(5), Timestamp::from_millis(7_776_000_005));
     let given = ApiToken { client: Some("Claude \"Code\" ✳".to_owned()), ..own };
-    store.add_token(given.clone()).await.unwrap();
+    store.add_member(&given.team, member("octocat", 1)).await.unwrap();
+    assert!(store.add_token(given.clone()).await.unwrap());
     assert_eq!(store.token("digest-1").await.unwrap(), Some(given.clone()));
     assert_eq!(store.tokens(&given.team).await.unwrap(), [given]);
 }
@@ -160,8 +162,9 @@ fn agent_token(id: &str, digest: &str, login: Option<GitHubLogin>, reach: Reach)
 pub async fn keeps_an_agent_token_with_its_scope_and_last_day(store: &impl AccountStore) {
     let members = agent_token("tok_1", "digest-1", Some(login("octocat")), Reach::Previews);
     let operators = agent_token("tok_2", "digest-2", None, Reach::Production);
-    store.add_token(members.clone()).await.unwrap();
-    store.add_token(operators.clone()).await.unwrap();
+    store.add_member(&team("team_a"), member("octocat", 1)).await.unwrap();
+    assert!(store.add_token(members.clone()).await.unwrap());
+    assert!(store.add_token(operators.clone()).await.unwrap());
     assert_eq!(store.token("digest-1").await.unwrap(), Some(members));
     assert_eq!(store.token("digest-2").await.unwrap(), Some(operators));
 }
@@ -170,9 +173,10 @@ pub async fn lists_tokens_by_id_and_revokes_one(store: &impl AccountStore) {
     let second = agent_token("tok_2", "digest-2", None, Reach::Previews);
     let first = agent_token("tok_1", "digest-1", Some(login("octocat")), Reach::Previews);
     let theirs = ApiToken { team: team("team_b"), ..agent_token("tok_3", "digest-3", None, Reach::Previews) };
-    store.add_token(second.clone()).await.unwrap();
-    store.add_token(first.clone()).await.unwrap();
-    store.add_token(theirs.clone()).await.unwrap();
+    store.add_member(&team("team_a"), member("octocat", 1)).await.unwrap();
+    for token in [&second, &first, &theirs] {
+        assert!(store.add_token(token.clone()).await.unwrap());
+    }
     assert_eq!(store.tokens(&team("team_a")).await.unwrap(), vec![first, second.clone()]);
     assert!(!store.revoke_token(&team("team_a"), "tok_3").await.unwrap(), "another team's token");
     assert!(store.revoke_token(&team("team_a"), "tok_1").await.unwrap());
@@ -199,6 +203,8 @@ macro_rules! account_store_contract {
                 keeps_the_client_a_token_was_given_to,
                 keeps_an_agent_token_with_its_scope_and_last_day,
                 lists_tokens_by_id_and_revokes_one,
+                removing_a_member_forgets_their_tokens_for_good,
+                keeps_no_token_of_someone_who_is_not_on_its_team,
                 lists_the_teams_of_a_member_in_the_order_they_joined,
                 a_member_is_the_first_account_to_sign_in_under_the_login_that_was_added,
                 a_login_added_while_its_account_is_signed_in_is_that_accounts_at_once,
@@ -225,6 +231,8 @@ macro_rules! account_store_contract {
                 keeps_the_client_a_token_was_given_to,
                 keeps_an_agent_token_with_its_scope_and_last_day,
                 lists_tokens_by_id_and_revokes_one,
+                removing_a_member_forgets_their_tokens_for_good,
+                keeps_no_token_of_someone_who_is_not_on_its_team,
                 lists_the_teams_of_a_member_in_the_order_they_joined,
                 a_member_is_the_first_account_to_sign_in_under_the_login_that_was_added,
                 a_login_added_while_its_account_is_signed_in_is_that_accounts_at_once,

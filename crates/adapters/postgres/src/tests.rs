@@ -132,7 +132,10 @@ fn reads_a_personal_token_written_before_it_ran_out_as_ninety_days_from_when_it_
         let (stores, ()) = fresh().await;
         let made = Timestamp::from_millis(5);
         let token = weft_testkit::account_store::personal_token(made, Timestamp::from_millis(10));
-        stores.add_token(token).await.unwrap();
+        let member =
+            weft_domain::Member { login: token.login.clone().unwrap(), github_id: None, added_at: made };
+        stores.add_member(&token.team, member).await.unwrap();
+        assert!(stores.add_token(token).await.unwrap());
         let (agent_part,): (Option<i64>,) =
             sqlx::query_as("SELECT expires_at FROM api_tokens").fetch_one(&stores.pool).await.unwrap();
         assert_eq!(agent_part, None, "a control plane one release behind reads it as a personal token");

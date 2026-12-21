@@ -21,7 +21,10 @@ pub enum AccountStoreError {
 /// - `add_member` says whether the login was new to the team; adding a member twice keeps the first. A login with a
 ///   session that still works at `member.added_at` is that session's account from the start.
 /// - `members` lists a team's members by login; another team's are never among them.
-/// - `remove_member` says whether the login was a member.
+/// - `remove_member` says whether the login was a member, and forgets in the same step every token kept under it for
+///   that team, agents' that they made included: being added again brings none of them back.
+/// - `add_token` says whether it was kept: a member's is only while that login is on the team, however close to its
+///   removal it is asked. The operator's have no login, and are always.
 /// - `memberships` lists the teams an account is on, the one it joined first first: another account under a member's
 ///   login is on none.
 /// - `found_team` makes `founder` the first member of a team of their own, unless they are on a team already, and
@@ -96,7 +99,7 @@ pub trait AccountStore: Send + Sync {
         now: Timestamp,
     ) -> impl Future<Output = Result<u64, AccountStoreError>> + Send;
 
-    fn add_token(&self, token: ApiToken) -> impl Future<Output = Result<(), AccountStoreError>> + Send;
+    fn add_token(&self, token: ApiToken) -> impl Future<Output = Result<bool, AccountStoreError>> + Send;
 
     fn token(&self, digest: &str)
     -> impl Future<Output = Result<Option<ApiToken>, AccountStoreError>> + Send;

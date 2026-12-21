@@ -77,7 +77,9 @@ impl AccountStore for MemoryAccounts {
     }
 
     async fn remove_member(&self, team: &TeamId, login: &GitHubLogin) -> Result<bool, AccountStoreError> {
-        Ok(lock(&self.members).remove(&(team.clone(), login.clone())).is_some())
+        let mut members = lock(&self.members);
+        lock(&self.tokens).retain(|_, token| token.team != *team || token.login.as_ref() != Some(login));
+        Ok(members.remove(&(team.clone(), login.clone())).is_some())
     }
 
     async fn members(&self, team: &TeamId) -> Result<Vec<Member>, AccountStoreError> {
@@ -144,9 +146,14 @@ impl AccountStore for MemoryAccounts {
         Ok(u64::try_from(before - sessions.len()).unwrap_or(u64::MAX))
     }
 
-    async fn add_token(&self, token: ApiToken) -> Result<(), AccountStoreError> {
+    async fn add_token(&self, token: ApiToken) -> Result<bool, AccountStoreError> {
+        let members = lock(&self.members);
+        let of_nobody = |login: &GitHubLogin| !members.contains_key(&(token.team.clone(), login.clone()));
+        if token.login.as_ref().is_some_and(of_nobody) {
+            return Ok(false);
+        }
         lock(&self.tokens).insert(token.digest.clone(), token);
-        Ok(())
+        Ok(true)
     }
 
     async fn token(&self, digest: &str) -> Result<Option<ApiToken>, AccountStoreError> {

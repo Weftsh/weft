@@ -95,7 +95,8 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
         Ok((login, added))
     }
 
-    /// Removes a member; their sessions and tokens stop working on their next request. Not the last of a team
+    /// Removes a member: their sessions stop acting for the team on their next request, and their tokens for it are
+    /// forgotten, so being added again later brings none back. Not the last of a team
     /// sign-up made: only the first team has the operator's token to add someone with.
     pub async fn remove_member(
         &self,
@@ -235,7 +236,9 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
             agent: None,
             client,
         };
-        self.store.add_token(kept).await?;
+        if !self.store.add_token(kept).await? {
+            return Err(AccountError::NotAMember(account.login().clone()));
+        }
         Ok(Issued { id, token, expires_at })
     }
 }

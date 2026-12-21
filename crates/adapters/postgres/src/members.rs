@@ -3,7 +3,7 @@
 //! which teams a person is on and then writes takes a lock of that person's own, so their requests take turns.
 
 use sqlx::PgConnection;
-use weft_domain::{GitHubAccount, Member, Membership, TeamId, Timestamp};
+use weft_domain::{GitHubAccount, GitHubLogin, Member, Membership, TeamId, Timestamp};
 use weft_ports::AccountStoreError;
 
 use crate::accounts::{login, unavailable};
@@ -52,6 +52,24 @@ pub(crate) async fn add(tx: &mut PgConnection, to: &TeamId, member: &Member) -> 
     .await
     .map_err(unavailable)?;
     Ok(added.rows_affected() > 0)
+}
+
+/// Takes `name` off the team, and then every token kept under it for that team: a token on its way meanwhile holds the
+/// member's row (`api_tokens::add`), so it is here to be deleted, or finds the row gone.
+pub(crate) async fn remove(tx: &mut PgConnection, from: &TeamId, name: &GitHubLogin) -> Result<bool> {
+    let removed = sqlx::query("DELETE FROM members WHERE team = $1 AND login = $2")
+        .bind(from.as_str())
+        .bind(name.as_str())
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+    sqlx::query("DELETE FROM api_tokens WHERE team = $1 AND login = $2")
+        .bind(from.as_str())
+        .bind(name.as_str())
+        .execute(tx)
+        .await
+        .map_err(unavailable)?;
+    Ok(removed.rows_affected() > 0)
 }
 
 pub(crate) async fn of(tx: &mut PgConnection, of: &TeamId) -> Result<Vec<Member>> {
