@@ -11,6 +11,7 @@ mod answer;
 mod authority;
 mod client;
 mod resolver;
+mod seldom;
 mod serve;
 
 use std::collections::BTreeSet;
@@ -24,7 +25,7 @@ use weft_ports::{Dns, DnsError};
 pub use authority::{Authority, AuthorityError};
 pub use client::{Answered, ask, ask_txt};
 pub use resolver::StubResolver;
-pub use serve::Serving;
+pub use serve::{Answers, Serving};
 
 use answer::{Snapshot, Transport};
 

@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use tokio::sync::watch;
 use weft_domain::TeamId;
-use weft_ports::{ChangeFeed, ChangeFeedError, Heard};
+use weft_ports::{ChangeFeed, ChangeFeedError, Heard, Listening};
 
 /// The change feed as the control plane holds it: whichever adapter, behind one object-safe trait.
 pub trait Announce: Send + Sync {
@@ -23,7 +23,7 @@ pub trait Announce: Send + Sync {
     fn listen(
         &self,
         heard: Arc<dyn Fn(Heard) + Send + Sync>,
-    ) -> Pin<Box<dyn Future<Output = Result<(), ChangeFeedError>> + Send + '_>>;
+    ) -> Pin<Box<dyn Future<Output = Result<Listening, ChangeFeedError>> + Send + '_>>;
 }
 
 impl<T: ChangeFeed> Announce for T {
@@ -37,7 +37,7 @@ impl<T: ChangeFeed> Announce for T {
     fn listen(
         &self,
         heard: Arc<dyn Fn(Heard) + Send + Sync>,
-    ) -> Pin<Box<dyn Future<Output = Result<(), ChangeFeedError>> + Send + '_>> {
+    ) -> Pin<Box<dyn Future<Output = Result<Listening, ChangeFeedError>> + Send + '_>> {
         Box::pin(ChangeFeed::listen(self, heard))
     }
 }
@@ -80,6 +80,8 @@ pub struct Changes {
     counters: Arc<Counters>,
     /// The other control planes on the store; `None` when this one is alone (data in memory).
     feed: Option<Arc<dyn Announce>>,
+    /// What hears them, until the control plane's loops take it (`hearing`).
+    listening: Arc<Mutex<Option<Listening>>>,
     /// Set as the control plane stops: held claims are answered, so they do not hold up the shutdown.
     closing: Arc<AtomicBool>,
 }
@@ -97,13 +99,21 @@ impl Changes {
         // The listener lives as long as the process: it holds the counters weakly (CLAUDE.md, "Known fixes").
         let weak: Weak<Counters> = Arc::downgrade(&counters);
         let feed: Arc<dyn Announce> = Arc::new(feed);
-        feed.listen(Arc::new(move |heard| {
-            if let Some(counters) = weak.upgrade() {
-                counters.heard(&heard);
-            }
-        }))
-        .await?;
-        Ok(Self { counters, feed: Some(feed), closing: Arc::default() })
+        let listening = feed
+            .listen(Arc::new(move |heard| {
+                if let Some(counters) = weak.upgrade() {
+                    counters.heard(&heard);
+                }
+            }))
+            .await?;
+        let listening = Arc::new(Mutex::new(Some(listening)));
+        Ok(Self { counters, feed: Some(feed), listening, closing: Arc::default() })
+    }
+
+    /// What hears the other control planes' changes for as long as it runs, handed over once, to `Loops::of`: with it
+    /// ended, by a panic say, claims held here would hear of nothing made elsewhere until their hold ran out.
+    pub(crate) fn hearing(&self) -> Option<Listening> {
+        self.listening.lock().unwrap_or_else(PoisonError::into_inner).take()
     }
 
     /// A team's counter, to wait on. Subscribe before reading what the wait is about.

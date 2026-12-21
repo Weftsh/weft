@@ -1,19 +1,22 @@
 //! The sockets: questions over UDP and over TCP on the same port, each answered by `answer`.
 
 use std::collections::BTreeMap;
+use std::future::Future;
 use std::io;
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::sync::Semaphore;
-use tokio::task::JoinHandle;
+use tokio::task::JoinSet;
 use tokio::time::timeout;
 
 use crate::NameServer;
 use crate::answer::Transport;
+use crate::seldom::Seldom;
 
 /// How long a TCP connection may take to send a whole question, or to take its answer, before it is closed.
 const IDLE: Duration = Duration::from_secs(10);
@@ -35,25 +38,28 @@ const LIMITS: Limits = Limits { connections: 256, each_host: 8, life: Duration::
 /// The largest question taken over UDP. A larger datagram is cut there, and so cannot be read: FORMERR.
 const DATAGRAM: usize = 4096;
 
-/// A name server answering, until this is dropped.
-#[derive(Debug)]
+/// Questions answered for as long as it is polled. It never ends.
+pub type Answers = Pin<Box<dyn Future<Output = ()> + Send>>;
+
+/// A name server bound to its port, which answers over UDP and over TCP each for as long as its loop runs. Whoever
+/// serves runs them where the end of one, by a panic say, is seen: on tasks of their own here, a name server that had
+/// stopped answering would have gone on as if it were well.
 pub struct Serving {
     /// Where it answers, over UDP and TCP both.
     pub address: SocketAddr,
-    tasks: Vec<JoinHandle<()>>,
+    pub udp: Answers,
+    pub tcp: Answers,
 }
 
-impl Drop for Serving {
-    fn drop(&mut self) {
-        for task in &self.tasks {
-            task.abort();
-        }
+impl std::fmt::Debug for Serving {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Serving").field("address", &self.address).finish_non_exhaustive()
     }
 }
 
 impl NameServer {
-    /// Answers on `listen` over UDP and TCP, on the same port, until the `Serving` is dropped. Port 0 takes a
-    /// port free for both.
+    /// Takes `listen` for UDP and TCP both, to answer on once what this gives back is run. Port 0 takes a port free
+    /// for both.
     pub async fn serve(&self, listen: SocketAddr) -> io::Result<Serving> {
         self.serve_within(listen, LIMITS).await
     }
@@ -61,11 +67,8 @@ impl NameServer {
     async fn serve_within(&self, listen: SocketAddr, limits: Limits) -> io::Result<Serving> {
         let (udp, tcp) = bind(listen).await?;
         let address = udp.local_addr()?;
-        let tasks = vec![
-            tokio::spawn(datagrams(self.clone(), udp)),
-            tokio::spawn(connections(self.clone(), tcp, limits)),
-        ];
-        Ok(Serving { address, tasks })
+        let (udp, tcp) = (datagrams(self.clone(), udp), connections(self.clone(), tcp, limits));
+        Ok(Serving { address, udp: Box::pin(udp), tcp: Box::pin(tcp) })
     }
 }
 
@@ -86,6 +89,7 @@ async fn bind(listen: SocketAddr) -> io::Result<(UdpSocket, TcpListener)> {
 
 async fn datagrams(server: NameServer, socket: UdpSocket) {
     let mut buffer = vec![0_u8; DATAGRAM];
+    let mut unsent = Seldom::of("answers that could not be sent");
     loop {
         // An error here is one datagram's (a resolver gone before its answer): the next is read as ever. What goes back
         // is held by the fuzz target `name_server`.
@@ -94,9 +98,10 @@ async fn datagrams(server: NameServer, socket: UdpSocket) {
         let Some(reply) = buffer.get(..length).and_then(|request| server.answer_datagram(request)) else {
             continue;
         };
-        // An answer that cannot be sent is lost as UDP loses any: the resolver asks again.
+        // An answer that cannot be sent is lost as UDP loses any: the resolver asks again. Anyone can ask for one, by a
+        // datagram that says it is from an address or a port nothing can be sent to.
         if let Err(error) = socket.send_to(&reply, from).await {
-            eprintln!("name server: could not answer {from}: {error}");
+            unsent.happened(&error, Instant::now());
         }
     }
 }
@@ -104,12 +109,16 @@ async fn datagrams(server: NameServer, socket: UdpSocket) {
 async fn connections(server: NameServer, listener: TcpListener, limits: Limits) {
     let permits = Arc::new(Semaphore::new(limits.connections));
     let held = Held::default();
+    let mut untaken = Seldom::of("connections that could not be taken");
+    // Held here, so that they end with the loop; each lasts `limits.life` at most.
+    let mut conversations = JoinSet::new();
     loop {
+        while conversations.try_join_next().is_some() {}
         let (stream, from) = match listener.accept().await {
             Ok(accepted) => accepted,
             Err(error) => {
                 // Out of file descriptors, most likely: let some connections close before taking more.
-                eprintln!("name server: could not take a connection: {error}");
+                untaken.happened(&error, Instant::now());
                 tokio::time::sleep(Duration::from_millis(100)).await;
                 continue;
             }
@@ -117,7 +126,7 @@ async fn connections(server: NameServer, listener: TcpListener, limits: Limits) 
         let Some(share) = held.one_more(host(from.ip()), limits.each_host) else { continue };
         let Ok(permit) = Arc::clone(&permits).try_acquire_owned() else { continue };
         let server = server.clone();
-        tokio::spawn(async move {
+        conversations.spawn(async move {
             // Too long is the resolver's own affair, as an idle connection's is: it connects again.
             let _ = timeout(limits.life, converse(&server, stream)).await;
             drop((share, permit));

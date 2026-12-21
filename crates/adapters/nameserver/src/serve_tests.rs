@@ -10,16 +10,23 @@ use tokio::net::TcpSocket;
 use super::*;
 use crate::{Answered, Authority, ask, ask_txt};
 
-async fn serving() -> (NameServer, Serving) {
+/// A name server's two loops, run until this is dropped.
+struct Running {
+    address: SocketAddr,
+    _loops: JoinSet<()>,
+}
+
+async fn serving() -> (NameServer, Running) {
     serving_within(LIMITS).await
 }
 
-async fn serving_within(limits: Limits) -> (NameServer, Serving) {
+async fn serving_within(limits: Limits) -> (NameServer, Running) {
     let server = NameServer::new(Authority::new(&["weft.app", "weft.page"], &["ns1.weft.sh"]).unwrap());
     let at: BTreeSet<IpAddr> = ["95.217.0.1".parse().unwrap(), "2a01:4f8::1".parse().unwrap()].into();
     server.publish("shop.weft.app", &at).await.unwrap();
-    let serving = server.serve_within(([127, 0, 0, 1], 0).into(), limits).await.unwrap();
-    (server, serving)
+    let Serving { address, udp, tcp } =
+        server.serve_within(([127, 0, 0, 1], 0).into(), limits).await.unwrap();
+    (server, Running { address, _loops: JoinSet::from_iter([udp, tcp]) })
 }
 
 #[tokio::test]
@@ -129,8 +136,8 @@ async fn closes_a_connection_held_too_long_however_much_is_asked_on_it() {
 #[test]
 fn counts_a_host_by_all_the_addresses_it_can_choose_from() {
     let of = |text: &str| host(text.parse().unwrap()).to_string();
-    assert_eq!(of("2a01:4f8:1:2:aaaa::1"), of("2a01:4f8:1:2:bbbb::2"));
-    assert_ne!(of("2a01:4f8:1:2::1"), of("2a01:4f8:1:3::1"));
+    assert_eq!(of("2001:db8:1:2:aaaa::1"), of("2001:db8:1:2:bbbb::2"));
+    assert_ne!(of("2001:db8:1:2::1"), of("2001:db8:1:3::1"));
     assert_eq!(of("::ffff:95.217.0.1"), "95.217.0.1", "an IPv4 host on a socket that takes both");
     assert_ne!(of("95.217.0.1"), of("95.217.0.2"));
 }

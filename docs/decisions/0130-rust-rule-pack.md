@@ -26,13 +26,18 @@ rule. Which rules does the Rust pack hold, how do they run, and where does a rul
     redaction at run time.
   - `lock-taken-twice`: a lock taken in the condition of an `if let`, a `while let` or a `match` and taken again on the
     same value inside its block, where the first guard still lives: the hang written down under "Known fixes".
+  - `datagram-from-anyone-unfuzzed` (added 21 December 2026): a server that reads datagrams from anyone (`recv_from`) has
+    a fuzz target that holds what it sends back, named where it reads (decision 0050).
+  - `task-nobody-holds` (added 21 December 2026): no `tokio::spawn` or `std::thread::spawn` in the control plane or in an
+    adapter, but for `loops::aside`, for work of a moment. What lasts as long as the process is one of its `Loops`, which
+    ends the process when one of them ends; an adapter hands its loop back as a future (decisions 0043 and 0050).
 - **It runs with the static checks**, the whole tree each time (a third of a second for every Rust file), the rules
   tested against their cases first: `cargo xtask check`, the pre-commit hook and every CI run. CI installs the release
   `.unslop/requirements.txt` pins (the PyPI wheel `ast-grep-cli`, prebuilt) in a virtualenv it caches by that file, as
   it does Semgrep: 2 s on a cold cache. A developer's machine uses the `ast-grep` on its `PATH`, says when it is another
   release, and skips the pack loudly when there is none, as every gate whose tool is missing does.
-- **A line a rule is wrong for takes `// ast-grep-ignore: <rule>` on the line before, with why.** None does yet: the
-  whole tree passes both rules as it is.
+- **A line a rule is wrong for takes `// ast-grep-ignore: <rule>` on the line before, with why.** None did at first: the
+  whole tree passed both rules as it was.
 - **The pre-commit hook also runs the web lint (ESLint, Prettier, Unslop's TypeScript packs) when the commit holds a
   file in `web/`**, beside clippy, so both rows of the PRD's table run before each commit.
 - **The pack is published where the repo is**: `.unslop/` in this public repository, under its licence. Publishing it to

@@ -89,7 +89,7 @@ pub use build_cache::{BuildCache, BuildCacheError};
 pub use bypass::{BypassStore, BypassStoreError};
 pub use certificates::{CertError, CertificateAuthority, Dns01, Http01, IssuedCertificate, Publishing};
 pub use challenge_store::{ChallengeStore, StoredChallenge};
-pub use changes::{ChangeFeed, ChangeFeedError, Heard};
+pub use changes::{ChangeFeed, ChangeFeedError, Heard, Listening};
 pub use clock::Clock;
 pub use clouds::{CloudStore, CloudStoreError, LimitSet};
 pub use commands::{CommandError, CommandOutcome, CommandRunner, CommandSpec, dependency_programs};

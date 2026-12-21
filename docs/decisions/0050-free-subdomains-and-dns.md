@@ -57,7 +57,11 @@ control plane need to know, and how does it keep the records true?
   once, then one every 30 s and one whenever anything changes, here or, through the change feed, on another
   control plane, so a new branch's name resolves within moments of its deploy going live. The control plane's
   own host is the name server unless `WEFT_DNS_NAMESERVERS` names others; `WEFT_DNS_PRIVATE_ADDRESSES=1`
-  publishes private addresses too, for a network of the operator's own.
+  publishes private addresses too, for a network of the operator's own. Changed 21 December 2026: the name server was
+  two tasks nobody held, so one that ended (a panic as it printed to a full disk, say) left a control plane that answered
+  no name and said it was well. The two are
+  loops of the control plane's now, which stops, to be started again, when either ends; and what it says of answers it
+  could not send is said once a minute, counted, and cannot panic.
 - Cloudflare (the fifth, `weft-adapter-cloudflare`), for an operator whose domains are Cloudflare zones: each
   domain's zone is found by its name or its nearest parent's, and Weft's names go in as DNS-only A and AAAA
   records with a 60 s TTL, each carrying Weft's mark as its comment (comments are on every plan; tags are
