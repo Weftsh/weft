@@ -1,0 +1,95 @@
+//! Static gate: production code must never bare-kill pasta (or pasta.avx2) out from under live containers.
+//! That was the v0.1.8 outage: `pkill -x pasta` severed port forwarding and left apps unreachable (decision 0206).
+
+use std::path::Path;
+
+/// Finds bare pasta process kills in non-test production sources.
+pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
+    let mut problems = Vec::new();
+    for file in files.iter().filter(|f| scanned(f)) {
+        let Ok(text) = std::fs::read_to_string(root.join(file)) else { continue };
+        let code = text.lines().take_while(|line| !line.trim_start().starts_with("#[cfg(test)]"));
+        for (number, line) in code.enumerate() {
+            let code_line = line.split("//").next().unwrap_or_default();
+            if pasta_process_kill(file, code_line) {
+                problems.push(format!(
+                    "{file}:{}: bare kill of pasta under live containers is forbidden (decision 0206): restart \
+                     each affected container through the runtime instead of `pkill`/`killall` pasta",
+                    number + 1
+                ));
+            }
+        }
+    }
+    problems
+}
+
+fn scanned(file: &str) -> bool {
+    file.ends_with(".rs")
+        && !file.ends_with("_tests.rs")
+        && !file.contains("/tests/")
+        && file != "xtask/src/orphan_kills.rs"
+        && (file.starts_with("bins/") || file.starts_with("crates/") || file.starts_with("xtask/"))
+}
+
+/// A production line that kills pasta by name. In `weft-adapter-runc` any `pkill`/`killall` is refused: that is
+/// where the v0.1.8 `end_running_pastas` lived. Elsewhere, the kill and `pasta` must appear on the same line.
+fn pasta_process_kill(file: &str, line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    let invokes_kill = lower.contains("\"pkill\"")
+        || lower.contains("\"killall\"")
+        || lower.contains("pkill")
+        || lower.contains("killall");
+    if !invokes_kill {
+        return false;
+    }
+    if file.contains("adapters/runc") {
+        return true;
+    }
+    lower.contains("pasta") || line.contains("PASTAS")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn temp_dir(label: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "xtask-orphan-kills-{label}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("clock").as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn catches_pkill_pasta_and_any_pkill_in_runc() {
+        assert!(pasta_process_kill(
+            "crates/adapters/runc/src/network_upgrade.rs",
+            r#"Command::new("pkill").args(["-x", name])"#
+        ));
+        assert!(pasta_process_kill("bins/agent/src/x.rs", r#"Command::new("pkill").args(["-x", "pasta"])"#));
+        assert!(pasta_process_kill("bins/agent/src/x.rs", "killall pasta.avx2"));
+        assert!(!pasta_process_kill("crates/application/src/uninstall.rs", r#"pkill -KILL -u weft"#));
+        assert!(!pasta_process_kill("crates/adapters/runc/src/network.rs", "pasta --version"));
+        assert!(!pasta_process_kill("crates/adapters/runc/src/network.rs", "network::disconnect(&bundle)"));
+    }
+
+    #[test]
+    fn shape_flags_a_bare_pkill_in_runc_production_source() {
+        let root = temp_dir("flag");
+        let file = "crates/adapters/runc/src/bad_kill.rs";
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(
+            &path,
+            "fn end() {\n    let _ = Command::new(\"pkill\").args([\"-x\", \"pasta\"]);\n}\n",
+        )
+        .unwrap();
+        let found = shape(&root, &[file.to_owned()]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("decision 0206"), "{found:?}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}

@@ -7,8 +7,12 @@
 //!
 //! A server moved from one to another has its apps started again, once, in the new one: what the others left
 //! running is stopped, so no app runs twice.
+//!
+//! A server that already runs containers must never fall back to plain processes when pasta or weft-runtime is
+//! mid-upgrade: that ran Dockerfile ENTRYPOINTs on the host in v0.1.8 (decision 0206).
 
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use weft_adapter_buildah::Buildah;
 use weft_adapter_process::{ProcessRuntime, ShellRunner};
@@ -16,6 +20,9 @@ use weft_adapter_runc::{BuildContainers, Engine, RuncRuntime};
 use weft_ports::{CommandRunner, ImageBuilder, Runtime};
 
 use crate::config::{Config, RuntimeChoice};
+
+/// How long the agent waits for pasta / weft-runtime to finish an upgrade before giving up (decision 0206).
+pub(crate) const PASTA_WAIT: Duration = Duration::from_secs(90);
 
 /// Where every container's cgroup is made, under each hierarchy.
 pub(crate) const CGROUPS: &str = "/weft";
@@ -164,38 +171,98 @@ fn pick(config: &Config) -> std::io::Result<Picked> {
         let chosen = Box::new(ProcessRuntime::new(processes)?);
         return Ok(Picked { chosen, why_plain: "WEFT_RUNTIME=processes".to_owned(), engine: Engine::Runc });
     }
-    let made = match config.runtime {
-        RuntimeChoice::Gvisor => RuncRuntime::gvisor(&gvisor, CGROUPS, config.gvisor_platform.clone()),
-        _ => RuncRuntime::new(&runc, CGROUPS),
-    };
-    let made = made.and_then(|runtime| match runtime.check() {
-        Ok(()) => Ok(runtime),
-        Err(why) => Err(std::io::Error::other(format!(
-            "{} cannot make a container here: {why}",
-            runtime.engine().program()
-        ))),
-    });
-    match made {
-        Ok(runtime) => {
-            let engine = runtime.engine().clone();
-            match runtime.limits() {
-                Ok(()) => eprintln!("apps run in {}, each held to its limits", containers(&engine)),
-                Err(why) => eprintln!("{}", unlimited("apps", &engine, &why)),
+    let started = Instant::now();
+    loop {
+        let made = match config.runtime {
+            RuntimeChoice::Gvisor => RuncRuntime::gvisor(&gvisor, CGROUPS, config.gvisor_platform.clone()),
+            _ => RuncRuntime::new(&runc, CGROUPS),
+        };
+        let made = made.and_then(|runtime| match runtime.check() {
+            Ok(()) => Ok(runtime),
+            Err(why) => Err(std::io::Error::other(format!(
+                "{} cannot make a container here: {why}",
+                runtime.engine().program()
+            ))),
+        });
+        match made {
+            Ok(runtime) => {
+                let engine = runtime.engine().clone();
+                match runtime.limits() {
+                    Ok(()) => eprintln!("apps run in {}, each held to its limits", containers(&engine)),
+                    Err(why) => eprintln!("{}", unlimited("apps", &engine, &why)),
+                }
+                retire(&processes)?;
+                match engine.gvisor() {
+                    true => retire_containers(&runc, Engine::Runc),
+                    false => retire_containers(&gvisor, gvisor_engine),
+                }
+                return Ok(Picked { chosen: Box::new(runtime), why_plain: String::new(), engine });
             }
-            retire(&processes)?;
-            match engine.gvisor() {
-                true => retire_containers(&runc, Engine::Runc),
-                false => retire_containers(&gvisor, gvisor_engine),
+            Err(error) if waiting_for_pasta(&error) && started.elapsed() < PASTA_WAIT => {
+                eprintln!(
+                    "waiting for pasta / weft-runtime before starting apps ({:.0}s left): {error}",
+                    (PASTA_WAIT - started.elapsed()).as_secs_f32()
+                );
+                std::thread::sleep(Duration::from_millis(500));
             }
-            Ok(Picked { chosen: Box::new(runtime), why_plain: String::new(), engine })
+            Err(error) if config.runtime == RuntimeChoice::Either => {
+                return either_plain_or_refuse(&processes, &runc, &gvisor, &error);
+            }
+            Err(error) => {
+                return Err(std::io::Error::new(error.kind(), format!("{}: {error}", setting(config))));
+            }
         }
-        Err(error) if config.runtime == RuntimeChoice::Either => {
-            eprintln!("apps run as plain processes of the agent's user, isolated from nothing: {error}");
-            let chosen = Box::new(ProcessRuntime::new(processes)?);
-            Ok(Picked { chosen, why_plain: error.to_string(), engine: Engine::Runc })
-        }
-        Err(error) => Err(std::io::Error::new(error.kind(), format!("{}: {error}", setting(config)))),
     }
+}
+
+/// `WEFT_RUNTIME` unset: plain processes only on a server that has never held containers. One that already has
+/// them must keep containers — falling back ran image ENTRYPOINTs on the host (decision 0206).
+fn either_plain_or_refuse(
+    processes: &Path,
+    runc: &Path,
+    gvisor: &Path,
+    error: &std::io::Error,
+) -> std::io::Result<Picked> {
+    if held_containers(runc) || held_containers(gvisor) || held_containers(&runtime_home().join("containers"))
+    {
+        return Err(std::io::Error::other(format!(
+            "refusing to fall back to plain processes: this server already has containers, and running a \
+             Dockerfile image as `sh -c` on the host would fail (docker-entrypoint.sh: not found). Fix pasta / \
+             weft-runtime first: {error} (decision 0206)"
+        )));
+    }
+    eprintln!("apps run as plain processes of the agent's user, isolated from nothing: {error}");
+    let chosen = Box::new(ProcessRuntime::new(processes)?);
+    Ok(Picked { chosen, why_plain: error.to_string(), engine: Engine::Runc })
+}
+
+/// Whether `dir` holds containers an earlier agent or runtime left (fingerprints or bundles).
+pub(crate) fn held_containers(dir: &Path) -> bool {
+    if !dir.exists() {
+        return false;
+    }
+    let fingerprints = std::fs::read_dir(dir).ok().into_iter().flatten().any(|entry| {
+        entry.ok().is_some_and(|e| e.path().extension().is_some_and(|ext| ext == "fingerprint"))
+    });
+    if fingerprints {
+        return true;
+    }
+    let bundles = dir.join("bundles");
+    std::fs::read_dir(bundles).ok().is_some_and(|mut entries| entries.next().is_some())
+}
+
+fn runtime_home() -> std::path::PathBuf {
+    std::env::var_os("WEFT_RUNTIME_HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from("/var/lib/weft-runtime"))
+}
+
+/// Errors that mean pasta or weft-runtime is still mid-upgrade: wait and try again (decision 0206).
+fn waiting_for_pasta(error: &std::io::Error) -> bool {
+    let said = error.to_string();
+    said.contains("SO_KEEPALIVE")
+        || said.contains("decision 0202")
+        || said.contains("pasta") && (said.contains("too old") || said.contains("not root"))
 }
 
 /// Stops the containers a runtime of another kind left in `dir`: taking them over and dropping the runtime stops
@@ -218,6 +285,7 @@ fn retire(dir: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use weft_testkit::TempDir;
 
     #[test]
     fn says_gvisor_runs_the_containers_it_cannot_hold_to_limits() {
@@ -225,5 +293,42 @@ mod tests {
         assert!(said.starts_with("apps run in containers under gVisor"), "{said}");
         let said = unlimited("builds", &Engine::Runc, "it was handed no cgroup");
         assert!(said.starts_with("builds run in containers, isolated"), "{said}");
+    }
+
+    #[test]
+    fn held_containers_sees_fingerprints_and_bundles() {
+        let dir = TempDir::new("held-containers");
+        assert!(!held_containers(dir.path()));
+        std::fs::write(dir.path().join("prj.rev.web.fingerprint"), "x").unwrap();
+        assert!(held_containers(dir.path()));
+        let empty = TempDir::new("held-bundles");
+        std::fs::create_dir_all(empty.path().join("bundles/prj.rev.web")).unwrap();
+        assert!(held_containers(empty.path()));
+    }
+
+    #[test]
+    fn waiting_for_pasta_matches_keepalive_and_upgrade_errors() {
+        let keep = std::io::Error::other("pasta drops idle TCP connections that use SO_KEEPALIVE");
+        assert!(waiting_for_pasta(&keep));
+        let old = std::io::Error::other("decision 0202: this process is not root");
+        assert!(waiting_for_pasta(&old));
+        let other = std::io::Error::other("runc is not installed");
+        assert!(!waiting_for_pasta(&other));
+    }
+
+    #[test]
+    fn either_refuses_plain_fallback_when_containers_already_exist() {
+        let dir = TempDir::new("either-refuse");
+        let runc = dir.path().join("containers");
+        std::fs::create_dir_all(&runc).unwrap();
+        std::fs::write(runc.join("app.fingerprint"), "x").unwrap();
+        let cause = std::io::Error::other("pasta still too old");
+        let refused =
+            either_plain_or_refuse(&dir.path().join("run"), &runc, &dir.path().join("gvisor"), &cause);
+        let Err(err) = refused else {
+            panic!("must refuse plain fallback when containers exist");
+        };
+        assert!(err.to_string().contains("refusing to fall back"), "{err}");
+        assert!(err.to_string().contains("decision 0206"), "{err}");
     }
 }

@@ -166,6 +166,8 @@ impl Apps {
         }
         // An image app (decision 0077), web or worker (decision 0206): a runtime with no containers runs its
         // command in the image's working directory, in its filesystem. A worker still gets a port for pasta.
+        // ProcessRuntime refuses `image` so an ENTRYPOINT never becomes `sh -c` on the host (decision 0207).
+        // Features still set `dir` to the FakeImageBuilder rootfs working directory for their harness stand-in.
         let image = match (spec.and_then(|spec| spec.image), port) {
             (Some(config), Some(port)) => {
                 let rootfs = checkout.join(ImageConfig::ROOTFS);

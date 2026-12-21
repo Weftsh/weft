@@ -1,5 +1,6 @@
 //! Whether the pasta on this server acknowledges TCP keep-alive probes (decision 0202): upgrade Ubuntu 24.04's
 //! archive package when this process is root (weft-runtime / a root agent), then refuse anything still too old.
+//! A failed check is never cached: a non-root agent may race `weft-runtime`'s upgrade and must retry (decision 0206).
 
 use std::process::Command;
 use std::sync::OnceLock;
@@ -40,10 +41,21 @@ pub(crate) fn version_line(path: &str) -> Result<String, String> {
 }
 
 /// Whether the pasta found on `PATH` acknowledges TCP keep-alives. On Ubuntu 24.04 as root, upgrades the package
-/// first (decision 0202) so an agent rollout that restarts weft-runtime fixes existing servers. Asked once per process.
-pub(crate) fn keeps_tcp_alive() -> Result<(), String> {
-    static CHECK: OnceLock<Result<(), String>> = OnceLock::new();
-    CHECK.get_or_init(|| upgrade::ensure(&upgrade::Host::ambient())).clone()
+/// first (decision 0202) so an agent rollout that restarts weft-runtime fixes existing servers. Ok(true) when this
+/// call installed a newer package. Success is remembered for the process; failure is not, so a non-root agent can
+/// retry while weft-runtime finishes the upgrade (decision 0206).
+pub(crate) fn keeps_tcp_alive() -> Result<bool, String> {
+    static READY: OnceLock<()> = OnceLock::new();
+    if READY.get().is_some() {
+        return Ok(false);
+    }
+    match upgrade::ensure(&upgrade::Host::ambient()) {
+        Ok(upgraded) => {
+            let _ = READY.set(());
+            Ok(upgraded)
+        }
+        Err(why) => Err(why),
+    }
 }
 
 /// For tests: the version floor alone, without upgrading or running pasta.

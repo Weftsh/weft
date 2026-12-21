@@ -61,8 +61,10 @@ impl RuntimeService {
             own(&dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
         }
         // Before taking over apps: Ubuntu 24.04's pasta may still be the archive's; upgrade it here so an agent
-        // rollout that restarts this service fixes keep-alives without a hand reinstall (decision 0202).
-        crate::network::ensure_keeps_tcp_alive()?;
+        // rollout that restarts this service fixes keep-alives without a hand reinstall (decision 0202). The package
+        // is replaced without killing live pasta; take_over (inside new) restarts each container whose binary was
+        // replaced, so nothing is left unreachable (decision 0206).
+        let _upgraded = crate::network::ensure_keeps_tcp_alive()?;
         let runtime = RuncRuntime::new(home.join("containers"), cgroups).map_err(|e| e.to_string())?;
         runtime.check()?;
         let service = Self {

@@ -233,6 +233,10 @@ fn install_packages(system: (&str, &str), policy: &str) -> Installed {
              if grep -qs weft-criu.sources \"$NOTES/runs\"; then echo '  Candidate: 4.3-1ppa2.24.04'; exit 0; fi\n\
              printf '%s' \"$POLICY\"\n",
         ),
+        // The apt step also runs pasta_keeps_tcp_alive (decision 0202). These tests are about apt/criu only;
+        // a new-enough pasta stand-in keeps that check a no-op so the suite does not depend on ambient pasta
+        // (or try a real dpkg on Ubuntu 24.04). Keepalive upgrade itself is held in install_pasta_keepalive_tests.
+        ("pasta", "#!/bin/sh\necho 'pasta 0.0~git20260120.386b5f5-1'\n"),
     ];
     for (name, body) in programs {
         let path = dir.path().join(name);

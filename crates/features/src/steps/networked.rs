@@ -13,6 +13,79 @@ use weft_adapter_process::ProcessRuntime;
 use weft_domain::{AppLimits, RepoRef, RepoToken};
 use weft_ports::{Fetched, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Source, SourceError, Usage};
 
+/// Features harness over `ProcessRuntime`. `FakeImageBuilder` exports a host-runnable rootfs (decision 0077);
+/// production `ProcessRuntime` refuses `ProcessSpec.image` (decision 0206), so this stand-in clears that marker
+/// and runs the image command in the exported rootfs working directory — never in production agent code.
+struct FeaturesRuntime<R>(R);
+
+impl<R: Runtime> Runtime for FeaturesRuntime<R> {
+    fn start(&self, spec: &ProcessSpec) -> Result<(), RuntimeError> {
+        self.0.start(&without_image(spec))
+    }
+
+    fn stop(&self, id: &str) -> Result<(), RuntimeError> {
+        self.0.stop(id)
+    }
+
+    fn limit(&self, id: &str, limits: AppLimits) -> Result<(), RuntimeError> {
+        self.0.limit(id, limits)
+    }
+
+    fn processes(&self) -> Vec<(String, ProcessStatus)> {
+        self.0.processes()
+    }
+
+    fn output_tail(&self, id: &str) -> String {
+        self.0.output_tail(id)
+    }
+
+    fn read_output(&self, id: &str, from: u64) -> (String, u64) {
+        self.0.read_output(id, from)
+    }
+
+    fn hand_over(&self) {
+        self.0.hand_over();
+    }
+
+    fn usage(&self, id: &str) -> Option<Usage> {
+        self.0.usage(id)
+    }
+
+    fn pids(&self, id: &str) -> Option<Vec<u32>> {
+        self.0.pids(id)
+    }
+
+    fn listening(&self, id: &str) -> Option<bool> {
+        self.0.listening(id)
+    }
+
+    fn takes_calls(&self) -> bool {
+        self.0.takes_calls()
+    }
+
+    fn snapshots(&self) -> Result<(), String> {
+        self.0.snapshots()
+    }
+
+    fn checkpoint(&self, id: &str, image: &Path) -> Result<(), RuntimeError> {
+        self.0.checkpoint(id, image)
+    }
+
+    fn restore(&self, spec: &ProcessSpec, image: &Path) -> Result<(), RuntimeError> {
+        self.0.restore(&without_image(spec), image)
+    }
+
+    fn forget_snapshot(&self, id: &str) -> Result<(), RuntimeError> {
+        self.0.forget_snapshot(id)
+    }
+}
+
+fn without_image(spec: &ProcessSpec) -> ProcessSpec {
+    let mut run = spec.clone();
+    run.image = None;
+    run
+}
+
 /// The process runtime, saying it takes calls as a runtime that gives each app a network of its own does.
 struct TakingCalls(ProcessRuntime);
 
@@ -80,7 +153,11 @@ impl Runtime for TakingCalls {
 
 /// The runtime a scenario's server runs its apps with: one that takes calls where its apps have networks of their own.
 pub(super) fn runtime(processes: ProcessRuntime, calls: bool) -> Box<dyn Runtime + Send + Sync> {
-    if calls { Box::new(TakingCalls(processes)) } else { Box::new(processes) }
+    if calls {
+        Box::new(FeaturesRuntime(TakingCalls(processes)))
+    } else {
+        Box::new(FeaturesRuntime(processes))
+    }
 }
 
 /// Several repositories, one per project, as GitHub holds them: a fetch reads the one it names.

@@ -19,6 +19,7 @@ mod map;
 mod metadata;
 mod migrations;
 mod mutants;
+mod orphan_kills;
 mod postgres;
 mod posthog;
 mod rule_pack;
