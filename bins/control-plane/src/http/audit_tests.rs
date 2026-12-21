@@ -7,14 +7,13 @@ use std::time::Duration;
 use axum::http::{Method, StatusCode};
 use serde_json::json;
 use weft_adapter_fakes::ManualClock;
-use weft_contracts::{Method as Wire, OPERATIONS};
+use weft_contracts::OPERATIONS;
 use weft_domain::{Activity, TeamId};
 use weft_ports::ActivityStore;
 
 use super::super::router;
 use super::app_key_tests::{claimed_env_in, key_in};
 use super::tests::{State, TOKEN, call, state};
-use crate::audit::SECRET_READS;
 
 const SET: &str = "/v1/projects/shop/env/API_KEY";
 
@@ -145,14 +144,70 @@ async fn writes_down_a_read_that_hands_out_a_secret_and_no_other_read() {
     );
 }
 
-#[test]
-fn every_secret_read_is_in_the_contract() {
-    for id in SECRET_READS {
-        let found = OPERATIONS.iter().find(|op| op.id == *id);
-        assert!(found.is_some(), "{id} is not in the contract");
-        // `env.export` is POST: ciphertext by email, one-time key in the HTTP answer (decision 0200).
-        if *id != "env.export" {
-            assert!(found.is_some_and(|op| op.method == Wire::Get), "{id} is not a GET in the contract");
+/// The attack: an app that was broken into asks for every operation there is, its own key refused nearly all of them, to
+/// push what was changed out of the log a team would look in.
+#[tokio::test]
+async fn an_app_refused_everything_there_is_leaves_the_team_s_changes_in_sight() {
+    let mut state = state();
+    state.clock = Arc::new(ManualClock::at(1_000_000));
+    let (app, env) = claimed_env_in(state.clone(), "main").await;
+    let key = key_in(&env);
+    let mut refused = 0;
+    for op in OPERATIONS {
+        let path = op.path.replace("{name}", "shop").replace(['{', '}'], "");
+        let method = Method::from_bytes(op.method.as_str().as_bytes()).unwrap();
+        let (status, _) = call(&app, method, &path, None, Some(&key)).await;
+        refused += usize::from(status == StatusCode::FORBIDDEN);
+    }
+    assert!(refused > 100, "the attack asks for what it may not: {refused}");
+    let (_, log) = call(&app, Method::GET, "/v1/activity", None, Some(TOKEN)).await;
+    let what: Vec<&str> = log.as_array().unwrap().iter().filter_map(|e| e["what"].as_str()).collect();
+    assert!(what.contains(&"projects.create /v1/projects"), "{what:?}");
+    let refusals = what.iter().filter(|what| what.ends_with("(refused)")).count();
+    assert_eq!(refusals, 6, "five, and a word that there were more: {what:?}");
+    assert_eq!(what.first(), Some(&"asked for more (refused)"));
+}
+
+/// Nor does one that is patient, or one that asks what a change would do and makes none.
+#[tokio::test]
+async fn neither_an_hour_of_refusals_nor_of_dry_runs_hides_a_change() {
+    let (app, state, clock) = with_shop().await;
+    let claude = agent_token(&app).await;
+    for minute in 0..60 {
+        call(&app, Method::PUT, SET, Some(json!({"value": "x"})), Some(&claude)).await;
+        let dry = json!({"value": "x", "environments": "preview", "dry_run": true});
+        assert_eq!(
+            call(&app, Method::PUT, SET, Some(dry), Some(&claude)).await.0,
+            StatusCode::OK,
+            "{minute}"
+        );
+        clock.advance(Duration::from_secs(60));
+    }
+    assert!(trail(&state, "team_default").await.iter().all(|e| !e.done), "the newest 50 are all of those");
+    let (_, log) = call(&app, Method::GET, "/v1/activity", None, Some(TOKEN)).await;
+    let what: Vec<&str> = log.as_array().unwrap().iter().filter_map(|e| e["what"].as_str()).collect();
+    assert!(what.contains(&"projects.create /v1/projects"), "{what:?}");
+}
+
+/// A path whose escapes stand for nothing is refused before anything is asked of it, so the log holds no entry a
+/// browser cannot read: `decodeURIComponent` throws on each of these.
+#[tokio::test]
+async fn a_path_that_cannot_be_read_is_refused_and_not_written_down() {
+    let state = state();
+    let (app, env) = claimed_env_in(state.clone(), "main").await;
+    let key = key_in(&env);
+    let before = trail(&state, "team_default").await.len();
+    for escapes in ["%FF", "%ZZ", "%", "%2", "a%C3", "%u0041"] {
+        for (method, path) in [(Method::POST, "/v1/abuse/takedowns/"), (Method::DELETE, "/v1/projects/")] {
+            let (status, said) = call(&app, method, &format!("{path}{escapes}"), None, Some(&key)).await;
+            assert_eq!(
+                (status, &said["code"]),
+                (StatusCode::BAD_REQUEST, &json!("invalid_input")),
+                "{escapes}: {said}"
+            );
         }
     }
+    assert_eq!(trail(&state, "team_default").await.len(), before);
+    let (status, said) = call(&app, Method::DELETE, "/v1/projects/caf%C3%A9%20%25", None, Some(&key)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "one that can be is judged as any is: {said}");
 }

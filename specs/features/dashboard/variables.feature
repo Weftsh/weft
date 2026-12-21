@@ -3,10 +3,11 @@ Feature: The dashboard: a project's variables
   A member sets and removes a project's environment variables from its page, as `weft env set` and `weft env unset`
   do, deploying again what each environment runs so the change takes effect (decision 0109). Listings never carry
   values: each row shows the name, environments, when it was set, and a stale badge when production has not taken
-  it yet. Edit pre-fills the name and scopes; an empty value keeps the sealed plaintext. Values stay encrypted and
-  are never revealed in the browser. Copy from another project on the same team previews names only. Export
-  encrypted .env emails the ciphertext and shows the one-time key once (decision 0200). Removing a variable cannot
-  be undone, so it asks for the variable's name to be typed, and a browser agent leaves it to a person (decision 0042).
+  it yet. Edit pre-fills the name and scopes: with the value left empty each environment ticked keeps its own, and
+  one unticked loses it. Values stay encrypted and are never revealed in the browser. Copy from another project on
+  the same team previews names only. Export encrypted .env emails the ciphertext and shows the one-time key once
+  (decision 0200). Removing a variable cannot be undone, so it asks for the variable's name to be typed, and a
+  browser agent leaves it to a person (decision 0042).
 
   Background:
     Given octocat is a member of the team
@@ -27,6 +28,10 @@ Feature: The dashboard: a project's variables
     When I save the edit of "API_URL" with value "https://api.example.com/v2" and both environments
     Then I see the variable "API_URL" set for production and previews
     And the page does not show "https://api.example.com/v2"
+    When I edit the variable "API_URL"
+    And I save the edit of "API_URL" with previews unticked and no new value
+    Then I see the variable "API_URL" set for "production" only
+    And the API has "API_URL" on "vars-edit" for production only
 
   Scenario: Copy from another project previews overwrite flags and copies without showing values
     Given the team has a project "vars-src" with a variable "SHARED" valued "from-source"

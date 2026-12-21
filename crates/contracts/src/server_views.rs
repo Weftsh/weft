@@ -68,12 +68,14 @@ pub struct ServerView {
 
 /// `servers.label`'s input.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct LabelServer {
     /// `prod`, `preview` or `build`, comma separated.
     pub labels: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ConnectServer {
     /// A host name or IP address.
     pub host: String,
@@ -142,6 +144,7 @@ pub struct ServerRemoved {
 /// with once to add its own key and never keeps (decision 0070). The CLI reads it from `WEFT_SSH_PASSWORD` or one
 /// piped line, never from its arguments.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct InstallServer {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub password: Option<String>,

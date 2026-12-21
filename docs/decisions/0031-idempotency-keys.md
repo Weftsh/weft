@@ -45,3 +45,20 @@ arrive at once?
   could before; a retry then runs them again. Folding such steps into one transaction is each store's own
   work, not this layer's.
 - The CLI does not retry by itself; a script that wants retries passes `--idempotency-key`.
+
+## Changed 21 December 2026: what a key is held to, and for how long
+
+- **The same request means the whole of it**: its method, its path with its query, and its body as it came. The query
+  was left out, where a `DELETE` says all it takes, so `weft env unset ... --dry-run` answered under a key was replayed
+  to the removal itself. A test sends each write the contract has under one key, then again with each of its inputs
+  changed in turn, and none may be answered from the first.
+- **A person's keys are kept apart by team too** (`IdempotencyScope`): the same key used on two teams by one person is
+  two keys, where the second team's write was answered with the first's.
+- **The request is kept as a keyed fingerprint** (HMAC-SHA256 under a key derived from the secret key), not a plain
+  digest. A body may hold a variable's value or a password someone chose, and a digest of one is found by guessing by
+  whoever has a copy of the database.
+- **A day is a day for everybody.** Keys past it were forgotten only when their own caller used another; one that never
+  came back left its answers, some with a token shown once, for good. A sweep every ten minutes takes them all.
+- **Across the upgrade that brings this**, once: the same request sent again under a key answered before it is refused
+  (`400`, use a new key), as a plain digest says nothing to the new check; a person's key is under a new name, so the
+  same request runs again. Both last a day.

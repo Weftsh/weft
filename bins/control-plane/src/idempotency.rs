@@ -5,14 +5,16 @@
 
 use axum::body::{Body, to_bytes};
 use axum::extract::{MatchedPath, Request, State};
+use axum::http::request::Parts;
+use axum::http::uri::PathAndQuery;
 use axum::http::{HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use weft_application::Begun;
 use weft_contracts::{ErrorCode, IDEMPOTENCY_KEY_HEADER, REPLAYED_HEADER};
-use weft_domain::Caller;
+use weft_domain::{Caller, IdempotencyScope};
 
-use crate::http::Failure;
+use crate::http::{Failure, Team};
 use crate::state::{AppState, Stores};
 
 /// The most of a request or an answer kept: far more than any the API sends.
@@ -34,16 +36,18 @@ pub(crate) async fn once_per_key<S: Stores>(
         return Failure::new(ErrorCode::InvalidInput, "the idempotency key is not visible ASCII")
             .into_response();
     };
-    let scope = request.extensions().get::<Caller>().map_or_else(|| "operator".to_owned(), Caller::identity);
+    // Both are there: the layer outside this one lets nobody by without them.
+    let (Some(Team(team)), Some(caller)) = (request.extensions().get(), request.extensions().get::<Caller>())
+    else {
+        return Failure::new(ErrorCode::Unauthorized, "an idempotency key is its caller's").into_response();
+    };
+    let scope = IdempotencyScope::of(team, caller);
     let (parts, body) = request.into_parts();
     let Ok(body) = to_bytes(body, LONGEST).await else {
         return Failure::new(ErrorCode::InvalidInput, "the request is too large").into_response();
     };
-    // The request as it was asked: its method, path and body, kept only as a digest.
-    let asked = format!("{} {}\n{}", parts.method, parts.uri.path(), String::from_utf8_lossy(&body));
-    let fingerprint = state.tokens.digest(&asked);
     let keys = state.idempotency();
-    match keys.begin(&scope, &key, &fingerprint).await {
+    match keys.begin(&scope, &key, &asked(&parts, &body)).await {
         Err(error) => Failure::new(ErrorCode::InvalidInput, error.to_string()).into_response(),
         Ok(Begun::Busy) => Failure::new(
             ErrorCode::Conflict,
@@ -80,6 +84,13 @@ pub(crate) async fn once_per_key<S: Stores>(
     }
 }
 
+/// The request as it was asked, whole: its method, its path with what its query says (where a `DELETE` says all it
+/// takes, a dry run included), and its body as it came.
+fn asked(parts: &Parts, body: &[u8]) -> Vec<u8> {
+    let target = parts.uri.path_and_query().map_or_else(|| parts.uri.path(), PathAndQuery::as_str);
+    [format!("{} {target}\n", parts.method).as_bytes(), body].concat()
+}
+
 fn replayed(status: u16, body: String) -> Response {
     let status = StatusCode::from_u16(status).unwrap_or(StatusCode::OK);
     let mut response = (status, body).into_response();
@@ -88,3 +99,7 @@ fn replayed(status: u16, body: String) -> Response {
     headers.insert(REPLAYED_HEADER, HeaderValue::from_static("true"));
     response
 }
+
+#[cfg(test)]
+#[path = "idempotency_tests.rs"]
+mod tests;

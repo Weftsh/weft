@@ -154,7 +154,7 @@ pub const OPERATIONS: &[Operation] = &[
     catalog_projects::DELETE,
     Operation {
         id: "deployments.create",
-        guard: Guard::Branch,
+        guard: Guard::Branch("branch"),
         method: Method::Post,
         path: "/v1/projects/{name}/deployments",
         cli: &["deploy"],
@@ -263,7 +263,7 @@ pub const OPERATIONS: &[Operation] = &[
     },
     Operation {
         id: "bypass.create",
-        guard: Guard::BypassScope,
+        guard: Guard::BypassScope("scope"),
         method: Method::Post,
         path: "/v1/projects/{name}/bypass-tokens",
         cli: &["bypass", "create"],

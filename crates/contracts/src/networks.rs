@@ -15,18 +15,21 @@ pub struct NetworkView {
 
 /// A network to make.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct CreateNetwork {
     pub name: String,
 }
 
 /// A project to put in a network.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AddToNetwork {
     pub project: String,
 }
 
 /// `on` or `off`: whether a preview whose branch another project lacks calls that project's production.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PreviewsReachProduction {
     pub state: String,
 }

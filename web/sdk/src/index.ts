@@ -10,6 +10,7 @@ export {
   type CallOptions,
 } from "./client.ts";
 export { TOKEN_NEEDS } from "./clouds.ts";
+export { decoded } from "./decoded.ts";
 export {
   OPERATIONS,
   ROUTES,
@@ -18,8 +19,9 @@ export {
   type OperationSpec,
   type OperatorOperationId,
   type SessionOperationId,
+  type TokenOperationId,
 } from "./operations.ts";
-export { OPERATOR_ROUTES } from "./operator-routes.ts";
+export { OPERATOR_ROUTES, TOKEN_ROUTES } from "./operator-routes.ts";
 export { readLink, type RouterLink } from "./router-link.ts";
 export type * from "./access-types.ts";
 export type * from "./alert-types.ts";

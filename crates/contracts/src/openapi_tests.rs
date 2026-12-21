@@ -110,6 +110,8 @@ fn a_variable_change_answers_what_it_left_out_as_absent() {
         name: "API_URL".into(),
         environments: vec!["production".into()],
         replaced: vec![],
+        unchanged: vec![],
+        removed_from: vec![],
         removed: None,
         dry_run: false,
         redeploys: vec![],
