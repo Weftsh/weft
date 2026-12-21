@@ -5,6 +5,14 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Errors
+
+- PostHog Error Tracking accepts control-plane `$exception` events again: every `platform: "custom"` stack frame
+  now carries the required `lang` (`rust` for panics and 5xx, `javascript` for dashboard `/v1/client-errors`
+  reports), so Cymbal no longer rejects them with `missing field lang`. A 5xx on a matched internal `/v1/...`
+  route (for example `/v1/agent/routes` or `/v1/agent/jobs/{id}/renew`) keeps Axum's route template instead of
+  collapsing to `/v1/*`, still without path parameter values or query strings.
+
 ### Builds
 
 - A build may run for about 60 minutes under its lease: the agent renews every third of the 30s lease (every 10s),

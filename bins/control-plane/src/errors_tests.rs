@@ -4,10 +4,11 @@
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
-use axum::routing::get;
+use axum::routing::{get, post};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use weft_adapter_fakes::RecordingAnalytics;
+use weft_adapter_posthog::{LANG_JAVASCRIPT, LANG_RUST};
 use weft_domain::Captured;
 
 use super::*;
@@ -27,6 +28,20 @@ fn exceptions(events: &[Captured]) -> Vec<&Captured> {
 
 fn list(event: &Captured) -> Value {
     serde_json::from_str(&event.properties["$exception_list"]).unwrap()
+}
+
+/// PostHog Cymbal rejects `$exception` events whose `platform: "custom"` frames omit `lang`.
+fn assert_cymbal_custom_frames(event: &Captured, lang: &str) {
+    let frames = &list(event)[0]["stacktrace"]["frames"];
+    let frames = frames.as_array().expect("frames");
+    assert!(!frames.is_empty(), "expected at least one frame: {event:?}");
+    for frame in frames {
+        assert_eq!(frame["platform"], "custom", "{frame}");
+        let got = frame["lang"].as_str().unwrap_or_default();
+        assert!(!got.is_empty(), "lang must be non-empty: {frame}");
+        assert_eq!(got, lang, "{frame}");
+        assert!(frame["function"].as_str().is_some_and(|f| !f.is_empty()), "{frame}");
+    }
 }
 
 /// A PostHog on this machine that answers 200 and hands over every body it was sent.
@@ -93,6 +108,7 @@ fn a_panic_is_an_exception_labeled_weft_backend_with_its_message_and_place() {
     assert_eq!(list(&event)[0]["type"], "panic");
     assert_eq!(list(&event)[0]["value"], "thread boom");
     assert_eq!(list(&event)[0]["mechanism"]["handled"], false);
+    assert_cymbal_custom_frames(&event, LANG_RUST);
 
     // Sent on this thread, labeled by the adapter, to a PostHog that answers.
     let (host, received) = posthog_here();
@@ -101,6 +117,14 @@ fn a_panic_is_an_exception_labeled_weft_backend_with_its_message_and_place() {
     assert_eq!(body["batch"][0]["properties"]["source"], "weft-backend");
     assert_eq!(body["batch"][0]["properties"]["app"], "weft");
     assert_eq!(body["batch"][0]["properties"]["product"], "weft");
+    let frames = &body["batch"][0]["properties"]["$exception_list"][0]["stacktrace"]["frames"];
+    let frames = frames.as_array().expect("frames");
+    assert!(!frames.is_empty());
+    for frame in frames {
+        assert_eq!(frame["platform"], "custom");
+        assert_eq!(frame["lang"], LANG_RUST);
+        assert!(frame["function"].as_str().is_some_and(|f| !f.is_empty()));
+    }
 }
 
 #[tokio::test]
@@ -110,7 +134,10 @@ async fn a_5xx_answer_is_an_exception_labeled_weft_backend_naming_the_route_not_
     let app = Router::new()
         .route("/v1/projects/{name}", get(|| async { StatusCode::INTERNAL_SERVER_ERROR }))
         .route("/fine", get(|| async { StatusCode::OK }))
-        .layer(axum::middleware::from_fn_with_state(state.clone(), report_server_errors::<crate::InMemory>))
+        .route_layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            report_server_errors::<crate::InMemory>,
+        ))
         .with_state(state);
     assert_eq!(
         status(&app, Request::builder().uri("/fine").body(Body::empty()).unwrap()).await,
@@ -129,6 +156,63 @@ async fn a_5xx_answer_is_an_exception_labeled_weft_backend_naming_the_route_not_
     let all = format!("{event:?}");
     assert!(!all.contains("secret-name") && !all.contains("abc"), "{all}");
     assert_eq!(list(event)[0]["type"], "HTTP 500");
+    assert_cymbal_custom_frames(event, LANG_RUST);
+}
+
+#[tokio::test]
+async fn a_5xx_on_a_matched_internal_route_keeps_the_axum_template_not_v1_star() {
+    let analytics = RecordingAnalytics::default();
+    let state = state().with_analytics(analytics.clone());
+    let app = Router::new()
+        .route("/v1/agent/routes", get(|| async { StatusCode::SERVICE_UNAVAILABLE }))
+        .route("/v1/agent/jobs/{id}/renew", post(|| async { StatusCode::INTERNAL_SERVER_ERROR }))
+        .route_layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            report_server_errors::<crate::InMemory>,
+        ))
+        .with_state(state);
+
+    assert_eq!(
+        status(&app, Request::builder().uri("/v1/agent/routes?server=srv_1").body(Body::empty()).unwrap())
+            .await,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    let renew = Request::builder()
+        .method(Method::POST)
+        .uri("/v1/agent/jobs/job_secret/renew?lease=1")
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(status(&app, renew).await, StatusCode::INTERNAL_SERVER_ERROR);
+
+    let events = captured(&analytics).await;
+    let errors = exceptions(&events);
+    assert_eq!(errors.len(), 2, "{events:?}");
+    assert_eq!(errors[0].properties["route"], "/v1/agent/routes");
+    assert_eq!(errors[1].properties["route"], "/v1/agent/jobs/{id}/renew");
+    let all = format!("{errors:?}");
+    assert!(!all.contains("job_secret") && !all.contains("srv_1") && !all.contains("lease"), "{all}");
+    for event in &errors {
+        assert_cymbal_custom_frames(event, LANG_RUST);
+    }
+}
+
+#[tokio::test]
+async fn an_unmatched_v1_path_still_falls_back_to_v1_star() {
+    let analytics = RecordingAnalytics::default();
+    let state = state().with_analytics(analytics.clone());
+    // Outer `.layer` only: no MatchedPath, and the path is outside the public contract.
+    let app = Router::new()
+        .fallback(|| async { StatusCode::INTERNAL_SERVER_ERROR })
+        .layer(axum::middleware::from_fn_with_state(state.clone(), report_server_errors::<crate::InMemory>))
+        .with_state(state);
+    let asked = Request::builder().uri("/v1/not-a-real-route/secret").body(Body::empty()).unwrap();
+    assert_eq!(status(&app, asked).await, StatusCode::INTERNAL_SERVER_ERROR);
+    let events = captured(&analytics).await;
+    let errors = exceptions(&events);
+    assert_eq!(errors.len(), 1, "{events:?}");
+    assert_eq!(errors[0].properties["route"], "/v1/*");
+    let all = format!("{:?}", errors[0]);
+    assert!(!all.contains("secret"), "{all}");
 }
 
 #[tokio::test]
@@ -151,6 +235,7 @@ async fn a_dashboard_error_is_forwarded_as_an_exception_labeled_weft_frontend_an
     assert_eq!(event.properties["path"], "/project/");
     assert_eq!(list(event)[0]["type"], "TypeError");
     assert_eq!(list(event)[0]["value"], "x is undefined");
+    assert_cymbal_custom_frames(event, LANG_JAVASCRIPT);
 }
 
 #[tokio::test]

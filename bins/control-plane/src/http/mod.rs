@@ -206,9 +206,13 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .merge(agents)
         .merge(webhooks::<S>())
         .merge(pages::<S>())
+        // An answer of 500 or more is reported to error tracking (PostHog's `$exception`). As a
+        // `route_layer`, MatchedPath is set so internal `/v1/...` templates (e.g. `/v1/agent/routes`) are kept.
+        .route_layer(middleware::from_fn_with_state(state.clone(), crate::errors::report_server_errors::<S>))
         // Everything else is the dashboard's (decision 0042), or the API's "no such operation".
         .fallback(dashboard::serve::<S>)
-        // An answer of 500 or more is reported to error tracking (PostHog's `$exception`).
+        // Fallback sits outside `route_layer`; the same middleware as an outer `.layer` still reports its 5xx
+        // (and skips when the inner layer already did).
         .layer(middleware::from_fn_with_state(state.clone(), crate::errors::report_server_errors::<S>))
         // Every answer is never sniffed, and every page runs only its own inline scripts (decision 0120).
         .layer(middleware::map_response_with_state(state.clone(), page_policy::guard::<S>))

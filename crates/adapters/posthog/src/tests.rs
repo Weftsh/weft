@@ -124,7 +124,13 @@ fn keeps_the_source_an_event_names_itself_and_sends_an_exception_list_as_a_list(
         event.properties.insert("source".to_owned(), FRONTEND.to_owned());
         event.properties.insert(
             EXCEPTION_LIST.to_owned(),
-            exception_list("TypeError", "x is undefined", false, &[("page", "/project/".to_owned())]),
+            exception_list(
+                "TypeError",
+                "x is undefined",
+                false,
+                LANG_JAVASCRIPT,
+                &[("page", "/project/".to_owned())],
+            ),
         );
         posthog.capture(vec![event]).await.unwrap();
         let (_, body) = received.recv().unwrap();
@@ -135,6 +141,7 @@ fn keeps_the_source_an_event_names_itself_and_sends_an_exception_list_as_a_list(
         assert_eq!(list[0]["type"], "TypeError");
         assert_eq!(list[0]["value"], "x is undefined");
         assert_eq!(list[0]["stacktrace"]["frames"][0]["filename"], "/project/");
+        assert_cymbal_custom_frames(&list[0]["stacktrace"]["frames"], LANG_JAVASCRIPT);
     });
 }
 
@@ -142,15 +149,50 @@ fn keeps_the_source_an_event_names_itself_and_sends_an_exception_list_as_a_list(
 fn sends_a_batch_on_this_thread_for_a_process_about_to_die() {
     let (host, received) = posthog_here();
     let mut event = weft_testkit::analytics::event(EXCEPTION);
-    event.properties.insert(EXCEPTION_LIST.to_owned(), exception_list("panic", "boom", false, &[]));
+    event.properties.insert(
+        EXCEPTION_LIST.to_owned(),
+        exception_list("panic", "boom", false, LANG_RUST, &[("panic", "main.rs:1".to_owned())]),
+    );
     assert!(PostHog::new(&host, "phc_test").send_blocking(&[event], Duration::from_secs(5)));
     let (path, body) = received.recv().unwrap();
     assert_eq!(path, "/batch/");
     assert_eq!(body["batch"][0]["properties"]["source"], "weft-backend");
     assert_eq!(body["batch"][0]["properties"][EXCEPTION_LIST][0]["value"], "boom");
+    assert_cymbal_custom_frames(
+        &body["batch"][0]["properties"][EXCEPTION_LIST][0]["stacktrace"]["frames"],
+        LANG_RUST,
+    );
 
     let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
     let refused = PostHog::new(&format!("http://{closed}"), "phc_test")
         .send_blocking(&[weft_testkit::analytics::event("x")], Duration::from_millis(300));
     assert!(!refused);
+}
+
+#[test]
+fn every_custom_frame_carries_platform_lang_and_function_for_cymbal() {
+    for (lang, label) in [(LANG_RUST, "panic"), (LANG_JAVASCRIPT, "page")] {
+        let list: Value = serde_json::from_str(&exception_list(
+            "Error",
+            "boom",
+            true,
+            lang,
+            &[(label, "at.rs:1".to_owned())],
+        ))
+        .unwrap();
+        assert_cymbal_custom_frames(&list[0]["stacktrace"]["frames"], lang);
+    }
+}
+
+/// PostHog Cymbal rejects `$exception` events whose `platform: "custom"` frames omit `lang`.
+fn assert_cymbal_custom_frames(frames: &Value, lang: &str) {
+    let frames = frames.as_array().expect("frames");
+    assert!(!frames.is_empty(), "expected at least one frame");
+    for frame in frames {
+        assert_eq!(frame["platform"], "custom", "{frame}");
+        let got = frame["lang"].as_str().unwrap_or_default();
+        assert!(!got.is_empty(), "lang must be non-empty: {frame}");
+        assert_eq!(got, lang, "{frame}");
+        assert!(frame["function"].as_str().is_some_and(|f| !f.is_empty()), "{frame}");
+    }
 }
