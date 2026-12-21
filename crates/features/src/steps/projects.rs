@@ -26,18 +26,8 @@ async fn the_control_plane_is_open_to_sign_up(world: &mut Weft) {
     start_control_plane(world, true, true).await;
 }
 
-pub(crate) async fn start_control_plane(world: &mut Weft, sign_in: bool, open_sign_up: bool) {
-    let listener = super::down::listener();
-    let address = listener.local_addr().unwrap();
-    let mut config = config(address, open_sign_up);
-    config.abuse = world.abuse;
-    if let Some(release) = &world.release {
-        config.release_version.clone_from(release);
-        let published = super::taking::Published::new();
-        config.releases_url = published.url();
-        world.published = Some(published);
-    }
-    let stores = (
+fn memory_stores() -> weft_control_plane::StoreSet<InMemory> {
+    (
         MemoryProjects::default(),
         MemoryDeployments::default(),
         MemoryJobs::default(),
@@ -65,13 +55,32 @@ pub(crate) async fn start_control_plane(world: &mut Weft, sign_in: bool, open_si
         weft_adapter_fakes::MemoryShareLinks::default(),
         weft_adapter_fakes::MemoryAppKeys::default(),
         weft_adapter_fakes::MemoryReferrals::default(),
-    );
+        weft_adapter_fakes::MemoryHygiene::default(),
+    )
+}
+
+pub(crate) async fn start_control_plane(world: &mut Weft, sign_in: bool, open_sign_up: bool) {
+    let listener = super::down::listener();
+    let address = listener.local_addr().unwrap();
+    let mut config = config(address, open_sign_up);
+    config.abuse = world.abuse;
+    if let Some(release) = &world.release {
+        config.release_version.clone_from(release);
+        let published = super::taking::Published::new();
+        config.releases_url = published.url();
+        world.published = Some(published);
+    }
     let clock = std::sync::Arc::new(ManualClock::at(1_000));
     world.clock = Some(std::sync::Arc::clone(&clock));
     // The real HMAC, so the scenarios sign deliveries exactly as GitHub does.
-    let mut state =
-        AppState::<InMemory>::new(stores, SequentialIds::default(), clock, TestSealer::default(), &config)
-            .with_github_webhook(weft_adapter_crypto::HmacSha256::new(WEBHOOK_SECRET));
+    let mut state = AppState::<InMemory>::new(
+        memory_stores(),
+        SequentialIds::default(),
+        clock,
+        TestSealer::default(),
+        &config,
+    )
+    .with_github_webhook(weft_adapter_crypto::HmacSha256::new(WEBHOOK_SECRET));
     let vercel = std::sync::Arc::new(weft_adapter_fakes::FakeHost::default());
     world.vercel = Some(std::sync::Arc::clone(&vercel));
     state = state.with_importer(vercel);

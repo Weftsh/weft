@@ -85,6 +85,7 @@ async fn main() -> anyhow::Result<()> {
                 weft_adapter_fakes::MemoryShareLinks::default(),
                 weft_adapter_fakes::MemoryAppKeys::default(),
                 weft_adapter_fakes::MemoryReferrals::default(),
+                weft_adapter_fakes::MemoryHygiene::default(),
             );
             let state =
                 keyed(AppState::<InMemory>::new(stores, RandomIds, SystemClock, sealer, &config), keys);
@@ -97,6 +98,7 @@ async fn main() -> anyhow::Result<()> {
 /// One pool serves every store.
 fn every_store(s: &PgStores) -> StoreSet<Postgres> {
     (
+        s.clone(),
         s.clone(),
         s.clone(),
         s.clone(),

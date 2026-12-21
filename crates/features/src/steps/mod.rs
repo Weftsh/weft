@@ -48,6 +48,7 @@ pub(crate) mod github_app;
 pub(crate) mod held;
 mod hosts;
 mod https;
+mod hygiene;
 mod identity;
 mod images;
 mod import;

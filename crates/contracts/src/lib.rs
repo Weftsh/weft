@@ -56,6 +56,7 @@ pub mod errors;
 pub mod firewall;
 pub mod full_metrics;
 pub mod github;
+pub mod hygiene;
 pub mod idempotency;
 pub mod identity;
 pub mod import;
@@ -148,6 +149,7 @@ pub use full_metrics::{
     metrics_step,
 };
 pub use github::{GitHubRepositories, GitHubRepository};
+pub use hygiene::{CveSummaryView, HYGIENE_ROUTE, HygienePayload, HygieneReport, HygieneView};
 pub use idempotency::{IDEMPOTENCY_KEY_ARGUMENT, IDEMPOTENCY_KEY_HEADER, REPLAYED_HEADER};
 pub use identity::{
     IDENTITY_HEADER, IDENTITY_ISSUER, IDENTITY_KEY_FILE, IDENTITY_KEY_VARIABLE, IDENTITY_SECONDS,

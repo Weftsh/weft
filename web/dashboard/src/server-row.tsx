@@ -18,6 +18,7 @@ import { inStates } from "./app-words.ts";
 import { projectHref } from "./links.ts";
 import { later } from "./later.tsx";
 import { ProvisionRunTimeline } from "./provision-run-timeline.tsx";
+import { ServerHygiene } from "./server-hygiene.tsx";
 import { forwards, moving, offlineWords, roomOn, takes, type Room } from "./server-words.ts";
 import { serverNeedsTimeline } from "./run-timeline.ts";
 import { ago, at } from "./when.ts";
@@ -203,6 +204,7 @@ export function ServerRow({ server, peers, cloud, edge, onChanged, onRemoved }: 
       ) : null}
       {server.status === "offline" ? <p className="text-sm">{offlineWords(server)}</p> : null}
       {room ? <Memory room={room} /> : null}
+      {running ? <ServerHygiene server={server} /> : null}
       {running ? (
         <Apps
           apps={server.apps ?? []}

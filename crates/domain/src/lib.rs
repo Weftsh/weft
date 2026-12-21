@@ -71,6 +71,8 @@ pub mod github_ids;
 pub mod grantee;
 pub mod host_tls;
 pub mod hostname;
+pub mod hygiene;
+pub mod hygiene_parse;
 pub mod idempotency;
 pub mod ids;
 pub mod image_config;
@@ -249,6 +251,14 @@ pub use grantee::{Grantee, GranteeError};
 pub use host_tls::HostTls;
 pub use hostname::{
     AppName, OurDomains, PreviewLabel, ProductionLabel, app_names, preview_host, production_host,
+};
+pub use hygiene::{
+    CveSummary, FRESH_MS as HYGIENE_FRESH_MS, HygieneBody, HygieneStanding, ServerHygiene,
+    TLS_ATTENTION_DAYS, UnattendedStanding,
+};
+pub use hygiene_parse::{
+    apt_check, cert_days_left, nft_has_table, reboot_required, sshd_password_auth, ufw_active,
+    unattended_periodic, unattended_standing, updates_available,
 };
 pub use idempotency::{IdempotencyKeyError, KEY_KEPT_FOR, check_idempotency_key};
 pub use ids::{BackgroundJobId, InvalidId, JobId, MoveId, ProjectId, RevisionId, ServerId, TeamId, UploadId};

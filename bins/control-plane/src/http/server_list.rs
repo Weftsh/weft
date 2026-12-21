@@ -115,12 +115,14 @@ pub(super) async fn views<S: Stores>(state: &AppState<S>, team: &TeamId) -> Resu
     let ssh = |id: &ServerId| connections.iter().find(|c| c.id == *id);
     let mut states =
         super::app_states::states_of(&super::app_states::fresh(state, team).await?, state.clock.now());
+    let mut hygiene = super::hygiene::fresh(state, team).await?;
     let mut views: Vec<ServerView> = servers
         .iter()
         .map(|(record, connection)| {
             let mut view =
                 of_record(record, *connection, ssh(&record.id), held.remove(&record.id).unwrap_or_default());
             view.states = states.remove(&view.id);
+            view.hygiene = hygiene.remove(&record.id);
             view
         })
         .collect();
@@ -182,6 +184,7 @@ fn of_record(
         forwards: held.forwards,
         states: None,
         timeline,
+        hygiene: None,
     }
 }
 
@@ -223,6 +226,7 @@ fn not_installed(c: &ServerConnection) -> ServerView {
         states: None,
         room: None,
         timeline: provision_view(&c.id.to_string(), status, false, false, c.created_at, c.created_at),
+        hygiene: None,
     }
 }
 
@@ -249,6 +253,7 @@ fn provisioning(c: &CloudServer) -> ServerView {
         states: None,
         room: None,
         timeline: provision_view(&c.id.to_string(), status, has_address, false, c.created_at, c.created_at),
+        hygiene: None,
     }
 }
 
