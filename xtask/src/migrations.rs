@@ -8,6 +8,9 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
 
+#[path = "migrations_registry.rs"]
+mod registry;
+
 /// Where the control plane's migrations are.
 pub(crate) const DIR: &str = "crates/adapters/postgres/migrations";
 
@@ -38,7 +41,9 @@ pub(crate) fn shape(root: &Path) -> Vec<String> {
         }
     }
     files.sort();
-    found.extend(numbering(&files.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>()));
+    let names: Vec<String> = files.iter().map(|(name, _)| name.clone()).collect();
+    found.extend(numbering(&names.iter().map(String::as_str).collect::<Vec<_>>()));
+    found.extend(registry::registry(root, &names));
     for (name, text) in &files {
         found.extend(problems(name, text).into_iter().map(|problem| format!("{DIR}/{name}: {problem}")));
     }

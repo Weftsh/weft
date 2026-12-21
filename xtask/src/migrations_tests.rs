@@ -1,8 +1,17 @@
 use std::path::Path;
 
+use super::registry::{Entry, MIGRATE_RS, check_entries, parse_migrations};
 use super::{edit, numbering, problems, shape};
 
 const WHY: &str = "-- What this is for.\n";
+
+fn migrations_src(body: &str) -> String {
+    format!("const MIGRATIONS: &[(i32, &str, &str)] = &[\n{body}\n];\n")
+}
+
+fn entry(line: usize, version: u32, file: &str) -> Entry {
+    Entry { line, version, file: file.to_owned() }
+}
 
 fn refused(sql: &str) -> Vec<String> {
     problems("0061_next.sql", &format!("{WHY}{sql}"))
@@ -106,4 +115,89 @@ fn refuses_a_migration_the_base_has_that_was_edited_or_removed() {
         edit("D\tcrates/adapters/postgres/migrations/0003_x.sql", "main").unwrap().contains("is removed")
     );
     assert_eq!(edit("A\tcrates/adapters/postgres/migrations/0061_next.sql", "main"), None);
+}
+
+#[test]
+fn registry_passes_sequential_versions_that_match_include_str_filenames() {
+    let text = migrations_src(
+        r#"    (1, "initial", include_str!("../migrations/0001_initial.sql")),
+    (2, "env", include_str!("../migrations/0002_env.sql")),"#,
+    );
+    let entries = parse_migrations(&text).unwrap();
+    assert_eq!(entries, vec![entry(2, 1, "0001_initial.sql"), entry(3, 2, "0002_env.sql")]);
+    assert_eq!(
+        check_entries(&entries, &["0001_initial.sql".into(), "0002_env.sql".into()]),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn registry_refuses_a_version_that_does_not_match_the_include_str_filename() {
+    // PR #106: SQL renumbered to 0090, MIGRATIONS left at 114.
+    let entries = [entry(8, 114, "0090_words_of_removed_servers.sql")];
+    let found = check_entries(&entries, &["0090_words_of_removed_servers.sql".into()]);
+    assert!(
+        found.iter().any(|p| {
+            p.contains(MIGRATE_RS)
+                && p.contains(":8:")
+                && p.contains("version 114")
+                && p.contains("0090_words_of_removed_servers.sql")
+                && p.contains("prefix 90")
+        }),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn registry_refuses_skipped_and_duplicate_versions() {
+    let skipped = check_entries(
+        &[entry(2, 1, "0001_a.sql"), entry(3, 2, "0002_b.sql"), entry(4, 4, "0004_c.sql")],
+        &["0001_a.sql".into(), "0002_b.sql".into(), "0004_c.sql".into()],
+    );
+    assert!(
+        skipped.iter().any(|p| p.contains(":4:") && p.contains("version is 4, expected 3")),
+        "{skipped:?}"
+    );
+    let dup = check_entries(&[entry(2, 1, "0001_a.sql"), entry(3, 1, "0001_a.sql")], &["0001_a.sql".into()]);
+    assert!(
+        dup.iter().any(|p| p.contains("version is 1, expected 2"))
+            && dup.iter().any(|p| p.contains("listed in MIGRATIONS more than once")),
+        "{dup:?}"
+    );
+}
+
+#[test]
+fn registry_ignores_commented_out_migration_lines() {
+    let text = migrations_src(
+        r#"    (1, "initial", include_str!("../migrations/0001_initial.sql")),
+    // (99, "gone", include_str!("../migrations/0099_gone.sql")),
+    /* (98, "also", include_str!("../migrations/0098_also.sql")), */
+    (2, "env", include_str!("../migrations/0002_env.sql")),"#,
+    );
+    let entries = parse_migrations(&text).unwrap();
+    assert_eq!(entries, vec![entry(2, 1, "0001_initial.sql"), entry(5, 2, "0002_env.sql")]);
+    assert_eq!(
+        check_entries(&entries, &["0001_initial.sql".into(), "0002_env.sql".into()]),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn registry_skips_unmatched_quotes_inside_comments() {
+    let text = migrations_src(
+        r#"    // " unmatched quote must not break parsing
+    /* also " here */
+    (1, "initial", include_str!("../migrations/0001_initial.sql")),"#,
+    );
+    let entries = parse_migrations(&text).unwrap();
+    assert_eq!(entries, vec![entry(4, 1, "0001_initial.sql")]);
+}
+
+#[test]
+fn registry_refuses_a_disk_file_missing_from_migrations() {
+    let found = check_entries(
+        &[entry(2, 1, "0001_initial.sql")],
+        &["0001_initial.sql".into(), "0002_env.sql".into()],
+    );
+    assert!(found.iter().any(|p| p.contains("0002_env.sql") && p.contains("not registered")), "{found:?}");
 }
