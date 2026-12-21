@@ -1,7 +1,7 @@
 //! The audit trail (decisions 0029 and 0190): every change, by whom, as the operation and the path it named; a dry
 //! run of one, written down as not done; a read that hands out a secret; and a request refused, with why, written
-//! down as refused once a minute for each caller and operation, so a script that loops cannot push the team's
-//! changes out of sight. Never a body, so never a variable's value. A trail that cannot be written is logged: the
+//! down as refused once a minute for each caller and operation, and for a caller at most `REFUSALS_EACH` of them, then
+//! a word that there were more, so a script that loops cannot bury the log. Never a body, so never a variable's value. A trail that cannot be written is logged: the
 //! request itself stands.
 
 use weft_domain::{Activity, Caller, RateLimit, TeamId};
@@ -38,7 +38,14 @@ pub(crate) struct Asked<'a> {
     pub(crate) path: &'a str,
 }
 
-/// Writes down what `asked` did, unless it is a refusal this control plane wrote for the same caller and operation
+/// The most refusals written down for one caller in a minute, whatever it asks for: an app's own key alone is refused a
+/// hundred operations.
+const REFUSALS_EACH: u32 = 5;
+
+/// What stands in the log for the refusals past those.
+const MORE_REFUSED: &str = "asked for more (refused)";
+
+/// Writes down what `asked` did, unless it is a refusal and this control plane wrote enough of them for the same caller
 /// within the minute.
 pub(crate) async fn write<S: Stores>(state: &AppState<S>, asked: &Asked<'_>, done: Done) {
     let Asked { team, caller, operation, path } = asked;
@@ -49,13 +56,22 @@ pub(crate) async fn write<S: Stores>(state: &AppState<S>, asked: &Asked<'_>, don
         Done::Change { dry_run: false, also } => (format!("{operation} {path}"), also, true),
         Done::SecretRead => (format!("{operation} {path}"), String::new(), true),
         Done::Refused(why) => {
-            let key = format!("{team}\n{}\n{operation}", caller.identity());
-            if once_a_minute()
-                .is_some_and(|limit| state.refusals_written.take(key, &limit, state.clock.now()).is_err())
-            {
+            let key = format!("{team}\n{}", caller.identity());
+            let written = |key: String, most: u32| {
+                let limit = RateLimit::new(most, 60).ok();
+                limit.is_none_or(|limit| state.refusals_written.take(key, &limit, state.clock.now()).is_ok())
+            };
+            if !written(format!("{key}\n{operation}"), 1) {
                 return;
             }
-            (format!("{operation} {path} (refused)"), why, false)
+            if written(key.clone(), REFUSALS_EACH) {
+                (format!("{operation} {path} (refused)"), why, false)
+            } else if written(format!("{key}\nmore"), 1) {
+                let why = format!("refused more than {REFUSALS_EACH} different operations in a minute");
+                (MORE_REFUSED.to_owned(), why, false)
+            } else {
+                return;
+            }
         }
     };
     let entry =
@@ -63,9 +79,4 @@ pub(crate) async fn write<S: Stores>(state: &AppState<S>, asked: &Asked<'_>, don
     if let Err(error) = state.activity.record(entry).await {
         eprintln!("audit trail: {error}");
     }
-}
-
-/// One refusal written a minute, for each caller and operation.
-fn once_a_minute() -> Option<RateLimit> {
-    RateLimit::new(1, 60).ok()
 }

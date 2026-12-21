@@ -10,6 +10,7 @@ export {
   type CallOptions,
 } from "./client.ts";
 export { TOKEN_NEEDS } from "./clouds.ts";
+export { decoded } from "./decoded.ts";
 export {
   OPERATIONS,
   ROUTES,
