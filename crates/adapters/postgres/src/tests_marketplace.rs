@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use weft_domain::marketplace::{MarketplaceName, ServiceChange, ServiceStatus};
+use weft_domain::marketplace::MarketplaceName;
 use weft_domain::{EnvTarget, ProjectId, ServiceId, TeamId};
 use weft_ports::{EnvStore, MarketplaceStore, MarketplaceStoreError, NewLink, StoredEnv};
 use weft_testkit::env_store::stored;
@@ -79,7 +79,7 @@ fn a_status_change_while_the_project_is_deleted_brings_no_link_back() {
     run(async {
         let stores = with_a_service_and_a_project().await;
         stores.link(&team(), &db(), link()).await.unwrap().unwrap();
-        let running = ServiceChange::Status(ServiceStatus::Running);
+        let running = weft_testkit::marketplace_store::started();
         let mut changing = None;
         deleting_the_project(&stores, async {
             let of = stores.clone();

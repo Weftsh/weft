@@ -53,10 +53,12 @@ export interface MarketplaceServiceDeleted {
   readonly kept?: readonly string[];
 }
 
-/** `MarketplaceBackupView`: one backup record. */
+/** `MarketplaceBackupView`: one backup, `service_name` another service's where that one was deleted and this may take it. */
 export interface MarketplaceBackup {
   readonly id: string;
   readonly service: string;
+  readonly service_name: string;
+  readonly bucket: string;
   readonly object_key: string;
   readonly status: string;
   readonly bytes: number | null;

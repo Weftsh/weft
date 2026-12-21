@@ -3,12 +3,14 @@
 use std::collections::BTreeMap;
 
 use weft_domain::marketplace::{
-    BackupRecord, BackupStatus, MarketplaceBackupConfig, MarketplaceName, MarketplaceService, ServiceChange,
-    ServiceStatus, TemplateId, TemplateStatus, catalog_entries, catalog_entry,
+    MarketplaceBackupConfig, MarketplaceName, MarketplaceService, ServiceChange, ServiceStatus, TemplateId,
+    TemplateStatus, catalog_entries, catalog_entry,
 };
-use weft_domain::{BackupId, BucketPlace, ProjectSlug, ServerId, ServiceId, TeamId, check_bucket_keys};
-use weft_ports::{Clock, EnvStore, Ids, MarketplaceStore, ProjectStore, Sealer};
+use weft_domain::{BucketPlace, ProjectSlug, ServerId, ServiceId, TeamId, check_bucket_keys};
+use weft_ports::{Clock, EnvStore, Ids, MarketplaceStore, MarketplaceStoreError, ProjectStore, Sealer};
 
+#[path = "marketplace_backups.rs"]
+mod marketplace_backups;
 #[path = "marketplace_error.rs"]
 mod marketplace_error;
 #[path = "marketplace_types.rs"]
@@ -50,9 +52,11 @@ where
         let services = self.services.of_team(team).await?;
         let projects = self.projects.list(team).await.map_err(unavailable)?;
         let backed = self.services.backup_configured_ids(team).await?;
+        let now = self.clock.now();
         Ok(services
             .into_iter()
-            .map(|service| {
+            .map(|mut service| {
+                service.settle(now);
                 let has_backup_config = backed.contains(&service.id);
                 Self::shown_with(&projects, service, has_backup_config)
             })
@@ -90,6 +94,7 @@ where
             status: ServiceStatus::Provisioning,
             server,
             port: entry.runtime.as_ref().map(|r| r.port),
+            work: None,
             sealed_password,
             links: Default::default(),
             created_at: self.clock.now(),
@@ -131,80 +136,6 @@ where
         self.shown(team, service).await
     }
 
-    pub async fn backup(&self, team: &TeamId, name: &str) -> Result<BackupRecord, MarketplaceError> {
-        let service = self.require(team, name).await?;
-        let entry = catalog_entry(&service.template)
-            .ok_or_else(|| MarketplaceError::UnknownTemplate(service.template.to_string()))?;
-        if !entry.backup.byo_s3 {
-            return Err(MarketplaceError::NoBackup(service.template.to_string()));
-        }
-        if self.services.backup_config(&service.id).await?.is_none() {
-            return Err(MarketplaceError::BackupNotConfigured(name.to_owned()));
-        }
-        let id = BackupId::parse(&self.ids.next("bak")).map_err(unavailable)?;
-        let now = self.clock.now();
-        let record = BackupRecord {
-            id: id.clone(),
-            service: service.id.clone(),
-            team: team.clone(),
-            object_key: format!(
-                "marketplace/{}/{}/{}.dump",
-                team.as_str(),
-                service.name.as_str(),
-                id.as_str()
-            ),
-            status: BackupStatus::Pending,
-            bytes: None,
-            created_at: now,
-            finished_at: None,
-            detail: None,
-        };
-        self.services.add_backup(record.clone()).await?;
-        self.services.change(team, &service.name, ServiceChange::Status(ServiceStatus::BackingUp)).await?;
-        Ok(record)
-    }
-
-    pub async fn restore(
-        &self,
-        team: &TeamId,
-        name: &str,
-        backup_id: &str,
-    ) -> Result<BackupRecord, MarketplaceError> {
-        let service = self.require(team, name).await?;
-        let entry = catalog_entry(&service.template)
-            .ok_or_else(|| MarketplaceError::UnknownTemplate(service.template.to_string()))?;
-        if !entry.backup.restore {
-            return Err(MarketplaceError::NoBackup(service.template.to_string()));
-        }
-        if self.services.backup_config(&service.id).await?.is_none() {
-            return Err(MarketplaceError::BackupNotConfigured(name.to_owned()));
-        }
-        let id =
-            BackupId::parse(backup_id).map_err(|_| MarketplaceError::NoBackupRecord(backup_id.to_owned()))?;
-        let record = self
-            .services
-            .find_backup(team, &id)
-            .await?
-            .ok_or_else(|| MarketplaceError::NoBackupRecord(backup_id.to_owned()))?;
-        if record.service != service.id {
-            return Err(MarketplaceError::NoBackupRecord(backup_id.to_owned()));
-        }
-        if record.status != BackupStatus::Complete {
-            return Err(MarketplaceError::BackupNotReady(backup_id.to_owned()));
-        }
-        self.services.change(team, &service.name, ServiceChange::Status(ServiceStatus::Restoring)).await?;
-        Ok(record)
-    }
-
-    pub async fn list_backups(
-        &self,
-        team: &TeamId,
-        name: &str,
-    ) -> Result<Vec<BackupRecord>, MarketplaceError> {
-        let service = self.require(team, name).await?;
-        Ok(self.services.backups(&service.id).await?)
-    }
-
     pub async fn mark_running(
         &self,
         team: &TeamId,
@@ -214,43 +145,20 @@ where
     ) -> Result<ShownService, MarketplaceError> {
         let changed = self
             .services
-            .change(team, &MarketplaceName::parse(name)?, ServiceChange::Server { server, port })
-            .await?
+            .change(team, &MarketplaceName::parse(name)?, ServiceChange::Started { server, port })
+            .await
+            .map_err(|error| not_now(name, error))?
             .ok_or_else(|| MarketplaceError::NoService(name.to_owned()))?;
         self.shown(team, changed).await
     }
 
-    pub async fn complete_backup(
-        &self,
-        team: &TeamId,
-        name: &str,
-        backup_id: &BackupId,
-        bytes: u64,
-    ) -> Result<BackupRecord, MarketplaceError> {
-        let service = self.require(team, name).await?;
-        let now = self.clock.now();
-        let updated = self
-            .services
-            .update_backup(
-                team,
-                &service.id,
-                backup_id,
-                weft_domain::marketplace::BackupUpdate {
-                    status: BackupStatus::Complete,
-                    bytes: Some(bytes),
-                    finished_at: Some(now),
-                    detail: None,
-                },
-            )
-            .await?
-            .ok_or_else(|| MarketplaceError::NoBackupRecord(backup_id.to_string()))?;
-        self.services.change(team, &service.name, ServiceChange::Status(ServiceStatus::Running)).await?;
-        Ok(updated)
-    }
-
+    /// The service as it stands now, work past its end over.
     async fn require(&self, team: &TeamId, name: &str) -> Result<MarketplaceService, MarketplaceError> {
         let parsed = MarketplaceName::parse(name)?;
-        self.services.find(team, &parsed).await?.ok_or_else(|| MarketplaceError::NoService(name.to_owned()))
+        let found = self.services.find(team, &parsed).await?;
+        let mut service = found.ok_or_else(|| MarketplaceError::NoService(name.to_owned()))?;
+        service.settle(self.clock.now());
+        Ok(service)
     }
 
     async fn project(&self, team: &TeamId, name: &str) -> Result<weft_domain::Project, MarketplaceError> {
@@ -275,6 +183,14 @@ pub fn backup_secret_context(
     access_key: &str,
 ) -> String {
     format!("marketplace-backup/{service}/{team}/{}/{}/{access_key}", place.endpoint, place.bucket)
+}
+
+/// A store's word on the service `name`, said of it by name.
+fn not_now(name: &str, error: MarketplaceStoreError) -> MarketplaceError {
+    match error {
+        MarketplaceStoreError::NotNow(status) => MarketplaceError::NotNow { name: name.to_owned(), status },
+        other => other.into(),
+    }
 }
 
 fn unavailable(error: impl std::fmt::Display) -> MarketplaceError {

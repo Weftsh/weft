@@ -4,21 +4,54 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sqlx::{Postgres, Transaction};
 use weft_domain::marketplace::{
-    BackupRecord, BackupStatus, MAX_SERVICES, MarketplaceBackupConfig, MarketplaceLink, MarketplaceName,
-    MarketplaceService, ServiceChange, ServiceStatus, TemplateId,
+    BackupRecord, MAX_SERVICES, MarketplaceBackupConfig, MarketplaceLink, MarketplaceName,
+    MarketplaceService, NewWork, ServiceChange, ServiceStatus, ServiceWork, TemplateId, WorkEnd,
 };
-use weft_domain::{BackupId, BucketPlace, EnvTarget, ProjectId, ServerId, ServiceId, TeamId, Timestamp};
+use weft_domain::{BackupId, EnvTarget, ProjectId, ServerId, ServiceId, ServiceWorkId, TeamId, Timestamp};
 use weft_ports::{MarketplaceStore, MarketplaceStoreError, NewLink, Relinked};
 
 use crate::marketplace_links::{held, links_of, read_link};
 use crate::{PgStores, corrupt};
 
-pub(super) type ServiceRow =
-    (String, String, String, String, String, Option<String>, Option<i32>, Vec<u8>, Option<String>, i64);
-pub(super) type BackupConfigRow =
-    (String, String, String, String, String, String, String, Vec<u8>, Option<String>, i64);
-pub(super) type BackupRow =
-    (String, String, String, String, String, Option<i64>, i64, Option<i64>, Option<String>);
+/// Reads each field of a row's struct from the column of its name.
+macro_rules! from_row {
+    ($row:ident: $($column:ident),+ $(,)?) => {
+        impl<'r> sqlx::FromRow<'r, sqlx::postgres::PgRow> for $row {
+            fn from_row(row: &'r sqlx::postgres::PgRow) -> Result<Self, sqlx::Error> {
+                Ok(Self { $($column: sqlx::Row::try_get(row, stringify!($column))?),+ })
+            }
+        }
+    };
+}
+pub(super) use from_row;
+
+pub(super) struct ServiceRow {
+    pub(super) id: String,
+    team: String,
+    name: String,
+    template: String,
+    status: String,
+    server: Option<String>,
+    port: Option<i32>,
+    work: Option<String>,
+    work_backup: Option<String>,
+    work_until: Option<i64>,
+    sealed_password: Vec<u8>,
+    detail: Option<String>,
+    created_at: i64,
+}
+
+from_row!(ServiceRow: id, team, name, template, status, server, port, work, work_backup, work_until, sealed_password,
+    detail, created_at);
+
+/// What `ServiceRow` reads, for `concat!` to join into a query's literal.
+macro_rules! service_columns {
+    () => {
+        "id, team, name, template, status, server, port, work, work_backup, work_until, sealed_password, detail, \
+         created_at"
+    };
+}
+pub(super) use service_columns;
 
 pub(super) fn unavailable(error: impl std::fmt::Display) -> MarketplaceStoreError {
     MarketplaceStoreError::Unavailable(error.to_string())
@@ -32,87 +65,85 @@ pub(super) fn millis(ts: Timestamp) -> Result<i64, MarketplaceStoreError> {
     i64::try_from(ts.as_millis()).map_err(|_| unavailable("the time is beyond what Postgres keeps"))
 }
 
-fn from_millis(value: i64) -> Result<Timestamp, MarketplaceStoreError> {
+pub(super) fn from_millis(value: i64) -> Result<Timestamp, MarketplaceStoreError> {
     let ms = u64::try_from(value).map_err(|_| bad(&format!("timestamp {value}")))?;
     Ok(Timestamp::from_millis(ms))
 }
 
 pub(super) fn read_service(
-    (id, team, name, template, status, server, port, sealed_password, detail, created_at): ServiceRow,
+    row: ServiceRow,
     links: BTreeSet<MarketplaceLink>,
 ) -> Result<MarketplaceService, MarketplaceStoreError> {
+    let work = match (row.work, row.work_backup, row.work_until) {
+        (Some(id), Some(backup), Some(until)) => Some(ServiceWork {
+            id: ServiceWorkId::parse(&id).map_err(|e| bad(&e))?,
+            backup: BackupId::parse(&backup).map_err(|e| bad(&e))?,
+            until: from_millis(until)?,
+        }),
+        (None, None, None) => None,
+        _ => return Err(bad(&format!("work of {}, part of it missing", row.id))),
+    };
+    let port = |p| u16::try_from(p).map_err(|_| bad(&format!("port {p}")));
     Ok(MarketplaceService {
-        id: ServiceId::parse(&id).map_err(|e| bad(&e))?,
-        team: TeamId::parse(&team).map_err(|e| bad(&e))?,
-        name: MarketplaceName::parse(&name).map_err(|e| bad(&e))?,
-        template: TemplateId::parse(&template).map_err(|e| bad(&e))?,
-        status: ServiceStatus::parse(&status).ok_or_else(|| bad(&format!("status {status}")))?,
-        server: server.map(|s| ServerId::parse(&s)).transpose().map_err(|e| bad(&e))?,
-        port: port.map(|p| u16::try_from(p).map_err(|_| bad(&format!("port {p}")))).transpose()?,
-        sealed_password,
+        id: ServiceId::parse(&row.id).map_err(|e| bad(&e))?,
+        team: TeamId::parse(&row.team).map_err(|e| bad(&e))?,
+        name: MarketplaceName::parse(&row.name).map_err(|e| bad(&e))?,
+        template: TemplateId::parse(&row.template).map_err(|e| bad(&e))?,
+        status: ServiceStatus::parse(&row.status).ok_or_else(|| bad(&format!("status {}", row.status)))?,
+        server: row.server.map(|s| ServerId::parse(&s)).transpose().map_err(|e| bad(&e))?,
+        port: row.port.map(port).transpose()?,
+        work,
+        sealed_password: row.sealed_password,
         links,
-        created_at: from_millis(created_at)?,
-        detail,
+        created_at: from_millis(row.created_at)?,
+        detail: row.detail,
     })
 }
 
-async fn write_status_fields(
+/// Ends the transaction: kept where something was done, else rolled back here, not on drop, as a dropped transaction's
+/// ROLLBACK waits for a task to send it, holding what it locked (CLAUDE.md, "Known fixes").
+pub(super) async fn ended<T>(
+    tx: Transaction<'_, Postgres>,
+    did: Result<Option<T>, MarketplaceStoreError>,
+) -> Result<Option<T>, MarketplaceStoreError> {
+    match did {
+        Ok(Some(did)) => tx.commit().await.map_err(unavailable).map(|()| Some(did)),
+        nothing => tx.rollback().await.map_err(unavailable).and(nothing),
+    }
+}
+
+/// Writes where a service stands: all of it but its links, its password and who it is.
+pub(super) async fn write_standing(
     tx: &mut Transaction<'_, Postgres>,
     service: &MarketplaceService,
 ) -> Result<(), MarketplaceStoreError> {
+    let work = service.work.as_ref();
     sqlx::query(
-        "UPDATE marketplace_services SET status = $2, server = $3, port = $4, detail = $5 \
-         WHERE id = $1 AND team = $6",
+        "UPDATE marketplace_services SET status = $3, server = $4, port = $5, detail = $6, work = $7, \
+         work_backup = $8, work_until = $9 WHERE id = $1 AND team = $2",
     )
     .bind(service.id.as_str())
+    .bind(service.team.as_str())
     .bind(service.status.as_str())
     .bind(service.server.as_ref().map(ServerId::as_str))
     .bind(service.port.map(i32::from))
     .bind(&service.detail)
-    .bind(service.team.as_str())
+    .bind(work.map(|work| work.id.as_str()))
+    .bind(work.map(|work| work.backup.as_str()))
+    .bind(work.map(|work| millis(work.until)).transpose()?)
     .execute(&mut **tx)
     .await
     .map_err(unavailable)?;
     Ok(())
 }
 
-pub(super) fn read_backup_config(
-    row: BackupConfigRow,
-) -> Result<MarketplaceBackupConfig, MarketplaceStoreError> {
-    let (service, team, endpoint, region, bucket, prefix, access_key, sealed_secret, schedule, connected_at) =
-        row;
-    Ok(MarketplaceBackupConfig {
-        service: ServiceId::parse(&service).map_err(|e| bad(&e))?,
-        team: TeamId::parse(&team).map_err(|e| bad(&e))?,
-        place: BucketPlace::parse(&endpoint, &region, &bucket, Some(&prefix)).map_err(|e| bad(&e))?,
-        access_key,
-        sealed_secret,
-        schedule,
-        connected_at: from_millis(connected_at)?,
-    })
-}
-
-pub(super) fn read_backup(row: BackupRow) -> Result<BackupRecord, MarketplaceStoreError> {
-    let (id, service, team, object_key, status, bytes, created_at, finished_at, detail) = row;
-    Ok(BackupRecord {
-        id: BackupId::parse(&id).map_err(|e| bad(&e))?,
-        service: ServiceId::parse(&service).map_err(|e| bad(&e))?,
-        team: TeamId::parse(&team).map_err(|e| bad(&e))?,
-        object_key,
-        status: BackupStatus::parse(&status).ok_or_else(|| bad(&format!("backup status {status}")))?,
-        bytes: bytes.map(|b| u64::try_from(b).map_err(|_| bad(&format!("bytes {b}")))).transpose()?,
-        created_at: from_millis(created_at)?,
-        finished_at: finished_at.map(from_millis).transpose()?,
-        detail,
-    })
-}
-
 impl MarketplaceStore for PgStores {
     async fn of_team(&self, team: &TeamId) -> Result<Vec<MarketplaceService>, MarketplaceStoreError> {
-        let rows: Vec<ServiceRow> = sqlx::query_as(
-            "SELECT id, team, name, template, status, server, port, sealed_password, detail, created_at \
-             FROM marketplace_services WHERE team = $1 ORDER BY name",
-        )
+        let rows: Vec<ServiceRow> = sqlx::query_as(concat!(
+            "SELECT ",
+            service_columns!(),
+            " FROM marketplace_services WHERE team = $1 ORDER BY name"
+        ))
         .bind(team.as_str())
         .fetch_all(&self.pool)
         .await
@@ -132,7 +163,7 @@ impl MarketplaceStore for PgStores {
         }
         rows.into_iter()
             .map(|row| {
-                let links = by_service.remove(&row.0).unwrap_or_default();
+                let links = by_service.remove(&row.id).unwrap_or_default();
                 read_service(row, links)
             })
             .collect()
@@ -143,10 +174,11 @@ impl MarketplaceStore for PgStores {
         team: &TeamId,
         name: &MarketplaceName,
     ) -> Result<Option<MarketplaceService>, MarketplaceStoreError> {
-        let row: Option<ServiceRow> = sqlx::query_as(
-            "SELECT id, team, name, template, status, server, port, sealed_password, detail, created_at \
-             FROM marketplace_services WHERE team = $1 AND name = $2",
-        )
+        let row: Option<ServiceRow> = sqlx::query_as(concat!(
+            "SELECT ",
+            service_columns!(),
+            " FROM marketplace_services WHERE team = $1 AND name = $2"
+        ))
         .bind(team.as_str())
         .bind(name.as_str())
         .fetch_optional(&self.pool)
@@ -155,7 +187,7 @@ impl MarketplaceStore for PgStores {
         let Some(row) = row else {
             return Ok(None);
         };
-        let links = links_of(&self.pool, &row.0).await?;
+        let links = links_of(&self.pool, &row.id).await?;
         Ok(Some(read_service(row, links)?))
     }
 
@@ -164,10 +196,11 @@ impl MarketplaceStore for PgStores {
         team: &TeamId,
         id: &ServiceId,
     ) -> Result<Option<MarketplaceService>, MarketplaceStoreError> {
-        let row: Option<ServiceRow> = sqlx::query_as(
-            "SELECT id, team, name, template, status, server, port, sealed_password, detail, created_at \
-             FROM marketplace_services WHERE team = $1 AND id = $2",
-        )
+        let row: Option<ServiceRow> = sqlx::query_as(concat!(
+            "SELECT ",
+            service_columns!(),
+            " FROM marketplace_services WHERE team = $1 AND id = $2"
+        ))
         .bind(team.as_str())
         .bind(id.as_str())
         .fetch_optional(&self.pool)
@@ -233,14 +266,14 @@ impl MarketplaceStore for PgStores {
         change: ServiceChange,
     ) -> Result<Option<MarketplaceService>, MarketplaceStoreError> {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        let Some(mut service) = held(&mut tx, team, name).await? else {
-            tx.rollback().await.map_err(unavailable)?;
-            return Ok(None);
+        let changed = match held(&mut tx, team, name).await {
+            Ok(Some(mut service)) => match service.apply(change) {
+                Ok(()) => write_standing(&mut tx, &service).await.map(|()| Some(service)),
+                Err(stands) => Err(MarketplaceStoreError::NotNow(stands)),
+            },
+            other => other,
         };
-        service.apply(change);
-        write_status_fields(&mut tx, &service).await?;
-        tx.commit().await.map_err(unavailable)?;
-        Ok(Some(service))
+        ended(tx, changed).await
     }
 
     async fn link(
@@ -276,15 +309,16 @@ impl MarketplaceStore for PgStores {
 
     async fn backup_config(
         &self,
+        team: &TeamId,
         service: &ServiceId,
     ) -> Result<Option<MarketplaceBackupConfig>, MarketplaceStoreError> {
-        crate::marketplace_backups::backup_config(self, service).await
+        crate::marketplace_backups::backup_config(self, team, service).await
     }
 
     async fn backup_configured_ids(
         &self,
         team: &TeamId,
-    ) -> Result<std::collections::BTreeSet<ServiceId>, MarketplaceStoreError> {
+    ) -> Result<BTreeSet<ServiceId>, MarketplaceStoreError> {
         crate::marketplace_backups::backup_configured_ids(self, team).await
     }
 
@@ -296,22 +330,48 @@ impl MarketplaceStore for PgStores {
         crate::marketplace_backups::clear_backup_config(self, team, service).await
     }
 
-    async fn add_backup(&self, backup: BackupRecord) -> Result<(), MarketplaceStoreError> {
-        crate::marketplace_backups::add_backup(self, backup).await
+    async fn begin(
+        &self,
+        team: &TeamId,
+        name: &MarketplaceName,
+        id: ServiceWorkId,
+        work: NewWork,
+        now: Timestamp,
+    ) -> Result<Option<MarketplaceService>, MarketplaceStoreError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let begun = crate::marketplace_work::begin(&mut tx, team, name, id, &work, now).await;
+        ended(tx, begun).await
     }
 
-    async fn backups(&self, service: &ServiceId) -> Result<Vec<BackupRecord>, MarketplaceStoreError> {
-        crate::marketplace_backups::backups(self, service).await
+    async fn finish(
+        &self,
+        team: &TeamId,
+        name: &MarketplaceName,
+        id: &ServiceWorkId,
+        end: WorkEnd,
+        now: Timestamp,
+    ) -> Result<Option<MarketplaceService>, MarketplaceStoreError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let finished = crate::marketplace_work::finish(&mut tx, team, name, id, end, now).await;
+        ended(tx, finished).await
     }
 
-    async fn update_backup(
+    async fn backups(
         &self,
         team: &TeamId,
         service: &ServiceId,
-        id: &BackupId,
-        update: weft_domain::marketplace::BackupUpdate,
-    ) -> Result<Option<BackupRecord>, MarketplaceStoreError> {
-        crate::marketplace_backups::update_backup(self, team, service, id, update).await
+    ) -> Result<Vec<BackupRecord>, MarketplaceStoreError> {
+        crate::marketplace_backups::backups(&self.pool, team, service).await
+    }
+
+    async fn backups_of_deleted(
+        &self,
+        team: &TeamId,
+        template: &TemplateId,
+    ) -> Result<Vec<BackupRecord>, MarketplaceStoreError> {
+        let mut left = crate::marketplace_backups::backups_of_deleted(&self.pool, team).await?;
+        left.retain(|record| record.template == *template);
+        Ok(left)
     }
 
     async fn find_backup(

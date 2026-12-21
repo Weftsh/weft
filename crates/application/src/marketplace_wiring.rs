@@ -186,7 +186,7 @@ where
         service: MarketplaceService,
     ) -> Result<ShownService, MarketplaceError> {
         let projects = self.projects.list(team).await.map_err(unavailable)?;
-        let has_backup_config = self.services.backup_config(&service.id).await?.is_some();
+        let has_backup_config = self.services.backup_config(team, &service.id).await?.is_some();
         Ok(Self::shown_with(&projects, service, has_backup_config))
     }
 

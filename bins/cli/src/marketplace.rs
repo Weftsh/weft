@@ -174,7 +174,13 @@ pub(crate) fn text(done: &MarketplaceDone) -> String {
         MarketplaceDone::Backups(list) if list.is_empty() => "No backups yet.".to_owned(),
         MarketplaceDone::Backups(list) => list
             .iter()
-            .map(|b| format!("{} — {} · {}", b.id, b.status, b.object_key))
+            .map(|b| {
+                let why = b.detail.as_deref().map(|why| format!(": {why}")).unwrap_or_default();
+                format!(
+                    "{} — {} · of {} · {}/{}{why}",
+                    b.id, b.status, b.service_name, b.bucket, b.object_key
+                )
+            })
             .collect::<Vec<_>>()
             .join("\n"),
         MarketplaceDone::Restoring(view) => {

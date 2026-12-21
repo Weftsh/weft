@@ -225,6 +225,7 @@ async fn keep_service<S: MarketplaceStore>(store: &S, n: u8, sealed: &[u8]) {
         status: ServiceStatus::Running,
         server: None,
         port: Some(5432),
+        work: None,
         sealed_password: sealed.to_vec(),
         links: Default::default(),
         created_at: Timestamp::from_millis(7),
@@ -291,7 +292,7 @@ impl<S: MarketplaceStore + SealedValues> Kind for BackupSecrets<'_, S> {
     }
 
     async fn read(&self, n: u8) -> Option<(Vec<u8>, String)> {
-        let mut held = self.0.backup_config(&service(n)).await.unwrap()?;
+        let mut held = self.0.backup_config(&team(1), &service(n)).await.unwrap()?;
         let sealed = std::mem::take(&mut held.sealed_secret);
         Some((sealed, format!("{held:?} {}", held.access_key)))
     }

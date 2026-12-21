@@ -168,12 +168,18 @@ pub struct MarketplaceServiceDeleted {
     pub kept: Vec<String>,
 }
 
-/// One backup record.
+/// One backup of a service, which the service may be deleted since.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct MarketplaceBackupView {
     pub id: String,
     pub service: String,
+    /// The service's name when it was made: another than the service asked about where that one was deleted, and its dump
+    /// can be restored into this one.
+    pub service_name: String,
+    /// The bucket it is in, at `object_key` below the service's prefix.
+    pub bucket: String,
     pub object_key: String,
+    /// `pending`, `complete` or `failed`.
     pub status: String,
     pub bytes: Option<u64>,
     pub created_at: u64,

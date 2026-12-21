@@ -2,11 +2,34 @@
 
 use std::fmt;
 
+use super::name::MarketplaceName;
+use super::template::TemplateId;
 use crate::ids::{BackupId, ServiceId, TeamId};
 use crate::{BucketPlace, Timestamp};
 
-/// Most completed backups the control plane lists per service (older ones remain in the bucket).
+/// The most dumps the control plane keeps record of for one service: past them it forgets the oldest, whose object stays in
+/// the team's bucket.
 pub const MAX_BACKUPS_KEPT: usize = 50;
+/// The most failed backups it keeps record of for one service.
+pub const MAX_FAILURES_KEPT: usize = 10;
+/// The most dumps it keeps record of for all the services a team has deleted.
+pub const MAX_BACKUPS_OF_DELETED: usize = 200;
+
+/// A SHA-256, as 64 lowercase hex digits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sha256Hex(String);
+
+impl Sha256Hex {
+    /// `None` for anything else.
+    pub fn parse(text: &str) -> Option<Self> {
+        let is_hex = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
+        (text.len() == 64 && text.bytes().all(is_hex)).then(|| Self(text.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
 
 /// Whether a template supports backups to the user's own S3-compatible bucket.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,46 +47,42 @@ impl BackupCapability {
     pub const FULL: Self = Self { byo_s3: true, scheduled: true, restore: true };
 }
 
-/// Where a backup stands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum BackupStatus {
-    Pending,
-    Complete,
-    Failed,
+/// What a finished backup left in the bucket. Whoever may write to that bucket may change it, and a restore runs what it
+/// holds as the database's own superuser: a server restores only what still has this digest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Dump {
+    pub bytes: u64,
+    pub sha256: Sha256Hex,
 }
 
-impl BackupStatus {
-    pub const fn as_str(self) -> &'static str {
+/// Where a backup stands. There is no complete one without what it left.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BackupState {
+    Pending,
+    Complete { dump: Dump, at: Timestamp },
+    Failed { why: String, at: Timestamp },
+}
+
+impl BackupState {
+    pub const fn as_str(&self) -> &'static str {
         match self {
             Self::Pending => "pending",
-            Self::Complete => "complete",
-            Self::Failed => "failed",
-        }
-    }
-
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "pending" => Some(Self::Pending),
-            "complete" => Some(Self::Complete),
-            "failed" => Some(Self::Failed),
-            _ => None,
+            Self::Complete { .. } => "complete",
+            Self::Failed { .. } => "failed",
         }
     }
 }
 
-impl fmt::Display for BackupStatus {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
-/// Fields to apply when completing or failing a backup record (scoped by team + service + id).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BackupUpdate {
-    pub status: BackupStatus,
-    pub bytes: Option<u64>,
-    pub finished_at: Option<Timestamp>,
-    pub detail: Option<String>,
+/// The records to forget, of `newest_first`: past the newest `dumps` complete ones, and past the newest `failures` that
+/// failed, apart, so that failing again and again never pushes out a dump someone may restore. Their objects stay in the
+/// team's own bucket, theirs to keep or remove. The one in hand is never forgotten.
+pub fn to_forget(newest_first: &[BackupRecord], dumps: usize, failures: usize) -> Vec<BackupId> {
+    let past = |kept: usize, of: fn(&BackupState) -> bool| {
+        newest_first.iter().filter(move |record| of(&record.state)).skip(kept).map(|record| record.id.clone())
+    };
+    past(dumps, |state| matches!(state, BackupState::Complete { .. }))
+        .chain(past(failures, |state| matches!(state, BackupState::Failed { .. })))
+        .collect()
 }
 
 /// BYO-S3 credentials for one service's backups: sealed at rest, never logged.
@@ -91,17 +110,52 @@ impl fmt::Debug for MarketplaceBackupConfig {
     }
 }
 
-/// One backup of a service, pointed at an object in the user's bucket.
+/// One backup of a service: the object it is in the team's bucket, and what it was of. It outlives the service, whose dump
+/// it is when the service is deleted by mistake.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BackupRecord {
     pub id: BackupId,
     pub service: ServiceId,
+    /// The service's name when it was made.
+    pub service_name: MarketplaceName,
+    pub template: TemplateId,
     pub team: TeamId,
-    /// Object key inside the configured bucket/prefix.
+    /// The bucket it was made to, which the service's config may name no longer.
+    pub place: BucketPlace,
+    /// Object key inside that bucket, under its prefix.
     pub object_key: String,
-    pub status: BackupStatus,
-    pub bytes: Option<u64>,
+    pub state: BackupState,
     pub created_at: Timestamp,
-    pub finished_at: Option<Timestamp>,
-    pub detail: Option<String>,
+}
+
+/// Why a backup cannot be restored into a service.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum CannotRestore {
+    #[error("it is {0}, and only a complete one can be restored")]
+    NotComplete(&'static str),
+    #[error("it is a backup of {0}, which is not what this service is")]
+    AnotherTemplate(TemplateId),
+    #[error(
+        "it is in the bucket {bucket} at {endpoint}, where this service's backups do not go: point them there first"
+    )]
+    AnotherBucket { bucket: String, endpoint: String },
+}
+
+impl BackupRecord {
+    /// Whether it can be restored into a service of `template` whose backups go to `place`, with the key for that bucket
+    /// and no other: its own service, or another of the team's in place of one that is gone.
+    pub fn restores_into(&self, template: &TemplateId, place: &BucketPlace) -> Result<(), CannotRestore> {
+        if !matches!(self.state, BackupState::Complete { .. }) {
+            return Err(CannotRestore::NotComplete(self.state.as_str()));
+        }
+        if self.template != *template {
+            return Err(CannotRestore::AnotherTemplate(self.template.clone()));
+        }
+        let of = |place: &BucketPlace| (place.endpoint.clone(), place.bucket.clone(), place.prefix.clone());
+        if of(&self.place) != of(place) {
+            let BucketPlace { endpoint, bucket, .. } = self.place.clone();
+            return Err(CannotRestore::AnotherBucket { bucket, endpoint });
+        }
+        Ok(())
+    }
 }

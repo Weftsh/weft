@@ -47,6 +47,7 @@ pub mod log_store;
 pub mod mailer;
 pub mod marketplace_links;
 pub mod marketplace_store;
+pub mod marketplace_work;
 pub mod message_auth;
 pub mod metric_store;
 pub mod move_store;

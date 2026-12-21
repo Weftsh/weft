@@ -4,7 +4,7 @@ use weft_domain::marketplace::{
     MAX_SERVICES, MarketplaceBackupConfig, MarketplaceName, MarketplaceService, ServiceChange, ServiceStatus,
     TemplateId,
 };
-use weft_domain::{BucketPlace, ServiceId, TeamId, Timestamp};
+use weft_domain::{BucketPlace, ServerId, ServiceId, TeamId, Timestamp};
 use weft_ports::{MarketplaceStore, MarketplaceStoreError};
 
 pub(crate) fn team(id: &str) -> TeamId {
@@ -24,6 +24,7 @@ pub fn service(team_id: &str, service_name: &str, id: &str) -> MarketplaceServic
         status: ServiceStatus::Provisioning,
         server: None,
         port: None,
+        work: None,
         sealed_password: vec![9, 9, 9],
         links: Default::default(),
         created_at: Timestamp::from_millis(1),
@@ -62,21 +63,20 @@ pub async fn refuses_a_name_the_team_has_and_a_service_past_its_limit(store: &im
     store.create(service("team_b", "one-more", "svc_b_ok")).await.unwrap();
 }
 
+/// Its server runs it.
+pub fn started() -> ServiceChange {
+    ServiceChange::Started { server: ServerId::parse("srv_1").unwrap(), port: 5432 }
+}
+
 pub async fn changes_a_service_as_it_is_held(store: &impl MarketplaceStore) {
+    let (ours, theirs, db) = (team("team_a"), team("team_b"), name("shop-db"));
     store.create(service("team_a", "shop-db", "svc_a1")).await.unwrap();
-    let changed = store
-        .change(&team("team_a"), &name("shop-db"), ServiceChange::Status(ServiceStatus::Running))
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(changed.status, ServiceStatus::Running);
-    assert_eq!(
-        store
-            .change(&team("team_b"), &name("shop-db"), ServiceChange::Status(ServiceStatus::Failed))
-            .await
-            .unwrap(),
-        None
-    );
+    let running = store.change(&ours, &db, started()).await.unwrap().unwrap();
+    assert_eq!((running.status, running.port), (ServiceStatus::Running, Some(5432)));
+    assert_eq!(store.change(&theirs, &db, ServiceChange::Stopped).await, Ok(None));
+    let again = store.change(&ours, &db, started()).await;
+    assert_eq!(again, Err(MarketplaceStoreError::NotNow(ServiceStatus::Running)), "it runs already");
+    assert_eq!(store.find(&ours, &db).await.unwrap(), Some(running));
 }
 
 pub async fn deletes_only_the_teams_own_service(store: &impl MarketplaceStore) {

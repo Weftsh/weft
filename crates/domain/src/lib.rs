@@ -276,8 +276,8 @@ pub use hygiene_parse::{
 pub use hygiene_sshd::sshd_takes_passwords;
 pub use idempotency::{IdempotencyKeyError, IdempotencyScope, KEY_KEPT_FOR, check_idempotency_key};
 pub use ids::{
-    BackgroundJobId, BackupId, InvalidId, JobId, MoveId, ProjectId, RevisionId, ServerId, ServiceId, TeamId,
-    UploadId,
+    BackgroundJobId, BackupId, InvalidId, JobId, MoveId, ProjectId, RevisionId, ServerId, ServiceId,
+    ServiceWorkId, TeamId, UploadId,
 };
 pub use image_config::ImageConfig;
 pub use images::{

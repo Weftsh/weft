@@ -74,7 +74,7 @@ pub(crate) const DELETE: Operation = Operation {
     cli: &["marketplace", "delete"],
     mcp_tool: "delete_marketplace_service",
     effect: Effect::OVERWRITES,
-    summary: "Delete a marketplace service and its backup config records",
+    summary: "Delete a marketplace service, but not its backups, which another service of its template can be restored from",
     inputs: &[SERVICE, DRY_RUN, NO_REDEPLOY],
 };
 
@@ -170,7 +170,7 @@ pub(crate) const BACKUPS: Operation = Operation {
     cli: &["marketplace", "backups"],
     mcp_tool: "list_marketplace_backups",
     effect: Effect::READS,
-    summary: "List backups for a marketplace service (newest first)",
+    summary: "List a marketplace service's backups, and those that deleted services of its template left (newest first)",
     inputs: &[SERVICE],
 };
 
@@ -182,6 +182,6 @@ pub(crate) const RESTORE: Operation = Operation {
     cli: &["marketplace", "restore"],
     mcp_tool: "restore_marketplace_service",
     effect: Effect::OVERWRITES.every_time().outside(),
-    summary: "One-click restore a marketplace service from a completed BYO-S3 backup",
+    summary: "Restore a marketplace service from a completed backup in its bucket, in place of what it holds",
     inputs: &[SERVICE, Input { name: "backup", summary: "Backup id (bak_…)", required: true, flag: false }],
 };

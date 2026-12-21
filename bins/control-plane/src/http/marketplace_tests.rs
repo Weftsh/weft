@@ -23,6 +23,7 @@ pub(super) async fn keep_service(state: &State, name: &str) {
         status: ServiceStatus::Running,
         server: Some(ServerId::parse("srv_1").unwrap()),
         port: Some(5432),
+        work: None,
         sealed_password: state.sealer.seal("pw", &password_context(&id)),
         links: Default::default(),
         created_at: Timestamp::from_millis(1),

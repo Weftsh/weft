@@ -59,3 +59,22 @@ environments were the default, and that nothing the project runs took the change
   so the activity log names the project.
 - They are project variables like any other, not write-only ones: `env pull` and `env export` give them out to whoever
   may read production's.
+
+## Changed 21 December 2026: one backup or restore at a time, and backups that outlive the service
+
+The same review found that a backup could begin while a restore was half done and be kept as a good one, that a late
+report could say `running` over a restore, that a server gone quiet left its service `backing_up` for good, that the
+records grew without end, and that deleting a service deleted the only way to its backups.
+
+- **Every step a service takes is in one table** (`weft_domain::marketplace::TRANSITIONS`), equal to
+  `specs/tla/ServiceOps.tla`'s by a test. One backup or restore is in hand at a time, begun under the service's row in the
+  transaction that writes the backup's record. It has an id its server answers with, and an end, six hours on: past it a
+  backup has failed and the service is as it was, and a restore has left the service failed. A word on any other work
+  is late and changes nothing. A service whose restore did not end is only restored again, never backed up.
+- **A backup's record says what it is of** (the service's name, its template, its bucket) and what it holds (its size and
+  its SHA-256: there is no complete backup without them). It outlives the service: a service of the same template,
+  whose backups go to the same bucket, lists it and can be restored from it. A service keeps the records of its newest 50
+  dumps and its newest 10 failures, apart, so that failing never pushes out a dump; a team keeps 200 dumps of services it
+  deleted. The objects stay in the team's bucket, which is theirs to clean.
+- **What this asks of the runtime**: a server stops a backup or a restore by the end it was told. The model's
+  `Outlives` shows what happens otherwise: the next one runs beside it.

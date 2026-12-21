@@ -15,7 +15,7 @@ use weft_contracts::{
     MarketplaceServiceView, ProvisionMarketplaceService, RestoreMarketplaceService, UnlinkMarketplaceService,
 };
 use weft_domain::TeamId;
-use weft_domain::marketplace::BackupRecord;
+use weft_domain::marketplace::{BackupRecord, BackupState};
 
 use super::Team;
 use super::env::{Again, redeploy};
@@ -66,15 +66,22 @@ pub(crate) fn view(shown: &ShownService) -> MarketplaceServiceView {
 }
 
 pub(crate) fn backup_view(record: &BackupRecord) -> MarketplaceBackupView {
+    let (bytes, finished_at, detail) = match &record.state {
+        BackupState::Pending => (None, None, None),
+        BackupState::Complete { dump, at } => (Some(dump.bytes), Some(at.as_millis()), None),
+        BackupState::Failed { why, at } => (None, Some(at.as_millis()), Some(why.clone())),
+    };
     MarketplaceBackupView {
         id: record.id.to_string(),
         service: record.service.to_string(),
+        service_name: record.service_name.to_string(),
+        bucket: record.place.bucket.clone(),
         object_key: record.object_key.clone(),
-        status: record.status.as_str().to_owned(),
-        bytes: record.bytes,
+        status: record.state.as_str().to_owned(),
+        bytes,
         created_at: record.created_at.as_millis(),
-        finished_at: record.finished_at.map(|t| t.as_millis()),
-        detail: record.detail.clone(),
+        finished_at,
+        detail,
     }
 }
 

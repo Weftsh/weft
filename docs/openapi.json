@@ -2178,8 +2178,12 @@
         "type": "object"
       },
       "MarketplaceBackupView": {
-        "description": "One backup record.",
+        "description": "One backup of a service, which the service may be deleted since.",
         "properties": {
+          "bucket": {
+            "description": "The bucket it is in, at `object_key` below the service's prefix.",
+            "type": "string"
+          },
           "bytes": {
             "format": "int64",
             "minimum": 0,
@@ -2216,13 +2220,20 @@
           "service": {
             "type": "string"
           },
+          "service_name": {
+            "description": "The service's name when it was made: another than the service asked about where that one was deleted, and its dump\ncan be restored into this one.",
+            "type": "string"
+          },
           "status": {
+            "description": "`pending`, `complete` or `failed`.",
             "type": "string"
           }
         },
         "required": [
           "id",
           "service",
+          "service_name",
+          "bucket",
           "object_key",
           "status",
           "created_at"
@@ -7455,7 +7466,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Delete a marketplace service and its backup config records",
+        "summary": "Delete a marketplace service, but not its backups, which another service of its template can be restored from",
         "tags": [
           "marketplace"
         ],
@@ -7648,7 +7659,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "List backups for a marketplace service (newest first)",
+        "summary": "List a marketplace service's backups, and those that deleted services of its template left (newest first)",
         "tags": [
           "marketplace"
         ],
@@ -7951,7 +7962,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "One-click restore a marketplace service from a completed BYO-S3 backup",
+        "summary": "Restore a marketplace service from a completed backup in its bucket, in place of what it holds",
         "tags": [
           "marketplace"
         ],

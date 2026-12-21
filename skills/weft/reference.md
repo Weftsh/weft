@@ -580,7 +580,7 @@ Provision an Available marketplace template on the team.
 
 ## `weft marketplace delete`
 
-Delete a marketplace service and its backup config records.
+Delete a marketplace service, but not its backups, which another service of its template can be restored from.
 
 - HTTP: `DELETE /v1/marketplace/services/{service}`
 - MCP tool: `delete_marketplace_service`
@@ -657,7 +657,7 @@ Start an on-demand backup to the service's BYO-S3 bucket.
 
 ## `weft marketplace backups`
 
-List backups for a marketplace service (newest first).
+List a marketplace service's backups, and those that deleted services of its template left (newest first).
 
 - HTTP: `GET /v1/marketplace/services/{service}/backups`
 - MCP tool: `list_marketplace_backups`
@@ -669,7 +669,7 @@ List backups for a marketplace service (newest first).
 
 ## `weft marketplace restore`
 
-One-click restore a marketplace service from a completed BYO-S3 backup.
+Restore a marketplace service from a completed backup in its bucket, in place of what it holds.
 
 - HTTP: `POST /v1/marketplace/services/{service}/restore`
 - MCP tool: `restore_marketplace_service`

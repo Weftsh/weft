@@ -12,15 +12,13 @@ use crate::projects::{NewProject, Projects};
 
 use super::{Marketplace, password_context};
 
+#[path = "marketplace_backups_tests.rs"]
+mod backups;
 #[path = "marketplace_wiring_tests.rs"]
 mod wiring;
 
 fn team() -> TeamId {
     TeamId::parse("team_a").unwrap()
-}
-
-fn other_team() -> TeamId {
-    TeamId::parse("team_b").unwrap()
 }
 
 struct World {
@@ -91,6 +89,7 @@ impl World {
             status: ServiceStatus::Running,
             server: Some(weft_domain::ServerId::parse("srv_1").unwrap()),
             port: Some(5432),
+            work: None,
             sealed_password,
             links: Default::default(),
             created_at: self.clock.now(),
@@ -178,48 +177,7 @@ fn delete_unsets_linked_env_vars() {
 }
 
 #[test]
-fn update_backup_refuses_cross_tenant_mutation() {
-    let world = World::new();
-    let seeded = world.seed_neon_service("shop-db");
-    let m = world.marketplace();
-    let backup = crate::ConfigureBackup {
-        endpoint: "https://s3.example.com".into(),
-        region: "auto".into(),
-        bucket: "backups".into(),
-        prefix: Some("weft".into()),
-        access_key: "AKIAEXAMPLE".into(),
-        secret: "secret-key-value".into(),
-        schedule: None,
-    };
-    block_on(m.configure_backup(&team(), "shop-db", backup)).unwrap();
-    let pending = block_on(m.backup(&team(), "shop-db")).unwrap();
-
-    let patch = weft_domain::marketplace::BackupUpdate {
-        status: weft_domain::marketplace::BackupStatus::Complete,
-        bytes: Some(1),
-        finished_at: Some(world.clock.now()),
-        detail: None,
-    };
-    let crossed =
-        block_on(world.services.update_backup(&other_team(), &seeded.id, &pending.id, patch.clone()))
-            .unwrap();
-    assert!(crossed.is_none(), "wrong team must not mutate another team's backup");
-
-    let wrong_service = block_on(world.services.update_backup(
-        &team(),
-        &ServiceId::parse("svc_nobody").unwrap(),
-        &pending.id,
-        patch,
-    ))
-    .unwrap();
-    assert!(wrong_service.is_none(), "wrong service must not mutate the backup");
-
-    let done = block_on(m.complete_backup(&team(), "shop-db", &pending.id, 42)).unwrap();
-    assert_eq!(done.status.as_str(), "complete");
-}
-
-#[test]
-fn links_database_url_and_starts_backup_for_seeded_service() {
+fn links_database_url() {
     let world = World::new();
     world.seed_shop();
     world.seed_neon_service("shop-db");
@@ -231,20 +189,4 @@ fn links_database_url_and_starts_backup_for_seeded_service() {
     let vars = crate::EnvVars { store: &world.env, sealer: &world.sealer, clock: &world.clock };
     let values = block_on(vars.values(&project.id, EnvTarget::Production)).unwrap();
     assert!(values.get("DATABASE_URL").unwrap().starts_with("postgres://weft:"));
-
-    let backup = crate::ConfigureBackup {
-        endpoint: "https://s3.example.com".into(),
-        region: "auto".into(),
-        bucket: "backups".into(),
-        prefix: Some("weft".into()),
-        access_key: "AKIAEXAMPLE".into(),
-        secret: "secret-key-value".into(),
-        schedule: None,
-    };
-    block_on(m.configure_backup(&team(), "shop-db", backup)).unwrap();
-    let pending = block_on(m.backup(&team(), "shop-db")).unwrap();
-    assert_eq!(pending.status.as_str(), "pending");
-    let done = block_on(m.complete_backup(&team(), "shop-db", &pending.id, 42)).unwrap();
-    assert_eq!(done.status.as_str(), "complete");
-    block_on(m.restore(&team(), "shop-db", pending.id.as_str())).unwrap();
 }

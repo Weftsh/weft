@@ -1,6 +1,6 @@
 use super::*;
 use crate::Timestamp;
-use crate::ids::{ServiceId, TeamId};
+use crate::ids::{ServerId, ServiceId, TeamId};
 
 #[test]
 fn catalog_ships_neon_coming_soon_with_runtime_ready_for_phase_two() {
@@ -52,13 +52,16 @@ fn a_change_moves_where_a_service_stands() {
         status: ServiceStatus::Provisioning,
         server: None,
         port: None,
+        work: None,
         sealed_password: vec![1, 2, 3],
         links: Default::default(),
         created_at: Timestamp::from_millis(0),
         detail: None,
     };
-    service.apply(ServiceChange::Status(ServiceStatus::Running));
-    assert_eq!(service.status, ServiceStatus::Running);
+    let started = ServiceChange::Started { server: ServerId::parse("srv_1").unwrap(), port: 5432 };
+    service.apply(started.clone()).unwrap();
+    assert_eq!((service.status, service.port), (ServiceStatus::Running, Some(5432)));
+    assert_eq!(service.apply(started), Err(ServiceStatus::Running), "one that runs does not start");
     assert_eq!(
         MarketplaceService::postgres_url("weft", "secret", "127.0.0.1", 5432, "neondb"),
         "postgres://weft:secret@127.0.0.1:5432/neondb"

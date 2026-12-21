@@ -10,7 +10,8 @@ use weft_domain::{EnvTarget, ProjectId, ServiceId, TeamId};
 use weft_ports::{MarketplaceStoreError, NewLink, Relinked, StoredEnv};
 
 use crate::PgStores;
-use crate::marketplace::{ServiceRow, bad, millis, read_service, unavailable};
+use crate::marketplace::{ServiceRow, bad, ended, millis, read_service, service_columns, unavailable};
+use crate::marketplace_backups::leave_backups;
 
 type Tx<'a> = Transaction<'a, Postgres>;
 
@@ -40,17 +41,18 @@ pub(super) async fn held(
     team: &TeamId,
     name: &MarketplaceName,
 ) -> Result<Option<MarketplaceService>, MarketplaceStoreError> {
-    let row: Option<ServiceRow> = sqlx::query_as(
-        "SELECT id, team, name, template, status, server, port, sealed_password, detail, created_at \
-         FROM marketplace_services WHERE team = $1 AND name = $2 FOR UPDATE",
-    )
+    let row: Option<ServiceRow> = sqlx::query_as(concat!(
+        "SELECT ",
+        service_columns!(),
+        " FROM marketplace_services WHERE team = $1 AND name = $2 FOR UPDATE"
+    ))
     .bind(team.as_str())
     .bind(name.as_str())
     .fetch_optional(&mut **tx)
     .await
     .map_err(unavailable)?;
     let Some(row) = row else { return Ok(None) };
-    let links = links_of(&mut **tx, &row.0).await?;
+    let links = links_of(&mut **tx, &row.id).await?;
     read_service(row, links).map(Some)
 }
 
@@ -65,12 +67,7 @@ pub(super) async fn link(
         Ok(Some(service)) => write(&mut tx, service, &link).await.map(Some),
         other => other.map(|_| None),
     };
-    // Rolled back here, not on drop: a dropped transaction's ROLLBACK waits for a task to send it, holding the service
-    // and the project (CLAUDE.md, "Known fixes").
-    match linked {
-        Ok(Some(linked)) => tx.commit().await.map_err(unavailable).map(|()| Some(linked)),
-        nothing => tx.rollback().await.map_err(unavailable).and(nothing),
-    }
+    ended(tx, linked).await
 }
 
 async fn write(
@@ -206,13 +203,14 @@ pub(super) async fn delete(
             .fetch_all(&mut *tx)
             .await
             .map_err(unavailable)?;
-    // Its links and what is kept of its backups go with the row.
+    // Its links and its bucket's key go with the row.
     sqlx::query("DELETE FROM marketplace_services WHERE id = $1 AND team = $2")
         .bind(service.id.as_str())
         .bind(team.as_str())
         .execute(&mut *tx)
         .await
         .map_err(unavailable)?;
+    leave_backups(&mut tx, team).await?;
     tx.commit().await.map_err(unavailable)?;
     taken.iter().map(|(project, target)| read_link(project, target)).collect::<Result<_, _>>().map(Some)
 }

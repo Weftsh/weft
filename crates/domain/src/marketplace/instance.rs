@@ -8,8 +8,9 @@ use crate::env::EnvTarget;
 use crate::ids::{ProjectId, ServerId, ServiceId, TeamId};
 
 use super::name::MarketplaceName;
-use super::status::ServiceStatus;
+use super::status::{ServiceEvent, ServiceStatus};
 use super::template::TemplateId;
+use super::work::ServiceWork;
 
 /// An environment variable value ready to inject into a linked project.
 #[derive(Clone, PartialEq, Eq)]
@@ -31,13 +32,13 @@ pub struct MarketplaceLink {
     pub target: EnvTarget,
 }
 
-/// One change to where a service stands, applied under the store's lock. Its links change with the variables they write,
-/// in one step of the store's own.
+/// What its server says of a service, applied under the store's lock where `TRANSITIONS` lets it. Its links change with the
+/// variables they write, and its backups and restores with their records, each in one step of the store's own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ServiceChange {
-    Status(ServiceStatus),
-    Server { server: ServerId, port: u16 },
+    Started { server: ServerId, port: u16 },
     Failed(String),
+    Stopped,
 }
 
 /// A team's provisioned marketplace service.
@@ -52,6 +53,8 @@ pub struct MarketplaceService {
     pub server: Option<ServerId>,
     /// Host port forwarded to the container.
     pub port: Option<u16>,
+    /// The backup or restore its server is running, if any.
+    pub work: Option<ServiceWork>,
     /// Database/role password (or equivalent), sealed; never logged.
     pub sealed_password: Vec<u8>,
     pub links: BTreeSet<MarketplaceLink>,
@@ -69,6 +72,7 @@ impl fmt::Debug for MarketplaceService {
             .field("status", &self.status)
             .field("server", &self.server)
             .field("port", &self.port)
+            .field("work", &self.work)
             .field("links", &self.links)
             .field("created_at", &self.created_at)
             .field("detail", &self.detail)
@@ -77,25 +81,23 @@ impl fmt::Debug for MarketplaceService {
 }
 
 impl MarketplaceService {
-    pub fn apply(&mut self, change: ServiceChange) {
+    /// Takes the change, or says where the service stands, which does not let it.
+    pub fn apply(&mut self, change: ServiceChange) -> Result<(), ServiceStatus> {
+        let event = match change {
+            ServiceChange::Started { .. } => ServiceEvent::Started,
+            ServiceChange::Failed(_) => ServiceEvent::Failed,
+            ServiceChange::Stopped => ServiceEvent::Stopped,
+        };
+        self.status = self.status.after(event).ok_or(self.status)?;
+        self.detail = None;
         match change {
-            ServiceChange::Status(status) => {
-                self.status = status;
-                if !matches!(status, ServiceStatus::Failed) {
-                    self.detail = None;
-                }
+            ServiceChange::Started { server, port } => {
+                (self.server, self.port) = (Some(server), Some(port));
             }
-            ServiceChange::Server { server, port } => {
-                self.server = Some(server);
-                self.port = Some(port);
-                self.status = ServiceStatus::Running;
-                self.detail = None;
-            }
-            ServiceChange::Failed(detail) => {
-                self.status = ServiceStatus::Failed;
-                self.detail = Some(detail);
-            }
+            ServiceChange::Failed(why) => self.detail = Some(why),
+            ServiceChange::Stopped => {}
         }
+        Ok(())
     }
 
     /// Connection string for Self-Hosted Neon / Postgres-shaped templates.

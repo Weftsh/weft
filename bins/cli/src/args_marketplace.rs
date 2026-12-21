@@ -23,7 +23,7 @@ pub enum MarketplaceCommand {
         /// Lowercase letters, digits and hyphens, up to 30
         name: String,
     },
-    /// Delete a marketplace service and its backup config records
+    /// Delete a marketplace service, but not its backups, which another service of its template can be restored from
     Delete {
         /// The marketplace service's name
         service: String,
@@ -74,12 +74,12 @@ pub enum MarketplaceCommand {
         /// The marketplace service's name
         service: String,
     },
-    /// List backups for a marketplace service (newest first)
+    /// List a marketplace service's backups, and those that deleted services of its template left (newest first)
     Backups {
         /// The marketplace service's name
         service: String,
     },
-    /// One-click restore a marketplace service from a completed BYO-S3 backup
+    /// Restore a marketplace service from a completed backup in its bucket, in place of what it holds
     Restore {
         /// The marketplace service's name
         service: String,

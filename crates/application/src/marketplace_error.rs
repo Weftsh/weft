@@ -1,6 +1,8 @@
 //! Marketplace errors.
 
-use weft_domain::marketplace::{MarketplaceName, MarketplaceNameError, TemplateIdError};
+use weft_domain::marketplace::{
+    CannotRestore, MarketplaceName, MarketplaceNameError, ServiceStatus, TemplateIdError,
+};
 use weft_domain::{BucketError, EnvName, EnvTarget, ProjectSlug};
 use weft_ports::MarketplaceStoreError;
 
@@ -42,10 +44,14 @@ pub enum MarketplaceError {
     NoBackup(String),
     #[error("configure BYO-S3 backup on `{0}` before backing up or restoring")]
     BackupNotConfigured(String),
-    #[error("the team has no backup `{0}` for that service")]
+    #[error("the team has no backup `{0}`")]
     NoBackupRecord(String),
-    #[error("backup `{0}` is not complete yet")]
-    BackupNotReady(String),
+    #[error("backup `{backup}` is of {of}, which the team still has: restore it into {of}")]
+    BackupOfAnother { backup: String, of: MarketplaceName },
+    #[error("backup `{backup}` cannot be restored into this service: {why}")]
+    CannotRestore { backup: String, why: CannotRestore },
+    #[error("{name} {}", stands(.status))]
+    NotNow { name: String, status: ServiceStatus },
     #[error("{0}")]
     Env(#[from] EnvVarError),
     #[error("the service password does not open: was WEFT_SECRET_KEY changed?")]
@@ -54,15 +60,29 @@ pub enum MarketplaceError {
     Unavailable(String),
 }
 
+/// Why nothing can begin on a service that stands so, and what to do.
+fn stands(status: &ServiceStatus) -> &'static str {
+    match status {
+        ServiceStatus::Provisioning => "is not running yet: try again once it is",
+        ServiceStatus::Running => "is running already",
+        ServiceStatus::BackingUp => "is being backed up: try again once that ends",
+        ServiceStatus::Restoring => "is being restored: try again once that ends",
+        ServiceStatus::Failed => {
+            "failed, so what it holds may be half of a restore: restore a backup into it first"
+        }
+        ServiceStatus::Stopped => "is stopped",
+    }
+}
+
 impl From<MarketplaceStoreError> for MarketplaceError {
     fn from(error: MarketplaceStoreError) -> Self {
         match error {
             MarketplaceStoreError::NameTaken(name) => Self::NameTaken(name),
             MarketplaceStoreError::TooMany => Self::TooMany,
-            // `link` says these of the project and the service they are about.
-            MarketplaceStoreError::VariableTaken { .. } | MarketplaceStoreError::NoProject => {
-                Self::Unavailable(error.to_string())
-            }
+            // Said by `link` and `not_now` of the project and the service they are about.
+            MarketplaceStoreError::VariableTaken { .. }
+            | MarketplaceStoreError::NoProject
+            | MarketplaceStoreError::NotNow(_) => Self::Unavailable(error.to_string()),
             MarketplaceStoreError::Unavailable(detail) => Self::Unavailable(detail),
         }
     }
