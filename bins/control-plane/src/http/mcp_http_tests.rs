@@ -148,20 +148,20 @@ async fn keyless_rate_limits_are_isolated_per_forwarded_ip() {
 }
 
 #[tokio::test]
-async fn mcp_keyless_keeps_node_version_strings_for_nextjs_dockerfile() {
+async fn mcp_keyless_passes_node_major_through_to_nextjs_dockerfile() {
     let app = router(state());
-    for version in ["18", "20"] {
+    for major in [20_u64, 22] {
         let asked = json!({
             "jsonrpc": "2.0", "id": 1, "method": "tools/call",
-            "params": {"name": "nextjs_dockerfile", "arguments": {"node_version": version}}
+            "params": {"name": "nextjs_dockerfile", "arguments": {"node_major": major}}
         });
         let answered = mcp_keyless(&app, &[], &asked).await;
-        assert_eq!(answered.status, StatusCode::OK, "{version}: {}", answered.body);
+        assert_eq!(answered.status, StatusCode::OK, "{major}: {}", answered.body);
         let body = answered.json();
         let text = body["result"]["content"][0]["text"].as_str().unwrap_or_default();
         assert!(
-            text.contains(&format!("FROM node:{version}-bookworm-slim")),
-            "node_version {version:?} must reach the Dockerfile, got: {text}"
+            text.contains(&format!("FROM node:{major}-alpine")),
+            "node_major {major} must reach the Dockerfile, got: {text}"
         );
     }
 }

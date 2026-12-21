@@ -1,6 +1,6 @@
 //! Keyless MCP tools: stateless Weft calculators and checkers at `/v1/mcp/keyless` (decision 0213).
 //! Each tool POSTs to the matching `/api/tools/*` route. Inputs declare an explicit JSON type — never
-//! heuristic string→number coercion (that broke `node_version: "20"` and numeric project names).
+//! heuristic string→number coercion (that mistyped string fields and numeric project names).
 
 use serde_json::{Map, Value, json};
 
@@ -155,27 +155,33 @@ pub const KEYLESS_TOOLS: &[KeylessTool] = &[
         inputs: &[
             KeylessInput {
                 name: "framework",
-                summary: "App framework (nextjs, astro, remix, nuxt, other)",
+                summary: "App framework (next, node, static, dockerfile, other)",
                 required: true,
                 json_type: JsonType::String,
             },
             KeylessInput {
-                name: "monthly_requests",
-                summary: "Expected monthly HTTP requests",
+                name: "productions",
+                summary: "Number of production apps (1–100)",
                 required: true,
                 json_type: JsonType::Number,
             },
             KeylessInput {
-                name: "has_database",
-                summary: "Whether the app uses a database",
-                required: false,
-                json_type: JsonType::Boolean,
-            },
-            KeylessInput {
-                name: "apps_on_server",
-                summary: "How many apps share this server (default 1)",
+                name: "previews",
+                summary: "Number of preview apps (0–500)",
                 required: false,
                 json_type: JsonType::Number,
+            },
+            KeylessInput {
+                name: "monthly_bandwidth_gb",
+                summary: "Monthly bandwidth in GB",
+                required: false,
+                json_type: JsonType::Number,
+            },
+            KeylessInput {
+                name: "database",
+                summary: "none or managed-postgres",
+                required: false,
+                json_type: JsonType::String,
             },
         ],
     },
@@ -186,20 +192,20 @@ pub const KEYLESS_TOOLS: &[KeylessTool] = &[
         method: Method::Post,
         inputs: &[
             KeylessInput {
-                name: "node_version",
-                summary: "Node major version as a string: \"18\", \"20\", or \"22\" (default \"22\")",
-                required: false,
-                json_type: JsonType::String,
-            },
-            KeylessInput {
                 name: "package_manager",
-                summary: "npm, pnpm, yarn, or bun (default npm)",
+                summary: "npm, pnpm, or yarn (default npm)",
                 required: false,
                 json_type: JsonType::String,
             },
             KeylessInput {
-                name: "app_dir",
-                summary: "App directory inside the repo (default .)",
+                name: "node_major",
+                summary: "Node major version: 20 or 22 (default 22)",
+                required: false,
+                json_type: JsonType::Number,
+            },
+            KeylessInput {
+                name: "output",
+                summary: "Output mode (standalone)",
                 required: false,
                 json_type: JsonType::String,
             },
@@ -210,20 +216,12 @@ pub const KEYLESS_TOOLS: &[KeylessTool] = &[
         summary: "Check custom-domain readiness for Weft (CNAME/ALIAS, CAA, HTTPS) (keyless)",
         path: "/api/tools/domain-check",
         method: Method::Post,
-        inputs: &[
-            KeylessInput {
-                name: "domain",
-                summary: "The custom hostname to check (e.g. www.example.com)",
-                required: true,
-                json_type: JsonType::String,
-            },
-            KeylessInput {
-                name: "project",
-                summary: "Weft project name the domain should reach (optional; always a string)",
-                required: false,
-                json_type: JsonType::String,
-            },
-        ],
+        inputs: &[KeylessInput {
+            name: "domain",
+            summary: "The custom hostname to check (e.g. www.example.com)",
+            required: true,
+            json_type: JsonType::String,
+        }],
     },
 ];
 
@@ -314,19 +312,20 @@ mod tests {
     }
 
     #[test]
-    fn node_version_stays_a_string_and_project_names_are_not_numbers() {
+    fn node_major_stays_a_number_and_package_manager_stays_a_string() {
         let dockerfile = find("nextjs_dockerfile").unwrap();
-        let body =
-            body_from_arguments(dockerfile, json!({"node_version": "20"}).as_object().unwrap()).unwrap();
-        assert_eq!(body["node_version"], json!("20"));
-
-        let domain = find("domain_check").unwrap();
         let body = body_from_arguments(
-            domain,
-            json!({"domain": "www.example.com", "project": "42"}).as_object().unwrap(),
+            dockerfile,
+            json!({"node_major": "20", "package_manager": "pnpm"}).as_object().unwrap(),
         )
         .unwrap();
-        assert_eq!(body["project"], json!("42"));
+        assert_eq!(body["node_major"], json!(20));
+        assert_eq!(body["package_manager"], json!("pnpm"));
+
+        let domain = find("domain_check").unwrap();
+        let body =
+            body_from_arguments(domain, json!({"domain": "www.example.com"}).as_object().unwrap()).unwrap();
+        assert_eq!(body["domain"], json!("www.example.com"));
     }
 
     #[test]
@@ -335,7 +334,7 @@ mod tests {
         for bad in ["NaN", "inf", "Infinity", "-inf"] {
             let err = body_from_arguments(
                 tool,
-                json!({"framework": "nextjs", "monthly_requests": bad}).as_object().unwrap(),
+                json!({"framework": "next", "productions": bad}).as_object().unwrap(),
             )
             .unwrap_err();
             assert!(err.contains("finite number"), "{bad}: {err}");
@@ -346,7 +345,8 @@ mod tests {
     fn schema_types_match_declared_json_types() {
         let tool = find("nextjs_dockerfile").unwrap();
         let schema = tool.as_mcp_tool();
-        assert_eq!(schema["inputSchema"]["properties"]["node_version"]["type"], "string");
+        assert_eq!(schema["inputSchema"]["properties"]["node_major"]["type"], "number");
+        assert_eq!(schema["inputSchema"]["properties"]["package_manager"]["type"], "string");
         let savings = find("vercel_savings").unwrap();
         assert_eq!(savings.as_mcp_tool()["inputSchema"]["properties"]["team_seats"]["type"], "number");
     }

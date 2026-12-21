@@ -177,7 +177,7 @@ fn only_keyless_listed(world: &mut Weft) {
 async fn calls_keyless(world: &mut Weft, tool: String) {
     let arguments = match tool.as_str() {
         "vercel_savings" => json!({"team_seats": "2", "monthly_bandwidth_gb": "50"}),
-        "vps_size" => json!({"framework": "astro", "monthly_requests": "10000"}),
+        "vps_size" => json!({"framework": "next", "productions": "1"}),
         "vercel_json_check" => json!({"vercel_json": "{}"}),
         "nextjs_dockerfile" => json!({}),
         "domain_check" => json!({"domain": "www.example.com"}),

@@ -28,7 +28,8 @@ duplicating the control plane or breaking OAuth 2.1 discovery?
   own IP rate-limit bucket. New keyless routes: `/api/tools/vps-size`, `/api/tools/nextjs-dockerfile`,
   `/api/tools/domain-check`.
 - **Typed keyless inputs.** Each keyless argument declares `string` / `number` / `boolean` / `json` in the MCP
-  schema; bodies are built from that type (no heuristic `"20"` → `20`). `node_version` must be a string.
+  schema; bodies are built from that type (string fields never become numbers; numbers may parse numeric
+  strings). Keyless tool argument names match the `/api/tools/*` handlers (e.g. `node_major`, `productions`).
 - **Tool annotations** (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) come from
   `weft_contracts::mcp_annotations`. Hints for clients and directory reviewers, never a security boundary.
 - **Discovery.** `GET /.well-known/mcp.json` names the authenticated URL, `keyless_url`, Host-aware `health`,
