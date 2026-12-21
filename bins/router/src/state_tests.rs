@@ -27,7 +27,9 @@ fn route() -> HostRoute {
 /// the load suite's wake storms (decision 0118).
 #[test]
 fn a_request_let_go_as_the_app_wakes_finds_the_replica_another_is_reading() {
-    for before in ["", r#""127.0.0.1:41000""#] {
+    // Replica strings differ in length so a same-second mtime (1s resolution on some filesystems) still
+    // counts as a change: equal-length `"…41000"` / `"…41001"` left `fresh` returning the held table.
+    for before in ["", r#""127.0.0.1:41""#] {
         let dir = weft_testkit::TempDir::new("router-state");
         let state = RouterState::new(dir.path());
         let route = route();

@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
 # Verifies a live Weft production deployment (marketing site, dashboard, API routes, static assets,
-# and optionally the recorded deployed commit SHA).
+# PostHog telemetry baked into weft.sh, and optionally the recorded deployed commit SHA).
 set -euo pipefail
 
 SITE_URL="${SITE_URL:-https://weft.sh}"
 APP_URL="${APP_URL:-https://app.weft.sh}"
+POSTHOG_HOST="${POSTHOG_HOST:-https://us.i.posthog.com}"
 EXPECTED_SHA="${EXPECTED_SHA:-}"
 DEPLOYED_FILE="${DEPLOYED_FILE:-/var/lib/weft-deploy/deployed}"
 RETRIES="${RETRIES:-15}"
 SLEEP_SECS="${SLEEP_SECS:-2}"
+
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=.github/deploy/posthog-key.sh
+source "$SCRIPT_DIR/posthog-key.sh"
 
 tmp_dir=$(mktemp -d)
 trap 'rm -rf "$tmp_dir"' EXIT
@@ -60,6 +65,83 @@ check_assets() {
   echo "ok: $count $label asset(s) returned 200"
 }
 
+# Fetches each page's /_astro/*.js into DIR and checks the baked PostHog key and site tags.
+check_site_posthog() {
+  local js_dir=$1
+  shift
+  local html asset name code bundle key keys csp flags_code
+  mkdir -p "$js_dir"
+
+  for html in "$@"; do
+    while IFS= read -r asset; do
+      [ -z "$asset" ] && continue
+      case "$asset" in
+        *.js) ;;
+        *) continue ;;
+      esac
+      name=$(basename "$asset")
+      code=$(curl -sS --max-time 10 -o "$js_dir/$name" -w '%{http_code}' "${SITE_URL}${asset}" || true)
+      if [ "$code" != 200 ]; then
+        echo "FAIL: GET ${SITE_URL}${asset} returned $code" >&2
+        return 1
+      fi
+    done < <(grep -oE '/_astro/[A-Za-z0-9._/-]+' "$html" | sort -u || true)
+  done
+
+  if ! compgen -G "$js_dir/*.js" > /dev/null; then
+    echo "FAIL: no /_astro/*.js bundles downloaded for PostHog checks" >&2
+    return 1
+  fi
+
+  keys=$(extract_posthog_keys_from_dir "$js_dir")
+  if [ -z "$keys" ]; then
+    echo "FAIL: no phc_… PostHog key baked into weft.sh /_astro/*.js" >&2
+    return 1
+  fi
+  while IFS= read -r key; do
+    [ -z "$key" ] && continue
+    if ! valid_posthog_key "$key"; then
+      echo "FAIL: baked PostHog key is malformed: ${key:0:80}" >&2
+      return 1
+    fi
+  done <<< "$keys"
+  key=$(printf '%s\n' "$keys" | head -n1)
+  echo "ok: baked PostHog key is well-formed (${#key} chars)"
+
+  bundle=$(cat "$js_dir"/*.js)
+  if ! printf '%s' "$bundle" | grep -Eq 'product:[[:space:]]*[`"'\''"]weft[`"'\''"]'; then
+    echo "FAIL: analytics bundle missing product:\"weft\"" >&2
+    return 1
+  fi
+  if ! printf '%s' "$bundle" | grep -Eq 'surface:[[:space:]]*[`"'\''"]site[`"'\''"]'; then
+    echo "FAIL: analytics bundle missing surface:\"site\"" >&2
+    return 1
+  fi
+  echo "ok: analytics bundle has product:\"weft\" and surface:\"site\""
+
+  csp=$(curl -sSI --max-time 10 "$SITE_URL/" | tr -d '\r' | awk 'BEGIN{IGNORECASE=1} /^content-security-policy:/{sub(/^[^:]*:[[:space:]]*/,""); print}')
+  if [ -n "$csp" ]; then
+    if echo "$csp" | grep -Eqi 'connect-src|default-src'; then
+      if ! echo "$csp" | grep -Fq 'us.i.posthog.com' || ! echo "$csp" | grep -Fq 'us-assets.i.posthog.com'; then
+        echo "FAIL: Content-Security-Policy on ${SITE_URL} blocks PostHog hosts" >&2
+        echo "  CSP: $csp" >&2
+        return 1
+      fi
+    fi
+  fi
+  echo "ok: no Content-Security-Policy on ${SITE_URL} blocks us.i.posthog.com / us-assets.i.posthog.com"
+
+  flags_code=$(curl -sS --max-time 15 -o "$tmp_dir/posthog-flags.json" -w '%{http_code}' \
+    -X POST -H 'content-type: application/json' \
+    -d "{\"token\":\"$key\",\"distinct_id\":\"weft-deploy-verify\",\"groups\":{}}" \
+    "${POSTHOG_HOST}/flags/?v=2" || true)
+  if [ "$flags_code" = 401 ]; then
+    echo "FAIL: PostHog /flags/?v=2 returned 401 for the baked public key" >&2
+    return 1
+  fi
+  echo "ok: PostHog /flags/?v=2 accepted the baked key (HTTP $flags_code)"
+}
+
 fetch_200 "${APP_URL}/healthz" "$tmp_dir/healthz" ok
 fetch_200 "${APP_URL}/" "$tmp_dir/app.html"
 fetch_200 "${APP_URL}/v1/openapi.json" "$tmp_dir/openapi.json"
@@ -84,6 +166,9 @@ fetch_200 "${SITE_URL}/docs/self-hosting" "$tmp_dir/self-hosting.html"
 
 check_assets "$SITE_URL" "$tmp_dir/site.html" '/_astro/[A-Za-z0-9._/-]+' "_astro"
 check_assets "$APP_URL" "$tmp_dir/app.html" '/_next/static/[A-Za-z0-9._/-]+' "_next/static"
+
+check_site_posthog "$tmp_dir/astro_js" \
+  "$tmp_dir/site.html" "$tmp_dir/pricing.html" "$tmp_dir/docs.html"
 
 check_post_rejected "${APP_URL}/v1/feedback"
 check_post_rejected "${APP_URL}/v1/client-errors"
