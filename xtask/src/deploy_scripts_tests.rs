@@ -87,11 +87,23 @@ struct Sandbox {
     site: PathBuf,
     keep: PathBuf,
     record: PathBuf,
+    caddyfile: PathBuf,
     shim_bin: PathBuf,
+    caddy_log: PathBuf,
+    systemctl_log: PathBuf,
+    with_caddy: bool,
 }
 
 impl Sandbox {
     fn new(label: &str) -> Self {
+        Self::build(label, false)
+    }
+
+    fn with_caddy(label: &str) -> Self {
+        Self::build(label, true)
+    }
+
+    fn build(label: &str, with_caddy: bool) -> Self {
         let root = temp_dir(label);
         let stage = root.join("stage");
         let live = root.join("live");
@@ -100,18 +112,36 @@ impl Sandbox {
         let site = live.join("site");
         let keep = root.join("state/previous");
         let record = root.join("state/deployed");
+        let caddyfile = live.join("etc/caddy/Caddyfile");
         let shim_bin = root.join("shims");
+        let caddy_log = root.join("caddy.log");
+        let systemctl_log = root.join("systemctl.log");
 
         std::fs::create_dir_all(&stage).expect("stage");
         std::fs::create_dir_all(&dash).expect("dash");
         std::fs::create_dir_all(&site).expect("site");
         std::fs::create_dir_all(&shim_bin).expect("shims");
+        std::fs::create_dir_all(caddyfile.parent().expect("caddy parent")).expect("caddy dir");
+        std::fs::create_dir_all(record.parent().expect("record parent")).expect("record dir");
 
         write_executable(&bin, "#!/bin/sh\necho old-bin\n");
         std::fs::write(dash.join("index.html"), "old-dash").expect("old dash");
         std::fs::write(site.join("index.html"), "old-site").expect("old site");
+        std::fs::write(&caddyfile, "old-caddy\n").expect("old caddy");
+        std::fs::write(&record, "20200101T000000Z oldcommit\n").expect("old deployed");
 
-        write_executable(&shim_bin.join("systemctl"), "#!/bin/sh\nexit 0\n");
+        let caddy_log_path = caddy_log.display().to_string();
+        write_executable(
+            &shim_bin.join("caddy"),
+            &format!(
+                "#!/bin/sh\necho \"$*\" >> '{caddy_log_path}'\nif [ \"$1\" = validate ]; then exit 0; fi\nexit 0\n"
+            ),
+        );
+        let systemctl_log_path = systemctl_log.display().to_string();
+        write_executable(
+            &shim_bin.join("systemctl"),
+            &format!("#!/bin/sh\necho \"$*\" >> '{systemctl_log_path}'\nexit 0\n"),
+        );
         write_executable(&shim_bin.join("journalctl"), "#!/bin/sh\nexit 0\n");
 
         // Build deploy.tgz containing new artifacts.
@@ -121,6 +151,9 @@ impl Sandbox {
         write_executable(&pkg.join("weft-control-plane"), "#!/bin/sh\necho new-bin\n");
         std::fs::write(pkg.join("dashboard/index.html"), "new-dash").expect("new dash");
         std::fs::write(pkg.join("site/index.html"), "new-site").expect("new site");
+        if with_caddy {
+            std::fs::write(pkg.join("Caddyfile"), "new-caddy\n").expect("new caddy");
+        }
 
         let tar_status = Command::new("tar")
             .args([
@@ -139,14 +172,27 @@ impl Sandbox {
         assert!(sha.status.success(), "sha256sum failed");
         std::fs::write(stage.join("deploy.tgz.sha256"), sha.stdout).expect("write sha256");
 
-        Self { root, stage, bin, dash, site, keep, record, shim_bin }
+        Self {
+            root,
+            stage,
+            bin,
+            dash,
+            site,
+            keep,
+            record,
+            caddyfile,
+            shim_bin,
+            caddy_log,
+            systemctl_log,
+            with_caddy,
+        }
     }
 
     fn run_install(&self, health_url: &str, commit: &str) -> Output {
         let script = repo_root().join(".github/deploy/install.sh");
         let path_env = format!("{}:{}", self.shim_bin.display(), std::env::var("PATH").unwrap_or_default());
-        Command::new("bash")
-            .arg(&script)
+        let mut cmd = Command::new("bash");
+        cmd.arg(&script)
             .arg(&self.stage)
             .arg(commit)
             .env("PATH", path_env)
@@ -159,8 +205,12 @@ impl Sandbox {
             .env("WEFT_DEPLOY_HEALTH_TRIES", "2")
             .env("WEFT_DEPLOY_HEALTH_SLEEP", "0")
             .env("WEFT_DEPLOY_OWNER", "")
-            .output()
-            .expect("run install.sh")
+            .env("WEFT_DEPLOY_SYSTEMCTL", self.shim_bin.join("systemctl"));
+        if self.with_caddy {
+            cmd.env("WEFT_DEPLOY_CADDYFILE", &self.caddyfile)
+                .env("WEFT_DEPLOY_CADDY_BIN", self.shim_bin.join("caddy"));
+        }
+        cmd.output().expect("run install.sh")
     }
 }
 
@@ -188,7 +238,11 @@ fn install_rejects_bad_checksum_without_touching_live_files() {
     assert!(!out.status.success(), "expected checksum mismatch to fail");
     assert_eq!(std::fs::read_to_string(box_env.site.join("index.html")).expect("site"), "old-site");
     assert_eq!(std::fs::read_to_string(box_env.dash.join("index.html")).expect("dash"), "old-dash");
-    assert!(!box_env.record.exists(), "deployed record must not be written on checksum failure");
+    assert_eq!(
+        std::fs::read_to_string(&box_env.record).expect("record"),
+        "20200101T000000Z oldcommit\n",
+        "deployed record must stay untouched on checksum failure"
+    );
 }
 
 #[test]
@@ -220,5 +274,62 @@ fn install_rolls_back_to_previous_deploy_when_unhealthy() {
     assert_eq!(std::fs::read_to_string(box_env.site.join("index.html")).expect("site"), "old-site");
     assert_eq!(std::fs::read_to_string(box_env.dash.join("index.html")).expect("dash"), "old-dash");
     assert!(std::fs::read_to_string(&box_env.bin).expect("bin").contains("old-bin"));
-    assert!(!box_env.record.exists(), "deployed record must not be written when rolled back");
+    assert_eq!(
+        std::fs::read_to_string(&box_env.record).expect("record"),
+        "20200101T000000Z oldcommit\n",
+        "deployed marker must be restored on rollback"
+    );
+}
+
+#[test]
+fn install_validates_installs_and_reloads_caddyfile_when_packed() {
+    let box_env = Sandbox::with_caddy("caddy-healthy");
+    let health = HealthServer::start("200 OK");
+
+    let out = box_env.run_install(&health.url, "caddycafe");
+    assert!(
+        out.status.success(),
+        "expected healthy caddy install: stderr={} stdout={}",
+        String::from_utf8_lossy(&out.stderr),
+        String::from_utf8_lossy(&out.stdout)
+    );
+    assert_eq!(std::fs::read_to_string(&box_env.caddyfile).expect("caddy"), "new-caddy\n");
+    let caddy_log = std::fs::read_to_string(&box_env.caddy_log).expect("caddy log");
+    assert!(
+        caddy_log.contains("validate --config") && caddy_log.contains("--adapter caddyfile"),
+        "caddy validate missing: {caddy_log}"
+    );
+    let systemctl_log = std::fs::read_to_string(&box_env.systemctl_log).expect("systemctl log");
+    assert!(systemctl_log.contains("reload caddy"), "caddy reload missing: {systemctl_log}");
+    let recorded = std::fs::read_to_string(&box_env.record).expect("record");
+    assert!(recorded.trim().ends_with(" caddycafe"), "unexpected record: {recorded}");
+}
+
+#[test]
+fn install_rolls_back_caddyfile_and_deployed_marker_when_unhealthy() {
+    let box_env = Sandbox::with_caddy("caddy-rollback");
+    let health = HealthServer::start("500 Internal Server Error");
+
+    let out = box_env.run_install(&health.url, "deadcadd");
+    assert!(!out.status.success(), "expected unhealthy caddy install to roll back");
+    assert_eq!(std::fs::read_to_string(&box_env.caddyfile).expect("caddy"), "old-caddy\n");
+    assert_eq!(std::fs::read_to_string(&box_env.record).expect("record"), "20200101T000000Z oldcommit\n");
+    assert_eq!(std::fs::read_to_string(box_env.site.join("index.html")).expect("site"), "old-site");
+    let systemctl_log = std::fs::read_to_string(&box_env.systemctl_log).expect("systemctl log");
+    let reloads = systemctl_log.lines().filter(|line| *line == "reload caddy").count();
+    assert!(reloads >= 2, "expected install + rollback reloads, got {reloads}: {systemctl_log}");
+}
+
+#[test]
+fn install_refuses_invalid_caddyfile_before_swapping_live_files() {
+    let box_env = Sandbox::with_caddy("caddy-invalid");
+    // Replace the caddy shim with one that fails validate.
+    write_executable(&box_env.shim_bin.join("caddy"), "#!/bin/sh\necho 'bad config' >&2\nexit 1\n");
+    let health = HealthServer::start("200 OK");
+
+    let out = box_env.run_install(&health.url, "badcfg01");
+    assert!(!out.status.success(), "expected caddy validate failure to abort");
+    assert_eq!(std::fs::read_to_string(box_env.site.join("index.html")).expect("site"), "old-site");
+    assert_eq!(std::fs::read_to_string(&box_env.caddyfile).expect("caddy"), "old-caddy\n");
+    assert_eq!(std::fs::read_to_string(&box_env.record).expect("record"), "20200101T000000Z oldcommit\n");
 }

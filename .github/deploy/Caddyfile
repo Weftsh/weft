@@ -1,12 +1,26 @@
-# Production reverse proxy for weft.sh on weft-sh.
-# Static marketing site from /var/www/weft-site; keyless /api/tools/* to weft-control-plane.
-#
-# Install: copy to /etc/caddy/Caddyfile (or import) and `systemctl reload caddy`.
-# Held by `cargo xtask check` (tools_proxy gate): every /api/tools/* path in llms.txt must
-# appear in weft-control-plane and in this file's /api/tools/* reverse_proxy.
+# weft.sh marketing site and app.weft.sh dashboard / control plane TLS. Sits behind nginx stream (SNI split) on
+# public 443, and behind nginx http on public 80. Caddy obtains and renews the Let's Encrypt certificates automatically.
+{
+	http_port 4080
+	https_port 4443
+	auto_https disable_redirects
+	servers {
+		protocols h1 h2
+	}
+}
 
-weft.sh {
-	encode gzip
+http://weft.sh, http://app.weft.sh {
+	bind 127.0.0.1
+	redir https://{host}{uri} 308
+}
+
+# The Astro marketing site (web/site dist/): directory format, URLs without trailing slashes.
+https://weft.sh {
+	bind 127.0.0.1
+	header {
+		Strict-Transport-Security "max-age=63072000"
+		X-Content-Type-Options nosniff
+	}
 
 	# Keyless marketing tools: served by weft-control-plane (Rust/Axum), not by static files.
 	handle /api/tools/* {
@@ -15,12 +29,18 @@ weft.sh {
 
 	handle {
 		root * /var/www/weft-site
-		try_files {path} {path}/ /index.html
-		file_server
+		@dotfiles path /.* */.*
+		respond @dotfiles 404
+		try_files {path} {path}/index.html {path}.html
+		file_server {
+			disable_canonical_uris
+		}
 	}
 }
 
-app.weft.sh {
-	encode gzip
+# The dashboard and control plane.
+https://app.weft.sh {
+	bind 127.0.0.1
+	header Strict-Transport-Security "max-age=63072000"
 	reverse_proxy 127.0.0.1:4700
 }

@@ -134,9 +134,12 @@ jobs:
           cp "target/$TARGET/release/weft-control-plane" dist/
           cp -a web/site/dist/. dist/site/
           cp -a web/dashboard/out/. dist/dashboard/
+          # Production Caddyfile (nginx-SNI topology + /api/tools/* → control plane); install.sh validates and reloads it.
+          cp .github/deploy/Caddyfile dist/Caddyfile
           tar -C dist -czf deploy.tgz .
           sha256sum deploy.tgz | tee deploy.tgz.sha256
           ls -l dist dist/site dist/dashboard | head -40
+          test -f dist/Caddyfile
 
       - name: SSH, strictly to weft-sh's known host key
         env:
@@ -175,8 +178,8 @@ jobs:
           scp "${opts[@]}" "root@$DEPLOY_HOST:/var/lib/weft-deploy/deployed" /tmp/weft-deployed
           DEPLOYED_FILE=/tmp/weft-deployed EXPECTED_SHA="$DEPLOY_SHA" bash .github/deploy/verify-live.sh
 
-      # A deploy that went out but fails the live check is put back: the control plane, dashboard and site kept in
-      # /var/lib/weft-deploy/previous by install.sh, the same way install.sh puts them back itself.
+      # A deploy that went out but fails the live check is put back: the control plane, dashboard, site, Caddyfile
+      # and deployed marker kept in /var/lib/weft-deploy/previous by install.sh, the same way install.sh puts them back.
       - name: Roll back to the previous deploy
         if: failure() && steps.deploy.outcome == 'success' && steps.health.outcome == 'failure'
         env:
@@ -190,6 +193,8 @@ jobs:
           bin=/usr/local/bin/weft-control-plane
           dash=/usr/local/share/weft/dashboard
           site=/var/www/weft-site
+          caddyfile=/etc/caddy/Caddyfile
+          deployed_file=/var/lib/weft-deploy/deployed
           test -x "$keep/weft-control-plane" && test -d "$keep/dashboard" && test -d "$keep/site"
           install -m 0755 -o root -g root "$keep/weft-control-plane" "$bin.new"
           mv -f "$bin.new" "$bin"
@@ -204,6 +209,16 @@ jobs:
           }
           swap_dir "$keep/dashboard" "$dash"
           swap_dir "$keep/site" "$site"
+          if [ -e "$keep/Caddyfile" ]; then
+            install -m 0644 -o root -g root "$keep/Caddyfile" "$caddyfile.new"
+            mv -f "$caddyfile.new" "$caddyfile"
+            systemctl reload caddy
+          fi
+          if [ -e "$keep/deployed" ]; then
+            cp -a "$keep/deployed" "$deployed_file"
+          else
+            rm -f "$deployed_file"
+          fi
           systemctl restart weft-control-plane
           for _ in $(seq 1 30); do
             if [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4700/healthz)" = 200 ] &&
