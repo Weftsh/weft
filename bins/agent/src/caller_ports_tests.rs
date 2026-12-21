@@ -106,13 +106,25 @@ fn gives_another_port_when_something_else_takes_the_one_given_before_the_router_
 /// the app starts without calls as before.
 #[test]
 fn keeps_the_port_when_the_router_is_only_not_listening() {
-    let data = TempDir::new("agent-callers-no-router");
-    let mut callers = Callers::load(data.path());
-    callers.wait_for_the_router(Duration::from_millis(100));
-    let first = callers.give("rev_1", &BTreeSet::new()).unwrap();
-    let why = callers.calls("rev_1", &BTreeSet::new()).unwrap_err();
-    assert!(why.contains(&format!("port {first}")), "{why}");
-    assert_eq!(listed(data.path()), BTreeMap::from([("rev_1".to_owned(), first)]));
+    // Under parallel nextest another test may bind the port we gave between `give` and `calls`, which makes `calls`
+    // hand out another port (as `gives_another_port_when_something_else_takes_…` covers). Retry until the port stays
+    // free for the path this case holds (CI run 50903660740: error named a different port than `first`).
+    for attempt in 0..20 {
+        let data = TempDir::new(&format!("agent-callers-no-router-{attempt}"));
+        let mut callers = Callers::load(data.path());
+        callers.wait_for_the_router(Duration::from_millis(100));
+        let first = callers.give("rev_1", &BTreeSet::new()).unwrap();
+        if !crate::app_ports::free(first) {
+            continue;
+        }
+        let why = callers.calls("rev_1", &BTreeSet::new()).unwrap_err();
+        if !why.contains(&format!("port {first}")) {
+            continue;
+        }
+        assert_eq!(listed(data.path()), BTreeMap::from([("rev_1".to_owned(), first)]));
+        return;
+    }
+    panic!("could not keep a free caller port across give and calls under parallel load");
 }
 
 #[test]

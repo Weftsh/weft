@@ -374,6 +374,9 @@ down gets paid for again.
   listeners on kernel-picked ports, each held 10 s; two such ports asked for one after the other could even be the same.
   A test's own listener takes its port from `weft_testkit::free_port` or `free_ports`, below the ephemeral range, as the
   agent picks an app's.
+- `keeps_the_port_when_the_router_is_only_not_listening` failed on CI (`assert` on `port {first}` while the error named
+  another): under parallel nextest something else bound the caller port between `give` and `calls`, so `calls` gave
+  another port as when something takes it. The test retries until the free-port path holds (`caller_ports_tests.rs`).
 - A router sent SIGTERM seemed to take 1 to 2 s to go (`while kill -0 $pid`), with or without requests to finish: in
   this cloud sandbox an exited process stays a zombie until it is reaped, and `kill -0` still finds it. Time an exit by
   `/proc/<pid>/stat`'s state reaching `Z` (18 ms for the router).
