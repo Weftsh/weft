@@ -9,3 +9,4 @@ Feature: weft.sh UI and API guardrails
     And no page request answered 4xx or 5xx
     And the console held no error and no page threw
     And no page scrolls sideways at the guardrail widths
+    And no visible prose holds a Markdown backtick

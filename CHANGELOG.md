@@ -14,6 +14,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Marketing site
 
+- Marketing pages never show raw Markdown backticks in prose: content strings and the site-wide guardrails
+  refuse `` `inline code` `` left in copy (use real `<code>` instead).
 - New `/starter` page for the Weft Nx monorepo starter (`Weftsh/weft-starter`): three apps (Vite + React web on
   nginx ports 80/8080, Hono API, BullMQ `worker_only`), seven bounded packages, architecture gates, Marketplace
   env vars, a `weft login` / `projects create` / `deploy` quick start, and the pre-wired GitHub Actions → Weft

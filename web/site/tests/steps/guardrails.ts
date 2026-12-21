@@ -19,13 +19,21 @@ const GUARD_PATHS = [...PATHS, CALC];
 interface Tour {
   health: PageHealth;
   uaButtons: string[];
+  proseBackticks: string[];
 }
 
 const tour: { current: Tour | undefined } = { current: undefined };
 
+/** Elements whose text may hold backticks (code, markup, form controls). */
+const CODE_OR_RAW = new Set(["PRE", "CODE", "KBD", "SAMP", "SCRIPT", "STYLE", "TEXTAREA", "NOSCRIPT"]);
+
+/** Markdown inline-code span or a stray backtick in rendered prose (PR #88 Round 2). */
+const PROSE_BACKTICK = /`[^`\n]+`|`/;
+
 When("a visitor opens each marketing and tools page under the guardrails", async ({ page }) => {
   const health = watchPage(page);
   const uaButtons: string[] = [];
+  const proseBackticks: string[] = [];
   for (const path of GUARD_PATHS) {
     await page.goto(path, { waitUntil: "networkidle" });
     // Calculator restores URL state and POSTs; wait for its status line when on that page.
@@ -41,8 +49,11 @@ When("a visitor opens each marketing and tools page under the guardrails", async
     for (const finding of await uaStyledButtons(page)) {
       uaButtons.push(`${path}: ${finding.html} (bg=${finding.backgroundColor}, border=${finding.borderTopStyle})`);
     }
+    for (const finding of await proseBacktickFindings(page)) {
+      proseBackticks.push(`${path}: ${finding}`);
+    }
   }
-  tour.current = { health, uaButtons };
+  tour.current = { health, uaButtons, proseBackticks };
 });
 
 Then("no visible button uses the browser's default face", () => {
@@ -68,6 +79,45 @@ Then("no page scrolls sideways at the guardrail widths", async ({ page }) => {
     await assertNoHorizontalOverflow(page, GUARDRAIL_VIEWPORTS);
   }
 });
+
+Then("no visible prose holds a Markdown backtick", () => {
+  expect(tour.current, "the guardrails When ran").toBeDefined();
+  expect(tour.current!.proseBackticks, "Markdown backticks in prose outside code/raw").toEqual([]);
+});
+
+/** Visible text nodes outside code/raw containers that still hold a Markdown backtick. */
+async function proseBacktickFindings(page: Page): Promise<string[]> {
+  return page.evaluate(
+    ({ codeOrRaw, patternSource }) => {
+      const pattern = new RegExp(patternSource);
+      const skip = new Set(codeOrRaw);
+      const out: string[] = [];
+      const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      let node: Node | null = walk.nextNode();
+      while (node) {
+        const text = node.textContent ?? "";
+        if (text.includes("`")) {
+          let el = node.parentElement;
+          let inside = false;
+          while (el) {
+            if (skip.has(el.tagName)) {
+              inside = true;
+              break;
+            }
+            el = el.parentElement;
+          }
+          if (!inside && pattern.test(text)) {
+            const snippet = text.trim().replace(/\s+/g, " ").slice(0, 80);
+            out.push(`\`${snippet}\``);
+          }
+        }
+        node = walk.nextNode();
+      }
+      return out;
+    },
+    { codeOrRaw: [...CODE_OR_RAW], patternSource: PROSE_BACKTICK.source },
+  );
+}
 
 /** Exported for unit-style reuse in other site steps if needed. */
 export async function collectUaButtons(page: Page, path: string): Promise<string[]> {
