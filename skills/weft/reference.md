@@ -764,7 +764,7 @@ Show one project and its URL.
 
 ## `weft projects update`
 
-Change a project's settings: where it lives, its production branch and its build settings apply from its next deploy, when it freezes at once.
+Change a project's settings: where it lives, its production branch and its build settings apply from its next deploy, when it freezes at once, and whether branch previews deploy.
 
 - HTTP: `PUT /v1/projects/{name}`
 - MCP tool: `update_project`
@@ -783,6 +783,7 @@ Change a project's settings: where it lives, its production branch and its build
 | `dev_command` | optional | The project's own development command for weft dev, used where the repository's vercel.json sets none; "" clears it |
 | `dockerfile_path` | optional | Relative Dockerfile path inside the project (such as ci_cd/Dockerfile), or `none` to skip root Dockerfile detection and use native framework detection; "" clears it |
 | `node_version` | optional | Node version for builds (20, 22.x, 22.14.0, lts/*); wins over engines.node, .nvmrc and .node-version. Omit or "" / auto for auto-detect (repo pin, else Node 22 LTS) |
+| `branch_previews_enabled` | optional | Whether pushes and pull requests to non-production branches create preview deployments: on or off (default on). Production branch pushes always deploy |
 
 ## `weft projects delete`
 

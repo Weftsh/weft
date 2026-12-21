@@ -58,6 +58,19 @@ fn deploys_main_to_production_unless_the_project_names_another_branch() {
 }
 
 #[test]
+fn branch_previews_default_to_on_and_turn_off() {
+    let world = World::new();
+    let shop = block_on(world.projects().create(&team(), &new("shop", "acme/shop"))).unwrap();
+    assert!(shop.branch_previews_enabled);
+    assert!(shop.deploys_push_of("feature"));
+    let off = block_on(world.projects().set_branch_previews_enabled(&team(), "shop", false)).unwrap();
+    assert!(!off.branch_previews_enabled);
+    assert!(!off.deploys_push_of("feature"));
+    assert!(off.deploys_push_of("main"));
+    assert!(!block_on(world.projects().get(&team(), "shop")).unwrap().branch_previews_enabled);
+}
+
+#[test]
 fn keeps_the_vercel_project_a_project_was_imported_from() {
     let world = World::new();
     let shop = block_on(world.projects().create(&team(), &new("shop", "acme/shop"))).unwrap();

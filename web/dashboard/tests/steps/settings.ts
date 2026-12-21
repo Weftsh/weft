@@ -190,6 +190,34 @@ Then("the API says {string} uses Node version {string}", async ({ request }, nam
   expect(await buildOf(request, name)).toEqual({ node_version: version });
 });
 
+When("I turn off branch previews", async ({ page }) => {
+  await page.getByRole("button", { name: "Turn off branch previews" }).click();
+  await expect(page.getByRole("listitem", { name: "Branch previews" })).toContainText(
+    "Off: only main deploys on push.",
+  );
+});
+
+When("I turn on branch previews", async ({ page }) => {
+  await page.getByRole("button", { name: "Turn on branch previews" }).click();
+  await expect(page.getByRole("listitem", { name: "Branch previews" })).toContainText(
+    "On: every other branch gets a preview on push.",
+  );
+});
+
+Then("the API says {string} has branch previews on", async ({ request }, name: string) => {
+  const project = (await asOperator(request, "GET", `/v1/projects/${name}`)) as {
+    branch_previews_enabled?: boolean;
+  };
+  expect(project.branch_previews_enabled).not.toBe(false);
+});
+
+Then("the API says {string} has branch previews off", async ({ request }, name: string) => {
+  const project = (await asOperator(request, "GET", `/v1/projects/${name}`)) as {
+    branch_previews_enabled?: boolean;
+  };
+  expect(project.branch_previews_enabled).toBe(false);
+});
+
 Then("the Node version override fits desktop and phone widths", async ({ page }) => {
   for (const width of [1280, 375] as const) {
     await page.setViewportSize({ width, height: width === 1280 ? 800 : 844 });

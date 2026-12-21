@@ -78,6 +78,17 @@ impl ProjectStore for MemoryProjects {
         Ok(true)
     }
 
+    async fn set_branch_previews_enabled(
+        &self,
+        project: &ProjectId,
+        enabled: bool,
+    ) -> Result<bool, ProjectStoreError> {
+        let mut projects = lock(&self.0);
+        let Some(found) = projects.values_mut().find(|p| p.id == *project) else { return Ok(false) };
+        found.branch_previews_enabled = enabled;
+        Ok(true)
+    }
+
     async fn set_access(
         &self,
         project: &ProjectId,

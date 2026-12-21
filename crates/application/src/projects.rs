@@ -100,6 +100,7 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
             freeze: weft_domain::FreezePolicy::default(),
             firewall: weft_domain::Firewall::default(),
             production_branch,
+            branch_previews_enabled: true,
             build,
             imported_from: None,
             created_at: self.clock.now(),
@@ -237,6 +238,21 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
         if !self.store.set_freeze(&project.id, project.freeze).await? {
             return Err(ProjectError::NotFound(name.to_owned()));
         }
+        Ok(project)
+    }
+
+    /// Turns branch preview deployments on or off for pushes and pull requests to non-production branches.
+    pub async fn set_branch_previews_enabled(
+        &self,
+        team: &TeamId,
+        name: &str,
+        enabled: bool,
+    ) -> Result<Project, ProjectError> {
+        let mut project = self.get(team, name).await?;
+        if !self.store.set_branch_previews_enabled(&project.id, enabled).await? {
+            return Err(ProjectError::NotFound(name.to_owned()));
+        }
+        project.branch_previews_enabled = enabled;
         Ok(project)
     }
 }
