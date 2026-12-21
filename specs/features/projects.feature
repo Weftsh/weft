@@ -5,13 +5,14 @@ Feature: Projects
   Background:
     Given the control plane is running
 
-  Scenario: A new project gets its own production URL
+  Scenario: A new project gets its own scoped production URL
     When I run `weft projects create shop --repo Acme/Shop`
     Then the command succeeds
-    And it prints "https://shop.weft.test"
+    And it prints "https://shop-1757ems0.weft.test"
     And it prints "acme/shop"
+    And it does not print "https://shop.weft.test"
 
-  Scenario: Two projects cannot share a name, because a name is the project's address
+  Scenario: Two projects in one team cannot share a name
     Given I ran `weft projects create shop --repo acme/shop`
     When I run `weft projects create shop --repo acme/other`
     Then the command fails with exit code 6

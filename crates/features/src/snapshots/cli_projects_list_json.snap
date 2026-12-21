@@ -10,7 +10,7 @@ exit 0
     "name": "blog",
     "repo": "acme/blog",
     "production_branch": "main",
-    "url": "https://blog.weft.test",
+    "url": "https://blog-26usdws0.weft.test",
     "freeze": {
       "previews": "default",
       "production": "default",
@@ -24,7 +24,7 @@ exit 0
     "name": "shop",
     "repo": "acme/shop",
     "production_branch": "main",
-    "url": "https://shop.weft.test",
+    "url": "https://shop-1757ems0.weft.test",
     "freeze": {
       "previews": "default",
       "production": "default",

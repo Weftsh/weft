@@ -110,6 +110,7 @@ async fn caller_port(world: &Weft, revision: &str) -> u16 {
 
 /// What `project`'s `side` is answered when it calls `host` at `path`, as its network brings the call to the router.
 async fn call(world: &Weft, project: &str, side: &str, host: &str, path: &str) -> (u16, String) {
+    let host = super::hosts::scoped_host(world, host).await;
     let (_, revision) = revision(world, project, side).await;
     let port = caller_port(world, &revision).await;
     let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
@@ -194,11 +195,15 @@ async fn was_told(world: &mut Weft, project: String, caller: String) {
         CallerClaims::new(&TeamId::first(), &caller, &Side::Production, &claims.aud, claims.iat * 1000);
     assert_eq!(claims, expected);
     assert_eq!(claims.exp - claims.iat, IDENTITY_SECONDS);
-    assert!(claims.aud.starts_with(&format!("{project}.")), "told for another app: {claims:?}");
+    assert!(
+        claims.aud.starts_with(&format!("{project}-")) || claims.aud.starts_with(&format!("{project}.")),
+        "told for another app: {claims:?}"
+    );
 }
 
 #[when(regex = r#"^a visitor opens "([^"]+)" saying it is (\S+)'s production calling$"#)]
 async fn a_visitor_says_it_calls(world: &mut Weft, url: String, caller: String) {
+    let url = super::hosts::scoped_url(world, &url).await;
     let host = url.split('/').next().unwrap_or_default();
     let caller = ProjectSlug::parse(&caller).unwrap();
     let claims = CallerClaims::new(&TeamId::first(), &caller, &Side::Production, host, 0);
@@ -222,6 +227,7 @@ async fn a_visitor_gets(world: &mut Weft, status: u16, url: String) {
 #[then(regex = r"^the name (\S+) is not in the zone$")]
 async fn not_in_the_zone(world: &mut Weft, name: String) {
     use weft_ports::Dns as _;
+    let name = super::hosts::scoped_host(world, &name).await;
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     let dns = weft_adapter_fakes::MemoryDns::default();
     weft_control_plane::names::publish_once(state, &dns, false).await.unwrap();

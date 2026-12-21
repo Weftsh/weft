@@ -2,10 +2,14 @@
 
 use std::fmt;
 
-/// Longest project slug. Leaves room for a branch label inside one 63-character DNS label.
+use crate::ids::ProjectId;
+
+/// Longest project slug. Leaves room for a branch label and a scope inside one 63-character DNS label.
 pub const MAX_PROJECT_LEN: usize = 30;
-/// Longest branch label: 63 (DNS label limit) - 30 (project) - 2 (`--` separator).
-pub const MAX_BRANCH_LEN: usize = 31;
+/// Longest branch label: 63 (DNS label limit) - 30 (project) - 1 (`-`) - 8 (scope) - 2 (`--` separator).
+pub const MAX_BRANCH_LEN: usize = 22;
+/// Characters of a project's scope in its free host (decision 0194).
+pub const SCOPE_LEN: usize = 8;
 /// The separator between branch and project in a preview label. Neither part may contain it.
 pub const SEPARATOR: &str = "--";
 
@@ -112,6 +116,27 @@ impl fmt::Display for BranchLabel {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
     }
+}
+
+/// Eight DNS-safe characters derived from a project id, so two teams' projects of the same name get
+/// different free hosts (decision 0194). Taken from the id's suffix when it is long enough; otherwise a
+/// short hash of the whole id, padded, so test ids such as `prj_1` stay stable and distinct.
+pub fn project_scope(id: &ProjectId) -> String {
+    let raw = id.as_str().strip_prefix("prj_").unwrap_or(id.as_str());
+    let cleaned: String =
+        raw.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_lowercase()).collect();
+    if cleaned.len() >= SCOPE_LEN {
+        return cleaned.chars().take(SCOPE_LEN).collect();
+    }
+    let mut out = cleaned;
+    out.push_str(&short_hash(id.as_str()));
+    out.push_str("00000000");
+    out.chars().take(SCOPE_LEN).collect()
+}
+
+/// Whether `scope` is exactly what [`project_scope`] produces: eight lowercase letters or digits.
+pub fn is_project_scope(scope: &str) -> bool {
+    scope.len() == SCOPE_LEN && scope.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
 }
 
 /// Six base-36 characters of FNV-1a over the input: stable across builds and platforms.

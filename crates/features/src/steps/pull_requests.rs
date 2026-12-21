@@ -53,12 +53,14 @@ pub(super) async fn comments_once(
 
 #[then(regex = r#"^pull request #(\d+) has one comment from Weft saying "([^"]+)"$"#)]
 async fn one_comment_saying(world: &mut Weft, number: u64, text: String) {
+    let text = super::hosts::scoped_text(world, &text).await;
     let comments = comments_once(world, number, |c| c.len() == 1 && c[0].contains(&text)).await;
     assert!(comments.len() == 1 && comments[0].contains(&text), "#{number} has {comments:#?}");
 }
 
 #[then(regex = r#"^pull request #(\d+)'s comment from Weft does not say "([^"]+)"$"#)]
 async fn comment_does_not_say(world: &mut Weft, number: u64, text: String) {
+    let text = super::hosts::scoped_text(world, &text).await;
     let comments = comments_once(world, number, |c| c.len() == 1).await;
     assert!(comments.len() == 1 && !comments[0].contains(&text), "#{number} has {comments:#?}");
 }

@@ -21,7 +21,8 @@ fn certificates(world: &Weft) -> &Arc<MemoryCertificates> {
 
 #[given(regex = r#"^DNS points "([^"]+)" at "([^"]+)"$"#)]
 #[when(regex = r#"^DNS points "([^"]+)" at "([^"]+)"$"#)]
-fn dns_points_at_a_name(world: &mut Weft, domain: String, name: String) {
+async fn dns_points_at_a_name(world: &mut Weft, domain: String, name: String) {
+    let name = super::hosts::scoped_host(world, &name).await;
     resolver(world).answer(&domain, Resolved { aliases: vec![name], addresses: Vec::new() });
 }
 

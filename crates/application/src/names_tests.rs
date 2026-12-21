@@ -1,7 +1,7 @@
 use weft_adapter_fakes::{MemoryAbuse, MemoryDeployments, MemoryDns, MemoryProjects, MemoryServers};
 use weft_domain::{
-    AccessPolicy, AgentReport, ProductionAlias, Project, ProjectSlug, RepoRef, Revision, RevisionId,
-    RevisionStatus,
+    AccessPolicy, AgentReport, BranchLabel, ProductionAlias, Project, ProjectSlug, RepoRef, Revision,
+    RevisionId, RevisionStatus, preview_host, production_host, project_scope,
 };
 use weft_testkit::block_on;
 
@@ -9,6 +9,29 @@ use super::*;
 
 const OURS: OurDomains<'static> = OurDomains { platform: "weft.app", previews: "weft.page" };
 const NOW: Timestamp = Timestamp::from_millis(600_000);
+
+fn id(text: &str) -> ProjectId {
+    ProjectId::parse(text).unwrap()
+}
+
+fn slug(name: &str) -> ProjectSlug {
+    ProjectSlug::parse(name).unwrap()
+}
+
+/// Production host for `name` of `project_id` on our platform domain.
+fn prod(project_id: &str, name: &str) -> String {
+    production_host(&slug(name), &project_scope(&id(project_id)), OURS.platform)
+}
+
+/// Preview host for `branch` of `name` / `project_id` on our previews domain.
+fn prev(project_id: &str, branch: &str, name: &str) -> String {
+    preview_host(
+        &BranchLabel::from_branch(branch),
+        &slug(name),
+        &project_scope(&id(project_id)),
+        OURS.previews,
+    )
+}
 
 #[derive(Default)]
 struct World {
@@ -117,9 +140,9 @@ fn points_production_and_each_branchs_preview_at_the_server_each_is_placed_on() 
     assert_eq!(
         world.wanted(false),
         [
-            entry("feature-login--shop.weft.page", &["2a01:4f8::2"]),
-            entry("main--shop.weft.page", &["95.217.0.1"]),
-            entry("shop.weft.app", &["95.217.0.1"]),
+            entry(&prev("prj_shop", "feature/login", "shop"), &["2a01:4f8::2"]),
+            entry(&prev("prj_shop", "main", "shop"), &["95.217.0.1"]),
+            entry(&prod("prj_shop", "shop"), &["95.217.0.1"]),
         ]
     );
 }
@@ -133,7 +156,10 @@ fn points_an_app_placed_nowhere_at_its_own_teams_online_servers_alone() {
     world.server("srv_quiet", "team_a", None, 0);
     world.server("srv_theirs", "team_b", Some("95.217.0.9"), 0);
     let up = ["95.217.0.1"];
-    assert_eq!(world.wanted(false), [entry("main--shop.weft.page", &up), entry("shop.weft.app", &up)]);
+    assert_eq!(
+        world.wanted(false),
+        [entry(&prev("prj_shop", "main", "shop"), &up), entry(&prod("prj_shop", "shop"), &up)]
+    );
 }
 
 #[test]
@@ -146,7 +172,10 @@ fn never_points_at_a_retired_server() {
     assert!(block_on(world.servers.stand(&old, Standing::Active, Standing::Draining, true)).unwrap());
     assert!(block_on(world.servers.retire(&old)).unwrap());
     let kept = ["95.217.0.1"];
-    assert_eq!(world.wanted(false), [entry("main--shop.weft.page", &kept), entry("shop.weft.app", &kept)]);
+    assert_eq!(
+        world.wanted(false),
+        [entry(&prev("prj_shop", "main", "shop"), &kept), entry(&prod("prj_shop", "shop"), &kept)]
+    );
 }
 
 #[test]
@@ -156,7 +185,10 @@ fn leaves_out_a_private_address_unless_the_operator_allows_it() {
     world.server("srv_a", "team_a", Some("10.0.0.5"), 0);
     assert_eq!(world.wanted(false), []);
     let inside = ["10.0.0.5"];
-    assert_eq!(world.wanted(true), [entry("main--shop.weft.page", &inside), entry("shop.weft.app", &inside)]);
+    assert_eq!(
+        world.wanted(true),
+        [entry(&prev("prj_shop", "main", "shop"), &inside), entry(&prod("prj_shop", "shop"), &inside)]
+    );
 }
 
 #[test]
@@ -166,13 +198,18 @@ fn publishes_what_is_missing_corrects_what_is_wrong_and_removes_what_is_gone_onc
     world.server("srv_a", "team_a", Some("95.217.0.1"), 0);
     world.place(&shop, EnvTarget::Production, "srv_a");
     let at = |a: &str| BTreeSet::from([a.parse::<IpAddr>().unwrap()]);
-    block_on(world.dns.publish("shop.weft.app", &at("95.217.0.7"))).unwrap();
+    let shop_host = prod("prj_shop", "shop");
+    let main_preview = prev("prj_shop", "main", "shop");
+    block_on(world.dns.publish(&shop_host, &at("95.217.0.7"))).unwrap();
     block_on(world.dns.publish("deleted.weft.app", &at("95.217.0.7"))).unwrap();
     let pass = block_on(world.names(false).reconcile(NOW)).unwrap();
     let said: Vec<(&str, bool)> = pass.changed.iter().map(|c| (c.name.as_str(), c.removes())).collect();
     // Production is placed on srv_a; the preview of main is placed nowhere, so it points at srv_a too.
-    assert_eq!(said, [("deleted.weft.app", true), ("main--shop.weft.page", false), ("shop.weft.app", false)]);
-    assert_eq!(world.dns.addresses("shop.weft.app"), [at("95.217.0.1").pop_first().unwrap()]);
+    assert_eq!(
+        said,
+        [("deleted.weft.app", true), (main_preview.as_str(), false), (shop_host.as_str(), false)]
+    );
+    assert_eq!(world.dns.addresses(&shop_host), [at("95.217.0.1").pop_first().unwrap()]);
     assert!(world.dns.addresses("deleted.weft.app").is_empty());
     assert_eq!(
         block_on(world.names(false).reconcile(NOW)).unwrap(),
@@ -194,7 +231,7 @@ fn a_pass_that_cannot_publish_says_so_and_the_next_one_finishes() {
         2,
         "production and main's preview"
     );
-    assert_eq!(world.dns.addresses("shop.weft.app"), ["95.217.0.1".parse::<IpAddr>().unwrap()]);
+    assert_eq!(world.dns.addresses(&prod("prj_shop", "shop")), ["95.217.0.1".parse::<IpAddr>().unwrap()]);
 }
 
 #[test]
@@ -204,14 +241,18 @@ fn a_name_the_publisher_refuses_holds_back_no_other_and_is_tried_again() {
     world.project("prj_shop", "team_a", "shop", &["main"]);
     world.server("srv_a", "team_a", Some("95.217.0.1"), 0);
     // The first name in order is one its owner holds at the provider.
-    world.dns.refuse("api.weft.app");
+    let api_host = prod("prj_api", "api");
+    let api_preview = prev("prj_api", "main", "api");
+    let shop_preview = prev("prj_shop", "main", "shop");
+    let shop_host = prod("prj_shop", "shop");
+    world.dns.refuse(&api_host);
     let pass = block_on(world.names(false).reconcile(NOW)).unwrap();
     let changed: Vec<&str> = pass.changed.iter().map(|c| c.name.as_str()).collect();
-    assert_eq!(changed, ["main--api.weft.page", "main--shop.weft.page", "shop.weft.app"]);
+    assert_eq!(changed, [api_preview.as_str(), shop_preview.as_str(), shop_host.as_str()]);
     let refused: Vec<&str> = pass.refused.iter().map(|(c, _)| c.name.as_str()).collect();
-    assert_eq!(refused, ["api.weft.app"]);
+    assert_eq!(refused, [api_host.as_str()]);
     assert!(matches!(pass.refused[0].1, DnsError::Refused(_)));
-    assert_eq!(world.dns.addresses("shop.weft.app"), ["95.217.0.1".parse::<IpAddr>().unwrap()]);
+    assert_eq!(world.dns.addresses(&shop_host), ["95.217.0.1".parse::<IpAddr>().unwrap()]);
     let again = block_on(world.names(false).reconcile(NOW)).unwrap();
     assert_eq!(again.refused.len(), 1, "the next pass tries the refused name again");
 }
@@ -249,7 +290,7 @@ fn a_pass_records_that_a_moved_apps_names_point_at_its_new_server() {
     }
     let later = Timestamp::from_millis(NOW.as_millis() + 30_000);
     block_on(world.names(false).reconcile(later)).unwrap();
-    assert_eq!(world.dns.addresses("shop.weft.app"), ["95.217.0.2".parse::<IpAddr>().unwrap()]);
+    assert_eq!(world.dns.addresses(&prod("prj_shop", "shop")), ["95.217.0.2".parse::<IpAddr>().unwrap()]);
     assert_eq!(names_at(), Some(later));
     block_on(world.names(false).reconcile(Timestamp::from_millis(NOW.as_millis() + 60_000))).unwrap();
     assert_eq!(names_at(), Some(later), "the first time is kept");
@@ -291,17 +332,17 @@ fn points_every_name_of_a_team_with_edge_mode_on_at_its_edge_address_until_it_is
     assert_eq!(
         world.wanted(false),
         [
-            entry("blog.weft.app", &theirs),
-            entry("feature-login--shop.weft.page", &edge),
-            entry("main--blog.weft.page", &theirs),
-            entry("main--shop.weft.page", &edge),
-            entry("shop.weft.app", &edge),
+            entry(&prod("prj_blog", "blog"), &theirs),
+            entry(&prev("prj_shop", "feature/login", "shop"), &edge),
+            entry(&prev("prj_blog", "main", "blog"), &theirs),
+            entry(&prev("prj_shop", "main", "shop"), &edge),
+            entry(&prod("prj_shop", "shop"), &edge),
         ],
         "another team's names are its own"
     );
     block_on(world.servers.end_edge(&started.team, started.revision, NOW)).unwrap();
     let wanted = world.wanted(false);
-    assert!(wanted.contains(&entry("shop.weft.app", &["95.217.0.2"])), "{wanted:?}");
+    assert!(wanted.contains(&entry(&prod("prj_shop", "shop"), &["95.217.0.2"])), "{wanted:?}");
 }
 
 #[test]
@@ -314,47 +355,17 @@ fn points_names_back_at_their_servers_while_no_server_can_hold_the_edge_address(
     world.place(&shop, EnvTarget::Production, "srv_b");
     let started = edge_on(&world.servers);
     block_on(world.servers.choose_edge(&started.team, started.revision, None, None)).unwrap();
+    let shop_host = prod("prj_shop", "shop");
     let wanted = world.wanted(false);
-    assert!(wanted.contains(&entry("shop.weft.app", &["95.217.0.2"])), "routed nowhere: {wanted:?}");
+    assert!(wanted.contains(&entry(&shop_host, &["95.217.0.2"])), "routed nowhere: {wanted:?}");
     let back = block_on(world.servers.edge(&started.team)).unwrap().unwrap();
     let a = ServerId::parse("srv_a").unwrap();
     block_on(world.servers.choose_edge(&back.team, back.revision, Some(&a), None)).unwrap();
-    assert!(world.wanted(false).contains(&entry("shop.weft.app", &["95.217.0.50"])), "held again");
+    assert!(world.wanted(false).contains(&entry(&shop_host, &["95.217.0.50"])), "held again");
 }
 
-/// A project taken down has no name in the zone, on our domains, production or preview, until it is put back.
-#[test]
-fn leaves_out_every_name_of_a_project_taken_down_until_it_is_put_back() {
-    use weft_domain::abuse::{Takedown, TakenDownBy};
-    use weft_ports::AbuseStore;
-    let world = World::default();
-    let shop = world.project("prj_shop", "team_a", "shop", &["main", "fix"]);
-    world.project("prj_blog", "team_a", "blog", &["main"]);
-    world.server("srv_a", "team_a", Some("95.217.0.1"), 0);
-    let at = ["95.217.0.1"];
-    let takedown =
-        Takedown { project: shop.clone(), by: TakenDownBy::Operator, reason: "Phishing".into(), at: NOW };
-    block_on(world.abuse.take_down(&takedown)).unwrap();
-    assert_eq!(world.wanted(false), [entry("blog.weft.app", &at), entry("main--blog.weft.page", &at)]);
-    assert!(block_on(world.abuse.restore(&shop)).unwrap());
-    assert_eq!(world.wanted(false).len(), 5, "shop's three names are back: {:?}", world.wanted(false));
-}
-
-/// A private project has no name in the zone (decision 0167): only the projects in its networks reach it, at
-/// `<name>.internal`, and no visitor is sent its way. Made public again, its names are back.
-#[test]
-fn leaves_out_every_name_of_a_private_project_until_it_is_public_again() {
-    let world = World::default();
-    let api = world.project("prj_api", "team_a", "api", &["main", "fix"]);
-    world.project("prj_web", "team_a", "web", &["main"]);
-    world.server("srv_a", "team_a", Some("95.217.0.1"), 0);
-    let at = ["95.217.0.1"];
-    let private = AccessPolicy { private: true, ..AccessPolicy::default() };
-    block_on(world.projects.set_access(&api, &private)).unwrap();
-    assert_eq!(world.wanted(false), [entry("main--web.weft.page", &at), entry("web.weft.app", &at)]);
-    block_on(world.projects.set_access(&api, &AccessPolicy::default())).unwrap();
-    assert_eq!(world.wanted(false).len(), 5, "api's three names are back: {:?}", world.wanted(false));
-}
+#[path = "names_access_tests.rs"]
+mod access;
 
 #[path = "names_spreads_tests.rs"]
 mod spreads;

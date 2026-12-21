@@ -76,7 +76,8 @@ fn it_carries(world: &mut Weft, address: String) {
 }
 
 #[then(regex = r"^it passes (\S+) to (\S+)$")]
-fn it_passes(world: &mut Weft, host: String, to: String) {
+async fn it_passes(world: &mut Weft, host: String, to: String) {
+    let host = super::hosts::scoped_host(world, &host).await;
     passes(world, &EdgePass::to(host, to.parse().unwrap()));
 }
 
@@ -114,13 +115,15 @@ async fn serves_then_leaves(world: &mut Weft, memory_mb: u64) {
 }
 
 #[then(regex = r"^it passes (\S+) to (\S+), then (\S+), in turn$")]
-fn it_passes_in_turn(world: &mut Weft, host: String, to: String, then: String) {
+async fn it_passes_in_turn(world: &mut Weft, host: String, to: String, then: String) {
+    let host = super::hosts::scoped_host(world, &host).await;
     let pass = EdgePass { also: vec![then.parse().unwrap()], ..EdgePass::to(host, to.parse().unwrap()) };
     passes(world, &pass);
 }
 
 #[then(regex = r"^it passes (\S+) to (\S+), answering its own turn$")]
-fn it_passes_with_its_own_turn(world: &mut Weft, host: String, to: String) {
+async fn it_passes_with_its_own_turn(world: &mut Weft, host: String, to: String) {
+    let host = super::hosts::scoped_host(world, &host).await;
     passes(world, &EdgePass { here: true, ..EdgePass::to(host, to.parse().unwrap()) });
 }
 
@@ -255,7 +258,8 @@ pub(super) async fn look_at_the_edge(world: &Weft) {
 }
 
 #[then(regex = r#"^it prints "(.+)", each server by its id$"#)]
-fn it_prints(world: &mut Weft, text: String) {
+async fn it_prints(world: &mut Weft, text: String) {
+    let text = super::hosts::scoped_text(world, &text).await;
     let wanted = by_id(world, &text);
     let last = world.last.as_ref().expect("nothing was run");
     assert!(last.stdout.contains(&wanted), "{wanted:?} in:\n{}{}", last.stdout, last.stderr);

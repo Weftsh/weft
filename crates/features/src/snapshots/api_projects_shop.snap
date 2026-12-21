@@ -19,10 +19,10 @@ GET /v1/projects/shop
     "id": "rev_6",
     "production": false,
     "status": "building",
-    "url": "https://feature-login--shop.preview.test",
+    "url": "https://feature-login--shop-1757ems0.preview.test",
     "waits": "no server yet: connect one, and the build starts on it"
   },
   "production_branch": "main",
   "repo": "acme/shop",
-  "url": "https://shop.weft.test"
+  "url": "https://shop-1757ems0.weft.test"
 }

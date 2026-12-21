@@ -54,7 +54,7 @@ impl Plane {
 
     /// The other servers serving shop's production that `server`'s table names, by id.
     async fn others(&self, server: &str) -> Vec<String> {
-        let route = self.route(server, "shop.weft.test").await.unwrap();
+        let route = self.route(server, "shop-1757ems0.weft.test").await.unwrap();
         let servers = route.get("servers").and_then(Value::as_array).cloned().unwrap_or_default();
         servers.iter().map(|s| s["id"].as_str().unwrap().to_owned()).collect()
     }
@@ -115,15 +115,15 @@ async fn plane() -> Plane {
 #[tokio::test]
 async fn a_spread_runs_its_production_from_its_home_and_is_named_by_the_home_once_its_server_says_it_runs() {
     let plane = plane().await;
-    assert_eq!(plane.route("srv_2", "shop.weft.test").await, None, "shop runs on srv_1 alone");
+    assert_eq!(plane.route("srv_2", "shop-1757ems0.weft.test").await, None, "shop runs on srv_1 alone");
     plane.spread().await;
 
-    let spread = plane.route("srv_2", "shop.weft.test").await.expect("srv_2 runs shop's production");
+    let spread = plane.route("srv_2", "shop-1757ems0.weft.test").await.expect("srv_2 runs shop's production");
     assert_eq!(spread["spread_from"], "srv_1", "its web processes alone");
     assert_eq!(spread["servers"], json!([{"id": "srv_1", "address": "203.0.113.1"}]));
     let domain = plane.route("srv_2", "shop.example.com").await.expect("and answers on its custom domain");
     assert_eq!(domain["spread_from"], "srv_1");
-    let home = plane.route("srv_1", "shop.weft.test").await.unwrap();
+    let home = plane.route("srv_1", "shop-1757ems0.weft.test").await.unwrap();
     assert!(home.get("spread_from").is_none(), "{home}");
     let starting = json!([{"id": "srv_2", "address": "203.0.113.2"}]);
     assert_eq!(home["servers"], starting, "running nothing while it starts: believed, never sent to");
@@ -132,7 +132,7 @@ async fn a_spread_runs_its_production_from_its_home_and_is_named_by_the_home_onc
     assert_eq!(plane.phase().await, Some(SpreadPhase::Starting), "not yet up");
     plane.says("srv_2", "running").await;
     assert_eq!(plane.phase().await, Some(SpreadPhase::Serving));
-    let home = plane.route("srv_1", "shop.weft.test").await.unwrap();
+    let home = plane.route("srv_1", "shop-1757ems0.weft.test").await.unwrap();
     let named = json!([{"id": "srv_2", "address": "203.0.113.2", "runs": [plane.revision]}]);
     assert_eq!(home["servers"], named, "its router may send on to srv_2 now");
     let (table, _) = plane.table("srv_1").await;
@@ -140,7 +140,7 @@ async fn a_spread_runs_its_production_from_its_home_and_is_named_by_the_home_onc
     assert_eq!(routers, [json!("srv_2")], "with srv_2's key, for the channel between them");
 
     plane.says("srv_1", "running").await;
-    let spread = plane.route("srv_2", "shop.weft.test").await.unwrap();
+    let spread = plane.route("srv_2", "shop-1757ems0.weft.test").await.unwrap();
     assert_eq!(spread["servers"][0]["runs"], json!([plane.revision]), "what srv_1's agent said");
     assert_eq!(plane.others("srv_2").await, ["srv_1"], "never itself");
 }
@@ -181,7 +181,7 @@ async fn a_spread_of_a_production_made_private_since_runs_nowhere_but_its_home()
     assert_eq!(status, StatusCode::OK, "{made}");
     let (table, _) = plane.table("srv_2").await;
     assert_eq!(table.get("private"), None, "its callers reach it at one server: {table}");
-    assert_eq!(plane.route("srv_2", "shop.weft.test").await, None);
+    assert_eq!(plane.route("srv_2", "shop-1757ems0.weft.test").await, None);
     plane.says("srv_2", "running").await;
     let (home, _) = plane.table("srv_1").await;
     let private = &home["private"].as_array().unwrap()[0];

@@ -5,7 +5,13 @@ import type { UptimeView } from "@weft/sdk";
 
 import { duration, localTime, standing } from "./uptime-words.ts";
 
-const view: UptimeView = { url: "https://shop.weft.sh/", answered: 1439, checked: 1440, checks: [], outages: [] };
+const view: UptimeView = {
+  url: "https://shop-1757ems0.weft.cx/",
+  answered: 1439,
+  checked: 1440,
+  checks: [],
+  outages: [],
+};
 const MINUTE = 60_000;
 // 22:52 UTC on 20 December 2026, which is 17:52 in New York.
 const SINCE = Date.UTC(2026, 11, 20, 22, 52);

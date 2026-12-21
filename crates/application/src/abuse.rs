@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use weft_domain::abuse::{
     NewReport, Report, ReportError, ReportReason, Reporter, Takedown, TakedownError, TakenDownBy,
-    project_named_by, report_contact, report_details, reported_address, takedown_reason,
+    project_scoped_by, report_contact, report_details, reported_address, takedown_reason,
 };
 use weft_domain::{Activity, OurDomains, Project, ProjectId, ProjectSlug, TeamId};
 use weft_ports::{
@@ -121,10 +121,13 @@ where
         Ok(Some(self.store.report(report, &self.ids.next("abr"), self.clock.now()).await?))
     }
 
-    /// The project a host belongs to: a name on Weft's own domains, or a custom domain a project has.
+    /// The project a host belongs to: a scoped name on Weft's own domains, or a custom domain a project has.
     async fn served_at(&self, host: &str) -> Result<Option<Project>, AbuseError> {
-        if let Some(slug) = project_named_by(host, self.ours) {
-            return Ok(self.projects.named(&slug).await?);
+        if let Some((slug, scope)) = project_scoped_by(host, self.ours) {
+            let Some(project) = self.projects.by_scope(&scope).await? else {
+                return Ok(None);
+            };
+            return Ok((project.name == slug).then_some(project));
         }
         let domains = self.domains.all().await?;
         let Some((_, id)) = domains.into_iter().find(|(domain, _)| domain.as_str() == host) else {

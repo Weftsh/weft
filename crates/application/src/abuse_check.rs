@@ -69,7 +69,9 @@ where
             if alias.current().is_none() {
                 continue;
             }
-            let url = format!("https://{}.{platform}/", project.name);
+            let scope = weft_domain::project_scope(&project.id);
+            let host = weft_domain::production_host(&project.name, &scope, platform);
+            let url = format!("https://{host}/");
             let threats = self.reputation.listed(&url).await?;
             checked.insert(project.id.clone(), now);
             pass.asked.push(url.clone());

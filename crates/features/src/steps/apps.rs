@@ -135,6 +135,7 @@ async fn a_websocket_carries(world: &mut Weft, url: String, message: String) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let serving = tokio::spawn(async move { axum::serve(listener, weft_router::router(state)).await });
+    let url = super::hosts::scoped_url(world, &url).await;
     let (host, path) =
         url.split_once('/').map_or((url.as_str(), "/".to_owned()), |(h, p)| (h, format!("/{p}")));
     let mut socket = tokio::net::TcpStream::connect(address).await.unwrap();

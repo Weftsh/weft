@@ -44,7 +44,7 @@ async fn hands_a_due_job_to_the_server_production_runs_on_with_the_apps_own_key(
     let deliveries = claim(&app, "srv_1", &key).await;
     assert_eq!(deliveries.as_array().map(Vec::len), Some(1), "{deliveries}");
     let delivery = &deliveries[0];
-    assert_eq!(delivery["host"], "shop.weft.test");
+    assert_eq!(delivery["host"], "shop-1757ems0.weft.test");
     assert_eq!(delivery["path"], "/api/email");
     assert_eq!(delivery["payload"], r#"{"to":"ada"}"#);
     assert_eq!(delivery["attempt"], 1);

@@ -38,6 +38,17 @@ fn keeps_long_branches_that_share_a_prefix_apart() {
     assert!(a.as_str().len() <= MAX_BRANCH_LEN);
 }
 
+#[test]
+fn scopes_two_projects_apart_from_their_ids() {
+    let a = project_scope(&crate::ids::ProjectId::parse("prj_1").unwrap());
+    let b = project_scope(&crate::ids::ProjectId::parse("prj_2").unwrap());
+    assert_ne!(a, b);
+    assert_eq!(a.len(), SCOPE_LEN);
+    assert!(is_project_scope(&a));
+    let long = project_scope(&crate::ids::ProjectId::parse("prj_k3vq9x2m7d4ha8nf").unwrap());
+    assert_eq!(long, "k3vq9x2m");
+}
+
 proptest! {
     #[test]
     fn every_branch_label_is_dns_safe(branch in ".{0,120}") {

@@ -16,7 +16,7 @@ GET /v1/projects
     "name": "blog",
     "production_branch": "main",
     "repo": "acme/blog",
-    "url": "https://blog.weft.test"
+    "url": "https://blog-26usdws0.weft.test"
   },
   {
     "created_at": 1000,
@@ -34,11 +34,11 @@ GET /v1/projects
       "id": "rev_6",
       "production": false,
       "status": "building",
-      "url": "https://feature-login--shop.preview.test",
+      "url": "https://feature-login--shop-1757ems0.preview.test",
       "waits": "no server yet: connect one, and the build starts on it"
     },
     "production_branch": "main",
     "repo": "acme/shop",
-    "url": "https://shop.weft.test"
+    "url": "https://shop-1757ems0.weft.test"
   }
 ]

@@ -10,7 +10,8 @@ use axum::response::{Html, IntoResponse, Response};
 use serde::Deserialize;
 use weft_contracts::{ACCESS_PROCESS, PREVIEW_AUTH_PATH, PreviewGrant, SIGN_IN_PATH};
 use weft_domain::{
-    AccessPolicy, Decision, Environment, PreviewLabel, Project, Visitor, decide, production_host,
+    AccessPolicy, Decision, Environment, PreviewLabel, ProductionLabel, Project, Visitor, decide,
+    production_host, project_scope,
 };
 
 use weft_ports::{DomainStore, NewLogLine};
@@ -54,18 +55,25 @@ fn is_origin_of(origin: &str, host: &str) -> bool {
 }
 
 /// The project `host` belongs to, whichever team's it is, and which deployment: a preview on the previews domain, or production
-/// on its own host or one of its custom domains. Anything else is none of this control plane's.
+/// on its own host or one of its custom domains. Anything else is none of this control plane's. Scoped hosts are
+/// found by their scope (decision 0194), so two teams' projects of the same name stay apart.
 async fn project_of<S: Stores>(state: &AppState<S>, host: &str) -> Option<(Project, Environment)> {
     let projects = state.projects();
     if let Some(label) = PreviewLabel::from_host(host, &state.domains.previews) {
-        let project = projects.at_name(label.project.as_str()).await.ok()??;
+        let project = projects.at_scope(&label.scope).await.ok()??;
+        if project.name != label.project {
+            return None;
+        }
         return Some((project, Environment::Preview));
     }
-    let name = host.strip_suffix(&state.domains.platform).and_then(|rest| rest.strip_suffix('.'));
-    if let Some(project) = projects.at_name(name.unwrap_or_default()).await.ok().flatten()
-        && production_host(&project.name, &state.domains.platform) == host
-    {
-        return Some((project, Environment::Production));
+    if let Some(label) = ProductionLabel::from_host(host, &state.domains.platform) {
+        let project = projects.at_scope(&label.scope).await.ok()??;
+        if project.name == label.project
+            && production_host(&project.name, &project_scope(&project.id), &state.domains.platform) == host
+        {
+            return Some((project, Environment::Production));
+        }
+        return None;
     }
     let domains = state.custom_domains.all().await.ok()?;
     let (_, id) = domains.into_iter().find(|(domain, _)| domain.to_string() == host)?;
@@ -203,26 +211,31 @@ mod tests {
 
     #[test]
     fn sends_a_grant_only_to_the_hosts_own_origin_and_path() {
-        let fine = ask("main--shop.preview.test", "https://main--shop.preview.test", "/docs");
+        let fine =
+            ask("main--shop-1757ems0.preview.test", "https://main--shop-1757ems0.preview.test", "/docs");
         assert!(checked(&fine).is_some());
-        let other_origin = ask("main--shop.preview.test", "https://evil.test", "/");
+        let other_origin = ask("main--shop-1757ems0.preview.test", "https://evil.test", "/");
         assert!(checked(&other_origin).is_none(), "the grant would go to another host");
-        let off_site = ask("main--shop.preview.test", "https://main--shop.preview.test", "//evil.test/x");
+        let off_site = ask(
+            "main--shop-1757ems0.preview.test",
+            "https://main--shop-1757ems0.preview.test",
+            "//evil.test/x",
+        );
         assert_eq!(checked(&off_site).map(|c| c.1), Some("/".to_owned()));
     }
 
     #[test]
     fn sends_a_grant_back_to_the_port_the_router_answered_on_but_no_other_host() {
-        let host = "main--shop.preview.test";
-        assert!(checked(&ask(host, "http://main--shop.preview.test:8081", "/")).is_some());
-        assert!(checked(&ask(host, "https://main--shop.preview.test:8443", "/")).is_some());
+        let host = "main--shop-1757ems0.preview.test";
+        assert!(checked(&ask(host, "http://main--shop-1757ems0.preview.test:8081", "/")).is_some());
+        assert!(checked(&ask(host, "https://main--shop-1757ems0.preview.test:8443", "/")).is_some());
         for bad in [
             "http://evil.test:8081",
-            "http://main--shop.preview.test:80x",
-            "http://main--shop.preview.test:",
-            "http://main--shop.preview.test:99999",
-            "http://main--shop.preview.test:8081@evil.test",
-            "http://main--shop.preview.test:8081/x",
+            "http://main--shop-1757ems0.preview.test:80x",
+            "http://main--shop-1757ems0.preview.test:",
+            "http://main--shop-1757ems0.preview.test:99999",
+            "http://main--shop-1757ems0.preview.test:8081@evil.test",
+            "http://main--shop-1757ems0.preview.test:8081/x",
         ] {
             assert!(checked(&ask(host, bad, "/")).is_none(), "{bad}");
         }

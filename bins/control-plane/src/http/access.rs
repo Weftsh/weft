@@ -172,7 +172,12 @@ async fn share<S: Stores>(
         }
     };
     let branch = input.branch.unwrap_or_else(|| project.production_branch.clone());
-    let host = preview_host(&BranchLabel::from_branch(&branch), &project.name, &state.domains.previews);
+    let host = preview_host(
+        &BranchLabel::from_branch(&branch),
+        &project.name,
+        &weft_domain::project_scope(&project.id),
+        &state.domains.previews,
+    );
     // Kept before it is signed, so no link is ever out that the team cannot see or revoke (decision 0186).
     let lasts = Duration::from_secs(days * 24 * 3600);
     let record =

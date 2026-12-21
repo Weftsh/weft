@@ -140,7 +140,7 @@ async fn creates_a_project_and_serves_it_back() {
     assert_eq!(status, StatusCode::CREATED);
     let mut shop = json!({"id": "prj_1", "name": "shop", "repo": "acme/shop", "created_at": 1000});
     shop["production_branch"] = json!("main");
-    shop["url"] = json!("https://shop.weft.test");
+    shop["url"] = json!("https://shop-1757ems0.weft.test");
     shop["freeze"] = super::freeze_tests::left_to_weft();
     assert_eq!(created, shop);
     assert_eq!(authed(&app, Method::GET, "/v1/projects/shop", None).await, (StatusCode::OK, created.clone()));
@@ -344,10 +344,10 @@ async fn tells_routers_which_build_serves_each_host() {
     assert_eq!(
         table["routes"],
         json!([
-            {"host": "shop.weft.test", "project": "prj_1", "revision": ids[0], "environment": "production"},
-            {"host": "feature-login--shop.preview.test", "project": "prj_1", "revision": ids[1], "environment": "preview",
+            {"host": "shop-1757ems0.weft.test", "project": "prj_1", "revision": ids[0], "environment": "production"},
+            {"host": "feature-login--shop-1757ems0.preview.test", "project": "prj_1", "revision": ids[1], "environment": "preview",
              "freeze_after_seconds": 900},
-            {"host": "main--shop.preview.test", "project": "prj_1", "revision": ids[0], "environment": "preview"}
+            {"host": "main--shop-1757ems0.preview.test", "project": "prj_1", "revision": ids[0], "environment": "preview"}
         ])
     );
 }

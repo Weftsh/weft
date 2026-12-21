@@ -13,7 +13,7 @@ async fn starts_a_deploy_that_builds_before_it_serves() {
     assert_eq!(
         body,
         json!({"id": "rev_2", "branch": "main", "status": "building", "production": false,
-               "url": "https://main--shop.preview.test", "created_at": 1000})
+               "url": "https://main--shop-1757ems0.preview.test", "created_at": 1000})
     );
 }
 
@@ -21,10 +21,10 @@ async fn starts_a_deploy_that_builds_before_it_serves() {
 async fn lists_deployments_and_marks_the_one_production_serves() {
     let (app, ids) = project_with_builds(&[("main", true), ("feature/login", true)]).await;
     let (_, list) = authed(&app, Method::GET, "/v1/projects/shop/deployments", None).await;
-    assert_eq!(list[0]["url"], "https://feature-login--shop.preview.test");
+    assert_eq!(list[0]["url"], "https://feature-login--shop-1757ems0.preview.test");
     assert_eq!((list[0]["production"].as_bool(), list[1]["production"].as_bool()), (Some(false), Some(true)));
     assert_eq!(list[1]["id"], ids[0].as_str());
-    assert_eq!(list[1]["url"], "https://shop.weft.test");
+    assert_eq!(list[1]["url"], "https://shop-1757ems0.weft.test");
 }
 
 #[tokio::test]
@@ -32,7 +32,7 @@ async fn lists_projects_with_what_production_serves_and_the_build_after_it() {
     let (app, ids) = project_with_builds(&[("main", true), ("main", false)]).await;
     let (_, list) = authed(&app, Method::GET, "/v1/projects", None).await;
     assert_eq!(list[0]["production"]["id"], ids[0].as_str());
-    assert_eq!(list[0]["production"]["url"], "https://shop.weft.test");
+    assert_eq!(list[0]["production"]["url"], "https://shop-1757ems0.weft.test");
     assert_eq!(
         (list[0]["newest"]["id"].as_str(), list[0]["newest"]["status"].as_str()),
         (Some(ids[1].as_str()), Some("failed"))

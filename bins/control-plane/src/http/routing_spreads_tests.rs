@@ -186,7 +186,7 @@ fn marks_each_route_of_the_live_build_but_not_another_branchs_preview_nor_one_fo
     forwarded.moving =
         Some(RouteMove::Forwarding { id: "mov_1".to_owned(), to: IpAddr::from([203, 0, 113, 9]) });
     let mut routes = vec![
-        route("shop.weft.test", "rev_live", RouteEnvironment::Production),
+        route("shop-1757ems0.weft.test", "rev_live", RouteEnvironment::Production),
         route("main-shop.weft-previews.test", "rev_live", RouteEnvironment::Preview),
         route("feature-shop.weft-previews.test", "rev_feature", RouteEnvironment::Preview),
         forwarded,

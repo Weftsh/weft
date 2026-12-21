@@ -1,6 +1,12 @@
 use super::*;
+use crate::ids::ProjectId;
+use crate::names::project_scope;
 
 const OURS: OurDomains<'static> = OurDomains { platform: "weft.app", previews: "preview.weft.app" };
+
+fn scope() -> String {
+    project_scope(&ProjectId::parse("prj_1").unwrap())
+}
 
 fn slug(name: &str) -> ProjectSlug {
     ProjectSlug::parse(name).unwrap()
@@ -16,24 +22,30 @@ fn get<'a>(vars: &'a [(String, String)], key: &str) -> Option<&'a str> {
 
 #[test]
 fn a_deploy_is_reached_at_its_branch_and_production_on_weft_without_a_domain_of_its_own() {
-    let urls = DeployUrls::of(&slug("shop"), "feature/Login", &[], OURS);
-    assert_eq!(urls.branch, "feature-login--shop.preview.weft.app");
-    assert_eq!(urls.production, "shop.weft.app");
+    let urls = DeployUrls::of(&slug("shop"), &ProjectId::parse("prj_1").unwrap(), "feature/Login", &[], OURS);
+    assert_eq!(urls.branch, format!("feature-login--shop-{}.preview.weft.app", scope()));
+    assert_eq!(urls.production, format!("shop-{}.weft.app", scope()));
 }
 
 #[test]
 fn production_is_the_shortest_custom_domain_as_vercel_picks_it() {
     let domains =
         [domain("www.shop.example"), domain("shop.example"), domain("b.example"), domain("a.example")];
-    let urls = DeployUrls::of(&slug("shop"), "main", &domains, OURS);
+    let urls = DeployUrls::of(&slug("shop"), &ProjectId::parse("prj_1").unwrap(), "main", &domains, OURS);
     assert_eq!(urls.production, "a.example");
-    assert_eq!(urls.branch, "main--shop.preview.weft.app");
+    assert_eq!(urls.branch, format!("main--shop-{}.preview.weft.app", scope()));
 }
 
 #[test]
 fn a_running_app_sees_every_variable_a_build_sees_but_ci() {
     let repo = RepoRef::parse("acme/shop").unwrap();
-    let urls = DeployUrls::of(&slug("shop"), "main", &[domain("shop.example")], OURS);
+    let urls = DeployUrls::of(
+        &slug("shop"),
+        &ProjectId::parse("prj_1").unwrap(),
+        "main",
+        &[domain("shop.example")],
+        OURS,
+    );
     let env = VercelEnv {
         production: true,
         project: "prj_1",
@@ -57,8 +69,9 @@ fn a_running_app_sees_every_variable_a_build_sees_but_ci() {
     assert_eq!(get(&run, "VERCEL_GIT_REPO_SLUG"), Some("shop"));
     assert_eq!(get(&run, "VERCEL_GIT_COMMIT_REF"), Some("main"));
     assert_eq!(get(&run, "VERCEL_GIT_COMMIT_SHA"), Some("abc"));
-    assert_eq!(get(&run, "VERCEL_URL"), Some("main--shop.preview.weft.app"));
-    assert_eq!(get(&run, "VERCEL_BRANCH_URL"), Some("main--shop.preview.weft.app"));
+    let preview = format!("main--shop-{}.preview.weft.app", scope());
+    assert_eq!(get(&run, "VERCEL_URL"), Some(preview.as_str()));
+    assert_eq!(get(&run, "VERCEL_BRANCH_URL"), Some(preview.as_str()));
     assert_eq!(get(&run, "VERCEL_PROJECT_PRODUCTION_URL"), Some("shop.example"));
     assert_eq!(get(&run, "VERCEL_REGION"), None);
     let build = env.build();
@@ -101,7 +114,7 @@ fn a_deploy_with_no_commit_or_urls_names_neither() {
 #[test]
 fn a_commit_that_says_who_made_it_and_why_tells_the_build_and_the_app_and_their_prefixed_copies() {
     let repo = RepoRef::parse("acme/shop").unwrap();
-    let urls = DeployUrls::of(&slug("shop"), "main", &[], OURS);
+    let urls = DeployUrls::of(&slug("shop"), &ProjectId::parse("prj_1").unwrap(), "main", &[], OURS);
     let note = CommitNote::new("Fix the cart [skip deploy]\n\nIt dropped the last item.\n", "Ada Lovelace");
     let env = VercelEnv {
         production: true,
@@ -130,7 +143,7 @@ fn a_commit_that_says_who_made_it_and_why_tells_the_build_and_the_app_and_their_
 #[test]
 fn what_github_said_of_a_push_tells_the_build_and_the_app_and_a_branch_with_no_pull_request_says_so_empty() {
     let repo = RepoRef::parse("acme/shop").unwrap();
-    let urls = DeployUrls::of(&slug("shop"), "feature/login", &[], OURS);
+    let urls = DeployUrls::of(&slug("shop"), &ProjectId::parse("prj_1").unwrap(), "feature/login", &[], OURS);
     let said = GitHubIds::new(Some(117_716_146), Some("ada"), Some(7));
     let env = VercelEnv {
         production: false,
@@ -166,7 +179,7 @@ fn what_github_said_of_a_push_tells_the_build_and_the_app_and_a_branch_with_no_p
 #[test]
 fn related_projects_reach_the_build_and_the_app_and_never_a_frameworks_client_code() {
     let repo = RepoRef::parse("acme/web").unwrap();
-    let urls = DeployUrls::of(&slug("web"), "feature/cart", &[], OURS);
+    let urls = DeployUrls::of(&slug("web"), &ProjectId::parse("prj_1").unwrap(), "feature/cart", &[], OURS);
     let related =
         r#"[{"project":{"id":"prj_2","name":"api"},"production":{"alias":"api.weft.test"},"preview":{}}]"#;
     let env = VercelEnv {
@@ -258,18 +271,19 @@ fn each_framework_vercel_prefixes_for_has_its_prefix_and_others_have_none() {
 
 #[test]
 fn copies_the_deploys_own_variables_under_the_frameworks_prefix_as_vercel_does() {
+    let preview = format!("main--shop-{}.preview.weft.app", scope());
     let env = pairs(&[
         ("VERCEL", "1"),
         ("CI", "1"),
         ("VERCEL_ENV", "preview"),
-        ("VERCEL_URL", "main--shop.preview.weft.app"),
+        ("VERCEL_URL", preview.as_str()),
         ("VERCEL_PROJECT_PRODUCTION_URL", "shop.example"),
         ("VERCEL_GIT_COMMIT_SHA", "abc"),
         ("VERCEL_ANALYTICS_ID", "kept-apart"),
         ("DATABASE_URL", "postgres://db"),
     ]);
     let copies = prefixed("NEXT_PUBLIC_", &env);
-    assert_eq!(get(&copies, "NEXT_PUBLIC_VERCEL_URL"), Some("main--shop.preview.weft.app"));
+    assert_eq!(get(&copies, "NEXT_PUBLIC_VERCEL_URL"), Some(preview.as_str()));
     assert_eq!(get(&copies, "NEXT_PUBLIC_VERCEL_ENV"), Some("preview"));
     assert_eq!(get(&copies, "NEXT_PUBLIC_VERCEL_PROJECT_PRODUCTION_URL"), Some("shop.example"));
     assert_eq!(get(&copies, "NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA"), Some("abc"));
@@ -286,8 +300,9 @@ fn copies_the_deploys_own_variables_under_the_frameworks_prefix_as_vercel_does()
 
 #[test]
 fn never_copies_over_a_variable_the_build_already_has() {
+    let preview = format!("main--shop-{}.preview.weft.app", scope());
     let env = pairs(&[
-        ("VERCEL_URL", "main--shop.preview.weft.app"),
+        ("VERCEL_URL", preview.as_str()),
         ("VERCEL_ENV", "preview"),
         ("NEXT_PUBLIC_VERCEL_URL", "mine.example"),
     ]);

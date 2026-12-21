@@ -1,0 +1,29 @@
+[package]
+name = "weft-adapter-digitalocean-dns"
+description = "Dns over DigitalOcean's Domains API: Weft's names published in the operator's own DigitalOcean domains, as A and AAAA records marked by a sibling TXT record as Weft's, and the values of ACME's DNS-01 challenges as TXT records beside a challenge mark, every other record in the domain left as it is"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+doctest = false
+
+[features]
+# Runs the Dns contract against a real DigitalOcean domain named by the run's settings: see `src/zone_tests.rs`.
+digitalocean = []
+
+[dependencies]
+serde_json.workspace = true
+tokio.workspace = true
+ureq.workspace = true
+weft-domain.workspace = true
+weft-ports.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+weft-testkit.workspace = true
+
+[lints]
+workspace = true

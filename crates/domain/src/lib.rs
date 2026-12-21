@@ -228,7 +228,9 @@ pub use github::{GitHubLogin, GitHubUser, LoginError};
 pub use github_app::{AccountKind, Installation, InstallationAccount, LinkRefused, RepoToken, may_link};
 pub use github_ids::GitHubIds;
 pub use grantee::{Grantee, GranteeError};
-pub use hostname::{AppName, OurDomains, PreviewLabel, app_names, preview_host, production_host};
+pub use hostname::{
+    AppName, OurDomains, PreviewLabel, ProductionLabel, app_names, preview_host, production_host,
+};
 pub use idempotency::{IdempotencyKeyError, KEY_KEPT_FOR, check_idempotency_key};
 pub use ids::{BackgroundJobId, InvalidId, JobId, MoveId, ProjectId, RevisionId, ServerId, TeamId, UploadId};
 pub use image_config::ImageConfig;
@@ -245,7 +247,10 @@ pub use lockdown::{KERNEL_SETTINGS, LOCKDOWN_TABLE, SECURITY_UPDATES, SSH_BY_KEY
 pub use metric_route::{OTHER_ROUTES, metric_route, shortened};
 pub use metrics::{Latencies, MinuteTotals};
 pub use moves::{FORWARD_WINDOW, Move, MoveCause, MoveEvent, MovePart, MovePhase, SWITCH_DEADLINE};
-pub use names::{BranchLabel, NameError, ProjectSlug};
+pub use names::{
+    BranchLabel, MAX_BRANCH_LEN, MAX_PROJECT_LEN, NameError, ProjectSlug, SCOPE_LEN, is_project_scope,
+    project_scope,
+};
 pub use never_served::never_served;
 pub use output_conditions::{ConditionField, ConditionValue, OutputCondition, Seen};
 pub use output_within::OutputWithin;

@@ -34,6 +34,7 @@ pub mod loops;
 pub mod mail_settings;
 pub mod moving;
 pub mod names;
+pub mod names_publish;
 mod names_settings;
 pub mod offline;
 mod project_deletion;

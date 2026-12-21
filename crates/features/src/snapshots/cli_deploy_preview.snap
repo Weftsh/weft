@@ -6,6 +6,6 @@ exit 0
 --- stdout
 Deploying shop (feature/login) as rev_6: building.
 It serves at its URL once a server has built it.
-  url   https://feature-login--shop.preview.test
+  url   https://feature-login--shop-1757ems0.preview.test
 --- stderr
 (nothing)

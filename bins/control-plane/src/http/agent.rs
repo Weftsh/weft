@@ -149,7 +149,7 @@ async fn told<S: Stores>(
 ) -> Result<Told, Failure> {
     let domains = state.custom_domains().list(project).await?;
     let ours = OurDomains { platform: &state.domains.platform, previews: &state.domains.previews };
-    let urls = DeployUrls::of(&project.name, branch, &domains, ours);
+    let urls = DeployUrls::of(&project.name, &project.id, branch, &domains, ours);
     let revisions = state.deployments().list(&project.id).await?;
     let github = revisions.revisions.iter().find(|r| &r.id == revision).and_then(|r| r.github.clone());
     Ok(Told { urls: Some(urls), previous: previous_commit(&revisions.revisions, branch, revision), github })

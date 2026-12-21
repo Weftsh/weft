@@ -1,5 +1,6 @@
 // Steps for specs/features/dashboard/projects.feature: a project with a verified custom domain is shown at that
-// domain, in the projects list, in its page's header and on its production deployment, never at <project>.weft.sh.
+// domain, in the projects list, in its page's header and on its production deployment, never at its free
+// `<project>-<scope>.weft.…` host (decision 0194).
 
 import { expect, type Locator, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";

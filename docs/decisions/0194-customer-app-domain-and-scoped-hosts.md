@@ -1,0 +1,44 @@
+# 0194: Customer apps on a domain of their own, with scoped hosts
+
+Date: 2026-12-20. Status: accepted.
+
+## Question
+
+Customer apps shared the platform domain with weft.sh's marketing site and `app.weft.sh`, and a project's
+name alone was its free address (`shop.weft.sh`), unique across every team (decision 0041). Two teams could
+not both have `shop`, and BYO or cloud servers still needed someone to publish DNS for that name before HTTPS
+worked. How do customer apps get a dedicated default domain, collision-free hosts, and automatic DNS?
+
+## Decision
+
+- **Customer apps never live under `weft.sh`.** The operator sets `WEFT_PLATFORM_DOMAIN` (and
+  `WEFT_PREVIEWS_DOMAIN`) to the customer-app zone — on the hosted control plane, `weft.cx` and
+  `preview.weft.cx`. `weft.sh` stays the marketing site; `WEFT_PUBLIC_URL` (e.g. `https://app.weft.sh`) stays
+  the control plane. Nothing about those hosts is derived from the platform domain.
+- **Every project's free host is scoped.** Production is `<project>-<scope>.<platform domain>`; a preview is
+  `<branch>--<project>-<scope>.<previews domain>`, still one DNS label. `<scope>` is eight lowercase
+  alphanumeric characters derived from the project id (`project_scope`), so two teams naming a project `api`
+  get different hosts. The scope is computed, never stored. A label stays ≤ 63 characters: the branch label
+  is held to 22 characters (was 31) so `<branch>--<project>-<scope>` fits with a 30-character project name.
+- **A project's name is unique in its team alone.** The address is no longer the bare name, so two teams may
+  both have `shop`. Finding a project from a Weft host uses the scope in that host, not the name alone.
+  Decision 0041's "unique on the platform" rule is superseded for names; teams, servers and tokens stay as it
+  said.
+- **DigitalOcean Domains is a `Dns` publisher**, beside the built-in name server, Cloudflare and Route 53
+  (decision 0050). The operator's token (`WEFT_DIGITALOCEAN_DNS_TOKEN`) publishes A/AAAA for Weft's names in
+  the zone that holds `WEFT_PLATFORM_DOMAIN` / `WEFT_PREVIEWS_DOMAIN` (already delegated to DigitalOcean for
+  `weft.cx`). Names are still published in one place only. The reconcile loop already points each name at the
+  app's server or the team's edge address, and removes it when the project is gone — including when a project
+  moves or edge mode toggles.
+- **HTTPS stays HTTP-01 per host** on the router (decision 0018): once DNS answers, ACME issues for
+  `<project>-<scope>.weft.cx` as it does for any other name in the routing table. Verified custom domains still
+  win as the shown production URL and the uptime target (canonical domain).
+
+## Consequences
+
+- Existing free URLs under the old platform domain stop being the project's address when the operator points
+  `WEFT_PLATFORM_DOMAIN` at `weft.cx`; that cutover is deliberate for the hosted control plane.
+- Call sites that built `<project>.<domain>` or looked a project up by name alone from a host take the scope
+  too. Preview sign-in, abuse reports and Vercel-compat env URLs are among them.
+- Long branch names that fitted in 31 characters and not in 22 get a new truncated label (with the same
+  short-hash rule as before); their preview URLs change with the domain cutover.

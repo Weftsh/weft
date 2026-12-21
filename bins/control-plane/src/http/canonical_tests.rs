@@ -38,7 +38,7 @@ async fn plane() -> (crate::state::AppState<crate::state::InMemory>, axum::Route
     // Set before the domain is added: adding one checks it fresh, and a check is kept for twenty seconds.
     resolver.answer(
         "www.shop.example",
-        Resolved { aliases: vec!["shop.weft.test".to_owned()], addresses: Vec::new() },
+        Resolved { aliases: vec!["shop-1757ems0.weft.test".to_owned()], addresses: Vec::new() },
     );
     for domain in ["www.shop.example", "later.shop.com"] {
         let (status, added) =
@@ -66,10 +66,10 @@ async fn projects_show_their_verified_custom_domain_and_the_platform_name_only_w
         )),
         "{listed}"
     );
-    assert!(
-        urls.contains(&("blog".to_owned(), json!("https://blog.weft.test"), json!("https://blog.weft.test"))),
-        "{listed}"
-    );
+    let blog = urls.iter().find(|(name, _, _)| name == "blog").unwrap_or_else(|| panic!("{listed}"));
+    let blog_url = blog.1.as_str().unwrap();
+    assert!(blog_url.starts_with("https://blog-") && blog_url.ends_with(".weft.test"), "{listed}");
+    assert_eq!(blog.1, blog.2, "{listed}");
 
     let (_, shop) = authed(&app, Method::GET, "/v1/projects/shop", None).await;
     assert_eq!(shop["url"], "https://www.shop.example", "{shop}");
@@ -89,7 +89,8 @@ async fn a_project_whose_domains_are_none_verified_keeps_its_platform_name() {
             .await;
     assert_eq!(status, StatusCode::CREATED);
     let (_, later) = authed(&app, Method::GET, "/v1/projects/later", None).await;
-    assert_eq!(later["url"], "https://later.weft.test", "{later}");
+    let url = later["url"].as_str().unwrap();
+    assert!(url.starts_with("https://later-") && url.ends_with(".weft.test"), "{later}");
 }
 
 #[tokio::test]
@@ -99,7 +100,8 @@ async fn a_preview_keeps_its_preview_address_while_production_shows_the_custom_d
         authed(&app, Method::POST, "/v1/projects/shop/deployments", Some(json!({"branch": "feature/login"})))
             .await;
     assert_eq!(status, StatusCode::ACCEPTED, "{started}");
-    assert!(started["url"].as_str().unwrap().contains("--shop."), "{started}");
+    let preview = started["url"].as_str().unwrap();
+    assert!(preview.contains("feature-login--shop-") && preview.ends_with(".preview.test"), "{started}");
     let (_, started) = authed(&app, Method::POST, "/v1/projects/shop/deployments", None).await;
     assert_eq!(started["url"], "https://www.shop.example", "{started}");
     let (_, deployments) = authed(&app, Method::GET, "/v1/projects/shop/deployments", None).await;
@@ -128,5 +130,6 @@ async fn uptime_reads_production_at_its_verified_custom_domain() {
     let (_, shop) = authed(&app, Method::GET, "/v1/projects/shop/uptime", None).await;
     assert_eq!(shop["url"], "https://www.shop.example/", "{shop}");
     let (_, blog) = authed(&app, Method::GET, "/v1/projects/blog/uptime", None).await;
-    assert_eq!(blog["url"], "https://blog.weft.test/", "{blog}");
+    let url = blog["url"].as_str().unwrap();
+    assert!(url.starts_with("https://blog-") && url.ends_with(".weft.test/"), "{blog}");
 }

@@ -54,11 +54,11 @@ async fn a_member_never_sees_nor_changes_another_teams_projects() {
         assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}: {answer}");
     }
 
-    // A name is its project's address on the platform, so another team cannot take it.
+    // Free hosts are scoped by project id (decision 0194), so another team may reuse the name.
     let same = json!({"name": "shop", "repo": "other/shop"});
     let (status, answer) = call(&app, Method::POST, "/v1/projects", Some(same), Some(&theirs)).await;
-    assert_eq!(status, StatusCode::CONFLICT, "{answer}");
-    assert!(answer["message"].as_str().unwrap().contains("shop is taken"), "{answer}");
+    assert_eq!(status, StatusCode::CREATED, "{answer}");
+    assert_ne!(answer["url"], "https://shop-1757ems0.weft.test", "scopes keep hosts apart: {answer}");
 
     let blog = json!({"name": "blog", "repo": "other/blog"});
     assert_eq!(

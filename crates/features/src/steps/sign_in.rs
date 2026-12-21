@@ -8,7 +8,7 @@ use cucumber::{given, then, when};
 use weft_testkit::TempDir;
 
 use crate::browser::{AtGitHub, Browser};
-use crate::world::{Outcome, Weft};
+use crate::world::{Outcome, TOKEN, Weft};
 
 /// Sends what the CLI writes as it writes it, so the scenario can read the sign-in address while the CLI
 /// waits for the browser.
@@ -153,6 +153,30 @@ async fn saved_token_succeeds(world: &mut Weft, command: String) {
 async fn saved_token_fails(world: &mut Weft, command: String, code: i32) {
     let outcome = with_saved_token(world, &command).await;
     assert_eq!(outcome.code, code, "{outcome:?}");
+}
+
+/// Two teams may both name a project the same: free hosts carry a scope from the project id (decision 0194).
+#[then(regex = r#"^their "([^"]+)" and this team's "([^"]+)" have different free hosts$"#)]
+async fn different_free_hosts(world: &mut Weft, theirs: String, ours: String) {
+    let ours = super::projects::weft(world, &format!("weft --json projects get {ours}"), TOKEN).await;
+    let theirs = with_saved_token(world, &format!("weft --json projects get {theirs}")).await;
+    assert_eq!((ours.code, theirs.code), (0, 0), "ours={ours:?} theirs={theirs:?}");
+    let ours_url = serde_json::from_str::<serde_json::Value>(&ours.stdout)
+        .ok()
+        .and_then(|v| v["url"].as_str().map(str::to_owned));
+    let theirs_url = serde_json::from_str::<serde_json::Value>(&theirs.stdout)
+        .ok()
+        .and_then(|v| v["url"].as_str().map(str::to_owned));
+    let (Some(ours_url), Some(theirs_url)) = (ours_url, theirs_url) else {
+        panic!("missing url: ours={ours:?} theirs={theirs:?}");
+    };
+    assert_ne!(ours_url, theirs_url, "both teams got {ours_url}");
+    for url in [&ours_url, &theirs_url] {
+        assert!(
+            url.contains("-") && url.contains(".weft.test") && !url.contains("://shop.weft.test"),
+            "expected a scoped free host, got {url}"
+        );
+    }
 }
 
 #[when(regex = r"^a sign-in is started in one browser and GitHub sends (\S+) back to another$")]

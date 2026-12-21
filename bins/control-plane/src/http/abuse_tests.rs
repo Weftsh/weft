@@ -20,14 +20,17 @@ async fn hosts(app: &axum::Router) -> Vec<String> {
 #[tokio::test]
 async fn a_project_taken_down_has_no_routes_and_no_deploys_and_says_why_until_it_is_put_back() {
     let (app, _) = project_with_builds(&[("main", true)]).await;
-    assert!(hosts(&app).await.contains(&"shop.weft.test".to_owned()));
+    assert!(hosts(&app).await.contains(&"shop-1757ems0.weft.test".to_owned()));
     let reason = json!({"reason": " Phishing for a bank's customers "});
     let (status, down) = authed(&app, Method::POST, TAKEDOWN, Some(reason)).await;
     assert_eq!(status, StatusCode::OK, "{down}");
     assert_eq!((&down["project"], &down["by"]), (&json!("shop"), &json!("operator")));
     let said = "taken down by this control plane's operator: Phishing for a bank's customers";
     assert_eq!(down["said"], said);
-    assert!(hosts(&app).await.iter().all(|host| !host.ends_with("shop.weft.test")), "no route of shop's");
+    assert!(
+        hosts(&app).await.iter().all(|host| !host.contains("shop-1757ems0.weft.test")),
+        "no route of shop's"
+    );
     let (_, shown) = authed(&app, Method::GET, "/v1/projects/shop", None).await;
     assert_eq!(shown["taken_down"]["said"], said);
     let (status, refused) = authed(&app, Method::POST, "/v1/projects/shop/deployments", None).await;
@@ -37,7 +40,7 @@ async fn a_project_taken_down_has_no_routes_and_no_deploys_and_says_why_until_it
     assert_eq!(listed["taken_down"][0]["reason"], "Phishing for a bank's customers");
     let (status, back) = authed(&app, Method::DELETE, TAKEDOWN, None).await;
     assert_eq!((status, back), (StatusCode::OK, json!({"project": "shop"})));
-    assert!(hosts(&app).await.contains(&"shop.weft.test".to_owned()), "its routes are back");
+    assert!(hosts(&app).await.contains(&"shop-1757ems0.weft.test".to_owned()), "its routes are back");
     let (_, shown) = authed(&app, Method::GET, "/v1/projects/shop", None).await;
     assert_eq!(shown.get("taken_down"), None, "{shown}");
     let (status, _) = authed(&app, Method::POST, "/v1/projects/shop/deployments", None).await;

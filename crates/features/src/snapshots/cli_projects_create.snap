@@ -8,7 +8,7 @@ Created shop
   repo    acme/shop
   root    (the repository's root)
   branch  main
-  url     https://shop.weft.test
+  url     https://shop-1757ems0.weft.test
   freeze  previews after 15 idle minutes (default); production stays on (default)
   build   (the repository's or its framework's)
 --- stderr

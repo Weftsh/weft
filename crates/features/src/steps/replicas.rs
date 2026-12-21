@@ -13,6 +13,7 @@ use crate::world::Weft;
 
 /// Sends `count` slow requests to `host` and waits until the router reports them all in flight at once.
 async fn send_slow_requests(world: &mut Weft, count: u32, host: &str) {
+    let host = super::hosts::scoped_host(world, host).await;
     let state = world.router_state.clone().expect("no server is connected");
     for n in 0..count {
         let state = Arc::clone(&state);
@@ -109,6 +110,7 @@ const LEAVING: u64 = 3;
 /// from, and on a busy run ten answers one after another took longer than that (18 s, beside four busy processors).
 #[when(regex = r"^(\d+) requests to (\S+) are answered one after another$")]
 async fn answered_one_after_another(world: &mut Weft, count: u64, host: String) {
+    let host = super::hosts::scoped_host(world, &host).await;
     let state = world.router_state.clone().expect("no server is connected");
     let calm_under = u64::try_from(CALM_UNDER.as_micros()).unwrap();
     let enough = |answers: &weft_domain::Answers| {
@@ -137,6 +139,7 @@ async fn answered_one_after_another(world: &mut Weft, count: u64, host: String) 
 /// alone, not the calm answers before them.
 #[when(regex = r"^(\d+) requests to (\S+) arrive (\d+) at a time$")]
 async fn requests_at_a_time(world: &mut Weft, count: u64, host: String, clients: u32) {
+    let host = super::hosts::scoped_host(world, &host).await;
     let state = world.router_state.clone().expect("no server is connected");
     let left = Arc::new(AtomicU64::new(count));
     let take =
@@ -196,6 +199,7 @@ async fn the_server_takes_its_next_turn(world: &mut Weft) {
 /// A request every 10 ms until `every request was answered` stops them.
 #[given(regex = r"^requests to (\S+) keep arriving$")]
 async fn requests_keep_arriving(world: &mut Weft, host: String) {
+    let host = super::hosts::scoped_host(world, &host).await;
     let state = world.router_state.clone().expect("no server is connected");
     let stop = Arc::new(AtomicBool::new(false));
     let stopped = Arc::clone(&stop);

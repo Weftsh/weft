@@ -151,13 +151,19 @@ Pushes reach the control plane through the webhook described in the guide
 
 ## DNS
 
-Set `WEFT_DNS_LISTEN=0.0.0.0:53` on the control plane and it answers DNS for the platform and previews domains
-itself: each app's production name and each branch's preview name resolve to the server that runs it as soon
-as a deploy goes live, and stop resolving once nothing runs there. Point the domains' NS records at your
-control planes, named by `WEFT_DNS_NAMESERVERS` (comma-separated; the host of `WEFT_PUBLIC_URL` by default,
-and never a name inside the domains themselves). Only public addresses are published, unless
-`WEFT_DNS_PRIVATE_ADDRESSES=1` on a network of your own. It answers for nothing else and looks nothing up for
-anyone. `node tools/e2e/resolve.mjs shop.weft.localhost` asks it as a resolver would. If your domains are
+Set `WEFT_PLATFORM_DOMAIN` (and `WEFT_PREVIEWS_DOMAIN`) to the zone customer apps use — on the hosted control
+plane, `weft.cx` and `preview.weft.cx`. Keep `weft.sh` for the marketing site and `WEFT_PUBLIC_URL` (for example
+`https://app.weft.sh`) for the control plane; customer free hosts are never under `weft.sh` (decision 0194).
+Each project's production name is `<project>-<scope>.<platform domain>` and each branch's preview
+`<branch>--<project>-<scope>.<previews domain>`, with `<scope>` eight characters from the project id.
+
+Set `WEFT_DNS_LISTEN=0.0.0.0:53` on the control plane and it answers DNS for those domains itself: each name
+resolves to the server that runs it (or the team's edge address) as soon as a deploy goes live, and stops
+resolving once nothing runs there. Point the domains' NS records at your control planes, named by
+`WEFT_DNS_NAMESERVERS` (comma-separated; the host of `WEFT_PUBLIC_URL` by default, and never a name inside the
+domains themselves). Only public addresses are published, unless `WEFT_DNS_PRIVATE_ADDRESSES=1` on a network of
+your own. It answers for nothing else and looks nothing up for anyone.
+`node tools/e2e/resolve.mjs shop-1757ems0.weft.localhost` asks it as a resolver would. If your domains are
 Cloudflare zones, set `WEFT_CLOUDFLARE_TOKEN` instead (an API token with Zone → DNS → Edit on them, and nothing
 more): the same names go into those zones as DNS-only records whose comment says Weft keeps them, and Weft
 never touches a record without that comment. If they are Route 53 hosted zones, set
@@ -165,18 +171,35 @@ never touches a record without that comment. If they are Route 53 hosted zones, 
 temporary key) for a key allowed `route53:ListHostedZonesByName`, `route53:ListResourceRecordSets` and
 `route53:ChangeResourceRecordSets` and nothing more: each name Weft keeps there has a TXT record beside it that
 says so, Weft never changes a name without one, and a name where you have records of your own is left to you
-(the control plane's log says which). Names are published in one of these places, never two.
-Where the control plane publishes names (any of these three) and sign-up is closed, the routing table offers the
+(the control plane's log says which). If they are DigitalOcean Domains (as `weft.cx` is on the hosted plane),
+set `WEFT_DIGITALOCEAN_DNS_TOKEN` to a personal access token that can read and write DNS for that zone
+(optional `WEFT_DIGITALOCEAN_DNS_API_URL` for a stand-in): each name Weft keeps has a TXT mark beside it the
+same way Route 53 does. Names are published in one of these places, never two.
+Where the control plane publishes names (any of these) and sign-up is closed, the routing table offers the
 operator's servers the previews wildcard, `*.<previews domain>`, to prove by DNS-01: a server's agent hands each
 challenge's value to the control plane (`PUT /v1/agent/challenges`), which publishes it where the names go,
 answers once it is published, and takes it down when asked (`DELETE`). Only `_acme-challenge.<previews domain>` is
 taken, and only from a server of the operator's own team; set `WEFT_PREVIEW_WILDCARD=0` to offer it to nobody
 (decision 0101).
 
+### Hosted control plane (`weft-sh`) env for `weft.cx`
+
+On the hosted machine, `/etc/weft/control-plane.env` needs at least:
+
+```sh
+WEFT_PLATFORM_DOMAIN=weft.cx
+WEFT_PREVIEWS_DOMAIN=preview.weft.cx
+WEFT_PUBLIC_URL=https://app.weft.sh
+WEFT_DIGITALOCEAN_DNS_TOKEN=<token with Domains read/write on weft.cx>
+```
+
+`WEFT_PUBLIC_URL` stays on `app.weft.sh`. Do not set `WEFT_DNS_LISTEN`, `WEFT_CLOUDFLARE_TOKEN`, or
+`WEFT_ROUTE53_*` beside the DigitalOcean token: names live in one place.
+
 ## Previews on a domain of their own
 
-Previews are at `<branch>--<project>.preview.<domain>` unless `WEFT_PREVIEWS_DOMAIN` names another domain (self-host
-keeps it when it runs again: `... | sudo WEFT_PREVIEWS_DOMAIN=example-previews.dev bash`). A browser keeps cookies by
+Previews are at `<branch>--<project>-<scope>.<previews domain>` (`WEFT_PREVIEWS_DOMAIN`; self-host keeps it when
+it runs again: `... | sudo WEFT_PREVIEWS_DOMAIN=example-previews.dev bash`). A browser keeps cookies by
 site, the domain a name is registered under: under one domain, a preview's script can set cookies that the apps, and a
 dashboard served there too, are sent. Over HTTPS Weft's own cookies (a preview's sign-in, share link and bypass token,
 the dashboard's session) are kept to the host that set them, so none of them can be planted or replaced from another
@@ -331,7 +354,7 @@ release, go back a release (above).
 Where the control plane answers DNS itself (`WEFT_DNS_LISTEN`, [DNS](#dns)), the platform's names resolve only while a
 control plane answers: its records last 60 seconds in a resolver, so apps go on serving and visitors stop finding them
 by name about a minute after the last control plane stops. Run two, on two machines, and name both in
-`WEFT_DNS_NAMESERVERS`, or publish the names in Cloudflare or Route 53, whose records stay while the control plane is
+`WEFT_DNS_NAMESERVERS`, or publish the names in Cloudflare, Route 53 or DigitalOcean Domains, whose records stay while the control plane is
 away. Custom domains point at servers by records of their own and are not affected, and neither are the default
 `sslip.io` names.
 

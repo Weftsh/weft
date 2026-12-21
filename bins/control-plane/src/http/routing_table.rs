@@ -149,7 +149,7 @@ impl Sorted {
         // edge passes one on (decision 0167).
         let open = !project.access.private;
         let into = if open { &mut self.routes } else { &mut self.private };
-        for name in app_names(&project.name, list.production.as_ref(), &list.ready, ours) {
+        for name in app_names(&project.name, &project.id, list.production.as_ref(), &list.ready, ours) {
             // Where the process that serves it is: a build of the production branch is production's (decision 0051).
             if !serves(&project.id, name.runs_as) {
                 if open {

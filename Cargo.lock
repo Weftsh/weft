@@ -4623,6 +4623,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "weft-adapter-digitalocean-dns"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "serde_json",
+ "tokio",
+ "ureq",
+ "weft-domain",
+ "weft-ports",
+ "weft-testkit",
+]
+
+[[package]]
 name = "weft-adapter-fakes"
 version = "0.0.0"
 dependencies = [
@@ -4995,6 +5008,7 @@ dependencies = [
  "weft-adapter-cloud",
  "weft-adapter-cloudflare",
  "weft-adapter-crypto",
+ "weft-adapter-digitalocean-dns",
  "weft-adapter-fakes",
  "weft-adapter-fetch",
  "weft-adapter-github",

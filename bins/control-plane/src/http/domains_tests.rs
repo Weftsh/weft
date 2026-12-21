@@ -19,7 +19,8 @@ async fn a_domain_added_once_names_are_published_is_pointed_at_productions_name_
         authed(&app, Method::POST, "/v1/projects/shop/domains", Some(json!({"domain": "www.shop.example"})))
             .await;
     assert_eq!(status, StatusCode::CREATED, "{added}");
-    let cname = json!({"type": "CNAME", "name": "www", "zone": "shop.example", "value": "shop.weft.test"});
+    let cname =
+        json!({"type": "CNAME", "name": "www", "zone": "shop.example", "value": "shop-1757ems0.weft.test"});
     assert_eq!(added["records"], json!([cname]));
 }
 
@@ -42,7 +43,7 @@ async fn says_where_each_domain_stands_once_domains_are_checked_and_nothing_of_i
     let resolver = MemoryResolver::default();
     resolver.answer(
         "www.shop.com",
-        Resolved { aliases: vec!["shop.weft.test".to_owned()], addresses: Vec::new() },
+        Resolved { aliases: vec!["shop-1757ems0.weft.test".to_owned()], addresses: Vec::new() },
     );
     let checking = crate::domain_checks::DomainChecking::new(resolver, MemoryCertificates::default(), false);
     let app = router(state().with_domain_checks(checking));

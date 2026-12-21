@@ -24,6 +24,7 @@ members = [
   "crates/adapters/acme",
   "crates/adapters/cloud",
   "crates/adapters/cloudflare",
+  "crates/adapters/digitalocean-dns",
   "crates/adapters/fetch",
   "crates/adapters/images",
   "crates/adapters/nameserver",
@@ -59,6 +60,7 @@ weft-adapter-acme = { path = "crates/adapters/acme" }
 weft-adapter-buildah = { path = "crates/adapters/buildah" }
 weft-adapter-cloud = { path = "crates/adapters/cloud" }
 weft-adapter-cloudflare = { path = "crates/adapters/cloudflare" }
+weft-adapter-digitalocean-dns = { path = "crates/adapters/digitalocean-dns" }
 weft-adapter-fetch = { path = "crates/adapters/fetch" }
 weft-adapter-images = { path = "crates/adapters/images" }
 weft-adapter-nameserver = { path = "crates/adapters/nameserver" }

@@ -106,7 +106,8 @@ async fn spreads_unstarted(world: &mut Weft, to: String) {
 async fn a_visitor_asks(world: &mut Weft, id: String) {
     let visitor = SocketAddr::from(([203, 0, 113, 9], 50_000));
     let router = Arc::clone(&server(world, &id).router);
-    let (status, _, body) = answer_from(router, Some(visitor), ("GET", ""), &format!("{SHOP}/"), &[]).await;
+    let host = super::hosts::scoped_host(world, SHOP).await;
+    let (status, _, body) = answer_from(router, Some(visitor), ("GET", ""), &format!("{host}/"), &[]).await;
     let answered = Arc::clone(&pool(world).answered);
     answered.lock().unwrap().push((status, body));
 }
@@ -155,7 +156,8 @@ async fn served(world: &Weft, home: &str, spreads: &[&str]) -> Result<(), String
             return Err(format!("{id} runs no process of shop's"));
         }
         // A private project has no public name for a router to serve (decision 0167).
-        let answer = ask(Arc::clone(&server(world, id).router), &format!("{SHOP}/"), &[]).await;
+        let host = super::hosts::scoped_host(world, SHOP).await;
+        let answer = ask(Arc::clone(&server(world, id).router), &format!("{host}/"), &[]).await;
         if public && answer != (200, ANSWER.to_owned()) {
             return Err(format!("{id}'s router answered {answer:?}"));
         }

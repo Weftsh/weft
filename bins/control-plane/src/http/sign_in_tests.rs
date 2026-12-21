@@ -172,13 +172,13 @@ async fn signs_in_only_to_this_teams_own_hosts() {
         assert_eq!(send(&state, preview_sign_in(host)).await.0, StatusCode::NOT_FOUND, "{host}");
     }
     // Production is signed in to only when the project protects it.
-    assert_eq!(send(&state, preview_sign_in("shop.weft.test")).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(send(&state, preview_sign_in("shop-1757ems0.weft.test")).await.0, StatusCode::BAD_REQUEST);
     state
         .projects()
         .change_access(&weft_domain::TeamId::first(), "shop", |p| p.protect_production = true)
         .await
         .unwrap();
-    let (status, location, _, _) = send(&state, preview_sign_in("shop.weft.test")).await;
+    let (status, location, _, _) = send(&state, preview_sign_in("shop-1757ems0.weft.test")).await;
     assert_eq!(status, StatusCode::SEE_OTHER, "sent to sign in with GitHub");
     assert!(location.unwrap().starts_with("/v1/auth/github?next="));
 }

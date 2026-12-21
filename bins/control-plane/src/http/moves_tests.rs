@@ -124,18 +124,26 @@ async fn plane() -> Plane {
 #[tokio::test]
 async fn tells_each_server_its_part_in_a_move_on_every_name_the_app_answers_on() {
     let plane = plane().await;
-    assert!(!plane.routed("srv_2", "shop.weft.test").await, "shop runs on srv_1 alone");
+    assert!(!plane.routed("srv_2", "shop-1757ems0.weft.test").await, "shop runs on srv_1 alone");
     let id = plane.drain().await;
     let arriving = json!({"part": "arriving", "id": id.as_str()});
-    assert_eq!(plane.part("srv_1", "shop.weft.test").await, None, "booked: srv_1 serves it as before");
-    assert_eq!(plane.part("srv_2", "shop.weft.test").await, Some(arriving.clone()), "srv_2 stages it");
+    assert_eq!(
+        plane.part("srv_1", "shop-1757ems0.weft.test").await,
+        None,
+        "booked: srv_1 serves it as before"
+    );
+    assert_eq!(
+        plane.part("srv_2", "shop-1757ems0.weft.test").await,
+        Some(arriving.clone()),
+        "srv_2 stages it"
+    );
     assert_eq!(plane.part("srv_2", "shop.example.com").await, Some(arriving));
 
     assert_eq!(plane.forwarders("srv_2").await, json!([]), "nothing forwards to it before the switch");
     plane.says("srv_2", &id, "staged").await;
     let leaving = json!({"part": "leaving", "id": id.as_str()});
     assert_eq!(
-        plane.part("srv_1", "shop.weft.test").await,
+        plane.part("srv_1", "shop-1757ems0.weft.test").await,
         Some(leaving.clone()),
         "srv_1 holds and stops it"
     );
@@ -143,9 +151,9 @@ async fn tells_each_server_its_part_in_a_move_on_every_name_the_app_answers_on()
 
     plane.says("srv_1", &id, "stopped").await;
     let forwarding = json!({"part": "forwarding", "id": id.as_str(), "to": "203.0.113.2"});
-    assert_eq!(plane.part("srv_1", "shop.weft.test").await, Some(forwarding.clone()));
+    assert_eq!(plane.part("srv_1", "shop-1757ems0.weft.test").await, Some(forwarding.clone()));
     assert_eq!(
-        plane.part("srv_2", "shop.weft.test").await,
+        plane.part("srv_2", "shop-1757ems0.weft.test").await,
         Some(json!({"part": "arrived", "id": id.as_str()}))
     );
     let placed = plane.state.servers.placements().await.unwrap();
@@ -155,7 +163,7 @@ async fn tells_each_server_its_part_in_a_move_on_every_name_the_app_answers_on()
 
     plane.says("srv_2", &id, "running").await;
     assert_eq!(plane.phase(&id).await, MovePhase::Started);
-    assert_eq!(plane.part("srv_2", "shop.weft.test").await, None, "srv_2 runs it as its own");
+    assert_eq!(plane.part("srv_2", "shop-1757ems0.weft.test").await, None, "srv_2 runs it as its own");
     assert_eq!(plane.forwarders("srv_2").await, json!(["203.0.113.1"]), "through the forwarding window");
     assert_eq!(
         plane.part("srv_1", "shop.example.com").await,
@@ -198,7 +206,7 @@ async fn builds_the_app_again_for_its_target_and_a_build_that_fails_there_cancel
     let cancelled = plane.state.servers.find_move(&id).await.unwrap().unwrap();
     assert_eq!(cancelled.phase, MovePhase::Cancelled);
     assert_eq!(cancelled.why.as_deref(), Some("srv_2 could not stage its build: `npm ci` exited with 1"));
-    assert!(!plane.routed("srv_2", "shop.weft.test").await, "shop stays on srv_1");
+    assert!(!plane.routed("srv_2", "shop-1757ems0.weft.test").await, "shop stays on srv_1");
     let records = plane.state.servers.list(&TeamId::first()).await.unwrap();
     let srv_1 = records.iter().find(|r| r.id == server("srv_1")).unwrap();
     assert_eq!(srv_1.standing, Standing::Active, "the drain stopped: srv_1 takes apps again");
@@ -270,7 +278,7 @@ async fn the_server_production_left_forwards_a_domain_on_its_address_after_the_m
     let id = plane.moved_off_srv_1().await;
     let forwarding = json!({"part": "forwarding", "id": id.as_str(), "to": "203.0.113.2"});
     assert_eq!(plane.part("srv_1", "shop.example.com").await, Some(forwarding));
-    assert!(!plane.routed("srv_1", "shop.weft.test").await, "Weft's own names point at srv_2 now");
+    assert!(!plane.routed("srv_1", "shop-1757ems0.weft.test").await, "Weft's own names point at srv_2 now");
     assert_eq!(plane.part("srv_2", "shop.example.com").await, None, "srv_2 runs it as its own");
     assert_eq!(plane.forwarders("srv_2").await, json!(["203.0.113.1"]));
 

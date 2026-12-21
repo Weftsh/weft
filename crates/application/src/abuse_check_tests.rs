@@ -6,7 +6,7 @@ use weft_adapter_fakes::{
 use weft_domain::reputation::Threat;
 use weft_domain::{
     AccessPolicy, ProductionAlias, Project, ProjectSlug, RepoRef, Revision, RevisionId, RevisionStatus,
-    TeamId,
+    TeamId, production_host, project_scope,
 };
 use weft_ports::ReputationError;
 use weft_testkit::block_on;
@@ -15,6 +15,12 @@ use super::*;
 
 const OURS: OurDomains<'static> = OurDomains { platform: "weft.app", previews: "weft.page" };
 const DAY: Duration = Duration::from_secs(24 * 3600);
+
+fn production_url(project_id: &str, name: &str) -> String {
+    let id = ProjectId::parse(project_id).unwrap();
+    let slug = ProjectSlug::parse(name).unwrap();
+    format!("https://{}/", production_host(&slug, &project_scope(&id), OURS.platform))
+}
 
 #[derive(Default)]
 struct World {
@@ -102,18 +108,18 @@ fn takes_down_at_once_a_production_web_risk_lists_and_says_why() {
     let shop = world.project("prj_shop", "shop", true);
     world.project("prj_blog", "blog", true);
     world.project("prj_draft", "draft", false);
-    world.reputation.list("https://shop.weft.app/", &[Threat::SocialEngineering]);
+    let shop_url = production_url("prj_shop", "shop");
+    let blog_url = production_url("prj_blog", "blog");
+    world.reputation.list(&shop_url, &[Threat::SocialEngineering]);
     let pass = world.run(&mut BTreeMap::new());
-    assert_eq!(
-        pass.asked,
-        ["https://blog.weft.app/", "https://shop.weft.app/"],
-        "nothing live, nothing to ask"
-    );
-    assert_eq!(pass.taken_down, ["https://shop.weft.app/"]);
+    assert_eq!(pass.asked, [blog_url.as_str(), shop_url.as_str()], "nothing live, nothing to ask");
+    assert_eq!(pass.taken_down, [shop_url.as_str()]);
     let takedown = block_on(world.store.takedown_of(&shop)).unwrap().unwrap();
     assert_eq!(
         takedown.said(),
-        "taken down by this control plane's reputation check: Google's Web Risk lists https://shop.weft.app/ for phishing"
+        format!(
+            "taken down by this control plane's reputation check: Google's Web Risk lists {shop_url} for phishing"
+        )
     );
     let logged = block_on(world.activity.recent(&TeamId::parse("team_a").unwrap(), 5)).unwrap();
     assert_eq!((logged[0].by.as_str(), logged[0].what.as_str()), (REPUTATION_CHECK, "took shop down"));
@@ -141,7 +147,7 @@ fn asks_about_a_new_app_every_half_hour_and_an_old_one_once_a_day() {
 fn never_takes_down_again_a_project_the_operator_put_back() {
     let world = World::default();
     let shop = world.project("prj_shop", "shop", true);
-    world.reputation.list("https://shop.weft.app/", &[Threat::Malware]);
+    world.reputation.list(&production_url("prj_shop", "shop"), &[Threat::Malware]);
     let mut checked = BTreeMap::new();
     assert_eq!(world.run(&mut checked).taken_down.len(), 1);
     assert!(block_on(world.store.restore(&shop)).unwrap());

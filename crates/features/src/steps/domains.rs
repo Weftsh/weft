@@ -8,6 +8,7 @@ use crate::world::{TOKEN, Weft};
 
 #[then(regex = r#"^`(weft [^`]+)` shows "([^"]+)"$"#)]
 async fn the_command_shows(world: &mut Weft, command: String, text: String) {
+    let text = super::hosts::scoped_text(world, &text).await;
     let outcome = weft(world, &command, TOKEN).await;
     assert_eq!(outcome.code, 0, "{outcome:?}");
     assert!(outcome.stdout.contains(&text), "{text:?} is not in: {}", outcome.stdout);
@@ -16,6 +17,7 @@ async fn the_command_shows(world: &mut Weft, command: String, text: String) {
 /// The command's answer leaves `text` out, in words and as JSON.
 #[then(regex = r#"^`(weft [^`]+)` does not show "([^"]+)"$"#)]
 async fn the_command_does_not_show(world: &mut Weft, command: String, text: String) {
+    let text = super::hosts::scoped_text(world, &text).await;
     let mut commands = vec![command.clone()];
     if !command.contains("--json") {
         commands.push(format!("{command} --json"));
@@ -33,13 +35,15 @@ fn words(text: &str) -> String {
 }
 
 #[then(expr = "it says to make the record {string}")]
-fn it_says_to_make(world: &mut Weft, record: String) {
+async fn it_says_to_make(world: &mut Weft, record: String) {
+    let record = scoped_record(world, &record).await;
     let printed = &world.last().stdout;
     assert!(printed.lines().any(|line| words(line) == record), "no line reads {record:?} in: {printed}");
 }
 
 #[then(regex = r#"^`(weft domains list [^`]+)` shows the record "([^"]+)" for "([^"]+)"$"#)]
 async fn the_list_shows_the_record(world: &mut Weft, command: String, record: String, domain: String) {
+    let record = scoped_record(world, &record).await;
     let outcome = weft(world, &command, TOKEN).await;
     assert_eq!(outcome.code, 0, "{outcome:?}");
     let row = format!("{domain} {record}");
@@ -54,6 +58,15 @@ async fn the_list_shows_the_record(world: &mut Weft, command: String, record: St
         "no row reads {row:?} in: {}",
         outcome.stdout
     );
+}
+
+/// Rewrites a free Weft host in a DNS record line (`CNAME www shop.weft.test`) to its scoped form.
+async fn scoped_record(world: &Weft, record: &str) -> String {
+    let mut parts: Vec<String> = record.split_whitespace().map(str::to_owned).collect();
+    if let Some(last) = parts.last_mut() {
+        *last = super::hosts::scoped_host(world, last).await;
+    }
+    parts.join(" ")
 }
 
 #[then(expr = "the router on that server does not answer {string}")]

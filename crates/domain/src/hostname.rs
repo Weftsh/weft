@@ -1,26 +1,29 @@
 //! The hostnames apps are served on, and reading them back at the router.
 //!
-//! Production: `<project>.<platform-domain>`. Preview: `<branch>--<project>.<previews-domain>`, one DNS
-//! label, so a single wildcard certificate covers every preview.
+//! Production: `<project>-<scope>.<platform-domain>`. Preview: `<branch>--<project>-<scope>.<previews-domain>`,
+//! one DNS label, so a single wildcard certificate covers every preview. The scope is eight characters from
+//! the project id, so two teams' projects of the same name never share a host (decision 0194).
 
 use crate::alias::RevisionStatus;
 use crate::env::EnvTarget;
-use crate::ids::RevisionId;
-use crate::names::{BranchLabel, ProjectSlug, SEPARATOR};
+use crate::ids::{ProjectId, RevisionId};
+use crate::names::{BranchLabel, ProjectSlug, SEPARATOR, is_project_scope, project_scope};
 use crate::revision::Revision;
 
-/// The first DNS label of a preview hostname: which branch of which project.
+/// The first DNS label of a preview hostname: which branch of which project, and that project's scope.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PreviewLabel {
     pub branch: BranchLabel,
     pub project: ProjectSlug,
+    pub scope: String,
 }
 
 impl PreviewLabel {
-    /// Reads `<branch>--<project>`. Anything else is not a preview label.
+    /// Reads `<branch>--<project>-<scope>`. Anything else is not a preview label.
     pub fn parse(label: &str) -> Option<Self> {
-        let (branch, project) = label.split_once(SEPARATOR)?;
-        Some(Self { branch: BranchLabel::parse_label(branch)?, project: ProjectSlug::parse(project).ok()? })
+        let (branch, rest) = label.split_once(SEPARATOR)?;
+        let (project, scope) = split_scoped(rest)?;
+        Some(Self { branch: BranchLabel::parse_label(branch)?, project, scope })
     }
 
     /// Reads a full hostname under `previews_domain`, ignoring case and a trailing dot.
@@ -36,16 +39,60 @@ impl PreviewLabel {
 
 impl std::fmt::Display for PreviewLabel {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}{SEPARATOR}{}", self.branch, self.project)
+        write!(f, "{}{SEPARATOR}{}-{}", self.branch, self.project, self.scope)
     }
 }
 
-pub fn preview_host(branch: &BranchLabel, project: &ProjectSlug, previews_domain: &str) -> String {
-    format!("{branch}{SEPARATOR}{project}.{previews_domain}")
+/// A production hostname's first label: `<project>-<scope>`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ProductionLabel {
+    pub project: ProjectSlug,
+    pub scope: String,
 }
 
-pub fn production_host(project: &ProjectSlug, platform_domain: &str) -> String {
-    format!("{project}.{platform_domain}")
+impl ProductionLabel {
+    pub fn parse(label: &str) -> Option<Self> {
+        let (project, scope) = split_scoped(label)?;
+        Some(Self { project, scope })
+    }
+
+    /// Reads a full hostname under `platform_domain`, ignoring case and a trailing dot.
+    pub fn from_host(host: &str, platform_domain: &str) -> Option<Self> {
+        let host = host.trim_end_matches('.').to_ascii_lowercase();
+        let label = host.strip_suffix(&platform_domain.to_ascii_lowercase())?.strip_suffix('.')?;
+        if label.contains('.') {
+            return None;
+        }
+        Self::parse(label)
+    }
+}
+
+impl std::fmt::Display for ProductionLabel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}-{}", self.project, self.scope)
+    }
+}
+
+/// Splits `<project>-<scope>`: the scope is the last eight characters after a hyphen.
+fn split_scoped(label: &str) -> Option<(ProjectSlug, String)> {
+    let (project, scope) = label.rsplit_once('-')?;
+    if !is_project_scope(scope) {
+        return None;
+    }
+    Some((ProjectSlug::parse(project).ok()?, scope.to_owned()))
+}
+
+pub fn preview_host(
+    branch: &BranchLabel,
+    project: &ProjectSlug,
+    scope: &str,
+    previews_domain: &str,
+) -> String {
+    format!("{branch}{SEPARATOR}{project}-{scope}.{previews_domain}")
+}
+
+pub fn production_host(project: &ProjectSlug, scope: &str, platform_domain: &str) -> String {
+    format!("{project}-{scope}.{platform_domain}")
 }
 
 /// The domains whose names Weft gives out: the platform domain (production) and the previews domain.
@@ -87,12 +134,14 @@ pub struct AppName {
 /// first). Branches whose names make the same label share it, and the newest build of any of them has it.
 pub fn app_names(
     project: &ProjectSlug,
+    id: &ProjectId,
     production: Option<&RevisionId>,
     revisions: &[Revision],
     domains: OurDomains<'_>,
 ) -> Vec<AppName> {
+    let scope = project_scope(id);
     let live = production.map(|revision| AppName {
-        host: production_host(project, domains.platform),
+        host: production_host(project, &scope, domains.platform),
         environment: EnvTarget::Production,
         revision: revision.clone(),
         runs_as: EnvTarget::Production,
@@ -101,7 +150,7 @@ pub fn app_names(
     let previews = revisions.iter().filter(|r| r.status == RevisionStatus::Ready).filter_map(|revision| {
         let label = BranchLabel::from_branch(&revision.branch);
         seen.insert(label.clone()).then(|| AppName {
-            host: preview_host(&label, project, domains.previews),
+            host: preview_host(&label, project, &scope, domains.previews),
             environment: EnvTarget::Preview,
             revision: revision.id.clone(),
             runs_as: revision.environment,
@@ -115,37 +164,77 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
+    use crate::names::SCOPE_LEN;
 
     fn project(name: &str) -> ProjectSlug {
         ProjectSlug::parse(name).unwrap()
     }
 
+    fn id(text: &str) -> ProjectId {
+        ProjectId::parse(text).unwrap()
+    }
+
+    #[test]
+    fn builds_a_scoped_production_host() {
+        let scope = project_scope(&id("prj_k3vq9x2m7d4ha8nf"));
+        assert_eq!(scope.len(), SCOPE_LEN);
+        assert_eq!(production_host(&project("shop"), &scope, "weft.cx"), format!("shop-{scope}.weft.cx"));
+    }
+
     #[test]
     fn builds_a_preview_host_inside_one_dns_label() {
-        let host = preview_host(&BranchLabel::from_branch("feature/login"), &project("shop"), "weft.page");
-        assert_eq!(host, "feature-login--shop.weft.page");
+        let scope = project_scope(&id("prj_k3vq9x2m7d4ha8nf"));
+        let host = preview_host(
+            &BranchLabel::from_branch("feature/login"),
+            &project("shop"),
+            &scope,
+            "preview.weft.cx",
+        );
+        assert_eq!(host, format!("feature-login--shop-{scope}.preview.weft.cx"));
+        assert!(host.split('.').next().unwrap().len() <= 63);
     }
 
     #[test]
     fn reads_a_preview_host_back() {
-        let label = PreviewLabel::from_host("Feature-Login--Shop.weft.page.", "weft.page").unwrap();
+        let scope = project_scope(&id("prj_k3vq9x2m7d4ha8nf"));
+        let host = format!("Feature-Login--Shop-{scope}.preview.weft.cx.");
+        let label = PreviewLabel::from_host(&host, "preview.weft.cx").unwrap();
         assert_eq!(label.branch.as_str(), "feature-login");
         assert_eq!(label.project.as_str(), "shop");
+        assert_eq!(label.scope, scope);
+    }
+
+    #[test]
+    fn reads_a_production_host_back() {
+        let scope = project_scope(&id("prj_1"));
+        let host = format!("my-app-{scope}.weft.cx");
+        let label = ProductionLabel::from_host(&host, "weft.cx").unwrap();
+        assert_eq!(label.project.as_str(), "my-app");
+        assert_eq!(label.scope, scope);
     }
 
     #[test]
     fn refuses_hosts_that_are_not_previews() {
-        assert_eq!(PreviewLabel::from_host("shop.weft.app", "weft.page"), None);
-        assert_eq!(PreviewLabel::from_host("a.b--shop.weft.page", "weft.page"), None);
-        assert_eq!(PreviewLabel::from_host("weft.page", "weft.page"), None);
-        assert_eq!(PreviewLabel::from_host("noseparator.weft.page", "weft.page"), None);
-        assert_eq!(PreviewLabel::from_host("evilweft.page", "weft.page"), None);
+        assert_eq!(PreviewLabel::from_host("shop.weft.app", "preview.weft.cx"), None);
+        assert_eq!(PreviewLabel::from_host("a.b--shop-abcdefgh.preview.weft.cx", "preview.weft.cx"), None);
+        assert_eq!(PreviewLabel::from_host("preview.weft.cx", "preview.weft.cx"), None);
+        assert_eq!(PreviewLabel::from_host("noseparator.preview.weft.cx", "preview.weft.cx"), None);
+        assert_eq!(PreviewLabel::from_host("evilpreview.weft.cx", "preview.weft.cx"), None);
+        assert_eq!(PreviewLabel::from_host("feature--shop.preview.weft.cx", "preview.weft.cx"), None);
+    }
+
+    #[test]
+    fn two_projects_of_the_same_name_get_different_scopes() {
+        let a = project_scope(&id("prj_1"));
+        let b = project_scope(&id("prj_2"));
+        assert_ne!(a, b);
+        assert_eq!(a, project_scope(&id("prj_1")));
     }
 
     fn built(id: &str, branch: &str, status: RevisionStatus) -> Revision {
         Revision {
             id: RevisionId::parse(id).unwrap(),
-            project: crate::ids::ProjectId::parse("prj_1").unwrap(),
+            project: ProjectId::parse("prj_1").unwrap(),
             branch: branch.to_owned(),
             environment: crate::env::EnvTarget::for_branch(branch, "main"),
             commit: None,
@@ -159,7 +248,7 @@ mod tests {
         }
     }
 
-    const OURS: OurDomains<'static> = OurDomains { platform: "weft.app", previews: "weft.page" };
+    const OURS: OurDomains<'static> = OurDomains { platform: "weft.cx", previews: "preview.weft.cx" };
 
     fn hosts(names: &[AppName]) -> Vec<(&str, EnvTarget, &str, EnvTarget)> {
         names.iter().map(|n| (n.host.as_str(), n.environment, n.revision.as_str(), n.runs_as)).collect()
@@ -167,6 +256,11 @@ mod tests {
 
     #[test]
     fn names_production_while_it_serves_a_build_and_each_branchs_newest_ready_build() {
+        let project_id = id("prj_1");
+        let scope = project_scope(&project_id);
+        let production = format!("shop-{scope}.weft.cx");
+        let preview = format!("feature-login--shop-{scope}.preview.weft.cx");
+        let main_preview = format!("main--shop-{scope}.preview.weft.cx");
         // Newest first, as the store lists them.
         let revisions = [
             built("rev_5", "feature/login", RevisionStatus::Building),
@@ -177,15 +271,15 @@ mod tests {
         ];
         let live = RevisionId::parse("rev_1").unwrap();
         assert_eq!(
-            hosts(&app_names(&project("shop"), Some(&live), &revisions, OURS)),
+            hosts(&app_names(&project("shop"), &project_id, Some(&live), &revisions, OURS)),
             [
-                ("shop.weft.app", EnvTarget::Production, "rev_1", EnvTarget::Production),
-                ("feature-login--shop.weft.page", EnvTarget::Preview, "rev_4", EnvTarget::Preview),
+                (production.as_str(), EnvTarget::Production, "rev_1", EnvTarget::Production),
+                (preview.as_str(), EnvTarget::Preview, "rev_4", EnvTarget::Preview),
                 // Production's build at its branch's preview name: production's process serves it.
-                ("main--shop.weft.page", EnvTarget::Preview, "rev_1", EnvTarget::Production),
+                (main_preview.as_str(), EnvTarget::Preview, "rev_1", EnvTarget::Production),
             ]
         );
-        let unlaunched = app_names(&project("shop"), None, &revisions[..1], OURS);
+        let unlaunched = app_names(&project("shop"), &project_id, None, &revisions[..1], OURS);
         assert!(unlaunched.is_empty(), "nothing live and nothing ready: no names");
     }
 
@@ -193,11 +287,12 @@ mod tests {
         #[test]
         fn preview_hosts_round_trip(branch in ".{0,80}", name in "[a-z]([a-z0-9]|-[a-z0-9]){0,14}") {
             let (branch, project) = (BranchLabel::from_branch(&branch), project(&name));
-            let host = preview_host(&branch, &project, "previews.example");
+            let scope = project_scope(&id("prj_k3vq9x2m7d4ha8nf"));
+            let host = preview_host(&branch, &project, &scope, "previews.example");
             let label = host.split('.').next().unwrap();
             prop_assert!(label.len() <= 63);
             let parsed = PreviewLabel::from_host(&host, "previews.example").unwrap();
-            prop_assert_eq!(parsed, PreviewLabel { branch, project });
+            prop_assert_eq!(parsed, PreviewLabel { branch, project, scope });
         }
     }
 }

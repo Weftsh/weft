@@ -120,10 +120,10 @@ Feature: The dashboard: signing in and projects
     When I open the dashboard
     And I sign in with GitHub as "octocat"
     Then the project "domshop" links to "https://domshop.example" showing "domshop.example"
-    And the project "domshop" does not show "domshop.weft.localhost"
+    And the project "domshop" does not show "weft.localhost"
     And the API shows "domshop" at "https://domshop.example"
     When I open the project "domshop" from the list
     Then the project header links to "https://domshop.example" showing "domshop.example"
     And the production deployment links to "https://domshop.example" showing "domshop.example"
-    And the project page does not show "domshop.weft.localhost"
+    And the project page does not show "weft.localhost"
     And the custom domain links fit desktop and phone widths

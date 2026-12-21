@@ -18,6 +18,7 @@ fn a_photo_and_config(world: &mut Weft, step: &cucumber::gherkin::Step, repo: St
 
 #[when(regex = r#"^a browser asks the router for "([^"]+)" taking "([^"]+)"$"#)]
 async fn asks_for(world: &mut Weft, target: String, accept: String) {
+    let target = super::hosts::scoped_url(world, &target).await;
     let (host, path) = target.split_once('/').map(|(h, p)| (h.to_owned(), format!("/{p}"))).unwrap();
     let request = axum::http::Request::builder()
         .uri(path)

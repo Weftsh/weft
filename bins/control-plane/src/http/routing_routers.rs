@@ -64,7 +64,7 @@ mod tests {
 
     fn moving(to: [u8; 4]) -> HostRoute {
         HostRoute {
-            host: "shop.weft.test".to_owned(),
+            host: "shop-1757ems0.weft.test".to_owned(),
             project: "prj_shop".to_owned(),
             revision: "rev_1".to_owned(),
             environment: RouteEnvironment::Production,

@@ -46,6 +46,7 @@ mod freeze;
 mod gatsby;
 pub(crate) mod github_app;
 pub(crate) mod held;
+mod hosts;
 mod https;
 mod identity;
 mod images;

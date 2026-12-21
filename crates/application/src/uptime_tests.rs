@@ -139,7 +139,8 @@ fn checks_production_where_a_visitor_reaches_it() {
     let world = World::new();
     let shop = world.project("prj_shop", "shop", true);
     let checked = world.check(&shop, status(200)).unwrap();
-    assert_eq!(world.probe.asked.lock().unwrap().as_slice(), ["https://shop.weft.sh/"]);
+    let shop_url = format!("https://shop-{}.weft.sh/", weft_domain::project_scope(&shop.id));
+    assert_eq!(world.probe.asked.lock().unwrap().as_slice(), [shop_url.as_str()]);
     assert_eq!(checked.check.found, status(200));
     assert_eq!(checked.check.minute, check_minute(world.clock.now()));
     assert_eq!(checked.change, None);
@@ -170,7 +171,10 @@ fn checks_production_at_its_verified_custom_domain_when_it_has_one() {
         canonical,
     };
     assert_eq!(block_on(uptime(&custom).url(&shop)).unwrap(), "https://shop.example.com/");
-    assert_eq!(block_on(uptime(&none).url(&blog)).unwrap(), "https://blog.weft.sh/");
+    assert_eq!(
+        block_on(uptime(&none).url(&blog)).unwrap(),
+        format!("https://blog-{}.weft.sh/", weft_domain::project_scope(&blog.id))
+    );
     world.probe.will(status(200));
     block_on(uptime(&custom).check(&shop, &world.probe, &world.activity)).unwrap();
     assert_eq!(world.probe.asked.lock().unwrap().as_slice(), ["https://shop.example.com/"]);
@@ -202,9 +206,15 @@ fn tells_the_team_once_when_production_goes_down_and_once_when_it_comes_back() {
     assert_eq!(
         world.log(),
         [
-            "weft: shop's production is down: no answer within 10 seconds from https://shop.weft.sh/ \
+            format!(
+                "weft: shop's production is down: no answer within 10 seconds from https://shop-{}.weft.sh/ \
              (2 checks in a row got no answer or a server error)",
-            "weft: shop's production is back up after 3 minutes (https://shop.weft.sh/ answered 200 in 12 ms)",
+                weft_domain::project_scope(&shop.id)
+            ),
+            format!(
+                "weft: shop's production is back up after 3 minutes (https://shop-{}.weft.sh/ answered 200 in 12 ms)",
+                weft_domain::project_scope(&shop.id)
+            ),
         ]
     );
 }
@@ -218,7 +228,8 @@ fn reads_the_last_days_checks_and_how_many_production_answered() {
     world.check(&shop, status(503));
     world.check(&shop, status(200));
     let report = block_on(world.uptime().read(&shop)).unwrap();
-    assert_eq!(report.url.as_deref(), Some("https://shop.weft.sh/"));
+    let shop_url = format!("https://shop-{}.weft.sh/", weft_domain::project_scope(&shop.id));
+    assert_eq!(report.url.as_deref(), Some(shop_url.as_str()));
     assert_eq!(report.answered, (1, 2), "the check a day ago is left out");
     assert_eq!(report.record.standing.map(|s| s.status), Some(UptimeStatus::Up));
 }

@@ -231,7 +231,8 @@ pub(crate) async fn through_the_router_with(
     headers: &[(&str, &str)],
 ) -> (u16, String) {
     let state = world.router_state.clone().expect("no server is connected");
-    ask(state, host_and_path, headers).await
+    let host_and_path = super::hosts::scoped_url(world, host_and_path).await;
+    ask(state, &host_and_path, headers).await
 }
 
 /// One request through a router, from its state alone, so a scenario can send many at once.
@@ -262,7 +263,8 @@ pub(crate) async fn send(
     body: &str,
 ) -> (u16, axum::http::HeaderMap, String) {
     let state = world.router_state.clone().expect("no server is connected");
-    answer_from(state, None, (method, body), host_and_path, headers).await
+    let host_and_path = super::hosts::scoped_url(world, host_and_path).await;
+    answer_from(state, None, (method, body), &host_and_path, headers).await
 }
 
 /// The same, from a visitor whose connection comes from `peer`.
@@ -273,7 +275,8 @@ pub(crate) async fn answer_as(
     headers: &[(&str, &str)],
 ) -> (u16, axum::http::HeaderMap, String) {
     let state = world.router_state.clone().expect("no server is connected");
-    answer_from(state, Some(peer), ("GET", ""), host_and_path, headers).await
+    let host_and_path = super::hosts::scoped_url(world, host_and_path).await;
+    answer_from(state, Some(peer), ("GET", ""), &host_and_path, headers).await
 }
 
 pub(super) async fn answer_from(
@@ -305,6 +308,7 @@ pub(super) async fn answer_from(
 
 #[then(expr = "the router on that server answers {string} with {string}")]
 async fn the_router_answers(world: &mut Weft, url: String, body: String) {
+    let body = super::hosts::scoped_text(world, &body).await;
     assert_eq!(through_the_router(world, &url).await, (200, body));
 }
 

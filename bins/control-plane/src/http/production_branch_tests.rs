@@ -121,6 +121,6 @@ async fn routes_the_production_branchs_preview_name_where_production_runs() {
             routes.iter().map(|r| r["host"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
         }
     };
-    assert_eq!(hosts("srv_1").await, ["shop.weft.test", "main--shop.preview.test"]);
-    assert_eq!(hosts("srv_2").await, ["feature-login--shop.preview.test"]);
+    assert_eq!(hosts("srv_1").await, ["shop-1757ems0.weft.test", "main--shop-1757ems0.preview.test"]);
+    assert_eq!(hosts("srv_2").await, ["feature-login--shop-1757ems0.preview.test"]);
 }

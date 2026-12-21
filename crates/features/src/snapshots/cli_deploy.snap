@@ -6,6 +6,6 @@ exit 0
 --- stdout
 Deploying shop (main) as rev_4: building.
 It serves at its URL once a server has built it.
-  url   https://main--shop.preview.test
+  url   https://main--shop-1757ems0.preview.test
 --- stderr
 (nothing)
