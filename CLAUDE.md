@@ -167,6 +167,10 @@ down gets paid for again.
 - Astro scoped `<style>` selectors never matched JS-built nodes on weft.sh tools (empty `<ul>` + `.side li`, then
   `.vj-note` / `li.empty`): Astro stamps `data-astro-cid-*` only on the file's static template. Wrap dynamic parts in
   `:global(...)`. `cargo xtask check` refuses scoped tag/class/id selectors absent from that template.
+- `https://weft.sh/r/<code>` returned 404 (then empty 200) in production while local site tests passed: weft.sh is
+  Caddy, not Netlify, so `web/site/public/_redirects` is never read, and a Caddy `redir /?ref=…` inside `handle`
+  is a path matcher (empty 200) — use `redir * /?ref={re.ref.1} 302` in `.github/deploy/Caddyfile`; local
+  `web/site/tests/serve.mjs` parses that file; deploy's `verify-live.sh` asserts HTTP 302 + Location.
 - `weft link` (no project name) failed in this cloud sandbox with "`https://x-access-token:…@github.com/…` is not a
   GitHub repository": git's `url.*.insteadOf` makes `git remote get-url` print a token URL, and `github_repo` only
   stripped the bare host. It reads `remote.origin.url` from config (the URL as stored), and still parses a userinfo
@@ -302,6 +306,10 @@ down gets paid for again.
   command or shell: Permission denied" for the holder, `sleep`: its profile runs only `/{usr/,}bin/**`, judged by where a
   link leads, and 26.04's coreutils are Rust's, links into `/usr/lib/cargo/bin/coreutils`. The holder is started through
   `sh` (dash, a file in `/usr/bin`), which then runs unconfined; a test holds the holder's first program to the profile.
+- Idle TCP with `SO_KEEPALIVE` inside a Weft container dropped with `ETIMEDOUT` at `delay + ~10s` on Ubuntu 24.04
+  (`keepAlive: 5000` → ~15.6 s): 24.04's pasta (`0.0~git20240220`) treated keep-alive probes as duplicate ACKs
+  (passt 2024_11_21 / decision 0202). Install and `weft-runtime` on start (agent rollout) replace it with Ubuntu
+  26.04's `passt` and end old pasta processes so apps restart with the new binary.
 - On Ubuntu 24.04 the VM test's agent ran apps as plain processes and its runtime service restarted over and over:
   pasta said "Couldn't write to /proc/self/uid_map: Operation not permitted". 24.04's `passt` ships an AppArmor profile
   for `passt` but none for `pasta`, and 24.04 gives a user namespace no capabilities unless a profile allows its program

@@ -78,6 +78,17 @@ When("a visitor opens each page", async ({ page }) => {
   for (const path of PATHS) await look(page, path);
 });
 
+When("a visitor asks for {string} without following redirects", async ({ request }, path: string) => {
+  const answer = await request.fetch(path, { maxRedirects: 0 });
+  state.redirect = { status: answer.status(), location: answer.headers().location ?? null };
+});
+
+Then("they are sent to {string} with status {int}", async ({}, location: string, status: number) => {
+  expect(state.redirect, "the scenario's When asked without following redirects").toBeDefined();
+  expect(state.redirect?.status, `status for redirect to ${location}`).toBe(status);
+  expect(state.redirect?.location, `Location for status ${status}`).toBe(location);
+});
+
 Then("each page carries its own title and description", () => {
   const titles = gathered("title");
   for (const { path, value: meta } of gathered("meta")) {

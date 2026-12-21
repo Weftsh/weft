@@ -24,12 +24,24 @@ const INSTALL_NEEDLES: &[&str] = &[
 const DEPLOY_NEEDLES: &[&str] =
     &["cp .github/deploy/Caddyfile dist/Caddyfile", "keep/Caddyfile", "keep/deployed", "reload caddy"];
 
+/// verify-live.sh must assert the referral short-link redirect (HTTP 302 + Location), not only page 200s.
+const VERIFY_LIVE: &str = ".github/deploy/verify-live.sh";
+const VERIFY_NEEDLES: &[&str] = &[
+    "check_referral_redirect",
+    "code=smoke-check",
+    "/r/${code}",
+    "expected 302",
+    "/?ref=${code}",
+    "--max-redirs 0",
+];
+
 /// Runs `bash -n` on every `.sh` script in `.github/deploy/` so syntax errors fail the static checks,
 /// and holds install.sh / deploy.yml to packing, validating, reloading and rolling back the Caddyfile.
 pub(crate) fn shape(root: &Path) -> Vec<String> {
     let mut problems = bash_syntax(root);
     problems.extend(file_has(root, INSTALL, INSTALL_NEEDLES));
     problems.extend(file_has(root, DEPLOY_YML, DEPLOY_NEEDLES));
+    problems.extend(file_has(root, VERIFY_LIVE, VERIFY_NEEDLES));
     problems
 }
 

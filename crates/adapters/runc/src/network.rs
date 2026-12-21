@@ -17,7 +17,18 @@ use crate::isolation::{ADDRESSES, DNS, Forwards, NETMASK};
 use crate::procs::{Proc, child_named};
 
 /// What pasta is given of an environment: where programs are, and none of the agent's settings.
-const PATH: &str = "/usr/sbin:/usr/bin:/sbin:/bin";
+pub(crate) const PATH: &str = "/usr/sbin:/usr/bin:/sbin:/bin";
+
+#[path = "network_upgrade.rs"]
+mod upgrade;
+#[path = "network_version.rs"]
+mod version;
+
+/// Upgrades pasta when this process is root on Ubuntu 24.04, then refuses any pasta still too old for TCP
+/// keep-alives (decision 0202). Called when the runtime service starts and before each new network.
+pub(crate) fn ensure_keeps_tcp_alive() -> Result<(), String> {
+    version::keeps_tcp_alive()
+}
 
 /// The files in a container's bundle that keep pasta and the holder (`Proc::kept`), for `disconnect`.
 const PASTA: &str = "pasta.pid";
@@ -128,6 +139,7 @@ pub(crate) fn connect(
     root: bool,
     forwards: &Forwards,
 ) -> Result<u32, String> {
+    ensure_keeps_tcp_alive()?;
     let errors = Errors::make().map_err(|e| format!("cannot make a file for pasta's errors: {e}"))?;
     let mut pasta = if root {
         // As the container's user, with no capabilities: what pasta faces is whatever the container sends.

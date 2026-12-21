@@ -278,6 +278,72 @@ fn never_leaves_a_network_behind_when_an_app_starts_again_under_its_id() {
     assert!(!second.runs_as(&crate::network::PASTAS));
 }
 
+/// An idle TCP socket with `SO_KEEPALIVE` (1 s delay) stays open well past `delay + 15 s` through pasta (decision
+/// 0202). Ubuntu 24.04's pasta treated keep-alive probes as duplicate ACKs and dropped the connection with
+/// `ETIMEDOUT` at that mark; a fixed pasta acknowledges them.
+#[test]
+fn keeps_an_idle_tcp_socket_alive_past_its_first_keepalive_probe() {
+    let fixture = fixture();
+    let runtime = fixture.runtime();
+    let host = own_address();
+    let listener = TcpListener::bind(SocketAddr::from((host, 0))).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let echo = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
+        let mut buf = [0u8; 64];
+        loop {
+            match stream.read(&mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    if stream.write_all(&buf[..n]).is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+    // TCP_KEEPIDLE / KEEPINTVL / KEEPCNT: one-second probes, as Node's setKeepAlive(true, 1000) starts, so a buggy
+    // pasta fails inside ~16 s and a fixed one is still usable after 20 s.
+    const PROBE: &str = "\
+import socket, sys, time
+host, port = sys.argv[1], int(sys.argv[2])
+s = socket.create_connection((host, port), timeout=5)
+s.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+s.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 1)
+s.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 1)
+s.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 9)
+s.sendall(b'hi\\n')
+assert s.recv(16) == b'hi\\n', 'first write'
+time.sleep(20)
+s.sendall(b'still\\n')
+assert s.recv(16) == b'still\\n', 'after keepalive idle'
+print('ok', flush=True)
+";
+    let app = build(&fixture, "rev_keepalive");
+    std::fs::write(app.join("keepalive.py"), PROBE).unwrap();
+    let id = "prj_1.rev_keepalive.worker";
+    let command = format!("exec python3 keepalive.py {host} {port}");
+    runtime.start(&spec(id, &command, &app)).unwrap();
+    // 20 s idle inside the container, plus start-up: longer than `eventually`'s 10 s.
+    let started = std::time::Instant::now();
+    while !runtime.read_output(id, 0).0.contains("ok") && runtime.status(id).is_some() {
+        assert!(
+            started.elapsed() < Duration::from_secs(35),
+            "keepalive probe never finished:\n{}",
+            runtime.read_output(id, 0).0
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let output = runtime.read_output(id, 0).0;
+    assert!(
+        output.contains("ok"),
+        "keepalive TCP through pasta must stay up past delay+15s (decision 0202):\n{output}"
+    );
+    runtime.stop(id).unwrap();
+    drop(echo.join());
+}
+
 /// An app whose pasta ended while it ran (a crash, a kill by hand) reads as exited, so the agent leaves it out of the
 /// router and starts it again: the holder pasta started keeps pasta's sockets, so the app's port on the server still
 /// took connections that nothing answered, and the app read as running (#257's hand run). Started again under its id,

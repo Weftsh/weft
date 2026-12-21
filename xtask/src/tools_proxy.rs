@@ -1,6 +1,7 @@
 //! Holds every `/api/tools/*` route in `llms.txt` equal to weft-control-plane and the weft.sh Caddyfile:
 //! production serves those APIs from the control plane, proxied by Caddy — never from `web/site/api/`.
-//! Also holds the Caddyfile to weft-sh's real nginx-SNI topology (ports 4080/4443, bind 127.0.0.1).
+//! Also holds the Caddyfile to weft-sh's real nginx-SNI topology (ports 4080/4443, bind 127.0.0.1),
+//! and the personal referral short-link redirect (decision 0198) — never a Netlify `_redirects` file.
 
 use std::fs;
 use std::path::Path;
@@ -8,7 +9,9 @@ use std::path::Path;
 const LLMS: &str = "web/site/src/pages/llms.txt.ts";
 const CADDY: &str = ".github/deploy/Caddyfile";
 const TOOLS_MOD: &str = "bins/control-plane/src/http/tools/mod.rs";
+const SITE_SERVE: &str = "web/site/tests/serve.mjs";
 const FORBIDDEN_API_DIR: &str = "web/site/api";
+const FORBIDDEN_REDIRECTS: &str = "web/site/public/_redirects";
 
 /// Markers the production Caddyfile must keep so it works behind nginx stream SNI on weft-sh.
 const TOPOLOGY_NEEDLES: &[&str] = &[
@@ -21,6 +24,14 @@ const TOPOLOGY_NEEDLES: &[&str] = &[
     "handle /api/tools/*",
     "reverse_proxy 127.0.0.1:4700",
 ];
+
+/// Referral short links on weft.sh: Caddy must own `/r/<code>` → `/?ref=<code>` (302).
+/// `redir *` is required — a bare `redir /?ref=…` is a path matcher and returns empty 200.
+const REFERRAL_NEEDLES: &[&str] =
+    &["@referral path_regexp ref ^/r/([A-Za-z0-9_-]+)/?$", "redir * /?ref={re.ref.1} 302"];
+
+/// Local site tests must parse the Caddyfile rule, not invent a Netlify `_redirects` stand-in.
+const SERVE_NEEDLES: &[&str] = &[".github/deploy/Caddyfile", "referralFromCaddy", "redir *"];
 
 /// Every `/api/tools/<name>` path named in the llms.txt page source.
 fn paths_in_llms(root: &Path) -> Result<Vec<String>, String> {
@@ -51,11 +62,47 @@ fn caddy_matches_weft_sh(root: &Path) -> Vec<String> {
         Ok(text) => text,
         Err(error) => return vec![format!("{CADDY}: {error}")],
     };
-    TOPOLOGY_NEEDLES
+    let mut problems: Vec<String> = TOPOLOGY_NEEDLES
         .iter()
         .filter(|needle| !text.contains(*needle))
         .map(|needle| {
             format!("{CADDY}: missing `{needle}` (weft-sh sits behind nginx SNI; Caddy must not bind 80/443)")
+        })
+        .collect();
+    problems.extend(referral_redirect_ok(&text));
+    problems
+}
+
+fn referral_redirect_ok(text: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    for needle in REFERRAL_NEEDLES {
+        if !text.contains(needle) {
+            problems.push(format!(
+                "{CADDY}: missing `{needle}` (decision 0198: weft.sh owns /r/<code>, not Netlify _redirects)"
+            ));
+        }
+    }
+    // The production footgun: `redir /?ref=…` without `*` is a path matcher and returns empty 200.
+    if text.contains("redir /?ref=") && !text.contains("redir * /?ref=") {
+        problems.push(format!(
+            "{CADDY}: use `redir * /?ref={{re.ref.1}} 302` — bare `redir /?ref=…` is a path matcher (empty 200)"
+        ));
+    }
+    problems
+}
+
+fn site_serve_mirrors_caddy(root: &Path) -> Vec<String> {
+    let text = match fs::read_to_string(root.join(SITE_SERVE)) {
+        Ok(text) => text,
+        Err(error) => return vec![format!("{SITE_SERVE}: {error}")],
+    };
+    SERVE_NEEDLES
+        .iter()
+        .filter(|needle| !text.contains(*needle))
+        .map(|needle| {
+            format!(
+                "{SITE_SERVE}: missing `{needle}` (local serve must parse {CADDY}, not invent Netlify redirects)"
+            )
         })
         .collect()
 }
@@ -71,7 +118,8 @@ fn control_plane_serves(root: &Path, path: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Static check: llms.txt tool routes ↔ control plane ↔ Caddy; no Vercel Edge handlers under web/site/api/.
+/// Static check: llms.txt tool routes ↔ control plane ↔ Caddy; no Vercel Edge handlers under web/site/api/;
+/// referral short links live in the Caddyfile (and the local serve mirrors it), never in `_redirects`.
 pub(crate) fn shape(root: &Path) -> Vec<String> {
     let mut problems = Vec::new();
     if root.join(FORBIDDEN_API_DIR).exists() {
@@ -80,7 +128,14 @@ pub(crate) fn shape(root: &Path) -> Vec<String> {
              proxied by Caddy (see {CADDY})"
         ));
     }
+    if root.join(FORBIDDEN_REDIRECTS).exists() {
+        problems.push(format!(
+            "{FORBIDDEN_REDIRECTS} must not exist: weft.sh is served by Caddy from {CADDY}, \
+             which never reads Netlify _redirects (decision 0198)"
+        ));
+    }
     problems.extend(caddy_matches_weft_sh(root));
+    problems.extend(site_serve_mirrors_caddy(root));
     match paths_in_llms(root) {
         Ok(paths) => {
             for path in paths {
@@ -108,5 +163,21 @@ mod tests {
     fn caddyfile_keeps_weft_sh_nginx_sni_topology() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
         assert_eq!(caddy_matches_weft_sh(root), Vec::<String>::new());
+    }
+
+    #[test]
+    fn caddyfile_owns_the_referral_short_link_redirect() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let text = fs::read_to_string(root.join(CADDY)).expect("Caddyfile");
+        assert_eq!(referral_redirect_ok(&text), Vec::<String>::new());
+        assert!(!root.join(FORBIDDEN_REDIRECTS).exists(), "{FORBIDDEN_REDIRECTS} must stay gone");
+        assert_eq!(site_serve_mirrors_caddy(root), Vec::<String>::new());
+    }
+
+    #[test]
+    fn bare_redir_without_star_is_refused() {
+        let broken = "handle @referral {\n\tredir /?ref={re.ref.1} 302\n}\n";
+        let problems = referral_redirect_ok(broken);
+        assert!(problems.iter().any(|p| p.contains("redir *")), "{problems:?}");
     }
 }

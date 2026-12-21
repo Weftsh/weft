@@ -5,6 +5,12 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Referrals
+
+- Personal referral short links (`https://weft.sh/r/<code>`) redirect through weft.sh's Caddyfile
+  (`redir * /?ref=<code> 302`), not a Netlify `_redirects` file that production never reads. A deploy smoke
+  check refuses a missing or non-302 `/r/` redirect.
+
 ### Platform
 
 - Projects can turn **auto-deploy** off: GitHub pushes no longer create deployments (including production), while
@@ -12,6 +18,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   Toggle it in Project Settings, with `weft projects update --auto-deploy on|off`, or `projects.update`. When off,
   the project header shows "Auto-deploy off" and the Deployments tab shows "Manual deploys" beside the Deploy
   action. (decision 0203)
+- Idle TCP connections from an app (Redis/Valkey with `keepAlive`, Node `setKeepAlive`, Postgres with
+  `SO_KEEPALIVE`, and the like) no longer drop with `ETIMEDOUT` about ten seconds after the first keep-alive
+  probe on Ubuntu 24.04. New installs and agent rollouts that restart `weft-runtime` install Ubuntu 26.04's
+  pasta (which acknowledges the probes) and restart each app's pasta so the fix applies without a hand
+  reinstall; `weft servers install` still does the same for servers that cannot self-update.
 - DigitalOcean droplets Weft makes carry a per-team tag `weft-team-<slug>` beside the existing `weft` tag, so
   Managed Postgres, Redis/Valkey and Cloud Firewall trusted sources can trust the team's servers as Weft scales
   them up and down. The Servers page and `clouds.list` show both tags for a connected DigitalOcean account, with
