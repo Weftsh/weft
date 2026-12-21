@@ -77,10 +77,9 @@ fn serves(state: &RouterState, route: &HostRoute) -> bool {
 /// Whether this router's table names the server `id` among those running the app the host in `headers` is for: its
 /// home or a spread of it, which sends on here what its own replicas cannot serve.
 pub(crate) fn sends_here(state: &RouterState, headers: &HeaderMap, id: &str) -> bool {
-    let Some(host) = headers.get(header::HOST).and_then(|host| host.to_str().ok()) else { return false };
-    let host = host.split(':').next().unwrap_or(host);
+    let Some(host) = crate::entry::asked_host(headers) else { return false };
     let names = |table: &crate::firewall::Loaded| {
-        let route = table.routes.iter().find(|route| route.host.eq_ignore_ascii_case(host));
+        let route = table.routes.iter().find(|route| route.host.eq_ignore_ascii_case(host.name()));
         route.is_some_and(|route| route.servers.iter().any(|server| server.id == id))
     };
     // A server the table does not name is looked for again in a change another caller is reading, which may name it.

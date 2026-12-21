@@ -152,12 +152,8 @@ async fn sends_a_browser_back_to_the_port_it_came_in_on() {
     assert_eq!(status, StatusCode::SEE_OTHER);
     let location = headers["location"].to_str().unwrap();
     assert!(location.contains("&origin=http%3A%2F%2Fx--shop.preview.test%3A8081"), "{location}");
-    let (_, headers, _) = open_at(&dir, "x--shop.preview.test:80x", "/", &[("accept", "text/html")]).await;
-    let location = headers["location"].to_str().unwrap();
-    assert!(
-        location.ends_with("&origin=http%3A%2F%2Fx--shop.preview.test"),
-        "a port that is not one: {location}"
-    );
+    let (status, _, _) = open_at(&dir, "x--shop.preview.test:80x", "/", &[("accept", "text/html")]).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "a port that is not one names no place to come back to");
 }
 
 #[tokio::test]
