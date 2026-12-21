@@ -53,6 +53,10 @@ pub struct CloudView {
     /// The size of the servers Weft makes there, as the provider names it: the one picked, or the one Weft picks.
     #[serde(default)]
     pub size: String,
+    /// Tags every DigitalOcean droplet Weft makes for this team carries (`weft` and `weft-team-<slug>`), for Managed
+    /// Postgres, Redis/Valkey and Cloud Firewall trusted sources; absent for other providers (decision 0199).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub firewall_tags: Option<Vec<String>>,
 }
 
 fn scaling_on() -> String {

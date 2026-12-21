@@ -38,6 +38,7 @@ pub mod bun;
 pub mod call_key;
 pub mod canonical_domain;
 pub mod cloud;
+pub mod cloud_tag;
 pub mod cloudflare;
 pub mod commit_note;
 mod condition_check;
@@ -206,6 +207,7 @@ pub use cloud::{
     CloudAccount, CloudKind, CloudKindError, CloudServer, Headroom, LARGEST_LIMIT, ScalingMode, SizeError,
     asked_size, raised,
 };
+pub use cloud_tag::{CLOUD_TAG, do_firewall_tags, sanitize_do_tag, team_do_tag};
 pub use commit_note::{COMMIT_NOTE_BYTES, CommitNote};
 pub use connect::{
     Arch, ConnectionKey, RootAccess, ServerCheck, ServerConnection, ServerFacts, SshTarget, TargetError,

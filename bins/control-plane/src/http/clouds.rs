@@ -37,6 +37,8 @@ pub(super) fn kind_and_provider<'a, S: Stores>(
 
 fn view(account: &CloudAccount, servers: &[CloudServer]) -> CloudView {
     let kept = u32::try_from(servers.len()).unwrap_or(u32::MAX);
+    let firewall_tags =
+        (account.kind == CloudKind::DigitalOcean).then(|| weft_domain::do_firewall_tags(&account.team));
     CloudView {
         provider: account.kind.as_str().to_owned(),
         region: account.region.clone(),
@@ -49,6 +51,7 @@ fn view(account: &CloudAccount, servers: &[CloudServer]) -> CloudView {
         headroom: Headroom::of(kept, account.max_servers).as_str().to_owned(),
         raise_to: account.raised(),
         size: account.size().to_owned(),
+        firewall_tags,
     }
 }
 

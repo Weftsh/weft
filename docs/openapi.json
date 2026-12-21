@@ -760,6 +760,16 @@
               "null"
             ]
           },
+          "firewall_tags": {
+            "description": "Tags every DigitalOcean droplet Weft makes for this team carries (`weft` and `weft-team-<slug>`), for Managed\nPostgres, Redis/Valkey and Cloud Firewall trusted sources; absent for other providers (decision 0199).",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "headroom": {
             "description": "How close it is to its limit: `room`, `near` (one server short of it) or `at-limit`.",
             "type": "string"

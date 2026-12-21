@@ -157,6 +157,8 @@ export default defineConfig({
         ...app,
         WEFT_GITHUB_APP_SLUG: "weft-test",
         WEFT_HETZNER_API_URL: hetzner,
+        // Same stand-in speaks DigitalOcean's /v2 paths (tools/e2e/cloud.mjs).
+        WEFT_DIGITALOCEAN_API_URL: hetzner,
         WEFT_VERCEL_API_URL: vercel,
         // The S3 stand-in is on this machine, which a hosted control plane would refuse (decision 0046).
         WEFT_STORAGE_PRIVATE_ENDPOINTS: "1",

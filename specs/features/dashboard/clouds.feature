@@ -86,3 +86,12 @@ Feature: The dashboard: a team's cloud accounts
     When I open the servers signed in as "octocat"
     Then axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
+
+  Scenario: A DigitalOcean account shows copyable firewall tags for Managed DB trusted sources
+    Given the team has a DigitalOcean account in "fra1"
+    When I open the servers signed in as "octocat"
+    Then digitalocean's account shows the firewall tags "weft" and "weft-team-team_default"
+    And copying each DigitalOcean firewall tag puts it on the clipboard
+    And the API lists digitalocean firewall tags "weft" and "weft-team-team_default"
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
