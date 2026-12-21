@@ -1,4 +1,4 @@
-# 0197: Referral / affiliate program
+# 0198: Referral / affiliate program
 
 Date: 2026-12-21. Status: accepted.
 
@@ -16,5 +16,5 @@ How does a Weft user share a personal referral link, how is a signup attributed 
 
 ## Consequences
 
-- Migration `0081_referrals.sql` adds `referral_codes` and `referrals`; `BillingProvider` gains customer creation and balance credits; `BillingStore` can find a team by Stripe customer id.
+- Migration `0082_referrals.sql` adds `referral_codes` and `referrals`; `BillingProvider` gains customer creation and balance credits; `BillingStore` can find a team by Stripe customer id.
 - Self-hosted control planes that do not bill still issue codes and attribute signups, but never award Stripe credits (no webhook, no customer).

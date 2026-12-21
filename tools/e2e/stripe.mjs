@@ -39,7 +39,7 @@ const sessions = new Map();
 const subscriptions = new Map();
 const prorations = new Map();
 const customers = new Set();
-/** Idempotency key → balance transaction id (decision 0197). */
+/** Idempotency key → balance transaction id (decision 0198). */
 const balanceCredits = new Map();
 let next = 1;
 let base = "";

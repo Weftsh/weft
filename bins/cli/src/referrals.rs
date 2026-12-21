@@ -1,4 +1,4 @@
-//! `weft referrals` and `weft referrals copied` (decision 0197).
+//! `weft referrals` and `weft referrals copied` (decision 0198).
 
 use clap::{Args, Subcommand};
 use weft_contracts::{ApiError, ReferralView};

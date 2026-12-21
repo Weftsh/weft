@@ -205,6 +205,26 @@
         ],
         "type": "object"
       },
+      "AlertSettingsView": {
+        "description": "Team defaults for production uptime mail (decision 0197): `weft alerts settings`.",
+        "properties": {
+          "downtime_alert_delay_seconds": {
+            "description": "Continuous downtime before a production-down mail, in seconds (default 300).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "pause_alerts_during_deploy": {
+            "description": "Whether deploys and promotions pause uptime mail (default true).",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "downtime_alert_delay_seconds",
+          "pause_alerts_during_deploy"
+        ],
+        "type": "object"
+      },
       "ApiError": {
         "description": "The body of every error response.",
         "properties": {
@@ -2330,6 +2350,15 @@
             "minimum": 0,
             "type": "integer"
           },
+          "downtime_alert_delay_seconds": {
+            "description": "Per-project downtime delay override in seconds; absent means the team's default.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "freeze": {
             "oneOf": [
               {
@@ -2356,6 +2385,13 @@
               {
                 "type": "null"
               }
+            ]
+          },
+          "pause_alerts_during_deploy": {
+            "description": "Per-project deploy-pause override; absent means the team's default.",
+            "type": [
+              "boolean",
+              "null"
             ]
           },
           "private": {
@@ -2397,6 +2433,14 @@
                 "type": "null"
               }
             ]
+          },
+          "uptime_alerts_enabled": {
+            "description": "Whether production down/up is mailed; `true` from a control plane that does not say (decision 0197).",
+            "type": "boolean"
+          },
+          "uptime_recovery_alerts": {
+            "description": "Whether recovery mails are sent after a mailed down; `true` when omitted.",
+            "type": "boolean"
           },
           "url": {
             "description": "Where production is served: its verified custom domain when it has one (the shortest, then the first by\nname), else `https://<project>.<platform domain>`; for a private project, where its networks reach it,\n`http://<project>.internal`.",
@@ -4803,6 +4847,106 @@
         "x-weft-token": "a person's or the operator's; never an agent token"
       }
     },
+    "/v1/alerts/settings": {
+      "get": {
+        "operationId": "alerts.settings.get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertSettingsView"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Show the team's defaults for production uptime mail: how long downtime waits before a mail, and whether deploys pause those mails",
+        "tags": [
+          "alerts"
+        ],
+        "x-weft-cli": "weft alerts settings",
+        "x-weft-mcp-tool": "get_alert_settings",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      },
+      "put": {
+        "operationId": "alerts.settings.update",
+        "parameters": [
+          {
+            "description": "The same key on a retry gets the first answer back, and the write happens once",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "downtime_alert_delay_seconds": {
+                    "description": "Continuous downtime before a production-down mail, in seconds (60–3600; default 300)",
+                    "type": "string"
+                  },
+                  "pause_alerts_during_deploy": {
+                    "description": "Whether deploys and promotions pause uptime mail: on or off (default on)",
+                    "type": "string"
+                  }
+                },
+                "required": [],
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertSettingsView"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Change the team's defaults for production uptime mail (projects may override each)",
+        "tags": [
+          "alerts"
+        ],
+        "x-weft-cli": "weft alerts settings set",
+        "x-weft-mcp-tool": "update_alert_settings",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      }
+    },
     "/v1/alerts/{address}": {
       "delete": {
         "operationId": "alerts.remove",
@@ -6692,6 +6836,10 @@
                     "description": "Relative Dockerfile path inside the project (such as ci_cd/Dockerfile), or `none` to skip root Dockerfile detection and use native framework detection; \"\" clears it",
                     "type": "string"
                   },
+                  "downtime_alert_delay_seconds": {
+                    "description": "Continuous downtime before a production-down mail, in seconds; default clears the override",
+                    "type": "string"
+                  },
                   "freeze_previews": {
                     "description": "When its previews freeze once nobody opens them: idle minutes (1 to 10080), never, or default (the platform's)",
                     "type": "string"
@@ -6712,12 +6860,24 @@
                     "description": "The project's own output directory, inside the project's, used where the repository's vercel.json sets none; \"\" clears it",
                     "type": "string"
                   },
+                  "pause_alerts_during_deploy": {
+                    "description": "Whether deploys pause uptime mail: on, off, or default (inherit the team)",
+                    "type": "string"
+                  },
                   "production_branch": {
                     "description": "The branch whose deploys go to production from the next deploy; every other branch deploys a preview",
                     "type": "string"
                   },
                   "root_directory": {
                     "description": "Where in the repository the project lives, such as web/site; empty for the repository's root",
+                    "type": "string"
+                  },
+                  "uptime_alerts_enabled": {
+                    "description": "Whether production down/up is mailed for this project: on or off (default on)",
+                    "type": "string"
+                  },
+                  "uptime_recovery_alerts": {
+                    "description": "Whether recovery (back up) mails are sent after a mailed down: on or off (default on)",
                     "type": "string"
                   }
                 },
@@ -6750,7 +6910,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Change a project's settings: where it lives, its production branch and its build settings apply from its next deploy, when it freezes at once, and whether branch previews deploy",
+        "summary": "Change a project's settings: where it lives, its production branch and its build settings apply from its next deploy, when it freezes at once, whether branch previews deploy, and uptime alert prefs",
         "tags": [
           "projects"
         ],

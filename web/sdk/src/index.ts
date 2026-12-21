@@ -32,5 +32,6 @@ export type * from "./github-types.ts";
 export type * from "./job-types.ts";
 export type * from "./metrics-types.ts";
 export type * from "./network-types.ts";
+export type * from "./project-types.ts";
 export type * from "./server-types.ts";
 export type * from "./types.ts";

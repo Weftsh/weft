@@ -24,13 +24,13 @@ Feature: Uptime checks
     Then `weft uptime shop` shows "shop's production is up"
     When a minute later Weft checks production
     Then `weft uptime shop` shows "shop's production is down"
-    And `weft activity` says once "shop's production is down: 502"
+    And `weft activity` says once "shop's production is down [prj_1]: 502"
     When a minute later Weft checks production
-    Then `weft activity` says once "shop's production is down: 502"
+    Then `weft activity` says once "shop's production is down [prj_1]: 502"
     When the server takes its next turn
     And a minute later Weft checks production
     Then `weft uptime shop` shows "shop's production is up"
-    And `weft activity` says once "shop's production is back up after 3 minutes"
+    And `weft activity` says once "shop's production is back up [prj_1] after 3 minutes"
 
   Scenario: Production is checked once a minute, however often the check runs
     When Weft checks production

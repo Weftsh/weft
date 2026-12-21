@@ -1,7 +1,9 @@
 #!/bin/bash
 # Run on weft-sh by .github/workflows/deploy.yml: installs a built control plane, its dashboard and the marketing
 # site, each swapped into place atomically, restarts the control plane, and puts the previous ones back if it does
-# not come up healthy. Usage: install.sh <dir with deploy.tgz and deploy.tgz.sha256> <commit>
+# not come up healthy. When deploy.tgz holds a Caddyfile, validates it, installs it to /etc/caddy/Caddyfile and
+# reloads Caddy; a rollback restores the previous Caddyfile and the deployed marker. Usage:
+# install.sh <dir with deploy.tgz and deploy.tgz.sha256> <commit>
 set -euo pipefail
 
 dir=$1
@@ -24,14 +26,31 @@ rm -rf "$keep" && mkdir -p "$keep" "$(dirname "$deployed_file")"
 bin="${WEFT_DEPLOY_BIN:-/usr/local/bin/weft-control-plane}"
 dash="${WEFT_DEPLOY_DASH:-/usr/local/share/weft/dashboard}"
 site="${WEFT_DEPLOY_SITE:-/var/www/weft-site}"
+caddyfile="${WEFT_DEPLOY_CADDYFILE:-/etc/caddy/Caddyfile}"
+caddy_bin="${WEFT_DEPLOY_CADDY_BIN:-caddy}"
 health_url="${WEFT_DEPLOY_HEALTH_URL:-http://127.0.0.1:4700/healthz}"
 health_tries="${WEFT_DEPLOY_HEALTH_TRIES:-30}"
 health_sleep="${WEFT_DEPLOY_HEALTH_SLEEP:-1}"
 owner="${WEFT_DEPLOY_OWNER-root:root}"
+# Empty WEFT_DEPLOY_SYSTEMCTL skips systemctl (unit tests); default is the real systemctl.
+systemctl_bin="${WEFT_DEPLOY_SYSTEMCTL-systemctl}"
+
+have_caddy=0
+if [ -f "$new/Caddyfile" ]; then
+  have_caddy=1
+  # Refuse a bad Caddyfile before swapping the binary, site, dashboard or live config.
+  "$caddy_bin" validate --config "$new/Caddyfile" --adapter caddyfile
+fi
 
 cp -a "$bin" "$keep/weft-control-plane"
 cp -a "$dash" "$keep/dashboard"
 cp -a "$site" "$keep/site"
+if [ "$have_caddy" -eq 1 ] && [ -e "$caddyfile" ]; then
+  cp -a "$caddyfile" "$keep/Caddyfile"
+fi
+if [ -e "$deployed_file" ]; then
+  cp -a "$deployed_file" "$keep/deployed"
+fi
 
 install_bin() {
   local src=$1 dst=$2
@@ -42,6 +61,29 @@ install_bin() {
     install -m 0755 "$src" "$dst.new"
   fi
   mv -f "$dst.new" "$dst"
+}
+
+install_file() {
+  local src=$1 dst=$2 mode=$3
+  mkdir -p "$(dirname "$dst")"
+  if [ -n "$owner" ]; then
+    local user="${owner%%:*}" group="${owner#*:}"
+    install -m "$mode" -o "$user" -g "$group" "$src" "$dst.new"
+  else
+    install -m "$mode" "$src" "$dst.new"
+  fi
+  mv -f "$dst.new" "$dst"
+}
+
+run_systemctl() {
+  if [ -z "$systemctl_bin" ]; then
+    return 0
+  fi
+  "$systemctl_bin" "$@"
+}
+
+reload_caddy() {
+  run_systemctl reload caddy
 }
 
 # A binary is replaced by renaming a new file over it, never written in place (which a running program refuses).
@@ -63,6 +105,11 @@ swap_dir() { # new old
 swap_dir "$new/dashboard" "$dash"
 swap_dir "$new/site" "$site"
 
+if [ "$have_caddy" -eq 1 ]; then
+  install_file "$new/Caddyfile" "$caddyfile" 0644
+  reload_caddy
+fi
+
 healthy() {
   for _ in $(seq 1 "$health_tries"); do
     if [ "$(curl -s -o /dev/null -w '%{http_code}' "$health_url")" = 200 ]; then return 0; fi
@@ -71,8 +118,8 @@ healthy() {
   return 1
 }
 
-systemctl restart weft-control-plane
-if healthy && systemctl is-active --quiet weft-control-plane; then
+run_systemctl restart weft-control-plane
+if healthy && { [ -z "$systemctl_bin" ] || "$systemctl_bin" is-active --quiet weft-control-plane; }; then
   printf '%s %s\n' "$stamp" "$commit" > "$deployed_file"
   echo "deployed $commit"
   rm -rf "$dir"
@@ -80,10 +127,22 @@ if healthy && systemctl is-active --quiet weft-control-plane; then
 fi
 
 echo "the control plane did not come up healthy after deploying $commit; putting the previous deploy back" >&2
-journalctl -u weft-control-plane --since "-2 min" --no-pager | tail -40 >&2 || true
+if [ -n "$systemctl_bin" ]; then
+  journalctl -u weft-control-plane --since "-2 min" --no-pager | tail -40 >&2 || true
+fi
 install_bin "$keep/weft-control-plane" "$bin"
 swap_dir "$keep/dashboard" "$dash"
 swap_dir "$keep/site" "$site"
-systemctl restart weft-control-plane
+if [ "$have_caddy" -eq 1 ] && [ -e "$keep/Caddyfile" ]; then
+  install_file "$keep/Caddyfile" "$caddyfile" 0644
+  reload_caddy
+fi
+if [ -e "$keep/deployed" ]; then
+  cp -a "$keep/deployed" "$deployed_file"
+elif [ -e "$deployed_file" ]; then
+  # No previous marker: do not leave a rolled-back commit recorded as live.
+  rm -f "$deployed_file"
+fi
+run_systemctl restart weft-control-plane
 healthy || echo "the previous deploy is not healthy either" >&2
 exit 1

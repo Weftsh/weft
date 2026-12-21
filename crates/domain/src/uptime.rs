@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use crate::time::Timestamp;
 
-/// Failed checks in a row that make production down: one lost packet is not an outage.
+/// Failed checks in a row that make production down in the standing and activity log: one lost packet is not
+/// an outage. Mail waits for the team's (or project's) downtime delay (decision 0197).
 pub const DOWN_AFTER: u32 = 2;
 /// How long a check waits for the head of an answer.
 pub const CHECK_TIMEOUT: Duration = Duration::from_secs(10);
@@ -94,6 +95,9 @@ pub struct UptimeStanding {
     pub failing_since: Option<Timestamp>,
     /// The newest minute applied.
     pub last_minute: u64,
+    /// Whether production has answered at least once: until it has, down/up changes stay in the log and are not
+    /// mailed (decision 0197).
+    pub ever_healthy: bool,
 }
 
 /// A change of standing, told once.
@@ -125,6 +129,7 @@ impl UptimeStanding {
                 fails: 0,
                 failing_since: None,
                 last_minute: 0,
+                ever_healthy: false,
             },
         };
         Some(if check.found.is_up() { prior.answered(check) } else { prior.failed(check) })
@@ -139,6 +144,7 @@ impl UptimeStanding {
                 fails: 0,
                 failing_since: None,
                 last_minute: check.minute,
+                ever_healthy: true,
             },
             change: came_back
                 .then(|| UptimeChange::Up { at: check.at, down_for: check.at.since(self.since) }),
@@ -156,6 +162,7 @@ impl UptimeStanding {
                 fails,
                 failing_since: Some(failing_since),
                 last_minute: check.minute,
+                ever_healthy: self.ever_healthy,
             },
             change: goes_down.then(|| UptimeChange::Down {
                 since: failing_since,

@@ -173,6 +173,28 @@ check_site_posthog "$tmp_dir/astro_js" \
 check_post_rejected "${APP_URL}/v1/feedback"
 check_post_rejected "${APP_URL}/v1/client-errors"
 
+# Keyless tools on weft.sh are proxied by Caddy to weft-control-plane (not static files / Vercel Edge).
+check_tools_api() {
+  local path=$1 payload=$2 code
+  code=$(curl -sS --max-time 15 -o "$tmp_dir/tools-body.json" -w '%{http_code}' \
+    -X POST -H 'content-type: application/json' -H 'x-weft-tool-source: agent-api' \
+    -d "$payload" "${SITE_URL}${path}" || true)
+  if [ "$code" != 200 ]; then
+    echo "FAIL: POST ${SITE_URL}${path} returned $code (expected 200 from weft-control-plane via Caddy)" >&2
+    head -c 400 "$tmp_dir/tools-body.json" >&2 || true
+    echo >&2
+    return 1
+  fi
+  if ! grep -q '"source"' "$tmp_dir/tools-body.json"; then
+    echo "FAIL: POST ${SITE_URL}${path} body has no source (not the control-plane tools handler?)" >&2
+    return 1
+  fi
+  echo "ok: POST ${SITE_URL}${path} -> 200 (tools API via control plane)"
+}
+check_tools_api "/api/tools/vercel-savings" '{"team_seats":2,"monthly_bandwidth_gb":100}'
+check_tools_api "/api/tools/vercel-json-check" \
+  '{"vercel_json":{"rewrites":[{"source":"/(.*)","destination":"/"}]}}'
+
 if [ -n "$EXPECTED_SHA" ]; then
   if [ ! -f "$DEPLOYED_FILE" ]; then
     echo "FAIL: $DEPLOYED_FILE does not exist" >&2

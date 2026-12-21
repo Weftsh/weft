@@ -103,6 +103,34 @@ pub trait ProjectStore: Send + Sync {
         enabled: bool,
     ) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
 
+    /// Whether production down/up is mailed (decision 0197); false for a project it does not have.
+    fn set_uptime_alerts_enabled(
+        &self,
+        project: &ProjectId,
+        enabled: bool,
+    ) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
+
+    /// Whether recovery mails are sent after a mailed down; false for a project it does not have.
+    fn set_uptime_recovery_alerts(
+        &self,
+        project: &ProjectId,
+        enabled: bool,
+    ) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
+
+    /// Per-project downtime delay override in seconds, or `None` to inherit the team; false if missing.
+    fn set_downtime_alert_delay_seconds(
+        &self,
+        project: &ProjectId,
+        seconds: Option<u32>,
+    ) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
+
+    /// Per-project deploy-pause override, or `None` to inherit the team; false if missing.
+    fn set_pause_alerts_during_deploy(
+        &self,
+        project: &ProjectId,
+        pause: Option<bool>,
+    ) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
+
     fn set_access(
         &self,
         project: &ProjectId,

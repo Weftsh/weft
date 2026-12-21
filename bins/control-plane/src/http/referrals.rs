@@ -1,4 +1,4 @@
-//! `referrals.show` and `referrals.copied` (decision 0197).
+//! `referrals.show` and `referrals.copied` (decision 0198).
 
 use std::collections::BTreeMap;
 

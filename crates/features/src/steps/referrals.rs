@@ -1,5 +1,5 @@
 //! `referrals.feature`: personal referral codes, signup attribution, and Stripe credits on the first paid
-//! invoice (decision 0197), against the real control plane and CLI with Stripe in memory.
+//! invoice (decision 0198), against the real control plane and CLI with Stripe in memory.
 
 use std::sync::Arc;
 

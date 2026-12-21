@@ -1,4 +1,4 @@
-// Referral codes on the wire (decision 0197). Kept apart from `types.ts` so each file holds one part of the API.
+// Referral codes on the wire (decision 0198). Kept apart from `types.ts` so each file holds one part of the API.
 
 /** `ReferralView`: the person's link and counts, as `weft referrals` and the Referrals tab show. */
 export interface ReferralView {

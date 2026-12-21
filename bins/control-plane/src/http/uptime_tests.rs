@@ -121,8 +121,8 @@ async fn tells_the_team_once_when_production_goes_down_and_once_when_it_comes_ba
     assert_eq!(
         plane.told().await,
         [
-            "shop's production is down: 502 from https://shop-1757ems0.weft.test/",
-            "shop's production is back up after 3 minutes"
+            "shop's production is down [prj_1]: 502 from https://shop-1757ems0.weft.test/",
+            "shop's production is back up [prj_1] after 3 minutes"
         ]
     );
     let events = plane.events().await;

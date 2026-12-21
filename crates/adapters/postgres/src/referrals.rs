@@ -1,4 +1,4 @@
-//! Referral codes and attributions on Postgres (decision 0197).
+//! Referral codes and attributions on Postgres (decision 0198).
 
 use weft_domain::{GitHubLogin, Referral, ReferralCode, ReferralStanding, TeamId, Timestamp};
 use weft_ports::{ReferralStore, ReferralStoreError};

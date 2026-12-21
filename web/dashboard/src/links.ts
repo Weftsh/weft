@@ -46,7 +46,7 @@ export const TEAM_TABS = [
   { id: "storage", label: "Storage" },
   // Only where the control plane bills (`WhoAmI.bills`, decision 0087).
   { id: "plan", label: "Plan" },
-  // Same gate: referral rewards are Stripe credits (decision 0197).
+  // Same gate: referral rewards are Stripe credits (decision 0198).
   { id: "referrals", label: "Referrals" },
 ] as const;
 

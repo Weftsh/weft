@@ -1,0 +1,109 @@
+//! Keyless marketing tools on weft.sh (`POST /api/tools/*`), served by this control plane and
+//! proxied from Caddy on the marketing host. No credential; CORS open; IP rate-limited.
+
+mod rate_limit;
+mod savings_calc;
+mod savings_rates;
+mod vercel_json;
+mod vercel_savings;
+
+use axum::Router;
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::post;
+use serde::Serialize;
+
+use crate::state::{AppState, Stores};
+
+pub(super) const VERCEL_JSON_CHECK: &str = "/api/tools/vercel-json-check";
+pub(super) const VERCEL_SAVINGS: &str = "/api/tools/vercel-savings";
+
+const ALLOW_HEADERS: &str = "content-type, x-weft-tool-source";
+
+/// Routes for keyless weft.sh tools (no token).
+pub(super) fn routes<S: Stores>() -> Router<AppState<S>> {
+    Router::new()
+        .route(
+            VERCEL_JSON_CHECK,
+            post(vercel_json::check::<S>)
+                .options(preflight)
+                .layer(axum::extract::DefaultBodyLimit::max(vercel_json::LARGEST_BODY)),
+        )
+        .route(
+            VERCEL_SAVINGS,
+            post(vercel_savings::calculate::<S>)
+                .options(preflight)
+                .layer(axum::extract::DefaultBodyLimit::max(vercel_savings::LARGEST_BODY)),
+        )
+}
+
+async fn preflight() -> Response {
+    let mut headers = HeaderMap::new();
+    cors_headers(&mut headers);
+    (StatusCode::NO_CONTENT, headers).into_response()
+}
+
+fn cors_headers(headers: &mut HeaderMap) {
+    headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
+    headers.insert(header::ACCESS_CONTROL_ALLOW_METHODS, HeaderValue::from_static("POST, OPTIONS"));
+    headers.insert(header::ACCESS_CONTROL_ALLOW_HEADERS, HeaderValue::from_static(ALLOW_HEADERS));
+    headers.insert(header::ACCESS_CONTROL_MAX_AGE, HeaderValue::from_static("86400"));
+}
+
+fn json_response(status: StatusCode, body: impl Serialize, extra: &[(&str, &str)]) -> Response {
+    let mut headers = HeaderMap::new();
+    cors_headers(&mut headers);
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json; charset=utf-8"));
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    for (name, value) in extra {
+        if let (Ok(name), Ok(value)) = (HeaderName::from_bytes(name.as_bytes()), HeaderValue::from_str(value))
+        {
+            headers.insert(name, value);
+        }
+    }
+    match serde_json::to_vec(&body) {
+        Ok(bytes) => (status, headers, bytes).into_response(),
+        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, headers, b"{\"error\":\"encode failed\"}".to_vec())
+            .into_response(),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+enum ToolSource {
+    AgentApi,
+    WebWidget,
+}
+
+fn tool_source(headers: &HeaderMap) -> ToolSource {
+    let header = headers
+        .get("x-weft-tool-source")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.trim().to_ascii_lowercase());
+    match header.as_deref() {
+        Some("web-widget") => ToolSource::WebWidget,
+        _ => ToolSource::AgentApi,
+    }
+}
+
+fn client_ip(headers: &HeaderMap) -> String {
+    if let Some(forwarded) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok())
+        && let Some(first) = forwarded.split(',').next().map(str::trim).filter(|s| !s.is_empty())
+    {
+        return first.to_owned();
+    }
+    if let Some(real) = headers.get("x-real-ip").and_then(|v| v.to_str().ok()).map(str::trim)
+        && !real.is_empty()
+    {
+        return real.to_owned();
+    }
+    "unknown".to_owned()
+}
+
+#[cfg(test)]
+#[path = "vercel_json_tests.rs"]
+mod vercel_json_tests;
+
+#[cfg(test)]
+#[path = "vercel_savings_tests.rs"]
+mod vercel_savings_tests;

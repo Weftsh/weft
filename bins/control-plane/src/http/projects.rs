@@ -108,15 +108,9 @@ pub(super) async fn update<S: Stores>(
     if let Some(branch) = &input.production_branch {
         weft_domain::check_branch(branch.trim()).map_err(weft_application::ProjectError::from)?;
     }
-    let branch_previews = match input.branch_previews_enabled.as_deref() {
-        None => None,
-        Some(state) => Some(weft_application::networks::on_or_off(state).ok_or_else(|| {
-            Failure::new(
-                weft_contracts::ErrorCode::InvalidInput,
-                format!("`{state}` is not on or off for branch_previews_enabled"),
-            )
-        })?),
-    };
+    let branch_previews =
+        on_or_off_field(input.branch_previews_enabled.as_deref(), "branch_previews_enabled")?;
+    let uptime = uptime_prefs(&input)?;
     let build = input.build_changes();
     let mut checked = weft_domain::ProjectBuild::default();
     for (setting, value) in &build {
@@ -138,7 +132,83 @@ pub(super) async fn update<S: Stores>(
     if let Some(enabled) = branch_previews {
         project = projects.set_branch_previews_enabled(&team, &name, enabled).await?;
     }
+    project = apply_uptime_prefs(&projects, &team, &name, project, uptime).await?;
     Ok(Json(one(&state, project).await?))
+}
+
+struct UptimePrefs {
+    alerts: Option<bool>,
+    recovery: Option<bool>,
+    delay: Option<Option<u32>>,
+    pause: Option<Option<bool>>,
+}
+
+fn on_or_off_field(raw: Option<&str>, field: &str) -> Result<Option<bool>, Failure> {
+    match raw {
+        None => Ok(None),
+        Some(state) => Ok(Some(weft_application::networks::on_or_off(state).ok_or_else(|| {
+            Failure::new(ErrorCode::InvalidInput, format!("`{state}` is not on or off for {field}"))
+        })?)),
+    }
+}
+
+fn uptime_prefs(input: &UpdateProject) -> Result<UptimePrefs, Failure> {
+    Ok(UptimePrefs {
+        alerts: on_or_off_field(input.uptime_alerts_enabled.as_deref(), "uptime_alerts_enabled")?,
+        recovery: on_or_off_field(input.uptime_recovery_alerts.as_deref(), "uptime_recovery_alerts")?,
+        delay: match input.downtime_alert_delay_seconds.as_deref() {
+            None => None,
+            Some("default" | "") => Some(None),
+            Some(raw) => {
+                let seconds: u32 = raw.parse().map_err(|_| {
+                    Failure::new(
+                        ErrorCode::InvalidInput,
+                        format!(
+                            "`{raw}` is not a number of seconds or default for downtime_alert_delay_seconds"
+                        ),
+                    )
+                })?;
+                Some(Some(seconds))
+            }
+        },
+        pause: match input.pause_alerts_during_deploy.as_deref() {
+            None => None,
+            Some("default" | "") => Some(None),
+            Some(state) => Some(Some(weft_application::networks::on_or_off(state).ok_or_else(|| {
+                Failure::new(
+                    ErrorCode::InvalidInput,
+                    format!("`{state}` is not on, off or default for pause_alerts_during_deploy"),
+                )
+            })?)),
+        },
+    })
+}
+
+async fn apply_uptime_prefs<S, I, C>(
+    projects: &weft_application::Projects<'_, S, I, C>,
+    team: &TeamId,
+    name: &str,
+    mut project: Project,
+    prefs: UptimePrefs,
+) -> Result<Project, Failure>
+where
+    S: weft_ports::ProjectStore,
+    I: weft_ports::Ids + ?Sized,
+    C: weft_ports::Clock + ?Sized,
+{
+    if let Some(enabled) = prefs.alerts {
+        project = projects.set_uptime_alerts_enabled(team, name, enabled).await?;
+    }
+    if let Some(enabled) = prefs.recovery {
+        project = projects.set_uptime_recovery_alerts(team, name, enabled).await?;
+    }
+    if let Some(seconds) = prefs.delay {
+        project = projects.set_downtime_alert_delay_seconds(team, name, seconds).await?;
+    }
+    if let Some(pause) = prefs.pause {
+        project = projects.set_pause_alerts_during_deploy(team, name, pause).await?;
+    }
+    Ok(project)
 }
 
 /// `project`'s view, with where it stands.

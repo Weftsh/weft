@@ -165,7 +165,7 @@ struct EventData {
 struct EventObject {
     id: String,
     object: String,
-    /// On an invoice: the Stripe customer who was charged (decision 0197).
+    /// On an invoice: the Stripe customer who was charged (decision 0198).
     #[serde(default)]
     customer: Option<String>,
     /// On an invoice: cents collected; `$0` never awards a referral (decision 0197).

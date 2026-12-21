@@ -122,8 +122,8 @@ fn an_alert_subject_is_what_was_done_up_to_its_first_colon_on_one_line() {
         "Weft: srv_1 is back online after 12 minutes"
     );
     assert_eq!(
-        subject("shop's production is down: 502 from https://shop.weft.example"),
-        "Weft: shop's production is down"
+        subject("shop's production is down [prj_1]: 502 from https://shop.weft.example"),
+        "Weft: shop's production is down [prj_1]"
     );
     assert_eq!(
         subject("added srv_a in hetzner, near its limit: 4 of 5 servers, so one more and Weft adds no more"),

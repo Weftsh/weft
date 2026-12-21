@@ -1,6 +1,9 @@
 /* weft.sh: warm paper, ink and one clay thread. An editorial serif (Newsreader) for what is said, a newspaper
    grotesk (Schibsted Grotesk) for the rest. Clay is for threads and marks; text in clay uses --clay-ink, which
-   keeps AA contrast on every background here. The home page's own pieces are in home.css. */
+   keeps AA contrast on every background here. The home page's own pieces are in home.css. Buttons live in
+   buttons.css (WEF-84). */
+
+@import "./buttons.css";
 
 :root {
   --paper: #f4f1ea;
@@ -190,89 +193,6 @@ a {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-}
-
-/* The one call to action, and the quiet button beside the other plans */
-
-.cta {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  padding: 10px 18px;
-  border-radius: 8px;
-  background: var(--ink);
-  color: var(--paper);
-  font: 500 15px/1.2 var(--sans);
-  text-decoration: none;
-  white-space: nowrap;
-  box-shadow: 0 1px 0 rgb(31 30 27 / 0.12);
-  transition:
-    transform 0.25s var(--ease),
-    box-shadow 0.25s var(--ease),
-    background-color 0.25s var(--ease);
-}
-
-.cta:hover {
-  background: #33312c;
-  transform: translateY(-1px);
-  box-shadow:
-    0 1px 0 rgb(31 30 27 / 0.12),
-    0 10px 24px -12px rgb(31 30 27 / 0.45);
-}
-
-.cta-large {
-  padding: 16px 26px;
-  border-radius: 10px;
-  font-size: 17px;
-}
-
-.cta-featured {
-  width: 100%;
-  padding: 14px 20px;
-}
-
-.cta-inverse {
-  background: var(--paper);
-  color: var(--ink);
-}
-
-.cta-inverse:hover {
-  background: #fffdf8;
-}
-
-.button-quiet {
-  display: inline-flex;
-  justify-content: center;
-  width: 100%;
-  padding: 13px 20px;
-  border: 1px solid var(--ink);
-  border-radius: 8px;
-  color: var(--ink);
-  font-weight: 500;
-  font-size: 15px;
-  text-decoration: none;
-  transition: background-color 0.25s var(--ease);
-}
-
-.button-quiet:hover {
-  background: var(--card);
-}
-
-.cta-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 16px 26px;
-}
-
-.secondary {
-  color: var(--ink);
-  font-weight: 500;
-  text-decoration: underline;
-  text-decoration-color: var(--clay);
-  text-decoration-thickness: 1.5px;
-  text-underline-offset: 6px;
 }
 
 /* Questions */

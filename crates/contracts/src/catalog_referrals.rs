@@ -1,4 +1,4 @@
-//! Referral operations (decision 0197), listed in `OPERATIONS`.
+//! Referral operations (decision 0198), listed in `OPERATIONS`.
 
 use crate::operations::{Guard, Method, Operation};
 

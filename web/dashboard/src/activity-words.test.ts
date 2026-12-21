@@ -25,6 +25,7 @@ test("an entry reads as a sentence, with the names its path gives", () => {
     said(logged("networks.remove", { network: "shop", project: "web" })),
     "took web out of the network shop",
   );
+  assert.equal(said(logged("alerts.settings.update")), "changed the team's uptime mail defaults");
 });
 
 test("a read that hands out a secret reads as one, and a refusal or a dry run as what was asked", () => {

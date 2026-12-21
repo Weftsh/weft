@@ -780,7 +780,7 @@ Show one project and its URL.
 
 ## `weft projects update`
 
-Change a project's settings: where it lives, its production branch and its build settings apply from its next deploy, when it freezes at once, and whether branch previews deploy.
+Change a project's settings: where it lives, its production branch and its build settings apply from its next deploy, when it freezes at once, whether branch previews deploy, and uptime alert prefs.
 
 - HTTP: `PUT /v1/projects/{name}`
 - MCP tool: `update_project`
@@ -800,6 +800,10 @@ Change a project's settings: where it lives, its production branch and its build
 | `dockerfile_path` | optional | Relative Dockerfile path inside the project (such as ci_cd/Dockerfile), or `none` to skip root Dockerfile detection and use native framework detection; "" clears it |
 | `node_version` | optional | Node version for builds (20, 22.x, 22.14.0, lts/*); wins over engines.node, .nvmrc and .node-version. Omit or "" / auto for auto-detect (repo pin, else Node 22 LTS) |
 | `branch_previews_enabled` | optional | Whether pushes and pull requests to non-production branches create preview deployments: on or off (default on). Production branch pushes always deploy |
+| `uptime_alerts_enabled` | optional | Whether production down/up is mailed for this project: on or off (default on) |
+| `uptime_recovery_alerts` | optional | Whether recovery (back up) mails are sent after a mailed down: on or off (default on) |
+| `downtime_alert_delay_seconds` | optional | Continuous downtime before a production-down mail, in seconds; default clears the override |
+| `pause_alerts_during_deploy` | optional | Whether deploys pause uptime mail: on, off, or default (inherit the team) |
 
 ## `weft projects delete`
 
@@ -1331,6 +1335,27 @@ Stop mailing the team's alerts to an address, at once.
 | Input | | What it is |
 | --- | --- | --- |
 | `address` | required | The email address, from `weft alerts` |
+
+## `weft alerts settings`
+
+Show the team's defaults for production uptime mail: how long downtime waits before a mail, and whether deploys pause those mails.
+
+- HTTP: `GET /v1/alerts/settings`
+- MCP tool: `get_alert_settings`
+- Token: a person's or the operator's; never an agent token
+
+## `weft alerts settings set`
+
+Change the team's defaults for production uptime mail (projects may override each).
+
+- HTTP: `PUT /v1/alerts/settings`
+- MCP tool: `update_alert_settings`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `downtime_alert_delay_seconds` | optional | Continuous downtime before a production-down mail, in seconds (60–3600; default 300) |
+| `pause_alerts_during_deploy` | optional | Whether deploys and promotions pause uptime mail: on or off (default on) |
 
 ## On this machine only
 

@@ -101,6 +101,10 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
             firewall: weft_domain::Firewall::default(),
             production_branch,
             branch_previews_enabled: true,
+            uptime_alerts_enabled: true,
+            uptime_recovery_alerts: true,
+            downtime_alert_delay_seconds: None,
+            pause_alerts_during_deploy: None,
             build,
             imported_from: None,
             created_at: self.clock.now(),
@@ -253,6 +257,69 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
             return Err(ProjectError::NotFound(name.to_owned()));
         }
         project.branch_previews_enabled = enabled;
+        Ok(project)
+    }
+
+    /// Whether production down/up is mailed for this project (decision 0197).
+    pub async fn set_uptime_alerts_enabled(
+        &self,
+        team: &TeamId,
+        name: &str,
+        enabled: bool,
+    ) -> Result<Project, ProjectError> {
+        let mut project = self.get(team, name).await?;
+        if !self.store.set_uptime_alerts_enabled(&project.id, enabled).await? {
+            return Err(ProjectError::NotFound(name.to_owned()));
+        }
+        project.uptime_alerts_enabled = enabled;
+        Ok(project)
+    }
+
+    /// Whether recovery mails are sent after a mailed down for this project.
+    pub async fn set_uptime_recovery_alerts(
+        &self,
+        team: &TeamId,
+        name: &str,
+        enabled: bool,
+    ) -> Result<Project, ProjectError> {
+        let mut project = self.get(team, name).await?;
+        if !self.store.set_uptime_recovery_alerts(&project.id, enabled).await? {
+            return Err(ProjectError::NotFound(name.to_owned()));
+        }
+        project.uptime_recovery_alerts = enabled;
+        Ok(project)
+    }
+
+    /// Per-project downtime delay override, or `None` to inherit the team default.
+    pub async fn set_downtime_alert_delay_seconds(
+        &self,
+        team: &TeamId,
+        name: &str,
+        seconds: Option<u32>,
+    ) -> Result<Project, ProjectError> {
+        let mut project = self.get(team, name).await?;
+        let seconds = seconds.map(|raw| {
+            u32::try_from(weft_domain::clamp_downtime_delay(u64::from(raw)).as_secs()).unwrap_or(u32::MAX)
+        });
+        if !self.store.set_downtime_alert_delay_seconds(&project.id, seconds).await? {
+            return Err(ProjectError::NotFound(name.to_owned()));
+        }
+        project.downtime_alert_delay_seconds = seconds;
+        Ok(project)
+    }
+
+    /// Per-project deploy-pause override, or `None` to inherit the team default.
+    pub async fn set_pause_alerts_during_deploy(
+        &self,
+        team: &TeamId,
+        name: &str,
+        pause: Option<bool>,
+    ) -> Result<Project, ProjectError> {
+        let mut project = self.get(team, name).await?;
+        if !self.store.set_pause_alerts_during_deploy(&project.id, pause).await? {
+            return Err(ProjectError::NotFound(name.to_owned()));
+        }
+        project.pause_alerts_during_deploy = pause;
         Ok(project)
     }
 }

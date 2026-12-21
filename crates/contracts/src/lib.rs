@@ -75,6 +75,7 @@ pub mod router_grant;
 pub mod runs;
 mod schemas;
 pub mod secret_key;
+mod server_views;
 pub mod share;
 pub mod smoke;
 pub mod storage;
@@ -104,7 +105,10 @@ pub use agent_jobs::{AssignedDelivery, Deliveries, DeliveryClaim, DeliveryReport
 pub use agent_moves::{MoveReached, MoveReport, RouteMove};
 pub use agent_spreads::RouteServer;
 pub use agents::{RolloutView, StuckView, TookView, Update};
-pub use alerts::{AddAlertAddress, AlertAddressAdded, AlertAddressRemoved, AlertAddressView};
+pub use alerts::{
+    AddAlertAddress, AlertAddressAdded, AlertAddressRemoved, AlertAddressView, AlertSettingsView,
+    UpdateAlertSettings,
+};
 pub use app_key::{AppKeyRotated, AppKeyView};
 pub use app_states::{APPS_ROUTE, AppView, AppsReport, ReportedApp, RoomView, SeenApp, StatesView};
 pub use billing::{BillingView, CheckoutLink, PortalLink};
@@ -155,15 +159,15 @@ pub use operations::{Guard, Input, Method, Operation, operation_at};
 pub use preview::{
     PENDING_COOKIE, PREVIEW_AUTH_PATH, PREVIEW_COOKIE, PreviewGrant, PreviewSignIn, SIGN_IN_PATH,
 };
-pub use projects::{
-    ConnectServer, CreateProject, FreezeView, InstallScript, InstallServer, KeyRevoked, KeyRotated,
-    LabelServer, ProjectDeleted, ProjectView, ServerConnected, ServerInstalled, ServerRemoved, ServerView,
-    UpdateProject,
-};
+pub use projects::{CreateProject, FreezeView, ProjectDeleted, ProjectView, UpdateProject};
 pub use referrals::ReferralView;
 pub use router_grant::{Kept, ROUTER_GRANT_MS, RouterGrant, RouterLink, RouterLinks};
 pub use runs::{RunLine, RunOutput, RunView, StartRun, run_process};
 pub use secret_key::{DeploymentOnKeyBefore, SealedValues, SecretKeyView, ServerOnKeyBefore};
+pub use server_views::{
+    ConnectServer, InstallScript, InstallServer, KeyRevoked, KeyRotated, LabelServer, ServerConnected,
+    ServerInstalled, ServerRemoved, ServerView,
+};
 pub use share::{
     CreateShareLink, LONGEST_SHARE_DAYS, SHARE_COOKIE, SHARE_PATH, ShareLink, ShareLinkList,
     ShareLinkRecordView, ShareLinkRevoked, ShareLinkView,

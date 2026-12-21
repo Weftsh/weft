@@ -1,4 +1,4 @@
-//! Referral codes and attributed signups (decision 0197).
+//! Referral codes and attributed signups (decision 0198).
 
 use std::future::Future;
 

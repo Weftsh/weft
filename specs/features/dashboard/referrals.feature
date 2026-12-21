@@ -1,7 +1,7 @@
 @browser
 Feature: Referrals tab on the team page
   Where the control plane bills, the Team page has a Referrals tab with the person's copyable link and counts
-  (decision 0197).
+  (decision 0198).
 
   Scenario: The Referrals tab shows the link and counts at desktop and phone widths
     Given I am signed in on a control plane that bills

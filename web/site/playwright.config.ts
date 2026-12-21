@@ -1,9 +1,17 @@
-// The site's promises (specs/features/site), checked in a real browser against the built pages. `CHROME_PATH`
-// picks the browser (GitHub's runners and this repo's sandbox have Google Chrome); otherwise Playwright's own.
+// The site's promises (specs/features/site), checked in a real browser against the built pages with
+// `/api/tools/*` proxied to weft-control-plane (same Rust handlers Caddy reaches in production).
+// `CHROME_PATH` picks the browser; `cargo build -p weft-control-plane` first (`cargo xtask` does).
+
+import { randomBytes } from "node:crypto";
+
 import { defineConfig } from "@playwright/test";
 import { defineBddConfig } from "playwright-bdd";
 
 const executablePath = process.env.CHROME_PATH || undefined;
+const TOOLS_PORT = 4790;
+const TOOLS_ORIGIN = `http://127.0.0.1:${TOOLS_PORT}`;
+process.env.WEFT_TOOLS_ORIGIN = TOOLS_ORIGIN;
+process.env.WEFT_SITE_TOOLS_TOKEN ??= randomBytes(32).toString("hex");
 
 const testDir = defineBddConfig({
   featuresRoot: "../../specs/features/site",
@@ -21,10 +29,22 @@ export default defineConfig({
     trace: "off",
     launchOptions: { executablePath, args: ["--no-sandbox"] },
   },
-  webServer: {
-    command: "node tests/serve.mjs",
-    url: "http://127.0.0.1:4410/",
-    reuseExistingServer: !process.env.CI,
-    env: { PORT: "4410" },
-  },
+  webServer: [
+    {
+      command: process.env.WEFT_CONTROL_PLANE_BIN ?? "../../target/debug/weft-control-plane",
+      url: `${TOOLS_ORIGIN}/healthz`,
+      reuseExistingServer: !process.env.CI,
+      env: {
+        WEFT_TOKEN: process.env.WEFT_SITE_TOOLS_TOKEN,
+        WEFT_LISTEN: `127.0.0.1:${TOOLS_PORT}`,
+        WEFT_PUBLIC_URL: TOOLS_ORIGIN,
+      },
+    },
+    {
+      command: "node --experimental-strip-types tests/serve.mjs",
+      url: "http://127.0.0.1:4410/",
+      reuseExistingServer: !process.env.CI,
+      env: { PORT: "4410", WEFT_TOOLS_ORIGIN: TOOLS_ORIGIN },
+    },
+  ],
 });

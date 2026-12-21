@@ -38,7 +38,7 @@ struct Held {
     sessions: BTreeMap<String, (NewCheckout, CheckoutSession)>,
     subscriptions: BTreeMap<String, Subscription>,
     customers: BTreeSet<String>,
-    /// Idempotency key → balance transaction id (decision 0197).
+    /// Idempotency key → balance transaction id (decision 0198).
     balance_credits: BTreeMap<String, String>,
     next: u64,
 }

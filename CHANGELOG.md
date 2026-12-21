@@ -13,12 +13,54 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   invoice pays more than $0, you get one free month as a credit on your next invoice. Signing up with your own
   code, an unknown code, or a $0 invoice does nothing; card collection is unchanged.
 
+### Platform
+
+- Production deploys pack, validate and reload weft-sh's real Caddyfile (nginx-SNI ports 4080/4443,
+  `bind 127.0.0.1`, `/api/tools/*` → control plane). A failed live check restores the previous Caddyfile and
+  the deployed commit marker, so rolled-back deploys no longer leave a stale SHA or a missing tools proxy.
+
+### Alerts
+
+- Production uptime mail waits for a configurable downtime delay (team default five minutes; per-project override)
+  before a `production is down` email, and can pause during deploys and promotions (default on). Recovery mail is
+  sent only after a down mail for that outage was actually sent — never an orphan `back up`. Projects can mute
+  uptime mail or turn off recovery alone. A team is capped at ten alert mails in fifteen minutes, with one digest
+  when further mail is held. Configure team defaults with `weft alerts settings` / `weft alerts settings set`, and
+  per-project overrides with `weft projects update` (or the dashboard Alerts and Settings tabs).
+
+### Marketing site
+
+- Vercel bill → Weft savings calculator at `/tools/vercel-calculator`: live side-by-side estimate, shareable URL
+  state, and a downloadable PNG receipt. Action buttons use Weft's editorial styles (ink primary for the receipt,
+  warm-border secondary for the share link) with intrinsic side-by-side sizing instead of browser-default gray.
+  Linked from Tools in the nav/footer and quietly from Pricing.
+- Keyless JSON API `POST /api/tools/vercel-savings` on weft.sh (Caddy → weft-control-plane): deterministic Vercel
+  Pro vs Weft + DigitalOcean breakdown, CORS-friendly, IP rate-limited, with schema hints on 400. Agents discover
+  it from `/llms.txt`.
+- vercel.json compatibility checker at `/tools/vercel-json-check`: paste or load sample presets, see supported /
+  mapped / warned / unsupported keys with a shareable grade, linked from the Tools index.
+- Keyless JSON API `POST /api/tools/vercel-json-check` on weft.sh (Caddy → weft-control-plane): classifies a
+  `vercel.json` with Weft's real Rust parser (`weft-adapter-config-vercel`), CORS-friendly and IP rate-limited;
+  anonymized PostHog demand events record only unsupported key paths. Documented in `/llms.txt` beside
+  vercel-savings.
+- Shared button UA reset and editorial `.btn*` / `.cta` / `.button-quiet` classes, plus a Playwright guardrail
+  that fails CI if any visible `<button>` still shows the browser's default gray face, if a page XHR/fetch
+  answers 4xx/5xx, if the console errors, or if a page scrolls sideways at 375–1280px (WEF-84).
+
 ### Dashboard
 
+- The New project GitHub repository picker rows are full-width left-aligned list lines again (WEF-83): `owner/name`
+  flush left with ellipsis when narrow, private/branch badges flush right, dividers between rows, and hover /
+  focus-visible / selected states on the warm cream surface. Button's `justify-center` is overridden on every
+  breakpoint so rows cannot sit centred in the listbox. A browser scenario holds path/badge edges within 24px of
+  the listbox at 375, 390, 414, 768 and 1280px with no sideways scroll.
 - Idempotent dashboard `GET` reads briefly retry (up to three tries over about a second) on a dropped connection or
   502/503/504, so a control-plane deploy blip recovers without flashing a "can't connect" banner; mutations are never
   retried that way. Browser errors that cannot reach `/v1/client-errors` while offline wait in a bounded in-memory
   queue and flush once a later API call succeeds or the browser comes online again, without re-queueing forever.
+- The same Playwright UI/API/visual guardrails as weft.sh (shared `@weft/guardrails`): no UA-default buttons, no
+  unexpected 4xx/5xx fetches, no console/`pageerror`, no sideways scroll at five widths, and list/picker rows
+  stay left-aligned (WEF-84).
 
 ### Projects
 

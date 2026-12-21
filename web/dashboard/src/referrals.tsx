@@ -1,6 +1,6 @@
 "use client";
 
-// The person's referral link and how many free months it has earned (decision 0197).
+// The person's referral link and how many free months it has earned (decision 0198).
 
 import { call, type ReferralView } from "@weft/sdk";
 import { Button, Card, Notice } from "@weft/ui";

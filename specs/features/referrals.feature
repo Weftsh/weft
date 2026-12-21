@@ -1,7 +1,7 @@
 Feature: Referrals
   Every member gets a personal referral code and shareable link. A new signup that arrives with that code is
   attributed once; the referrer earns one free month only when the referred team's first paid Stripe invoice
-  clears for more than $0. The card requirement on signup is never waived for a referral (decision 0197).
+  clears for more than $0. The card requirement on signup is never waived for a referral (decision 0198).
 
   Background:
     Given the control plane is running with GitHub sign-in, open to sign-up, billing through Stripe

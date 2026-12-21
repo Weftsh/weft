@@ -1,4 +1,4 @@
-//! Referral codes and stats on the wire (decision 0197).
+//! Referral codes and stats on the wire (decision 0198).
 
 use serde::{Deserialize, Serialize};
 

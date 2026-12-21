@@ -1,11 +1,9 @@
-// Serves the built site (`dist/`) as the Weft router would: a path that is a directory serves its
-// `index.html`, anything else is the file or a 404. For the tests and Lighthouse; `node tests/serve.mjs`.
+// Serves the built site (`dist/`) as Caddy does on weft.sh: static files, with `/api/tools/*`
+// proxied to weft-control-plane (the same Rust handlers production uses).
 //
-// `serve(port, { split: true })` sends each page in two pieces, everything before `<main` and then the rest
-// a tenth of a second later, as a phone on 4G gets a page larger than TCP's first window and as a busy machine's
-// parser can take it. Chrome may paint the first piece alone, and Lighthouse then counts every request that
-// ended before the page's content as part of its largest paint (900 ms more on /pricing): the page must paint
-// whole whichever way it arrives.
+// `WEFT_TOOLS_ORIGIN` (default `http://127.0.0.1:4790`) is the control plane Playwright starts.
+//
+// `serve(port, { split: true })` sends each page in two pieces for Lighthouse first-paint checks.
 
 import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
@@ -13,6 +11,7 @@ import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../dist/", import.meta.url));
+const TOOLS_ORIGIN = (process.env.WEFT_TOOLS_ORIGIN ?? "http://127.0.0.1:4790").replace(/\/$/, "");
 const TYPES = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
@@ -22,6 +21,7 @@ const TYPES = {
   ".xml": "application/xml",
   ".txt": "text/plain; charset=utf-8",
   ".md": "text/markdown; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
 };
 
 async function resolve(urlPath) {
@@ -35,17 +35,54 @@ async function resolve(urlPath) {
   }
 }
 
+async function readBody(request) {
+  const chunks = [];
+  for await (const chunk of request) chunks.push(chunk);
+  return Buffer.concat(chunks);
+}
+
+async function proxyTools(request, response, pathname) {
+  const body = await readBody(request);
+  const headers = {};
+  for (const [key, value] of Object.entries(request.headers)) {
+    if (value === undefined || key === "host" || key === "connection") continue;
+    headers[key] = Array.isArray(value) ? value.join(", ") : value;
+  }
+  const upstream = await fetch(`${TOOLS_ORIGIN}${pathname}`, {
+    method: request.method,
+    headers,
+    body: body.length > 0 && request.method !== "GET" && request.method !== "HEAD" ? body : undefined,
+  });
+  const answer = Buffer.from(await upstream.arrayBuffer());
+  const out = {};
+  upstream.headers.forEach((value, key) => {
+    out[key] = value;
+  });
+  response.writeHead(upstream.status, out);
+  response.end(answer);
+}
+
 export function serve(port, { split = false } = {}) {
   const server = createServer(async (request, response) => {
-    const asked = new URL(request.url ?? "/", "http://site");
-    // Referral short links (decision 0197): `/r/<code>` → `/?ref=<code>`, as `public/_redirects` does in production.
-    const referral = asked.pathname.match(/^\/r\/([a-z0-9]{8,12})\/?$/);
+    const url = new URL(request.url ?? "/", "http://site");
+    // Referral short links (decision 0198): `/r/<code>` → `/?ref=<code>`, as `public/_redirects` does in production.
+    const referral = url.pathname.match(/^\/r\/([a-z0-9]{8,12})\/?$/);
     if (referral) {
       response.writeHead(302, { location: `/?ref=${referral[1]}` });
       response.end();
       return;
     }
-    const path = await resolve(asked.pathname);
+    if (url.pathname.startsWith("/api/tools/")) {
+      try {
+        await proxyTools(request, response, url.pathname);
+      } catch (error) {
+        response.writeHead(502, { "content-type": "application/json; charset=utf-8" });
+        response.end(JSON.stringify({ error: `tools proxy: ${error}` }));
+      }
+      return;
+    }
+
+    const path = await resolve(url.pathname);
     try {
       if (!path) throw new Error("not found");
       const body = await readFile(path);
@@ -71,5 +108,5 @@ export function serve(port, { split = false } = {}) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT ?? 4410);
   await serve(port);
-  console.log(`serving dist on http://127.0.0.1:${port}`);
+  console.log(`serving dist on http://127.0.0.1:${port} (tools → ${TOOLS_ORIGIN})`);
 }

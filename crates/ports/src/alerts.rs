@@ -4,7 +4,9 @@
 use std::future::Future;
 use std::time::Duration;
 
-use weft_domain::{Activity, Alert, AlertAddress, AlertEnd, EmailAddress, TeamId, Timestamp};
+use weft_domain::{
+    Activity, Alert, AlertAddress, AlertEnd, EmailAddress, TeamAlertSettings, TeamId, Timestamp,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum AlertStoreError {
@@ -118,6 +120,19 @@ pub trait AlertStore: Send + Sync {
         team: &TeamId,
         incident_key: &str,
     ) -> impl Future<Output = Result<Option<Timestamp>, AlertStoreError>> + Send;
+
+    /// The team's uptime alert defaults (decision 0197); missing row means the domain defaults.
+    fn team_alert_settings(
+        &self,
+        team: &TeamId,
+    ) -> impl Future<Output = Result<TeamAlertSettings, AlertStoreError>> + Send;
+
+    /// Keeps the team's uptime alert defaults.
+    fn set_team_alert_settings(
+        &self,
+        team: &TeamId,
+        settings: &TeamAlertSettings,
+    ) -> impl Future<Output = Result<(), AlertStoreError>> + Send;
 
     fn claim_alerts(
         &self,

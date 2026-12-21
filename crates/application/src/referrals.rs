@@ -1,4 +1,4 @@
-//! Referral codes, signup attribution, and Stripe rewards (decision 0197).
+//! Referral codes, signup attribution, and Stripe rewards (decision 0198).
 
 use weft_domain::{
     GitHubLogin, Referral, ReferralCode, ReferralStanding, ReferralStats, TeamBilling, TeamId,

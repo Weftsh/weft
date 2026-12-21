@@ -1,4 +1,4 @@
-//! Personal referral codes and attributed signups (decision 0197): one stable code per GitHub login, one
+//! Personal referral codes and attributed signups (decision 0198): one stable code per GitHub login, one
 //! referral row per referred team, and a standing that moves from pending to credited when the referred team's
 //! first paid Stripe invoice lands.
 

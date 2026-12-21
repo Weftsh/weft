@@ -1,4 +1,4 @@
--- Referral codes and attributed signups (decision 0197): each GitHub login gets one stable code; each referred
+-- Referral codes and attributed signups (decision 0198): each GitHub login gets one stable code; each referred
 -- team is attributed at most once; a pending row becomes credited with Stripe's balance transaction id exactly once.
 CREATE TABLE referral_codes (
     login text PRIMARY KEY,

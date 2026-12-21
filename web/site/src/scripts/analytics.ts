@@ -31,9 +31,9 @@ declare global {
 
 const UTM = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"];
 const FIRST_TOUCH = "weft:first-touch";
-/** Cookie that keeps a referral code through signup and checkout (decision 0197). */
+/** Cookie that keeps a referral code through signup and checkout (decision 0198). */
 const REF_COOKIE = "weft_ref";
-/** A personal referral code: 8–12 lowercase letters and digits (decision 0197). */
+/** A personal referral code: 8–12 lowercase letters and digits (decision 0198). */
 const REF_CODE = /^[a-z0-9]{8,12}$/;
 /** A baked `PUBLIC_POSTHOG_KEY` must be a single `phc_` token; refuse shell noise or whitespace. */
 const POSTHOG_KEY_SHAPE = /^phc_[A-Za-z0-9]{40,}$/;
@@ -84,7 +84,7 @@ function referralCode(here: URLSearchParams, stored: Properties): string | undef
 }
 
 /** The first UTM parameters and outside referrer seen this session; a later visit's own UTM wins.
- *  A referral code in `?ref=` (decision 0197) wins over an HTTP referrer and is kept in `weft_ref`. */
+ *  A referral code in `?ref=` (decision 0198) wins over an HTTP referrer and is kept in `weft_ref`. */
 function firstTouch(): Properties {
   const here = new URLSearchParams(location.search);
   const fresh: Properties = {};

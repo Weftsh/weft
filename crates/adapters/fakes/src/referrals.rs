@@ -1,4 +1,4 @@
-//! Referral codes and attributions in memory (decision 0197).
+//! Referral codes and attributions in memory (decision 0198).
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;

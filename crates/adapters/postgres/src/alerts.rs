@@ -235,6 +235,47 @@ impl AlertStore for PgStores {
         Ok(row.map(|(at,)| timestamp(at)))
     }
 
+    async fn team_alert_settings(
+        &self,
+        team: &TeamId,
+    ) -> Result<weft_domain::TeamAlertSettings, AlertStoreError> {
+        let row: Option<(i32, bool)> = sqlx::query_as(
+            "SELECT downtime_alert_delay_seconds, pause_alerts_during_deploy FROM team_alert_settings \
+             WHERE team = $1",
+        )
+        .bind(team.as_str())
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(match row {
+            Some((seconds, pause)) => {
+                weft_domain::TeamAlertSettings::from_stored(u64::try_from(seconds).unwrap_or(0), pause)
+            }
+            None => weft_domain::TeamAlertSettings::default(),
+        })
+    }
+
+    async fn set_team_alert_settings(
+        &self,
+        team: &TeamId,
+        settings: &weft_domain::TeamAlertSettings,
+    ) -> Result<(), AlertStoreError> {
+        let seconds = i32::try_from(settings.downtime_alert_delay_seconds()).unwrap_or(i32::MAX);
+        sqlx::query(
+            "INSERT INTO team_alert_settings (team, downtime_alert_delay_seconds, pause_alerts_during_deploy) \
+             VALUES ($1, $2, $3) ON CONFLICT (team) DO UPDATE SET \
+             downtime_alert_delay_seconds = EXCLUDED.downtime_alert_delay_seconds, \
+             pause_alerts_during_deploy = EXCLUDED.pause_alerts_during_deploy",
+        )
+        .bind(team.as_str())
+        .bind(seconds)
+        .bind(settings.pause_alerts_during_deploy)
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+
     async fn claim_alerts(
         &self,
         now: Timestamp,

@@ -39,11 +39,13 @@ pub(crate) const TLC_SMOKE: &str = "CloudLimit";
 
 /// What every web package shares, and how the web gates run (the workflow, and the part of xtask that runs them,
 /// not its fuzz, mutants or coverage commands): inputs of every web gate.
-const WEB_SHARED: [&str; 11] = [
+const WEB_SHARED: [&str; 12] = [
     "web/package.json",
     "web/pnpm-lock.yaml",
     "web/pnpm-workspace.yaml",
     "web/.node-version",
+    // Shared Playwright UI/API/visual helpers used by site and dashboard gates (WEF-84).
+    "web/guardrails/",
     CI_WORKFLOW,
     "xtask/src/gates.rs",
     "xtask/src/background.rs",
@@ -83,11 +85,12 @@ const DASHBOARD_INPUTS: [&str; 11] = [
 ];
 
 /// Directories some crate reads (at compile time or when it runs) without them being inside the crate.
-const READ_BY: [(&str, &str); 11] = [
+const READ_BY: [(&str, &str); 12] = [
     ("specs/tla/", "weft-domain"),
     ("specs/features/", "weft-features"),
     ("skills/", "weft-cli"),
     ("skills/weft/platform.schema.json", "weft-adapter-config-vercel"),
+    ("skills/weft/vercel-json-keys.json", "weft-adapter-config-vercel"),
     ("install/", "weft-cli"),
     ("web/sdk/src/operations.ts", "weft-contracts"),
     ("docs/openapi.json", "weft-contracts"),

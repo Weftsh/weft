@@ -1,0 +1,86 @@
+---
+import Base from "../../layouts/Base.astro";
+import FinalCta from "../../components/FinalCta.astro";
+import { NO_CARD, PAGES, TOOLS } from "../../content";
+---
+
+<Base page={PAGES.tools}>
+  <section class="wrap page-head" aria-labelledby="tools-title">
+    <h1 id="tools-title">Tools</h1>
+    <p class="lead">
+      Small, keyless utilities for people and agents. Each tool has a page and a JSON API documented in{" "}
+      <a href="/llms.txt">llms.txt</a>.
+    </p>
+  </section>
+
+  <section class="wrap tools-list" aria-label="Available tools">
+    {TOOLS.map((tool) => (
+      <article class="tool-row">
+        <div>
+          <h2>
+            <a href={tool.href}>{tool.title}</a>
+          </h2>
+          <p>{tool.body}</p>
+        </div>
+        <p class="tool-api">
+          <code>{tool.api}</code>
+        </p>
+      </article>
+    ))}
+  </section>
+
+  <FinalCta title="Ready to move off Vercel?" note={NO_CARD} />
+</Base>
+
+<style>
+  .tools-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    padding-bottom: 72px;
+  }
+
+  .tool-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 24px;
+    align-items: end;
+    padding: 28px 0;
+    border-top: 1px solid var(--rule);
+  }
+
+  .tool-row:last-child {
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .tool-row h2 {
+    font: 500 22px/1.25 var(--sans);
+    letter-spacing: 0;
+  }
+
+  .tool-row h2 a {
+    text-decoration: none;
+  }
+
+  .tool-row h2 a:hover {
+    color: var(--clay-ink);
+  }
+
+  .tool-row p {
+    margin-top: 8px;
+    color: var(--muted);
+    max-width: 42em;
+  }
+
+  .tool-api code {
+    font: 400 13px/1.4 var(--mono);
+    color: var(--ink-soft);
+  }
+
+  @media (max-width: 720px) {
+    .tool-row {
+      grid-template-columns: 1fr;
+      gap: 12px;
+    }
+  }
+</style>

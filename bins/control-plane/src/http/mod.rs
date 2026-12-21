@@ -77,6 +77,7 @@ mod ssh_keys;
 mod storage;
 mod team;
 mod tokens;
+pub(crate) mod tools;
 mod uploads;
 mod uptime;
 
@@ -235,6 +236,8 @@ fn open<S: Stores>() -> Router<AppState<S>> {
         .route(weft_contracts::openapi::OPENAPI_ROUTE, get(openapi::serve))
         // How an MCP client signs in, and the page where a person lets it in (decision 0161).
         .merge(oauth::routes::<S>())
+        // Keyless weft.sh tools, proxied from Caddy on the marketing host.
+        .merge(tools::routes::<S>())
 }
 
 /// Pages for a browser: their credential is the session cookie they set.

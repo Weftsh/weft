@@ -1,27 +1,32 @@
-//! `alerts.list`, `alerts.add` and `alerts.remove` (decision 0100): the addresses a team's alerts are mailed to; and
-//! the page the link mailed to an address opens, outside the contract and with no account, which confirms it on a
-//! press of its button and never on the GET a mail scanner makes. The link's token is the only thing that confirms,
-//! so the page sends it nowhere: no referrer, and nothing of the page kept by a browser or a proxy.
+//! `alerts.list`, `alerts.add`, `alerts.remove` and `alerts.settings` (decisions 0100, 0197): the addresses a team's
+//! alerts are mailed to; team defaults for production uptime mail; and the page the link mailed to an address opens,
+//! outside the contract and with no account, which confirms it on a press of its button and never on the GET a mail
+//! scanner makes. The link's token is the only thing that confirms, so the page sends it nowhere: no referrer, and
+//! nothing of the page kept by a browser or a proxy.
 
 use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
-use axum::routing::{delete, post};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use weft_application::alerts::{AlertsError, Named};
-use weft_contracts::{AddAlertAddress, AlertAddressAdded, AlertAddressRemoved, AlertAddressView, ErrorCode};
-use weft_domain::{AlertAddress, EmailAddress};
+use weft_contracts::{
+    AddAlertAddress, AlertAddressAdded, AlertAddressRemoved, AlertAddressView, AlertSettingsView, ErrorCode,
+    UpdateAlertSettings,
+};
+use weft_domain::{AlertAddress, EmailAddress, TeamAlertSettings};
 
 use super::Team;
 use super::failure::Failure;
 use super::pages::{escape, form_field, page};
 use crate::state::{AppState, Stores};
 
-/// The team's addresses, behind the token check with the rest of the API.
+/// The team's addresses and settings, behind the token check with the rest of the API.
 pub(super) fn routes<S: Stores>() -> Router<AppState<S>> {
     Router::new()
         .route("/v1/alerts", post(add::<S>).get(list::<S>))
+        .route("/v1/alerts/settings", get(settings::<S>).put(update_settings::<S>))
         .route("/v1/alerts/{address}", delete(remove::<S>))
 }
 
@@ -68,6 +73,48 @@ async fn remove<S: Stores>(
     let removed = state.alerts().remove(&team, &address).await?;
     let address = EmailAddress::parse(&address).map_err(AlertsError::from)?.to_string();
     Ok(Json(AlertAddressRemoved { address, removed }))
+}
+
+async fn settings<S: Stores>(
+    State(state): State<AppState<S>>,
+    Team(team): Team,
+) -> Result<Json<AlertSettingsView>, Failure> {
+    Ok(Json(settings_view(&state.alerts().settings(&team).await?)))
+}
+
+async fn update_settings<S: Stores>(
+    State(state): State<AppState<S>>,
+    Team(team): Team,
+    body: Result<Json<UpdateAlertSettings>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<AlertSettingsView>, Failure> {
+    let Json(input) = body?;
+    let delay = match input.downtime_alert_delay_seconds.as_deref() {
+        None => None,
+        Some(raw) => Some(raw.parse::<u64>().map_err(|_| {
+            Failure::new(
+                ErrorCode::InvalidInput,
+                format!("`{raw}` is not a number of seconds for downtime_alert_delay_seconds"),
+            )
+        })?),
+    };
+    let pause = match input.pause_alerts_during_deploy.as_deref() {
+        None => None,
+        Some(state) => Some(weft_application::networks::on_or_off(state).ok_or_else(|| {
+            Failure::new(
+                ErrorCode::InvalidInput,
+                format!("`{state}` is not on or off for pause_alerts_during_deploy"),
+            )
+        })?),
+    };
+    let settings = state.alerts().set_settings(&team, delay, pause).await?;
+    Ok(Json(settings_view(&settings)))
+}
+
+fn settings_view(settings: &TeamAlertSettings) -> AlertSettingsView {
+    AlertSettingsView {
+        downtime_alert_delay_seconds: settings.downtime_alert_delay_seconds(),
+        pause_alerts_during_deploy: settings.pause_alerts_during_deploy,
+    }
 }
 
 fn view(address: &AlertAddress) -> AlertAddressView {
