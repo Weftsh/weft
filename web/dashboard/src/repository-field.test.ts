@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { repoParts } from "./repo-parts.ts";
 
-test("repoParts splits owner/name so the name can sit on its own line", () => {
+test("repoParts splits owner/name for the picker path", () => {
   assert.deepEqual(repoParts("admin-remix/mes-admin"), { owner: "admin-remix", name: "mes-admin" });
   assert.deepEqual(repoParts("admin-remix/mes-qwik-lander"), {
     owner: "admin-remix",

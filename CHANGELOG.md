@@ -21,6 +21,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Dashboard
 
+- The New project GitHub repository picker rows are full-width left-aligned list lines again (WEF-83): `owner/name`
+  flush left with ellipsis when narrow, private/branch badges flush right, dividers between rows, and hover /
+  focus-visible / selected states on the warm cream surface. Button's `justify-center` is overridden on every
+  breakpoint so rows cannot sit centred in the listbox. A browser scenario holds path/badge edges within 24px of
+  the listbox at 375, 390, 414, 768 and 1280px with no sideways scroll.
 - Idempotent dashboard `GET` reads briefly retry (up to three tries over about a second) on a dropped connection or
   502/503/504, so a control-plane deploy blip recovers without flashing a "can't connect" banner; mutations are never
   retried that way. Browser errors that cannot reach `/v1/client-errors` while offline wait in a bounded in-memory
