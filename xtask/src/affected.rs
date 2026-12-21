@@ -58,9 +58,21 @@ const WEB_SHARED: [&str; 12] = [
 /// `web/`, their configuration with it, and the xtask code that runs them alone.
 const WEB_LINT_INPUTS: [&str; 2] = ["web/", "xtask/src/web_lint.rs"];
 /// Inputs of the marketing site's gate beyond what every web package shares: the site, its scenarios, the agent skill
-/// it serves, and everything under `docs/` (guides rendered at /docs, decision 0104; and every other doc the site's
-/// licence copy gate reads, including `docs/decisions/`).
-const SITE_INPUTS: [&str; 5] = ["web/site/", "specs/features/site/", "skills/", "docs/", "README.md"];
+/// it serves, everything under `docs/` (guides rendered at /docs, decision 0104; and every other doc the site's
+/// licence copy gate reads, including `docs/decisions/`), the dashboard's `src/` (same licence gate), and the
+/// repository copy files that gate also reads (`README.md`, `CONTRIBUTING.md`, `CLAUDE.md`, `ROADMAP.md`). Held in
+/// parity with `COPY_DIRS` / `COPY_FILES` in `web/site/tests/steps/licence.ts` by `affected_docs_tests`.
+const SITE_INPUTS: [&str; 9] = [
+    "web/site/",
+    "web/dashboard/src/",
+    "specs/features/site/",
+    "skills/",
+    "docs/",
+    "README.md",
+    "CONTRIBUTING.md",
+    "CLAUDE.md",
+    "ROADMAP.md",
+];
 /// Inputs of the app SDK's gate (decision 0105) beyond what every web package shares: the package, and the list of
 /// operations its routes are held to.
 const APP_SDK_INPUTS: [&str; 2] = ["web/app-sdk/", "web/sdk/src/operations.ts"];

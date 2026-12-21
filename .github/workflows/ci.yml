@@ -4,8 +4,8 @@ name: CI
 # - three legs side by side (rust, marketing site, dashboard), then a required `gates` aggregator so rulesets that
 #   name the `gates` check keep working; each leg still runs every gate it owns with the same rigor;
 # - markdown-only changes do not start it at all, but for everything under docs/ (licence copy the site gate
-#   reads, and the guides weft.sh renders at /docs, decision 0104), CLAUDE.md (its crate map) and CHANGELOG.md
-#   (its shape, decision 0110);
+#   reads, and the guides weft.sh renders at /docs, decision 0104), the other licence-copy files that gate
+#   reads (CLAUDE.md, CONTRIBUTING.md, ROADMAP.md, README.md), and CHANGELOG.md (its shape, decision 0110);
 # - it runs only what changed since the last commit CI passed on (a pull request's base): clippy and tests on
 #   the changed crates and everything that depends on them, TLC only when a spec changed, cargo-deny only when a manifest changed,
 #   coverage only of the gated crates a change has files of (decision 0113). A change to a global input (toolchain,
@@ -24,7 +24,9 @@ on:
       - "!**/*.md"
       - "!LICENSE.md"
       - "CLAUDE.md"
+      - "CONTRIBUTING.md"
       - "README.md"
+      - "ROADMAP.md"
       - "CHANGELOG.md"
       - "skills/**"
       - "docs/**"
@@ -37,7 +39,9 @@ on:
       - "!**/*.md"
       - "!LICENSE.md"
       - "CLAUDE.md"
+      - "CONTRIBUTING.md"
       - "README.md"
+      - "ROADMAP.md"
       - "CHANGELOG.md"
       - "skills/**"
       - "docs/**"
