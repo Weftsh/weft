@@ -277,7 +277,8 @@ impl Agent {
         self.ship_metrics();
         self.ship_disk();
         self.ship_states();
-        self.ship_hygiene();
+        // Hygiene is not shipped here: probes can take seconds (apt / sshd), and sync runs on the claim path
+        // and again the moment a build goes live. keep_house ships it off that path (decision 0208).
         self.ship_caches();
         self.keep_waiting();
         self.watch_bucket();

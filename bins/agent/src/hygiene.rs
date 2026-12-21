@@ -31,7 +31,8 @@ impl HygieneSent {
 }
 
 impl Agent {
-    /// Probes the host at most twice an hour and ships the report when the control plane should refresh it.
+    /// Probes the host at most twice an hour and ships the report. Called from house-keeping, not from sync,
+    /// so apt / sshd probes never delay a claim or a build going live.
     pub(crate) fn ship_hygiene(&self) {
         let now = self.apps.now();
         if !self.hygiene.due(now) {

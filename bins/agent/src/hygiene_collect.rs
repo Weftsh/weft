@@ -42,27 +42,17 @@ pub(crate) fn collect(data_dir: &Path, now: Timestamp) -> HygienePayload {
 }
 
 fn pending_updates() -> (Option<u32>, Option<u32>) {
+    // Prefer Ubuntu's notifier (files and apt-check). Never run `apt-get -s upgrade` here: it is slow, can
+    // contend with the package manager, and must not sit on the agent's deploy path (decision 0208).
     if let Some(text) = run_capture(&["/usr/lib/update-notifier/apt-check"])
         && let Some((updates, security)) = apt_check(&text)
     {
         return (Some(updates), Some(security));
     }
-    // apt-check writes to stderr; also try combining.
     if let Some(text) = read_file(Path::new("/var/lib/update-notifier/updates-available"))
         && let Some((updates, security)) = updates_available(&text)
     {
         return (Some(updates), Some(security));
-    }
-    // Dry-run simulation is heavier; only used when the notifier files are absent.
-    if let Some(text) = run_capture(&["apt-get", "-s", "upgrade"]) {
-        let security = text
-            .lines()
-            .filter(|l| l.contains("Inst ") && l.to_ascii_lowercase().contains("security"))
-            .count() as u32;
-        let updates = text.lines().filter(|l| l.starts_with("Inst ")).count() as u32;
-        if updates > 0 || security > 0 || text.contains("0 upgraded") {
-            return (Some(updates), Some(security));
-        }
     }
     (None, None)
 }
