@@ -28,6 +28,12 @@ async fn lists_deployments_and_marks_the_one_production_serves() {
     assert_eq!((list[0]["production"].as_bool(), list[1]["production"].as_bool()), (Some(false), Some(true)));
     assert_eq!(list[1]["id"], ids[0].as_str());
     assert_eq!(list[1]["url"], "https://shop-1757ems0.weft.test");
+    // Ready timelines omit finished_at / elapsed / env chips so the dashboard never ticks from list-poll time.
+    let ready = &list[1];
+    assert_eq!(ready["status"], "ready");
+    assert!(ready["timeline"]["finished_at"].is_null(), "{ready}");
+    assert!(ready["timeline"].get("elapsed").is_none(), "{ready}");
+    assert!(ready["timeline"].get("chips").is_none(), "{ready}");
 }
 
 #[tokio::test]

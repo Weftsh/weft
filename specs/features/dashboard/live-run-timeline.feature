@@ -34,6 +34,22 @@ Feature: The dashboard: live run timeline
     When I open Run details on the newest deployment
     Then the live deploy timeline is on the newest deployment
 
+  Scenario: Finished Run details is a single disclosure, flush surface, no production chip, frozen elapsed, top-aligned actions
+    Given the team has a project "polish" from "acme/polish"
+    And a server is connected
+    And "polish" has two ready deployments of "main"
+    When I open the project "polish" signed in as "octocat"
+    And I open Run details on the newest deployment
+    Then the live deploy timeline is on the newest deployment
+    And the live deploy timeline lists the steps "Clone", "Build", "Health check", "Cutover & TLS"
+    And the live deploy timeline has no nested Details toggle
+    And the live deploy timeline has no production chip
+    And the live deploy timeline omits a ticking elapsed timer
+    And the live deploy timeline is a single flush hairline surface
+    And Roll back on the newest deployment is top-aligned with the row header
+    And Promote on the older deployment is top-aligned with the row header
+    And the finished live deploy timeline fits without sideways scroll at 375, 390 and 1280 in light and dark
+
   Scenario: A provisioning server shows the live timeline
     Given the team has a Hetzner account in "nbg1"
     When I open the servers signed in as "octocat"

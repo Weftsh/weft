@@ -6,8 +6,8 @@ export interface Timeline {
   readonly steps: readonly TimelineStep[];
   readonly started_at: number;
   readonly finished_at?: number;
-  /** Elapsed words frozen once finished: `"14s"`, `"1m 05s"`, `"2h 03m"`. */
-  readonly elapsed: string;
+  /** Elapsed while running, or frozen once `finished_at` is known. Omitted when a terminal run has no completion time. */
+  readonly elapsed?: string;
   readonly chips?: readonly string[];
   /** 0-based index of the active step, or the last completed/failed one. */
   readonly current_index: number;

@@ -20,9 +20,6 @@ GET /v1/projects/shop
     "production": false,
     "status": "building",
     "timeline": {
-      "chips": [
-        "preview"
-      ],
       "current_index": 0,
       "elapsed": "0s",
       "kind": "deploy",

@@ -14,11 +14,14 @@ export function DeployRunTimeline({
   name,
   deployment,
   defaultOpen = false,
+  collapsible = true,
   onOpenLogs,
 }: {
   readonly name: string;
   readonly deployment: Deployment;
   readonly defaultOpen?: boolean;
+  /** Finished "Run details" opens the steps directly — no nested Details toggle. */
+  readonly collapsible?: boolean;
   readonly onOpenLogs?: () => void;
 }) {
   const building = deployment.status === "building";
@@ -29,14 +32,17 @@ export function DeployRunTimeline({
 
   const timeline = useMemo(() => {
     const logEvents = eventsFromLogs(lines ?? []);
+    // Server only — branch is in the title / row header; never duplicate production/preview.
     const server = deployment.runs_on?.[0]?.server ?? deployment.app?.server;
-    const chips = [deployment.branch, server].filter((c): c is string => Boolean(c));
+    const chips = [server].filter((c): c is string => Boolean(c));
     const terminal = deployment.status === "ready" ? "ready" : deployment.status === "failed" ? "failed" : undefined;
     return buildTimeline({
       kind: "deploy",
       title: deployTitle(deployment.branch, deployment.commit),
       chips,
       startedAt: deployment.created_at,
+      // Prefer API finished_at when present; do not invent Date.now() for historical rows.
+      finishedAt: deployment.timeline?.finished_at,
       terminal,
       api: deployment.timeline,
       events: logEvents,
@@ -44,5 +50,12 @@ export function DeployRunTimeline({
     });
   }, [deployment, lines, building]);
 
-  return <LiveRunTimelineCard timeline={timeline} defaultOpen={defaultOpen} onOpenLogs={onOpenLogs} />;
+  return (
+    <LiveRunTimelineCard
+      timeline={timeline}
+      defaultOpen={defaultOpen}
+      collapsible={collapsible}
+      onOpenLogs={onOpenLogs}
+    />
+  );
 }
