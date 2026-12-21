@@ -66,7 +66,7 @@ impl World {
                 freeze_after: None,
             })
             .collect();
-        let said = ServerApps { server: server(on), at: NOW, apps };
+        let said = ServerApps { server: server(on), at: NOW, apps, tls: Vec::new() };
         block_on(SpreadsServed { servers: &self.servers, deployments: &self.deployments }.said(&said))
             .unwrap()
     }

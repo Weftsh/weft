@@ -60,3 +60,32 @@ async fn a_server_the_team_does_not_have_is_not_found() {
     let (status, _) = call(&app, Method::GET, "/v1/servers/srv_nope/diagnose", None, Some(TOKEN)).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn diagnose_surfaces_tls_waiting_dns_from_the_servers_apps_word() {
+    let state = state();
+    let app = router(state.clone());
+    let keys = ServerKeys { auth: state.server_keys.as_ref() };
+    let key = keys.issue(&TeamId::parse("team_default").unwrap(), &ServerId::parse("srv_1").unwrap());
+    let hello = json!({"server": "srv_1", "version": "0.1.0", "memory_mb": 2048});
+    call(&app, Method::POST, "/v1/agent/claim", Some(hello), Some(&key)).await;
+    let report = json!({
+        "server": "srv_1",
+        "apps": [],
+        "tls": [{
+            "host": "api.example.com",
+            "state": "waiting_dns",
+            "detail": "api.example.com: waiting for DNS to point here before asking the authority (resolves to 198.51.100.10; expected 203.0.113.50); trying again in 20 seconds",
+            "observed": ["198.51.100.10"],
+            "expected": ["203.0.113.50"]
+        }]
+    });
+    let (status, _) = call(&app, Method::POST, "/v1/agent/apps", Some(report), Some(&key)).await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, diagnosis) = call(&app, Method::GET, "/v1/servers/srv_1/diagnose", None, Some(TOKEN)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(diagnosis["tls"][0]["host"], "api.example.com");
+    assert_eq!(diagnosis["tls"][0]["state"], "waiting_dns");
+    assert!(diagnosis["tls"][0]["detail"].as_str().unwrap().contains("198.51.100.10"), "{diagnosis}");
+}

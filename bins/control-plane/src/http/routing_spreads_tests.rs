@@ -62,7 +62,7 @@ fn said(server: &str, revisions: &[&str]) -> ServerApps {
             freeze_after: None,
         })
         .collect();
-    ServerApps { server: id(server), at: Timestamp::from_millis(NOW), apps }
+    ServerApps { server: id(server), at: Timestamp::from_millis(NOW), apps, tls: Vec::new() }
 }
 
 fn route(host: &str, revision: &str, environment: RouteEnvironment) -> HostRoute {

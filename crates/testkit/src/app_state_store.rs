@@ -23,7 +23,7 @@ fn app(revision: &str, awake: Awake) -> ServerApp {
 }
 
 fn said(server: &str, at: Timestamp, apps: Vec<ServerApp>) -> ServerApps {
-    ServerApps { server: ServerId::parse(server).unwrap(), at, apps }
+    ServerApps { server: ServerId::parse(server).unwrap(), at, apps, tls: Vec::new() }
 }
 
 fn sorted(mut read: Vec<ServerApps>) -> Vec<ServerApps> {

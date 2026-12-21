@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
-use weft_contracts::{ReportedApp, RouterLoad, RoutingTable, Upstreams};
+use weft_contracts::{ReportedApp, RouterLoad, RoutingTable, TlsHostStatus, Upstreams};
 use weft_domain::{Awake, ProjectId, ServerApp, Timestamp};
 
 use crate::Agent;
@@ -21,24 +21,28 @@ use crate::apps::Apps;
 const AT_LEAST_EVERY: Duration = Duration::from_secs(60);
 
 /// What the control plane last took of each app, by `<project>/<revision>`, and when: its state word, whether its router
-/// had seen it, and how long it may go unvisited.
+/// had seen it, and how long it may go unvisited; plus a digest of each host's TLS/ACME standing (decision 0210).
 #[derive(Debug, Default)]
-pub(crate) struct StatesSent(Mutex<Option<(BTreeMap<String, Said>, Timestamp)>>);
+pub(crate) struct StatesSent(Mutex<Option<LastSent>>);
 
 type Said = (String, bool, Option<u64>);
+type TlsSaid = (String, String, Option<String>);
+type LastSent = (BTreeMap<String, Said>, Vec<TlsSaid>, Timestamp);
 
 impl StatesSent {
-    /// Whether `apps` says something the control plane has not taken, or it took the last a minute ago or more.
-    fn due(&self, apps: &[ReportedApp], now: Timestamp) -> bool {
+    /// Whether `apps` or `tls` says something the control plane has not taken, or it took the last a minute ago or more.
+    fn due(&self, apps: &[ReportedApp], tls: &[TlsHostStatus], now: Timestamp) -> bool {
         let sent = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         match sent.as_ref() {
             None => true,
-            Some((states, at)) => *states != words(apps) || now.since(*at) >= AT_LEAST_EVERY,
+            Some((states, tls_sent, at)) => {
+                *states != words(apps) || *tls_sent != tls_words(tls) || now.since(*at) >= AT_LEAST_EVERY
+            }
         }
     }
 
-    fn took(&self, apps: &[ReportedApp], now: Timestamp) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some((words(apps), now));
+    fn took(&self, apps: &[ReportedApp], tls: &[TlsHostStatus], now: Timestamp) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some((words(apps), tls_words(tls), now));
     }
 }
 
@@ -49,6 +53,10 @@ fn words(apps: &[ReportedApp]) -> BTreeMap<String, Said> {
             (Upstreams::key(&app.project, &app.revision), said)
         })
         .collect()
+}
+
+fn tls_words(tls: &[TlsHostStatus]) -> Vec<TlsSaid> {
+    tls.iter().map(|t| (t.host.clone(), t.state.clone(), t.detail.clone())).collect()
 }
 
 /// Each routed revision `apps` serves here, as it is at `now`, by what the router last said (`load`).
@@ -114,17 +122,19 @@ pub(crate) fn serving(
 }
 
 impl Agent {
-    /// Tells the control plane what each app this server serves is doing, when that changed or a minute has passed.
-    /// What it does not take is sent again next turn.
+    /// Tells the control plane what each app this server serves is doing, and each host's TLS/ACME standing, when
+    /// that changed or a minute has passed. What it does not take is sent again next turn.
     pub(crate) fn ship_states(&self) {
         let Some(table) = self.last_routes() else { return };
         let now = self.apps.now();
-        let apps = serving(&self.apps, &table, self.apps.read_load().as_ref(), now);
-        if !self.states.due(&apps, now) {
+        let load = self.apps.read_load();
+        let apps = serving(&self.apps, &table, load.as_ref(), now);
+        let tls = load.as_ref().map(|load| load.tls.clone()).unwrap_or_default();
+        if !self.states.due(&apps, &tls, now) {
             return;
         }
-        match self.client.app_states(&apps) {
-            Ok(()) => self.states.took(&apps, now),
+        match self.client.app_states(apps.clone(), tls.clone()) {
+            Ok(()) => self.states.took(&apps, &tls, now),
             Err(error) => {
                 eprintln!("what the apps are doing was not sent, trying again next turn: {}", error.message);
             }
