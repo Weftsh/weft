@@ -2,10 +2,11 @@
 // /docs (PRD: "docs stay at /docs"): how to start, hosted or on a server of your own, and where each guide is.
 import Base from "../../layouts/Base.astro";
 import Cta from "../../components/Cta.astro";
-import { DOCS, NO_CARD, PAGES } from "../../content";
+import { DOCS, NO_CARD, PAGES, STARTER_DOCS } from "../../content";
 import "../../styles/docs.css";
 
 const { start, forPeople, forAgents } = DOCS;
+const people = { ...forPeople, items: [...forPeople.items, STARTER_DOCS] };
 ---
 
 <Base page={PAGES.docs}>
@@ -35,7 +36,7 @@ const { start, forPeople, forAgents } = DOCS;
     </div>
   </section>
 
-  {[forPeople, forAgents].map((group, i) => (
+  {[people, forAgents].map((group, i) => (
     <section class="wrap docs-list" aria-labelledby={`docs-group-${i}`}>
       <h2 id={`docs-group-${i}`} class="docs-group">
         {group.title}
