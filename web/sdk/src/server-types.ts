@@ -60,6 +60,7 @@ export interface Hygiene {
   readonly unattended_upgrades: string;
   /** `true` when SSH password authentication is enabled. */
   readonly ssh_password_auth?: boolean;
+  /** Whether a firewall is configured, by its files; not whether its rules are loaded. */
   readonly firewall_active?: boolean;
   readonly tls_cert_expires_in_days?: number;
   readonly agent_version?: string;

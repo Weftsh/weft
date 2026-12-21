@@ -145,6 +145,9 @@ fn a_server_read_whole_and_found_well_is_ok_with_no_certificate_and_ordinary_upd
 fn what_needs_attention_is_said_even_when_other_checks_are_not_known() {
     let hygiene = ServerHygiene { security_updates_pending: None, ssh_password_auth: Some(true), ..well() };
     assert_eq!(hygiene.standing(), HygieneStanding::Attention);
+    // The files say what is configured, never whether it is running.
+    let open = ServerHygiene { firewall_active: Some(false), ..hygiene };
+    assert_eq!(open.summary(), "SSH passwords on, no firewall configured (patch status not known)");
 }
 
 prop_compose! {

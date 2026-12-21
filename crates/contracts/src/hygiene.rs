@@ -36,6 +36,8 @@ pub struct HygienePayload {
     /// `true` when SSH password authentication is enabled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ssh_password_auth: Option<bool>,
+    /// Whether a firewall is configured on the server (Weft's own table, or ufw enabled), read from its files: the
+    /// agent is not root, so it cannot see whether the rules are loaded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub firewall_active: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -72,6 +74,8 @@ pub struct HygieneView {
     pub unattended_upgrades: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ssh_password_auth: Option<bool>,
+    /// Whether a firewall is configured on the server (Weft's own table, or ufw enabled), read from its files: the
+    /// agent is not root, so it cannot see whether the rules are loaded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub firewall_active: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

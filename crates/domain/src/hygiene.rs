@@ -93,6 +93,7 @@ pub struct ServerHygiene {
     pub unattended_upgrades: UnattendedStanding,
     /// `Some(true)` when password authentication is enabled (attention); `Some(false)` when disabled.
     pub ssh_password_auth: Option<bool>,
+    /// Whether a firewall is configured, by its files: what the kernel has loaded takes root to read.
     pub firewall_active: Option<bool>,
     /// Fewest days left on any certificate the router keeps; absent when none were found.
     pub tls_cert_expires_in_days: Option<i64>,
@@ -284,7 +285,7 @@ impl ServerHygiene {
         }
         match firewall_active {
             None => unknown.push(HygieneCheck::Firewall),
-            Some(false) => attention.push("firewall off".to_owned()),
+            Some(false) => attention.push("no firewall configured".to_owned()),
             Some(true) => {}
         }
         match tls_cert_expires_in_days {
