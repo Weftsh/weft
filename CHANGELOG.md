@@ -7,6 +7,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Platform
 
+- Dockerfile builds no longer put Weft's `.weft-image` folder inside the Docker/Buildah build context: a
+  `COPY . .` (and prettier, eslint, tsc, or any whole-tree check after it) no longer sees Weft's own export
+  files and fails. The image filesystem is staged beside the checkout and moved into place only after the
+  build, for both git clones and folder-upload deploys.
 - The router looks up a custom domain in DNS before opening an ACME HTTP-01 order: while the name has no
   A/AAAA it waits and re-checks every 20 seconds without talking to Let's Encrypt, so pasting DNS records no
   longer burns the five failed validations per hour. Once DNS resolves it asks at once; real ACME refusals

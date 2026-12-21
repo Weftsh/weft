@@ -2,6 +2,9 @@
 //! layers kept in buildah's own store under the project's tag so the next build reuses them, and the image's
 //! filesystem exported to the folder runc runs it from; `buildah inspect` then says how the image runs.
 //!
+//! When that folder would sit inside the context (the revision's `.weft-image/rootfs`), the export is staged
+//! beside the context and moved into place only after the build: a Dockerfile that `COPY . .` never sees it.
+//!
 //! buildah runs as whoever runs the agent, with no daemon: rootless where the agent is not root. Build arguments
 //! (the project's build variables, secrets among them) go to it in a file only its user can read, never on its
 //! command line, and its environment is the agent's minus everything else (its token among it). Each build runs
@@ -13,6 +16,7 @@ mod capped;
 mod prune;
 mod registries;
 mod run;
+mod staged;
 
 use std::sync::Arc;
 
@@ -123,13 +127,18 @@ impl ImageBuilder for Buildah {
 
 impl Buildah {
     fn build_image(&self, build: &ImageBuild<'_>) -> Result<ImageConfig, ImageBuildError> {
-        let rootfs = build.rootfs.to_str().filter(|path| !path.contains(',')).ok_or_else(|| {
-            ImageBuildError::Unavailable(format!("{} cannot be named to buildah", build.rootfs.display()))
-        })?;
-        // Made here, as every folder of the build is: buildah would make any that is missing for its own user
-        // alone, and the app's user passes through them to start from its filesystem.
-        std::fs::create_dir_all(build.rootfs)
-            .map_err(|e| ImageBuildError::Unavailable(format!("{}: {e}", build.rootfs.display())))?;
+        // Export beside the context when the caller's rootfs would sit inside it (the revision's
+        // `.weft-image/rootfs`): never create that folder in the context before `buildah build`.
+        let staged = staged::StagedRootfs::prepare(build.context, build.rootfs)?;
+        let rootfs =
+            staged.path().to_str().filter(|path| !path.contains(',')).map(str::to_owned).ok_or_else(
+                || {
+                    ImageBuildError::Unavailable(format!(
+                        "{} cannot be named to buildah",
+                        staged.path().display()
+                    ))
+                },
+            )?;
         // Only the build arguments the Dockerfile declares: buildah warns of the others by name, which put a
         // project's secret variable names in its build log.
         let dockerfile = std::fs::read_to_string(build.context.join(build.dockerfile)).unwrap_or_default();
@@ -159,6 +168,7 @@ impl Buildah {
         if !outcome.succeeded {
             return Err(ImageBuildError::Failed(outcome.tail));
         }
+        staged.install()?;
         self.inspect(build.tag)
     }
 }
@@ -242,6 +252,10 @@ impl From<OciConfig> for ImageConfig {
 #[cfg(test)]
 #[path = "prune_tests.rs"]
 mod prune_tests;
+
+#[cfg(test)]
+#[path = "context_tests.rs"]
+mod context_tests;
 
 #[cfg(test)]
 mod tests {
