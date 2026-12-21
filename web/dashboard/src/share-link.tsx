@@ -5,7 +5,7 @@
 // then, rather than leaving the API to refuse; once on, the form makes a link, and turning them off stops every one.
 
 import { call, type ShareLinkMade } from "@weft/sdk";
-import { Button, Command, Notice, TextField } from "@weft/ui";
+import { Button, Command, Confirm, Notice, TextField } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
 import { lasting } from "./access-words.ts";
@@ -108,11 +108,18 @@ export function ShareLink({
           />
         ) : null}
       </form>
-      <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-2 text-sm text-muted-foreground">
         Every link stops at once when share links are off.
-        <Button variant="link" onClick={off.turn(false)}>
-          Turn share links off
-        </Button>
+        <Confirm
+          verb="Turn share links off"
+          subject="share-links"
+          name="Turn share links off"
+          title="Turn share links off?"
+          consequence={`Every share link for ${name} stops working at once. New links cannot be made until share links are turned on again.`}
+          confirmLabel="Turn share links off"
+          triggerVariant="danger"
+          action={off.turn(false)}
+        />
       </p>
       {off.error ? <Notice tone="error">{off.error}</Notice> : null}
     </div>

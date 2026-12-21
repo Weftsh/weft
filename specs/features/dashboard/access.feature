@@ -26,7 +26,7 @@ Feature: The dashboard: who may open a project's previews
     Then I see "Everyone in the GitHub organisation acme"
     And the API lets "org:acme" into "gate-org"
 
-  Scenario: Stopping someone takes them out of the policy at once
+  Scenario: Stopping someone asks for their name first, then takes them out of the policy at once
     Given the team has a project "gate-stop" that lets in "user:hubot"
     When I open the access of "gate-stop" signed in as "octocat"
     And I stop letting in "user:hubot"

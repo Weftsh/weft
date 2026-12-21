@@ -5,6 +5,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Dashboard
+
+- Destroying a server Weft made asks for its id first in a confirmation that names the exact impact: which apps it hosts and which have no other server (those go offline), that the cloud VM and its disk are permanently deleted, any edge holder or standby role, and how the cloud account's server count changes. The Destroy button is a danger action, kept apart from Diagnose and Drain on desktop and phone so it cannot be fat-fingered. Removing a BYO server and draining one name the same kind of impact before the typed confirm. Revoking an SSH key, stopping someone from opening previews, and turning share links off also ask for a typed confirm first.
+
 ## 0.1.2 (2026-12-20)
 
 ### Site

@@ -26,9 +26,10 @@ export function DiagnoseServer({ id }: { id: string }) {
       setSaid({ tone: "error", text: asApiError(thrown).message });
     }
   };
-  // Drawn in the row's actions as they are, beside Drain and Remove; what it says goes on a line of its own under them.
+  // Drawn in the row's actions beside Drain; `contents` keeps the notice a flex child of the row so it spans the full
+  // width under Diagnose, Drain and Destroy. What it says goes on a line of its own under them.
   return (
-    <>
+    <div className="contents">
       <Button variant="ghost" size="sm" onClick={diagnose} aria-label={`Diagnose ${id}`}>
         {(state) => (state.pending ? "Diagnosing…" : "Diagnose")}
       </Button>
@@ -37,7 +38,7 @@ export function DiagnoseServer({ id }: { id: string }) {
           <Notice tone={said.tone}>{said.text}</Notice>
         </div>
       ) : null}
-    </>
+    </div>
   );
 }
 

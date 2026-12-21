@@ -2,11 +2,11 @@
 
 // The SSH key Weft holds for a server it reaches over SSH (decision 0070), on one line of the server's row. Rotating
 // takes one press: Weft puts the new key on and checks it before the old one comes off, so it never locks itself out.
-// Revoking takes one: Weft forgets the key and takes it off the server, and the agent carries on over its own
-// connection. A server whose key was revoked says so, and a new key is made for its owner to add by hand.
+// Revoking asks for the server id first: Weft forgets the key and takes it off the server, and the agent carries on
+// over its own connection. A server whose key was revoked says so, and a new key is made for its owner to add by hand.
 
 import { call, type Server } from "@weft/sdk";
-import { Button, Command, Notice } from "@weft/ui";
+import { Button, Command, Confirm, Notice } from "@weft/ui";
 import { useState } from "react";
 
 import { revokedKey, rotatedKey, type KeySaid } from "./server-words.ts";
@@ -33,15 +33,22 @@ export function SshKey({ server, onChanged }: { server: Server; onChanged: () =>
 
   return (
     <div className="grid gap-2">
-      <p className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
+      <p className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
         {held ? "Weft holds an SSH key of its own for it" : "Weft holds no SSH key for it"}
         <Button variant="link" onClick={rotate} aria-label={held ? `Rotate key for ${id}` : `Make a new key for ${id}`}>
           {(state) => (state.pending ? "Working…" : held ? "Rotate key" : "Make a new key")}
         </Button>
         {held ? (
-          <Button variant="link" onClick={revoke} aria-label={`Revoke the key for ${id}`}>
-            {(state) => (state.pending ? "Revoking…" : "Revoke")}
-          </Button>
+          <Confirm
+            verb="Revoke"
+            subject={id}
+            name={`Revoke the key for ${id}`}
+            title={`Revoke the SSH key for ${id}?`}
+            consequence="Weft forgets the key and takes it off the server. The agent carries on over its own connection. Install and rotate need a new key added by hand after."
+            confirmLabel="Revoke key"
+            triggerVariant="danger"
+            action={revoke}
+          />
         ) : null}
       </p>
       {said ? <Notice>{said.text}</Notice> : null}

@@ -125,12 +125,64 @@ When("I make a server in hetzner", async ({ page, request }) => {
   newServer = (await hetzner(request))?.servers.find((id) => !before.has(id)) ?? "";
 });
 
+// DELETE /v1/servers/{id} hits while the dialog is open: Destroy must never fire until the id is typed.
+let destroyHits = 0;
+
 When("I start destroying the new server", async ({ page }) => {
+  destroyHits = 0;
+  await page.route(`**/v1/servers/${newServer}`, async (route) => {
+    if (route.request().method() === "DELETE") destroyHits += 1;
+    await route.continue();
+  });
   await startConfirming(page, "Destroy", newServer);
 });
 
 When("I type the new server's id and destroy it", async ({ page }) => {
-  await typeAndConfirm(page, "Destroy", newServer);
+  await typeAndConfirm(page, "Destroy", newServer, "Destroy server");
+});
+
+Then("destroying does not call the API yet", async () => {
+  expect(destroyHits).toBe(0);
+});
+
+Then("the destroy dialog names the impact on apps, the cloud VM and billing", async ({ page }) => {
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog.getByText("Hosted apps")).toBeVisible();
+  await expect(dialog.getByText("Runs no apps right now.")).toBeVisible();
+  await expect(dialog.getByText("Infrastructure")).toBeVisible();
+  await expect(dialog.getByText(/permanently deletes the cloud VM/)).toBeVisible();
+  await expect(dialog.getByText("Billing")).toBeVisible();
+  await expect(dialog.getByText(/goes from \d+ to \d+ servers Weft made/)).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Destroy server" })).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeVisible();
+});
+
+Then("Destroy is a danger action, apart from Diagnose, at desktop and phone widths", async ({ page }) => {
+  const sizes = [
+    { width: 1280, height: 800 },
+    { width: 375, height: 844 },
+  ];
+  for (const size of sizes) {
+    await page.setViewportSize(size);
+    const row = page.getByRole("list", { name: "Servers" }).getByRole("listitem", { name: newServer });
+    await expect(row.getByRole("button", { name: `Destroy ${newServer}` })).toBeVisible();
+    await expect(row.getByRole("button", { name: `Diagnose ${newServer}` })).toBeVisible();
+    const destroy = row.getByRole("button", { name: `Destroy ${newServer}` });
+    const diagnose = row.getByRole("button", { name: `Diagnose ${newServer}` });
+    const destroyBox = await destroy.boundingBox();
+    const diagnoseBox = await diagnose.boundingBox();
+    expect(destroyBox, `Destroy box at ${size.width}px`).toBeTruthy();
+    expect(diagnoseBox, `Diagnose box at ${size.width}px`).toBeTruthy();
+    // Apart: Destroy sits on its own row on a phone, or past Diagnose on a desktop.
+    const apart =
+      size.width <= 375
+        ? (destroyBox?.y ?? 0) > (diagnoseBox?.y ?? 0) + (diagnoseBox?.height ?? 0) - 1
+        : (destroyBox?.x ?? 0) >= (diagnoseBox?.x ?? 0) + (diagnoseBox?.width ?? 0) - 1;
+    expect(apart, `Destroy apart from Diagnose at ${size.width}px`).toBe(true);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow, `sideways scroll at ${size.width}px`).toBeLessThanOrEqual(0);
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
 });
 
 When("I try to disconnect hetzner", async ({ page }) => {
@@ -141,7 +193,7 @@ When("I try to disconnect hetzner", async ({ page }) => {
 });
 
 Then("destroying stays shut until the new server's id is typed", async ({ page }) => {
-  await staysShutUntilTyped(page, "Destroy", newServer);
+  await staysShutUntilTyped(page, "Destroy", newServer, "Destroy server");
 });
 
 Then("the dialog says {string}", async ({ page }, words: string) => {

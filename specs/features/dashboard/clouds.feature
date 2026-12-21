@@ -60,10 +60,18 @@ Feature: The dashboard: a team's cloud accounts
     Then I see "It installs Weft as it first boots"
     And the new server is listed as "provisioning", made in hetzner
     When I start destroying the new server
-    Then destroying stays shut until the new server's id is typed
+    Then destroying does not call the API yet
+    And the destroy dialog names the impact on apps, the cloud VM and billing
+    And destroying stays shut until the new server's id is typed
     When I type the new server's id and destroy it
     Then I see that the new server was destroyed in hetzner
     And the API lists no servers in hetzner
+
+  Scenario: Destroy is a danger action, apart from Diagnose, with no sideways scroll on a phone
+    Given the team has a Hetzner account in "nbg1" with a server in it
+    When I open the servers signed in as "octocat"
+    Then Destroy is a danger action, apart from Diagnose, at desktop and phone widths
+    And nothing scrolls sideways on a phone
 
   Scenario: An account still running servers is not disconnected, and says why
     Given the team has a Hetzner account in "nbg1" with a server in it

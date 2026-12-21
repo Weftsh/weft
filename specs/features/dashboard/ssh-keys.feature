@@ -1,10 +1,10 @@
 @browser
 Feature: The dashboard: the SSH key Weft holds for a server
   Weft reaches a server connected over SSH with a key of its own (decision 0070). From the server's row a member
-  rotates that key with one press, as `weft servers rotate-key` does, or revokes it with one, as `weft servers
-  revoke-key` does; and installs Weft by signing in once with a password in place of adding the key by hand, as
-  `weft servers install --password` does. Nothing listens at 127.0.0.1 port 1, so Weft cannot reach these servers:
-  these scenarios hold what the page says then, which is when it matters most. ssh-keys.feature holds the rest.
+  rotates that key with one press, as `weft servers rotate-key` does, or revokes it after typing the server's id, as
+  `weft servers revoke-key` does; and installs Weft by signing in once with a password in place of adding the key by
+  hand, as `weft servers install --password` does. Nothing listens at 127.0.0.1 port 1, so Weft cannot reach these
+  servers: these scenarios hold what the page says then, which is when it matters most.
 
   Background:
     Given octocat is a member of the team

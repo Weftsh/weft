@@ -8,7 +8,7 @@
 // what a server takes) load after the list, which is what most visits are for, so the page keeps to its JavaScript
 // budget (decision 0042).
 
-import type { Cloud, Server } from "@weft/sdk";
+import type { Cloud, Edge, Server } from "@weft/sdk";
 import { Card, Notice, Words } from "@weft/ui";
 import { useCallback, useEffect, useState } from "react";
 
@@ -26,18 +26,19 @@ const Clouds = later(() => import("./clouds.tsx").then((m) => m.Clouds));
 const Storage = later(() => import("./storage.tsx").then((m) => m.Storage));
 
 /** Which cloud account made each server, by id. */
-function madeIn(clouds: readonly Cloud[] | undefined): ReadonlyMap<string, string> {
-  return new Map((clouds ?? []).flatMap((cloud) => cloud.servers.map((id) => [id, cloud.provider] as const)));
+function madeIn(clouds: readonly Cloud[] | undefined): ReadonlyMap<string, Cloud> {
+  return new Map((clouds ?? []).flatMap((cloud) => cloud.servers.map((id) => [id, cloud] as const)));
 }
 
 interface ListProps {
   read: Read<readonly Server[]>;
-  clouds: ReadonlyMap<string, string>;
+  clouds: ReadonlyMap<string, Cloud>;
+  edge?: Edge | undefined;
   onChanged: () => void;
   onRemoved: (said: string) => void;
 }
 
-function ServerList({ read, clouds, onChanged, onRemoved }: ListProps) {
+function ServerList({ read, clouds, edge, onChanged, onRemoved }: ListProps) {
   if (read.error) return <Notice tone="error">{read.error.message}</Notice>;
   if (!read.data) {
     return (
@@ -62,7 +63,9 @@ function ServerList({ read, clouds, onChanged, onRemoved }: ListProps) {
         <ServerRow
           key={server.id}
           server={server}
+          peers={servers}
           cloud={clouds.get(server.id)}
+          edge={edge}
           onChanged={onChanged}
           onRemoved={onRemoved}
         />
@@ -74,14 +77,17 @@ function ServerList({ read, clouds, onChanged, onRemoved }: ListProps) {
 function Servers() {
   const servers = useOperation("servers.list", {});
   const clouds = useOperation("clouds.list", {});
+  const edge = useOperation("edge.show", {});
   const storage = useOperation("storage.show", {});
   const { reload: reloadServers } = servers;
   const { reload: reloadClouds } = clouds;
+  const { reload: reloadEdge } = edge;
   const [said, setSaid] = useState<string>();
   const reload = useCallback(() => {
     reloadServers();
     reloadClouds();
-  }, [reloadServers, reloadClouds]);
+    reloadEdge();
+  }, [reloadServers, reloadClouds, reloadEdge]);
   useEffect(() => {
     const timer = setInterval(reload, EVERY_MS);
     return () => clearInterval(timer);
@@ -116,6 +122,7 @@ function Servers() {
       <ServerList
         read={servers}
         clouds={madeIn(clouds.data)}
+        edge={edge.data?.edge}
         onChanged={reload}
         onRemoved={(words) => {
           setSaid(words);

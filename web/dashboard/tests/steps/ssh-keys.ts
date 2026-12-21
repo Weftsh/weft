@@ -4,6 +4,7 @@
 import { expect } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
+import { startConfirming, typeAndConfirm } from "./confirm.ts";
 import { asAgent, asOperator, heldByAField, test } from "./fixtures.ts";
 import { connect, row, thatServer } from "./servers.ts";
 
@@ -51,9 +52,8 @@ When("I make a new SSH key for that server", async ({ page }) => {
 
 When("I revoke that server's SSH key", async ({ page }) => {
   const id = keyedServer();
-  await row(page, id)
-    .getByRole("button", { name: `Revoke the key for ${id}` })
-    .click();
+  await startConfirming(page, "Revoke", id, `Revoke the key for ${id}`);
+  await typeAndConfirm(page, "Revoke", id, "Revoke key");
 });
 
 When("I open the password form for that server", async ({ page }) => {

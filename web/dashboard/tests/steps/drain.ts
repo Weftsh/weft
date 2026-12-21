@@ -23,6 +23,13 @@ interface Listed {
 Given(
   "{string} runs on the server {string}, which has more room than any other",
   async ({ request }, project: string, server: string) => {
+    // The test server must already be online so the drain has somewhere to move the app; earlier scenarios in a full
+    // run leave it, but a scenario run alone still needs it.
+    await asAgent(request, "/v1/agent/claim", {
+      server: SERVER,
+      memory_mb: MEMORY_MB,
+      address: SERVER_ADDRESS,
+    });
     const hello = { server, memory_mb: ROOMIEST_MB, address: DRAINED_ADDRESS };
     await asAgent(request, "/v1/agent/claim", hello);
     await asOperator(request, "POST", "/v1/projects", { name: project, repo: `acme/${project}` });
@@ -51,6 +58,13 @@ Then("the server {string} is {string}", async ({ page }, id: string, status: str
 
 When("I start draining {string}", async ({ page }, id: string) => {
   await startConfirming(page, "Drain", id);
+});
+
+Then("the drain dialog names {string} as an app that will move", async ({ page }, app: string) => {
+  const open = page.getByRole("alertdialog");
+  await expect(open.getByText("Apps that will move")).toBeVisible();
+  await expect(open.getByText(app, { exact: true })).toBeVisible();
+  await expect(open.getByText("What draining does")).toBeVisible();
 });
 
 Then("draining stays shut until {string} is typed", async ({ page }, id: string) => {
