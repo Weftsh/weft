@@ -29,6 +29,9 @@ const PARAMS = [
 const money = (n: number) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(n);
 
+/** The last answer, held here: analytics records the attributes of what is clicked, and those around it. */
+let last: SavingsAnswer | undefined;
+
 function root(): HTMLElement | null {
   return document.querySelector("[data-vercel-calculator]");
 }
@@ -164,7 +167,7 @@ async function refresh(el: HTMLElement): Promise<void> {
     compare.hidden = false;
     savings.hidden = false;
     status.textContent = "Updated from POST /api/tools/vercel-savings";
-    el.dataset.lastAnswer = JSON.stringify(answer);
+    last = answer;
     drawReceipt(document.querySelector("#receipt-canvas") as HTMLCanvasElement, answer);
   } catch (error) {
     status.dataset.tone = "error";
@@ -197,8 +200,7 @@ function boot(): void {
 
   el.querySelector("#download-receipt")?.addEventListener("click", () => {
     const canvas = document.querySelector("#receipt-canvas") as HTMLCanvasElement;
-    const raw = el.dataset.lastAnswer;
-    if (raw) drawReceipt(canvas, JSON.parse(raw) as SavingsAnswer);
+    if (last) drawReceipt(canvas, last);
     const link = document.createElement("a");
     link.download = "weft-vercel-savings.png";
     link.href = canvas.toDataURL("image/png");

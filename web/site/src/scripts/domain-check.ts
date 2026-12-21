@@ -12,6 +12,17 @@ type Advice = {
   https: string;
 };
 
+/** The last answer, held here: analytics records the attributes of what is clicked, and those around it. */
+let last: Advice | undefined;
+
+/** The domain this page's address names: in the fragment, which no request carries and analytics leaves out
+ *  (`analytics.ts`), or in the query, as links made before 21 December 2026 name it. */
+function named(): string | null {
+  return (
+    new URLSearchParams(location.hash.slice(1)).get("domain") ?? new URLSearchParams(location.search).get("domain")
+  );
+}
+
 function root(): HTMLElement | null {
   return document.querySelector("[data-domain-check]");
 }
@@ -21,8 +32,7 @@ async function run(el: HTMLElement): Promise<void> {
   const status = el.querySelector("#dc-status") as HTMLElement;
   const card = el.querySelector("#dc-card") as HTMLElement;
   const domain = String(new FormData(form).get("domain") ?? "").trim();
-  const params = new URLSearchParams({ domain });
-  history.replaceState(null, "", `${location.pathname}?${params}`);
+  history.replaceState(null, "", `${location.pathname}#${new URLSearchParams({ domain })}`);
   status.dataset.tone = "";
   status.textContent = "Checking…";
   try {
@@ -71,7 +81,7 @@ async function run(el: HTMLElement): Promise<void> {
     (el.querySelector("#dc-https") as HTMLElement).textContent = advice.https;
     card.hidden = false;
     status.textContent = "Updated from POST /api/tools/domain-check";
-    el.dataset.lastAdvice = JSON.stringify(advice);
+    last = advice;
   } catch (error) {
     status.dataset.tone = "error";
     status.textContent = error instanceof Error ? error.message : "Could not reach the domain API.";
@@ -83,20 +93,20 @@ function boot(): void {
   const el = root();
   if (!el) return;
   const form = el.querySelector("#dc-form") as HTMLFormElement;
-  const params = new URLSearchParams(location.search);
-  const domain = params.get("domain");
-  if (domain) {
+  const checkNamed = () => {
+    const domain = named();
+    if (!domain) return;
     const field = form.elements.namedItem("domain");
     if (field && "value" in field) (field as HTMLInputElement).value = domain;
-  }
+    void run(el);
+  };
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     void run(el);
   });
   el.querySelector("#dc-copy")?.addEventListener("click", async () => {
-    const raw = el.dataset.lastAdvice;
-    if (!raw) return;
-    const advice = JSON.parse(raw) as Advice;
+    if (!last) return;
+    const advice = last;
     const dns = advice.recommended.dns;
     const text = [
       `Weft domain readiness for ${advice.domain}`,
@@ -109,7 +119,9 @@ function boot(): void {
     status.dataset.tone = "";
     status.textContent = "Summary copied.";
   });
-  if (domain) void run(el);
+  // A link opened over this page changes the fragment alone, which loads nothing.
+  window.addEventListener("hashchange", checkNamed);
+  checkNamed();
 }
 
 boot();
