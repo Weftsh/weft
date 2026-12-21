@@ -248,7 +248,7 @@ pub use github::{GitHubLogin, GitHubUser, LoginError};
 pub use github_app::{AccountKind, Installation, InstallationAccount, LinkRefused, RepoToken, may_link};
 pub use github_ids::GitHubIds;
 pub use grantee::{Grantee, GranteeError};
-pub use host_tls::HostTls;
+pub use host_tls::{HostTls, SaidTls, ServerTls, TlsTrouble, TlsWhy};
 pub use hostname::{
     AppName, OurDomains, PreviewLabel, ProductionLabel, app_names, preview_host, production_host,
 };
