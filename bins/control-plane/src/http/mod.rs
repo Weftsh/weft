@@ -107,6 +107,8 @@ pub(super) fn same(a: &[u8], b: &[u8]) -> bool {
 }
 
 #[cfg(test)]
+mod open_bodies_tests;
+#[cfg(test)]
 pub(crate) mod tests;
 
 #[cfg(test)]

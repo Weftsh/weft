@@ -144,6 +144,66 @@ async fn keyless_rate_limits_are_isolated_per_forwarded_ip() {
     assert_eq!(other.json()["result"]["isError"], false, "{}", other.body);
 }
 
+/// `vercel_json_check` asked of `document`, as a client writes the call.
+fn check_of(document: &str) -> String {
+    format!(
+        r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"vercel_json_check","arguments":{{"vercel_json":{document}}}}}}}"#
+    )
+}
+
+#[tokio::test]
+async fn keyless_mcp_refuses_a_body_larger_than_its_largest_tool_takes() {
+    let app = router(state());
+    // Seven bytes a value: 2 MB of these once took 575 MB to read, for anyone and never counted.
+    let many = check_of(&format!("[{}]", vec![r#"{"":0}"#; 20_000].join(",")));
+    let refused = send(&app, Method::POST, "/v1/mcp/keyless", &[], &many).await;
+    assert_eq!(refused.status, StatusCode::PAYLOAD_TOO_LARGE, "{}", refused.body);
+
+    // The largest vercel.json the tool itself takes still goes through, whichever way the client writes it.
+    let object = |length: usize| format!(r#"{{"framework":"{}"}}"#, "a".repeat(length));
+    let largest = object(65_536 - r#"{"vercel_json":{"framework":""}}"#.len());
+    let as_text = object(65_536 - r#"{"vercel_json":"{\"framework\":\"\"}"}"#.len());
+    for document in [largest, serde_json::to_string(&as_text).unwrap()] {
+        let checked = send(&app, Method::POST, "/v1/mcp/keyless", &[], &check_of(&document)).await;
+        assert_eq!(checked.status, StatusCode::OK, "{}", checked.body);
+        assert_eq!(checked.json()["result"]["isError"], false, "{}", checked.body);
+    }
+}
+
+#[tokio::test]
+async fn every_keyless_message_is_counted_whatever_it_says() {
+    let app = router(state());
+    let from = |address: &'static str| [("x-forwarded-for", address)];
+    // Not a message at all, which no tool ever counted.
+    let mut answered = 0;
+    let refused = loop {
+        let said = send(&app, Method::POST, "/v1/mcp/keyless", &from("203.0.113.30"), "{").await;
+        if said.status != StatusCode::OK || answered == 2_000 {
+            break said;
+        }
+        answered += 1;
+    };
+    // A few more on a slow machine, as one comes back every fifth of a second.
+    assert!(answered >= 300, "{answered}");
+    assert_eq!(refused.status, StatusCode::TOO_MANY_REQUESTS, "after {answered}: {}", refused.body);
+    assert!(refused.body.contains("rate_limited"), "{}", refused.body);
+    assert_eq!(refused.headers[header::RETRY_AFTER], "1");
+    let other = mcp_keyless(&app, &from("203.0.113.31"), &hello()).await;
+    assert_eq!(other.status, StatusCode::OK, "another address keeps its own: {}", other.body);
+}
+
+#[tokio::test]
+async fn a_signed_in_client_sends_the_largest_variable_a_project_holds() {
+    let app = router(state());
+    let made = call(&app, TOKEN, "create_project", json!({"name": "shop", "repo": "acme/shop"})).await;
+    assert!(!made.1, "{}", made.0);
+    // 64 KB is the longest value; a control character is six bytes in JSON, the most any takes.
+    let value = "\u{1}".repeat(64 * 1024);
+    let (said, failed) =
+        call(&app, TOKEN, "set_env", json!({"name": "shop", "key": "LONG", "value": value})).await;
+    assert!(!failed, "{said}");
+}
+
 #[tokio::test]
 async fn keyless_invalid_tool_input_is_invalid_input_not_internal() {
     let app = router(state());

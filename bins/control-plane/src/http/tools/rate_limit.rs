@@ -24,11 +24,15 @@ pub(super) struct IpRateLimiter {
 
 impl IpRateLimiter {
     pub(super) fn new() -> Self {
+        Self::a_minute(DEFAULT_REQUESTS)
+    }
+
+    pub(super) fn a_minute(requests: u32) -> Self {
         Self {
             due: Mutex::new(HashMap::new()),
-            requests: DEFAULT_REQUESTS,
+            requests,
             window: DEFAULT_WINDOW,
-            interval: DEFAULT_WINDOW / DEFAULT_REQUESTS,
+            interval: DEFAULT_WINDOW / requests,
         }
     }
 

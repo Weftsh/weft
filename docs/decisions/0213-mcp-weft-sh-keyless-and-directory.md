@@ -27,6 +27,11 @@ duplicating the control plane or breaking OAuth 2.1 discovery?
   `weft_contracts::keyless_mcp`. Calling a management tool on this path still answers `401` with the same
   resource metadata (before input validation), so a mistaken client is steered to OAuth. `weft mcp` (stdio)
   stays operations-only.
+  *Changed 21 December 2026:* a message there is at most 80 KB, what its largest tool takes and what names it, and each
+  address may send 300 a minute, counted before the message is read. A body of 2 MB was kept and read for whoever sent
+  it, and `initialize`, `tools/list` and a tool that does not exist were never counted. No route keeps a large body for
+  somebody it does not know, but the two webhooks, whose signature is over all of it: each is sent 1 MB
+  (`bins/control-plane/src/http/open_bodies_tests.rs`).
 - **Keyless calls POST `/api/tools/*` in process**, with `X-Weft-Tool-Source: mcp-keyless` so PostHog tags
   `source: "mcp-keyless"`, and forward `x-forwarded-for`, `x-real-ip`, and `user-agent` so each caller keeps its
   own IP rate-limit bucket. New keyless routes: `/api/tools/vps-size`, `/api/tools/nextjs-dockerfile`,

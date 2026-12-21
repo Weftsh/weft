@@ -29,6 +29,15 @@ pub(super) const VPS_SIZE: &str = "/api/tools/vps-size";
 pub(super) const DOMAIN_CHECK: &str = "/api/tools/domain-check";
 pub(super) const NEXTJS_DOCKERFILE: &str = "/api/tools/nextjs-dockerfile";
 
+/// The largest body a keyless tool takes: a whole vercel.json.
+pub(super) const LARGEST_BODY: usize = vercel_json::LARGEST_BODY;
+const _: () = assert!(
+    vercel_savings::LARGEST_BODY <= LARGEST_BODY
+        && vps_size::LARGEST_BODY <= LARGEST_BODY
+        && domain_check::LARGEST_BODY <= LARGEST_BODY
+        && nextjs_dockerfile::LARGEST_BODY <= LARGEST_BODY
+);
+
 const ALLOW_HEADERS: &str = "content-type, x-weft-tool-source";
 
 /// Routes for keyless weft.sh / mcp.weft.sh tools (no token).
@@ -122,6 +131,21 @@ fn tool_source(headers: &HeaderMap) -> ToolSource {
         Some("web-widget") => ToolSource::WebWidget,
         Some("mcp-keyless") => ToolSource::McpKeyless,
         _ => ToolSource::AgentApi,
+    }
+}
+
+/// Requests counted by the address they come from, before what they say is read.
+pub(super) struct AddressRate(rate_limit::IpRateLimiter);
+
+impl AddressRate {
+    pub(super) fn a_minute(requests: u32) -> Self {
+        Self(rate_limit::IpRateLimiter::a_minute(requests))
+    }
+
+    /// Counts one more request, or says how many seconds its sender has to wait to send another.
+    pub(super) fn wait(&self, headers: &HeaderMap) -> Option<u64> {
+        let counted = self.0.take(&client_ip(headers), std::time::Instant::now());
+        (!counted.allowed).then_some(counted.retry_after_seconds)
     }
 }
 

@@ -102,11 +102,12 @@ pub fn step(message: &str) -> Step {
 /// Reads one message for `surface` (stdio or HTTP, with or without a token).
 #[must_use]
 pub fn step_on(message: &str, surface: Surface) -> Step {
-    let request: Value = match serde_json::from_str(message) {
+    let mut request: Value = match serde_json::from_str(message) {
         Ok(request) => request,
         Err(error) => return Step::Answer(failure(Value::Null, -32700, &format!("parse error: {error}"))),
     };
-    let Some(id) = request.get("id").cloned() else {
+    // What the message carries is taken out of it, never copied: it may be all of a large message.
+    let Some(id) = request.get_mut("id").map(Value::take) else {
         return Step::Notification;
     };
     // ast-grep-ignore: json-as-unwrap-or — MCP JSON-RPC may omit method; empty falls through to method-not-found
@@ -122,7 +123,7 @@ pub fn step_on(message: &str, surface: Surface) -> Step {
         ),
         "ping" => answer(id, json!({})),
         "tools/list" => answer(id, json!({ "tools": listed(surface) })),
-        "tools/call" => match checked_call(request.get("params"), surface) {
+        "tools/call" => match checked_call(request.get_mut("params"), surface) {
             Ok(CallKind::Operation(op, arguments)) => return Step::Call(ToolCall { id, op, arguments }),
             Ok(CallKind::Keyless(tool, arguments)) => {
                 return Step::Keyless(KeylessCall { id, tool, arguments });
@@ -243,11 +244,15 @@ fn writes(op: &Operation) -> bool {
 }
 
 /// The tool a call names, with its arguments, or the tool error that says why it cannot be made.
-fn checked_call(params: Option<&Value>, surface: Surface) -> Result<CallKind, Value> {
+fn checked_call(mut params: Option<&mut Value>, surface: Surface) -> Result<CallKind, Value> {
+    let mut taken = |field: &str| params.as_deref_mut().and_then(|p| p.get_mut(field)).map(Value::take);
+    let arguments = match taken("arguments") {
+        Some(Value::Object(arguments)) => arguments,
+        _ => Map::new(),
+    };
+    let name = taken("name");
     // ast-grep-ignore: json-as-unwrap-or — tools/call without a name becomes "no tool called ``"
-    let name = params.and_then(|p| p.get("name")).and_then(Value::as_str).unwrap_or_default();
-    let arguments =
-        params.and_then(|p| p.get("arguments")).and_then(Value::as_object).cloned().unwrap_or_default();
+    let name = name.as_ref().and_then(Value::as_str).unwrap_or_default();
     if let Some(tool) = keyless_mcp::find(name) {
         return match surface {
             Surface::Stdio | Surface::Http => Err(tool_error(&format!("there is no tool called `{name}`"))),

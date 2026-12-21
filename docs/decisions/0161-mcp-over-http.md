@@ -18,6 +18,9 @@ sign in?
     behind a load balancer can answer it.
   - The tools are the same as `weft mcp`'s, from the same code (`weft_contracts::mcp`): one per operation, with the
     same inputs and the same refusals.
+  - *Changed 21 December 2026:* a message is at most 512 KB, room for the longest variable or job payload as JSON
+    writes it at its longest, and is read only once its `Origin` and its token are good. It was kept whole, up to axum's
+    2 MB, for whoever sent it.
   - A tool's call runs through the control plane's own API routes in process, with the caller's token. It is held to
     everything the same HTTP request is: the token check, an agent token's scope, idempotency keys, the activity log
     and analytics.
