@@ -1,0 +1,23 @@
+id: hygiene-read-around
+language: Rust
+severity: error
+message: Server hygiene reads the host around `host_files`, which says when a file could not be read
+note: |
+  The agent is not root, so some of its server's files are shut to it. `std::fs` and `Path`'s own questions
+  (`exists`, `is_file`) answer that as they answer a file that is not there, or as an error easily passed over, and a
+  check passed on a file nobody read is how a server with passwords on read `ok` (decision 0212). Read through
+  `crate::host_files`, whose answers are said, absent or unreadable, and let a check that rests on the last be unknown.
+files:
+  - bins/agent/src/hygiene_collect.rs
+rule:
+  any:
+    - kind: scoped_identifier
+      regex: "^(std::)?(fs|os::unix::fs)::"
+    - kind: scoped_identifier
+      regex: "^(std::fs::)?(File|OpenOptions)::"
+    - kind: use_declaration
+      regex: "\\bstd::(\\{.*\\b)?fs\\b"
+    - pattern: $PATH.$ASKS()
+constraints:
+  ASKS:
+    regex: ^(exists|try_exists|is_file|is_dir|is_symlink|read_dir|read_link|metadata|symlink_metadata|canonicalize)$

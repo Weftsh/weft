@@ -1,15 +1,26 @@
 //! Read-only host probes for Server Hygiene & Patch Status (decision 0212). Safe when files are missing.
 //!
 //! Probes are **file reads only** — never subprocesses. Paths are rooted at `/` in production, or a fixture
-//! root in tests (`collect_from`).
+//! root in tests (`collect_from`). Every read goes through `host_files`, which tells a file that is not there from one
+//! this agent may not open: a check that rests on the second is not known, never passed.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use weft_contracts::{CveSummaryView, HygienePayload, VERSION};
 use weft_domain::{
-    LOCKDOWN_TABLE, Timestamp, cert_days_left, nft_has_table, reboot_required, sshd_password_auth,
-    ufw_active, unattended_periodic, updates_available,
+    HostFile, LOCKDOWN_TABLE, TLS_ATTENTION_DAYS, Timestamp, UnattendedStanding, apt_reads,
+    apt_upgrades_itself, cert_days_left, nft_has_table, reboot_required, sshd_takes_passwords, ufw_active,
+    updates_available,
 };
+
+use crate::host_files;
+
+/// How old the package lists may be for the updates counted from them to count. apt's timer reads them twice a day, so
+/// three days of none is a server whose lists no longer say what waits.
+const LISTS_LAST_MS: u64 = 3 * 24 * 60 * 60_000;
+
+/// apt's timer that installs what `unattended-upgrades` picks.
+const UPGRADE_TIMER: &str = "apt-daily-upgrade.timer";
 
 /// Gathers posture checks from the live host (`/`).
 pub(crate) fn collect(data_dir: &Path, now: Timestamp) -> HygienePayload {
@@ -18,8 +29,8 @@ pub(crate) fn collect(data_dir: &Path, now: Timestamp) -> HygienePayload {
 
 /// Gathers posture checks under `root` (production: `/`; tests: a temp tree of Weft lockdown files).
 pub(crate) fn collect_from(root: &Path, data_dir: &Path, now: Timestamp) -> HygienePayload {
-    let (updates_pending, security_updates_pending) = pending_updates(root);
-    let reboot = reboot_required(root.join("var/run/reboot-required").exists());
+    let (updates_pending, security_updates_pending) = pending_updates(root, now).unzip();
+    let reboot = reboot_required(host_files::is_there(&root.join("var/run/reboot-required")) == Some(true));
     let unattended = unattended_upgrades(root);
     let ssh_password_auth = ssh_passwords(root);
     let firewall_active = firewall(root);
@@ -43,118 +54,122 @@ pub(crate) fn collect_from(root: &Path, data_dir: &Path, now: Timestamp) -> Hygi
     }
 }
 
-fn pending_updates(root: &Path) -> (Option<u32>, Option<u32>) {
-    if let Some(text) = read_file(&root.join("var/lib/update-notifier/updates-available"))
-        && let Some((updates, security)) = updates_available(&text)
-    {
-        return (Some(updates), Some(security));
+/// The updates waiting, and those of them for security, as Ubuntu's update-notifier last counted them; nothing once
+/// apt has stopped reading its lists. The counts' own file says nothing of that: it is written again after any change
+/// of a package, from the same old lists. apt leaves its stamp only when it has read every list.
+fn pending_updates(root: &Path, now: Timestamp) -> Option<(u32, u32)> {
+    let read = host_files::written(&root.join("var/lib/apt/periodic/update-success-stamp"))?;
+    if read.as_millis().abs_diff(now.as_millis()) > LISTS_LAST_MS {
+        return None;
     }
-    (None, None)
+    match host_files::file(&root.join("var/lib/update-notifier/updates-available")) {
+        HostFile::Said(text) => updates_available(&text),
+        HostFile::Absent | HostFile::Unreadable => None,
+    }
 }
 
-fn unattended_upgrades(root: &Path) -> weft_domain::UnattendedStanding {
-    let dir = root.join("etc/apt/apt.conf.d");
-    let Ok(entries) = std::fs::read_dir(&dir) else {
-        return weft_domain::UnattendedStanding::Unknown;
+/// Whether security updates are installed with nobody asking: apt's config asks for it, the program that does it is
+/// installed, and the timer that runs it is on. Any one of them missing and nothing is.
+fn unattended_upgrades(root: &Path) -> UnattendedStanding {
+    let apt = root.join("etc/apt");
+    let parts = apt.join("apt.conf.d");
+    let (Some(true), Ok(names)) = (host_files::is_there(&parts), host_files::names(&parts)) else {
+        return UnattendedStanding::Unknown;
     };
-    let mut names: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| p.is_file()).collect();
-    names.sort();
-    let mut joined = String::new();
-    for path in names {
-        if let Some(text) = read_file(&path) {
-            joined.push_str(&text);
-            joined.push('\n');
-        }
+    let mut files: Vec<HostFile> =
+        names.iter().filter(|name| apt_reads(name)).map(|name| host_files::file(&parts.join(name))).collect();
+    // apt reads its main file after the parts.
+    files.push(host_files::file(&apt.join("apt.conf")));
+    let units = root.join("etc/systemd/system");
+    let masked = host_files::link(&units.join(UPGRADE_TIMER)).is_some_and(|to| to == Path::new("/dev/null"));
+    let timer = if masked {
+        Some(false)
+    } else {
+        host_files::is_there(&units.join("timers.target.wants").join(UPGRADE_TIMER))
+    };
+    let there = |is: Option<bool>| match is {
+        Some(true) => UnattendedStanding::Active,
+        Some(false) => UnattendedStanding::Inactive,
+        None => UnattendedStanding::Unknown,
+    };
+    let needs = [
+        apt_upgrades_itself(&files),
+        there(host_files::is_there(&root.join("usr/bin/unattended-upgrade"))),
+        there(timer),
+    ];
+    let missing = needs.contains(&UnattendedStanding::Inactive);
+    let unknown = needs.contains(&UnattendedStanding::Unknown);
+    match (missing, unknown) {
+        (true, _) => UnattendedStanding::Inactive,
+        (false, true) => UnattendedStanding::Unknown,
+        (false, false) => UnattendedStanding::Active,
     }
-    unattended_periodic(&joined)
 }
 
 fn ssh_passwords(root: &Path) -> Option<bool> {
-    // OpenSSH Include of sshd_config.d/*.conf is first-match-wins in lexical order (00-weft.conf before
-    // provider drop-ins). Read those before the main file.
-    let drop_ins = root.join("etc/ssh/sshd_config.d");
-    if drop_ins.is_dir()
-        && let Ok(entries) = std::fs::read_dir(&drop_ins)
-    {
-        let mut confs: Vec<PathBuf> = entries
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("conf") && p.is_file())
-            .collect();
-        confs.sort();
-        for path in confs {
-            if let Some(text) = read_file(&path)
-                && let Some(v) = sshd_password_auth(&text)
-            {
-                return Some(v);
-            }
-        }
-    }
-    if let Some(text) = read_file(&root.join("etc/ssh/sshd_config")) {
-        return sshd_password_auth(&text);
-    }
-    None
+    let main = host_files::file(&root.join("etc/ssh/sshd_config"));
+    sshd_takes_passwords(&main, &|pattern| {
+        // sshd looks for a name with no `/` before it beside its own config.
+        let pattern =
+            if pattern.starts_with('/') { pattern.to_owned() } else { format!("/etc/ssh/{pattern}") };
+        host_files::matching(root, &pattern)
+    })
 }
 
 fn firewall(root: &Path) -> Option<bool> {
-    if let Some(text) = read_file(&root.join("etc/weft/firewall.nft"))
-        && nft_has_table(&text, LOCKDOWN_TABLE)
-    {
-        return Some(true);
+    let own = match host_files::file(&root.join("etc/weft/firewall.nft")) {
+        HostFile::Said(text) => Some(nft_has_table(&text, LOCKDOWN_TABLE)),
+        HostFile::Absent => Some(false),
+        HostFile::Unreadable => None,
+    };
+    match (own, ufw(root)) {
+        (Some(true), _) | (_, Some(true)) => Some(true),
+        (Some(false), ufw) => ufw,
+        (None, _) => None,
     }
-    if let Some(text) = read_file(&root.join("etc/ufw/ufw.conf")) {
-        let enabled = text.lines().any(|l| {
-            let t = l.trim();
-            t.eq_ignore_ascii_case("ENABLED=yes") || t.eq_ignore_ascii_case("ENABLED=true")
-        });
-        let disabled = text.lines().any(|l| {
-            let t = l.trim();
-            t.eq_ignore_ascii_case("ENABLED=no") || t.eq_ignore_ascii_case("ENABLED=false")
-        });
-        if enabled {
-            return Some(true);
-        }
-        if disabled {
-            return Some(false);
-        }
-        if let Some(v) = ufw_active(&text) {
-            return Some(v);
-        }
-    }
-    None
 }
 
+fn ufw(root: &Path) -> Option<bool> {
+    let HostFile::Said(text) = host_files::file(&root.join("etc/ufw/ufw.conf")) else { return None };
+    let set = |to: [&str; 2]| {
+        text.lines()
+            .any(|l| to.iter().any(|value| l.trim().eq_ignore_ascii_case(&format!("ENABLED={value}"))))
+    };
+    if set(["yes", "true"]) {
+        Some(true)
+    } else if set(["no", "false"]) {
+        Some(false)
+    } else {
+        ufw_active(&text)
+    }
+}
+
+/// Fewest days left on any certificate the router keeps, if every one was read: one that was not may be the next to
+/// end, so without it only a certificate that is ending is worth saying.
 fn tls_days(data_dir: &Path, now: Timestamp) -> Option<i64> {
     let dir = data_dir.join("certs");
-    let entries = std::fs::read_dir(&dir).ok()?;
-    let mut min: Option<i64> = None;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("json") {
-            continue;
+    let mut all_read = true;
+    let mut fewest: Option<i64> = None;
+    for name in host_files::names(&dir).ok()?.iter().filter(|name| name.ends_with(".json")) {
+        match not_after(&host_files::file(&dir.join(name))) {
+            Some(not_after) => {
+                let days = cert_days_left(not_after, now);
+                fewest = Some(fewest.map_or(days, |fewest| fewest.min(days)));
+            }
+            None => all_read = false,
         }
-        let Ok(text) = std::fs::read_to_string(&path) else { continue };
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else { continue };
-        let Some(not_after) = value.get("not_after").and_then(|v| v.as_u64()) else { continue };
-        let days = cert_days_left(not_after, now);
-        min = Some(min.map_or(days, |m| m.min(days)));
     }
-    min
+    fewest.filter(|days| all_read || *days < TLS_ATTENTION_DAYS)
+}
+
+fn not_after(certificate: &HostFile) -> Option<u64> {
+    let HostFile::Said(text) = certificate else { return None };
+    serde_json::from_str::<serde_json::Value>(text).ok()?.get("not_after")?.as_u64()
 }
 
 fn runtime_version(data_dir: &Path) -> Option<String> {
-    let current = data_dir.join("releases").join("current");
-    if let Ok(target) = std::fs::read_link(&current)
-        && let Some(name) = target.file_name().and_then(|n| n.to_str())
-        && !name.is_empty()
-    {
-        return Some(name.to_owned());
-    }
-    None
-}
-
-fn read_file(path: &Path) -> Option<String> {
-    std::fs::read_to_string(path).ok()
+    let target = host_files::link(&data_dir.join("releases").join("current"))?;
+    target.file_name().and_then(|name| name.to_str()).filter(|name| !name.is_empty()).map(str::to_owned)
 }
 
 #[cfg(test)]

@@ -72,7 +72,9 @@ pub mod grantee;
 pub mod host_tls;
 pub mod hostname;
 pub mod hygiene;
+pub mod hygiene_apt;
 pub mod hygiene_parse;
+pub mod hygiene_sshd;
 pub mod idempotency;
 pub mod ids;
 pub mod image_config;
@@ -257,10 +259,12 @@ pub use hygiene::{
     CveSummary, FRESH_MS as HYGIENE_FRESH_MS, HygieneBody, HygieneCheck, HygieneStanding, ServerHygiene,
     TLS_ATTENTION_DAYS, UnattendedStanding,
 };
+pub use hygiene_apt::{apt_reads, apt_upgrades_itself};
 pub use hygiene_parse::{
-    apt_check, cert_days_left, nft_has_table, reboot_required, sshd_password_auth, ufw_active,
-    unattended_periodic, unattended_standing, updates_available,
+    HostFile, apt_check, cert_days_left, nft_has_table, reboot_required, ufw_active, unattended_standing,
+    updates_available,
 };
+pub use hygiene_sshd::sshd_takes_passwords;
 pub use idempotency::{IdempotencyKeyError, KEY_KEPT_FOR, check_idempotency_key};
 pub use ids::{
     BackgroundJobId, BackupId, InvalidId, JobId, MoveId, ProjectId, RevisionId, ServerId, ServiceId, TeamId,

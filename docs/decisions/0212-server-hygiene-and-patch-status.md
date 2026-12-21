@@ -41,6 +41,23 @@ security product (EDR, intrusion detection, or 0-day protection)?
   the wire and means that a firewall is configured (Weft's own table, or ufw enabled): the rules the kernel has loaded
   take root to read, which the agent is not, so the CLI and the dashboard say "no firewall configured", never that
   one is off. A comment that names Weft's table is not a table.
+- **A file nobody could read is not a file that is not there** (changed 21 December 2026). The agent runs as `weft`,
+  not root, and cloud-init writes its own sshd drop-in for root alone: passed over in silence, a server with passwords
+  on read `ok`. The agent reads the host only through `bins/agent/src/host_files.rs`, which says each file is said,
+  absent or unreadable, and each check is judged in the domain as the program whose file it is judges it:
+  - sshd (`hygiene_sshd`): the main file from the top, each `Include` where it stands and only if it is there, the
+    first value of a setting the one that counts, and passwords on when nothing says otherwise. A `Match` block that
+    turns them on counts as on, since it does for whomever it matches; so does keyboard-interactive with PAM, which
+    asks for the same password. An unreadable file that comes before the value was decided leaves it unknown. Not
+    seen: a `Match` block in a file nobody could read, after the value was decided.
+  - apt (`hygiene_apt`): the files apt reads in `apt.conf.d` (not `.ucf-dist` or `.dpkg-old`), then `apt.conf`, the
+    last value the one that counts. Upgrades are `active` only when `APT::Periodic::Unattended-Upgrade` asks for
+    them, `APT::Periodic::Enable` does not stop them, `unattended-upgrade` is installed and `apt-daily-upgrade.timer`
+    is enabled and not masked: any of these missing is `inactive`, apt's own default being never.
+  - update-notifier's counts: only while apt's lists are at most three days old, by the stamp apt leaves when an
+    update of them all succeeds (`/var/lib/apt/periodic/update-success-stamp`). The counts' own file is written again
+    after any package changes, from the same old lists, so its age says nothing. A mirror that serves old lists,
+    signed and still in date, is not seen.
 
 ## Why
 
@@ -52,14 +69,18 @@ security product (EDR, intrusion detection, or 0-day protection)?
 
 ## How it is proved
 
-- Domain parsers for updates-available, sshd_config (`PasswordAuthentication` / `Match`), ufw/nftables, apt
-  `Unattended-Upgrade` (last assignment wins), and reboot-required, with deterministic unit tests — including
-  `HygieneStanding::Unknown` when only agent version / `cve_summary.source = "none"` are present.
+- Domain parsers for updates-available, sshd's config and what it includes, ufw/nftables, apt's config, and
+  reboot-required, with deterministic unit tests — including `HygieneStanding::Unknown` when only agent version /
+  `cve_summary.source = "none"` are present.
 - A property over any report, `never_says_ok_while_a_check_is_unknown`; and the report is taken apart field by field
   where it is judged, so a check added to it does not compile until someone says how it counts.
 - Agent `collect_from(root, …)` fixture test materialises Weft lockdown files (`00-weft.conf`,
   `52weft-upgrades`, `/etc/weft/firewall.nft`) beside conflicting provider defaults and asserts locked-down
-  posture.
+  posture. Others spoil one file at a time of an Ubuntu server on which every check is well: a drop-in nobody can read,
+  lists gone old, a masked timer, a package removed with its config left behind.
+- The Rust rule pack refuses a read in the collector that goes around `host_files` (`hygiene-read-around`), and a call
+  to the control plane made with the lock a job is worked on under held (`call-under-job-lock`): the report was once
+  sent so, and a job claimed meanwhile lost its lease.
 - `HygieneStore` contract over fakes and Postgres; HTTP tests for team isolation and stale omission (>2h).
 - Dashboard scenario and screenshots (1280px / 375px) for the Server Hygiene & Patch Status card.
 - `CHANGELOG.md` under Unreleased names the feature in the user's words.
