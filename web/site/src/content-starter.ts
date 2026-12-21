@@ -32,7 +32,7 @@ export const STARTER = {
       id: "web",
       path: "apps/web",
       title: "Web",
-      body: "Vite + React responsive UI. nginx Dockerfile listens on $PORT.",
+      body: "Vite + React responsive UI. nginx Dockerfile listens on ports 80 and 8080.",
     },
     {
       id: "api",
@@ -87,14 +87,18 @@ export const STARTER = {
       body: "docker-compose.yml and .env.example for Postgres, Valkey and the rest on your laptop.",
     },
   ],
+  deployCi:
+    "A pre-wired GitHub Actions workflow (`.github/workflows/deploy-weft.yml`) deploys to Weft with a `WEFT_TOKEN` secret and optional `WEFT_API_URL` variable; on a fresh clone it skips cleanly until those are set.",
   quickTitle: "Quick start",
-  quickLead: "Clone, install, check architecture, then bring it up on Weft.",
+  quickLead: "Clone, install, check architecture, then sign in and deploy with the Weft CLI.",
   commands: [
     "git clone https://github.com/Weftsh/weft-starter",
     "cd weft-starter",
     "pnpm install",
     "pnpm run arch:check",
-    "weft up",
+    "weft login",
+    "weft projects create weft-starter-web --repo Weftsh/weft-starter --dockerfile apps/web/Dockerfile",
+    "weft deploy weft-starter-web",
   ],
   relatedTitle: "Related",
   related: [

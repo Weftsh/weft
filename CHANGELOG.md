@@ -14,10 +14,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Marketing site
 
-- New `/starter` page for the Weft Nx monorepo starter (`Weftsh/weft-starter`): three apps (Vite + React web,
-  Hono API, BullMQ `worker_only`), seven bounded packages, architecture gates, Marketplace env vars and a
-  clone-and-deploy quick start. Linked from the nav, footer, docs, move-from-vercel and `llms.txt`. The starter
-  is MIT-licensed; Weft Deploy remains open-code / source-available under FSL-1.1-ALv2.
+- New `/starter` page for the Weft Nx monorepo starter (`Weftsh/weft-starter`): three apps (Vite + React web on
+  nginx ports 80/8080, Hono API, BullMQ `worker_only`), seven bounded packages, architecture gates, Marketplace
+  env vars, a `weft login` / `projects create` / `deploy` quick start, and the pre-wired GitHub Actions → Weft
+  deploy workflow. Linked from the nav, footer, docs, move-from-vercel and `llms.txt`. The starter is
+  MIT-licensed; Weft Deploy remains open-code / source-available under FSL-1.1-ALv2.
 - VPS sizing calculator at `/tools/vps-size`: framework, productions, previews, bandwidth and managed DB →
   recommended DigitalOcean droplet, Weft hosted cost, and a downloadable stack card. Keyless
   `POST /api/tools/vps-size` (decision 0211).

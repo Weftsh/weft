@@ -93,6 +93,7 @@ import "../styles/home.css";
         </li>
       ))}
     </ol>
+    <p class="deploy-ci">{STARTER.deployCi}</p>
   </section>
 
   <section class="section-band" aria-labelledby="quick-title">
@@ -209,6 +210,13 @@ import "../styles/home.css";
     color: var(--ink);
     font: 400 14px/1.65 var(--mono);
     -webkit-overflow-scrolling: touch;
+  }
+
+  .deploy-ci {
+    margin: 8px 0 0;
+    max-width: 46em;
+    color: var(--muted);
+    font-size: 16px;
   }
 
   .clone-again {

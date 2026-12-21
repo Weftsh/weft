@@ -10,9 +10,16 @@ Then("the page names the three starter apps and seven packages", async ({ page }
   for (const app of STARTER.apps) {
     await expect(page.getByText(app.path, { exact: true })).toBeVisible();
   }
+  await expect(page.getByText(/nginx Dockerfile listens on ports 80 and 8080/i)).toBeVisible();
   for (const name of STARTER.packages) {
     await expect(page.getByText(`packages/${name}`, { exact: true })).toBeVisible();
   }
+  const quick = page.locator("pre.quick");
+  await expect(quick).toContainText("weft login");
+  await expect(quick).toContainText("weft projects create");
+  await expect(quick).toContainText("weft deploy");
+  await expect(quick).not.toContainText("weft up");
+  await expect(page.getByText(/deploy-weft\.yml/)).toBeVisible();
 });
 
 Then("it links to the MIT starter repository on GitHub", async ({ page }) => {
