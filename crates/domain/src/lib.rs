@@ -9,6 +9,7 @@ pub mod account;
 pub mod activity;
 pub mod address;
 pub mod agent_token;
+pub mod alert_fatigue;
 pub mod alerts;
 pub mod alias;
 pub mod allowance;
@@ -149,6 +150,12 @@ pub use address::is_public;
 pub use agent_token::{
     AgentScope, DEFAULT_DAYS, MOST_DAYS, Needs, Reach, Refused, TokenError, allows, check_token_name,
     expires_at,
+};
+pub use alert_fatigue::{
+    ACME_TLS_GRACE, ALERT_FLAP_COOLDOWN, OFFLINE_ALERT_AFTER, PLANNED_MAINTENANCE_GRACE, coalesce_offline,
+    coalesce_recovery, flap_allows, in_acme_tls_grace, in_planned_maintenance, incident_server,
+    is_connection_incident, is_tls_issuance_failure, offline_alert_due, offline_alert_prefix,
+    server_incident_key,
 };
 pub use alerts::{
     ALERT_LEASE, ALERTS_PER_HOUR, Alert, AlertAddress, AlertEnd, CONFIRM_WITHIN, EmailAddress,
