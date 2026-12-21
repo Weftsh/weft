@@ -8,8 +8,9 @@ pub(crate) fn details(project: &ProjectView) -> String {
     let (repo, branch, url) = (&project.repo, &project.production_branch, &project.url);
     let previews = if project.branch_previews_enabled { "on" } else { "off" };
     let auto = if project.auto_deploy { "on" } else { "off" };
+    let worker = if project.worker_only { "on" } else { "off" };
     let mut lines = format!(
-        "  repo    {repo}\n  root    {root}\n  branch  {branch}\n  url     {url}\n  previews  {previews}\n  auto-deploy  {auto}"
+        "  repo    {repo}\n  root    {root}\n  branch  {branch}\n  url     {url}\n  previews  {previews}\n  auto-deploy  {auto}\n  worker-only  {worker}"
     );
     // A control plane older than decision 0051 does not say.
     if let Some(freeze) = &project.freeze {

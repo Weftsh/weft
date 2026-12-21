@@ -45,6 +45,7 @@ pub(crate) fn projects(client: &Client, command: ProjectsCommand) -> Result<Done
                 node_version: args.node_version,
                 branch_previews_enabled: args.branch_previews_enabled,
                 auto_deploy: args.auto_deploy,
+                worker_only: args.worker_only,
                 uptime_alerts_enabled: args.uptime_alerts_enabled,
                 uptime_recovery_alerts: args.uptime_recovery_alerts,
                 downtime_alert_delay_seconds: args.downtime_alert_delay_seconds,
@@ -58,6 +59,7 @@ pub(crate) fn projects(client: &Client, command: ProjectsCommand) -> Result<Done
                 freeze: update.freeze_previews.is_some() || update.freeze_production.is_some(),
                 branch_previews: update.branch_previews_enabled.is_some()
                     || update.auto_deploy.is_some()
+                    || update.worker_only.is_some()
                     || update.uptime_alerts_enabled.is_some()
                     || update.uptime_recovery_alerts.is_some()
                     || update.downtime_alert_delay_seconds.is_some()

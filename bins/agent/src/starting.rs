@@ -52,7 +52,7 @@ impl Apps {
         progress: Option<&std::path::Path>,
     ) -> Result<(), String> {
         if !process.is_web() {
-            return self.spawn(process, None);
+            return self.start_worker(process, progress);
         }
         // Never a port a frozen app will wake on, or one a revision's calls reach the router on.
         let mut taken = self.ports_in_use();
@@ -80,6 +80,41 @@ impl Apps {
                     taken.insert(port);
                 }
                 Err(failed) => return Err(failed.reason(&process.id)),
+            }
+        }
+        Err(format!("{}: another program took each of the {PORTS_TO_TRY} ports picked for it", process.id))
+    }
+
+    /// Starts a worker: no HTTP listen. An image worker still needs a loopback port so pasta can join its
+    /// network (decision 0077 / 0206), but that port is never published to the router. Fails if an image
+    /// worker exits during a short settle window; a Procfile worker starts as before.
+    fn start_worker(
+        &self,
+        process: &WantedProcess,
+        progress: Option<&std::path::Path>,
+    ) -> Result<(), String> {
+        let image =
+            self.spec(&process.project, &process.revision).as_ref().is_some_and(|s| s.image.is_some());
+        if !image {
+            return self.spawn(process, None);
+        }
+        let mut taken = self.ports_in_use();
+        for _ in 0..PORTS_TO_TRY {
+            let port = crate::app_ports::pick(&taken)?;
+            match self.spawn(process, Some(port)) {
+                Ok(()) => {
+                    return self
+                        .wait_until_stays_up(&process.id, progress)
+                        .map_err(|why| why.reason(&process.id));
+                }
+                Err(why) if crate::app_ports::free(port) => return Err(why),
+                Err(why) => {
+                    eprintln!(
+                        "{}: did not start on port {port}, which a program holds now: {why}",
+                        process.id
+                    );
+                    taken.insert(port);
+                }
             }
         }
         Err(format!("{}: another program took each of the {PORTS_TO_TRY} ports picked for it", process.id))
@@ -129,13 +164,16 @@ impl Apps {
         {
             eprintln!("{}: {why}", process.id);
         }
-        // An image app's web process (decision 0077); a runtime with no containers runs its command in the image's
-        // working directory, in its filesystem.
-        let image = spec.and_then(|spec| spec.image).zip(port).map(|(config, port)| {
-            let rootfs = checkout.join(ImageConfig::ROOTFS);
-            dir = rootfs.join(config.working_dir().trim_start_matches('/'));
-            ImageProcess { rootfs, config, port }
-        });
+        // An image app (decision 0077), web or worker (decision 0206): a runtime with no containers runs its
+        // command in the image's working directory, in its filesystem. A worker still gets a port for pasta.
+        let image = match (spec.and_then(|spec| spec.image), port) {
+            (Some(config), Some(port)) => {
+                let rootfs = checkout.join(ImageConfig::ROOTFS);
+                dir = rootfs.join(config.working_dir().trim_start_matches('/'));
+                Some(ImageProcess { rootfs, config, port })
+            }
+            _ => None,
+        };
         Ok(ProcessSpec {
             id: process.id.clone(),
             command: process.service.command.clone(),
@@ -166,6 +204,40 @@ impl Apps {
         self.down().remove(&process.id);
         self.remember();
         Ok(())
+    }
+
+    /// How long an image worker must stay running after spawn before its start counts as clean (decision 0206).
+    const WORKER_SETTLE: Duration = Duration::from_millis(200);
+
+    /// Waits until a worker is still running after [`Self::WORKER_SETTLE`], or fails if it exits first.
+    fn wait_until_stays_up(&self, id: &str, progress: Option<&std::path::Path>) -> Result<(), NotServing> {
+        let started = Instant::now();
+        let settle = Self::WORKER_SETTLE.min(self.start_timeout);
+        if let Some(log) = progress {
+            crate::work::say(log, "weft:progress step=health sub=Waiting for worker to stay up");
+        }
+        loop {
+            let status = self.runtime.processes().into_iter().find(|(found, _)| found == id);
+            match status.as_ref().map(|(_, status)| status) {
+                Some(ProcessStatus::Exited { code, output_tail }) => {
+                    let code = code.map_or_else(String::new, |code| format!(" with code {code}"));
+                    return Err(NotServing::Failed(format!(
+                        "the worker process exited{code} during startup:\n{output_tail}"
+                    )));
+                }
+                Some(ProcessStatus::Running) if started.elapsed() >= settle => return Ok(()),
+                None if started.elapsed() >= settle => {
+                    return Err(NotServing::Failed(
+                        "the worker process was never seen running after start".to_owned(),
+                    ));
+                }
+                Some(ProcessStatus::Running) | None => {}
+            }
+            if started.elapsed() >= self.start_timeout {
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 
     /// Waits for a web process to accept connections on its port, on a socket of its own; fails, with its output,
@@ -231,48 +303,9 @@ impl Apps {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::net::TcpListener;
-    use std::sync::Arc;
+#[path = "starting_port_tests.rs"]
+mod starting_port_tests;
 
-    use weft_adapter_fakes::{ManualClock, MemoryRuntime};
-    use weft_domain::{Service, ServiceKind};
-    use weft_testkit::TempDir;
-
-    use super::*;
-
-    fn web(id: &str) -> WantedProcess {
-        let service =
-            Service { name: "web".to_owned(), kind: ServiceKind::Web, command: "npm start".to_owned() };
-        WantedProcess {
-            id: id.to_owned(),
-            project: "prj_1".to_owned(),
-            revision: "rev_1".to_owned(),
-            service,
-        }
-    }
-
-    /// Two agents on one machine picked the same free port; the other's app listens there and this one's could not:
-    /// what answers on the port is not this app, and is never published for it.
-    #[test]
-    fn never_publishes_a_port_another_program_listens_on() {
-        let data = TempDir::new("agent-starting-stranger");
-        let runtime = Arc::new(MemoryRuntime::default());
-        let apps =
-            Apps::new(data.path().to_path_buf(), Box::new(Arc::clone(&runtime)), Duration::from_secs(2), {
-                Box::new(ManualClock::at(0))
-            });
-        let stranger = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = stranger.local_addr().unwrap().port();
-        let mut other = std::process::Command::new("sleep").arg("10").spawn().unwrap();
-        runtime.set_pids("prj_1.rev_1.web", vec![other.id()]);
-        assert!(apps.serving(&web("prj_1.rev_1.web"), port, None).is_err());
-        assert!(apps.listening().is_empty(), "published at a port another program listens on");
-        // Its own socket, held by its own process, is.
-        runtime.set_pids("prj_1.rev_1.web", vec![std::process::id()]);
-        assert!(apps.serving(&web("prj_1.rev_1.web"), port, None).is_ok());
-        assert_eq!(apps.listening().get("prj_1.rev_1.web").map(|(_, port)| *port), Some(port));
-        other.kill().unwrap();
-        other.wait().unwrap();
-    }
-}
+#[cfg(test)]
+#[path = "starting_worker_tests.rs"]
+mod starting_worker_tests;

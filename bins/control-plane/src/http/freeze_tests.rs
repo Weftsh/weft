@@ -104,6 +104,31 @@ async fn turns_auto_deploy_off_and_on_again() {
 }
 
 #[tokio::test]
+async fn turns_worker_only_on_and_off_again() {
+    let (app, _) = project_with_builds(&[("main", true)]).await;
+    let (_, shop) = authed(&app, Method::GET, "/v1/projects/shop", None).await;
+    assert!(shop.get("worker_only").is_none(), "false is omitted on the wire: {shop}");
+
+    let (status, shop) =
+        authed(&app, Method::PUT, "/v1/projects/shop", Some(json!({"worker_only": "on"}))).await;
+    assert_eq!(status, StatusCode::OK, "{shop}");
+    assert_eq!(shop["worker_only"], true);
+
+    let (status, refused) =
+        authed(&app, Method::PUT, "/v1/projects/shop", Some(json!({"worker_only": "maybe"}))).await;
+    assert_eq!(
+        (status, refused["code"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("invalid_input")),
+        "{refused}"
+    );
+
+    let (status, shop) =
+        authed(&app, Method::PUT, "/v1/projects/shop", Some(json!({"worker_only": "off"}))).await;
+    assert_eq!(status, StatusCode::OK, "{shop}");
+    assert!(shop.get("worker_only").is_none(), "{shop}");
+}
+
+#[tokio::test]
 async fn refuses_a_freeze_it_cannot_read_and_moves_nothing() {
     let (app, _) = project_with_builds(&[("main", true)]).await;
     let change = json!({"root_directory": "web", "freeze_previews": "0"});
