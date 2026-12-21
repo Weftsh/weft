@@ -37,19 +37,21 @@ fn tests_only_xtask_for_its_code_that_runs_the_web_gates_alone() {
 }
 
 #[test]
-fn gives_the_rust_leg_twelve_minutes_when_it_runs_crate_tests() {
+fn gives_the_rust_leg_eighteen_minutes_when_it_runs_crate_tests() {
     // Browser legs run beside it (decision 0208): wall clock is the longest leg, not their sum.
-    assert_eq!(Plan::EVERYTHING.gate_minutes(), 12);
+    // Eighteen minutes is the ubuntu-latest floor so a ~12-minute full-workspace run cannot flake-timeout
+    // (run 50892613474); fourteen minutes keeps proportional headroom when the rust leg skips crate tests.
+    assert_eq!(Plan::EVERYTHING.gate_minutes(), 18);
     for with_tests in [
         &["xtask/src/gates.rs"][..],
         &["crates/ports/src/lib.rs", "web/dashboard/src/app/page.tsx"],
         &["Cargo.lock"],
         &["crates/ports/src/lib.rs"],
     ] {
-        assert_eq!(plan_for(&files(with_tests), &workspace()).gate_minutes(), 12, "{with_tests:?}");
+        assert_eq!(plan_for(&files(with_tests), &workspace()).gate_minutes(), 18, "{with_tests:?}");
     }
     // A change that starts no crate tests keeps the shorter rust-leg budget.
     for no_tests in [&["web/dashboard/src/app/page.tsx"][..], &["docs/guide.md"]] {
-        assert_eq!(plan_for(&files(no_tests), &workspace()).gate_minutes(), 9, "{no_tests:?}");
+        assert_eq!(plan_for(&files(no_tests), &workspace()).gate_minutes(), 14, "{no_tests:?}");
     }
 }

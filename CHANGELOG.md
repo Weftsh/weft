@@ -7,6 +7,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Platform
 
+- CI's rust leg no longer flake-timeouts a full-workspace run that already finished every gate: the gates-step
+  budget is eighteen minutes when crate tests run (fourteen otherwise), the `rust` job has twenty-five minutes so
+  checkout/toolchain/caches keep headroom, and `cargo xtask check` holds both floors (decision 0208; run
+  50892613474).
 - CI, Heavy suites, Release and Deploy wall clock are cut without dropping gates or signing: CI runs rust,
   marketing-site and dashboard legs side by side with a required `gates` aggregator; Heavy suites build release
   binaries once and share them with conformance/load/cost; Deploy builds the dashboard, site and musl control

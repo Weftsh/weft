@@ -129,7 +129,9 @@ jobs:
   rust:
     needs: plan
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 20
+    # At least five minutes above the gates-step budget (`cargo xtask gate-minutes`, ≥18 with tests) so checkout,
+    # toolchain and cache setup/save never race the job cap (run 50892613474: gates green, step timeout killed CI).
+    timeout-minutes: 25
     env:
       BASE: ${{ needs.plan.outputs.base }}
     steps:

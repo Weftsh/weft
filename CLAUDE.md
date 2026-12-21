@@ -655,6 +655,11 @@ down gets paid for again.
  `xtask/src/affected.rs`, read by `ci.yml`), and xtask's files that run only web gates are no longer a global input.
  Compare a slow run with the last that passed step by step (`gh api repos/Weftsh/weft/actions/jobs/<id>/logs`) before
  calling a change slow.
+- After CI split into legs (decision 0208), the first `main` push (`326d1e5`, run 50892613474) finished every rust
+ gate in 716.1 s (11 m 56.1 s) on `ubuntu-latest` and GitHub killed the gates step at the twelve-minute
+ `rust_minutes` cap. Raise the step budget with real headroom (eighteen minutes with crate tests, fourteen without),
+ keep the `rust` job at least five minutes above that step (twenty-five), and hold both floors in
+ `xtask/src/workflows.rs` / `cargo xtask check`. A green "all gates" line followed by a step timeout points here.
 - The control plane's feedback tests failed under load (`left: 429, right: 204`): `FEEDBACK_SEEN` is one process-wide
   minute counter, and the case that spends the quota raced the case that posts once. The feedback HTTP tests take turns
   on a mutex and clear the quota first (`clear_feedback_quota` in `feedback.rs`).
@@ -922,8 +927,10 @@ that the run removes; OpenSSH needs no secret.
 CI minutes are a cost we keep as low as possible without lowering the bar. CI confirms; it does not discover.
 
 - Three legs side by side (rust, marketing site, dashboard), then a required aggregator still named `gates` so the
-  ruleset that requires `gates` and `signed` keeps working (decision 0208). The rust leg has twelve minutes when it
-  runs crate tests (`cargo xtask gate-minutes`), nine otherwise; browser legs have their own timeouts. A laptop still
+  ruleset that requires `gates` and `signed` keeps working (decision 0208). The rust gates step has eighteen minutes
+  when it runs crate tests (`cargo xtask gate-minutes`), fourteen otherwise, and the `rust` job has twenty-five so
+  checkout/toolchain/caches keep at least five minutes of headroom (run 50892613474 killed a green 11m56s run at a
+  twelve-minute step cap); `cargo xtask check` holds both floors. Browser legs have their own timeouts. A laptop still
   runs every gate in one process (`cargo xtask gates` / `affected`). Beside CI on a pull request only `cla.yml`, a
   two-minute job that reads no code: whether the author signed `CLA.md` (decision 0110), and, for a change to what the
   build compiles with (a manifest, `Cargo.lock`, the toolchain, `.cargo/`), `build-time.yml`: two clean builds, about
@@ -931,7 +938,8 @@ CI minutes are a cost we keep as low as possible without lowering the bar. CI co
   it slowed them 2.3 times on the runner. Semgrep runs beside clippy and the tests, where installing it on a cold
   cache costs no time (decision 0119). The dashboard's browser features run in three shards side by side, split
   scenario by scenario (`web/dashboard/tests/shards.mjs`), and the web lint runs beside clippy and the tests as
-  Semgrep does. Linux jobs take `vars.WEFT_LINUX_RUNNER` when set, else `ubuntu-latest`.
+  Semgrep does. Linux jobs take `vars.WEFT_LINUX_RUNNER` when set, else `ubuntu-latest` (same budgets; a larger runner
+  finishes sooner and keeps proportional headroom).
 - Coverage measures only the gated crates a change has files of, last, in place of their plain test run; a change
   to `xtask/` or `.github/` measures none, so it lands apart from a change to a gated crate, which would otherwise
   be measured on top of a full run.

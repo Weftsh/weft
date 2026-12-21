@@ -174,12 +174,14 @@ impl Plan {
         semgrep: Lint::Everything,
     };
 
-    /// How many minutes the rust CI leg may take (decision 0208): twelve when it runs crate tests (coverage may follow),
-    /// nine otherwise. Browser legs run on their own runners with fixed timeouts, so a plan with both halves no longer
-    /// needs nineteen minutes on one machine (CLAUDE.md, "CI budget").
+    /// How many minutes the rust CI gates step may take on `ubuntu-latest` (decision 0208): eighteen when it runs
+    /// crate tests (coverage may follow), fourteen otherwise. Run 50892613474 finished every gate in 11m56s and was
+    /// killed 4s later at a twelve-minute step cap; eighteen leaves real headroom, and the `rust` job timeout stays
+    /// at least five minutes above this (checkout, toolchain, caches). Larger runners (`WEFT_LINUX_RUNNER`) share the
+    /// same budgets and finish sooner, so they keep proportional headroom. Browser legs have their own job timeouts.
     pub(crate) fn gate_minutes(&self) -> u8 {
         let tests = !matches!(&self.rust, Scope::Packages(names) if names.is_empty());
-        if tests { 12 } else { 9 }
+        if tests { 18 } else { 14 }
     }
 }
 

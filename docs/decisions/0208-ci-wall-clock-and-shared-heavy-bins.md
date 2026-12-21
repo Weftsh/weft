@@ -51,6 +51,15 @@ Expected after this change (same gates, same runners): CI wall ≈ longest leg (
 the sum; Heavy conformance/load/cost lose one release compile each (~several minutes × 12); Deploy wall ≈ max of
 the three builds; Release musl warm after the first run on a given toolchain.
 
+## Follow-up (2026-12-21, run 50892613474)
+
+The first `main` push after this landed finished every rust gate in 716.1 s (11 m 56.1 s) on `ubuntu-latest`, then
+GitHub killed the gates step at the twelve-minute `rust_minutes` cap. The rust step budget is therefore eighteen
+minutes when the plan runs crate tests (fourteen otherwise), and the `rust` job `timeout-minutes` is twenty-five
+so checkout, toolchain and cache setup/save keep at least five minutes of headroom above the step. The same
+numbers apply when `WEFT_LINUX_RUNNER` names a larger machine: that runner finishes sooner, so headroom stays
+proportional. `cargo xtask check` holds both floors (`xtask/src/workflows.rs`).
+
 ## Consequences
 
 - A change to how legs are planned (`xtask` / `ci.yml`) still runs every gate the plan names; only the machine
@@ -58,3 +67,5 @@ the three builds; Release musl warm after the first run on a given toolchain.
 - The required check name remains `gates`. `signed` stays the commit-signature ruleset check, untouched here.
 - Hand runs of `tools/conformance-test.sh`, `load-test.sh` and `cost-test.sh` without `WEFT_BIN_DIR` still build.
 - Operators who want faster Linux jobs set `WEFT_LINUX_RUNNER` once; they can clear it to fall back.
+- The rust leg's step and job timeouts must keep the floors above; shrinking them without measuring a full-workspace
+  run on `ubuntu-latest` recreates run 50892613474.

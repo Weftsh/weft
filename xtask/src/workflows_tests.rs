@@ -1,6 +1,10 @@
 use std::path::Path;
 
-use super::{problems, shape};
+use super::{
+    RUST_JOB_HEADROOM_MINUTES, RUST_STEP_MINUTES_FLOOR, problems, rust_job_timeout_minutes,
+    rust_timeout_budget, shape,
+};
+use crate::affected::Plan;
 
 /// Deploy run 50524990188's marketing-site step, as it was before the fix: `pnpm --dir site run build` from the
 /// repo's root.
@@ -84,4 +88,34 @@ fn rejects_pnpm_outside_web() {
 fn ignores_pnpm_named_outside_a_command() {
     let text = "jobs:\n  j:\n    steps:\n      - run: echo pnpm is pinned\n      - run: |\n          # pnpm --dir site\n          ls\n";
     assert_eq!(problems(text), Vec::new());
+}
+
+#[test]
+fn holds_the_rust_job_timeout_above_the_gates_step_budget() {
+    // Run 50892613474: every gate green in 11m56s, then the 12-minute step timeout killed CI.
+    assert!(Plan::EVERYTHING.gate_minutes() >= RUST_STEP_MINUTES_FLOOR);
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let ci = std::fs::read_to_string(root.join(".github/workflows/ci.yml")).expect("ci.yml");
+    let job = rust_job_timeout_minutes(&ci).expect("rust job timeout-minutes");
+    assert!(
+        job >= Plan::EVERYTHING.gate_minutes().saturating_add(RUST_JOB_HEADROOM_MINUTES),
+        "rust job {job} must leave {RUST_JOB_HEADROOM_MINUTES}m above step {}",
+        Plan::EVERYTHING.gate_minutes()
+    );
+    assert_eq!(rust_timeout_budget(&ci), Vec::<String>::new());
+}
+
+#[test]
+fn rejects_a_rust_job_timeout_that_races_the_gates_step() {
+    let tight = "jobs:\n  rust:\n    timeout-minutes: 12\n    steps:\n      - run: true\n";
+    let found = rust_timeout_budget(tight);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("timeout-minutes is 12"), "{found:?}");
+    assert!(found[0].contains(&RUST_JOB_HEADROOM_MINUTES.to_string()), "{found:?}");
+}
+
+#[test]
+fn reads_the_rust_job_timeout_and_ignores_a_step_timeout() {
+    let text = "jobs:\n  rust:\n    timeout-minutes: 25\n    steps:\n      - name: gates\n        timeout-minutes: 12\n        run: true\n  site:\n    timeout-minutes: 15\n";
+    assert_eq!(rust_job_timeout_minutes(text), Some(25));
 }
