@@ -44,12 +44,15 @@ what halts it all?
   updated by installing it again.
 - **On the server**, releases live in `/var/lib/weft/releases/<version>/` (the agent and the router), beside two
   links, `current` and `previous`; systemd starts `current`. Taking a release, the agent downloads and checks it,
-  unpacks it beside the others, points `previous` at what `current` was and `current` at the new one, marks the
-  release on trial, and exits; systemd starts the new agent, and the apps keep serving through the change, as on
+  unpacks it beside the others, marks the release on trial, points `previous` at what `current` was and `current` at
+  the new one, and exits; systemd starts the new agent, and the apps keep serving through the change, as on
   every agent restart (decision 0034). Before every start, a script the install put in place counts the starts of a
   release on trial; after three that did not end the trial, it points `current` back at `previous`, so a release
   that will not start goes back by itself, without the new binary's help. The new agent ends the trial once it has
-  called in; one that runs but cannot call in for five minutes goes back by itself.
+  called in; one that runs but cannot call in for five minutes goes back by itself. (Changed 21 December 2026: the
+  trial is noted, and on the disk, before `current` moves, where it was noted after: a release made current on a disk
+  too full for the note was on no trial, and nothing took it back. A trial of a release that is not `current`, left
+  by the power going between the two, counts for nothing and is dropped.)
 - **Going back.** Once a rollout is halted, every server that took it is told to go back, and points `current` at
   `previous` and exits. Every server that took a release has the one before it on disk, so every server can go back.
 - **The kill switch** is `weft agents halt` (`agents.halt`): no server takes the release from then on, and those

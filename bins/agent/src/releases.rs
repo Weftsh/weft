@@ -4,6 +4,7 @@
 //! each start counts); and `went-back`, the release this server last went back from and why, said in every claim
 //! until one is answered.
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use weft_contracts::{Update, WentBack};
@@ -78,10 +79,13 @@ impl Releases {
         (!version.is_empty()).then(|| WentBack { version: version.to_owned(), why })
     }
 
-    /// The release on trial: taken, and not yet called in on.
+    /// The release on trial: taken, and not yet called in on. A trial noted for a release that never became
+    /// `current` (the power went between the two) is not the running one's.
     pub fn on_trial(&self) -> Option<String> {
         let text = std::fs::read_to_string(self.dir.join(TRIAL)).ok()?;
-        text.lines().next().filter(|v| !v.is_empty()).map(str::to_owned)
+        let version = text.lines().next().filter(|v| !v.is_empty())?;
+        let current = std::fs::read_link(self.dir.join(CURRENT)).ok()?;
+        (current == Path::new(version)).then(|| version.to_owned())
     }
 
     /// A claim was answered: the release running is healthy, and the control plane has heard what it went back from.
@@ -102,7 +106,8 @@ impl Releases {
     }
 
     /// Takes `version` from `releases`: fetched, checked against Weft's key, unpacked beside the others and made
-    /// current, on trial, with what was current kept as previous. Nothing changes unless all of that succeeds.
+    /// current, on trial, with what was current kept as previous. Nothing changes unless all of that succeeds: the
+    /// trial is noted before `current` moves, as a release made current with no trial is one nothing ever takes back.
     pub fn take(&self, version: &str, releases: &str) -> Result<(), String> {
         let key = self
             .key
@@ -126,12 +131,14 @@ impl Releases {
                 std::fs::remove_dir_all(&unpacked).map_err(failed)?;
             }
             std::fs::rename(&partial, &unpacked).map_err(failed)?;
-            if let Some(was) = was {
-                self.link(PREVIOUS, &was).map_err(failed)?;
-            }
         }
-        self.link(CURRENT, Path::new(version)).map_err(failed)?;
-        std::fs::write(self.dir.join(TRIAL), format!("{version}\n0\n")).map_err(failed)?;
+        self.note_trial(version).map_err(failed)?;
+        let kept =
+            was.filter(|was| was != Path::new(version)).map_or(Ok(()), |was| self.link(PREVIOUS, &was));
+        if let Err(error) = kept.and_then(|()| self.link(CURRENT, Path::new(version))) {
+            remove(&self.dir.join(TRIAL));
+            return Err(failed(error));
+        }
         self.prune();
         Ok(())
     }
@@ -176,6 +183,15 @@ impl Releases {
         std::fs::create_dir_all(&self.dir)
             .and_then(|()| std::fs::write(self.dir.join(WENT_BACK), format!("{version}\n{why}\n")))
             .map_err(|e| format!("cannot note that {version} did not run: {e}"))
+    }
+
+    /// Notes that `version` is on trial, started no times yet, whole and on the disk before the next step.
+    fn note_trial(&self, version: &str) -> std::io::Result<()> {
+        let fresh = self.dir.join(format!(".{TRIAL}.new"));
+        let mut file = std::fs::File::create(&fresh)?;
+        file.write_all(format!("{version}\n0\n").as_bytes())?;
+        file.sync_all()?;
+        std::fs::rename(&fresh, self.dir.join(TRIAL))
     }
 
     /// Points `name` at `target` (a release's folder name) in one step: a new link renamed over the old.

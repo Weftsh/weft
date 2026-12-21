@@ -73,6 +73,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   binaries once and share them with conformance/load/cost; Deploy builds the dashboard, site and musl control
   plane together; Linux jobs honour `WEFT_LINUX_RUNNER` for larger runners (decision 0208). Weft remains
   open-code / source-available under FSL-1.1-ALv2.
+- An agent that cannot note its new release's trial (a full disk, a power cut) keeps running the release it has,
+  and tries again. It used to move first and note after, so a release that would not start stayed for good.
 
 ## 0.1.9 (2026-12-21)
 
