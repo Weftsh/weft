@@ -18,7 +18,6 @@ pub(super) async fn a_server_is_connected(world: &mut Weft) {
     connect_a_server(world, None).await;
 }
 
-/// The real agent, as `a server is connected` starts it.
 pub(super) async fn connect(world: &mut Weft) {
     connect_a_server(world, None).await;
 }
@@ -366,7 +365,8 @@ async fn router_beside(
         router_state = router_state.with_clock(Arc::clone(clock));
     }
     let certificates = authority.map(|authority| {
-        let certificates = weft_router::Certificates::load(data.path().join("certs"), authority);
+        let certificates = weft_router::Certificates::load(data.path().join("certs"), authority)
+            .with_dns(weft_router::tls::AlwaysResolves);
         Arc::new(if world.any_name { certificates.asking_for_any_name() } else { certificates })
     });
     let mut https = None;

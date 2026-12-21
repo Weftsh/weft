@@ -224,7 +224,10 @@ async fn passes_the_authoritys_challenges_on_to_the_server_an_app_moved_to() {
         .fallback(any(|request: Request| async move { format!("{:?}", request.headers()["cookie"]) }));
     tokio::spawn(async move { axum::serve(listener, answers).await.unwrap() });
     let dir = server(&json!({"part": "forwarding", "id": "mov_1", "to": "127.0.0.1"}), None, &[]);
-    let certificates = Arc::new(Certificates::load(dir.path().join("certs"), TestCa::new().unwrap()));
+    let certificates = Arc::new(
+        Certificates::load(dir.path().join("certs"), TestCa::new().unwrap())
+            .with_dns(crate::tls::AlwaysResolves),
+    );
     certificates.put("ours", "ours.here");
     let here = Arc::new(
         RouterState::new(dir.path())
@@ -252,7 +255,10 @@ async fn sends_requests_on_over_https_only_to_a_router_whose_certificate_is_for_
     let authority = Arc::new(TestCa::new().unwrap());
     let target_app = app("srv_2").await;
     let target_dir = server(&Value::Null, Some(&target_app), &["127.0.0.1"]);
-    let certificates = Arc::new(Certificates::load(target_dir.path().join("certs"), Arc::clone(&authority)));
+    let certificates = Arc::new(
+        Certificates::load(target_dir.path().join("certs"), Arc::clone(&authority))
+            .with_dns(crate::tls::AlwaysResolves),
+    );
     let target = Arc::new(RouterState::new(target_dir.path()).with_tls(Arc::clone(&certificates)));
     target.issue_certificates().await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -293,7 +299,10 @@ async fn certifies_a_host_it_forwards_on_whatever_it_runs_now_and_none_arriving(
     let table = json!({"routes": [forwarded, arriving]});
     std::fs::write(dir.path().join("routes.json"), table.to_string()).unwrap();
     let authority = Arc::new(TestCa::new().unwrap());
-    let certificates = Arc::new(Certificates::load(dir.path().join("certs"), Arc::clone(&authority)));
+    let certificates = Arc::new(
+        Certificates::load(dir.path().join("certs"), Arc::clone(&authority))
+            .with_dns(crate::tls::AlwaysResolves),
+    );
     let here = Arc::new(RouterState::new(dir.path()).with_tls(Arc::clone(&certificates)));
     here.issue_certificates().await;
     assert_eq!(authority.issued(), [HOST], "rev_9's build is not here, and it need not be");

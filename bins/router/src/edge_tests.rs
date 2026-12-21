@@ -82,7 +82,10 @@ pub(super) async fn https_at(
     forwarder: impl FnOnce(u16) -> Forwarder,
     at: SocketAddr,
 ) -> u16 {
-    let certificates = Arc::new(Certificates::load(dir.path().join("certs"), Arc::clone(authority)));
+    let certificates = Arc::new(
+        Certificates::load(dir.path().join("certs"), Arc::clone(authority))
+            .with_dns(crate::tls::AlwaysResolves),
+    );
     let listener = tokio::net::TcpListener::bind(at).await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let state =
