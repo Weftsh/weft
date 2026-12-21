@@ -24,6 +24,7 @@ static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    weft_control_plane::serving::raise_open_files();
     // Each job's lines in its span, and its telemetry event, as product analytics too where a PostHog key is set.
     let telemetry = weft_control_plane::telemetry::init()?;
     let config = Config::from_env(|key| std::env::var(key).ok())?;
@@ -322,7 +323,7 @@ async fn serve<S: Stores>(state: AppState<S>, config: &Config, telemetry: Events
         }
         changes.close();
     };
-    axum::serve(listener, router(state)).with_graceful_shutdown(stopping).await?;
+    weft_control_plane::serving::serve(listener, router(state), stopping).await;
     if let Ok(ended) = failure.await {
         // What runs the control plane starts it again once it ends: one that served on without the loop never was.
         anyhow::bail!("{ended}, so the control plane stops, to be started again");

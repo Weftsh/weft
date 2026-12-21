@@ -46,6 +46,7 @@ mod release_key;
 pub mod reputation;
 mod scopes;
 pub mod secret_keys;
+pub mod serving;
 mod shell;
 pub mod state;
 mod state_uses;

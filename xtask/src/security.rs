@@ -4,23 +4,26 @@
 use std::path::Path;
 
 mod body_limits;
+mod unit_files;
 
 pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
     // Read once for every check.
     let code = code(root, files);
-    body_limits::shape(&code)
+    let mut problems = body_limits::shape(&code);
+    problems.extend(unit_files::shape(&code));
+    problems
 }
 
 /// A file of what ships: its path, and its text with its comments and what only tests build blanked, so a check reads
 /// code alone and its line numbers are the file's.
 type Code = (String, String);
 
-/// The non-test Rust files of the crates and the programs.
+/// The non-test Rust files of the crates and the programs, and the install scripts.
 fn code(root: &Path, files: &[String]) -> Vec<Code> {
     let ours = |file: &&String| {
         let rust = file.starts_with("bins/") || file.starts_with("crates/");
         let tests = file.ends_with("tests.rs") || file.contains("/tests/") || file.contains("/tests_");
-        rust && file.ends_with(".rs") && !tests
+        (rust && file.ends_with(".rs") && !tests) || (file.starts_with("install/") && file.ends_with(".sh"))
     };
     files
         .iter()
