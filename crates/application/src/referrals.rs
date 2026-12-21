@@ -8,6 +8,8 @@ use weft_ports::{
     BillingError, BillingProvider, BillingStore, Clock, Ids, ReferralStore, ReferralStoreError, Tokens,
 };
 
+use crate::billing_stripe::whose;
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ReferralError {
     #[error("{0}")]
@@ -120,6 +122,15 @@ impl<R, B, P, C: ?Sized> std::fmt::Debug for ReferralRewards<'_, R, B, P, C> {
     }
 }
 
+/// What Stripe's word of a paid invoice says: whose it is, by the subscription it is for and the customer who paid it,
+/// and the cents it collected.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PaidInvoice {
+    pub subscription: Option<String>,
+    pub customer: Option<String>,
+    pub amount_paid: i64,
+}
+
 /// What awarding did, for analytics.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Awarded {
@@ -136,19 +147,15 @@ where
     P: BillingProvider,
     C: Clock + ?Sized,
 {
-    /// Credits the referrer for `customer`'s paid invoice, or `None` when there is nothing to award.
-    pub async fn on_paid_invoice(
-        &self,
-        customer: &str,
-        amount_paid: i64,
-    ) -> Result<Option<Awarded>, ReferralError> {
-        if amount_paid <= 0 {
+    /// Credits the referrer for a paid invoice of a team they referred, or `None` when there is nothing to award.
+    pub async fn on_paid_invoice(&self, invoice: &PaidInvoice) -> Result<Option<Awarded>, ReferralError> {
+        if invoice.amount_paid <= 0 {
             return Ok(None);
         }
-        let Some(referred_billing) = self.billing.billing_for_customer(customer).await? else {
+        let Some(payer) = self.payer(invoice).await? else {
             return Ok(None);
         };
-        let Some(pending) = self.referrals.referral_for_team(&referred_billing.team).await? else {
+        let Some(pending) = self.referrals.referral_for_team(&payer).await? else {
             return Ok(None);
         };
         if pending.standing != ReferralStanding::Pending {
@@ -172,6 +179,17 @@ where
             amount_cents: credited.amount_cents,
             stripe_balance_tx: tx,
         }))
+    }
+
+    /// The team that paid `invoice`: the one its subscription was made for, asked of Stripe. A first payment's events
+    /// come in no set order, and until another of them is handled no team here has its customer. An invoice for no
+    /// subscription is its customer's.
+    async fn payer(&self, invoice: &PaidInvoice) -> Result<Option<TeamId>, ReferralError> {
+        if let Some(subscription) = &invoice.subscription {
+            return Ok(whose(self.stripe, subscription).await?);
+        }
+        let Some(customer) = &invoice.customer else { return Ok(None) };
+        Ok(self.billing.billing_for_customer(customer).await?.map(|billing| billing.team))
     }
 
     /// The Stripe customer `team`'s credit goes to, made and kept if it has none, under its billing lock: read before

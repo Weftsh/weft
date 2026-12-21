@@ -160,7 +160,7 @@ pub use processes::{
 };
 pub use production_keys::{KeyStanding, KeyedProject, ProductionKeys};
 pub use projects::{NewProject, ProjectError, Projects};
-pub use referrals::{Awarded, ReferralError, ReferralRewards, ReferralShown, Referrals};
+pub use referrals::{Awarded, PaidInvoice, ReferralError, ReferralRewards, ReferralShown, Referrals};
 pub use runs::{Run, RunError, Runs};
 pub use server_build::{BuildOutcome, BuildRequest, BuildTools, Deployment, run_build};
 pub use server_install::{FACTS_COMMAND, Install, InstallError, Installed, Release, read_facts};

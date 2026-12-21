@@ -27,3 +27,19 @@ plan the referrer paid for in between was written over: they paid, and were refu
 referrer's billing lock from the read to the store now, as everything else that writes a plan does
 (`specs/tla/PlanStanding.tla`, `must-fail-award`), and Stripe is asked for a team's customer with an idempotency key of
 the team's, so two rewards at once never put one on a customer nobody bills.
+
+## Changed 21 December 2026: the first payment's events, in any order
+
+The reward looked for the team by the invoice's customer, which Weft stores only as it handles another event of the
+same payment. Stripe sends them together and in no set order, and the invoice, being the quickest to handle, was often
+first: no team had its customer, the answer was `200`, and Stripe never sent it again. The referrer was credited by
+the next month's invoice, or never. The team is now the one the invoice's subscription was made for, asked of Stripe
+(the `weft_team` its checkout put there), which is so from the first moment; an invoice for no subscription still goes
+by its customer, and one for a subscription Weft did not make is ignored. The subscription's id is read from
+`parent.subscription_details.subscription`, where Stripe has put it since version 2025-03-31, and from `subscription`,
+where an endpoint made with an older version still puts it.
+
+And `invoice.paid` was in no list of the events an operator's endpoint must send, so one set up by the docs never
+credited anyone. The control plane has one list (`STRIPE_EVENTS`), prints it as it starts, and `cargo xtask check`
+holds `docs/self-hosting.md` and `tools/stripe-test.sh` to it. Referrals missed so far are still pending, and the next
+invoice each team pays credits them.

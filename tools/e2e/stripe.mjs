@@ -117,12 +117,15 @@ async function pay(session) {
     ? 0
     : monthly(session.x_quantity);
   const invoice = {
-    id: id("in"), object: "invoice", customer, amount_paid: amountPaid, subscription: subscription.id,
+    id: id("in"), object: "invoice", customer, amount_paid: amountPaid,
+    parent: { type: "subscription_details", quote_details: null,
+      subscription_details: { subscription: subscription.id, metadata: subscription.metadata } },
   };
+  // Stripe promises no order: the invoice first is the one that names a customer nobody has stored yet.
   const events = async () => {
+    await deliver("invoice.paid", invoice);
     await deliver("customer.subscription.created", subscription);
     await deliver("checkout.session.completed", session);
-    await deliver("invoice.paid", invoice);
   };
   if (EVENTS_AFTER_MS > 0) setTimeout(events, EVENTS_AFTER_MS);
   else await events();

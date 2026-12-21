@@ -118,6 +118,67 @@ async fn invoice_paid_credits_the_referrer_once_and_ignores_zero() {
     assert_eq!(listed.stats.free_months, 1);
 }
 
+/// What Stripe sends as a team first pays: its checkout, its subscription, and its invoice, which names the
+/// subscription where version `basil` of Stripe's API has it, or where the ones before had it.
+fn first_payment(stripe: &FakeStripe, basil: bool) -> [String; 3] {
+    let session = stripe.sessions_for(&TeamId::first()).remove(0);
+    let subscription = stripe.subscriptions_for(&TeamId::first()).remove(0);
+    let event = |kind: &str, object: Value| {
+        json!({"id": "evt_1", "type": kind, "data": {"object": object}}).to_string()
+    };
+    let mut invoice = json!({
+        "id": "in_1", "object": "invoice", "customer": subscription.customer, "amount_paid": 500, "status": "paid"
+    });
+    if basil {
+        invoice["parent"] = json!({
+            "type": "subscription_details",
+            "quote_details": null,
+            "subscription_details": {"subscription": subscription.id, "metadata": {}}
+        });
+    } else {
+        invoice["subscription"] = json!(subscription.id);
+    }
+    [
+        event("checkout.session.completed", json!({"id": session.id, "object": "checkout.session"})),
+        event("customer.subscription.created", json!({"id": subscription.id, "object": "subscription"})),
+        event("invoice.paid", invoice),
+    ]
+}
+
+/// Stripe sends a first payment's events together, in no set order.
+#[tokio::test]
+async fn a_first_payments_events_credit_the_referrer_once_in_whatever_order_they_come() {
+    for (order, basil) in [
+        ([0, 1, 2], true),
+        ([0, 2, 1], true),
+        ([1, 0, 2], true),
+        ([1, 2, 0], true),
+        ([2, 0, 1], true),
+        ([2, 1, 0], true),
+        ([2, 1, 0], false),
+    ] {
+        let stripe = Arc::new(FakeStripe::default());
+        let state = state().with_stripe(Arc::clone(&stripe), SECRET, PLAN_PRICE);
+        let app = router(state.clone());
+        let referrer = GitHubLogin::parse("octocat").unwrap();
+        let code = state.referrals().ensure_code(&referrer).await.unwrap().code;
+        let hubot = GitHubLogin::parse("hubot").unwrap();
+        state.referrals().attribute(Some(&code), &hubot, &TeamId::first()).await.unwrap().unwrap();
+        call(&app, Method::POST, "/v1/billing/checkout", None, Some(TOKEN)).await;
+        stripe.pay(&stripe.sessions_for(&TeamId::first()).remove(0).id);
+
+        let events = first_payment(&stripe, basil);
+        for event in order.map(|nth: usize| &events[nth]) {
+            let (status, answer) = deliver(&app, Some(signature(SECRET, NOW, event)), event).await;
+            assert_eq!(status, StatusCode::OK, "{order:?}: {answer}");
+        }
+        assert_eq!(stripe.balance_credits().len(), 1, "{order:?} credits once");
+        assert_eq!(state.referrals().show(&referrer).await.unwrap().stats.converted, 1, "{order:?}");
+        let (_, plan) = call(&app, Method::GET, "/v1/billing", None, Some(TOKEN)).await;
+        assert_eq!(plan["standing"], "active", "{order:?}: {plan}");
+    }
+}
+
 #[tokio::test]
 async fn referrals_show_refuses_an_agent_token() {
     let app = router(state());

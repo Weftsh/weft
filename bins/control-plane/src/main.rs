@@ -228,8 +228,10 @@ async fn bill<S: Stores>(state: AppState<S>, config: &Config) -> anyhow::Result<
     match checked {
         Ok(true) => eprintln!(
             "teams are billed through Stripe at {}: $5.00 a month with 2 servers, $3.00 for each after; Stripe's \
-             webhook is {}/v1/webhooks/stripe",
-            stripe.price, config.public_url
+             webhook is {}/v1/webhooks/stripe, and sends {}",
+            stripe.price,
+            config.public_url,
+            weft_control_plane::billing::STRIPE_EVENTS.join(", ")
         ),
         Ok(false) => anyhow::bail!(
             "WEFT_STRIPE_PRICE {} is not the plan: make it a licensed price charged every month, graduated, the first 2 \

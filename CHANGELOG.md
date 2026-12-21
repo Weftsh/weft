@@ -63,6 +63,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A plan that ended or changed at Stripe is found out even when Stripe's word of it never arrives: as someone opens the
   plan, as the team asks to pay, and once its month is over. Before, such a team stayed on a plan that was no more, and
   was told it had one when it wanted to pay again.
+- The person who referred a team is credited when that team first pays, whichever of Stripe's messages about the payment
+  comes first. Before, the credit was usually missed until the next month's invoice, or for good. Operators: your
+  Stripe endpoint must send `invoice.paid`; the control plane names the events it needs as it starts.
 
 ### Marketplace
 

@@ -18,6 +18,16 @@ use weft_ports::{
 use crate::autoscaler::EVERY;
 use crate::state::{AppState, Stores};
 
+/// The events the webhook acts on, so what the operator's endpoint at Stripe must send. One that is not sent is never
+/// missed by anything else: `cargo xtask check` holds docs/self-hosting.md and tools/stripe-test.sh to this list.
+pub const STRIPE_EVENTS: [&str; 5] = [
+    "checkout.session.completed",
+    "customer.subscription.created",
+    "customer.subscription.updated",
+    "customer.subscription.deleted",
+    "invoice.paid",
+];
+
 type Pending<'a, T> = Pin<Box<dyn Future<Output = Result<T, BillingError>> + Send + 'a>>;
 
 trait RunBilling: Send + Sync {
