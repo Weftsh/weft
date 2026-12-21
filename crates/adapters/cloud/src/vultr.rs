@@ -6,6 +6,7 @@ use serde_json::json;
 use weft_domain::MonthlyPrice;
 use weft_ports::{ComputeProvider, Machine, NewMachine, ProviderError};
 
+use crate::pages::Lists;
 use crate::{Api, blocking, named, price, read, vultr_ips};
 
 /// Ubuntu 24.04 LTS x64, as Vultr numbers its images.
@@ -45,6 +46,12 @@ pub(crate) fn message(body: &serde_json::Value) -> Option<String> {
     body.get("error").and_then(serde_json::Value::as_str).map(str::to_owned)
 }
 
+/// `meta.links.next`: a cursor for the next page, empty after the last.
+fn next(body: &serde_json::Value) -> Result<Option<(&'static str, String)>, ProviderError> {
+    let next = body.pointer("/meta/links/next").and_then(serde_json::Value::as_str).unwrap_or_default();
+    Ok((!next.is_empty()).then(|| ("cursor", next.to_owned())))
+}
+
 /// Standard base64 with padding, as Vultr reads `user_data`.
 pub(crate) fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -79,14 +86,13 @@ struct Plan {
 
 /// `GET /v2/plans`: every plan, with its locations and price.
 fn plans(api: &Api, token: &str) -> Result<Vec<Plan>, ProviderError> {
-    let body = api.ok(api.call("GET", token, "/v2/plans?per_page=500", None)?, "plans", message)?;
-    read(body.get("plans").cloned().unwrap_or_default(), api.name)
+    api.list(token, "/v2/plans", "plans")
 }
 
 impl Vultr {
     /// Vultr's API at another address: a stand-in in tests.
     pub fn at(base: &str) -> Self {
-        Self { api: Api::at(base, "Vultr") }
+        Self { api: Api::at(base, "Vultr", Lists { per_page: 500, next, message }) }
     }
 }
 
@@ -106,12 +112,9 @@ impl ComputeProvider for Vultr {
     }
 
     async fn list(&self, token: &str, tag: &str) -> Result<Vec<Machine>, ProviderError> {
-        let (api, token, path) =
-            (self.api.clone(), token.to_owned(), format!("/v2/instances?tag={tag}&per_page=500"));
+        let (api, token, path) = (self.api.clone(), token.to_owned(), format!("/v2/instances?tag={tag}"));
         blocking(move || {
-            let body = api.ok(api.call("GET", &token, &path, None)?, "instances", message)?;
-            let instances: Vec<Instance> =
-                read(body.get("instances").cloned().unwrap_or_default(), api.name)?;
+            let instances: Vec<Instance> = api.list(&token, &path, "instances")?;
             Ok(instances.into_iter().map(Machine::from).collect())
         })
         .await
