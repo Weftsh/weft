@@ -1,0 +1,119 @@
+// Dashboard UI/API/visual guardrails (specs/features/dashboard/guardrails.feature, WEF-84).
+
+import {
+  assertListboxRowsLeftAligned,
+  assertNoHorizontalOverflow,
+  GUARDRAIL_VIEWPORTS,
+  uaStyledButtons,
+  watchPage,
+  type PageHealth,
+} from "@weft/guardrails";
+import { expect } from "@playwright/test";
+import { createBdd } from "playwright-bdd";
+
+import { TABS, TEAM_TABS } from "../../src/links.ts";
+import { reveal, test } from "./fixtures.ts";
+
+const { When, Then } = createBdd(test);
+
+interface Tour {
+  health: PageHealth;
+  uaButtons: string[];
+  openedPicker: boolean;
+}
+
+const tour: { current: Tour | undefined } = { current: undefined };
+
+async function signIn(page: import("@playwright/test").Page, login: string): Promise<void> {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Continue with GitHub" }).click();
+  await page.getByLabel("GitHub login").fill(login);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+}
+
+When("I open each dashboard surface under the guardrails signed in as {string}", async ({ page }, login: string) => {
+  // Sign in first: the signed-out shell probes /v1/me with 401 before a session exists.
+  await signIn(page, login);
+  const health = watchPage(page);
+  const uaButtons: string[] = [];
+  const noteButtons = async (label: string) => {
+    for (const finding of await uaStyledButtons(page)) {
+      uaButtons.push(`${label}: ${finding.html} (bg=${finding.backgroundColor}, border=${finding.borderTopStyle})`);
+    }
+  };
+
+  await noteButtons("/");
+
+  const surfaces = [
+    "/",
+    "/servers/",
+    "/networks/",
+    ...TEAM_TABS.filter((tab) => tab.id !== "plan" && tab.id !== "alerts").map((tab) => `/team/?tab=${tab.id}`),
+    ...TABS.map((tab) => `/project/?name=guard&tab=${tab.id}`),
+  ];
+  for (const path of surfaces) {
+    await page.goto(path);
+    await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+    await noteButtons(path);
+  }
+
+  await page.goto("/");
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+  await reveal(page, "New project");
+  const install = page
+    .getByRole("link", { name: "Install Weft's GitHub App" })
+    .or(page.getByRole("link", { name: "Install it on more" }));
+  await expect(install.first()).toBeVisible({ timeout: 15_000 });
+  await install.first().click();
+  await page.getByLabel("Account").fill(login);
+  await page.getByLabel("Private repositories, by name, separated by spaces").fill("guardrail-notes");
+  await page.getByRole("button", { name: "Install" }).click();
+  await page.getByLabel("GitHub login").fill(login);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await reveal(page, "New project");
+  const list = page.getByRole("listbox", { name: "Repositories Weft can read" });
+  await expect(list.getByRole("option").filter({ hasText: "guardrail-notes" })).toHaveCount(1, {
+    timeout: 15_000,
+  });
+  await noteButtons("new-project");
+
+  tour.current = { health, uaButtons, openedPicker: true };
+});
+
+Then("no visible button uses the browser's default face", () => {
+  expect(tour.current, "the guardrails When ran").toBeDefined();
+  expect(tour.current!.uaButtons, "UA-default buttons").toEqual([]);
+});
+
+Then("no page request answered 4xx or 5xx", () => {
+  expect(tour.current, "the guardrails When ran").toBeDefined();
+  expect(tour.current!.health.failedResponses, "xhr/fetch 4xx/5xx").toEqual([]);
+});
+
+Then("the console held no error and no page threw", () => {
+  expect(tour.current, "the guardrails When ran").toBeDefined();
+  expect(tour.current!.health.consoleErrors, "console.error").toEqual([]);
+  expect(tour.current!.health.pageErrors, "pageerror").toEqual([]);
+});
+
+Then("no page scrolls sideways at the guardrail widths", async ({ page }) => {
+  expect(tour.current, "the guardrails When ran").toBeDefined();
+  for (const path of ["/", "/servers/", "/networks/", "/team/", "/project/?name=guard"]) {
+    await page.goto(path);
+    await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+    await assertNoHorizontalOverflow(page, GUARDRAIL_VIEWPORTS, 800);
+  }
+});
+
+Then("list and picker rows stay left-aligned", async ({ page }) => {
+  expect(tour.current?.openedPicker, "picker was opened with options").toBe(true);
+  await page.goto("/");
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+  await reveal(page, "New project");
+  const list = page.getByRole("listbox", { name: "Repositories Weft can read" });
+  await expect(list.getByRole("option").first()).toBeVisible({ timeout: 15_000 });
+  await assertListboxRowsLeftAligned(page, list);
+});

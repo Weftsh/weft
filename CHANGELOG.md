@@ -29,6 +29,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   `vercel.json` with Weft's real Rust parser (`weft-adapter-config-vercel`), CORS-friendly and IP rate-limited;
   anonymized PostHog demand events record only unsupported key paths. Documented in `/llms.txt` beside
   vercel-savings.
+- Shared button UA reset and editorial `.btn*` / `.cta` / `.button-quiet` classes, plus a Playwright guardrail
+  that fails CI if any visible `<button>` still shows the browser's default gray face, if a page XHR/fetch
+  answers 4xx/5xx, if the console errors, or if a page scrolls sideways at 375–1280px (WEF-84).
 
 ### Dashboard
 
@@ -41,6 +44,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   502/503/504, so a control-plane deploy blip recovers without flashing a "can't connect" banner; mutations are never
   retried that way. Browser errors that cannot reach `/v1/client-errors` while offline wait in a bounded in-memory
   queue and flush once a later API call succeeds or the browser comes online again, without re-queueing forever.
+- The same Playwright UI/API/visual guardrails as weft.sh (shared `@weft/guardrails`): no UA-default buttons, no
+  unexpected 4xx/5xx fetches, no console/`pageerror`, no sideways scroll at five widths, and list/picker rows
+  stay left-aligned (WEF-84).
 
 ### Projects
 

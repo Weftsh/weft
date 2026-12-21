@@ -1,0 +1,21 @@
+{
+  "name": "@weft/guardrails",
+  "private": true,
+  "description": "Shared Playwright helpers: UA button detection, page health (console/network), overflow and list alignment (WEF-84)",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --experimental-strip-types --test src/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "@playwright/test": "1.63.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@types/node": "22.20.7",
+    "typescript": "5.9.3"
+  }
+}

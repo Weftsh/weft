@@ -39,11 +39,13 @@ pub(crate) const TLC_SMOKE: &str = "CloudLimit";
 
 /// What every web package shares, and how the web gates run (the workflow, and the part of xtask that runs them,
 /// not its fuzz, mutants or coverage commands): inputs of every web gate.
-const WEB_SHARED: [&str; 11] = [
+const WEB_SHARED: [&str; 12] = [
     "web/package.json",
     "web/pnpm-lock.yaml",
     "web/pnpm-workspace.yaml",
     "web/.node-version",
+    // Shared Playwright UI/API/visual helpers used by site and dashboard gates (WEF-84).
+    "web/guardrails/",
     CI_WORKFLOW,
     "xtask/src/gates.rs",
     "xtask/src/background.rs",
