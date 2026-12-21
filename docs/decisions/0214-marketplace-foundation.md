@@ -22,15 +22,19 @@ managed SaaS for those services?
 - **BYO-S3 backup & one-click restore** is a first-class contract for stateful templates: the team configures
   its own S3-compatible bucket credentials (sealed at rest, never logged), triggers on-demand (and optionally
   scheduled) backups, and restores from a completed backup object in that bucket.
-- **Self-Hosted Neon** is the first Available template: Postgres 16 on the team's server, full backup contract,
-  recommended for databases. Roadmap slots (Coming Soon) cover Logto/Authentik, Valkey, Garage/SeaweedFS, Lago,
-  **Svix** (recommended for webhooks), Umami/Plausible CE, GlitchTip/Uptime Kuma, Meilisearch/Typesense,
-  n8n/Inngest/Trigger.dev, Soketi/Listmonk/Gotenberg, and self-hosted GitHub Actions runners.
+- **Self-Hosted Neon** is the first curated database template (Postgres 16, full backup contract, recommended):
+  **Phase 1** (this decision) ships it as **Coming Soon** with the marketplace catalog, Postgres schema,
+  API/CLI/MCP/SDK/dashboard, and BYO-S3 backup **config** contracts. **Phase 2** wires agent container
+  reconciliation and live BYO-S3 `pg_dump`/`pg_restore`, then flips Neon to Available. Other roadmap slots
+  (Coming Soon) cover Logto/Authentik, Valkey, Garage/SeaweedFS, Lago, **Svix** (recommended for webhooks),
+  Umami/Plausible CE, GlitchTip/Uptime Kuma, Meilisearch/Typesense, n8n/Inngest/Trigger.dev,
+  Soketi/Listmonk/Gotenberg, and self-hosted GitHub Actions runners.
 - **Surfaces**: `marketplace.*` operations on the API, CLI, and MCP; a Marketplace page in the dashboard.
 - Weft remains **open-code / source-available (`FSL-1.1-ALv2`)**.
 
 ## Consequences
 
 - Migration `0089_marketplace` holds instances, links, backup config, and backup records.
-- Agents reconcile Available templates (start/stop image, run backup/restore). Coming Soon entries are browseable
-  only until their follow-on PR lands runtime support.
+- Agents reconcile Available templates (start/stop image, run backup/restore) once Phase 2 lands. Coming Soon
+  entries are browseable only until their follow-on PR lands runtime support; Neon stays Coming Soon here so
+  the foundation never ships a half-wired Available feature.

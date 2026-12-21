@@ -48,7 +48,7 @@ pub(crate) const PROVISION: Operation = Operation {
     path: "/v1/marketplace/services",
     cli: &["marketplace", "provision"],
     mcp_tool: "provision_marketplace_service",
-    summary: "Provision an Available marketplace template (Self-Hosted Neon) on the team",
+    summary: "Provision an Available marketplace template on the team",
     inputs: &[
         Input { name: "template", summary: "Catalog id, such as neon", required: true, flag: false },
         Input {

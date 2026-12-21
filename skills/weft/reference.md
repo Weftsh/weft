@@ -567,7 +567,7 @@ Show one marketplace service, its links, and whether BYO-S3 backup is configured
 
 ## `weft marketplace provision`
 
-Provision an Available marketplace template (Self-Hosted Neon) on the team.
+Provision an Available marketplace template on the team.
 
 - HTTP: `POST /v1/marketplace/services`
 - MCP tool: `provision_marketplace_service`

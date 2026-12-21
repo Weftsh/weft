@@ -57,6 +57,15 @@ impl fmt::Display for BackupStatus {
     }
 }
 
+/// Fields to apply when completing or failing a backup record (scoped by team + service + id).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BackupUpdate {
+    pub status: BackupStatus,
+    pub bytes: Option<u64>,
+    pub finished_at: Option<Timestamp>,
+    pub detail: Option<String>,
+}
+
 /// BYO-S3 credentials for one service's backups: sealed at rest, never logged.
 #[derive(Clone, PartialEq, Eq)]
 pub struct MarketplaceBackupConfig {

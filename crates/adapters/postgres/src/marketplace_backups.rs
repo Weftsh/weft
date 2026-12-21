@@ -1,7 +1,7 @@
 //! Backup config and records for `MarketplaceStore` on Postgres (decision 0214).
 
-use weft_domain::marketplace::{BackupRecord, BackupStatus, MAX_BACKUPS_KEPT, MarketplaceBackupConfig};
-use weft_domain::{BackupId, ServiceId, TeamId, Timestamp};
+use weft_domain::marketplace::{BackupRecord, MAX_BACKUPS_KEPT, MarketplaceBackupConfig};
+use weft_domain::{BackupId, ServiceId, TeamId};
 use weft_ports::MarketplaceStoreError;
 
 use super::PgStores;
@@ -99,22 +99,39 @@ pub(super) async fn backups(
     rows.into_iter().map(read_backup).collect()
 }
 
+pub(super) async fn backup_configured_ids(
+    stores: &PgStores,
+    team: &TeamId,
+) -> Result<std::collections::BTreeSet<ServiceId>, MarketplaceStoreError> {
+    let rows: Vec<(String,)> =
+        sqlx::query_as("SELECT service FROM marketplace_backup_config WHERE team = $1")
+            .bind(team.as_str())
+            .fetch_all(&stores.pool)
+            .await
+            .map_err(unavailable)?;
+    rows.into_iter()
+        .map(|(id,)| ServiceId::parse(&id).map_err(|e| MarketplaceStoreError::Unavailable(e.to_string())))
+        .collect()
+}
+
 pub(super) async fn update_backup(
     stores: &PgStores,
+    team: &TeamId,
+    service: &ServiceId,
     id: &BackupId,
-    status: BackupStatus,
-    bytes: Option<u64>,
-    finished_at: Option<Timestamp>,
-    detail: Option<String>,
+    update: weft_domain::marketplace::BackupUpdate,
 ) -> Result<Option<BackupRecord>, MarketplaceStoreError> {
     let done = sqlx::query(
-        "UPDATE marketplace_backups SET status=$2, bytes=$3, finished_at=$4, detail=$5 WHERE id=$1",
+        "UPDATE marketplace_backups SET status=$4, bytes=$5, finished_at=$6, detail=$7 \
+         WHERE id=$1 AND team=$2 AND service=$3",
     )
     .bind(id.as_str())
-    .bind(status.as_str())
-    .bind(bytes.map(|b| i64::try_from(b).unwrap_or(i64::MAX)))
-    .bind(finished_at.map(millis).transpose()?)
-    .bind(&detail)
+    .bind(team.as_str())
+    .bind(service.as_str())
+    .bind(update.status.as_str())
+    .bind(update.bytes.map(|b| i64::try_from(b).unwrap_or(i64::MAX)))
+    .bind(update.finished_at.map(millis).transpose()?)
+    .bind(&update.detail)
     .execute(&stores.pool)
     .await
     .map_err(unavailable)?;
@@ -123,9 +140,11 @@ pub(super) async fn update_backup(
     }
     let row: BackupRow = sqlx::query_as(
         "SELECT id, service, team, object_key, status, bytes, created_at, finished_at, detail \
-         FROM marketplace_backups WHERE id = $1",
+         FROM marketplace_backups WHERE id = $1 AND team = $2 AND service = $3",
     )
     .bind(id.as_str())
+    .bind(team.as_str())
+    .bind(service.as_str())
     .fetch_one(&stores.pool)
     .await
     .map_err(unavailable)?;

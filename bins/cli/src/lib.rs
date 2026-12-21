@@ -261,7 +261,7 @@ fn execute(
         Command::Access(command) => access::execute(&client, command),
         Command::Firewall(command) => firewall::execute(&client, command),
         Command::Networks(command) => networks::execute(&client, command),
-        Command::Marketplace(command) => marketplace::execute(&client, command),
+        Command::Marketplace(command) => marketplace::execute(&client, command, env, input),
         Command::Jobs(command) => jobs::execute(&client, command, env, &folder),
         Command::Blobs(command) => blobs::execute(&client, command, env, &folder),
         Command::Clouds(command) => clouds::execute(&client, command, env, input),

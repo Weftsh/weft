@@ -90,8 +90,9 @@ const NEON_RUNTIME: RuntimeSpec = RuntimeSpec {
     health: HealthCheck::Tcp { port: 5432 },
 };
 
-/// Built at first use so catalog construction runs once. Self-Hosted Neon is Available; the rest are
-/// roadmap slots for follow-on PRs.
+/// Built at first use so catalog construction runs once. Self-Hosted Neon is Coming Soon until Phase 2
+/// wires the agent runtime and live BYO-S3 `pg_dump`/`pg_restore` (decision 0214); runtime metadata stays
+/// so Phase 2 can flip status to Available without reshaping the entry.
 pub fn catalog_entries() -> &'static [ServiceTemplate] {
     use std::sync::OnceLock;
     static ENTRIES: OnceLock<Vec<ServiceTemplate>> = OnceLock::new();
@@ -113,7 +114,7 @@ fn build_catalog() -> Vec<ServiceTemplate> {
         name: "Self-Hosted Neon",
         summary: "Postgres on your server with auto-wired DATABASE_URL and BYO-S3 backup & one-click restore",
         category: Category::Database,
-        status: TemplateStatus::Available,
+        status: TemplateStatus::ComingSoon,
         runtime: Some(NEON_RUNTIME),
         config: NEON_CONFIG,
         exports: NEON_EXPORTS,

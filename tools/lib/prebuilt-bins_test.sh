@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Smoke check for tools/lib/prebuilt-bins.sh (decision 0214): --also names are required on the
+# Smoke check for tools/lib/prebuilt-bins.sh (decision 0208): --also names are required on the
 # WEFT_BIN_DIR path, not only when building locally.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

@@ -1,7 +1,7 @@
 "use client";
 
-// A one-field name form with submit: used by Networks and Marketplace (decision 0214) so the same layout is not
-// copied. The caller runs the create/provision operation and reports success through `done`.
+// A one-field name form with submit: used by Networks (and Marketplace provision once a template is Available)
+// so the same layout is not copied. The caller runs the create/provision operation and reports success through `done`.
 
 import { Button, Notice, TextField } from "@weft/ui";
 import { useState, type FormEvent } from "react";

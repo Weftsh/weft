@@ -4,20 +4,21 @@ use crate::env::EnvTarget;
 use crate::ids::{ProjectId, ServiceId, TeamId};
 
 #[test]
-fn catalog_ships_neon_available_and_roadmap_coming_soon() {
+fn catalog_ships_neon_coming_soon_with_runtime_ready_for_phase_two() {
     let entries = catalog_entries();
     let neon = catalog_entry(&TemplateId::parse("neon").unwrap()).expect("neon");
-    assert_eq!(neon.status, TemplateStatus::Available);
+    assert_eq!(neon.status, TemplateStatus::ComingSoon);
     assert_eq!(neon.backup, BackupCapability::FULL);
     assert!(neon.exports.iter().any(|e| e.name == "DATABASE_URL"));
     assert!(neon.runtime.is_some());
+    assert!(neon.recommended);
 
     let svix = catalog_entry(&TemplateId::parse("svix").unwrap()).expect("svix");
     assert_eq!(svix.status, TemplateStatus::ComingSoon);
     assert!(svix.recommended);
 
     assert!(entries.len() >= 20);
-    assert!(entries.iter().filter(|e| e.status == TemplateStatus::Available).count() >= 1);
+    assert_eq!(entries.iter().filter(|e| e.status == TemplateStatus::Available).count(), 0);
 }
 
 #[test]

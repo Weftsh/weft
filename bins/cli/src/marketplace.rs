@@ -1,4 +1,6 @@
-//! `weft marketplace` (decision 0214): curated services on the team's servers, Self-Hosted Neon first.
+//! `weft marketplace` (decision 0214): curated services on the team's servers.
+
+use std::io::BufRead;
 
 use weft_contracts::{
     ApiError, LinkMarketplaceService, MarketplaceBackupConfigBody, MarketplaceBackupView,
@@ -9,6 +11,8 @@ use weft_contracts::{
 use crate::args::MarketplaceCommand;
 use crate::client::{Client, segment};
 use crate::done::Done;
+
+pub(crate) const BACKUP_SECRET_VARIABLE: &str = "WEFT_BACKUP_SECRET";
 
 /// What `weft marketplace` did.
 #[derive(Debug)]
@@ -26,7 +30,12 @@ pub(crate) enum MarketplaceDone {
     Restoring(MarketplaceBackupView),
 }
 
-pub(crate) fn execute(client: &Client, command: MarketplaceCommand) -> Result<Done, ApiError> {
+pub(crate) fn execute(
+    client: &Client,
+    command: MarketplaceCommand,
+    env: &impl Fn(&str) -> Option<String>,
+    input: &mut dyn BufRead,
+) -> Result<Done, ApiError> {
     let path = |service: &str, rest: &str| format!("/v1/marketplace/services/{}{rest}", segment(service));
     let done = match command {
         MarketplaceCommand::Catalog => MarketplaceDone::Catalog(client.get("/v1/marketplace/catalog")?),
@@ -48,18 +57,31 @@ pub(crate) fn execute(client: &Client, command: MarketplaceCommand) -> Result<Do
             }
             MarketplaceDone::Unlinked(client.delete(&url)?)
         }
-        MarketplaceCommand::BackupConfig(args) => MarketplaceDone::BackupConfigured(client.put(
-            &path(&args.service, "/backup"),
-            &MarketplaceBackupConfigBody {
-                endpoint: args.endpoint,
-                region: args.region,
-                bucket: args.bucket,
-                access_key: args.access_key,
-                secret: args.secret,
-                prefix: args.prefix,
-                schedule: args.schedule,
-            },
-        )?),
+        MarketplaceCommand::BackupConfig(args) => {
+            let secret = if args.secret_stdin || env(BACKUP_SECRET_VARIABLE).is_some() {
+                crate::secret::password(env, BACKUP_SECRET_VARIABLE, input, "S3 secret")?
+            } else {
+                return Err(ApiError::new(
+                    weft_contracts::ErrorCode::InvalidInput,
+                    format!(
+                        "no S3 secret: set {BACKUP_SECRET_VARIABLE}, or pass --secret-stdin and pipe it in \
+                         (never on the command line)"
+                    ),
+                ));
+            };
+            MarketplaceDone::BackupConfigured(client.put(
+                &path(&args.service, "/backup"),
+                &MarketplaceBackupConfigBody {
+                    endpoint: args.endpoint,
+                    region: args.region,
+                    bucket: args.bucket,
+                    access_key: args.access_key,
+                    secret,
+                    prefix: args.prefix,
+                    schedule: args.schedule,
+                },
+            )?)
+        }
         MarketplaceCommand::Backup { service } => {
             MarketplaceDone::BackupStarted(client.post(&path(&service, "/backups"), &serde_json::json!({}))?)
         }
@@ -92,9 +114,7 @@ pub(crate) fn json(done: &MarketplaceDone) -> serde_json::Result<String> {
 
 pub(crate) fn text(done: &MarketplaceDone) -> String {
     match done {
-        MarketplaceDone::Catalog(list) if list.is_empty() => {
-            "No marketplace templates.".to_owned()
-        }
+        MarketplaceDone::Catalog(list) if list.is_empty() => "No marketplace templates.".to_owned(),
         MarketplaceDone::Catalog(list) => list
             .iter()
             .map(|item| {
@@ -104,7 +124,8 @@ pub(crate) fn text(done: &MarketplaceDone) -> String {
             .collect::<Vec<_>>()
             .join("\n"),
         MarketplaceDone::Listed(list) if list.is_empty() => {
-            "No marketplace services. Provision Self-Hosted Neon with `weft marketplace provision neon <name>`."
+            "No marketplace services. Browse the catalog with `weft marketplace catalog` \
+             (Self-Hosted Neon is Coming soon until Phase 2)."
                 .to_owned()
         }
         MarketplaceDone::Listed(list) => list

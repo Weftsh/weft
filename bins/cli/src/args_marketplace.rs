@@ -1,5 +1,5 @@
-//! `weft marketplace` (decision 0214): browse curated templates, provision Self-Hosted Neon, link
-//! projects (auto-wired env vars), and BYO-S3 backup & one-click restore.
+//! `weft marketplace` (decision 0214): browse curated templates, provision Available ones when the
+//! catalog flips them, link projects (auto-wired env vars), and BYO-S3 backup & one-click restore.
 
 use std::fmt;
 
@@ -16,9 +16,9 @@ pub enum MarketplaceCommand {
         /// The marketplace service's name
         service: String,
     },
-    /// Provision an Available marketplace template (Self-Hosted Neon) on the team
+    /// Provision an Available marketplace template on the team
     Provision {
-        /// Catalog id, such as neon
+        /// Catalog id, such as neon once Phase 2 marks it Available
         template: String,
         /// Lowercase letters, digits and hyphens, up to 30
         name: String,
@@ -69,7 +69,8 @@ pub enum MarketplaceCommand {
     },
 }
 
-/// BYO-S3 backup credentials on the CLI. Debug omits `access_key` and `secret`.
+/// BYO-S3 backup credentials on the CLI. The secret is never an argv: set `WEFT_BACKUP_SECRET` or
+/// pipe one line (`--secret-stdin`). Debug omits `access_key`.
 #[derive(Clone, PartialEq, Eq, Args)]
 pub struct BackupConfigArgs {
     /// The marketplace service's name
@@ -82,8 +83,9 @@ pub struct BackupConfigArgs {
     pub bucket: String,
     /// Access key id
     pub access_key: String,
-    /// Secret access key
-    pub secret: String,
+    /// Read the secret from WEFT_BACKUP_SECRET or one piped line (never an argument)
+    #[arg(long)]
+    pub secret_stdin: bool,
     /// Optional object prefix
     #[arg(long)]
     pub prefix: Option<String>,
@@ -101,6 +103,7 @@ impl fmt::Debug for BackupConfigArgs {
             .field("bucket", &self.bucket)
             .field("prefix", &self.prefix)
             .field("schedule", &self.schedule)
+            .field("secret_stdin", &self.secret_stdin)
             .finish_non_exhaustive()
     }
 }

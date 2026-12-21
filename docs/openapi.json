@@ -6601,7 +6601,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Provision an Available marketplace template (Self-Hosted Neon) on the team",
+        "summary": "Provision an Available marketplace template on the team",
         "tags": [
           "marketplace"
         ],

@@ -68,18 +68,25 @@ fn read_service(
     })
 }
 
-async fn load_links(
-    tx: &mut Transaction<'_, Postgres>,
+async fn load_links_on(
+    executor: impl sqlx::Executor<'_, Database = Postgres>,
     service: &ServiceId,
 ) -> Result<BTreeSet<MarketplaceLink>, MarketplaceStoreError> {
     let rows: Vec<LinkRow> = sqlx::query_as(
         "SELECT service, project, target FROM marketplace_links WHERE service = $1 ORDER BY project, target",
     )
     .bind(service.as_str())
-    .fetch_all(&mut **tx)
+    .fetch_all(executor)
     .await
     .map_err(unavailable)?;
     rows.into_iter().map(read_link).map(|r| r.map(|(_, link)| link)).collect()
+}
+
+async fn load_links(
+    tx: &mut Transaction<'_, Postgres>,
+    service: &ServiceId,
+) -> Result<BTreeSet<MarketplaceLink>, MarketplaceStoreError> {
+    load_links_on(&mut **tx, service).await
 }
 
 async fn write_links(
@@ -193,22 +200,20 @@ impl MarketplaceStore for PgStores {
         team: &TeamId,
         name: &MarketplaceName,
     ) -> Result<Option<MarketplaceService>, MarketplaceStoreError> {
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
         let row: Option<ServiceRow> = sqlx::query_as(
             "SELECT id, team, name, template, status, server, port, sealed_password, detail, created_at \
-             FROM marketplace_services WHERE team = $1 AND name = $2 FOR UPDATE",
+             FROM marketplace_services WHERE team = $1 AND name = $2",
         )
         .bind(team.as_str())
         .bind(name.as_str())
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&self.pool)
         .await
         .map_err(unavailable)?;
         let Some(row) = row else {
             return Ok(None);
         };
         let id = ServiceId::parse(&row.0).map_err(|e| bad(&e))?;
-        let links = load_links(&mut tx, &id).await?;
-        tx.commit().await.map_err(unavailable)?;
+        let links = load_links_on(&self.pool, &id).await?;
         Ok(Some(read_service(row, links)?))
     }
 
@@ -229,9 +234,7 @@ impl MarketplaceStore for PgStores {
         let Some(row) = row else {
             return Ok(None);
         };
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        let links = load_links(&mut tx, id).await?;
-        tx.commit().await.map_err(unavailable)?;
+        let links = load_links_on(&self.pool, id).await?;
         Ok(Some(read_service(row, links)?))
     }
 
@@ -332,6 +335,13 @@ impl MarketplaceStore for PgStores {
         crate::marketplace_backups::backup_config(self, service).await
     }
 
+    async fn backup_configured_ids(
+        &self,
+        team: &TeamId,
+    ) -> Result<std::collections::BTreeSet<ServiceId>, MarketplaceStoreError> {
+        crate::marketplace_backups::backup_configured_ids(self, team).await
+    }
+
     async fn clear_backup_config(&self, service: &ServiceId) -> Result<bool, MarketplaceStoreError> {
         crate::marketplace_backups::clear_backup_config(self, service).await
     }
@@ -346,13 +356,12 @@ impl MarketplaceStore for PgStores {
 
     async fn update_backup(
         &self,
+        team: &TeamId,
+        service: &ServiceId,
         id: &BackupId,
-        status: BackupStatus,
-        bytes: Option<u64>,
-        finished_at: Option<Timestamp>,
-        detail: Option<String>,
+        update: weft_domain::marketplace::BackupUpdate,
     ) -> Result<Option<BackupRecord>, MarketplaceStoreError> {
-        crate::marketplace_backups::update_backup(self, id, status, bytes, finished_at, detail).await
+        crate::marketplace_backups::update_backup(self, team, service, id, update).await
     }
 
     async fn find_backup(

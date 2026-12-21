@@ -3,10 +3,12 @@
 
 use std::future::Future;
 
+use std::collections::BTreeSet;
+
 use weft_domain::marketplace::{
-    BackupRecord, BackupStatus, MarketplaceBackupConfig, MarketplaceName, MarketplaceService, ServiceChange,
+    BackupRecord, BackupUpdate, MarketplaceBackupConfig, MarketplaceName, MarketplaceService, ServiceChange,
 };
-use weft_domain::{BackupId, ServiceId, TeamId, Timestamp};
+use weft_domain::{BackupId, ServiceId, TeamId};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum MarketplaceStoreError {
@@ -70,6 +72,12 @@ pub trait MarketplaceStore: Send + Sync {
         service: &ServiceId,
     ) -> impl Future<Output = Result<Option<MarketplaceBackupConfig>, MarketplaceStoreError>> + Send;
 
+    /// Service ids on `team` that have BYO-S3 backup credentials configured (for list without N+1).
+    fn backup_configured_ids(
+        &self,
+        team: &TeamId,
+    ) -> impl Future<Output = Result<BTreeSet<ServiceId>, MarketplaceStoreError>> + Send;
+
     fn clear_backup_config(
         &self,
         service: &ServiceId,
@@ -87,11 +95,10 @@ pub trait MarketplaceStore: Send + Sync {
 
     fn update_backup(
         &self,
+        team: &TeamId,
+        service: &ServiceId,
         id: &BackupId,
-        status: BackupStatus,
-        bytes: Option<u64>,
-        finished_at: Option<Timestamp>,
-        detail: Option<String>,
+        update: BackupUpdate,
     ) -> impl Future<Output = Result<Option<BackupRecord>, MarketplaceStoreError>> + Send;
 
     fn find_backup(

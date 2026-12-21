@@ -1,5 +1,5 @@
 # Shared by the heavy-suite scripts: use release binaries from WEFT_BIN_DIR when a prep job built them
-# once (decision 0214), otherwise build the named packages into CARGO_TARGET_DIR/release.
+# once (decision 0208), otherwise build the named packages into CARGO_TARGET_DIR/release.
 #
 # Usage (from a suite script after ROOT and CARGO_TARGET_DIR are set):
 #   # shellcheck source=tools/lib/prebuilt-bins.sh

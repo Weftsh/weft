@@ -1,4 +1,4 @@
-//! `marketplace.*` (decision 0214): browse the catalog, provision Self-Hosted Neon, link projects
+//! `marketplace.*` (decision 0214): browse the catalog, provision Available templates, link projects
 //! (auto-wired env vars), and BYO-S3 backup & one-click restore.
 
 use axum::extract::rejection::{JsonRejection, QueryRejection};

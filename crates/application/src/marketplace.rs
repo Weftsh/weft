@@ -18,6 +18,8 @@ use crate::env_vars::EnvVars;
 mod marketplace_error;
 #[path = "marketplace_types.rs"]
 mod marketplace_types;
+#[path = "marketplace_wiring.rs"]
+mod marketplace_wiring;
 pub use marketplace_error::MarketplaceError;
 pub use marketplace_types::{CatalogItem, ConfigureBackup, ShownService};
 
@@ -50,11 +52,19 @@ where
 
     pub async fn list(&self, team: &TeamId) -> Result<Vec<ShownService>, MarketplaceError> {
         let services = self.services.of_team(team).await?;
-        let mut shown = Vec::with_capacity(services.len());
-        for service in services {
-            shown.push(self.shown(team, service).await?);
-        }
-        Ok(shown)
+        let projects = self
+            .projects
+            .list(team)
+            .await
+            .map_err(|e: ProjectStoreError| MarketplaceError::Unavailable(e.to_string()))?;
+        let backed = self.services.backup_configured_ids(team).await?;
+        Ok(services
+            .into_iter()
+            .map(|service| {
+                let has_backup_config = backed.contains(&service.id);
+                Self::shown_with(&projects, service, has_backup_config)
+            })
+            .collect())
     }
 
     pub async fn show(&self, team: &TeamId, name: &str) -> Result<ShownService, MarketplaceError> {
@@ -99,7 +109,16 @@ where
     }
 
     pub async fn delete(&self, team: &TeamId, name: &str) -> Result<bool, MarketplaceError> {
-        Ok(self.services.delete(team, &MarketplaceName::parse(name)?).await?)
+        let parsed = MarketplaceName::parse(name)?;
+        let Some(service) = self.services.find(team, &parsed).await? else {
+            return Ok(false);
+        };
+        let links = service.links.iter().cloned().collect::<Vec<_>>();
+        if !self.services.delete(team, &parsed).await? {
+            return Ok(false);
+        }
+        self.clear_exports_for_links(&service, links).await?;
+        Ok(true)
     }
 
     pub async fn link(
@@ -138,19 +157,21 @@ where
         let project = self.project(team, project).await?;
         let targets = parse_targets(targets)?;
         let service = self.require(team, name).await?;
-        let entry = catalog_entry(&service.template);
-        let env = EnvVars { store: self.env, sealer: self.sealer, clock: self.clock };
-        for target in targets {
+        let removing = Self::linked_targets_for(&service, &project.id, &targets);
+        if removing.is_empty() {
+            return self.show(team, name).await;
+        }
+        for target in &removing {
             self.services
-                .change(team, &service.name, ServiceChange::Unlink { project: project.id.clone(), target })
+                .change(
+                    team,
+                    &service.name,
+                    ServiceChange::Unlink { project: project.id.clone(), target: *target },
+                )
                 .await?
                 .ok_or_else(|| MarketplaceError::NoService(name.to_owned()))?;
         }
-        if let Some(entry) = entry {
-            for export in entry.exports {
-                let _ = env.unset(&project.id, export.name).await?;
-            }
-        }
+        self.clear_exports_for_targets(&service, &project.id, &removing).await?;
         self.show(team, name).await
     }
 
@@ -287,7 +308,17 @@ where
         let now = self.clock.now();
         let updated = self
             .services
-            .update_backup(backup_id, BackupStatus::Complete, Some(bytes), Some(now), None)
+            .update_backup(
+                team,
+                &service.id,
+                backup_id,
+                weft_domain::marketplace::BackupUpdate {
+                    status: BackupStatus::Complete,
+                    bytes: Some(bytes),
+                    finished_at: Some(now),
+                    detail: None,
+                },
+            )
             .await?
             .ok_or_else(|| MarketplaceError::NoBackupRecord(backup_id.to_string()))?;
         self.services.change(team, &service.name, ServiceChange::Status(ServiceStatus::Running)).await?;
@@ -306,50 +337,6 @@ where
             .await
             .map_err(|e: ProjectStoreError| MarketplaceError::Unavailable(e.to_string()))?
             .ok_or_else(|| MarketplaceError::NoProject(name.to_owned()))
-    }
-
-    async fn shown(
-        &self,
-        team: &TeamId,
-        service: MarketplaceService,
-    ) -> Result<ShownService, MarketplaceError> {
-        let projects = self
-            .projects
-            .list(team)
-            .await
-            .map_err(|e: ProjectStoreError| MarketplaceError::Unavailable(e.to_string()))?;
-        let mut names: Vec<ProjectSlug> = service
-            .links
-            .iter()
-            .filter_map(|link| projects.iter().find(|p| p.id == link.project).map(|p| p.name.clone()))
-            .collect();
-        names.sort();
-        names.dedup();
-        let has_backup_config = self.services.backup_config(&service.id).await?.is_some();
-        Ok(ShownService { service, projects: names, has_backup_config })
-    }
-
-    fn exports_for(
-        &self,
-        service: &MarketplaceService,
-    ) -> Result<Vec<weft_domain::marketplace::ExportedEnv>, MarketplaceError> {
-        let entry = catalog_entry(&service.template)
-            .ok_or_else(|| MarketplaceError::UnknownTemplate(service.template.to_string()))?;
-        let password = self
-            .sealer
-            .open(&service.sealed_password, &password_context(&service.id))
-            .map_err(|_| MarketplaceError::Sealed)?;
-        let port = service.port.unwrap_or(5432);
-        let mut out = Vec::new();
-        for export in entry.exports {
-            let value = if export.name == "DATABASE_URL" {
-                MarketplaceService::postgres_url("weft", &password, "127.0.0.1", port, "neondb")
-            } else {
-                continue;
-            };
-            out.push(weft_domain::marketplace::ExportedEnv { name: export.name.to_owned(), value });
-        }
-        Ok(out)
     }
 }
 pub fn password_context(service: &ServiceId) -> String {

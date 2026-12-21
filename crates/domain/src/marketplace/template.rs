@@ -91,6 +91,6 @@ pub struct ServiceTemplate {
     pub config: &'static [ConfigField],
     pub exports: &'static [EnvExport],
     pub backup: BackupCapability,
-    /// Recommended when true (e.g. Svix for webhooks). Never used for relationship disclosure.
+    /// Highlights a recommended default for its category.
     pub recommended: bool,
 }

@@ -1,13 +1,13 @@
 //! In-memory `MarketplaceStore` (decision 0214).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 use weft_domain::marketplace::{
-    BackupRecord, BackupStatus, MAX_BACKUPS_KEPT, MAX_SERVICES, MarketplaceBackupConfig, MarketplaceName,
+    BackupRecord, MAX_BACKUPS_KEPT, MAX_SERVICES, MarketplaceBackupConfig, MarketplaceName,
     MarketplaceService, ServiceChange,
 };
-use weft_domain::{BackupId, ServiceId, TeamId, Timestamp};
+use weft_domain::{BackupId, ServiceId, TeamId};
 use weft_ports::{MarketplaceStore, MarketplaceStoreError};
 
 use crate::lock;
@@ -99,6 +99,17 @@ impl MarketplaceStore for MemoryMarketplace {
         Ok(lock(&self.backup_configs).get(service).cloned())
     }
 
+    async fn backup_configured_ids(
+        &self,
+        team: &TeamId,
+    ) -> Result<BTreeSet<ServiceId>, MarketplaceStoreError> {
+        Ok(lock(&self.backup_configs)
+            .values()
+            .filter(|c| &c.team == team)
+            .map(|c| c.service.clone())
+            .collect())
+    }
+
     async fn clear_backup_config(&self, service: &ServiceId) -> Result<bool, MarketplaceStoreError> {
         Ok(lock(&self.backup_configs).remove(service).is_some())
     }
@@ -117,23 +128,24 @@ impl MarketplaceStore for MemoryMarketplace {
 
     async fn update_backup(
         &self,
+        team: &TeamId,
+        service: &ServiceId,
         id: &BackupId,
-        status: BackupStatus,
-        bytes: Option<u64>,
-        finished_at: Option<Timestamp>,
-        detail: Option<String>,
+        update: weft_domain::marketplace::BackupUpdate,
     ) -> Result<Option<BackupRecord>, MarketplaceStoreError> {
         let mut backups = lock(&self.backups);
-        for list in backups.values_mut() {
-            if let Some(backup) = list.iter_mut().find(|b| &b.id == id) {
-                backup.status = status;
-                backup.bytes = bytes;
-                backup.finished_at = finished_at;
-                backup.detail = detail;
-                return Ok(Some(backup.clone()));
-            }
-        }
-        Ok(None)
+        let Some(list) = backups.get_mut(service) else {
+            return Ok(None);
+        };
+        let Some(backup) = list.iter_mut().find(|b| &b.id == id && &b.team == team && &b.service == service)
+        else {
+            return Ok(None);
+        };
+        backup.status = update.status;
+        backup.bytes = update.bytes;
+        backup.finished_at = update.finished_at;
+        backup.detail = update.detail;
+        Ok(Some(backup.clone()))
     }
 
     async fn find_backup(

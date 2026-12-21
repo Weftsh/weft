@@ -17,7 +17,7 @@ GET /v1/marketplace/catalog
     "id": "neon",
     "name": "Self-Hosted Neon",
     "recommended": true,
-    "status": "available",
+    "status": "coming_soon",
     "summary": "Postgres on your server with auto-wired DATABASE_URL and BYO-S3 backup & one-click restore"
   },
   {

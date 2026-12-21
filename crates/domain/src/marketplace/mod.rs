@@ -10,7 +10,9 @@ mod name;
 mod status;
 mod template;
 
-pub use backup::{BackupCapability, BackupRecord, BackupStatus, MAX_BACKUPS_KEPT, MarketplaceBackupConfig};
+pub use backup::{
+    BackupCapability, BackupRecord, BackupStatus, BackupUpdate, MAX_BACKUPS_KEPT, MarketplaceBackupConfig,
+};
 pub use catalog::{Category, TemplateStatus, catalog, catalog_entries, catalog_entry};
 pub use instance::{ExportedEnv, MarketplaceLink, MarketplaceService, ServiceChange};
 pub use name::{MAX_SERVICE_NAME_LEN, MAX_SERVICES, MarketplaceName, MarketplaceNameError};
