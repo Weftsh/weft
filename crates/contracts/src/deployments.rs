@@ -70,6 +70,12 @@ pub struct DeploymentView {
     pub branch: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commit: Option<String>,
+    /// The commit's subject line (first line of its message), when known (decision 0199).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit_title: Option<String>,
+    /// The rest of the commit message after the subject, when there is one (decision 0199).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit_body: Option<String>,
     pub status: DeploymentStatus,
     /// Why the build failed, when it did: the command, how it ended, the end of its output.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -141,10 +147,19 @@ pub struct Domains {
 impl DeploymentView {
     pub fn of(project: &Project, revision: &Revision, production: bool, domains: &Domains) -> Self {
         let status = DeploymentStatus::from(revision.status);
+        let (commit_title, commit_body) = match revision.commit_message.as_deref() {
+            Some(message) => (
+                Some(weft_domain::commit_title(message).to_owned()),
+                weft_domain::commit_body(message).map(str::to_owned),
+            ),
+            None => (None, None),
+        };
         let mut view = Self {
             id: revision.id.to_string(),
             branch: revision.branch.clone(),
             commit: revision.commit.clone(),
+            commit_title,
+            commit_body,
             status,
             error: revision.failure.clone().filter(|_| revision.status != RevisionStatus::Skipped),
             skipped: revision.failure.clone().filter(|_| revision.status == RevisionStatus::Skipped),

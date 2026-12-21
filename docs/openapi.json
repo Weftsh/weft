@@ -761,7 +761,7 @@
             ]
           },
           "firewall_tags": {
-            "description": "Tags every DigitalOcean droplet Weft makes for this team carries (`weft` and `weft-team-<slug>`), for Managed\nPostgres, Redis/Valkey and Cloud Firewall trusted sources; absent for other providers (decision 0199).",
+            "description": "Tags every DigitalOcean droplet Weft makes for this team carries (`weft` and `weft-team-<slug>`), for Managed\nPostgres, Redis/Valkey and Cloud Firewall trusted sources; absent for other providers (decision 0200).",
             "items": {
               "type": "string"
             },
@@ -982,6 +982,20 @@
             "type": "string"
           },
           "commit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "commit_body": {
+            "description": "The rest of the commit message after the subject, when there is one (decision 0199).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "commit_title": {
+            "description": "The commit's subject line (first line of its message), when known (decision 0199).",
             "type": [
               "string",
               "null"

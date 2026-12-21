@@ -43,6 +43,9 @@ struct Repository {
 
 #[derive(Debug, Deserialize)]
 struct HeadCommit {
+    /// The commit's whole message, when GitHub said one (decision 0199).
+    #[serde(default)]
+    message: Option<String>,
     #[serde(default)]
     author: Option<Author>,
 }
@@ -152,8 +155,9 @@ async fn push<S: Stores>(state: &AppState<S>, body: &[u8]) -> Result<(StatusCode
             held.push(json!({ "project": project.name.to_string(), "waits": why.to_string() }));
             continue;
         }
+        let message = push.head_commit.as_ref().and_then(|c| c.message.as_deref());
         if let Some((revision, _)) =
-            state.builds().deploy_push(&project, branch, &push.after, said.clone()).await?
+            state.builds().deploy_push(&project, branch, &push.after, said.clone(), message).await?
         {
             // Its build is queued: the team's held claims look again (decision 0043).
             state.changes.announce(Some(&project.team)).await;

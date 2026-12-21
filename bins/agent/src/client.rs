@@ -44,6 +44,8 @@ pub(crate) struct Ending {
     pub(crate) warnings: Vec<String>,
     /// The commit a build built.
     pub(crate) commit: Option<String>,
+    /// The commit's whole message, once the server had the code (decision 0199).
+    pub(crate) commit_message: Option<String>,
     /// Why a build was skipped (decision 0068).
     pub(crate) skipped: Option<String>,
     /// What a build runs (decision 0080).
@@ -177,7 +179,7 @@ impl Client {
         outcome: &Result<(), String>,
         ending: Ending,
     ) -> Result<(), ApiError> {
-        let Ending { warnings, commit, skipped, running, exit_code } = ending;
+        let Ending { warnings, commit, commit_message, skipped, running, exit_code } = ending;
         // A skipped build is not a succeeded one to a control plane that does not know skipping (decision 0068).
         let report = Report {
             server: self.server.clone(),
@@ -185,6 +187,7 @@ impl Client {
             detail: outcome.clone().err().or_else(|| skipped.clone()),
             warnings,
             commit,
+            commit_message,
             skipped,
             running,
             exit_code,

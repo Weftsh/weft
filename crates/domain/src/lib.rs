@@ -208,7 +208,7 @@ pub use cloud::{
     asked_size, raised,
 };
 pub use cloud_tag::{CLOUD_TAG, do_firewall_tags, sanitize_do_tag, team_do_tag};
-pub use commit_note::{COMMIT_NOTE_BYTES, CommitNote};
+pub use commit_note::{COMMIT_NOTE_BYTES, CommitNote, commit_body, commit_title, held_message};
 pub use connect::{
     Arch, ConnectionKey, RootAccess, ServerCheck, ServerConnection, ServerFacts, SshTarget, TargetError,
     check_server,

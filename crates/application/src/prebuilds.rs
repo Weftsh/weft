@@ -118,7 +118,7 @@ impl<
             return Ok(Some(job));
         }
         if let Some(why) = ahead.failed.get(&job.id) {
-            self.report(&job.id, server, BuildEnd::Failed(why.clone()), Vec::new(), None).await?;
+            self.report(&job.id, server, BuildEnd::Failed(why.clone()), Vec::new(), None, None).await?;
             return Ok(None);
         }
         let (project, revision) = (job.kind.app().0, job.kind.revision());
@@ -176,7 +176,9 @@ impl<
         };
         let deployments = self.deployments();
         match end {
-            Some(end) if waits => Ok(deployments.finish(project, revision, end, warnings, built).await?),
+            Some(end) if waits => {
+                Ok(deployments.finish(project, revision, end, warnings, built, None).await?)
+            }
             _ => Ok(deployments.find(project, revision).await?),
         }
     }

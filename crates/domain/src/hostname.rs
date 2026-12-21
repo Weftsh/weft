@@ -238,6 +238,7 @@ mod tests {
             branch: branch.to_owned(),
             environment: crate::env::EnvTarget::for_branch(branch, "main"),
             commit: None,
+            commit_message: None,
             status,
             failure: None,
             warnings: Vec::new(),

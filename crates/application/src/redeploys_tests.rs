@@ -36,7 +36,7 @@ impl World {
         let server = ServerId::parse("s1").unwrap();
         let job = block_on(self.builds().claim(&server, &TeamId::first(), |_| true)).unwrap().unwrap();
         let built = Some(commit.to_owned());
-        block_on(self.builds().report(&job.id, &server, BuildEnd::Ready, Vec::new(), built)).unwrap();
+        block_on(self.builds().report(&job.id, &server, BuildEnd::Ready, Vec::new(), built, None)).unwrap();
         self.clock.advance(Duration::from_secs(60));
         block_on(self.deployments.revision(&project().id, &revision.id)).unwrap().unwrap()
     }

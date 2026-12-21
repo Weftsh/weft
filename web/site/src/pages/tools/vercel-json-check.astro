@@ -286,7 +286,8 @@ import { NO_CARD, PAGES } from "../../content";
     word-break: break-word;
   }
 
-  .vj-columns li.empty {
+  /* Empty placeholders are built in the client script, so they need :global. */
+  .vj-columns :global(li.empty) {
     color: var(--muted);
     font-style: italic;
   }

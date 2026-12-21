@@ -239,7 +239,7 @@ pub(super) async fn project_with_builds(builds: &[(&str, bool)]) -> (Router, Vec
         } else {
             weft_domain::BuildEnd::Failed("`npm run build` exited with 1".to_owned())
         };
-        state.deployments().finish(&project.id, &id, outcome, Vec::new(), None).await.unwrap();
+        state.deployments().finish(&project.id, &id, outcome, Vec::new(), None, None).await.unwrap();
         ids.push(id.to_string());
     }
     (app, ids)

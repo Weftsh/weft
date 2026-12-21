@@ -5,7 +5,7 @@
 
 use weft_domain::{
     AliasError, BuildEnd, EnvTarget, GitHubIds, Project, ProjectId, RefError, Revision, RevisionId,
-    RevisionStatus, Running, SmokeTest, StatusChangeRefused, check_branch, check_commit,
+    RevisionStatus, Running, SmokeTest, StatusChangeRefused, check_branch, check_commit, held_message,
 };
 use weft_ports::{Clock, DeploymentStore, DeploymentStoreError, Ids, Standing};
 
@@ -70,7 +70,7 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
         branch: &str,
         commit: Option<String>,
     ) -> Result<Revision, DeployError> {
-        self.start_as(project, branch, commit, self.next_id()?, None).await
+        self.start_as(project, branch, commit, self.next_id()?, None, None).await
     }
 
     /// A new revision's id.
@@ -79,7 +79,7 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
     }
 
     /// Starts a deploy of `branch` as the revision `id`, made beforehand (a folder's upload is marked with it first),
-    /// with what GitHub said of it (decision 0142).
+    /// with what GitHub said of it (decision 0142) and its commit's message when known (decision 0199).
     pub(crate) async fn start_as(
         &self,
         project: &Project,
@@ -87,14 +87,17 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
         commit: Option<String>,
         id: RevisionId,
         github: Option<GitHubIds>,
+        commit_message: Option<String>,
     ) -> Result<Revision, DeployError> {
         check(branch, commit.as_deref())?;
+        let commit_message = commit_message.map(|m| held_message(&m)).filter(|m| !m.is_empty());
         let revision = Revision {
             id,
             project: project.id.clone(),
             branch: branch.to_owned(),
             environment: project.environment_for(branch),
             commit,
+            commit_message,
             status: RevisionStatus::Building,
             failure: None,
             warnings: Vec::new(),
@@ -133,6 +136,7 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
         end: BuildEnd,
         warnings: Vec<String>,
         built: Option<String>,
+        commit_message: Option<String>,
     ) -> Result<Revision, DeployError> {
         let mut found = self.find(project, revision).await?;
         let to = end.status();
@@ -146,6 +150,9 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
         // git could take for an option, and never in place of the commit the deploy named.
         let built = built.filter(|commit| check_commit(commit).is_ok());
         found.commit = found.commit.take().or(built);
+        // The commit's message, once the server (or a push) said it; never in place of one already kept.
+        let message = commit_message.map(|m| held_message(&m)).filter(|m| !m.is_empty());
+        found.commit_message = found.commit_message.take().or(message);
         self.store
             .set_status(
                 project,
@@ -154,6 +161,7 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
                 found.failure.clone(),
                 found.warnings.clone(),
                 found.commit.clone(),
+                found.commit_message.clone(),
             )
             .await?;
         // Production's as it was deployed, whatever the project's branch is now (decision 0065).

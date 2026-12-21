@@ -32,7 +32,7 @@ impl From<Written> for CommitNote {
 impl CommitNote {
     /// `message` with no space at its end, as GitHub gives it, and `author`, each held.
     pub fn new(message: &str, author: &str) -> Self {
-        Self { message: held(message.trim_end()), author: held(author.trim()) }
+        Self { message: held_message(message), author: held(author.trim()) }
     }
 
     pub fn message(&self) -> &str {
@@ -42,6 +42,36 @@ impl CommitNote {
     pub fn author(&self) -> &str {
         &self.author
     }
+
+    /// The subject line: the first line of the message.
+    pub fn title(&self) -> &str {
+        commit_title(&self.message)
+    }
+
+    /// The description after the subject, when there is one (everything after the first line, with a leading blank
+    /// line dropped).
+    pub fn body(&self) -> Option<&str> {
+        commit_body(&self.message)
+    }
+}
+
+/// A commit message held as [`CommitNote`] holds one: trailing space gone, NULs dropped, cut within
+/// [`COMMIT_NOTE_BYTES`].
+pub fn held_message(message: &str) -> String {
+    held(message.trim_end())
+}
+
+/// The subject line of a held commit message: its first line.
+pub fn commit_title(message: &str) -> &str {
+    message.split('\n').next().unwrap_or(message)
+}
+
+/// The body of a held commit message: everything after the first line, with a leading blank line dropped; none when
+/// empty.
+pub fn commit_body(message: &str) -> Option<&str> {
+    let rest = message.split_once('\n')?.1;
+    let body = rest.strip_prefix('\n').unwrap_or(rest).trim_end();
+    (!body.is_empty()).then_some(body)
 }
 
 /// `text` without its NULs, cut at the last whole character within [`COMMIT_NOTE_BYTES`].
@@ -89,5 +119,17 @@ mod tests {
         assert_eq!(read, CommitNote::new("ab", "Ada"));
         let written = serde_json::to_string(&CommitNote::new("Fix", "Ada")).unwrap();
         assert_eq!(written, r#"{"message":"Fix","author":"Ada"}"#);
+    }
+
+    #[test]
+    fn splits_a_message_into_its_title_and_body() {
+        let note = CommitNote::new("Fix the cart\n\nIt dropped the last item.\n", "Ada");
+        assert_eq!(note.title(), "Fix the cart");
+        assert_eq!(note.body(), Some("It dropped the last item."));
+        let title_only = CommitNote::new("Fix the cart\n", "Ada");
+        assert_eq!((title_only.title(), title_only.body()), ("Fix the cart", None));
+        assert_eq!(commit_title("one line"), "one line");
+        assert_eq!(commit_body("one line"), None);
+        assert_eq!(commit_body("title\nbody without a blank line"), Some("body without a blank line"));
     }
 }

@@ -1,4 +1,4 @@
-//! Per-team DigitalOcean tags on droplets Weft makes (decision 0199): one tag every droplet carries so Managed
+//! Per-team DigitalOcean tags on droplets Weft makes (decision 0200): one tag every droplet carries so Managed
 //! Postgres, Redis/Valkey and Cloud Firewalls can trust the team's servers without listing each droplet id.
 
 use crate::ids::TeamId;

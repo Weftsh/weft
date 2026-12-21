@@ -96,7 +96,7 @@ async fn claim_one<S: Stores>(
         Err(error) => {
             // A build without its variables would go live misconfigured: it fails, saying which one.
             let failed = BuildEnd::Failed(error.to_string());
-            state.builds().report(&job.id, server, failed, Vec::new(), None).await?;
+            state.builds().report(&job.id, server, failed, Vec::new(), None, None).await?;
             return Ok(None);
         }
     };
@@ -268,7 +268,8 @@ pub(super) async fn report<S: Stores>(
         BuildEnd::Failed(why) => Some(why.clone()),
         BuildEnd::Ready | BuildEnd::Skipped(_) => None,
     };
-    let revision = state.builds().report(&job, &server, end, warnings, report.commit).await?;
+    let revision =
+        state.builds().report(&job, &server, end, warnings, report.commit, report.commit_message).await?;
     // What a ready build runs, for a person to see (decision 0080): the report was its lease holder's, or refused.
     if let Some(running) = report.running {
         state.deployments().describe(&revision.project, &revision.id, running).await?;

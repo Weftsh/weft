@@ -65,7 +65,7 @@ fn failed_on_s1(world: &World) {
     block_on(world.builds().deploy(&project(), "main", None)).unwrap();
     let job = block_on(world.builds().claim(&server("s1"), &TeamId::first(), |_| true)).unwrap().unwrap();
     let failed = BuildEnd::Failed("node: error while loading shared libraries: libatomic.so.1".to_owned());
-    block_on(world.builds().report(&job.id, &server("s1"), failed, Vec::new(), None)).unwrap();
+    block_on(world.builds().report(&job.id, &server("s1"), failed, Vec::new(), None, None)).unwrap();
 }
 
 fn drains_s1_onto_s2(world: &World) {
@@ -96,6 +96,7 @@ fn builds_a_deploy_of_an_app_with_nothing_routed_on_the_server_it_moves_to() {
         BuildEnd::Ready,
         Vec::new(),
         Some("c".repeat(40)),
+        None,
     ))
     .unwrap();
     assert_eq!(ready.id, again.id);

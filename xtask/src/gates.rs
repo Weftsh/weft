@@ -11,8 +11,8 @@ use crate::architecture::Architecture;
 use crate::metadata::{self, cargo};
 use crate::specs::Specs;
 use crate::{
-    Result, app_sdk, changelog, coverage, dashboard, map, migrations, rule_pack, rust_tests, scan, semgrep,
-    site, tlc, web_graph, web_lint, web_rules,
+    Result, app_sdk, astro_css, changelog, coverage, dashboard, map, migrations, rule_pack, rust_tests, scan,
+    semgrep, site, tlc, web_graph, web_lint, web_rules,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -168,6 +168,7 @@ pub(crate) fn static_checks(root: &Path) -> Result {
     problems.extend(scan::oversized_files(root, &files));
     problems.extend(scan::secrets(root, &files));
     problems.extend(web_rules::violations(root, &files));
+    problems.extend(astro_css::violations(root, &files));
     problems.extend(web_graph::violations(root, &files));
     problems.extend(crate::workflows::shape(root));
     problems.extend(crate::deploy_scripts::shape(root));

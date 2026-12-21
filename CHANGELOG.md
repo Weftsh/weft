@@ -10,7 +10,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - DigitalOcean droplets Weft makes carry a per-team tag `weft-team-<slug>` beside the existing `weft` tag, so
   Managed Postgres, Redis/Valkey and Cloud Firewall trusted sources can trust the team's servers as Weft scales
   them up and down. The Servers page and `clouds.list` show both tags for a connected DigitalOcean account, with
-  Copy buttons on the dashboard (decision 0199).
+  Copy buttons on the dashboard (decision 0200).
 
 ## 0.1.7 (2026-12-21)
 
@@ -24,6 +24,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Platform
 
+- Dockerfile builds no longer put Weft's `.weft-image` folder inside the Docker/Buildah build context: a
+  `COPY . .` (and prettier, eslint, tsc, or any whole-tree check after it) no longer sees Weft's own export
+  files and fails. The image filesystem is staged beside the checkout and moved into place only after the
+  build, for both git clones and folder-upload deploys.
 - The router looks up a custom domain in DNS before opening an ACME HTTP-01 order: while the name has no
   A/AAAA it waits and re-checks every 20 seconds without talking to Let's Encrypt, so pasting DNS records no
   longer burns the five failed validations per hour. Once DNS resolves it asks at once; real ACME refusals
@@ -43,6 +47,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Marketing site
 
+- The vercel.json checker's empty-column placeholders are italic again (scoped CSS now reaches the JS-built
+  `li.empty` nodes, same root cause as the calculator breakdown gap).
 - The Vercel → Weft calculator breakdown lines keep a clear gap between each label and its dollar amount on
   desktop and phone (Astro scoped styles now reach the JS-built list items).
 - Vercel bill → Weft savings calculator at `/tools/vercel-calculator`: live side-by-side estimate, shareable URL
@@ -64,6 +70,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Dashboard
 
+- Each deployment on the Deployments tab shows its commit subject beside the short SHA when known (from a GitHub
+  push's `head_commit.message`, or what the build server reported once it fetched the commit). When the commit has
+  a body beyond the subject, a Weft-styled control opens and closes that description inline. Older deployments
+  without a message render as before. The deployments API answers with optional `commit_title` and `commit_body`.
 - The New project GitHub repository picker rows are full-width left-aligned list lines again (WEF-83): `owner/name`
   flush left with ellipsis when narrow, private/branch badges flush right, dividers between rows, and hover /
   focus-visible / selected states on the warm cream surface. Button's `justify-center` is overridden on every

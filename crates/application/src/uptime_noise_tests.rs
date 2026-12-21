@@ -84,6 +84,7 @@ fn team_and_project_delay_and_deploy_pause() {
         branch: "main".to_owned(),
         environment: weft_domain::EnvTarget::Production,
         commit: None,
+        commit_message: None,
         status: RevisionStatus::Building,
         failure: None,
         warnings: Vec::new(),

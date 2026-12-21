@@ -67,6 +67,7 @@ fn builds_no_preview_for_a_server_its_production_spreads_to() {
         weft_domain::BuildEnd::Ready,
         Vec::new(),
         Some("d".repeat(40)),
+        None,
     ))
     .unwrap();
     let rebuilt = block_on(world.builds().rebuild(&project(), &preview.id, &server("s2"), "f1")).unwrap();

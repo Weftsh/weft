@@ -21,6 +21,7 @@ pub fn revision(id: &str, project_id: &str, status: RevisionStatus, at: u64) -> 
         branch: "main".to_owned(),
         environment: weft_domain::EnvTarget::Production,
         commit: Some("abc123".to_owned()),
+        commit_message: None,
         status,
         failure: None,
         warnings: Vec::new(),
@@ -57,12 +58,21 @@ pub async fn records_how_a_build_finished(store: &impl DeploymentStore) {
             None,
             warnings.clone(),
             built.clone(),
+            None,
         )
         .await
         .unwrap();
     let why = Some("`npm run build` exited with 1".to_owned());
     store
-        .set_status(&project("prj_a"), &rev("rev_2"), RevisionStatus::Failed, why.clone(), Vec::new(), None)
+        .set_status(
+            &project("prj_a"),
+            &rev("rev_2"),
+            RevisionStatus::Failed,
+            why.clone(),
+            Vec::new(),
+            None,
+            None,
+        )
         .await
         .unwrap();
     let found = store.revision(&project("prj_a"), &rev("rev_1")).await.unwrap().unwrap();
@@ -73,7 +83,7 @@ pub async fn records_how_a_build_finished(store: &impl DeploymentStore) {
     assert_eq!(found.commit, built, "the commit the build reports is kept");
     let other = Some("b".repeat(40));
     store
-        .set_status(&project("prj_a"), &rev("rev_1"), RevisionStatus::Ready, None, warnings, other)
+        .set_status(&project("prj_a"), &rev("rev_1"), RevisionStatus::Ready, None, warnings, other, None)
         .await
         .unwrap();
     let again = store.revision(&project("prj_a"), &rev("rev_1")).await.unwrap().unwrap();
@@ -90,13 +100,14 @@ pub async fn records_how_a_build_finished(store: &impl DeploymentStore) {
             skipped.clone(),
             Vec::new(),
             None,
+            None,
         )
         .await
         .unwrap();
     let found = store.revision(&project("prj_a"), &rev("rev_3")).await.unwrap().unwrap();
     assert_eq!((found.status, found.failure), (RevisionStatus::Skipped, skipped));
     let missing = store
-        .set_status(&project("prj_a"), &rev("rev_9"), RevisionStatus::Ready, None, Vec::new(), None)
+        .set_status(&project("prj_a"), &rev("rev_9"), RevisionStatus::Ready, None, Vec::new(), None, None)
         .await;
     assert_eq!(missing, Err(DeploymentStoreError::UnknownRevision(rev("rev_9"))));
 }

@@ -20,6 +20,7 @@ fn routed(project: &Project, branches: &[&str], live: Option<&str>) -> Routed {
             branch: (*branch).to_owned(),
             environment: EnvTarget::for_branch(branch, "main"),
             commit: None,
+            commit_message: None,
             status: RevisionStatus::Ready,
             failure: None,
             warnings: Vec::new(),

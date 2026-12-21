@@ -131,6 +131,10 @@ export interface Deployment {
   readonly id: string;
   readonly branch: string;
   readonly commit?: string;
+  /** The commit's subject line (first line of its message), when known. */
+  readonly commit_title?: string;
+  /** The rest of the commit message after the subject, when there is one. */
+  readonly commit_body?: string;
   readonly status: DeploymentStatus;
   readonly error?: string;
   /** What skipped it, when the project's own rules did (decision 0068). */

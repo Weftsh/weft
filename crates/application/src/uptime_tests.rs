@@ -100,6 +100,7 @@ impl World {
                 branch: "main".to_owned(),
                 environment: weft_domain::EnvTarget::Production,
                 commit: None,
+                commit_message: None,
                 status: RevisionStatus::Ready,
                 failure: None,
                 warnings: Vec::new(),

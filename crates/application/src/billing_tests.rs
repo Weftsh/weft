@@ -101,7 +101,8 @@ impl World {
         block_on(self.projects.create(project.clone())).unwrap();
         let deployments = Deployments { store: &self.deployments, ids: &self.ids, clock: &self.clock };
         let revision = block_on(deployments.start(&project, "main", None)).unwrap();
-        block_on(deployments.finish(&project.id, &revision.id, BuildEnd::Ready, Vec::new(), None)).unwrap();
+        block_on(deployments.finish(&project.id, &revision.id, BuildEnd::Ready, Vec::new(), None, None))
+            .unwrap();
     }
 
     fn checkout(&self) -> Result<Checkout, PlanError> {

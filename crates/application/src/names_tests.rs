@@ -89,6 +89,7 @@ impl World {
                 branch: (*branch).to_owned(),
                 environment: weft_domain::EnvTarget::for_branch(branch, "main"),
                 commit: None,
+                commit_message: None,
                 status: RevisionStatus::Ready,
                 failure: None,
                 warnings: Vec::new(),

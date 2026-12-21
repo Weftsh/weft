@@ -1,6 +1,6 @@
 "use client";
 
-// DigitalOcean firewall tags on a connected account (decision 0199): copyable tags for Managed Postgres,
+// DigitalOcean firewall tags on a connected account (decision 0200): copyable tags for Managed Postgres,
 // Redis/Valkey and Cloud Firewall trusted sources, so access survives Weft scaling servers up and down.
 
 import { Button } from "@weft/ui";

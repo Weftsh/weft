@@ -146,6 +146,9 @@ pub struct Report {
     /// The commit it built, once it had the code: a deploy of a branch learns which commit that was.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commit: Option<String>,
+    /// The commit's whole message, once it had the code (decision 0199): kept on the revision when it has none yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit_message: Option<String>,
     /// What skipped it, when the project's own rules did (decision 0068). `succeeded` is false beside it, and
     /// `detail` says the same, so a control plane from before skipped deploys fails it rather than put a build
     /// that was never made live.

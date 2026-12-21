@@ -279,11 +279,19 @@ async fn the_setup_url_links_nothing_until_github_says_who_is_signing_in() {
 
 /// A push as GitHub sends one, with what it says of the repository and the commit's author (decision 0142).
 fn push_by(branch: &str, login: &str) -> String {
+    push_with(branch, login, None)
+}
+
+fn push_with(branch: &str, login: &str, message: Option<&str>) -> String {
+    let mut head = json!({ "id": COMMIT, "author": { "name": "Ada Lovelace", "username": login } });
+    if let Some(message) = message {
+        head["message"] = json!(message);
+    }
     json!({
         "ref": format!("refs/heads/{branch}"),
         "after": COMMIT,
         "repository": { "full_name": "acme/shop", "id": 117_716_146 },
-        "head_commit": { "id": COMMIT, "author": { "name": "Ada Lovelace", "username": login } },
+        "head_commit": head,
     })
     .to_string()
 }
@@ -317,4 +325,20 @@ async fn a_login_not_in_githubs_shape_is_not_kept_and_with_no_code_host_no_pull_
     assert_eq!(deliver(&state, "push", &body, Some(&signature(SECRET, &body))).await.0, StatusCode::ACCEPTED);
     let repo_only = weft_domain::GitHubIds::new(Some(117_716_146), None, None);
     assert_eq!(github_of_newest(&state).await, Some(repo_only));
+}
+
+#[tokio::test]
+async fn a_push_keeps_the_head_commits_message_on_the_revision() {
+    let state = state().await;
+    let body = push_with("main", "Ada-L", Some("Fix the cart\n\nIt dropped the last item."));
+    assert_eq!(deliver(&state, "push", &body, Some(&signature(SECRET, &body))).await.0, StatusCode::ACCEPTED);
+    let project = state.projects().get(&weft_domain::TeamId::first(), "shop").await.unwrap();
+    let revision = state.deployments().list(&project.id).await.unwrap().revisions.remove(0);
+    assert_eq!(revision.commit_message.as_deref(), Some("Fix the cart\n\nIt dropped the last item."));
+    let listed = state.deployments().list(&project.id).await.unwrap();
+    let domains =
+        weft_contracts::Domains { platform: "weft.test".into(), previews: "preview.weft.test".into() };
+    let view = weft_contracts::DeploymentView::of(&project, &listed.revisions[0], false, &domains);
+    assert_eq!(view.commit_title.as_deref(), Some("Fix the cart"));
+    assert_eq!(view.commit_body.as_deref(), Some("It dropped the last item."));
 }

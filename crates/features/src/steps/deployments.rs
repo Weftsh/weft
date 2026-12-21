@@ -26,7 +26,7 @@ async fn report_latest(world: &Weft, succeeded: bool) {
     } else {
         weft_domain::BuildEnd::Failed("the build failed".to_owned())
     };
-    state.deployments().finish(&shop(world).await, &latest, outcome, Vec::new(), None).await.unwrap();
+    state.deployments().finish(&shop(world).await, &latest, outcome, Vec::new(), None, None).await.unwrap();
 }
 
 #[when("a server reports the latest build succeeded")]
@@ -94,7 +94,7 @@ async fn nth_build_succeeded(world: &mut Weft, n: usize) {
     let revision = nth(world, n).await;
     state
         .deployments()
-        .finish(&shop(world).await, &revision, weft_domain::BuildEnd::Ready, Vec::new(), None)
+        .finish(&shop(world).await, &revision, weft_domain::BuildEnd::Ready, Vec::new(), None, None)
         .await
         .unwrap();
 }
