@@ -2,6 +2,12 @@
 
 use super::*;
 
+/// One fresh database, as the store of a change and as the store of the activity log it is told in.
+async fn fresh_twice() -> ((PgStores, PgStores), ()) {
+    let (stores, ()) = fresh().await;
+    ((stores.clone(), stores), ())
+}
+
 weft_testkit::project_store_contract!(async fresh(), run);
 weft_testkit::account_store_contract!(async fresh(), run);
 weft_testkit::deployment_store_contract!(async fresh(), run);
@@ -23,7 +29,8 @@ weft_testkit::metric_store_contract!(async fresh(), run);
 weft_testkit::disk_write_store_contract!(async fresh(), run);
 weft_testkit::app_state_store_contract!(async fresh(), run);
 weft_testkit::hygiene_store_contract!(async fresh(), run);
-weft_testkit::uptime_store_contract!(async fresh(), run);
+weft_testkit::tells_of_servers_contract!(async fresh_twice(), run);
+weft_testkit::uptime_store_contract!(async fresh_twice(), run);
 weft_testkit::background_job_store_contract!(async fresh(), run);
 weft_testkit::domain_store_contract!(async fresh(), run);
 weft_testkit::bypass_store_contract!(async fresh(), run);

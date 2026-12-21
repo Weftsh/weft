@@ -13,7 +13,7 @@ use weft_ports::{
     DomainStore, EdgeStore, EnvStore, HygieneStore, IdempotencyStore, Ids, InstallKeyStore, JobQueue,
     KeyedRevisions, KeyedServers, LogStore, MarketplaceStore, MetricStore, MoveStore, NetworkStore,
     ProjectStore, ReferralStore, RolloutStore, SealedValues, Sealer, ServerStore, ShareLinkStore,
-    SpreadStore, StorageStore, UploadStore, UptimeStore, WebhookStore,
+    SpreadStore, StorageStore, TellsOfServers, TellsOfUptime, UploadStore, WebhookStore,
 };
 
 pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::DeleteProject {
@@ -28,6 +28,7 @@ pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::Delet
         + SealedValues
         + KeyedServers
         + InstallKeyStore
+        + TellsOfServers<Self::Activity>
         + 'static;
     type Env: EnvStore + SealedValues + 'static;
     type Logs: LogStore + 'static;
@@ -42,7 +43,7 @@ pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::Delet
     /// What each app did by the minute (decision 0054).
     type Metrics: MetricStore + 'static;
     /// Each production's uptime checks, standing and outages (decision 0055).
-    type Uptime: UptimeStore + 'static;
+    type Uptime: TellsOfUptime<Self::Activity> + 'static;
     /// Each project's background jobs and their deliveries (decision 0057).
     type BackgroundJobs: BackgroundJobStore + 'static;
     /// The agent rollout every control plane on the store shares (decision 0069).

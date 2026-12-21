@@ -48,10 +48,8 @@ pub enum AddedAddress {
 /// The outbox:
 /// - `record_alert` writes `entry` to its team's activity log and, when the team has a confirmed address, an alert
 ///   of it due at `entry.at`, both or neither.
-/// - `enqueue_alert` writes only an outbox row due at `due` (decision 0196): the activity log was written earlier,
-///   and the mail waits (offline debounce). Nothing when the team has no confirmed address.
-/// - `withdraw_unsent` drops outbox rows for `team` whose `what` starts with `what_prefix` and that no address has
-///   been mailed yet (a recovery inside the debounce window): how many it dropped.
+/// - An alert that waits, or that is taken back before it is mailed, is written with the change it is about (`Mail`,
+///   `TellsOfServers`, `TellsOfUptime`; decision 0196).
 /// - `note_incident` / `last_incident` keep when a connection incident for `incident_key` was last mailed, for the
 ///   flap cooldown (decision 0196).
 /// - `claim_alerts` hands out up to `limit` alerts due at `now`, oldest first: waiting, past the time a failed send
@@ -95,18 +93,6 @@ pub trait AlertStore: Send + Sync {
     ) -> impl Future<Output = Result<Vec<AlertAddress>, AlertStoreError>> + Send;
 
     fn record_alert(&self, entry: Activity) -> impl Future<Output = Result<(), AlertStoreError>> + Send;
-
-    fn enqueue_alert(
-        &self,
-        entry: Activity,
-        due: Timestamp,
-    ) -> impl Future<Output = Result<(), AlertStoreError>> + Send;
-
-    fn withdraw_unsent(
-        &self,
-        team: &TeamId,
-        what_prefix: &str,
-    ) -> impl Future<Output = Result<usize, AlertStoreError>> + Send;
 
     fn note_incident(
         &self,

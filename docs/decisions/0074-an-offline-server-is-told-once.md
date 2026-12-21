@@ -51,3 +51,8 @@ happens to the apps?
   job on its claiming thread, so it claims nothing until the job ends, and renews the lease every ten seconds with the
   same hello a claim sends. Until then only claims counted, so a server in the middle of a build longer than a minute
   read offline and its team was told it had gone (e2e flow 166).
+
+Changed 21 December 2026: the compare-and-set and the entry it lets a control plane write are one step of the store
+(`TellsOfServers`), with the alert's place in the outbox. They were two, the change first: a store that failed between
+them, or a control plane that stopped, left a server marked as told with nothing in the log and no mail, and every later
+look found it told already. A look whose store fails now leaves the server as it was, and the next look tells of it.

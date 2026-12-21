@@ -47,6 +47,7 @@ mod servers;
 mod share_links;
 mod spreads;
 mod storage;
+mod tells;
 mod uploads;
 mod uptime;
 mod webhooks;
