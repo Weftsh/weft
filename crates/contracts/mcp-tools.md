@@ -50,6 +50,17 @@ Made from `Operation::effect` in this crate's catalog: after changing one, run `
 | `remove_firewall_rule` | no | yes | yes | no |
 | `set_rate_limit` | no | yes | yes | no |
 | `set_cloudflare_in_front` | no | yes | yes | no |
+| `list_marketplace_catalog` | yes | no | yes | no |
+| `list_marketplace_services` | yes | no | yes | no |
+| `get_marketplace_service` | yes | no | yes | no |
+| `provision_marketplace_service` | no | no | yes | yes |
+| `delete_marketplace_service` | no | yes | yes | no |
+| `link_marketplace_service` | no | yes | yes | no |
+| `unlink_marketplace_service` | no | yes | yes | no |
+| `configure_marketplace_backup` | no | yes | yes | yes |
+| `backup_marketplace_service` | no | no | no | yes |
+| `list_marketplace_backups` | yes | no | yes | no |
+| `restore_marketplace_service` | no | yes | no | yes |
 | `list_networks` | yes | no | yes | no |
 | `get_network` | yes | no | yes | no |
 | `create_network` | no | no | yes | no |
