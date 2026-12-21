@@ -5,6 +5,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+## 0.1.5 (2026-12-20)
+
 ### Builds
 
 - A Dockerfile build on a real Weft server (`User=weft`) no longer falls through to bare `nice` and starves the
