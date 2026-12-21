@@ -64,7 +64,7 @@ const server = http.createServer(async (req, res) => {
     const matching = records.filter(
       (r) =>
         r.zone === zone.id &&
-        (!q.has("comment.exact") || r.comment === q.get("comment.exact")) &&
+        (!q.has("comment.startswith") || (r.comment ?? "").startsWith(q.get("comment.startswith"))) &&
         (!q.has("type") || r.type === q.get("type")) &&
         (!q.has("name.exact") || r.name === q.get("name.exact")),
     );

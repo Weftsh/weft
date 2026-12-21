@@ -2,6 +2,7 @@
 //! (`domain` / `domains` / `domain_record` / `domain_records`, `meta`, `links`). Calls block (`ureq`), so
 //! they run on tokio's blocking pool.
 
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use serde_json::Value;
@@ -17,6 +18,8 @@ pub(crate) struct Api {
     base: String,
     token: String,
     http: ureq::Agent,
+    /// How many calls it has made, by which a listing says what it cost.
+    made: AtomicU32,
 }
 
 impl std::fmt::Debug for Api {
@@ -49,12 +52,22 @@ impl Api {
             .user_agent("weft-control-plane")
             .build()
             .into();
-        Self { base: base.trim_end_matches('/').to_owned(), token: token.to_owned(), http }
+        Self {
+            base: base.trim_end_matches('/').to_owned(),
+            token: token.to_owned(),
+            http,
+            made: AtomicU32::new(0),
+        }
+    }
+
+    pub(crate) fn calls(&self) -> u32 {
+        self.made.load(Ordering::Relaxed)
     }
 
     /// The call's body when DigitalOcean says it succeeded; otherwise the error it gave. `allow` lists status
     /// codes that count as success (a record already gone, say).
     pub(crate) fn call(&self, call: Call<'_>, path: &str, allow: &[u16]) -> Result<Answer, DnsError> {
+        self.made.fetch_add(1, Ordering::Relaxed);
         let url = format!("{}{path}", self.base);
         let auth = format!("Bearer {}", self.token);
         let sent = match call {
@@ -87,10 +100,16 @@ impl Api {
                 "DigitalOcean refused the token ({said}). It needs {} on the domains that hold Weft's names",
                 crate::SCOPES
             )),
-            429 | 500..=599 => DnsError::Unavailable(format!("DigitalOcean: {said}")),
+            429 => DnsError::limited(format!("DigitalOcean: {said}"), retry_after(&response)),
+            500..=599 => DnsError::Unavailable(format!("DigitalOcean: {said}")),
             _ => DnsError::Refused(format!("DigitalOcean: {said}")),
         })
     }
+}
+
+/// How long the answer says to wait before another call, as it says it.
+fn retry_after(response: &ureq::http::Response<ureq::Body>) -> Option<&str> {
+    response.headers().get("retry-after")?.to_str().ok()
 }
 
 /// Runs a blocking call off the async executor.

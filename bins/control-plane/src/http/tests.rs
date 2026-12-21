@@ -128,7 +128,7 @@ pub(super) fn held_to_the_document(method: &Method, path: &str, status: StatusCo
     }
 }
 
-pub(super) async fn authed(
+pub(crate) async fn authed(
     app: &Router,
     method: Method,
     path: &str,

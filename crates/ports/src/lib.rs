@@ -97,7 +97,7 @@ pub use compute::{ComputeProvider, FloatingAddress, Machine, NewMachine, Offered
 pub use config::{ConfigError, ConfigSource, FrameworkDetector, RepoFiles};
 pub use deployments::{DeploymentStore, DeploymentStoreError, Routed, Standing};
 pub use disk_writes::{DiskWriteStore, DiskWriteStoreError};
-pub use dns::{Dns, DnsError};
+pub use dns::{Allowance, Dns, DnsError, DnsListing};
 pub use domain_check::{CertificateProbe, DomainResolver};
 pub use domains::{DomainStore, DomainStoreError};
 pub use edges::{EdgeStore, EdgeWritten};

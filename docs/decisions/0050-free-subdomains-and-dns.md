@@ -88,6 +88,22 @@ control plane need to know, and how does it keep the records true?
   account, other tools' included. A name a provider refuses (its owner's, say) no longer holds back the names
   after it in the same pass: it is logged once, when it starts being refused, and tried again on every pass,
   while a provider that cannot be reached ends the pass for the next one to finish.
+- What a provider's API allows (changed 21 December 2026). A pass listed the zone twice (names, then challenges), after
+  every change of any team's and as often as the least time apart let it, however many pages the zone had, so a zone of
+  a few hundred names could spend what its provider allows, and until that came back no team's name moved. Now:
+  - A pass lists the zone once, for names and challenges both (`Dns::listed`), and never keeps a listing for the next
+    pass, which reads afresh what others may have changed (`specs/tla/Names.tla`).
+  - Every publisher says what its provider allows (`Dns::ALLOWANCE`; the trait asks for it), and passes are as far apart
+    as makes listing take half of it at most: two seconds for a zone of one page, 14 for a thousand names at
+    DigitalOcean, which lists 200 records a call. The other half is for the changes and the operator's own tools.
+  - A change asks the provider for something only when it would move something there: the control plane works out the
+    zone from its own stores and compares it with what the last pass left. A job reported or a build started costs no
+    call. What changes with nobody announcing it, here or at the provider, waits for the pass every 30 seconds, as before.
+  - A provider that answers 429 is left alone for as long as its `Retry-After` says (five minutes at most), or five
+    seconds, doubling to a minute, when it does not say; the log says which.
+  - Names to remove go first in a pass, so a takedown never waits behind the names others are making.
+  An operator with thousands of names on DigitalOcean sees changes take longer (a pass every minute and a half at six
+  thousand); Cloudflare lists 5,000 records a call, and the control plane's own name server asks nobody.
 
 ## What this leaves for later
 

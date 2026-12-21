@@ -38,6 +38,8 @@ pub(crate) struct Account {
     pub(crate) elsewhere: Option<Stored>,
     /// How many more batches are taken before the API is down; no end with none.
     pub(crate) writes_left: Option<usize>,
+    /// How many pages of record sets it was asked for.
+    pub(crate) pages_asked: usize,
 }
 
 pub(crate) type Shared = Arc<Mutex<Account>>;
@@ -131,7 +133,8 @@ async fn list(
     Path(zone): Path<String>,
     Query(q): Query<HashMap<String, String>>,
 ) -> Answer {
-    let account = account.lock().unwrap();
+    let mut account = account.lock().unwrap();
+    account.pages_asked += 1;
     if let Err(refused) = allowed(&account, &headers) {
         return refused;
     }

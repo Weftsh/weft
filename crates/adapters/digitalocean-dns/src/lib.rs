@@ -13,10 +13,11 @@ mod challenges;
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use serde_json::{Value, json};
-use weft_domain::{Challenges, RECORD_TTL_SECONDS, Zone};
-use weft_ports::{Dns, DnsError};
+use weft_domain::RECORD_TTL_SECONDS;
+use weft_ports::{Allowance, Dns, DnsError, DnsListing};
 
 use api::{Api, Call, NO_SUCH_RECORD, blocking};
 
@@ -78,19 +79,17 @@ impl DigitalOcean {
 }
 
 impl Dns for DigitalOcean {
-    async fn published(&self) -> Result<Zone, DnsError> {
+    /// For one token; and 250 a minute, over which it says how long to wait.
+    const ALLOWANCE: Option<Allowance> = Some(Allowance { calls: 5_000, within: Duration::from_secs(3_600) });
+
+    async fn listed(&self) -> Result<DnsListing, DnsError> {
         let inner = Arc::clone(&self.inner);
-        blocking(move || inner.forgetting_zones_on_error(|inner| inner.published())).await
+        blocking(move || inner.forgetting_zones_on_error(|inner| inner.listed())).await
     }
 
     async fn publish(&self, name: &str, addresses: &BTreeSet<IpAddr>) -> Result<(), DnsError> {
         let (inner, name, addresses) = (Arc::clone(&self.inner), lowercase(name), addresses.clone());
         blocking(move || inner.forgetting_zones_on_error(|inner| inner.publish(&name, &addresses))).await
-    }
-
-    async fn challenges(&self) -> Result<Challenges, DnsError> {
-        let inner = Arc::clone(&self.inner);
-        blocking(move || inner.forgetting_zones_on_error(|inner| inner.challenges())).await
     }
 
     async fn add_challenge(&self, name: &str, value: &str) -> Result<(), DnsError> {
@@ -117,22 +116,28 @@ impl Inner {
         done
     }
 
-    fn published(&self) -> Result<Zone, DnsError> {
-        let mut zone = Zone::new();
+    fn listed(&self) -> Result<DnsListing, DnsError> {
+        let (mut found, before) = (DnsListing::default(), self.api.calls());
         let mut listed = BTreeSet::new();
         for domain in &self.domains {
             let id = self.zone(domain)?;
             if !listed.insert(id.clone()) {
                 continue;
             }
-            for (name, records) in self.every_name(&id)? {
+            for (name, records) in
+                self.every_name(&id)?.into_iter().filter(|(n, _)| self.domain_of(n).is_some())
+            {
+                if let Some(values) = challenges::at(&name, &records) {
+                    found.challenges.insert(name.clone(), values);
+                }
                 // A mark alone is a name half made or half removed: listed with no address, so that it is finished.
-                if is_ours(&records) && self.domain_of(&name).is_some() {
-                    zone.insert(name, addresses(&records));
+                if is_ours(&records) {
+                    found.names.insert(name, addresses(&records));
                 }
             }
         }
-        Ok(zone)
+        found.calls = self.api.calls().wrapping_sub(before);
+        Ok(found)
     }
 
     /// Brings the name's A and AAAA records to `addresses`, and its mark with them.

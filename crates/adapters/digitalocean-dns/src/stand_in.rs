@@ -6,8 +6,10 @@ use std::sync::{Arc, Mutex};
 
 use axum::Json;
 use axum::Router;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode};
+use axum::middleware::{Next, from_fn_with_state};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get};
 use serde_json::{Value, json};
 
@@ -35,6 +37,10 @@ pub(crate) struct Account {
     pub(crate) page_size: usize,
     /// How many more records can be made or removed before the API is down; no end with none.
     pub(crate) writes_left: Option<usize>,
+    /// How many pages of records it was asked for.
+    pub(crate) pages_asked: usize,
+    /// The `Retry-After` it refuses every call with, having taken all the calls it takes for now.
+    pub(crate) limited: Option<&'static str>,
 }
 
 pub(crate) type Shared = Arc<Mutex<Account>>;
@@ -125,7 +131,8 @@ async fn list(
     if let Err(refused) = allowed(&headers) {
         return refused;
     }
-    let account = account.lock().unwrap();
+    let mut account = account.lock().unwrap();
+    account.pages_asked += 1;
     if let Err(unknown) = known(&account, &zone) {
         return unknown;
     }
@@ -207,11 +214,24 @@ async fn remove(
     }
 }
 
+/// Its answer to every call once it has taken as many as it takes for now.
+async fn rate(State(account): State<Shared>, request: Request, next: Next) -> Response {
+    let limited = account.lock().unwrap().limited;
+    match limited {
+        Some(wait) => {
+            let (status, said) = failed(StatusCode::TOO_MANY_REQUESTS, "API rate limit exceeded.");
+            (status, [("retry-after", wait)], said).into_response()
+        }
+        None => next.run(request).await,
+    }
+}
+
 pub(crate) async fn serve(account: Shared) -> String {
     let app = Router::new()
         .route("/v2/domains", get(domains))
         .route("/v2/domains/{zone}/records", get(list).post(create))
         .route("/v2/domains/{zone}/records/{id}", delete(remove))
+        .layer(from_fn_with_state(Arc::clone(&account), rate))
         .with_state(account);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}/v2", listener.local_addr().unwrap());

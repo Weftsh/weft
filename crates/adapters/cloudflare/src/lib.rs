@@ -10,12 +10,14 @@ mod challenges;
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use serde_json::{Value, json};
-use weft_domain::{Challenges, RECORD_TTL_SECONDS, Zone};
-use weft_ports::{Dns, DnsError};
+use weft_domain::RECORD_TTL_SECONDS;
+use weft_ports::{Allowance, Dns, DnsError, DnsListing};
 
 use api::{Api, Call, IDENTICAL_RECORD, NO_SUCH_RECORD, blocking};
+use challenges::Challenge;
 
 pub use challenges::CHALLENGE_MARK;
 
@@ -25,6 +27,9 @@ pub const API: &str = "https://api.cloudflare.com/client/v4";
 /// The comment on every record Weft makes, which is how it knows its own (comments fit 100 characters on
 /// every plan; tags do not).
 pub const MARK: &str = "Kept by Weft: points an app's name at the servers that run it";
+
+/// What `MARK` and `CHALLENGE_MARK` both begin with, by which one listing finds the records of both.
+const WEFTS: &str = "Kept by Weft: ";
 
 /// How many records a page of a list holds.
 const PAGE: &str = "5000";
@@ -68,19 +73,17 @@ impl Cloudflare {
 }
 
 impl Dns for Cloudflare {
-    async fn published(&self) -> Result<Zone, DnsError> {
+    /// For one user, whose other tools' calls count too: over it, every call is refused for five minutes.
+    const ALLOWANCE: Option<Allowance> = Some(Allowance { calls: 1_200, within: Duration::from_secs(300) });
+
+    async fn listed(&self) -> Result<DnsListing, DnsError> {
         let inner = Arc::clone(&self.inner);
-        blocking(move || inner.forgetting_zones_on_error(|inner| inner.published())).await
+        blocking(move || inner.forgetting_zones_on_error(|inner| inner.listed())).await
     }
 
     async fn publish(&self, name: &str, addresses: &BTreeSet<IpAddr>) -> Result<(), DnsError> {
         let (inner, name, addresses) = (Arc::clone(&self.inner), lowercase(name), addresses.clone());
         blocking(move || inner.forgetting_zones_on_error(|inner| inner.publish(&name, &addresses))).await
-    }
-
-    async fn challenges(&self) -> Result<Challenges, DnsError> {
-        let inner = Arc::clone(&self.inner);
-        blocking(move || inner.forgetting_zones_on_error(|inner| inner.challenges())).await
     }
 
     async fn add_challenge(&self, name: &str, value: &str) -> Result<(), DnsError> {
@@ -107,21 +110,25 @@ impl Inner {
         done
     }
 
-    fn published(&self) -> Result<Zone, DnsError> {
-        let mut zone = Zone::new();
+    fn listed(&self) -> Result<DnsListing, DnsError> {
+        let (mut found, before) = (DnsListing::default(), self.api.calls());
         let mut listed = BTreeSet::new();
         for domain in &self.domains {
             let id = self.zone(domain)?;
             if !listed.insert(id.clone()) {
                 continue; // Another of Weft's domains is in the same zone, and its records are listed already.
             }
-            for record in self.ours(&id, None)? {
-                if self.domain_of(&record.name).is_some() {
-                    zone.entry(record.name).or_default().insert(record.address);
+            for raw in self.marked(&id, WEFTS, None, None)? {
+                if let Some(record) = Record::read(&raw).filter(|r| self.domain_of(&r.name).is_some()) {
+                    found.names.entry(record.name).or_default().insert(record.address);
+                } else if let Some(kept) = Challenge::read(&raw).filter(|c| self.domain_of(&c.name).is_some())
+                {
+                    found.challenges.entry(kept.name).or_default().insert(kept.value);
                 }
             }
         }
-        Ok(zone)
+        found.calls = self.api.calls().wrapping_sub(before);
+        Ok(found)
     }
 
     /// Makes the records `addresses` lacks before removing those it no longer has, so a name moving between
@@ -136,7 +143,7 @@ impl Inner {
         let zone = self.zone(domain)?;
         let mut kept = BTreeSet::new();
         let mut extra = Vec::new();
-        for record in self.ours(&zone, Some(name))? {
+        for record in self.ours(&zone, name)? {
             match addresses.contains(&record.address) && kept.insert(record.address) {
                 true => {}
                 false => extra.push(record.id),
@@ -188,14 +195,14 @@ impl Inner {
         )))
     }
 
-    /// Weft's address records in `zone`, at `name` alone when given.
-    fn ours(&self, zone: &str, name: Option<&str>) -> Result<Vec<Record>, DnsError> {
-        let listed = self.marked(zone, MARK, None, name)?;
-        let records = listed.iter().filter_map(Record::read);
-        Ok(records.filter(|record| name.is_none_or(|name| record.name == name)).collect())
+    /// Weft's address records in `zone` at `name`.
+    fn ours(&self, zone: &str, name: &str) -> Result<Vec<Record>, DnsError> {
+        let listed = self.marked(zone, MARK, None, Some(name))?;
+        Ok(listed.iter().filter_map(Record::read).filter(|record| record.name == name).collect())
     }
 
-    /// The records in `zone` carrying `mark`, of `kind` and at `name` alone when given, reading every page.
+    /// The records in `zone` whose comment begins with `mark`, of `kind` and at `name` alone when given, reading every
+    /// page.
     fn marked(
         &self,
         zone: &str,
@@ -207,7 +214,7 @@ impl Inner {
         let mut page = 1_u64;
         loop {
             let at = page.to_string();
-            let mut query = vec![("comment.exact", mark), ("per_page", PAGE), ("page", at.as_str())];
+            let mut query = vec![("comment.startswith", mark), ("per_page", PAGE), ("page", at.as_str())];
             query.extend(kind.map(|kind| ("type", kind)));
             query.extend(name.map(|name| ("name.exact", name)));
             let answer = self.api.call(Call::Get(&query), &format!("/zones/{zone}/dns_records"), &[])?;

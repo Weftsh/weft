@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use weft_domain::{Challenges, RECORD_TTL_SECONDS, is_challenge_name, is_challenge_value};
+use weft_domain::{RECORD_TTL_SECONDS, is_challenge_name, is_challenge_value};
 use weft_ports::DnsError;
 
 use crate::{Inner, RecordSet, Sets, batch};
@@ -18,24 +18,6 @@ pub const CHALLENGE_MARK: &str = "\"Kept by Weft: proves a certificate's name to
 const ATTEMPTS: usize = 5;
 
 impl Inner {
-    pub(crate) fn challenges(&self) -> Result<Challenges, DnsError> {
-        let mut challenges = Challenges::new();
-        let mut listed = BTreeSet::new();
-        for domain in &self.domains {
-            let id = self.zone(domain)?;
-            if !listed.insert(id.clone()) {
-                continue; // Another of Weft's domains is in the same zone, and its records are listed already.
-            }
-            for (name, sets) in self.every_name(&id)? {
-                let values = values(&sets).unwrap_or_default();
-                if is_challenge_name(&name) && self.domain_of(&name).is_some() && !values.is_empty() {
-                    challenges.insert(name, values);
-                }
-            }
-        }
-        Ok(challenges)
-    }
-
     pub(crate) fn add_challenge(&self, name: &str, value: &str) -> Result<(), DnsError> {
         self.change_challenge(name, value, true)
     }
@@ -89,6 +71,12 @@ impl Inner {
         Err(why
             .unwrap_or_else(|| DnsError::Unavailable(format!("Route 53 did not take the change to {name}"))))
     }
+}
+
+/// The values Weft has published at `name`, when it is a challenge's and there are any.
+pub(crate) fn at(name: &str, sets: &Sets) -> Option<BTreeSet<String>> {
+    let values = is_challenge_name(name).then(|| values(sets))??;
+    (!values.is_empty()).then_some(values)
 }
 
 /// The values of Weft's challenge set at a name (none there is an empty set), or `None` when the name has a set

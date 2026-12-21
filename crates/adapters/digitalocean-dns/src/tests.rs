@@ -1,5 +1,6 @@
 //! The adapter against the stand-in for DigitalOcean's Domains API (`stand_in.rs`).
 
+use weft_domain::Zone;
 use weft_ports::Dns;
 
 use super::stand_in::{TOKEN, account, make, run, serve, someone_elses};
@@ -266,5 +267,38 @@ fn never_follows_a_redirect_off_its_api() {
         let dns = DigitalOcean::at(&vendor.url, TOKEN, &["weft.test"]);
         assert!(dns.publish("shop.weft.test", &at(&["203.0.113.7"])).await.is_err());
         vendor.assert_nothing_followed();
+    });
+}
+
+/// A control plane lists it again and again, so each call of a listing costs the provider's allowance thousands an hour.
+#[test]
+fn a_pass_lists_its_zone_once_for_the_names_and_the_challenges_both() {
+    run(async {
+        let (dns, account) = make().await;
+        for n in 1..=4 {
+            dns.publish(&format!("app{n}.weft.test"), &at(&["198.51.100.7"])).await.unwrap();
+        }
+        dns.add_challenge("_acme-challenge.weft.test", &digest('a')).await.unwrap();
+        {
+            let mut account = account.lock().unwrap();
+            (account.page_size, account.pages_asked) = (2, 0);
+        }
+        let listing = dns.listed().await.unwrap();
+        assert_eq!((listing.names.len(), listing.challenges.len()), (4, 1));
+        // Four names of an address and a mark each, and a value and its mark: ten records, two a page.
+        assert_eq!((account.lock().unwrap().pages_asked, listing.calls), (5, 5));
+    });
+}
+
+#[test]
+fn says_how_long_to_wait_when_it_has_made_all_the_calls_it_may() {
+    run(async {
+        let (dns, account) = make().await;
+        account.lock().unwrap().limited = Some("42");
+        let refused = dns.listed().await;
+        assert!(
+            matches!(refused, Err(DnsError::Limited { wait: Some(wait), .. }) if wait == Duration::from_secs(42)),
+            "{refused:?}"
+        );
     });
 }

@@ -1,11 +1,13 @@
 //! A stand-in for Cloudflare's API that answers as its documentation says (envelopes, error codes, pages, the
-//! `comment.exact`, `name.exact` and `type` filters, TXT content as quoted strings): no test reaches Cloudflare.
+//! `comment.startswith`, `name.exact` and `type` filters, TXT content as quoted strings): no test reaches Cloudflare.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode};
+use axum::middleware::{Next, from_fn_with_state};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get};
 use axum::{Json, Router};
 use serde_json::{Value, json};
@@ -40,6 +42,10 @@ pub(crate) struct Account {
     pub(crate) removed_elsewhere: bool,
     /// How many more records can be made or removed before the API is down; no end with none.
     pub(crate) writes_left: Option<usize>,
+    /// How many pages of records it was asked for.
+    pub(crate) pages_asked: usize,
+    /// The `Retry-After` it refuses every call with, having taken all the calls it takes for now.
+    pub(crate) limited: Option<&'static str>,
 }
 
 pub(crate) type Shared = Arc<Mutex<Account>>;
@@ -123,13 +129,14 @@ async fn list(
     if let Err(refused) = allowed(&headers) {
         return refused;
     }
-    let account = account.lock().unwrap();
+    let mut account = account.lock().unwrap();
+    account.pages_asked += 1;
     if let Err(unknown) = known(&account, &zone) {
         return unknown;
     }
     let matches = |r: &&Stored| {
         r.zone == zone
-            && q.get("comment.exact").is_none_or(|c| *c == r.comment)
+            && q.get("comment.startswith").is_none_or(|c| r.comment.starts_with(c.as_str()))
             && q.get("name.exact").is_none_or(|n| *n == r.name)
             && q.get("type").is_none_or(|k| *k == r.kind)
             && !(account.lists_lag && r.id.starts_with("elsewhere"))
@@ -219,11 +226,28 @@ async fn remove(
     }
 }
 
+/// Its answer to every call once it has taken as many as it takes for now.
+async fn rate(State(account): State<Shared>, request: Request, next: Next) -> Response {
+    let limited = account.lock().unwrap().limited;
+    match limited {
+        Some(wait) => {
+            let (status, said) = failed(
+                StatusCode::TOO_MANY_REQUESTS,
+                971,
+                "Please wait and consider throttling your request speed",
+            );
+            (status, [("retry-after", wait)], said).into_response()
+        }
+        None => next.run(request).await,
+    }
+}
+
 pub(crate) async fn serve(account: Shared) -> String {
     let app = Router::new()
         .route("/client/v4/zones", get(zones))
         .route("/client/v4/zones/{zone}/dns_records", get(list).post(create))
         .route("/client/v4/zones/{zone}/dns_records/{id}", delete(remove))
+        .layer(from_fn_with_state(Arc::clone(&account), rate))
         .with_state(account);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}/client/v4", listener.local_addr().unwrap());

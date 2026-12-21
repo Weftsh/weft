@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, PoisonError, RwLock};
 
 use weft_domain::{Challenges, Zone, is_challenge_name, is_challenge_value};
-use weft_ports::{Dns, DnsError};
+use weft_ports::{Allowance, Dns, DnsError, DnsListing};
 
 pub use authority::{Authority, AuthorityError};
 pub use client::{Answered, ask, ask_txt};
@@ -93,8 +93,13 @@ impl NameServer {
 }
 
 impl Dns for NameServer {
-    async fn published(&self) -> Result<Zone, DnsError> {
-        Ok(self.inner.zone.read().unwrap_or_else(PoisonError::into_inner).clone())
+    /// Its own, asked of nobody.
+    const ALLOWANCE: Option<Allowance> = None;
+
+    async fn listed(&self) -> Result<DnsListing, DnsError> {
+        let names = self.inner.zone.read().unwrap_or_else(PoisonError::into_inner).clone();
+        let challenges = self.inner.challenges.read().unwrap_or_else(PoisonError::into_inner).clone();
+        Ok(DnsListing { names, challenges, calls: 0 })
     }
 
     /// Refuses a name outside the domains it answers for: it would never be asked for one.
@@ -115,10 +120,6 @@ impl Dns for NameServer {
             self.inner.serial.fetch_add(1, Ordering::SeqCst);
         }
         Ok(())
-    }
-
-    async fn challenges(&self) -> Result<Challenges, DnsError> {
-        Ok(self.inner.challenges.read().unwrap_or_else(PoisonError::into_inner).clone())
     }
 
     async fn add_challenge(&self, name: &str, value: &str) -> Result<(), DnsError> {
