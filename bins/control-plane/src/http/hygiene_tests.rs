@@ -2,7 +2,7 @@
 
 use axum::http::{Method, StatusCode};
 use serde_json::json;
-use weft_domain::{AgentReport, ServerId, TeamId, Timestamp};
+use weft_domain::{AgentReport, ServerId, Standing, TeamId, Timestamp};
 use weft_ports::ServerStore;
 
 use super::tests::{TOKEN, agent, call, state};
@@ -216,4 +216,29 @@ async fn another_teams_hygiene_stays_off_this_teams_servers_list() {
     let (_, list) = call(&app, Method::GET, "/v1/servers", None, Some(TOKEN)).await;
     let srv = list.as_array().unwrap().iter().find(|s| s["id"] == "srv_1").unwrap();
     assert!(srv.get("hygiene").is_none(), "another team's hygiene must not surface: {list}");
+}
+
+#[tokio::test]
+async fn a_removed_server_shows_nothing_it_said() {
+    let state = state();
+    let app = crate::router(state.clone());
+    let server = ServerId::parse("srv_1").unwrap();
+    let hello = json!({"server": "srv_1", "version": "0.1.0", "memory_mb": 2048});
+    agent(&app, "/v1/agent/claim", hello).await;
+    let well = json!({"reboot_required": false, "unattended_upgrades": "active", "security_updates_pending": 0,
+                      "ssh_password_auth": false, "firewall_active": true});
+    agent(&app, "/v1/agent/hygiene", json!({"server": "srv_1", "hygiene": well})).await;
+    let tls = json!([{"host": "shop.example.com", "state": "refused", "detail": "no answer"}]);
+    agent(&app, "/v1/agent/apps", json!({"server": "srv_1", "apps": [], "tls": tls})).await;
+    let shown = async || call(&app, Method::GET, "/v1/servers/srv_1/diagnose", None, Some(TOKEN)).await.1;
+    let before = shown().await;
+    assert_eq!(before["server"]["hygiene"]["standing"], "ok", "{before}");
+    assert_eq!(before["tls"][0]["host"], "shop.example.com");
+    let (active, draining) = (Standing::Active, Standing::Draining);
+    assert!(state.servers.stand(&server, active, draining, false).await.unwrap());
+    assert!(state.servers.retire(&server).await.unwrap());
+    let after = shown().await;
+    assert_eq!(after["server"]["status"], "removed");
+    assert!(after["server"].get("hygiene").is_none(), "{after}");
+    assert!(after.get("tls").and_then(|tls| tls.as_array()).is_none_or(Vec::is_empty), "{after}");
 }

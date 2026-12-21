@@ -61,7 +61,11 @@ security product (EDR, intrusion detection, or 0-day protection)?
 - **Certificates are those visitors meet** (changed 21 December 2026). The router keeps a certificate's file when its
   name is gone, so a preview closed long ago read as a certificate that ran out. `tls_cert_expires_in_days` is now the
   fewest days left over the names this server's routing table serves, each by the later of its own certificate and the
-  wildcard over it, as the router picks between them. A name still without one is not counted.
+  wildcard over it, as the router picks between them. A name still without one is not counted. The router removes a
+  certificate and its key from disk once it has run out and its name is no longer served.
+- **What a server said goes with it** (changed 21 December 2026). Removing a server deletes its report and its word on
+  its apps in the same transaction, migration 0114 deletes what earlier removals left, and a server shown as removed
+  shows neither. A report is taken only for a server of the caller's team, the operator's agent token included.
 
 ## Why
 
@@ -86,5 +90,7 @@ security product (EDR, intrusion detection, or 0-day protection)?
   to the control plane made with the lock a job is worked on under held (`call-under-job-lock`): the report was once
   sent so, and a job claimed meanwhile lost its lease.
 - `HygieneStore` contract over fakes and Postgres; HTTP tests for team isolation and stale omission (>2h).
+- A test over the migrations: every table with a column that names a server is cleared as the server is removed, or is
+  listed with why its rows stay (`crates/adapters/postgres/src/pool_tests.rs`).
 - Dashboard scenario and screenshots (1280px / 375px) for the Server Hygiene & Patch Status card.
 - `CHANGELOG.md` under Unreleased names the feature in the user's words.

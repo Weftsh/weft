@@ -9,8 +9,8 @@ use axum::extract::{Extension, State};
 use weft_application::SpreadsServed;
 use weft_contracts::{AppView, AppsReport, ErrorCode, StatesView};
 use weft_domain::{
-    Awake, ProjectId, SaidTls, ServerApp, ServerApps, ServerId, ServerTls, TeamId, Timestamp, failover,
-    most_awake,
+    Awake, ProjectId, SaidTls, ServerApp, ServerApps, ServerId, ServerRecord, ServerTls, Standing, TeamId,
+    Timestamp, failover, most_awake,
 };
 use weft_ports::{AppStateStore, AppStateStoreError, Clock};
 
@@ -80,15 +80,16 @@ pub(super) async fn record<S: Stores>(
 
 /// What `team`'s servers said of their apps in the last three minutes, but for servers whose agent has been quiet as
 /// long as a failover waits, offline or not: their word is older than their silence, and a failed one's apps may
-/// have started on another by then (decision 0177).
+/// have started on another by then (decision 0177). Nor for a server that was removed, which serves nothing.
 pub(super) async fn fresh<S: Stores>(state: &AppState<S>, team: &TeamId) -> Result<Vec<ServerApps>, Failure> {
     let now = state.clock.now();
     let since = now.as_millis().saturating_sub(FRESH_MS);
     let words = state.app_states.read(team, Timestamp::from_millis(since)).await?;
     let servers = state.servers().list(team).await.map_err(super::agent::unavailable)?;
     let cutoff = failover::cutoff(now);
-    let quiet = |id: &ServerId| servers.iter().any(|(s, _)| s.id == *id && s.last_seen <= cutoff);
-    Ok(words.into_iter().filter(|word| !quiet(&word.server)).collect())
+    let past = |s: &ServerRecord| s.standing == Standing::Retired || s.last_seen <= cutoff;
+    let gone = |id: &ServerId| servers.iter().any(|(s, _)| s.id == *id && past(s));
+    Ok(words.into_iter().filter(|word| !gone(&word.server)).collect())
 }
 
 /// What each of `project`'s deployments is doing, by revision, as the servers serving it last said: the most awake

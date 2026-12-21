@@ -57,7 +57,8 @@ pub(super) async fn record<S: Stores>(
     Ok(Json(serde_json::json!({ "kept": true })))
 }
 
-/// Fresh hygiene reports for `team`, with the control plane's target release filled in.
+/// Fresh hygiene reports for `team`, with the control plane's target release filled in. Those listing its servers show
+/// none for one that was removed (`server_list::views`): what it last said is of a machine that is no longer there.
 pub(super) async fn fresh<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
