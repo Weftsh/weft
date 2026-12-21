@@ -41,6 +41,8 @@ const prorations = new Map();
 const customers = new Set();
 /** Idempotency key → balance transaction id (decision 0198). */
 const balanceCredits = new Map();
+/** The customer made under each Idempotency-Key. */
+const customersMade = new Map();
 let next = 1;
 let base = "";
 const id = (kind) => `${kind}_test_${next++}`;
@@ -179,6 +181,16 @@ async function api(req, res, url) {
     const session = sessions.get(one[1]);
     return session ? send(res, 200, shownSession(session)) : missing(res, `checkout.session: '${one[1]}'`);
   }
+  const over = path.match(/^\/v1\/checkout\/sessions\/(\w+)\/expire$/);
+  if (req.method === "POST" && over) {
+    const session = sessions.get(over[1]);
+    if (!session) return missing(res, `checkout.session: '${over[1]}'`);
+    if (session.status !== "open") {
+      return refuse(res, 400, 'Only Checkout Sessions with a status in ["open"] can be expired.');
+    }
+    Object.assign(session, { status: "expired", url: null });
+    return send(res, 200, shownSession(session));
+  }
   const sub = path.match(/^\/v1\/subscriptions\/(\w+)$/);
   const found = sub && subscriptions.get(sub[1]);
   if (sub && !found) return missing(res, `subscription: '${sub[1]}'`);
@@ -215,7 +227,9 @@ async function api(req, res, url) {
     return send(res, 200, { id: pid, object: "billing_portal.session", url: `${base}/p/session/${pid}` });
   }
   if (req.method === "POST" && path === "/v1/customers") {
-    const cid = id("cus");
+    const key = req.headers["idempotency-key"] ?? "";
+    const cid = customersMade.get(key) ?? id("cus");
+    if (key) customersMade.set(key, cid);
     customers.add(cid);
     return send(res, 200, {
       id: cid, object: "customer",

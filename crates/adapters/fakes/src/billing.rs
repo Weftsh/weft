@@ -1,16 +1,12 @@
-//! Stripe in memory (`FakeStripe`), which a test pays at and moves as Stripe would, and each team's billing kept in
-//! memory with its billing lock (`MemoryBilling`), decision 0087.
+//! Stripe in memory (`FakeStripe`), which a test pays at and moves as Stripe would (decision 0087).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::poll_fn;
 use std::sync::Mutex;
-use std::task::{Poll, Waker};
+use std::task::Poll;
 
-use weft_domain::{PriceTiers, TeamBilling, TeamId};
-use weft_ports::{
-    BillingError, BillingProvider, BillingStore, BillingStoreError, CheckoutSession, CheckoutState,
-    NewCheckout, Subscription,
-};
+use weft_domain::{PriceTiers, TeamId};
+use weft_ports::{BillingError, BillingProvider, CheckoutSession, CheckoutState, NewCheckout, Subscription};
 
 use crate::lock;
 
@@ -38,6 +34,10 @@ struct Held {
     sessions: BTreeMap<String, (NewCheckout, CheckoutSession)>,
     subscriptions: BTreeMap<String, Subscription>,
     customers: BTreeSet<String>,
+    /// The customer made for each team that had none.
+    made_for: BTreeMap<TeamId, String>,
+    /// Whether making a customer waits once before it answers.
+    slow: bool,
     /// Idempotency key → balance transaction id (decision 0198).
     balance_credits: BTreeMap<String, String>,
     next: u64,
@@ -113,6 +113,11 @@ impl FakeStripe {
         if let Some(found) = lock(&self.0).subscriptions.get_mut(subscription) {
             status.clone_into(&mut found.status);
         }
+    }
+
+    /// Making a customer waits once before it answers from now on, as a call to Stripe does.
+    pub fn takes_its_time(&self) {
+        lock(&self.0).slow = true;
     }
 
     /// A session's link runs out unpaid.
@@ -191,6 +196,11 @@ impl BillingProvider for FakeStripe {
             .ok_or_else(|| BillingError::NotFound(format!("checkout session {id}")))
     }
 
+    async fn expire_checkout(&self, id: &str) -> Result<CheckoutSession, BillingError> {
+        self.expire(id);
+        BillingProvider::checkout(self, id).await
+    }
+
     async fn subscription(&self, id: &str) -> Result<Subscription, BillingError> {
         self.found(id)
     }
@@ -231,14 +241,27 @@ impl BillingProvider for FakeStripe {
         Ok(format!("https://billing.stripe.test/p/session/{}", held.id("bps")))
     }
 
-    async fn ensure_customer(&self, _team: &TeamId, customer: Option<&str>) -> Result<String, BillingError> {
+    async fn ensure_customer(&self, team: &TeamId, customer: Option<&str>) -> Result<String, BillingError> {
         if let Some(id) = customer.filter(|c| !c.is_empty()) {
             lock(&self.0).customers.insert(id.to_owned());
             return Ok(id.to_owned());
         }
+        let mut waits = lock(&self.0).slow;
+        poll_fn(|cx| {
+            if std::mem::take(&mut waits) {
+                cx.waker().wake_by_ref();
+                return Poll::Pending;
+            }
+            Poll::Ready(())
+        })
+        .await;
         let mut held = lock(&self.0);
+        if let Some(made) = held.made_for.get(team) {
+            return Ok(made.clone());
+        }
         let id = held.id("cus");
         held.customers.insert(id.clone());
+        held.made_for.insert(team.clone(), id.clone());
         Ok(id)
     }
 
@@ -269,65 +292,8 @@ impl FakeStripe {
     }
 }
 
-/// Each team's billing, by team, and the teams whose billing lock is held, with the tasks waiting for one.
-#[derive(Debug, Default)]
-pub struct MemoryBilling {
-    billings: Mutex<BTreeMap<TeamId, TeamBilling>>,
-    held: Mutex<(BTreeSet<TeamId>, Vec<Waker>)>,
-}
-
-/// A team's billing lock while it is held.
-#[derive(Debug)]
-pub struct HeldBilling(TeamId);
-
-impl BillingStore for MemoryBilling {
-    type BillingLock = HeldBilling;
-
-    async fn billing(&self, team: &TeamId) -> Result<Option<TeamBilling>, BillingStoreError> {
-        Ok(lock(&self.billings).get(team).cloned())
-    }
-
-    async fn billings(&self) -> Result<Vec<TeamBilling>, BillingStoreError> {
-        Ok(lock(&self.billings).values().filter(|b| b.subscription.is_some()).cloned().collect())
-    }
-
-    async fn billing_for_customer(&self, customer: &str) -> Result<Option<TeamBilling>, BillingStoreError> {
-        Ok(lock(&self.billings).values().find(|b| b.customer.as_deref() == Some(customer)).cloned())
-    }
-
-    async fn save_billing(&self, billing: &TeamBilling) -> Result<(), BillingStoreError> {
-        lock(&self.billings).insert(billing.team.clone(), billing.clone());
-        Ok(())
-    }
-
-    async fn lock_billing(&self, team: &TeamId) -> Result<HeldBilling, BillingStoreError> {
-        poll_fn(|cx| {
-            let mut held = lock(&self.held);
-            if held.0.insert(team.clone()) {
-                Poll::Ready(())
-            } else {
-                held.1.push(cx.waker().clone());
-                Poll::Pending
-            }
-        })
-        .await;
-        Ok(HeldBilling(team.clone()))
-    }
-
-    async fn unlock_billing(&self, held: HeldBilling) {
-        let waiting = {
-            let mut locks = lock(&self.held);
-            locks.0.remove(&held.0);
-            std::mem::take(&mut locks.1)
-        };
-        waiting.into_iter().for_each(Waker::wake);
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use std::future::Future;
-
     use weft_testkit::billing_provider::StripeHost;
 
     use super::*;
@@ -348,22 +314,6 @@ mod tests {
     }
 
     weft_testkit::billing_provider_contract!((FakeStripe::default(), ()));
-    weft_testkit::billing_store_contract!((MemoryBilling::default(), ()));
-
-    #[test]
-    fn a_second_holder_of_a_teams_billing_lock_waits_for_the_first() {
-        let store = MemoryBilling::default();
-        let team = TeamId::parse("team_a").unwrap();
-        let first = weft_testkit::block_on(store.lock_billing(&team)).unwrap();
-        let mut second = Box::pin(store.lock_billing(&team));
-        let mut cx = std::task::Context::from_waker(Waker::noop());
-        assert!(second.as_mut().poll(&mut cx).is_pending(), "held by the first");
-        let other = weft_testkit::block_on(store.lock_billing(&TeamId::parse("team_b").unwrap())).unwrap();
-        assert!(second.as_mut().poll(&mut cx).is_pending(), "another team's lock is its own");
-        weft_testkit::block_on(store.unlock_billing(first));
-        assert!(matches!(second.as_mut().poll(&mut cx), Poll::Ready(Ok(_))), "given back");
-        weft_testkit::block_on(store.unlock_billing(other));
-    }
 
     #[test]
     fn a_session_is_paid_once_at_most() {

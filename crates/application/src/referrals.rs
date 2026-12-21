@@ -155,17 +155,10 @@ where
             return Ok(None);
         }
         let referrer_team = TeamId::own(&pending.referrer);
-        let mut referrer_billing = self
-            .billing
-            .billing(&referrer_team)
-            .await?
-            .unwrap_or_else(|| TeamBilling::new(referrer_team.clone()));
-        let customer_id =
-            self.stripe.ensure_customer(&referrer_team, referrer_billing.customer.as_deref()).await?;
-        if referrer_billing.customer.as_deref() != Some(customer_id.as_str()) {
-            referrer_billing.customer = Some(customer_id.clone());
-            self.billing.save_billing(&referrer_billing).await?;
-        }
+        let lock = self.billing.lock_billing(&referrer_team).await?;
+        let customer = self.customer_held(&lock, &referrer_team).await;
+        self.billing.unlock_billing(lock).await;
+        let customer_id = customer?;
         let description = format!("Weft referral: {} signed up", pending.referred_login);
         let tx =
             self.stripe.credit_balance(&customer_id, pending.amount_cents, &pending.id, &description).await?;
@@ -179,6 +172,19 @@ where
             amount_cents: credited.amount_cents,
             stripe_balance_tx: tx,
         }))
+    }
+
+    /// The Stripe customer `team`'s credit goes to, made and kept if it has none, under its billing lock: read before
+    /// it, a plan the team paid for as Stripe answered would be written over (`specs/tla/PlanStanding.tla`).
+    async fn customer_held(&self, lock: &B::BillingLock, team: &TeamId) -> Result<String, ReferralError> {
+        let kept = self.billing.billing(team).await?;
+        let mut billing = kept.unwrap_or_else(|| TeamBilling::new(team.clone()));
+        let customer = self.stripe.ensure_customer(team, billing.customer.as_deref()).await?;
+        if billing.customer.as_deref() != Some(customer.as_str()) {
+            billing.customer = Some(customer.clone());
+            self.billing.save_billing(lock, &billing).await?;
+        }
+        Ok(customer)
     }
 }
 

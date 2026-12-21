@@ -63,8 +63,8 @@ fn billing(
     })
 }
 
-/// The team's billing lock, held: the transaction that holds it.
-pub struct PgBillingLock(Tx);
+/// The team's billing lock, held: whose it is, and the transaction that holds it.
+pub struct PgBillingLock(TeamId, Tx);
 
 impl std::fmt::Debug for PgBillingLock {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -107,7 +107,10 @@ impl BillingStore for PgStores {
         row.map(billing).transpose()
     }
 
-    async fn save_billing(&self, b: &TeamBilling) -> Result<(), BillingStoreError> {
+    async fn save_billing(&self, held: &PgBillingLock, b: &TeamBilling) -> Result<(), BillingStoreError> {
+        if held.0 != b.team {
+            return Err(unavailable("another team's billing lock is held"));
+        }
         sqlx::query(concat!(
             "INSERT INTO billing (",
             billing_columns!(),
@@ -138,12 +141,12 @@ impl BillingStore for PgStores {
             .execute(&mut *tx)
             .await
             .map_err(unavailable)?;
-        Ok(PgBillingLock(tx))
+        Ok(PgBillingLock(team.clone(), tx))
     }
 
     /// A rollback that cannot be sent leaves the connection to be closed, which lets go of the lock as well: there
     /// is nothing to tell.
     async fn unlock_billing(&self, held: PgBillingLock) {
-        let _ = held.0.rollback().await;
+        let _ = held.1.rollback().await;
     }
 }

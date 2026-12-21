@@ -1,8 +1,13 @@
+use std::future::Future;
+use std::pin::pin;
+use std::task::{Context, Waker};
 use weft_adapter_fakes::{
     FakeStripe, ManualClock, MemoryBilling, MemoryReferrals, SequentialIds, TestTokens,
 };
-use weft_domain::{GitHubLogin, ReferralStanding, TeamBilling, TeamId, reward_cents};
+
+use weft_domain::{GitHubLogin, PlanStanding, ReferralStanding, TeamBilling, TeamId, reward_cents};
 use weft_ports::BillingStore;
+use weft_testkit::billing_store::save;
 
 use super::{ReferralRewards, Referrals};
 
@@ -77,7 +82,7 @@ fn credits_on_first_paid_invoice_once_and_ignores_zero() {
         weft_testkit::block_on(referrals.attribute(Some(&code.code), &referred, &team)).unwrap().unwrap();
     let mut referred_billing = TeamBilling::new(team);
     referred_billing.customer = Some("cus_referred".into());
-    weft_testkit::block_on(billing.save_billing(&referred_billing)).unwrap();
+    weft_testkit::block_on(save(&billing, &referred_billing));
 
     let rewards = ReferralRewards { referrals: &store, billing: &billing, stripe: &stripe, clock: &clock };
     assert!(weft_testkit::block_on(rewards.on_paid_invoice("cus_referred", 0)).unwrap().is_none());
@@ -99,11 +104,44 @@ fn creates_a_stripe_customer_for_a_referrer_without_one() {
     weft_testkit::block_on(referrals.attribute(Some(&code.code), &referred, &team)).unwrap();
     let mut referred_billing = TeamBilling::new(team);
     referred_billing.customer = Some("cus_paid".into());
-    weft_testkit::block_on(billing.save_billing(&referred_billing)).unwrap();
+    weft_testkit::block_on(save(&billing, &referred_billing));
     let rewards = ReferralRewards { referrals: &store, billing: &billing, stripe: &stripe, clock: &clock };
     let awarded = weft_testkit::block_on(rewards.on_paid_invoice("cus_paid", 500)).unwrap().unwrap();
     let referrer_billing =
         weft_testkit::block_on(billing.billing(&TeamId::own(&login("octocat")))).unwrap().unwrap();
     assert!(referrer_billing.customer.is_some(), "{referrer_billing:?}");
     assert!(!awarded.stripe_balance_tx.is_empty());
+}
+
+/// Two webhooks at once: a paid invoice of someone the person referred, and the plan they pay for themselves. Stripe
+/// makes the credit's customer in between.
+#[test]
+fn a_plan_paid_for_while_the_credit_is_made_is_kept() {
+    let (store, billing, stripe, tokens, ids, clock) = world();
+    let referrals = Referrals { store: &store, tokens: &tokens, ids: &ids, clock: &clock };
+    let code = weft_testkit::block_on(referrals.ensure_code(&login("octocat"))).unwrap();
+    let referred = TeamId::own(&login("hubot"));
+    weft_testkit::block_on(referrals.attribute(Some(&code.code), &login("hubot"), &referred)).unwrap();
+    let paid = TeamBilling { customer: Some("cus_referred".into()), ..TeamBilling::new(referred) };
+    weft_testkit::block_on(save(&billing, &paid));
+    stripe.takes_its_time();
+
+    let rewards = ReferralRewards { referrals: &store, billing: &billing, stripe: &stripe, clock: &clock };
+    let mut credit = pin!(rewards.on_paid_invoice("cus_referred", 500));
+    let cx = &mut Context::from_waker(Waker::noop());
+    assert!(credit.as_mut().poll(cx).is_pending(), "Stripe is making the customer");
+    let referrer = TeamId::own(&login("octocat"));
+    let plan = TeamBilling {
+        customer: Some("cus_octocat".into()),
+        subscription: Some("sub_octocat".into()),
+        standing: PlanStanding::Active,
+        ..TeamBilling::new(referrer.clone())
+    };
+    let mut kept = pin!(save(&billing, &plan));
+    let waits = kept.as_mut().poll(cx).is_pending();
+    weft_testkit::block_on(credit).unwrap().unwrap();
+    if waits {
+        weft_testkit::block_on(kept);
+    }
+    assert_eq!(weft_testkit::block_on(billing.billing(&referrer)).unwrap().as_ref(), Some(&plan));
 }

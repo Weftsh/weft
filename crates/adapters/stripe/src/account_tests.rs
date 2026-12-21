@@ -136,6 +136,9 @@ impl BillingProvider for Account {
     async fn checkout(&self, id: &str) -> Result<CheckoutSession, BillingError> {
         self.stripe.checkout(id).await
     }
+    async fn expire_checkout(&self, id: &str) -> Result<CheckoutSession, BillingError> {
+        self.stripe.expire_checkout(id).await
+    }
     async fn subscription(&self, id: &str) -> Result<Subscription, BillingError> {
         self.stripe.subscription(id).await
     }

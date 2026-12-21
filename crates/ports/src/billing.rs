@@ -75,7 +75,8 @@ pub struct Subscription {
 /// Stripe, as hosted billing needs it.
 ///
 /// - `price` reads a price's tiers, to check it is the plan.
-/// - `start_checkout` makes a checkout session in subscription mode; `checkout` reads one.
+/// - `start_checkout` makes a checkout session in subscription mode; `checkout` reads one; `expire_checkout` ends one
+///   nobody has paid at, so that nobody can, and answers it as it then is: `Complete` when it was paid first.
 /// - `subscription` reads a subscription as it is now; `set_quantity` sets its item's quantity, prorated, and
 ///   answers the subscription as it then is; `cancel` ends it at once.
 /// - `portal` makes a link to Stripe's customer portal for `customer`, coming back to `return_url`.
@@ -88,6 +89,9 @@ pub trait BillingProvider: Send + Sync {
     ) -> impl Future<Output = Result<CheckoutSession, BillingError>> + Send;
 
     fn checkout(&self, id: &str) -> impl Future<Output = Result<CheckoutSession, BillingError>> + Send;
+
+    fn expire_checkout(&self, id: &str)
+    -> impl Future<Output = Result<CheckoutSession, BillingError>> + Send;
 
     fn subscription(&self, id: &str) -> impl Future<Output = Result<Subscription, BillingError>> + Send;
 
@@ -106,7 +110,8 @@ pub trait BillingProvider: Send + Sync {
         return_url: &str,
     ) -> impl Future<Output = Result<String, BillingError>> + Send;
 
-    /// A Stripe customer for `team` when the referrer has none yet (decision 0197), with `weft_team` metadata.
+    /// A Stripe customer for `team` when the referrer has none yet (decision 0197), with `weft_team` metadata: the
+    /// same one however often it is asked for.
     fn ensure_customer(
         &self,
         team: &TeamId,
@@ -133,14 +138,15 @@ pub enum BillingStoreError {
 ///
 /// - `billing` reads a team's, if it has any; `billings` every team's that has a subscription, for the pass that
 ///   keeps each quantity to its servers.
-/// - `save_billing` keeps a team's, replacing what it kept before.
+/// - `save_billing` keeps a team's, replacing what it kept before, for a caller that holds the team's billing lock and
+///   read what it changes under it; another team's lock is refused.
 /// - `lock_billing` takes the team's billing lock, waiting while another holds it, until `unlock_billing` gives it
 ///   back: a webhook's read and store, a checkout, and a quantity set each happen under it
 ///   (`specs/tla/PlanStanding.tla`, `specs/tla/Checkout.tla`). A lock that is dropped is given back too, soon
 ///   after; one whose holder is gone is not kept.
 pub trait BillingStore: Send + Sync {
     /// The team's billing lock while it is held.
-    type BillingLock: Send;
+    type BillingLock: Send + Sync;
 
     fn billing(
         &self,
@@ -157,6 +163,7 @@ pub trait BillingStore: Send + Sync {
 
     fn save_billing(
         &self,
+        lock: &Self::BillingLock,
         billing: &TeamBilling,
     ) -> impl Future<Output = Result<(), BillingStoreError>> + Send;
 

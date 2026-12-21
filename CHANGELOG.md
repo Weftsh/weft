@@ -34,6 +34,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   stall (decision 0216; run 50930661479). The Apple Silicon (`aarch64-apple-darwin`) `weft` CLI attaches afterward
   with the same `SHA256SUMS` re-signed and every Linux digest unchanged; Intel Mac CLI builds are not shipped.
 
+### Hosted plan
+
+- A referral's credit no longer writes over a plan paid for at the same moment, and a checkout opened with a promotion
+  code closes the payment link given before it, so a team cannot pay for two plans.
+
 ### Marketplace
 
 - Browse the curated **Marketplace** catalog (Available and Coming Soon) in the dashboard, CLI, and MCP:

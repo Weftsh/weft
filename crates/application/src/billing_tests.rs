@@ -218,6 +218,40 @@ fn a_session_paid_before_its_event_arrived_is_found_at_the_next_checkout() {
     assert_eq!(world.stripe.subscriptions_for(&world.team).len(), 1);
 }
 
+/// One person has the first link open as another asks with a promotion code: each link paid at would be a plan.
+#[test]
+fn a_promotion_code_ends_the_link_given_before_so_a_team_never_pays_twice() {
+    let world = World::new();
+    world.checkout().unwrap();
+    let first = world.session();
+    let Ok(Checkout::Pay(_)) = block_on(world.plan().checkout(&world.team, Some("FIRSTMONTH"))) else {
+        panic!("a link to pay at")
+    };
+    let second = world.session();
+    assert_ne!(second, first, "a code goes on a session as it is made");
+    world.stripe.pay(&first);
+    world.stripe.pay(&second);
+    let paid = world.stripe.subscriptions_for(&world.team);
+    assert_eq!(paid.len(), 1, "the first link is paid at no more: {paid:?}");
+    assert_eq!(paid[0].discounts.len(), 1);
+}
+
+/// Sold twice before links were ended, or by hand at Stripe.
+#[test]
+fn a_second_plan_paid_for_is_said_to_the_team_and_replaces_nothing() {
+    let world = World::new();
+    world.checkout().unwrap();
+    world.pay();
+    let on = world.subscription();
+    let asked = world.stripe.asked_for(&world.session()).unwrap();
+    let second = block_on(world.stripe.start_checkout(&asked)).unwrap().id;
+    world.stripe.pay(&second);
+    assert_eq!(block_on(world.plan().prompt(&Prompt::Session(second))).unwrap(), None);
+    assert_eq!(world.subscription(), on);
+    let said = world.logged();
+    assert!(said.iter().any(|what| what.starts_with("a second plan is being paid for")), "{said:?}");
+}
+
 #[test]
 fn a_new_link_once_the_last_one_ran_out() {
     let world = World::new();

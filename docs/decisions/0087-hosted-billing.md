@@ -126,3 +126,17 @@ does not?
 - The secret key and the webhook secret are read from the environment only, never printed or logged.
 - Abuse controls beyond the card (GitHub account age, limits on servers and apps per team, the report link and
   takedown) are the next decision.
+
+## Changed 21 December 2026: a promotion code ends the link given before it
+
+A code goes on a Checkout Session as it is made, so asking with one while a link was still open made a second session
+and left the first. Two people of one team, or one with two tabs, could pay at both: two subscriptions every month,
+of which Weft followed, showed and could cancel one.
+
+- The session open is ended at Stripe first (`POST /v1/checkout/sessions/<id>/expire`,
+  `BillingProvider::expire_checkout`), under the team's billing lock. Stripe ends none that was paid; that one is taken
+  as the team's plan, as at any other checkout. `specs/tla/Checkout.tla` holds it, with what it did before as
+  `must-fail-promo`.
+- A subscription of a team's that is paid for beside the plan it is on is said in the team's activity log each time
+  Stripe speaks of it. Weft ends none by itself: money was taken for it, and a person decides on the refund.
+- `BillingStore::save_billing` takes the team's billing lock, so nothing writes a plan without holding it.

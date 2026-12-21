@@ -14,6 +14,9 @@ use weft_testkit::billing_provider::StripeHost;
 
 use super::*;
 
+#[path = "customer_tests.rs"]
+mod customers;
+
 pub(super) const KEY: &str = "sk_test_stand_in";
 pub(super) const PLAN: &str = "price_plan";
 
@@ -24,6 +27,8 @@ pub(super) struct Account {
     customers: Vec<String>,
     /// Balance transaction ids by Idempotency-Key (decision 0197).
     balance_credits: BTreeMap<String, String>,
+    /// The customer made under each Idempotency-Key.
+    customers_made: BTreeMap<String, String>,
     pub(super) promo_codes: Vec<Value>,
     next: u64,
 }
@@ -167,6 +172,24 @@ async fn read_checkout(State(account): State<Shared>, headers: HeaderMap, Path(i
     held(&account).sessions.get(&id).cloned().map_or_else(|| missing("checkout session"), ok)
 }
 
+async fn expire_checkout(
+    State(account): State<Shared>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Answer {
+    if let Err(no) = allowed(&headers) {
+        return no;
+    }
+    let mut account = held(&account);
+    let Some(session) = account.sessions.get_mut(&id) else { return missing("checkout session") };
+    if session["status"] != "open" {
+        return refused("Only Checkout Sessions with a status in [\"open\"] can be expired.");
+    }
+    session["status"] = json!("expired");
+    session["url"] = Value::Null;
+    ok(session.clone())
+}
+
 async fn read_subscription(
     State(account): State<Shared>,
     headers: HeaderMap,
@@ -251,6 +274,9 @@ impl BillingProvider for Hosted {
     async fn checkout(&self, id: &str) -> Result<CheckoutSession, weft_ports::BillingError> {
         self.stripe.checkout(id).await
     }
+    async fn expire_checkout(&self, id: &str) -> Result<CheckoutSession, weft_ports::BillingError> {
+        self.stripe.expire_checkout(id).await
+    }
     async fn subscription(&self, id: &str) -> Result<Subscription, weft_ports::BillingError> {
         self.stripe.subscription(id).await
     }
@@ -319,54 +345,17 @@ impl StripeHost for Hosted {
     }
 }
 
-async fn create_customer(State(account): State<Shared>, headers: HeaderMap, _body: String) -> Answer {
-    if let Err(no) = allowed(&headers) {
-        return no;
-    }
-    let mut account = held(&account);
-    let id = account.id("cus");
-    account.customers.push(id.clone());
-    ok(json!({ "id": id, "object": "customer" }))
-}
-
-async fn credit_balance(
-    State(account): State<Shared>,
-    headers: HeaderMap,
-    Path(customer): Path<String>,
-    body: String,
-) -> Answer {
-    if let Err(no) = allowed(&headers) {
-        return no;
-    }
-    let key = headers.get("idempotency-key").and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
-    let asked = form(&body);
-    let mut account = held(&account);
-    if !account.customers.contains(&customer) {
-        return missing(&format!("customer: '{customer}'"));
-    }
-    if let Some(existing) = account.balance_credits.get(&key) {
-        return ok(json!({ "id": existing, "object": "customer_balance_transaction" }));
-    }
-    if asked.get("currency").map(String::as_str) != Some("usd") {
-        return refused("currency must be usd");
-    }
-    let id = account.id("cbt");
-    if !key.is_empty() {
-        account.balance_credits.insert(key, id.clone());
-    }
-    ok(json!({ "id": id, "object": "customer_balance_transaction", "amount": asked.get("amount") }))
-}
-
 pub(super) async fn serve(account: Shared) -> String {
     let app = Router::new()
         .route("/v1/prices/{id}", get(price))
         .route("/v1/promotion_codes", get(promotion_codes))
         .route("/v1/checkout/sessions", post(start_checkout))
         .route("/v1/checkout/sessions/{id}", get(read_checkout))
+        .route("/v1/checkout/sessions/{id}/expire", post(expire_checkout))
         .route("/v1/subscriptions/{id}", get(read_subscription).post(update_subscription).delete(cancel))
         .route("/v1/billing_portal/sessions", post(portal))
-        .route("/v1/customers", post(create_customer))
-        .route("/v1/customers/{id}/balance_transactions", post(credit_balance))
+        .route("/v1/customers", post(customers::create))
+        .route("/v1/customers/{id}/balance_transactions", post(customers::credit))
         .with_state(account);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());

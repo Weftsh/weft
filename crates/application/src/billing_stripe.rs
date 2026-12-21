@@ -71,28 +71,41 @@ where
     /// A link to pay for the plan at, under the team's billing lock.
     pub async fn checkout(&self, team: &TeamId, promo_code: Option<&str>) -> Result<Checkout, PlanError> {
         let lock = self.store.lock_billing(team).await?;
-        let answer = self.checkout_held(team, promo_code).await;
+        let answer = self.checkout_held(&lock, team, promo_code).await;
         self.store.unlock_billing(lock).await;
         answer
     }
 
-    async fn checkout_held(&self, team: &TeamId, promo_code: Option<&str>) -> Result<Checkout, PlanError> {
+    async fn checkout_held(
+        &self,
+        lock: &B::BillingLock,
+        team: &TeamId,
+        promo_code: Option<&str>,
+    ) -> Result<Checkout, PlanError> {
         let promo_code = promo_code.map(str::trim).filter(|s| !s.is_empty());
         let mut billing = self.billing(team).await?;
         if billing.standing.is_on() {
             return Err(PlanError::AlreadyOn);
         }
         if let Some(id) = billing.checkout.clone() {
-            match self.stripe.checkout(&id).await {
+            let kept = match self.stripe.checkout(&id).await {
                 Ok(CheckoutSession { state: CheckoutState::Open, url: Some(url), .. })
                     if promo_code.is_none() =>
                 {
                     return Ok(Checkout::Pay(url));
                 }
+                // A code goes on a session as it is made. The link given before is ended first, or each could be paid
+                // at, for two plans.
+                Ok(CheckoutSession { state: CheckoutState::Open, .. }) => {
+                    self.stripe.expire_checkout(&id).await
+                }
+                read => read,
+            };
+            match kept {
                 Ok(done) if done.state == CheckoutState::Complete => {
                     if let Some(subscription) = done.subscription {
                         let read = self.stripe.subscription(&subscription).await?;
-                        billing = self.keep(billing, read).await?.billing;
+                        billing = self.keep(lock, billing, read).await?.billing;
                         if billing.standing.is_on() {
                             return Ok(Checkout::On);
                         }
@@ -111,7 +124,7 @@ where
         if let Some(subscription) = billing.subscription.clone() {
             let read = self.stripe.subscription(&subscription).await?;
             if PlanStanding::from_stripe(&read.status).is_on() {
-                self.keep(billing, read).await?;
+                self.keep(lock, billing, read).await?;
                 return Err(PlanError::AlreadyOn);
             }
             // Paying would bring it back beside the new one, so it goes first.
@@ -139,7 +152,7 @@ where
             })
             .await?;
         billing.checkout = Some(session.id.clone());
-        self.store.save_billing(&billing).await?;
+        self.store.save_billing(lock, &billing).await?;
         session
             .url
             .map(Checkout::Pay)
@@ -163,12 +176,17 @@ where
         };
         let Some((team, subscription)) = named else { return Ok(None) };
         let lock = self.store.lock_billing(&team).await?;
-        let kept = self.prompt_held(&team, &subscription).await;
+        let kept = self.prompt_held(&lock, &team, &subscription).await;
         self.store.unlock_billing(lock).await;
         kept
     }
 
-    async fn prompt_held(&self, team: &TeamId, subscription: &str) -> Result<Option<Kept>, PlanError> {
+    async fn prompt_held(
+        &self,
+        lock: &B::BillingLock,
+        team: &TeamId,
+        subscription: &str,
+    ) -> Result<Option<Kept>, PlanError> {
         let billing = self.billing(team).await?;
         let read = match self.stripe.subscription(subscription).await {
             Ok(read) => read,
@@ -179,19 +197,40 @@ where
         let current = billing.subscription.as_deref() == Some(subscription);
         // A new subscription becomes the team's only while it has none on: a late word of an old one, ended
         // since, never replaces the plan that followed it.
+        let standing = PlanStanding::from_stripe(&read.status);
         let new = !billing.standing.is_on()
-            && matches!(
-                PlanStanding::from_stripe(&read.status),
-                PlanStanding::Active | PlanStanding::PastDue | PlanStanding::Incomplete
-            );
+            && matches!(standing, PlanStanding::Active | PlanStanding::PastDue | PlanStanding::Incomplete);
+        if theirs && !current && !new && standing.is_on() {
+            self.says_paid_twice(&billing, &read).await?;
+        }
         if !theirs || !(current || new) {
             return Ok(None);
         }
-        self.keep(billing, read).await.map(Some)
+        self.keep(lock, billing, read).await.map(Some)
+    }
+
+    /// A second subscription of the team's, paid for beside the plan it is on: Weft follows one, so the team is told
+    /// of the other, which only a person may end, as money was taken for it.
+    async fn says_paid_twice(&self, billing: &TeamBilling, other: &Subscription) -> Result<(), PlanError> {
+        let on = billing.subscription.as_deref().unwrap_or("another");
+        let entry = Activity {
+            team: billing.team.clone(),
+            at: self.now(),
+            by: STRIPE.to_owned(),
+            what: "a second plan is being paid for: ask for it to be cancelled and refunded".to_owned(),
+            why: format!("Stripe says subscription {} is {} beside {on}", other.id, other.status),
+            done: false,
+        };
+        self.activity.record(entry).await.map_err(unavailable)
     }
 
     /// Stores what Stripe says of `read` as the team's plan, and logs what it moved to.
-    async fn keep(&self, before: TeamBilling, read: Subscription) -> Result<Kept, PlanError> {
+    async fn keep(
+        &self,
+        lock: &B::BillingLock,
+        before: TeamBilling,
+        read: Subscription,
+    ) -> Result<Kept, PlanError> {
         let standing = PlanStanding::from_stripe(&read.status);
         let billing = TeamBilling {
             team: before.team.clone(),
@@ -205,7 +244,7 @@ where
             checkout: before.checkout.clone(),
             discounts: read.discounts.clone(),
         };
-        self.store.save_billing(&billing).await?;
+        self.store.save_billing(lock, &billing).await?;
         let moved = PlanMoved::between(before.standing, standing);
         if let Some(moved) = moved {
             let what = match moved {
@@ -228,26 +267,32 @@ where
     }
 
     /// Every team whose plan is on, with its quantity brought to its connected servers under its lock, Stripe
-    /// prorating the change: what was set, or why not, team by team.
+    /// prorating the change: what was set, or why not, team by team. One team that cannot be counted ends no other's.
     pub async fn pass(&self) -> Result<Vec<(TeamId, Result<u64, PlanError>)>, PlanError> {
         let mut set = Vec::new();
         for billing in self.store.billings().await? {
             let team = billing.team.clone();
-            if !billing.standing.is_on() || billing.quantity == quantity(self.connected(&team).await?) {
-                continue;
-            }
-            let lock = self.store.lock_billing(&team).await?;
-            let answer = self.follow_held(&team).await;
-            self.store.unlock_billing(lock).await;
-            if let Some(answer) = answer.transpose() {
+            if let Some(answer) = self.follow(&billing).await.transpose() {
                 set.push((team, answer));
             }
         }
         Ok(set)
     }
 
+    /// The quantity of `billing`'s team, set under its lock when it is not its count.
+    async fn follow(&self, billing: &TeamBilling) -> Result<Option<u64>, PlanError> {
+        let team = &billing.team;
+        if !billing.standing.is_on() || billing.quantity == quantity(self.connected(team).await?) {
+            return Ok(None);
+        }
+        let lock = self.store.lock_billing(team).await?;
+        let answer = self.follow_held(&lock, team).await;
+        self.store.unlock_billing(lock).await;
+        answer
+    }
+
     /// The team's quantity, set to its count as read under its lock; `None` when it already was, or is off.
-    async fn follow_held(&self, team: &TeamId) -> Result<Option<u64>, PlanError> {
+    async fn follow_held(&self, lock: &B::BillingLock, team: &TeamId) -> Result<Option<u64>, PlanError> {
         let billing = self.billing(team).await?;
         let wanted = quantity(self.connected(team).await?);
         let (Some(subscription), Some(item)) = (billing.subscription.clone(), billing.item.clone()) else {
@@ -257,7 +302,7 @@ where
             return Ok(None);
         }
         let read = self.stripe.set_quantity(&subscription, &item, wanted).await?;
-        self.keep(billing, read).await?;
+        self.keep(lock, billing, read).await?;
         Ok(Some(wanted))
     }
 }

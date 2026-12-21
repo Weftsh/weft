@@ -24,6 +24,7 @@ trait RunBilling: Send + Sync {
     fn price_owned(&self, id: String) -> Pending<'_, PriceTiers>;
     fn start_checkout_owned(&self, checkout: NewCheckout) -> Pending<'_, CheckoutSession>;
     fn checkout_owned(&self, id: String) -> Pending<'_, CheckoutSession>;
+    fn expire_checkout_owned(&self, id: String) -> Pending<'_, CheckoutSession>;
     fn subscription_owned(&self, id: String) -> Pending<'_, Subscription>;
     fn set_quantity_owned(
         &self,
@@ -54,6 +55,10 @@ impl<T: BillingProvider> RunBilling for T {
 
     fn checkout_owned(&self, id: String) -> Pending<'_, CheckoutSession> {
         Box::pin(async move { self.checkout(&id).await })
+    }
+
+    fn expire_checkout_owned(&self, id: String) -> Pending<'_, CheckoutSession> {
+        Box::pin(async move { self.expire_checkout(&id).await })
     }
 
     fn subscription_owned(&self, id: String) -> Pending<'_, Subscription> {
@@ -116,6 +121,13 @@ impl BillingProvider for Stripe {
 
     fn checkout(&self, id: &str) -> impl Future<Output = Result<CheckoutSession, BillingError>> + Send {
         self.0.checkout_owned(id.to_owned())
+    }
+
+    fn expire_checkout(
+        &self,
+        id: &str,
+    ) -> impl Future<Output = Result<CheckoutSession, BillingError>> + Send {
+        self.0.expire_checkout_owned(id.to_owned())
     }
 
     fn subscription(&self, id: &str) -> impl Future<Output = Result<Subscription, BillingError>> + Send {

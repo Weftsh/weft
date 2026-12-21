@@ -7,7 +7,7 @@ mod read;
 use std::sync::Arc;
 
 use weft_domain::{PriceTiers, TeamId};
-use weft_ports::{BillingError, BillingProvider, CheckoutSession, NewCheckout, Subscription};
+use weft_ports::{BillingError, BillingProvider, CheckoutSession, CheckoutState, NewCheckout, Subscription};
 
 use api::{Api, Call, blocking};
 use read::TEAM_KEY;
@@ -115,6 +115,21 @@ impl BillingProvider for Stripe {
         self.call(move |api| read::checkout(&api.call(Call::Get(&[]), &path, &what)?)).await
     }
 
+    /// Stripe refuses to end a session that is over: that refusal is answered with what became of it instead.
+    async fn expire_checkout(&self, id: &str) -> Result<CheckoutSession, BillingError> {
+        let path = format!("/v1/checkout/sessions/{}", segment(id)?);
+        let what = format!("checkout session {id}");
+        self.call(move |api| match api.call(Call::Post(&[]), &format!("{path}/expire"), &what) {
+            Ok(ended) => read::checkout(&ended),
+            Err(BillingError::Refused(why)) => {
+                let now = read::checkout(&api.call(Call::Get(&[]), &path, &what)?)?;
+                if now.state == CheckoutState::Open { Err(BillingError::Refused(why)) } else { Ok(now) }
+            }
+            Err(error) => Err(error),
+        })
+        .await
+    }
+
     async fn subscription(&self, id: &str) -> Result<Subscription, BillingError> {
         let path = format!("/v1/subscriptions/{}", segment(id)?);
         let what = format!("subscription {id}");
@@ -177,7 +192,10 @@ impl BillingProvider for Stripe {
         self.call(move |api| {
             let metadata = format!("metadata[{TEAM_KEY}]");
             let form = [(metadata.as_str(), team.as_str())];
-            let made = api.call(Call::Post(&form), "/v1/customers", "customer")?;
+            // One customer for a team, however often it is asked for one: a credit on another would never be spent.
+            let key = format!("weft-customer-{team}");
+            let made =
+                api.call(Call::PostIdempotent { form: &form, key: &key }, "/v1/customers", "customer")?;
             made.get("id")
                 .and_then(serde_json::Value::as_str)
                 .map(str::to_owned)

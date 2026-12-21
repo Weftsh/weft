@@ -179,7 +179,7 @@ where
             return Ok(billing);
         };
         let lock = self.store.lock_billing(team).await?;
-        let synced = self.synced_held(team, &subscription).await;
+        let synced = self.synced_held(&lock, team, &subscription).await;
         self.store.unlock_billing(lock).await;
         match synced {
             // The store itself failed: say so, as every read of billing does.
@@ -190,7 +190,12 @@ where
         }
     }
 
-    async fn synced_held(&self, team: &TeamId, subscription: &str) -> Result<TeamBilling, PlanError> {
+    async fn synced_held(
+        &self,
+        lock: &B::BillingLock,
+        team: &TeamId,
+        subscription: &str,
+    ) -> Result<TeamBilling, PlanError> {
         let mut billing = self.billing(team).await?;
         if billing.subscription.as_deref() != Some(subscription) || !billing.standing.is_on() {
             return Ok(billing);
@@ -198,7 +203,7 @@ where
         let read = self.stripe.subscription(subscription).await?;
         if read.discounts != billing.discounts {
             billing.discounts = read.discounts;
-            self.store.save_billing(&billing).await?;
+            self.store.save_billing(lock, &billing).await?;
         }
         Ok(billing)
     }

@@ -91,7 +91,9 @@ async fn invoice_paid_credits_the_referrer_once_and_ignores_zero() {
 
     let mut billing = TeamBilling::new(team);
     billing.customer = Some("cus_referred".into());
-    state.billing.save_billing(&billing).await.unwrap();
+    let lock = state.billing.lock_billing(&billing.team).await.unwrap();
+    state.billing.save_billing(&lock, &billing).await.unwrap();
+    state.billing.unlock_billing(lock).await;
 
     let zero = invoice_paid("cus_referred", 0);
     let (status, answer) = deliver(&app, Some(signature(SECRET, NOW, &zero)), &zero).await;
