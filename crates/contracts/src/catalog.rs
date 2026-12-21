@@ -5,8 +5,8 @@ use crate::operations::{Guard, Input, Method, Operation};
 use crate::{
     catalog_abuse, catalog_access, catalog_agents, catalog_alerts, catalog_billing, catalog_blobs,
     catalog_clouds, catalog_edge, catalog_firewall, catalog_github, catalog_jobs, catalog_logs,
-    catalog_members, catalog_networks, catalog_projects, catalog_runs, catalog_secret_key, catalog_servers,
-    catalog_storage, catalog_tokens, catalog_uploads,
+    catalog_members, catalog_networks, catalog_projects, catalog_referrals, catalog_runs, catalog_secret_key,
+    catalog_servers, catalog_storage, catalog_tokens, catalog_uploads,
 };
 
 const ENV_KEY: Input = Input {
@@ -69,6 +69,8 @@ pub const OPERATIONS: &[Operation] = &[
     catalog_billing::SHOW,
     catalog_billing::CHECKOUT,
     catalog_billing::PORTAL,
+    catalog_referrals::SHOW,
+    catalog_referrals::COPIED,
     catalog_edge::SHOW,
     catalog_edge::ENABLE,
     catalog_edge::DISABLE,

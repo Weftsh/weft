@@ -55,6 +55,8 @@ export interface Inputs {
   "billing.show": Record<string, never>;
   "billing.checkout": { promo_code?: string };
   "billing.portal": Record<string, never>;
+  "referrals.show": Record<string, never>;
+  "referrals.copied": Record<string, never>;
   "edge.show": Record<string, never>;
   "edge.enable": { cloud: string };
   "edge.disable": Record<string, never>;
@@ -170,6 +172,8 @@ export const ROUTES: { readonly [Id in SessionOperationId]: readonly [Method, st
   "billing.show": ["GET", "/v1/billing"],
   "billing.checkout": ["POST", "/v1/billing/checkout", "promo_code?"],
   "billing.portal": ["POST", "/v1/billing/portal"],
+  "referrals.show": ["GET", "/v1/referrals"],
+  "referrals.copied": ["POST", "/v1/referrals/copied"],
   "edge.show": ["GET", "/v1/edge"],
   "edge.enable": ["POST", "/v1/edge", "cloud"],
   "edge.disable": ["DELETE", "/v1/edge"],
@@ -283,6 +287,8 @@ export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
   "billing.show": { id: "billing.show", method: "GET", path: "/v1/billing", summary: "Show the team's plan: whether this control plane bills, where the plan stands, the servers it counts, what a month costs, and whether the team may deploy now", inputs: [] },
   "billing.checkout": { id: "billing.checkout", method: "POST", path: "/v1/billing/checkout", summary: "Get a Stripe Checkout link to pay for the plan at: $5 a month with 2 servers, $3 for each after, prorated. Asked again, the same link", inputs: [{ name: "promo_code", summary: "Optional Stripe promotion code; only a 100% off forever code skips collecting a card", required: false, flag: false }] },
   "billing.portal": { id: "billing.portal", method: "POST", path: "/v1/billing/portal", summary: "Get a link to Stripe's billing portal, where the card is changed, invoices read and the plan cancelled", inputs: [] },
+  "referrals.show": { id: "referrals.show", method: "GET", path: "/v1/referrals", summary: "Show this member's referral link, how many people signed up with it, how many converted to a paid plan, and how many free months they have earned", inputs: [] },
+  "referrals.copied": { id: "referrals.copied", method: "POST", path: "/v1/referrals/copied", summary: "Record that this member copied their referral link (analytics)", inputs: [] },
   "edge.show": { id: "edge.show", method: "GET", path: "/v1/edge", summary: "Show edge mode: the one address every app of the team answers at, and the servers that hold it", inputs: [] },
   "edge.enable": { id: "edge.enable", method: "POST", path: "/v1/edge", summary: "Turn edge mode on: one permanent address every app answers at, held by an online production server in the cloud account with automatic failover standby once a second joins", inputs: [{ name: "cloud", summary: "The connected account whose servers hold it: digitalocean, hetzner or vultr", required: true, flag: false }] },
   "edge.disable": { id: "edge.disable", method: "DELETE", path: "/v1/edge", summary: "Turn edge mode off: every app answers at its own server's address again, and the address is given back two minutes later", inputs: [] },

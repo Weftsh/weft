@@ -54,6 +54,7 @@ mod pages;
 mod preview_sign_in;
 mod production_key;
 pub(crate) mod projects;
+mod referrals;
 mod related;
 mod report;
 mod router_links;
@@ -173,6 +174,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/billing", get(billing::show::<S>))
         .route("/v1/billing/checkout", post(billing::checkout::<S>))
         .route("/v1/billing/portal", post(billing::portal::<S>))
+        .merge(referrals::routes::<S>())
         .route("/v1/github/repositories", get(github_app::repositories::<S>))
         .route(
             "/v1/storage",
@@ -306,6 +308,9 @@ mod sign_in_tests;
 
 #[cfg(test)]
 mod team_tests;
+
+#[cfg(test)]
+mod referrals_tests;
 
 #[cfg(test)]
 mod session_tests;

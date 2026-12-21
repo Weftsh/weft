@@ -33,6 +33,14 @@ trait RunBilling: Send + Sync {
     ) -> Pending<'_, Subscription>;
     fn cancel_owned(&self, subscription: String) -> Pending<'_, Subscription>;
     fn portal_owned(&self, customer: String, return_url: String) -> Pending<'_, String>;
+    fn ensure_customer_owned(&self, team: TeamId, customer: Option<String>) -> Pending<'_, String>;
+    fn credit_balance_owned(
+        &self,
+        customer: String,
+        cents: u64,
+        idempotency_key: String,
+        description: String,
+    ) -> Pending<'_, String>;
 }
 
 impl<T: BillingProvider> RunBilling for T {
@@ -67,6 +75,20 @@ impl<T: BillingProvider> RunBilling for T {
 
     fn portal_owned(&self, customer: String, return_url: String) -> Pending<'_, String> {
         Box::pin(async move { self.portal(&customer, &return_url).await })
+    }
+
+    fn ensure_customer_owned(&self, team: TeamId, customer: Option<String>) -> Pending<'_, String> {
+        Box::pin(async move { self.ensure_customer(&team, customer.as_deref()).await })
+    }
+
+    fn credit_balance_owned(
+        &self,
+        customer: String,
+        cents: u64,
+        idempotency_key: String,
+        description: String,
+    ) -> Pending<'_, String> {
+        Box::pin(async move { self.credit_balance(&customer, cents, &idempotency_key, &description).await })
     }
 }
 
@@ -119,6 +141,29 @@ impl BillingProvider for Stripe {
         return_url: &str,
     ) -> impl Future<Output = Result<String, BillingError>> + Send {
         self.0.portal_owned(customer.to_owned(), return_url.to_owned())
+    }
+
+    fn ensure_customer(
+        &self,
+        team: &TeamId,
+        customer: Option<&str>,
+    ) -> impl Future<Output = Result<String, BillingError>> + Send {
+        self.0.ensure_customer_owned(team.clone(), customer.map(str::to_owned))
+    }
+
+    fn credit_balance(
+        &self,
+        customer: &str,
+        cents: u64,
+        idempotency_key: &str,
+        description: &str,
+    ) -> impl Future<Output = Result<String, BillingError>> + Send {
+        self.0.credit_balance_owned(
+            customer.to_owned(),
+            cents,
+            idempotency_key.to_owned(),
+            description.to_owned(),
+        )
     }
 }
 

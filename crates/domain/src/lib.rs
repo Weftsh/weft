@@ -92,12 +92,13 @@ pub mod placement;
 pub mod prebuild;
 pub mod prerender;
 pub mod preset;
-pub mod price;
+mod price;
 pub mod processes;
 pub mod project;
 pub mod project_build;
 pub mod rate_counts;
 pub mod redeploys;
+pub mod referral;
 pub mod related_projects;
 pub mod remote_images;
 pub mod replicas;
@@ -287,6 +288,11 @@ pub use project_build::{
     NODE_VERSION_AUTO, ProjectBuild, ProjectBuildError,
 };
 pub use rate_counts::RateCounts;
+pub use referral::{
+    CODE_LEN, CODE_MAX, CODE_MIN, InvalidReferralCode, Referral, ReferralCode, ReferralStanding,
+    ReferralStats, is_referral_code, is_self_referral, mint_code, referral_code_of, reward_cents, share_link,
+    share_path,
+};
 pub use related_projects::{MOST_RELATED, Related, RelatedProject, related_projects};
 pub use remote_images::{RemotePattern, RemoteUrl};
 pub use replicas::{

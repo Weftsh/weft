@@ -1,0 +1,109 @@
+use weft_adapter_fakes::{
+    FakeStripe, ManualClock, MemoryBilling, MemoryReferrals, SequentialIds, TestTokens,
+};
+use weft_domain::{GitHubLogin, ReferralStanding, TeamBilling, TeamId, reward_cents};
+use weft_ports::BillingStore;
+
+use super::{ReferralRewards, Referrals};
+
+fn login(s: &str) -> GitHubLogin {
+    GitHubLogin::parse(s).unwrap()
+}
+
+fn world() -> (MemoryReferrals, MemoryBilling, FakeStripe, TestTokens, SequentialIds, ManualClock) {
+    (
+        MemoryReferrals::default(),
+        MemoryBilling::default(),
+        FakeStripe::default(),
+        TestTokens::default(),
+        SequentialIds::default(),
+        ManualClock::at(1_000),
+    )
+}
+
+#[test]
+fn mints_a_stable_code_and_shows_stats() {
+    let (store, billing, stripe, tokens, ids, clock) = world();
+    let referrals = Referrals { store: &store, tokens: &tokens, ids: &ids, clock: &clock };
+    let shown = weft_testkit::block_on(referrals.show(&login("octocat"))).unwrap();
+    assert_eq!(shown.code.len(), 10);
+    assert_eq!(shown.link, format!("https://weft.sh/r/{}", shown.code));
+    assert_eq!(shown.stats.signed_up, 0);
+    let again = weft_testkit::block_on(referrals.show(&login("octocat"))).unwrap();
+    assert_eq!(again.code, shown.code);
+    let _ = (billing, stripe);
+}
+
+#[test]
+fn attributes_once_and_refuses_self_and_invalid_codes() {
+    let (store, _billing, _stripe, tokens, ids, clock) = world();
+    let referrals = Referrals { store: &store, tokens: &tokens, ids: &ids, clock: &clock };
+    let referrer = login("octocat");
+    let referred = login("hubot");
+    let code = weft_testkit::block_on(referrals.ensure_code(&referrer)).unwrap();
+    let team = TeamId::own(&referred);
+    let kept =
+        weft_testkit::block_on(referrals.attribute(Some(&code.code), &referred, &team)).unwrap().unwrap();
+    assert_eq!(kept.referrer, referrer);
+    assert_eq!(kept.standing, ReferralStanding::Pending);
+    let again =
+        weft_testkit::block_on(referrals.attribute(Some(&code.code), &referred, &team)).unwrap().unwrap();
+    assert_eq!(again.id, kept.id);
+    assert!(
+        weft_testkit::block_on(referrals.attribute(Some(&code.code), &referrer, &TeamId::own(&referrer)))
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        weft_testkit::block_on(referrals.attribute(Some("https://x.com"), &referred, &team))
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        weft_testkit::block_on(referrals.attribute(Some("notacode"), &referred, &team)).unwrap().is_none()
+    );
+    assert!(weft_testkit::block_on(referrals.attribute(None, &referred, &team)).unwrap().is_none());
+}
+
+#[test]
+fn credits_on_first_paid_invoice_once_and_ignores_zero() {
+    let (store, billing, stripe, tokens, ids, clock) = world();
+    let referrals = Referrals { store: &store, tokens: &tokens, ids: &ids, clock: &clock };
+    let referrer = login("octocat");
+    let referred = login("hubot");
+    let code = weft_testkit::block_on(referrals.ensure_code(&referrer)).unwrap();
+    let team = TeamId::own(&referred);
+    let row =
+        weft_testkit::block_on(referrals.attribute(Some(&code.code), &referred, &team)).unwrap().unwrap();
+    let mut referred_billing = TeamBilling::new(team);
+    referred_billing.customer = Some("cus_referred".into());
+    weft_testkit::block_on(billing.save_billing(&referred_billing)).unwrap();
+
+    let rewards = ReferralRewards { referrals: &store, billing: &billing, stripe: &stripe, clock: &clock };
+    assert!(weft_testkit::block_on(rewards.on_paid_invoice("cus_referred", 0)).unwrap().is_none());
+    let awarded = weft_testkit::block_on(rewards.on_paid_invoice("cus_referred", 500)).unwrap().unwrap();
+    assert_eq!(awarded.amount_cents, reward_cents());
+    assert_eq!(awarded.referrer_team, TeamId::own(&referrer));
+    assert_eq!(stripe.balance_credits().get(&row.id).cloned(), Some(awarded.stripe_balance_tx));
+    assert!(weft_testkit::block_on(rewards.on_paid_invoice("cus_referred", 500)).unwrap().is_none());
+    assert_eq!(stripe.balance_credits().len(), 1);
+}
+
+#[test]
+fn creates_a_stripe_customer_for_a_referrer_without_one() {
+    let (store, billing, stripe, tokens, ids, clock) = world();
+    let referrals = Referrals { store: &store, tokens: &tokens, ids: &ids, clock: &clock };
+    let code = weft_testkit::block_on(referrals.ensure_code(&login("octocat"))).unwrap();
+    let referred = login("hubot");
+    let team = TeamId::own(&referred);
+    weft_testkit::block_on(referrals.attribute(Some(&code.code), &referred, &team)).unwrap();
+    let mut referred_billing = TeamBilling::new(team);
+    referred_billing.customer = Some("cus_paid".into());
+    weft_testkit::block_on(billing.save_billing(&referred_billing)).unwrap();
+    let rewards = ReferralRewards { referrals: &store, billing: &billing, stripe: &stripe, clock: &clock };
+    let awarded = weft_testkit::block_on(rewards.on_paid_invoice("cus_paid", 500)).unwrap().unwrap();
+    let referrer_billing =
+        weft_testkit::block_on(billing.billing(&TeamId::own(&login("octocat")))).unwrap().unwrap();
+    assert!(referrer_billing.customer.is_some(), "{referrer_billing:?}");
+    assert!(!awarded.stripe_balance_tx.is_empty());
+}

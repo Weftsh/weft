@@ -16,6 +16,7 @@ import { Activity, Members, TeamStorage, Tokens } from "./tab-code.ts";
 
 // Here rather than in `tab-code.ts`, which every page loads: only a team on a control plane that bills opens it.
 const Plan = later(() => import("./plan.tsx").then((m) => m.Plan));
+const Referrals = later(() => import("./referrals.tsx").then((m) => m.Referrals));
 // The same, for a control plane that mails.
 const Alerts = later(() => import("./alerts.tsx").then((m) => m.Alerts));
 
@@ -26,7 +27,9 @@ export function TeamPage() {
       {(me) => {
         // A control plane that does not bill, as every self-hosted one, has no plan to show; one with no mail relay
         // has no addresses to mail alerts to.
-        const shown = TEAM_TABS.filter((t) => (t.id !== "plan" || me.bills) && (t.id !== "alerts" || me.mails));
+        const shown = TEAM_TABS.filter(
+          (t) => ((t.id !== "plan" && t.id !== "referrals") || me.bills) && (t.id !== "alerts" || me.mails),
+        );
         const tab: TeamTab = shown.some((t) => t.id === asked) && isTeamTab(asked) ? asked : "members";
         const tabs = shown.map((t) => ({
           id: t.id,
@@ -49,6 +52,7 @@ export function TeamPage() {
             {tab === "alerts" ? <Alerts /> : null}
             {tab === "activity" ? <Activity /> : null}
             {tab === "plan" ? <Plan /> : null}
+            {tab === "referrals" ? <Referrals /> : null}
             {tab === "storage" ? <TeamStorage /> : null}
           </div>
         );

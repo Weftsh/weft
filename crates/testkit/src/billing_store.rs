@@ -92,6 +92,13 @@ pub async fn lists_every_team_with_a_subscription(store: &impl BillingStore) {
     assert_eq!(listed, ["team_a", "team_c"]);
 }
 
+pub async fn finds_a_team_by_its_stripe_customer(store: &impl BillingStore) {
+    store.save_billing(&on_a_plan("team_a", 2)).await.unwrap();
+    store.save_billing(&on_a_plan("team_b", 1)).await.unwrap();
+    assert_eq!(store.billing_for_customer("cus_team_a").await.unwrap().map(|b| b.team), Some(team("team_a")));
+    assert_eq!(store.billing_for_customer("cus_nobody").await.unwrap(), None);
+}
+
 pub async fn gives_a_teams_lock_back_for_its_next_holder(store: &impl BillingStore) {
     let first = store.lock_billing(&team("team_a")).await.unwrap();
     let theirs = store.lock_billing(&team("team_b")).await.unwrap();
@@ -110,7 +117,8 @@ macro_rules! billing_store_contract {
             $crate::__contract_cases!(billing_store; async $make, $run;
                 keeps_a_teams_billing_as_it_was_given, keeps_the_discounts_a_subscription_has, saving_again_replaces_what_it_kept,
                 keeps_a_team_with_nothing_at_stripe_yet, never_reads_or_replaces_another_teams_billing,
-                lists_every_team_with_a_subscription, gives_a_teams_lock_back_for_its_next_holder);
+                lists_every_team_with_a_subscription, finds_a_team_by_its_stripe_customer,
+                gives_a_teams_lock_back_for_its_next_holder);
         }
     };
     ($make:expr) => {
@@ -120,7 +128,8 @@ macro_rules! billing_store_contract {
             $crate::__contract_cases!(billing_store; sync $make;
                 keeps_a_teams_billing_as_it_was_given, keeps_the_discounts_a_subscription_has, saving_again_replaces_what_it_kept,
                 keeps_a_team_with_nothing_at_stripe_yet, never_reads_or_replaces_another_teams_billing,
-                lists_every_team_with_a_subscription, gives_a_teams_lock_back_for_its_next_holder);
+                lists_every_team_with_a_subscription, finds_a_team_by_its_stripe_customer,
+                gives_a_teams_lock_back_for_its_next_holder);
         }
     };
 }

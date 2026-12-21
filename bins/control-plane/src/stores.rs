@@ -11,8 +11,8 @@ use weft_ports::{
     AbuseStore, AccountStore, ActivityStore, AlertStore, AllowanceStore, AppStateStore, BackgroundJobStore,
     BillingStore, BypassStore, ChallengeStore, Clock, CloudStore, DeploymentStore, DiskWriteStore,
     DomainStore, EdgeStore, EnvStore, IdempotencyStore, Ids, InstallKeyStore, JobQueue, KeyedRevisions,
-    KeyedServers, LogStore, MetricStore, MoveStore, NetworkStore, ProjectStore, RolloutStore, SealedValues,
-    Sealer, ServerStore, ShareLinkStore, SpreadStore, StorageStore, UploadStore, UptimeStore,
+    KeyedServers, LogStore, MetricStore, MoveStore, NetworkStore, ProjectStore, ReferralStore, RolloutStore,
+    SealedValues, Sealer, ServerStore, ShareLinkStore, SpreadStore, StorageStore, UploadStore, UptimeStore,
 };
 
 pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::DeleteProject {
@@ -64,6 +64,8 @@ pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::Delet
     type ShareLinks: ShareLinkStore + 'static;
     /// How many times each project's production key was rotated, and what each revision was given (decision 0187).
     type AppKeys: AppKeyStore + 'static;
+    /// Personal referral codes and attributed signups (decision 0197).
+    type Referrals: ReferralStore + 'static;
 }
 
 /// Everything in memory: tests, and a control plane started without a database (lost when it stops).
@@ -97,6 +99,7 @@ impl Stores for InMemory {
     type Networks = weft_adapter_fakes::MemoryNetworks;
     type ShareLinks = weft_adapter_fakes::MemoryShareLinks;
     type AppKeys = weft_adapter_fakes::MemoryAppKeys;
+    type Referrals = weft_adapter_fakes::MemoryReferrals;
 }
 
 /// Everything in Postgres, over one connection pool: what survives a restart, and what several control-plane
@@ -131,6 +134,7 @@ impl Stores for Postgres {
     type Networks = PgStores;
     type ShareLinks = PgStores;
     type AppKeys = PgStores;
+    type Referrals = PgStores;
 }
 
 /// The autoscaler over this control plane's stores.
@@ -199,4 +203,5 @@ pub type StoreSet<S> = (
     <S as Stores>::Networks,
     <S as Stores>::ShareLinks,
     <S as Stores>::AppKeys,
+    <S as Stores>::Referrals,
 );

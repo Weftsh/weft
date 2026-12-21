@@ -38,6 +38,8 @@ struct Held {
     sessions: BTreeMap<String, (NewCheckout, CheckoutSession)>,
     subscriptions: BTreeMap<String, Subscription>,
     customers: BTreeSet<String>,
+    /// Idempotency key → balance transaction id (decision 0198).
+    balance_credits: BTreeMap<String, String>,
     next: u64,
 }
 
@@ -228,6 +230,43 @@ impl BillingProvider for FakeStripe {
         }
         Ok(format!("https://billing.stripe.test/p/session/{}", held.id("bps")))
     }
+
+    async fn ensure_customer(&self, _team: &TeamId, customer: Option<&str>) -> Result<String, BillingError> {
+        if let Some(id) = customer.filter(|c| !c.is_empty()) {
+            lock(&self.0).customers.insert(id.to_owned());
+            return Ok(id.to_owned());
+        }
+        let mut held = lock(&self.0);
+        let id = held.id("cus");
+        held.customers.insert(id.clone());
+        Ok(id)
+    }
+
+    async fn credit_balance(
+        &self,
+        customer: &str,
+        _cents: u64,
+        idempotency_key: &str,
+        _description: &str,
+    ) -> Result<String, BillingError> {
+        let mut held = lock(&self.0);
+        if !held.customers.contains(customer) {
+            return Err(BillingError::NotFound(format!("customer {customer}")));
+        }
+        if let Some(existing) = held.balance_credits.get(idempotency_key) {
+            return Ok(existing.clone());
+        }
+        let id = held.id("cbt");
+        held.balance_credits.insert(idempotency_key.to_owned(), id.clone());
+        Ok(id)
+    }
+}
+
+impl FakeStripe {
+    /// Balance transaction ids credited under each idempotency key, for tests.
+    pub fn balance_credits(&self) -> BTreeMap<String, String> {
+        lock(&self.0).balance_credits.clone()
+    }
 }
 
 /// Each team's billing, by team, and the teams whose billing lock is held, with the tasks waiting for one.
@@ -250,6 +289,10 @@ impl BillingStore for MemoryBilling {
 
     async fn billings(&self) -> Result<Vec<TeamBilling>, BillingStoreError> {
         Ok(lock(&self.billings).values().filter(|b| b.subscription.is_some()).cloned().collect())
+    }
+
+    async fn billing_for_customer(&self, customer: &str) -> Result<Option<TeamBilling>, BillingStoreError> {
+        Ok(lock(&self.billings).values().find(|b| b.customer.as_deref() == Some(customer)).cloned())
     }
 
     async fn save_billing(&self, billing: &TeamBilling) -> Result<(), BillingStoreError> {

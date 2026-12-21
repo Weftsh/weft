@@ -1,0 +1,2 @@
+# Personal referral short links (decision 0198): keep the code on the landing page for signup.
+/r/:code /?ref=:code 302

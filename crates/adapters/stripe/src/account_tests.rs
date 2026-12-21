@@ -20,7 +20,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
-use weft_domain::PriceTiers;
+use weft_domain::{PriceTiers, TeamId};
 use weft_ports::{BillingError, BillingProvider, CheckoutSession, NewCheckout, Subscription};
 use weft_testkit::billing_provider::StripeHost;
 use weft_testkit::real::{random_hex, setting};
@@ -147,6 +147,18 @@ impl BillingProvider for Account {
     }
     async fn portal(&self, c: &str, r: &str) -> Result<String, BillingError> {
         self.stripe.portal(c, r).await
+    }
+    async fn ensure_customer(&self, team: &TeamId, customer: Option<&str>) -> Result<String, BillingError> {
+        self.stripe.ensure_customer(team, customer).await
+    }
+    async fn credit_balance(
+        &self,
+        customer: &str,
+        cents: u64,
+        key: &str,
+        description: &str,
+    ) -> Result<String, BillingError> {
+        self.stripe.credit_balance(customer, cents, key, description).await
     }
 }
 

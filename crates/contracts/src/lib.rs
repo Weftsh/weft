@@ -35,6 +35,7 @@ mod catalog_logs;
 mod catalog_members;
 mod catalog_networks;
 mod catalog_projects;
+mod catalog_referrals;
 mod catalog_runs;
 mod catalog_secret_key;
 mod catalog_servers;
@@ -69,6 +70,7 @@ pub mod openapi;
 pub mod operations;
 pub mod preview;
 pub mod projects;
+pub mod referrals;
 pub mod router_grant;
 pub mod runs;
 mod schemas;
@@ -158,6 +160,7 @@ pub use preview::{
     PENDING_COOKIE, PREVIEW_AUTH_PATH, PREVIEW_COOKIE, PreviewGrant, PreviewSignIn, SIGN_IN_PATH,
 };
 pub use projects::{CreateProject, FreezeView, ProjectDeleted, ProjectView, UpdateProject};
+pub use referrals::ReferralView;
 pub use router_grant::{Kept, ROUTER_GRANT_MS, RouterGrant, RouterLink, RouterLinks};
 pub use runs::{RunLine, RunOutput, RunView, StartRun, run_process};
 pub use secret_key::{DeploymentOnKeyBefore, SealedValues, SecretKeyView, ServerOnKeyBefore};

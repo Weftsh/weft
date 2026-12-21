@@ -75,6 +75,7 @@ pub mod production_keys;
 pub mod projects;
 pub mod rebuilds;
 pub mod redeploys;
+pub mod referrals;
 pub mod rekey;
 pub mod runs;
 pub mod server_build;
@@ -146,6 +147,7 @@ pub use processes::{
 };
 pub use production_keys::{KeyStanding, KeyedProject, ProductionKeys};
 pub use projects::{NewProject, ProjectError, Projects};
+pub use referrals::{Awarded, ReferralError, ReferralRewards, ReferralShown, Referrals};
 pub use runs::{Run, RunError, Runs};
 pub use server_build::{BuildOutcome, BuildRequest, BuildTools, Deployment, run_build};
 pub use server_install::{FACTS_COMMAND, Install, InstallError, Installed, Release, read_facts};

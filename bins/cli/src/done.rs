@@ -101,6 +101,7 @@ pub(crate) enum Done {
     Edge(crate::edge::EdgeDone),
     Abuse(crate::abuse::AbuseDone),
     Billing(crate::billing::BillingDone),
+    Referrals(crate::referrals::ReferralsDone),
     Alerts(crate::alerts::AlertsDone),
     ShareLinks(crate::share_links::ShareLinksDone),
     AppKey(crate::app_key::AppKeyDone),

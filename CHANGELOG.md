@@ -5,6 +5,14 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Referrals
+
+- Every member gets a personal referral link (`https://weft.sh/r/<code>`, also `/?ref=<code>`). Share it from the
+  Team → Referrals tab (where the control plane bills): copy the link, see how many people signed up, how many
+  paid, and how many free months you have earned. When someone new signs up with your code and their first Stripe
+  invoice pays more than $0, you get one free month as a credit on your next invoice. Signing up with your own
+  code, an unknown code, or a $0 invoice does nothing; card collection is unchanged.
+
 ### Platform
 
 - The router looks up a custom domain in DNS before opening an ACME HTTP-01 order: while the name has no

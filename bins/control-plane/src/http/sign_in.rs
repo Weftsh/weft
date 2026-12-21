@@ -178,7 +178,16 @@ pub(super) async fn callback<S: Stores>(
     {
         eprintln!("signing {login} in again: their previous session was not ended: {error}");
     }
-    signed_in_event(&state, &super::team::team_of(&state, &login, made).await, from);
+    let had_team = state.accounts().teams_of(&login).await.ok().is_some_and(|teams| !teams.is_empty());
+    let team = super::team::team_of(&state, &login, made).await;
+    // Mint a personal code on every sign-in that has a team; attribute a new open-signup team when `ref` names one
+    // (decision 0197). Errors here never block sign-in.
+    if let Err(error) =
+        attribute_signup(&state, &login, &team, !had_team, from.get("ref").map(String::as_str)).await
+    {
+        eprintln!("referral attribution for {login}: {error}");
+    }
+    signed_in_event(&state, &team, from);
     let session = cookies::set(SESSION, &token, SESSION_LENGTH.as_secs(), &state.public_url);
     let cleared = cookies::set(OAUTH, "", 0, &state.public_url);
     match linked {
@@ -212,6 +221,35 @@ pub(super) async fn sign_out<S: Stores>(State(state): State<AppState<S>>, header
         return refused(StatusCode::SERVICE_UNAVAILABLE, "Not signed out", &error.to_string());
     }
     redirect("/", &[cookies::set(SESSION, "", 0, &state.public_url)])
+}
+
+/// Ensures `login` has a referral code, and when `new_team` attributes them under `ref_code` if it names another
+/// person's code (decision 0197).
+async fn attribute_signup<S: Stores>(
+    state: &AppState<S>,
+    login: &weft_domain::GitHubLogin,
+    team: &weft_domain::TeamId,
+    new_team: bool,
+    ref_code: Option<&str>,
+) -> Result<(), weft_application::ReferralError> {
+    let referrals = state.referrals();
+    let _ = referrals.ensure_code(login).await?;
+    if !new_team || !state.open_sign_up {
+        return Ok(());
+    }
+    let Some(kept) = referrals.attribute(ref_code, login, team).await? else {
+        return Ok(());
+    };
+    state.capture(
+        &weft_domain::TeamId::own(&kept.referrer),
+        "referred_signup_attributed",
+        std::collections::BTreeMap::from([
+            ("referred_team".to_owned(), team.to_string()),
+            ("referred_login".to_owned(), login.to_string()),
+            ("code".to_owned(), kept.code),
+        ]),
+    );
+    Ok(())
 }
 
 /// The funnel's sign-in step, with where the person came from; their anonymous visits to the site join the

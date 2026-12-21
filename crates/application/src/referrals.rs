@@ -1,0 +1,187 @@
+//! Referral codes, signup attribution, and Stripe rewards (decision 0198).
+
+use weft_domain::{
+    GitHubLogin, Referral, ReferralCode, ReferralStanding, ReferralStats, TeamBilling, TeamId,
+    is_referral_code, is_self_referral, mint_code, reward_cents, share_link,
+};
+use weft_ports::{
+    BillingError, BillingProvider, BillingStore, Clock, Ids, ReferralStore, ReferralStoreError, Tokens,
+};
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ReferralError {
+    #[error("{0}")]
+    Store(#[from] ReferralStoreError),
+    #[error("{0}")]
+    Billing(#[from] BillingError),
+    #[error("billing is unavailable: {0}")]
+    BillingStore(String),
+}
+
+impl From<weft_ports::BillingStoreError> for ReferralError {
+    fn from(error: weft_ports::BillingStoreError) -> Self {
+        match error {
+            weft_ports::BillingStoreError::Unavailable(detail) => Self::BillingStore(detail),
+        }
+    }
+}
+
+/// What the Referrals tab and `referrals.show` answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReferralShown {
+    pub code: String,
+    pub link: String,
+    pub stats: ReferralStats,
+}
+
+/// Use cases over referral codes and rewards.
+#[derive(Debug)]
+pub struct Referrals<'a, S, T: ?Sized, I: ?Sized, C: ?Sized> {
+    pub store: &'a S,
+    pub tokens: &'a T,
+    pub ids: &'a I,
+    pub clock: &'a C,
+}
+
+impl<S: ReferralStore, T: Tokens + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Referrals<'_, S, T, I, C> {
+    /// The person's code, minting one when they have none yet.
+    pub async fn ensure_code(&self, login: &GitHubLogin) -> Result<ReferralCode, ReferralError> {
+        if let Some(existing) = self.store.code_for(login).await? {
+            return Ok(existing);
+        }
+        let code = ReferralCode {
+            login: login.clone(),
+            code: mint_code(self.tokens.issue().as_bytes()),
+            created_at: self.clock.now(),
+        };
+        Ok(self.store.ensure_code(&code).await?)
+    }
+
+    /// What the person sees on the Referrals tab.
+    pub async fn show(&self, login: &GitHubLogin) -> Result<ReferralShown, ReferralError> {
+        let code = self.ensure_code(login).await?;
+        let listed = self.store.referrals_of(login).await?;
+        Ok(ReferralShown {
+            code: code.code.clone(),
+            link: share_link(&code.code),
+            stats: ReferralStats::from_referrals(&listed),
+        })
+    }
+
+    /// Attributes `referred`'s new team to the owner of `code`, or does nothing for self/invalid/missing codes.
+    /// Answers the kept referral when one was attributed (new or already there).
+    pub async fn attribute(
+        &self,
+        code: Option<&str>,
+        referred: &GitHubLogin,
+        team: &TeamId,
+    ) -> Result<Option<Referral>, ReferralError> {
+        let Some(raw) = code.map(str::trim).filter(|s| !s.is_empty()) else {
+            return Ok(None);
+        };
+        if !is_referral_code(raw) {
+            return Ok(None);
+        }
+        let Some(owner) = self.store.by_code(raw).await? else {
+            return Ok(None);
+        };
+        if is_self_referral(&owner.login, referred) {
+            return Ok(None);
+        }
+        // Ensure the referred person also has a code of their own for later sharing.
+        let _ = self.ensure_code(referred).await?;
+        let referral = Referral {
+            id: self.ids.next("rfr"),
+            referrer: owner.login,
+            referred_team: team.clone(),
+            referred_login: referred.clone(),
+            code: owner.code,
+            standing: ReferralStanding::Pending,
+            amount_cents: reward_cents(),
+            stripe_balance_tx: None,
+            created_at: self.clock.now(),
+            credited_at: None,
+        };
+        Ok(Some(self.store.attribute(referral).await?))
+    }
+}
+
+/// Awards a pending referral when a Stripe invoice with `amount_paid > 0` lands for the referred team.
+pub struct ReferralRewards<'a, R, B, P, C: ?Sized> {
+    pub referrals: &'a R,
+    pub billing: &'a B,
+    pub stripe: &'a P,
+    pub clock: &'a C,
+}
+
+impl<R, B, P, C: ?Sized> std::fmt::Debug for ReferralRewards<'_, R, B, P, C> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ReferralRewards").finish_non_exhaustive()
+    }
+}
+
+/// What awarding did, for analytics.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Awarded {
+    pub referrer_team: TeamId,
+    pub referred_team: TeamId,
+    pub amount_cents: u64,
+    pub stripe_balance_tx: String,
+}
+
+impl<R, B, P, C> ReferralRewards<'_, R, B, P, C>
+where
+    R: ReferralStore,
+    B: BillingStore,
+    P: BillingProvider,
+    C: Clock + ?Sized,
+{
+    /// Credits the referrer for `customer`'s paid invoice, or `None` when there is nothing to award.
+    pub async fn on_paid_invoice(
+        &self,
+        customer: &str,
+        amount_paid: i64,
+    ) -> Result<Option<Awarded>, ReferralError> {
+        if amount_paid <= 0 {
+            return Ok(None);
+        }
+        let Some(referred_billing) = self.billing.billing_for_customer(customer).await? else {
+            return Ok(None);
+        };
+        let Some(pending) = self.referrals.referral_for_team(&referred_billing.team).await? else {
+            return Ok(None);
+        };
+        if pending.standing != ReferralStanding::Pending {
+            return Ok(None);
+        }
+        let referrer_team = TeamId::own(&pending.referrer);
+        let mut referrer_billing = self
+            .billing
+            .billing(&referrer_team)
+            .await?
+            .unwrap_or_else(|| TeamBilling::new(referrer_team.clone()));
+        let customer_id =
+            self.stripe.ensure_customer(&referrer_team, referrer_billing.customer.as_deref()).await?;
+        if referrer_billing.customer.as_deref() != Some(customer_id.as_str()) {
+            referrer_billing.customer = Some(customer_id.clone());
+            self.billing.save_billing(&referrer_billing).await?;
+        }
+        let description = format!("Weft referral: {} signed up", pending.referred_login);
+        let tx =
+            self.stripe.credit_balance(&customer_id, pending.amount_cents, &pending.id, &description).await?;
+        let Some(credited) = self.referrals.mark_credited(&pending.id, &tx, self.clock.now()).await? else {
+            // Another delivery already credited; Stripe's idempotency key made the credit a no-op.
+            return Ok(None);
+        };
+        Ok(Some(Awarded {
+            referrer_team,
+            referred_team: credited.referred_team,
+            amount_cents: credited.amount_cents,
+            stripe_balance_tx: tx,
+        }))
+    }
+}
+
+#[cfg(test)]
+#[path = "referrals_tests.rs"]
+mod tests;

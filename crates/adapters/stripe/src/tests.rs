@@ -14,7 +14,7 @@ use weft_testkit::billing_provider::StripeHost;
 
 use super::*;
 
-const KEY: &str = "sk_test_stand_in";
+pub(super) const KEY: &str = "sk_test_stand_in";
 pub(super) const PLAN: &str = "price_plan";
 
 #[derive(Debug, Default)]
@@ -22,6 +22,8 @@ pub(super) struct Account {
     pub(super) sessions: BTreeMap<String, Value>,
     subscriptions: BTreeMap<String, Value>,
     customers: Vec<String>,
+    /// Balance transaction ids by Idempotency-Key (decision 0197).
+    balance_credits: BTreeMap<String, String>,
     pub(super) promo_codes: Vec<Value>,
     next: u64,
 }
@@ -261,6 +263,22 @@ impl BillingProvider for Hosted {
     async fn portal(&self, c: &str, r: &str) -> Result<String, weft_ports::BillingError> {
         self.stripe.portal(c, r).await
     }
+    async fn ensure_customer(
+        &self,
+        team: &weft_domain::TeamId,
+        customer: Option<&str>,
+    ) -> Result<String, weft_ports::BillingError> {
+        self.stripe.ensure_customer(team, customer).await
+    }
+    async fn credit_balance(
+        &self,
+        customer: &str,
+        cents: u64,
+        key: &str,
+        description: &str,
+    ) -> Result<String, weft_ports::BillingError> {
+        self.stripe.credit_balance(customer, cents, key, description).await
+    }
 }
 
 impl StripeHost for Hosted {
@@ -301,7 +319,45 @@ impl StripeHost for Hosted {
     }
 }
 
-async fn serve(account: Shared) -> String {
+async fn create_customer(State(account): State<Shared>, headers: HeaderMap, _body: String) -> Answer {
+    if let Err(no) = allowed(&headers) {
+        return no;
+    }
+    let mut account = held(&account);
+    let id = account.id("cus");
+    account.customers.push(id.clone());
+    ok(json!({ "id": id, "object": "customer" }))
+}
+
+async fn credit_balance(
+    State(account): State<Shared>,
+    headers: HeaderMap,
+    Path(customer): Path<String>,
+    body: String,
+) -> Answer {
+    if let Err(no) = allowed(&headers) {
+        return no;
+    }
+    let key = headers.get("idempotency-key").and_then(|v| v.to_str().ok()).unwrap_or_default().to_owned();
+    let asked = form(&body);
+    let mut account = held(&account);
+    if !account.customers.contains(&customer) {
+        return missing(&format!("customer: '{customer}'"));
+    }
+    if let Some(existing) = account.balance_credits.get(&key) {
+        return ok(json!({ "id": existing, "object": "customer_balance_transaction" }));
+    }
+    if asked.get("currency").map(String::as_str) != Some("usd") {
+        return refused("currency must be usd");
+    }
+    let id = account.id("cbt");
+    if !key.is_empty() {
+        account.balance_credits.insert(key, id.clone());
+    }
+    ok(json!({ "id": id, "object": "customer_balance_transaction", "amount": asked.get("amount") }))
+}
+
+pub(super) async fn serve(account: Shared) -> String {
     let app = Router::new()
         .route("/v1/prices/{id}", get(price))
         .route("/v1/promotion_codes", get(promotion_codes))
@@ -309,6 +365,8 @@ async fn serve(account: Shared) -> String {
         .route("/v1/checkout/sessions/{id}", get(read_checkout))
         .route("/v1/subscriptions/{id}", get(read_subscription).post(update_subscription).delete(cancel))
         .route("/v1/billing_portal/sessions", post(portal))
+        .route("/v1/customers", post(create_customer))
+        .route("/v1/customers/{id}/balance_transactions", post(credit_balance))
         .with_state(account);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
@@ -327,40 +385,3 @@ pub(super) fn run<F: std::future::Future>(future: F) -> F::Output {
 }
 
 weft_testkit::billing_provider_contract!(async make(), run);
-
-#[test]
-fn says_stripe_refused_a_key_it_does_not_know_and_never_says_the_key() {
-    run(async {
-        let base = serve(Shared::default()).await;
-        let stripe = Stripe::at(&base, "sk_test_someone_elses");
-        let error = stripe.price(PLAN).await.unwrap_err();
-        assert_eq!(error, weft_ports::BillingError::Refused("Invalid API Key".to_owned()));
-        assert!(!format!("{stripe:?}").contains("sk_test"), "the key stays out of Debug");
-    });
-}
-
-#[test]
-fn refuses_an_id_that_is_not_one_stripe_gives_before_sending_it() {
-    run(async {
-        let (hosted, ()) = make().await;
-        let sent = hosted.stripe.subscription("../v1/customers").await;
-        assert!(matches!(sent, Err(weft_ports::BillingError::NotFound(_))), "{sent:?}");
-    });
-}
-
-#[test]
-fn says_stripe_could_not_be_reached() {
-    run(async {
-        let stripe = Stripe::at("http://127.0.0.1:9", KEY);
-        assert!(matches!(stripe.price(PLAN).await, Err(weft_ports::BillingError::Unreachable(_))));
-    });
-}
-
-#[test]
-fn never_follows_a_redirect_off_its_api() {
-    run(async {
-        let vendor = weft_testkit::redirect::Redirecting::start();
-        assert!(Stripe::at(&vendor.url, KEY).price("price_plan").await.is_err());
-        vendor.assert_nothing_followed();
-    });
-}

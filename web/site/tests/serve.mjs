@@ -65,6 +65,13 @@ async function proxyTools(request, response, pathname) {
 export function serve(port, { split = false } = {}) {
   const server = createServer(async (request, response) => {
     const url = new URL(request.url ?? "/", "http://site");
+    // Referral short links (decision 0198): `/r/<code>` → `/?ref=<code>`, as `public/_redirects` does in production.
+    const referral = url.pathname.match(/^\/r\/([a-z0-9]{8,12})\/?$/);
+    if (referral) {
+      response.writeHead(302, { location: `/?ref=${referral[1]}` });
+      response.end();
+      return;
+    }
     if (url.pathname.startsWith("/api/tools/")) {
       try {
         await proxyTools(request, response, url.pathname);
