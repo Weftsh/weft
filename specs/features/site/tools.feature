@@ -1,18 +1,22 @@
 @browser
-Feature: weft.sh tools: savings calculator, vercel.json checker, and keyless JSON APIs
-  The Vercel bill → Weft micro-tool (WEF-62) lives at /tools/vercel-calculator. The vercel.json
-  compatibility checker (WEF-63) lives at /tools/vercel-json-check. Both call keyless /api/tools/*
-  endpoints with source web-widget. Agents discover the APIs from /llms.txt.
+Feature: weft.sh tools: savings calculator, vercel.json checker, VPS sizing, domain check, Dockerfile, badge
+  Micro-tools (WEF-62–64) live under /tools. Each calculator/generator calls keyless /api/tools/*
+  with source web-widget. Agents discover the APIs from /llms.txt. The badge is a static SVG.
 
-  Scenario: The tools index lists the Vercel calculator and its API
+  Scenario: The tools index lists every micro-tool and its API
     When a visitor opens "/tools"
     Then the page links to "/tools/vercel-calculator"
     And the page mentions "POST /api/tools/vercel-savings"
-
-  Scenario: The tools index lists the vercel.json checker and its API
-    When a visitor opens "/tools"
-    Then the page links to "/tools/vercel-json-check"
+    And the page links to "/tools/vercel-json-check"
     And the page mentions "POST /api/tools/vercel-json-check"
+    And the page links to "/tools/vps-size"
+    And the page mentions "POST /api/tools/vps-size"
+    And the page links to "/tools/domain-check"
+    And the page mentions "POST /api/tools/domain-check"
+    And the page links to "/tools/nextjs-dockerfile"
+    And the page mentions "POST /api/tools/nextjs-dockerfile"
+    And the page links to "/tools/badge"
+    And the page mentions "GET /badge.svg"
 
   Scenario: The calculator API returns a deterministic savings breakdown
     When an agent posts to "/api/tools/vercel-savings" with:
@@ -76,12 +80,89 @@ Feature: weft.sh tools: savings calculator, vercel.json checker, and keyless JSO
     And no result note text extends past its list's right edge
     And the page fits without scrolling sideways
 
-  Scenario: llms.txt documents the vercel-savings tool for agents
+  Scenario: The VPS sizing API recommends a droplet and Weft cost
+    When an agent posts JSON to "/api/tools/vps-size" with body:
+      """
+      {
+        "framework": "next",
+        "productions": 1,
+        "previews": 2,
+        "monthly_bandwidth_gb": 50,
+        "database": "none"
+      }
+      """
+    Then the VPS size answer recommends droplet "s-2vcpu-4gb" with total under 30 and source "agent-api"
+
+  Scenario: A bad VPS size body is refused with schema hints
+    When an agent posts JSON to "/api/tools/vps-size" with body:
+      """
+      { "framework": "next", "productions": 0 }
+      """
+    Then the answer is HTTP 400 with a schema hint for "productions"
+
+  Scenario: The VPS sizing page shows a stack card on desktop and phone
+    When a visitor opens the VPS sizing tool with 2 productions on a desktop
+    Then the stack card shows a monthly total
+    And every visible button uses Weft's button styles, not the browser default
+    And the page fits without scrolling sideways
+    When they open the same VPS sizing URL on a phone
+    Then the stack card shows a monthly total
+    And every visible button uses Weft's button styles, not the browser default
+    And the page fits without scrolling sideways
+
+  Scenario: The domain-check API advises CNAME and CAA without looking up DNS
+    When an agent posts JSON to "/api/tools/domain-check" with body:
+      """
+      { "domain": "www.shop.example.com" }
+      """
+    Then the domain check advises CNAME with CAA for letsencrypt and source "agent-api"
+
+  Scenario: A bad domain-check body is refused with schema hints
+    When an agent posts JSON to "/api/tools/domain-check" with body:
+      """
+      {}
+      """
+    Then the answer is HTTP 400 with a schema hint for "domain"
+
+  Scenario: The domain checker shows records on desktop and phone
+    When a visitor opens the domain checker with "www.acme.io" on a desktop
+    Then the domain card shows a CNAME recommendation
+    And every visible button uses Weft's button styles, not the browser default
+    And the page fits without scrolling sideways
+    When they open the same domain checker URL on a phone
+    Then the domain card shows a CNAME recommendation
+    And every visible button uses Weft's button styles, not the browser default
+    And the page fits without scrolling sideways
+
+  Scenario: The Next.js Dockerfile API emits a standalone Dockerfile
+    When an agent posts JSON to "/api/tools/nextjs-dockerfile" with body:
+      """
+      { "package_manager": "pnpm", "node_major": 22 }
+      """
+    Then the Dockerfile answer contains "node:22-alpine" and "standalone" with source "agent-api"
+
+  Scenario: The Dockerfile generator page shows copy buttons on desktop and phone
+    When a visitor opens the Next.js Dockerfile tool on a desktop
+    Then the Dockerfile output is visible
+    And every visible button uses Weft's button styles, not the browser default
+    And the page fits without scrolling sideways
+    When they open the same Next.js Dockerfile URL on a phone
+    Then the Dockerfile output is visible
+    And every visible button uses Weft's button styles, not the browser default
+    And the page fits without scrolling sideways
+
+  Scenario: The badge page shows Markdown and HTML snippets
+    When a visitor opens "/tools/badge" on a desktop
+    Then the badge page shows the SVG and Markdown snippet
+    And every visible button uses Weft's button styles, not the browser default
+    And the page fits without scrolling sideways
+
+  Scenario: llms.txt documents every keyless tool for agents
     When an agent reads "/llms.txt"
     Then it documents "POST https://weft.sh/api/tools/vercel-savings"
+    And it documents "POST https://weft.sh/api/tools/vercel-json-check"
+    And it documents "POST https://weft.sh/api/tools/vps-size"
+    And it documents "POST https://weft.sh/api/tools/domain-check"
+    And it documents "POST https://weft.sh/api/tools/nextjs-dockerfile"
     And it says Weft is "$5/month" with "$3/month" for each extra server
-
-  Scenario: llms.txt documents the vercel-json-check tool for agents
-    When an agent reads "/llms.txt"
-    Then it documents "POST https://weft.sh/api/tools/vercel-json-check"
     And it mentions "unsupported_paths" anonymized demand tracking

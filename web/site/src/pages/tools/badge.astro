@@ -1,0 +1,110 @@
+---
+import Base from "../../layouts/Base.astro";
+import FinalCta from "../../components/FinalCta.astro";
+import { NO_CARD, PAGES, SITE } from "../../content";
+import { HTML, MARKDOWN } from "../../tools/badge/snippets";
+---
+
+<Base page={PAGES.badge}>
+  <section class="wrap page-head" aria-labelledby="badge-title">
+    <p class="eyebrow">
+      <a href={PAGES.tools.path}>Tools</a> · Badge
+    </p>
+    <h1 id="badge-title">Deployed with Weft</h1>
+    <p class="lead">
+      Drop this badge in a README or site footer. It links to {SITE.url}. Weft is open code, source-available under
+      FSL-1.1-ALv2.
+    </p>
+  </section>
+
+  <section class="wrap badge-tool" aria-label="Badge helper" data-weft-badge>
+    <p class="preview">
+      <a href="https://weft.sh">
+        <img src="/badge.svg" alt="Deployed with Weft" width="148" height="28" />
+      </a>
+    </p>
+
+    <div class="snippet">
+      <div class="snippet-head">
+        <h2>Markdown</h2>
+        <button type="button" class="button-quiet" data-copy={MARKDOWN}>
+          Copy
+        </button>
+      </div>
+      <pre tabindex="0"><code>{MARKDOWN}</code></pre>
+    </div>
+
+    <div class="snippet">
+      <div class="snippet-head">
+        <h2>HTML</h2>
+        <button type="button" class="button-quiet" data-copy={HTML}>
+          Copy
+        </button>
+      </div>
+      <pre tabindex="0"><code>{HTML}</code></pre>
+    </div>
+
+    <p class="badge-status" id="badge-status" role="status" aria-live="polite"></p>
+  </section>
+
+  <FinalCta title="Ship on servers you own" note={NO_CARD} />
+</Base>
+
+<script>
+  const root = document.querySelector("[data-weft-badge]");
+  const status = document.querySelector("#badge-status") as HTMLElement | null;
+  root?.querySelectorAll<HTMLButtonElement>("[data-copy]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      const text = button.dataset.copy ?? "";
+      await navigator.clipboard.writeText(text);
+      if (status) status.textContent = "Copied.";
+    });
+  });
+</script>
+
+<style>
+  .eyebrow {
+    margin: 0 0 12px;
+    color: var(--muted);
+    font-size: 14px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .eyebrow a {
+    color: inherit;
+    text-decoration: none;
+  }
+  .badge-tool {
+    padding-bottom: 88px;
+    max-width: 42em;
+  }
+  .preview {
+    margin: 0 0 32px;
+  }
+  .snippet {
+    margin-top: 24px;
+  }
+  .snippet-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .snippet h2 {
+    font: 500 18px/1.3 var(--sans);
+  }
+  .snippet pre {
+    margin-top: 8px;
+    padding: 16px;
+    overflow-x: auto;
+    background: var(--ink);
+    color: var(--paper);
+    border-radius: 8px;
+    font: 400 13px/1.45 var(--mono);
+  }
+  .badge-status {
+    margin-top: 16px;
+    color: var(--muted);
+    font-size: 14px;
+  }
+</style>
