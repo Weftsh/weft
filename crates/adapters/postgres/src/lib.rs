@@ -29,6 +29,8 @@ mod installations;
 mod jobs;
 mod keyed;
 mod logs;
+mod marketplace;
+mod marketplace_backups;
 mod metrics;
 mod migrate;
 mod moves;

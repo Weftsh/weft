@@ -50,6 +50,7 @@ When("I open each dashboard surface under the guardrails signed in as {string}",
     "/",
     "/servers/",
     "/networks/",
+    "/marketplace/",
     ...TEAM_TABS.filter((tab) => tab.id !== "plan" && tab.id !== "alerts").map((tab) => `/team/?tab=${tab.id}`),
     ...TABS.map((tab) => `/project/?name=guard&tab=${tab.id}`),
   ];
@@ -101,7 +102,7 @@ Then("the console held no error and no page threw", () => {
 
 Then("no page scrolls sideways at the guardrail widths", async ({ page }) => {
   expect(tour.current, "the guardrails When ran").toBeDefined();
-  for (const path of ["/", "/servers/", "/networks/", "/team/", "/project/?name=guard"]) {
+  for (const path of ["/", "/servers/", "/networks/", "/marketplace/", "/team/", "/project/?name=guard"]) {
     await page.goto(path);
     await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
     await assertNoHorizontalOverflow(page, GUARDRAIL_VIEWPORTS, 800);

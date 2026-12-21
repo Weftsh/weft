@@ -224,7 +224,7 @@ When("I capture the variables screen as {string}", async ({ page }, name: string
   for (const width of [1280, 375] as const) {
     await page.setViewportSize({ width, height: 900 });
     await page.screenshot({
-      path: `${dir}/${name}-${width}.png`,
+      path: join(dir, `${name}-${width}.png`),
       fullPage: true,
     });
   }

@@ -18,6 +18,9 @@ Keep this file short.
 - Test two distinct client IPs for independent rate-limit buckets (never collapse to a shared `"unknown"`).
 - Never heuristically coerce string arguments to JSON numbers.
 - Preserve OAuth 2.1 `401` discovery (decision 0161) on unauthenticated MCP `initialize` / connect.
+- Assert on parsed error codes (e.g. `(rate_limited)` / `(invalid_input)`) rather than over-broad disjunctive
+  `contains(...) || ...` checks that can pass against `(internal)` fallback text when bridging internal HTTP
+  handlers.
 
 ## Environment scoping, feature readiness, webhooks (#81–#83)
 
