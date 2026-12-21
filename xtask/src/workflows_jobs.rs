@@ -1,9 +1,11 @@
 //! Job-level workflow invariants held beside the pnpm lint: CI's required `gates` aggregator must
-//! watch every parallel leg (decision 0208), and any job that publishes with npm Trusted Publishing
+//! watch every parallel leg (decision 0208; `workflows_ci`), and any job that publishes with npm Trusted Publishing
 //! (OIDC) must not set the footguns that break it (decision 0105; see `workflows_npm`).
 
 use super::{indent, key_value, unquote};
 
+#[path = "workflows_ci.rs"]
+mod ci;
 #[path = "workflows_npm.rs"]
 mod npm;
 #[path = "workflows_steps.rs"]
@@ -11,6 +13,7 @@ mod steps;
 #[path = "workflows_supply.rs"]
 mod supply;
 
+pub(crate) use ci::trusts_a_forks_run;
 /// What two workflows say that must agree.
 pub(super) use steps::deploys_what_ci_passes;
 
@@ -18,7 +21,7 @@ pub(super) use steps::deploys_what_ci_passes;
 pub(crate) fn problems(name: &str, text: &str) -> Vec<(usize, String)> {
     let mut found = Vec::new();
     if name == "ci.yml" || name == "ci.yaml" {
-        found.extend(ci_gates_problems(text));
+        found.extend(ci::problems(text, &jobs(text)));
     }
     found.extend(npm::npm_oidc_problems(text));
     found.extend(supply::problems(name, text));
@@ -28,6 +31,12 @@ pub(crate) fn problems(name: &str, text: &str) -> Vec<(usize, String)> {
 /// Re-export for fixture tests beside this module.
 #[cfg(test)]
 pub(super) use npm::npm_oidc_problems;
+
+/// The same for CI's aggregator.
+#[cfg(test)]
+pub(super) fn ci_gates_problems(text: &str) -> Vec<(usize, String)> {
+    ci::problems(text, &jobs(text))
+}
 
 /// A workflow job: name, condition, needs, whether it asks for OIDC (`id-token: write`), and steps.
 #[derive(Debug, Default)]
@@ -178,7 +187,7 @@ fn take_step_line(
 fn apply_job_key(job: &mut Job, trimmed: &str, indent_cols: usize, body: &mut Body<'_>) {
     let Some((key, value)) = key_value(trimmed) else { return };
     match key {
-        "if" => job.if_condition = Some(unquote(value)),
+        "if" => job.if_condition = Some(strip_outer_yaml_quotes(value).to_owned()),
         "needs" => job.needs = parse_needs(value, &mut body.at, body.lines, indent_cols),
         "steps" => {
             body.in_steps = true;
@@ -303,52 +312,6 @@ fn parse_needs(value: &str, at: &mut usize, lines: &[&str], key_indent: usize) -
         return inner.split(',').map(|s| unquote(s.trim())).filter(|s| !s.is_empty()).collect();
     }
     vec![unquote(value)]
-}
-
-/// CI's required `gates` job must watch every other job (decision 0208).
-pub(super) fn ci_gates_problems(text: &str) -> Vec<(usize, String)> {
-    let jobs = jobs(text);
-    let Some(gates) = jobs.iter().find(|j| j.name == "gates") else {
-        return vec![(
-            1,
-            "ci.yml has no `gates` job: the required aggregator is missing (decision 0208)".into(),
-        )];
-    };
-    let mut found = Vec::new();
-    let if_ok =
-        gates.if_condition.as_deref().is_some_and(|c| c.contains("always()") && c.contains("!cancelled()"));
-    if !if_ok {
-        found.push((
-            gates.line,
-            "gates must set `if: always() && !cancelled()` so a skipped optional leg never skips the \
-             required aggregator (decision 0208)"
-                .into(),
-        ));
-    }
-    for job in jobs.iter().filter(|j| j.name != "gates") {
-        if !gates.needs.iter().any(|n| n == &job.name) {
-            found.push((
-                gates.line,
-                format!(
-                    "gates.needs is missing `{}`: every CI job must appear there so a new parallel leg \
-                     cannot bypass the required check (decision 0208)",
-                    job.name
-                ),
-            ));
-        }
-        let needle = format!("needs.{}.result", job.name);
-        if !gates.body.contains(&needle) {
-            found.push((
-                gates.line,
-                format!(
-                    "gates does not check `needs.{}.result`: every CI job's result must be judged so a \
-                     red parallel leg cannot stay green (decision 0208)",
-                    job.name
-                ),
-            ));
-        }
-    }
-    found
 }
 
 #[cfg(test)]

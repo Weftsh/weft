@@ -1,11 +1,13 @@
 //! The Rust tests: what this machine can run (a throwaway Postgres, root for the container tests, buildah), and
 //! nextest over it, plain or measured for coverage (`coverage.rs`, decision 0113).
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::affected::Scope;
 use crate::containers::{self, AsRoot};
 use crate::gates::{Mode, missing, run_with, skip};
+use crate::legs::Part;
 use crate::metadata::cargo;
 use crate::postgres::{self, Throwaway};
 use crate::{Result, images};
@@ -26,6 +28,8 @@ pub(crate) struct Prepared {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum How {
     Plain,
+    /// The tests of one part of a leg split across runners.
+    Part(Part),
     /// Under cargo-llvm-cov, keeping what it counts for a report. It cleans nothing first (`--no-report` is
     /// `--no-clean` too): the coverage gate cleans before it measures.
     Measured,
@@ -81,6 +85,17 @@ impl Prepared {
 /// The plain tests of `scope`.
 pub(crate) fn tests(root: &Path, scope: &Scope, mode: Mode) -> Result {
     prepare(scope, mode)?.run(root, mode, How::Plain, &[])
+}
+
+/// The plain tests of `scope` that fall in `part`: nextest puts each test in one part by a hash of its name, so the
+/// parts together run every test, and each once.
+pub(crate) fn part(root: &Path, scope: &Scope, mode: Mode, part: Part) -> Result {
+    prepare(scope, mode)?.run(root, mode, How::Part(part), &[])
+}
+
+/// The tests that make containers, and no other: root's, on a runner of their own in CI.
+pub(crate) fn containers_alone(root: &Path, mode: Mode) -> Result {
+    tests(root, &Scope::Packages(BTreeSet::from([containers::CRATE.to_owned()])), mode)
 }
 
 const DELEGATION: &str = "tests of cgroups systemd hands the agent";
@@ -145,9 +160,18 @@ fn nextest(
     let run = ["--locked", "--no-tests=pass", "--status-level", "fail"];
     let mut args: Vec<&str> = match how {
         How::Measured => vec!["llvm-cov", "nextest", "--no-report"],
-        How::Plain if crate::gates::has_tool(&cargo(), &["nextest", "--version"]) => vec!["nextest", "run"],
+        _ if crate::gates::has_tool(&cargo(), &["nextest", "--version"]) => vec!["nextest", "run"],
         How::Plain => return plain_cargo_test(root, &selected, env, mode, skip),
+        // `cargo test` has no parts: running every test in each would hide that the split is not one.
+        How::Part(_) => return Err("a part of the tests needs cargo-nextest".into()),
     };
+    let partition = match how {
+        How::Part(part) if part != Part::WHOLE => Some(format!("hash:{part}")),
+        _ => None,
+    };
+    if let Some(partition) = &partition {
+        args.extend(["--partition", partition.as_str()]);
+    }
     args.extend(run);
     args.extend(&selected);
     if let Some(filter) = &filter {

@@ -236,21 +236,31 @@ fn runs_only_the_dashboards_gate_when_only_the_dashboard_changes() {
 }
 
 #[test]
-fn runs_nothing_for_a_workflow_ci_never_runs() {
-    // The heavy suites, releases, the CLA check, the clean build's time and Pebble's run on their own; ci.yml's gates
-    // never read them.
-    for elsewhere in [
-        ".github/workflows/heavy.yml",
-        ".github/workflows/release.yml",
-        ".github/workflows/cla.yml",
-        ".github/workflows/build-time.yml",
-        ".github/cla-signatures.txt",
+fn runs_only_the_tests_that_read_a_workflow_ci_never_runs() {
+    let mut packages = workspace();
+    packages.push(package("weft-cli", "bins/cli", &[]));
+    packages.push(package("weft-fuzz", "crates/fuzz", &[]));
+    packages.push(package("weft-features", "crates/features", &[("weft-cli", DepKind::Normal)]));
+    // The heavy suites, releases, the CLA check and the clean build's time run on their own. `weft install`'s tests
+    // read the first two, the fuzz targets' the first, and xtask's all of them.
+    for (elsewhere, tested) in [
+        (".github/workflows/heavy.yml", &["weft-cli", "weft-fuzz", "xtask"][..]),
+        (".github/workflows/release.yml", &["weft-cli", "xtask"]),
+        (".github/workflows/cla.yml", &["xtask"]),
+        (".github/workflows/build-time.yml", &["xtask"]),
+        (".github/deploy/install.sh", &["xtask"]),
     ] {
-        let plan = plan_for(&files(&[elsewhere]), &workspace());
-        assert_eq!(plan.rust, crates(&[]), "{elsewhere}");
+        let plan = plan_for(&files(&[elsewhere]), &packages);
+        assert_eq!(plan.rust, crates(tested), "{elsewhere}");
         assert!(plan.site.is_none() && !plan.dashboard && !plan.app_sdk && !plan.deny, "{elsewhere}");
         assert_eq!(plan.specs, Specs::Skip, "{elsewhere}");
     }
+}
+
+#[test]
+fn checks_the_site_when_the_caddyfile_whose_redirects_it_serves_changes() {
+    let plan = plan_for(&files(&[".github/deploy/Caddyfile"]), &workspace());
+    assert!(plan.site.is_some() && !plan.dashboard);
 }
 
 #[test]
