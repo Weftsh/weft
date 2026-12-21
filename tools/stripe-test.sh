@@ -168,7 +168,8 @@ billing() { weft --json billing; }
 says() { [ "$(billing | pick says)" = "$1" ]; }
 standing_is() { [ "$(billing | pick standing)" = "$1" ]; }
 newest_ready() { [ "$(weft --json deployments list site | pick 0.status)" = ready ]; }
-serves() { curl -sf --noproxy '*' --max-time 5 -H 'Host: site.weft.localhost' "http://127.0.0.1:$ROUTER/" | grep -q "site v$1"; }
+host_of() { weft --json projects get "$1" | python3 "$ROOT/tools/lib/host_from_json.py"; }
+serves() { curl -sf --noproxy '*' --max-time 5 -H "Host: $(host_of site)" "http://127.0.0.1:$ROUTER/" | grep -q "site v$1"; }
 deploy_builds() { # the site's next version deployed: built, ready and served
   VERSION=$((VERSION + 1)) && echo "<h1>site v$VERSION</h1>" > "$R/work/public/index.html" && commit "v$VERSION"
   git -C "$R/work" push -q "$R/git/acme/site.git" main

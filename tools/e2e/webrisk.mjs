@@ -3,7 +3,7 @@
 // 0089): `GET /v1/uris:search?threatTypes=...&uri=...` answered in Web Risk's shape, `{}` for an address it lists for
 // none of the threats asked, with any key in `x-goog-api-key` but one that starts `bad` (refused 403, as Google
 // refuses a key it does not know). Nothing is listed until a test lists it, as a listing would appear:
-//   POST /_stand-in/listings  {"uri": "https://shop.weft.localhost/", "threatTypes": ["SOCIAL_ENGINEERING"]}
+//   POST /_stand-in/listings  {"uri": "https://shop-<scope>.weft.localhost/", "threatTypes": ["SOCIAL_ENGINEERING"]}
 // (an empty list takes the listing away), and GET /_stand-in/asked for every address asked about, in order. Never for
 // production: point a control plane at it with
 //   WEFT_WEB_RISK_API=http://127.0.0.1:4707 WEFT_WEB_RISK_KEY=e2e-web-risk

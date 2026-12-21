@@ -259,8 +259,10 @@ start=$(now)
 weft projects create hello --repo acme/hello > "$LOG/deploy.log"
 weft deploy hello --folder "$R/app" 2>&1 | stamped >> "$LOG/deploy.log"
 holds "When an app is deployed to it"
+host_of() { weft --json projects get "$1" | python3 "$ROOT/tools/lib/host_from_json.py"; }
+HELLO_HOST=$(host_of hello)
 answers() {
-  curl -fsS --noproxy '*' --max-time "${1:-$((5 * slow))}" -H "Host: hello.weft.localhost" "http://127.0.0.1:$HTTP/" |
+  curl -fsS --noproxy '*' --max-time "${1:-$((5 * slow))}" -H "Host: $HELLO_HOST" "http://127.0.0.1:$HTTP/" |
     grep -q "hello from $system"
 }
 wait_for "the app answering through the router" 600 answers
@@ -277,7 +279,7 @@ on_vm 'journalctl -u weft-agent --no-pager -o cat | grep -q "^apps run in the ru
   fail "the agent runs its apps in its own runtime, not in the runtime service the install set up"
 holds "Then the app answers through the server's router, from a container of its own held to its limits"
 mark() {
-  curl -fsS --noproxy '*' --max-time "${1:-$((5 * slow))}" -H "Host: hello.weft.localhost" "http://127.0.0.1:$HTTP/" |
+  curl -fsS --noproxy '*' --max-time "${1:-$((5 * slow))}" -H "Host: $HELLO_HOST" "http://127.0.0.1:$HTTP/" |
     sed -n 's/.*, started //p'
 }
 before=$(mark) || fail "the app stopped answering"
@@ -301,7 +303,7 @@ woken() { # <seconds>: the mark the app gives once it answers
   local until=$(($(date +%s) + $1)) answer status body
   while [ "$(date +%s)" -lt "$until" ]; do
     answer=$(curl -sS --noproxy '*' --max-time $((until - $(date +%s) + 1)) -w '\n%{http_code}' \
-      -H "Host: hello.weft.localhost" "http://127.0.0.1:$HTTP/") || return 1
+      -H "Host: $HELLO_HOST" "http://127.0.0.1:$HTTP/") || return 1
     status=${answer##*$'\n'} body=${answer%$'\n'*}
     if [ "$status" = 200 ]; then
       printf '%s\n' "$body" | sed -n 's/.*, started //p'

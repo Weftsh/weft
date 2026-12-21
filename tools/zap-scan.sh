@@ -21,7 +21,6 @@ U=${WEFT_ZAP_DIR:-$ROOT/target/zap-scan}
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$ROOT/target}
 ZAP_IMAGE=${ZAP_IMAGE:-ghcr.io/zaproxy/zaproxy:2.16.1}
 CP=4780 ROUTER=8180
-HOSTS=(site.weft.localhost shop.weft.localhost feature--shop.preview.weft.localhost)
 LOG=$U/log
 for port in $CP $ROUTER; do
   if ss -ltnH "sport = :$port" | grep -q .; then echo "port $port is taken: is another scan running?" >&2; exit 1; fi
@@ -100,6 +99,8 @@ git -C "$R/work/shop" checkout -q -b feature && echo '# feature' >> "$R/work/sho
 for app in site shop; do git clone -q --bare "$R/work/$app" "$R/git/acme/$app.git"; done
 
 weft() { WEFT_TOKEN=$(cat "$R/token") WEFT_API_URL=http://127.0.0.1:$CP "$B/weft" "$@"; }
+host_of() { weft --json projects get "$1" | python3 "$ROOT/tools/lib/host_from_json.py"; }
+preview_of() { weft --json deployments list "$1" | python3 "$ROOT/tools/lib/host_from_json.py" --branch "$2"; }
 ready() { # <project> <branch>
   weft --json deployments list "$1" | python3 -c 'import json,sys; sys.exit(0 if any(d["branch"] == sys.argv[1] and d["status"] == "ready" for d in json.load(sys.stdin)) else 1)' "$2"
 }
@@ -108,6 +109,17 @@ status_of() { # <host>: what the router answers a browser on it
 }
 answers() { [ "$(status_of "$1")" = "$2" ]; }
 agent_online() { weft --json servers list | python3 -c 'import json,sys; sys.exit(0 if any(s["id"] == "srv_zap" and s["status"] == "online" for s in json.load(sys.stdin)) else 1)'; }
+# Fill free hosts into the ZAP plan (decision 0195); escape dots for includePaths regexes.
+write_plan() { # <out>
+  python3 - "$ROOT/tools/zap/plan.yaml" "$1" "$SITE_HOST" "$SHOP_HOST" "$PREVIEW_HOST" << 'PY'
+import re, sys
+src, dst, site, shop, preview = sys.argv[1:]
+text = open(src).read()
+for key, host in (("SITE", site), ("SHOP", shop), ("PREVIEW", preview)):
+    text = text.replace(f"__{key}_HOST__", host).replace(f"__{key}_HOST_RE__", re.escape(host))
+open(dst, "w").write(text)
+PY
+}
 
 DASHBOARD=()
 if [ -f "$ROOT/web/dashboard/out/index.html" ]; then
@@ -138,24 +150,26 @@ wait_for "the agent calling in" 60 agent_online
 for app in site shop; do weft projects create "$app" --repo "acme/$app" > /dev/null && weft deploy "$app" > /dev/null; done
 weft deploy shop --branch feature > /dev/null
 for app in site:main shop:main shop:feature; do wait_for "${app/:/ at } built and ready" 300 ready "${app%:*}" "${app#*:}"; done
-wait_for "the site answering" 60 answers site.weft.localhost 200
-wait_for "the app answering" 60 answers shop.weft.localhost 200
-wait_for "the preview sending a browser to sign in" 60 answers feature--shop.preview.weft.localhost 303
+SITE_HOST=$(host_of site) SHOP_HOST=$(host_of shop) PREVIEW_HOST=$(preview_of shop feature)
+HOSTS=("$SITE_HOST" "$SHOP_HOST" "$PREVIEW_HOST")
+wait_for "the site answering" 60 answers "$SITE_HOST" 200
+wait_for "the app answering" 60 answers "$SHOP_HOST" 200
+wait_for "the preview sending a browser to sign in" 60 answers "$PREVIEW_HOST" 303
 say "✓ the control plane, an agent and a router, with a static site, an app and its protected preview"
 
 W=$U/work
 mkdir -p "$W" && chmod 0777 "$W"
+write_plan "$W/plan.yaml"
 export ZAP_AUTH_HEADER_VALUE="Bearer $(cat "$R/token")" ZAP_AUTH_HEADER_SITE=127.0.0.1:$CP
 zap=0
 if [ "$DOCKER" = yes ]; then
-  install -m 0644 "$ROOT/tools/zap/plan.yaml" "$W/plan.yaml"
   ADD_HOSTS=()
   for host in "${HOSTS[@]}"; do ADD_HOSTS+=(--add-host "$host:127.0.0.1"); done
   say "ZAP ($ZAP_IMAGE): the API, the dashboard and what the router serves"
   docker run --rm --network host "${ADD_HOSTS[@]}" -e ZAP_AUTH_HEADER_VALUE -e ZAP_AUTH_HEADER_SITE -v "$W:/zap/wrk:rw" \
     "$ZAP_IMAGE" zap.sh -cmd -autorun /zap/wrk/plan.yaml > "$LOG/zap.log" 2>&1 || zap=$?
 else
-  sed "s#/zap/wrk#$W#g" "$ROOT/tools/zap/plan.yaml" > "$W/plan.yaml"
+  sed -i "s#/zap/wrk#$W#g" "$W/plan.yaml"
   say "ZAP ($ZAP_COMMAND): the API, the dashboard and what the router serves"
   "$ZAP_COMMAND" -cmd -autorun "$W/plan.yaml" > "$LOG/zap.log" 2>&1 || zap=$?
 fi
