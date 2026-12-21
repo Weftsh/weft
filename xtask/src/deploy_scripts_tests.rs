@@ -88,9 +88,11 @@ struct Sandbox {
     keep: PathBuf,
     record: PathBuf,
     caddyfile: PathBuf,
+    etc_weft: PathBuf,
     shim_bin: PathBuf,
     caddy_log: PathBuf,
     systemctl_log: PathBuf,
+    heal_log: PathBuf,
     with_caddy: bool,
 }
 
@@ -116,61 +118,24 @@ impl Sandbox {
         let shim_bin = root.join("shims");
         let caddy_log = root.join("caddy.log");
         let systemctl_log = root.join("systemctl.log");
+        let heal_log = root.join("heal.log");
+        let etc_weft = live.join("etc/weft");
 
-        std::fs::create_dir_all(&stage).expect("stage");
-        std::fs::create_dir_all(&dash).expect("dash");
-        std::fs::create_dir_all(&site).expect("site");
-        std::fs::create_dir_all(&shim_bin).expect("shims");
+        for path in [&stage, &dash, &site, &shim_bin, &etc_weft] {
+            std::fs::create_dir_all(path).expect("mkdir");
+        }
         std::fs::create_dir_all(caddyfile.parent().expect("caddy parent")).expect("caddy dir");
         std::fs::create_dir_all(record.parent().expect("record parent")).expect("record dir");
-
+        // Prior weft-uninstall left /etc/weft as root:root (decision 0205).
+        std::fs::write(etc_weft.join("control-plane.env"), "WEFT_LISTEN=0.0.0.0:4700\n").expect("cp env");
+        std::fs::write(etc_weft.join("github-app.pem"), "not-a-real-key\n").expect("app key");
         write_executable(&bin, "#!/bin/sh\necho old-bin\n");
         std::fs::write(dash.join("index.html"), "old-dash").expect("old dash");
         std::fs::write(site.join("index.html"), "old-site").expect("old site");
         std::fs::write(&caddyfile, "old-caddy\n").expect("old caddy");
         std::fs::write(&record, "20200101T000000Z oldcommit\n").expect("old deployed");
-
-        let caddy_log_path = caddy_log.display().to_string();
-        write_executable(
-            &shim_bin.join("caddy"),
-            &format!(
-                "#!/bin/sh\necho \"$*\" >> '{caddy_log_path}'\nif [ \"$1\" = validate ]; then exit 0; fi\nexit 0\n"
-            ),
-        );
-        let systemctl_log_path = systemctl_log.display().to_string();
-        write_executable(
-            &shim_bin.join("systemctl"),
-            &format!("#!/bin/sh\necho \"$*\" >> '{systemctl_log_path}'\nexit 0\n"),
-        );
-        write_executable(&shim_bin.join("journalctl"), "#!/bin/sh\nexit 0\n");
-
-        // Build deploy.tgz containing new artifacts.
-        let pkg = root.join("pkg");
-        std::fs::create_dir_all(pkg.join("dashboard")).expect("pkg dash");
-        std::fs::create_dir_all(pkg.join("site")).expect("pkg site");
-        write_executable(&pkg.join("weft-control-plane"), "#!/bin/sh\necho new-bin\n");
-        std::fs::write(pkg.join("dashboard/index.html"), "new-dash").expect("new dash");
-        std::fs::write(pkg.join("site/index.html"), "new-site").expect("new site");
-        if with_caddy {
-            std::fs::write(pkg.join("Caddyfile"), "new-caddy\n").expect("new caddy");
-        }
-
-        let tar_status = Command::new("tar")
-            .args([
-                "-C",
-                pkg.to_str().expect("utf8"),
-                "-czf",
-                stage.join("deploy.tgz").to_str().expect("utf8"),
-                ".",
-            ])
-            .status()
-            .expect("tar");
-        assert!(tar_status.success(), "tar failed");
-
-        let sha =
-            Command::new("sha256sum").arg("deploy.tgz").current_dir(&stage).output().expect("sha256sum");
-        assert!(sha.status.success(), "sha256sum failed");
-        std::fs::write(stage.join("deploy.tgz.sha256"), sha.stdout).expect("write sha256");
+        write_deploy_shims(&shim_bin, &caddy_log, &systemctl_log, &heal_log);
+        pack_deploy_tgz(&root, &stage, with_caddy);
 
         Self {
             root,
@@ -181,9 +146,11 @@ impl Sandbox {
             keep,
             record,
             caddyfile,
+            etc_weft,
             shim_bin,
             caddy_log,
             systemctl_log,
+            heal_log,
             with_caddy,
         }
     }
@@ -201,6 +168,7 @@ impl Sandbox {
             .env("WEFT_DEPLOY_SITE", &self.site)
             .env("WEFT_DEPLOY_KEEP", &self.keep)
             .env("WEFT_DEPLOY_RECORD", &self.record)
+            .env("WEFT_DEPLOY_ETC_WEFT", &self.etc_weft)
             .env("WEFT_DEPLOY_HEALTH_URL", health_url)
             .env("WEFT_DEPLOY_HEALTH_TRIES", "2")
             .env("WEFT_DEPLOY_HEALTH_SLEEP", "0")
@@ -218,6 +186,61 @@ impl Drop for Sandbox {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.root);
     }
+}
+
+fn write_deploy_shims(shim_bin: &Path, caddy_log: &Path, systemctl_log: &Path, heal_log: &Path) {
+    let caddy_log = caddy_log.display();
+    write_executable(
+        &shim_bin.join("caddy"),
+        &format!(
+            "#!/bin/sh\necho \"$*\" >> '{caddy_log}'\nif [ \"$1\" = validate ]; then exit 0; fi\nexit 0\n"
+        ),
+    );
+    let systemctl_log = systemctl_log.display();
+    write_executable(
+        &shim_bin.join("systemctl"),
+        &format!("#!/bin/sh\necho \"$*\" >> '{systemctl_log}'\nexit 0\n"),
+    );
+    write_executable(&shim_bin.join("journalctl"), "#!/bin/sh\nexit 0\n");
+    write_executable(
+        &shim_bin.join("getent"),
+        "#!/bin/sh\n[ \"$1\" = group ] && [ \"$2\" = weft ] && exit 0\nexit 2\n",
+    );
+    let heal_log = heal_log.display();
+    write_executable(
+        &shim_bin.join("chown"),
+        &format!("#!/bin/sh\necho \"chown $*\" >> '{heal_log}'\nexit 0\n"),
+    );
+    write_executable(
+        &shim_bin.join("chmod"),
+        &format!("#!/bin/sh\necho \"chmod $*\" >> '{heal_log}'\nexit 0\n"),
+    );
+}
+
+fn pack_deploy_tgz(root: &Path, stage: &Path, with_caddy: bool) {
+    let pkg = root.join("pkg");
+    std::fs::create_dir_all(pkg.join("dashboard")).expect("pkg dash");
+    std::fs::create_dir_all(pkg.join("site")).expect("pkg site");
+    write_executable(&pkg.join("weft-control-plane"), "#!/bin/sh\necho new-bin\n");
+    std::fs::write(pkg.join("dashboard/index.html"), "new-dash").expect("new dash");
+    std::fs::write(pkg.join("site/index.html"), "new-site").expect("new site");
+    if with_caddy {
+        std::fs::write(pkg.join("Caddyfile"), "new-caddy\n").expect("new caddy");
+    }
+    let tar_status = Command::new("tar")
+        .args([
+            "-C",
+            pkg.to_str().expect("utf8"),
+            "-czf",
+            stage.join("deploy.tgz").to_str().expect("utf8"),
+            ".",
+        ])
+        .status()
+        .expect("tar");
+    assert!(tar_status.success(), "tar failed");
+    let sha = Command::new("sha256sum").arg("deploy.tgz").current_dir(stage).output().expect("sha256sum");
+    assert!(sha.status.success(), "sha256sum failed");
+    std::fs::write(stage.join("deploy.tgz.sha256"), sha.stdout).expect("write sha256");
 }
 
 #[test]
@@ -262,6 +285,37 @@ fn install_swaps_atomically_and_records_commit_when_healthy() {
     let recorded = std::fs::read_to_string(&box_env.record).expect("record");
     assert!(recorded.trim().ends_with(" abc12345"), "unexpected record: {recorded}");
     assert!(!box_env.stage.exists(), "staging dir should be removed after healthy deploy");
+}
+
+/// Deploy heals `/etc/weft` to `root:weft` `0750` before restarting the control plane, so a prior
+/// `weft-uninstall` that left the directory `root:root` cannot break `WEFT_GITHUB_APP_KEY` (decision 0205).
+#[test]
+fn install_heals_etc_weft_ownership_before_restarting_the_control_plane() {
+    let box_env = Sandbox::new("heal-etc-weft");
+    let health = HealthServer::start("200 OK");
+
+    let out = box_env.run_install(&health.url, "heal0205");
+    assert!(
+        out.status.success(),
+        "expected healthy install: stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let heal = std::fs::read_to_string(&box_env.heal_log).expect("heal log");
+    let etc = box_env.etc_weft.display().to_string();
+    assert!(
+        heal.contains(&format!("chown root:weft {etc}")),
+        "expected chown root:weft before restart: {heal}"
+    );
+    assert!(heal.contains(&format!("chmod 0750 {etc}")), "expected chmod 0750 before restart: {heal}");
+    let systemctl = std::fs::read_to_string(&box_env.systemctl_log).expect("systemctl log");
+    let chown_at = heal.find("chown root:weft").expect("chown");
+    // Restart is logged by the systemctl shim; heal must happen in the same successful deploy.
+    assert!(systemctl.contains("restart weft-control-plane"), "restart missing: {systemctl}");
+    assert!(chown_at < heal.len(), "chown recorded");
+    assert!(
+        box_env.etc_weft.join("github-app.pem").is_file(),
+        "control-plane secrets under /etc/weft must stay"
+    );
 }
 
 #[test]

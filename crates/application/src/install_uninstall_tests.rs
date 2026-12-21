@@ -1,6 +1,7 @@
 //! The uninstall the install leaves behind, run with every command it calls stood in for (decision 0063).
 
 use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use weft_testkit::TempDir;
@@ -8,17 +9,38 @@ use weft_testkit::TempDir;
 use super::tests::{at, script};
 use crate::uninstall::UNINSTALL;
 
-/// Runs `UNINSTALL` with every command it calls stood in for by one that writes down how it was called (`id` says
-/// root, `pgrep` finds nothing left, `grep` finds no profile of Weft's for pasta): what it would do to a server, in
-/// order.
-fn uninstall_calls() -> (Vec<String>, String) {
-    uninstall_calls_where("exit 1")
+struct UninstallRun {
+    calls: Vec<String>,
+    said: String,
+    root: PathBuf,
+    #[allow(dead_code)]
+    dir: TempDir,
 }
 
-/// The same, with `grep` answering as `grep` says.
-fn uninstall_calls_where(grep: &str) -> (Vec<String>, String) {
+/// Runs `UNINSTALL` under `WEFT_UNINSTALL_ROOT` with every command it calls stood in for by one that writes
+/// down how it was called (`id` says root, `pgrep` finds nothing left, `grep` finds no profile of Weft's for
+/// pasta): what it would do to a server, in order. `control_plane` writes the marker the script uses to keep
+/// shared control-plane state (decision 0205).
+fn uninstall_against(control_plane: bool, grep: &str) -> UninstallRun {
     let dir = TempDir::new("uninstall");
+    let root = dir.path().join("root");
+    std::fs::create_dir_all(root.join("etc/weft")).unwrap();
+    std::fs::create_dir_all(root.join("etc/systemd/system")).unwrap();
+    std::fs::create_dir_all(root.join("usr/local/bin")).unwrap();
+    std::fs::create_dir_all(root.join("var/lib/weft-runtime/containers/state")).unwrap();
+    if control_plane {
+        std::fs::write(
+            root.join("etc/weft/control-plane.env"),
+            "WEFT_GITHUB_APP_KEY=/etc/weft/github-app.pem\n",
+        )
+        .unwrap();
+        // Contents must not look like a real credential to the secret scan; presence of the file is what matters.
+        std::fs::write(root.join("etc/weft/github-app.pem"), "not-a-real-key\n").unwrap();
+        std::fs::write(root.join("etc/weft/token"), "operator-token\n").unwrap();
+    }
     let log = dir.path().join("calls");
+    let bin = dir.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
     for (name, body) in [
         ("id", "[ \"$1\" = -u ] && echo 0; exit 0"),
         ("pgrep", "exit 1"),
@@ -29,6 +51,9 @@ fn uninstall_calls_where(grep: &str) -> (Vec<String>, String) {
         ("sleep", ""),
         ("rmdir", ""),
         ("chgrp", ""),
+        ("chown", ""),
+        ("chmod", ""),
+        ("getent", "[ \"$1\" = group ] && [ \"$2\" = weft ]; exit $?"),
         ("nft", ""),
         ("runc", "[ \"$3\" = list ] && echo prj_a.rev_1.web; exit 0"),
         ("awk", "echo /var/lib/weft-runtime/pins/prj_a.rev_1.web/build"),
@@ -36,21 +61,37 @@ fn uninstall_calls_where(grep: &str) -> (Vec<String>, String) {
         ("grep", grep),
         ("apparmor_parser", ""),
     ] {
-        let stand_in = dir.path().join(name);
+        let stand_in = bin.join(name);
         let line = format!("#!/bin/sh\necho \"{name} $*\" >> {}\n{body}\n", log.display());
         std::fs::write(&stand_in, line).unwrap();
         std::fs::set_permissions(&stand_in, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
-    let out =
-        Command::new("/bin/sh").args(["-c", UNINSTALL]).env_clear().env("PATH", dir.path()).output().unwrap();
+    let out = Command::new("/bin/sh")
+        .args(["-c", UNINSTALL])
+        .env_clear()
+        .env("PATH", &bin)
+        .env("WEFT_UNINSTALL_ROOT", &root)
+        .output()
+        .unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    let calls = std::fs::read_to_string(&log).unwrap();
-    let calls = calls
+    let root_s = root.display().to_string();
+    let calls = std::fs::read_to_string(&log)
+        .unwrap()
         .lines()
         .filter(|l| !l.starts_with("id ") && !l.starts_with("awk "))
-        .map(str::to_owned)
+        .map(|l| l.replace(&root_s, ""))
         .collect();
-    (calls, String::from_utf8_lossy(&out.stdout).into_owned())
+    UninstallRun { calls, said: String::from_utf8_lossy(&out.stdout).into_owned(), root, dir }
+}
+
+fn uninstall_calls() -> (Vec<String>, String) {
+    let run = uninstall_against(false, "exit 1");
+    (run.calls, run.said)
+}
+
+fn uninstall_calls_where(grep: &str) -> (Vec<String>, String) {
+    let run = uninstall_against(false, grep);
+    (run.calls, run.said)
 }
 
 #[test]
@@ -126,6 +167,114 @@ fn keeps_what_a_self_hosted_control_plane_keeps_in_etc_weft() {
         "{calls:?}"
     );
     assert!(calls.iter().all(|call| !call.contains("control-plane")), "{calls:?}");
+}
+
+/// A host that also runs the control plane (decision 0205): uninstalling the agent must not `userdel weft`,
+/// must not `chgrp root /etc/weft`, and must heal `/etc/weft` to `root:weft` `0750` so secrets such as
+/// `WEFT_GITHUB_APP_KEY` stay readable when the control plane next starts.
+#[test]
+fn with_a_co_located_control_plane_keeps_weft_user_and_etc_weft_permissions() {
+    let run = uninstall_against(true, "exit 1");
+    assert!(
+        run.calls.iter().all(|c| !c.starts_with("userdel ")),
+        "must not remove the weft user while the control plane is here: {calls:?}",
+        calls = run.calls
+    );
+    assert!(
+        run.calls.iter().all(|c| !c.starts_with("chgrp root")),
+        "must not chgrp root /etc/weft while the control plane is here: {calls:?}",
+        calls = run.calls
+    );
+    assert!(
+        run.calls.iter().any(|c| c == "chown root:weft /etc/weft"),
+        "must heal /etc/weft to root:weft: {calls:?}",
+        calls = run.calls
+    );
+    assert!(
+        run.calls.iter().any(|c| c == "chmod 0750 /etc/weft"),
+        "must heal /etc/weft mode 0750: {calls:?}",
+        calls = run.calls
+    );
+    assert!(
+        run.calls.iter().any(|c| c.starts_with("rm -rf ") && c.contains("/etc/weft/agent.env")),
+        "still takes the agent's settings off: {calls:?}",
+        calls = run.calls
+    );
+    let removed: Vec<&str> = run
+        .calls
+        .iter()
+        .filter(|call| call.starts_with("rm "))
+        .flat_map(|call| call.split(' ').skip(2))
+        .collect();
+    for keep in ["/etc/weft/control-plane.env", "/etc/weft/github-app.pem", "/etc/weft/token", "/etc/weft"] {
+        assert!(!removed.contains(&keep), "{keep} must stay; removed {removed:?}");
+    }
+    assert!(
+        Path::new(&run.root).join("etc/weft/control-plane.env").is_file(),
+        "control-plane.env must remain on disk"
+    );
+    assert!(
+        Path::new(&run.root).join("etc/weft/github-app.pem").is_file(),
+        "github-app.pem must remain on disk"
+    );
+    assert_eq!(
+        run.said.trim(),
+        "Weft's agent and router are off this server; the control plane's /etc/weft was left as it was"
+    );
+}
+
+/// The same preserve path when only the control-plane unit is present (no env file yet).
+#[test]
+fn with_a_control_plane_unit_alone_keeps_weft_user_and_etc_weft_permissions() {
+    let dir = TempDir::new("uninstall-unit");
+    let root = dir.path().join("root");
+    std::fs::create_dir_all(root.join("etc/weft")).unwrap();
+    std::fs::create_dir_all(root.join("etc/systemd/system")).unwrap();
+    std::fs::create_dir_all(root.join("usr/local/bin")).unwrap();
+    std::fs::write(root.join("etc/systemd/system/weft-control-plane.service"), "[Service]\nUser=weft\n")
+        .unwrap();
+    let log = dir.path().join("calls");
+    let bin = dir.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    for (name, body) in [
+        ("id", "[ \"$1\" = -u ] && echo 0; exit 0"),
+        ("pgrep", "exit 1"),
+        ("systemctl", ""),
+        ("pkill", ""),
+        ("rm", ""),
+        ("userdel", ""),
+        ("sleep", ""),
+        ("rmdir", ""),
+        ("chgrp", ""),
+        ("chown", ""),
+        ("chmod", ""),
+        ("getent", "[ \"$1\" = group ] && [ \"$2\" = weft ]; exit $?"),
+        ("nft", ""),
+        ("runc", "exit 0"),
+        ("awk", "exit 0"),
+        ("umount", ""),
+        ("grep", "exit 1"),
+        ("apparmor_parser", ""),
+    ] {
+        let stand_in = bin.join(name);
+        std::fs::write(&stand_in, format!("#!/bin/sh\necho \"{name} $*\" >> {}\n{body}\n", log.display()))
+            .unwrap();
+        std::fs::set_permissions(&stand_in, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let out = Command::new("/bin/sh")
+        .args(["-c", UNINSTALL])
+        .env_clear()
+        .env("PATH", &bin)
+        .env("WEFT_UNINSTALL_ROOT", &root)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let root_s = root.display().to_string();
+    let calls: Vec<_> =
+        std::fs::read_to_string(&log).unwrap().lines().map(|l| l.replace(&root_s, "")).collect();
+    assert!(calls.iter().all(|c| !c.starts_with("userdel ")), "{calls:?}");
+    assert!(calls.iter().all(|c| !c.starts_with("chgrp root")), "{calls:?}");
+    assert!(calls.iter().any(|c| c == "chown root:weft /etc/weft"), "{calls:?}");
 }
 
 /// The install gave pasta a profile where AppArmor kept it from making the apps' networks (decision 0166): taking

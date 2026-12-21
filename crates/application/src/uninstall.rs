@@ -8,17 +8,22 @@
 //! pasta while it is still Weft's own (decision 0166), CRIU's PPA where it added it (decision 0168), the binaries, the
 //! user and itself. Nothing else: one-command self-host keeps the control plane's own settings in `/etc/weft`
 //! (decision 0060), so that folder goes only when nothing else is left in it.
+//!
+//! When a control plane is co-located (`/etc/weft/control-plane.env` or `weft-control-plane.service`), the `weft`
+//! user/group and `/etc/weft` as `root:weft` `0750` stay: the control plane reads secrets there (decision 0205).
 
 pub(crate) const UNINSTALL: &str = r#"#!/bin/sh
 # Takes Weft off this server (decision 0063): its agent and router, every app and build they ran, and all they
 # kept. Weft runs it over SSH when the server is removed; run it as root to do the same by hand.
+# WEFT_UNINSTALL_ROOT, when set, prefixes every path Weft owns (tests only).
 set -u
+root=${WEFT_UNINSTALL_ROOT:-}
 if [ "$(id -u)" -ne 0 ]; then echo "run this as root, or with sudo" >&2; exit 1; fi
 if command -v systemctl >/dev/null 2>&1; then
   systemctl disable --now weft-agent weft-runtime weft-router weft-firewall weft-edge.path weft-edge.service >/dev/null 2>&1 || true
 fi
 # The team's edge address, if the server held it (decision 0086): with no list, every address of Weft's comes off.
-if [ -x /usr/local/lib/weft/edge-addresses ]; then /usr/local/lib/weft/edge-addresses /nonexistent || true; fi
+if [ -x "$root/usr/local/lib/weft/edge-addresses" ]; then "$root/usr/local/lib/weft/edge-addresses" /nonexistent || true; fi
 # The apps outlive their agent (decision 0034): every one ran as weft, so none is left once weft runs nothing.
 if id weft >/dev/null 2>&1; then
   pkill -KILL -u weft 2>/dev/null || true
@@ -27,8 +32,8 @@ fi
 # The containers the runtime service made for those apps (decision 0132), with their cgroups, then the builds it
 # mounted for them, before its folder goes.
 if command -v runc >/dev/null 2>&1; then
-  for id in $(runc --root /var/lib/weft-runtime/containers/state list -q 2>/dev/null); do
-    runc --root /var/lib/weft-runtime/containers/state delete --force "$id" >/dev/null 2>&1 || true
+  for id in $(runc --root "$root/var/lib/weft-runtime/containers/state" list -q 2>/dev/null); do
+    runc --root "$root/var/lib/weft-runtime/containers/state" delete --force "$id" >/dev/null 2>&1 || true
   done
 fi
 for pin in $(awk '$5 ~ "^/var/lib/weft-runtime/" { print $5 }' /proc/self/mountinfo 2>/dev/null); do
@@ -48,14 +53,30 @@ fi
 # CRIU's PPA, where the install added it on Ubuntu 24.04 (decision 0168); CRIU itself stays, as every package does.
 rm -f /etc/apt/keyrings/weft-criu.asc /etc/apt/sources.list.d/weft-criu.sources \
   /etc/apt/preferences.d/weft-criu
-# Only what the install made: a self-hosted control plane keeps its own settings in /etc/weft (decision 0060).
-rm -rf /var/lib/weft /var/lib/weft-runtime /etc/weft/agent.env /etc/weft/router.env /etc/weft/firewall.nft \
-  /etc/systemd/system/weft-agent.service /etc/systemd/system/weft-runtime.service /etc/systemd/system/weft-router.service \
-  /etc/systemd/system/weft-firewall.service /etc/systemd/system/weft-edge.service /etc/systemd/system/weft-edge.path \
-  /usr/local/bin/weft-agent /usr/local/bin/weft-router /usr/local/lib/weft
+# Only what the install made: a self-hosted or hosted control plane keeps its own settings in /etc/weft
+# (decisions 0060 and 0205). Never remove control-plane.env, token, github-app.pem or the control-plane unit.
+rm -rf "$root/var/lib/weft" "$root/var/lib/weft-runtime" "$root/etc/weft/agent.env" "$root/etc/weft/router.env" \
+  "$root/etc/weft/firewall.nft" \
+  "$root/etc/systemd/system/weft-agent.service" "$root/etc/systemd/system/weft-runtime.service" \
+  "$root/etc/systemd/system/weft-router.service" \
+  "$root/etc/systemd/system/weft-firewall.service" "$root/etc/systemd/system/weft-edge.service" \
+  "$root/etc/systemd/system/weft-edge.path" \
+  "$root/usr/local/bin/weft-agent" "$root/usr/local/bin/weft-router" "$root/usr/local/lib/weft"
 if command -v systemctl >/dev/null 2>&1; then systemctl daemon-reload >/dev/null 2>&1 || true; fi
-userdel weft 2>/dev/null || true
-rmdir /etc/weft 2>/dev/null || chgrp root /etc/weft 2>/dev/null || true
-rm -f /usr/local/bin/weft-uninstall
-echo "Weft is off this server: its agent, router and apps are stopped, and what they kept is gone"
+# Co-located control plane (decision 0205): keep the weft user/group and /etc/weft as root:weft 0750 so secrets
+# the control plane reads (WEFT_GITHUB_APP_KEY and the rest) stay reachable after the agent and router are gone.
+if [ -f "$root/etc/weft/control-plane.env" ] \
+  || [ -f "$root/etc/systemd/system/weft-control-plane.service" ]; then
+  if getent group weft >/dev/null 2>&1; then
+    chown root:weft "$root/etc/weft" 2>/dev/null || true
+    chmod 0750 "$root/etc/weft" 2>/dev/null || true
+  fi
+  rm -f "$root/usr/local/bin/weft-uninstall"
+  echo "Weft's agent and router are off this server; the control plane's /etc/weft was left as it was"
+else
+  userdel weft 2>/dev/null || true
+  rmdir "$root/etc/weft" 2>/dev/null || chgrp root "$root/etc/weft" 2>/dev/null || true
+  rm -f "$root/usr/local/bin/weft-uninstall"
+  echo "Weft is off this server: its agent, router and apps are stopped, and what they kept is gone"
+fi
 "#;
