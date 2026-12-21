@@ -1,4 +1,4 @@
-//! `servers.feature` Server Hygiene & Patch Status (decision 0208): the scenario's agent reports posture through
+//! `servers.feature` Server Hygiene & Patch Status (decision 0212): the scenario's agent reports posture through
 //! `POST /v1/agent/hygiene`. You own your server's security; these checks are informational.
 
 use cucumber::{given, then};
@@ -37,8 +37,8 @@ async fn prints_hygiene_attention(world: &mut Weft) {
     let outcome = weft(world, "weft servers list", TOKEN).await;
     assert!(
         outcome.stdout.contains("hygiene attention")
-            || outcome.stdout.contains("2 security updates")
-            || outcome.stdout.contains("reboot required"),
+            && outcome.stdout.contains("2 security updates")
+            && outcome.stdout.contains("reboot required"),
         "expected Server Hygiene & Patch Status on the list:\n{}",
         outcome.stdout
     );

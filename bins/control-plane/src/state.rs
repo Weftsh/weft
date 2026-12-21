@@ -62,7 +62,7 @@ pub struct AppState<S: Stores> {
     pub production_keys: Arc<S::AppKeys>,
     /// Personal referral codes and attributed signups (decision 0197).
     pub referrals: Arc<S::Referrals>,
-    /// Server Hygiene & Patch Status (decision 0208).
+    /// Server Hygiene & Patch Status (decision 0212).
     pub hygiene: Arc<S::Hygiene>,
     /// What a hosted control plane holds back (decision 0088): nothing, self-hosted.
     pub abuse: crate::config::AbuseSettings,

@@ -3559,7 +3559,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/HygieneView",
-                "description": "Server Hygiene & Patch Status as the agent last reported (decision 0208): absent when stale or never sent.\nYou own your server's security; this is informational posture, not managed security."
+                "description": "Server Hygiene & Patch Status as the agent last reported (decision 0212): absent when stale or never sent.\nYou own your server's security; this is informational posture, not managed security."
               },
               {
                 "type": "null"

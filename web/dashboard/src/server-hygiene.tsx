@@ -1,6 +1,6 @@
 "use client";
 
-// Server Hygiene & Patch Status (decision 0208): informational posture on a server the team owns.
+// Server Hygiene & Patch Status (decision 0212): informational posture on a server the team owns.
 // You own your server's security — Weft does not promise 0-day protection, EDR, or managed security.
 
 import type { Hygiene, Server } from "@weft/sdk";
@@ -13,6 +13,7 @@ const TONES: Record<string, Tone> = {
 };
 
 function line(hygiene: Hygiene): string {
+  if (hygiene.standing === "unknown") return "no posture checks reported";
   const parts: string[] = [];
   if (hygiene.security_updates_pending != null) {
     const n = hygiene.security_updates_pending;
@@ -26,6 +27,10 @@ function line(hygiene: Hygiene): string {
   }
   if (hygiene.version_drift) parts.push("version drift");
   if (hygiene.unattended_upgrades === "inactive") parts.push("unattended-upgrades inactive");
+  if (hygiene.cve_summary != null && hygiene.cve_summary.findings > 0) {
+    const n = hygiene.cve_summary.findings;
+    parts.push(n === 1 ? "1 CVE finding" : `${n} CVE findings`);
+  }
   return parts.length ? parts.join(" · ") : "checks look clear";
 }
 

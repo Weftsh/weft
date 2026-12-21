@@ -1,4 +1,4 @@
-//! Server Hygiene & Patch Status agent route and servers.list surface (decision 0208).
+//! Server Hygiene & Patch Status agent route and servers.list surface (decision 0212).
 
 use axum::http::{Method, StatusCode};
 use serde_json::json;
@@ -100,4 +100,89 @@ async fn a_clean_report_stands_ok_without_version_drift() {
     let srv = list.as_array().unwrap().iter().find(|s| s["id"] == "srv_1").unwrap();
     assert_eq!(srv["hygiene"]["standing"], "ok");
     assert_eq!(srv["hygiene"]["version_drift"], false);
+}
+
+#[tokio::test]
+async fn a_stale_hygiene_report_is_omitted_from_servers_list() {
+    use std::sync::Arc;
+    use std::time::Duration;
+    use weft_adapter_fakes::ManualClock;
+    use weft_domain::HYGIENE_FRESH_MS;
+
+    let mut state = state();
+    let clock = Arc::new(ManualClock::at(1_000));
+    state.clock = clock.clone();
+    let server = ServerId::parse("srv_1").unwrap();
+    let team = TeamId::first();
+    state
+        .servers
+        .seen(&server, &team, &AgentReport::new("0.1.0", Some(1024)), Timestamp::from_millis(1_000))
+        .await
+        .unwrap();
+    let app = crate::router(state);
+    agent(
+        &app,
+        "/v1/agent/hygiene",
+        json!({
+            "server": "srv_1",
+            "hygiene": {
+                "security_updates_pending": 1,
+                "reboot_required": false,
+                "unattended_upgrades": "active",
+                "ssh_password_auth": false,
+                "firewall_active": true
+            }
+        }),
+    )
+    .await;
+    let (_, list) = call(&app, Method::GET, "/v1/servers", None, Some(TOKEN)).await;
+    let srv = list.as_array().unwrap().iter().find(|s| s["id"] == "srv_1").unwrap();
+    assert!(srv.get("hygiene").is_some(), "{list}");
+    clock.advance(Duration::from_millis(HYGIENE_FRESH_MS + 1));
+    let (_, list) = call(&app, Method::GET, "/v1/servers", None, Some(TOKEN)).await;
+    let srv = list.as_array().unwrap().iter().find(|s| s["id"] == "srv_1").unwrap();
+    assert!(srv.get("hygiene").is_none(), "stale hygiene must leave servers.list: {list}");
+}
+
+#[tokio::test]
+async fn another_teams_hygiene_stays_off_this_teams_servers_list() {
+    use weft_domain::{ServerHygiene, UnattendedStanding};
+    use weft_ports::HygieneStore;
+
+    let state = state();
+    let server = ServerId::parse("srv_1").unwrap();
+    let team = TeamId::first();
+    state
+        .servers
+        .seen(&server, &team, &AgentReport::new("0.1.0", Some(1024)), Timestamp::from_millis(1_000))
+        .await
+        .unwrap();
+    let other = TeamId::parse("team_other").unwrap();
+    state
+        .hygiene
+        .record(
+            &other,
+            ServerHygiene {
+                server: server.clone(),
+                at: Timestamp::from_millis(1_000),
+                security_updates_pending: Some(99),
+                updates_pending: Some(99),
+                reboot_required: true,
+                unattended_upgrades: UnattendedStanding::Inactive,
+                ssh_password_auth: Some(true),
+                firewall_active: Some(false),
+                tls_cert_expires_in_days: Some(1),
+                agent_version: None,
+                runtime_version: None,
+                target_version: None,
+                version_drift: false,
+                cve_summary: None,
+            },
+        )
+        .await
+        .unwrap();
+    let app = crate::router(state);
+    let (_, list) = call(&app, Method::GET, "/v1/servers", None, Some(TOKEN)).await;
+    let srv = list.as_array().unwrap().iter().find(|s| s["id"] == "srv_1").unwrap();
+    assert!(srv.get("hygiene").is_none(), "another team's hygiene must not surface: {list}");
 }

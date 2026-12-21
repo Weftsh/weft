@@ -1,4 +1,4 @@
-// Steps for Server Hygiene & Patch Status (decision 0208): a scenario's server reports posture through
+// Steps for Server Hygiene & Patch Status (decision 0212): a scenario's server reports posture through
 // the agent API (`POST /v1/agent/hygiene`).
 
 import { expect } from "@playwright/test";

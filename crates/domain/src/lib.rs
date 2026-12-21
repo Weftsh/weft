@@ -258,7 +258,7 @@ pub use hygiene::{
 };
 pub use hygiene_parse::{
     apt_check, cert_days_left, nft_has_table, reboot_required, sshd_password_auth, ufw_active,
-    unattended_standing, updates_available,
+    unattended_periodic, unattended_standing, updates_available,
 };
 pub use idempotency::{IdempotencyKeyError, KEY_KEPT_FOR, check_idempotency_key};
 pub use ids::{BackgroundJobId, InvalidId, JobId, MoveId, ProjectId, RevisionId, ServerId, TeamId, UploadId};

@@ -1,4 +1,4 @@
-//! Pure parsers for Server Hygiene & Patch Status probes (decision 0208): apt / updates-available, sshd, ufw,
+//! Pure parsers for Server Hygiene & Patch Status probes (decision 0212): apt / updates-available, sshd, ufw,
 //! nftables, unattended-upgrades, and certificate `not_after` stamps. No I/O.
 
 use crate::Timestamp;
@@ -45,7 +45,8 @@ fn first_number(line: &str) -> Option<u32> {
     digits.parse().ok()
 }
 
-/// `sshd -T` (or a dumped sshd_config): `passwordauthentication yes|no`.
+/// `sshd -T` or an sshd_config fragment: `PasswordAuthentication yes|no` (also `=` form). Stops at a `Match`
+/// block so host-wide settings above it win; requires whitespace or `=` right after the keyword.
 #[must_use]
 pub fn sshd_password_auth(text: &str) -> Option<bool> {
     for line in text.lines() {
@@ -54,10 +55,15 @@ pub fn sshd_password_auth(text: &str) -> Option<bool> {
             continue;
         }
         let lower = line.to_ascii_lowercase();
-        let rest = lower
-            .strip_prefix("passwordauthentication")
-            .or_else(|| lower.strip_prefix("passwordauthentication "));
-        let Some(rest) = rest else { continue };
+        if lower.starts_with("match ") || lower == "match" {
+            break;
+        }
+        let Some(after) = lower.strip_prefix("passwordauthentication") else { continue };
+        let rest = match after.chars().next() {
+            Some('=') => after.trim_start_matches(|c: char| c == '=' || c.is_whitespace()),
+            Some(c) if c.is_whitespace() => after.trim_start_matches(|c: char| c == '=' || c.is_whitespace()),
+            _ => continue,
+        };
         let value = rest.split_whitespace().next()?.trim_matches('"');
         return match value {
             "yes" | "true" | "1" => Some(true),
@@ -81,7 +87,7 @@ pub fn ufw_active(text: &str) -> Option<bool> {
     None
 }
 
-/// `nft list tables` / `nft list table …` output: true when `table` appears (e.g. `weft_lockdown` or `filter`).
+/// `nft list tables` / a Weft `firewall.nft` file: true when `table` appears (e.g. `weft_lockdown` or `filter`).
 #[must_use]
 pub fn nft_has_table(text: &str, table: &str) -> bool {
     let needle = table.to_ascii_lowercase();
@@ -98,6 +104,28 @@ pub fn unattended_standing(text: &str) -> UnattendedStanding {
         "active" | "enabled" => UnattendedStanding::Active,
         "inactive" | "failed" | "disabled" | "dead" => UnattendedStanding::Inactive,
         _ => UnattendedStanding::Unknown,
+    }
+}
+
+/// Last `APT::Periodic::Unattended-Upgrade` assignment in apt.conf.d text (last assignment wins). `"0"` →
+/// Inactive, a positive integer → Active, unset → Unknown.
+#[must_use]
+pub fn unattended_periodic(text: &str) -> UnattendedStanding {
+    let mut last: Option<u32> = None;
+    for line in text.lines() {
+        let code = line.split("//").next().unwrap_or(line);
+        let lower = code.trim().to_ascii_lowercase();
+        let Some(after) = lower.strip_prefix("apt::periodic::unattended-upgrade") else { continue };
+        let rest = after.trim_start_matches(|c: char| c == ':' || c.is_whitespace() || c == '"');
+        let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if let Ok(n) = digits.parse::<u32>() {
+            last = Some(n);
+        }
+    }
+    match last {
+        Some(0) => UnattendedStanding::Inactive,
+        Some(_) => UnattendedStanding::Active,
+        None => UnattendedStanding::Unknown,
     }
 }
 

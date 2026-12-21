@@ -1,23 +1,28 @@
-//! Read-only host probes for Server Hygiene & Patch Status (decision 0208). Safe when files are missing.
+//! Read-only host probes for Server Hygiene & Patch Status (decision 0212). Safe when files are missing.
 //!
-//! Probes are **file reads only** — never subprocesses. Spawning apt-check / systemctl / sshd / ufw on the
-//! agent's house-keeping thread contended with the shared features runtime on CI and blew the 3 s
-//! "waiting agent starts a deploy" window. Unknown is correct when a file is absent.
+//! Probes are **file reads only** — never subprocesses. Paths are rooted at `/` in production, or a fixture
+//! root in tests (`collect_from`).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use weft_contracts::{CveSummaryView, HygienePayload, VERSION};
 use weft_domain::{
-    Timestamp, cert_days_left, reboot_required, sshd_password_auth, ufw_active, updates_available,
+    LOCKDOWN_TABLE, Timestamp, cert_days_left, nft_has_table, reboot_required, sshd_password_auth,
+    ufw_active, unattended_periodic, updates_available,
 };
 
-/// Gathers posture checks from the host. Never blocks deploys; every probe degrades to unknown / absent.
+/// Gathers posture checks from the live host (`/`).
 pub(crate) fn collect(data_dir: &Path, now: Timestamp) -> HygienePayload {
-    let (updates_pending, security_updates_pending) = pending_updates();
-    let reboot = reboot_required(Path::new("/var/run/reboot-required").exists());
-    let unattended = unattended_upgrades();
-    let ssh_password_auth = ssh_passwords();
-    let firewall_active = firewall();
+    collect_from(Path::new("/"), data_dir, now)
+}
+
+/// Gathers posture checks under `root` (production: `/`; tests: a temp tree of Weft lockdown files).
+pub(crate) fn collect_from(root: &Path, data_dir: &Path, now: Timestamp) -> HygienePayload {
+    let (updates_pending, security_updates_pending) = pending_updates(root);
+    let reboot = reboot_required(root.join("var/run/reboot-required").exists());
+    let unattended = unattended_upgrades(root);
+    let ssh_password_auth = ssh_passwords(root);
+    let firewall_active = firewall(root);
     let tls_cert_expires_in_days = tls_days(data_dir, now);
     let runtime_version = runtime_version(data_dir);
     HygienePayload {
@@ -30,7 +35,6 @@ pub(crate) fn collect(data_dir: &Path, now: Timestamp) -> HygienePayload {
         tls_cert_expires_in_days,
         agent_version: Some(VERSION.to_owned()),
         runtime_version,
-        // Informational extension point: no scanner is required.
         cve_summary: Some(CveSummaryView {
             source: "none".to_owned(),
             findings: 0,
@@ -39,9 +43,8 @@ pub(crate) fn collect(data_dir: &Path, now: Timestamp) -> HygienePayload {
     }
 }
 
-fn pending_updates() -> (Option<u32>, Option<u32>) {
-    // Ubuntu's update-notifier file only — never apt-check or apt-get (decision 0208).
-    if let Some(text) = read_file(Path::new("/var/lib/update-notifier/updates-available"))
+fn pending_updates(root: &Path) -> (Option<u32>, Option<u32>) {
+    if let Some(text) = read_file(&root.join("var/lib/update-notifier/updates-available"))
         && let Some((updates, security)) = updates_available(&text)
     {
         return (Some(updates), Some(security));
@@ -49,44 +52,57 @@ fn pending_updates() -> (Option<u32>, Option<u32>) {
     (None, None)
 }
 
-fn unattended_upgrades() -> weft_domain::UnattendedStanding {
-    // Config present is the signal Weft's lockdown leaves; no systemctl (avoids dbus stalls in containers).
-    if Path::new("/etc/apt/apt.conf.d/50unattended-upgrades").exists() {
-        return weft_domain::UnattendedStanding::Active;
+fn unattended_upgrades(root: &Path) -> weft_domain::UnattendedStanding {
+    let dir = root.join("etc/apt/apt.conf.d");
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return weft_domain::UnattendedStanding::Unknown;
+    };
+    let mut names: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| p.is_file()).collect();
+    names.sort();
+    let mut joined = String::new();
+    for path in names {
+        if let Some(text) = read_file(&path) {
+            joined.push_str(&text);
+            joined.push('\n');
+        }
     }
-    if Path::new("/etc/apt/apt.conf.d/20auto-upgrades").exists() {
-        return weft_domain::UnattendedStanding::Active;
-    }
-    weft_domain::UnattendedStanding::Unknown
+    unattended_periodic(&joined)
 }
 
-fn ssh_passwords() -> Option<bool> {
-    for path in ["/etc/ssh/sshd_config", "/etc/ssh/sshd_config.d"] {
-        let path = Path::new(path);
-        if path.is_file() {
-            if let Some(text) = read_file(path)
+fn ssh_passwords(root: &Path) -> Option<bool> {
+    // OpenSSH Include of sshd_config.d/*.conf is first-match-wins in lexical order (00-weft.conf before
+    // provider drop-ins). Read those before the main file.
+    let drop_ins = root.join("etc/ssh/sshd_config.d");
+    if drop_ins.is_dir()
+        && let Ok(entries) = std::fs::read_dir(&drop_ins)
+    {
+        let mut confs: Vec<PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("conf") && p.is_file())
+            .collect();
+        confs.sort();
+        for path in confs {
+            if let Some(text) = read_file(&path)
                 && let Some(v) = sshd_password_auth(&text)
             {
                 return Some(v);
             }
-        } else if path.is_dir()
-            && let Ok(entries) = std::fs::read_dir(path)
-        {
-            for entry in entries.flatten() {
-                if let Some(text) = read_file(&entry.path())
-                    && let Some(v) = sshd_password_auth(&text)
-                {
-                    return Some(v);
-                }
-            }
         }
+    }
+    if let Some(text) = read_file(&root.join("etc/ssh/sshd_config")) {
+        return sshd_password_auth(&text);
     }
     None
 }
 
-fn firewall() -> Option<bool> {
-    // ufw.conf is enough without invoking `ufw` (which can wait on locks).
-    if let Some(text) = read_file(Path::new("/etc/ufw/ufw.conf")) {
+fn firewall(root: &Path) -> Option<bool> {
+    if let Some(text) = read_file(&root.join("etc/weft/firewall.nft"))
+        && nft_has_table(&text, LOCKDOWN_TABLE)
+    {
+        return Some(true);
+    }
+    if let Some(text) = read_file(&root.join("etc/ufw/ufw.conf")) {
         let enabled = text.lines().any(|l| {
             let t = l.trim();
             t.eq_ignore_ascii_case("ENABLED=yes") || t.eq_ignore_ascii_case("ENABLED=true")
@@ -101,7 +117,6 @@ fn firewall() -> Option<bool> {
         if disabled {
             return Some(false);
         }
-        // Fall through to status-shaped text if present.
         if let Some(v) = ufw_active(&text) {
             return Some(v);
         }
@@ -143,47 +158,5 @@ fn read_file(path: &Path) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use weft_testkit::TempDir;
-
-    #[test]
-    fn tls_days_reads_router_cert_files() {
-        let dir = TempDir::new("hygiene-certs");
-        let certs = dir.path().join("certs");
-        std::fs::create_dir_all(&certs).unwrap();
-        let now = Timestamp::from_millis(1_000_000_000_000);
-        let soon = now.as_millis() + 3 * 86_400_000;
-        let later = now.as_millis() + 30 * 86_400_000;
-        std::fs::write(
-            certs.join("a.json"),
-            serde_json::json!({ "chain_pem": "", "key_pem": "", "not_after": soon }).to_string(),
-        )
-        .unwrap();
-        std::fs::write(
-            certs.join("b.json"),
-            serde_json::json!({ "chain_pem": "", "key_pem": "", "not_after": later }).to_string(),
-        )
-        .unwrap();
-        assert_eq!(tls_days(dir.path(), now), Some(3));
-    }
-
-    #[test]
-    fn collect_never_panics_without_host_tools() {
-        let dir = TempDir::new("hygiene-collect");
-        let payload = collect(dir.path(), Timestamp::from_millis(1));
-        assert_eq!(payload.agent_version.as_deref(), Some(VERSION));
-        assert!(payload.cve_summary.is_some());
-    }
-
-    #[test]
-    fn collect_is_file_only_and_finishes_immediately() {
-        let dir = TempDir::new("hygiene-fast");
-        let started = std::time::Instant::now();
-        let _ = collect(dir.path(), Timestamp::from_millis(1));
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(200),
-            "file-only collect must not stall house-keeping"
-        );
-    }
-}
+#[path = "hygiene_collect_tests.rs"]
+mod tests;

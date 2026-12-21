@@ -1,4 +1,4 @@
-//! Each server's last Server Hygiene & Patch Status report (decision 0208).
+//! Each server's last Server Hygiene & Patch Status report (decision 0212).
 
 use weft_domain::{HygieneBody, ServerHygiene, TeamId, Timestamp};
 use weft_ports::{HygieneStore, HygieneStoreError};

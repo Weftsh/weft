@@ -1,4 +1,4 @@
-//! Server Hygiene & Patch Status (decision 0208): structured posture a server's agent last reported. You own your
+//! Server Hygiene & Patch Status (decision 0212): structured posture a server's agent last reported. You own your
 //! server's security; these checks are informational and never promise 0-day protection, EDR, or managed security.
 
 use serde::{Deserialize, Serialize};
@@ -104,7 +104,7 @@ pub struct ServerHygiene {
     pub cve_summary: Option<CveSummary>,
 }
 
-/// What Postgres keeps in `server_hygiene.body` (decision 0208): every check, without `server` / `at`.
+/// What Postgres keeps in `server_hygiene.body` (decision 0212): every check, without `server` / `at`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HygieneBody {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -173,7 +173,9 @@ impl HygieneBody {
 }
 
 impl ServerHygiene {
-    /// Overall standing from the checks that ran. Unknown only when almost nothing was readable.
+    /// Overall standing from host posture checks that actually ran. Agent/runtime version and a default
+    /// `cve_summary` with `source: "none"` do not count; `reboot_required` counts only when true. Unknown when
+    /// nothing of the host was readable.
     #[must_use]
     pub fn standing(&self) -> HygieneStanding {
         let mut known = 0u32;
@@ -185,8 +187,10 @@ impl ServerHygiene {
         if self.updates_pending.is_some() {
             known += 1;
         }
-        known += 1;
-        attention |= self.reboot_required;
+        if self.reboot_required {
+            known += 1;
+            attention = true;
+        }
         match self.unattended_upgrades {
             UnattendedStanding::Unknown => {}
             UnattendedStanding::Active => known += 1,
@@ -207,11 +211,12 @@ impl ServerHygiene {
             known += 1;
             attention |= days < TLS_ATTENTION_DAYS;
         }
-        if self.agent_version.is_some() || self.runtime_version.is_some() {
-            known += 1;
-            attention |= self.version_drift;
+        if self.version_drift {
+            attention = true;
         }
-        if let Some(cve) = &self.cve_summary {
+        if let Some(cve) = &self.cve_summary
+            && cve.source != "none"
+        {
             known += 1;
             attention |= cve.findings > 0;
         }

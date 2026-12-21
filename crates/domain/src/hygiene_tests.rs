@@ -71,3 +71,24 @@ fn versions_differ_ignores_leading_v() {
     assert!(!ServerHygiene::versions_differ("v0.1.9", "0.1.9"));
     assert!(ServerHygiene::versions_differ("0.1.8", "0.1.9"));
 }
+
+#[test]
+fn standing_is_unknown_when_only_agent_version_and_none_cve() {
+    let hygiene = ServerHygiene {
+        server: ServerId::parse("srv_a").unwrap(),
+        at: Timestamp::from_millis(1),
+        security_updates_pending: None,
+        updates_pending: None,
+        reboot_required: false,
+        unattended_upgrades: UnattendedStanding::Unknown,
+        ssh_password_auth: None,
+        firewall_active: None,
+        tls_cert_expires_in_days: None,
+        agent_version: Some("0.1.9".into()),
+        runtime_version: Some("0.1.9".into()),
+        target_version: Some("0.1.9".into()),
+        version_drift: false,
+        cve_summary: Some(CveSummary { source: "none".into(), findings: 0, note: Some("optional".into()) }),
+    };
+    assert_eq!(hygiene.standing(), HygieneStanding::Unknown);
+}

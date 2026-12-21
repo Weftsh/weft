@@ -1,4 +1,4 @@
-//! Server Hygiene & Patch Status (decision 0208): ship structured posture checks to the control plane. You own your
+//! Server Hygiene & Patch Status (decision 0212): ship structured posture checks to the control plane. You own your
 //! server's security; these checks are informational and never block deploys.
 
 use std::sync::{Mutex, PoisonError};

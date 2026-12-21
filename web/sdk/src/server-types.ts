@@ -38,13 +38,13 @@ export interface Server {
   /** A live multi-step timeline while the server is being made or installed (decision 0194). */
   readonly timeline?: Timeline;
   /**
-   * Server Hygiene & Patch Status as the agent last reported (decision 0208).
+   * Server Hygiene & Patch Status as the agent last reported (decision 0212).
    * You own your server's security; informational posture, not managed security.
    */
   readonly hygiene?: Hygiene;
 }
 
-/** `HygieneView`: Server Hygiene & Patch Status on a server (decision 0208). */
+/** `HygieneView`: Server Hygiene & Patch Status on a server (decision 0212). */
 export interface Hygiene {
   readonly checked_at: number;
   /** `ok`, `attention`, or `unknown`. */

@@ -5,7 +5,7 @@ Feature: The dashboard: a team's servers
   connect` and `weft servers install` do; then sees each server's state, the apps placed on it and how many of them
   run or sleep, how much of its memory they set aside and how many more fit (and when none does, the first thing to
   know when a deploy waits for a server, decision 0097), Server Hygiene & Patch Status when the agent reported it
-  (decision 0208; you own your server's security),
+  (decision 0212; you own your server's security),
   and what it takes, and narrows that as `weft servers label` does; drains one, its apps moving to the team's other
   servers as each row says, as `weft servers drain` does, and stops the drain, as `weft servers undrain` does;
   saves what Weft knows of one as a file to send to support, as `weft servers diagnose` does; and removes one, as

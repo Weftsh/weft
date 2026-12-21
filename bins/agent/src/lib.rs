@@ -136,7 +136,7 @@ pub struct Agent {
     disk: disk::DiskWatch,
     /// What the control plane last took of the apps this server serves (decision 0097).
     states: app_states::StatesSent,
-    /// What the control plane last took of this server's hygiene (decision 0208).
+    /// What the control plane last took of this server's hygiene (decision 0212).
     hygiene: hygiene::HygieneSent,
     /// What the caches of the apps built here sent to the team's bucket (decision 0106).
     caches: caches::Caches,
@@ -278,7 +278,7 @@ impl Agent {
         self.ship_disk();
         self.ship_states();
         // Hygiene is not shipped here: probes can take seconds (apt / sshd), and sync runs on the claim path
-        // and again the moment a build goes live. keep_house ships it off that path (decision 0208).
+        // and again the moment a build goes live. keep_house ships it off that path (decision 0212).
         self.ship_caches();
         self.keep_waiting();
         self.watch_bucket();

@@ -1,4 +1,4 @@
-# 0208: Server Hygiene & Patch Status
+# 0212: Server Hygiene & Patch Status
 
 Date: 2026-12-21. Status: accepted.
 
@@ -35,8 +35,12 @@ security product (EDR, intrusion detection, or 0-day protection)?
 
 ## How it is proved
 
-- Domain parsers for apt-check / updates-available, `sshd -T`, ufw/nftables status, and reboot-required, with
-  deterministic unit tests.
-- `HygieneStore` contract over fakes and Postgres; HTTP tests for team isolation and stale omission.
+- Domain parsers for updates-available, sshd_config (`PasswordAuthentication` / `Match`), ufw/nftables, apt
+  `Unattended-Upgrade` (last assignment wins), and reboot-required, with deterministic unit tests — including
+  `HygieneStanding::Unknown` when only agent version / `cve_summary.source = "none"` are present.
+- Agent `collect_from(root, …)` fixture test materialises Weft lockdown files (`00-weft.conf`,
+  `52weft-upgrades`, `/etc/weft/firewall.nft`) beside conflicting provider defaults and asserts locked-down
+  posture.
+- `HygieneStore` contract over fakes and Postgres; HTTP tests for team isolation and stale omission (>2h).
 - Dashboard scenario and screenshots (1280px / 375px) for the Server Hygiene & Patch Status card.
 - `CHANGELOG.md` under Unreleased names the feature in the user's words.

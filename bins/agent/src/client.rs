@@ -257,7 +257,7 @@ impl Client {
         Ok(())
     }
 
-    /// Sends Server Hygiene & Patch Status (decision 0208).
+    /// Sends Server Hygiene & Patch Status (decision 0212).
     pub(crate) fn hygiene(&self, hygiene: &weft_contracts::HygienePayload) -> Result<(), ApiError> {
         let report = weft_contracts::HygieneReport { server: self.server.clone(), hygiene: hygiene.clone() };
         let _: serde_json::Value = self.post(weft_contracts::HYGIENE_ROUTE.1, &report)?;

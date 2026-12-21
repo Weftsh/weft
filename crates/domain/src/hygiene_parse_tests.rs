@@ -20,7 +20,25 @@ fn updates_available_reads_ubuntu_notifier_text() {
 fn sshd_password_auth_reads_sshd_t_and_config() {
     assert_eq!(sshd_password_auth("passwordauthentication no\n"), Some(false));
     assert_eq!(sshd_password_auth("PasswordAuthentication yes"), Some(true));
+    assert_eq!(sshd_password_auth("PasswordAuthentication=no"), Some(false));
     assert_eq!(sshd_password_auth("# PasswordAuthentication yes\nPermitRootLogin no\n"), None);
+    assert_eq!(sshd_password_auth("passwordauthenticationyes"), None);
+}
+
+#[test]
+fn sshd_password_auth_stops_at_match_block() {
+    let text = "\
+PasswordAuthentication no
+Match User anon
+PasswordAuthentication yes
+";
+    assert_eq!(sshd_password_auth(text), Some(false));
+    let only_in_match = "\
+PermitRootLogin no
+Match Address 10.0.0.0/8
+PasswordAuthentication yes
+";
+    assert_eq!(sshd_password_auth(only_in_match), None);
 }
 
 #[test]
@@ -41,6 +59,21 @@ fn unattended_standing_from_systemctl_words() {
     assert_eq!(unattended_standing("active\n"), UnattendedStanding::Active);
     assert_eq!(unattended_standing("inactive"), UnattendedStanding::Inactive);
     assert_eq!(unattended_standing(""), UnattendedStanding::Unknown);
+}
+
+#[test]
+fn unattended_periodic_last_assignment_wins() {
+    let text = "\
+APT::Periodic::Unattended-Upgrade \"0\";
+// later Weft drop-in
+APT::Periodic::Unattended-Upgrade \"1\";
+";
+    assert_eq!(unattended_periodic(text), UnattendedStanding::Active);
+    assert_eq!(
+        unattended_periodic("APT::Periodic::Unattended-Upgrade \"0\";\n"),
+        UnattendedStanding::Inactive
+    );
+    assert_eq!(unattended_periodic("// nothing\n"), UnattendedStanding::Unknown);
 }
 
 #[test]

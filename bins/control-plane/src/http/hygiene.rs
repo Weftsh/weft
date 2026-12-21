@@ -1,4 +1,4 @@
-//! Server Hygiene & Patch Status (decision 0208): the agent route that keeps a report (`POST /v1/agent/hygiene`),
+//! Server Hygiene & Patch Status (decision 0212): the agent route that keeps a report (`POST /v1/agent/hygiene`),
 //! and what each server shows of the reports still fresh. You own your server's security; this is informational.
 
 use std::collections::BTreeMap;

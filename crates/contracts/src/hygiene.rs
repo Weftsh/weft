@@ -1,4 +1,4 @@
-//! Server Hygiene & Patch Status on the wire (decision 0208): what an agent reports and what `servers.list` shows.
+//! Server Hygiene & Patch Status on the wire (decision 0212): what an agent reports and what `servers.list` shows.
 //! You own your server's security; this is informational posture, not managed security.
 
 use serde::{Deserialize, Serialize};

@@ -131,7 +131,7 @@ impl Agent {
                 }
             }
             // Server Hygiene & Patch Status: only when no job holds `working`, and never from sync — probes
-            // can take seconds and must not delay a deploy going live (decision 0208).
+            // can take seconds and must not delay a deploy going live (decision 0212).
             self.ship_hygiene();
         }
         self.ship_logs();

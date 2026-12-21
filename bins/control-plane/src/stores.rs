@@ -67,7 +67,7 @@ pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::Delet
     type AppKeys: AppKeyStore + 'static;
     /// Personal referral codes and attributed signups (decision 0197).
     type Referrals: ReferralStore + 'static;
-    /// Server Hygiene & Patch Status reports (decision 0208).
+    /// Server Hygiene & Patch Status reports (decision 0212).
     type Hygiene: HygieneStore + 'static;
 }
 
