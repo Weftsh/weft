@@ -6,7 +6,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use weft_domain::{RouteOutcome, RouteRequest, merge_query};
 
-use crate::output::FUNCTION_HEADER;
+use crate::names::FUNCTION_HEADER;
 use crate::proxy::plain as text;
 use crate::serve::Target;
 use crate::state::Compiled;

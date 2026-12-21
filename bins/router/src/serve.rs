@@ -231,7 +231,7 @@ impl<'a> Target<'a> {
         }
         match HeaderValue::try_from(name) {
             Ok(name) => {
-                request.headers_mut().insert(output::FUNCTION_HEADER, name);
+                request.headers_mut().insert(crate::names::FUNCTION_HEADER, name);
                 self.to_app(path, query, request).await
             }
             Err(_) => text(StatusCode::BAD_GATEWAY, "This build names a function the router cannot call."),

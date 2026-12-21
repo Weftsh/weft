@@ -15,7 +15,8 @@ use weft_adapter_crypto::ed25519_spki;
 use weft_contracts::{CallServer, Calls};
 
 use crate::calls::{Caller, Decided};
-use crate::hop::{HOP_CALLER, HOP_PROTO, HOP_VISITOR, peer_key};
+use crate::hop::peer_key;
+use crate::names::{HOP_CALLER, HOP_PROTO, HOP_VISITOR};
 use crate::proxy::{self, Via, plain as text};
 use crate::state::RouterState;
 

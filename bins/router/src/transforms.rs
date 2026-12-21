@@ -7,7 +7,7 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue};
 use weft_contracts::IDENTITY_HEADER;
 use weft_domain::{Transform, TransformOp, TransformScope};
 
-use crate::output::FUNCTION_HEADER;
+use crate::names::FUNCTION_HEADER;
 
 /// Headers that say where one message ends and the next begins, or how the connection is used.
 const FRAMING: [&str; 8] = [

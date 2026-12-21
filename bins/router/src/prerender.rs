@@ -19,12 +19,10 @@ use weft_domain::{
 use weft_ports::Tokens;
 
 use crate::firewall::Visitor;
+use crate::names::CACHE_HEADER;
 use crate::page_body::{self, Read};
 use crate::page_cache::{self, Answer, PageCache, Turn};
 use crate::serve::Target;
-
-/// The header that says how an answer was found.
-pub(crate) const CACHE_HEADER: &str = "x-vercel-cache";
 
 /// Marks a render that runs behind a stale answer, which no visitor's browser waits on.
 #[derive(Debug, Clone, Copy)]

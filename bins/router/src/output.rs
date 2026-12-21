@@ -11,12 +11,10 @@ use weft_domain::{OutputOutcome, OutputResolution, OutputRoutes, OutputStep, See
 
 use crate::files;
 use crate::middleware::{self, Said};
+use crate::names::FUNCTION_HEADER;
 use crate::proxy::plain as text;
 use crate::serve::{Target, not_found, put_headers};
 use crate::transforms;
-
-/// The header that names the function to the host. A visitor's own is always taken off first.
-pub(crate) const FUNCTION_HEADER: &str = "x-weft-function";
 
 /// The response, with the headers the routes add to it.
 pub(crate) async fn answer(
