@@ -50,6 +50,9 @@ const PRESETS: Record<string, object> = {
   },
 };
 
+/** The last answer, held here: analytics records the attributes of what is clicked, and those around it. */
+let last: CheckAnswer | undefined;
+
 function root(): HTMLElement | null {
   return document.querySelector("[data-vercel-json-check]");
 }
@@ -102,7 +105,7 @@ function render(el: HTMLElement, answer: CheckAnswer): void {
     fatal.hidden = true;
     fatal.textContent = "";
   }
-  el.dataset.lastAnswer = JSON.stringify(answer);
+  last = answer;
 }
 
 async function check(el: HTMLElement): Promise<void> {
@@ -178,10 +181,8 @@ function boot(): void {
   });
 
   el.querySelector("#vj-copy")?.addEventListener("click", async () => {
-    const answer = el.dataset.lastAnswer;
-    if (!answer) return;
-    const parsed = JSON.parse(answer) as CheckAnswer;
-    const text = `Weft vercel.json compatibility: grade ${parsed.grade}\n${parsed.summary}\n${location.href}`;
+    if (!last) return;
+    const text = `Weft vercel.json compatibility: grade ${last.grade}\n${last.summary}\n${location.href}`;
     await navigator.clipboard.writeText(text);
     const status = el.querySelector("#vj-status") as HTMLElement;
     status.dataset.tone = "";

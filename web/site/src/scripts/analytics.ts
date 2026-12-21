@@ -10,6 +10,7 @@
 
 import { CTA_EVENT } from "../content";
 import { POSTHOG_HOST, POSTHOG_KEY } from "../config";
+import { withReportedAddresses } from "./reported-addresses";
 
 type Properties = Record<string, string>;
 
@@ -165,6 +166,14 @@ async function loadPostHog(): Promise<void> {
     person_profiles: "identified_only",
     // Uncaught errors and unhandled rejections go to error tracking (PostHog's `$exception`).
     capture_exceptions: true,
+    // What a visitor types into a tool is never sent (decision 0211). A page keeps it in its address's fragment alone,
+    // which PostHog then leaves out of everything it sends, its requests for flags and recordings included;
+    // `before_send` holds every event to it, whatever a page puts in its query. What a tool shows of it is marked
+    // `ph-no-capture`, which keeps it out of a recording.
+    disable_capture_url_hashes: true,
+    before_send: withReportedAddresses,
+    // A click says which button by its words; its attributes may hold an address (a link to sign-in carries one).
+    mask_all_element_attributes: true,
   });
   // Every event from the site says where it came from, so its errors are told from other products' in one project.
   posthog.register({ product: "weft", source: "weft-frontend", surface: "site", app: "weft" });
