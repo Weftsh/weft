@@ -136,7 +136,7 @@ async fn no_write_takes_a_browsers_session_from_a_page_of_another_origin() {
     let operations = weft_contracts::OPERATIONS.iter().map(|op| (op.method, op.path));
     let pages =
         ["/v1/auth/cli?port=50123&state=abcdef0123456789abcd", "/v1/auth/sign-out", "/oauth/authorize"];
-    let pages = pages.into_iter().chain(["/report", "/v1/feedback", "/v1/not-made-yet"]);
+    let pages = pages.into_iter().chain(["/v1/auth/join", "/report", "/v1/feedback", "/v1/not-made-yet"]);
     let writes: Vec<(Method, String)> = operations
         .filter(|(method, _)| *method != weft_contracts::Method::Get)
         .map(|(method, path)| (method.as_str().parse().unwrap(), path.replace(['{', '}'], "")))

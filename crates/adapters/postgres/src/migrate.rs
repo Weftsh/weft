@@ -103,6 +103,7 @@ const MIGRATIONS: &[Migration] = &[
     (93, "people_by_github_account", include_str!("../migrations/0093_people_by_github_account.sql")),
     (94, "teams_founded", include_str!("../migrations/0094_teams_founded.sql")),
     (95, "tokens_of_the_removed", include_str!("../migrations/0095_tokens_of_the_removed.sql")),
+    (96, "invitations", include_str!("../migrations/0096_invitations.sql")),
 ];
 
 /// An arbitrary, fixed key for `pg_advisory_xact_lock`: "weft" in ASCII.

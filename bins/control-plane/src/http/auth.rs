@@ -5,7 +5,7 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{Html, IntoResponse, Response};
-use weft_application::{AppKeys, Holder, SessionCaller};
+use weft_application::{AccountError, AppKeys, Holder, SessionCaller};
 use weft_contracts::ErrorCode;
 use weft_domain::{Caller, TeamId};
 
@@ -135,6 +135,7 @@ async fn by_session<S: Stores>(state: &AppState<S>, session: &str) -> Result<(Te
         Ok(SessionCaller::TooNew(too_new)) => {
             Err(Failure::new(ErrorCode::Forbidden, too_new.to_string()).into_response())
         }
+        Ok(SessionCaller::Invited(asked)) => Err(Failure::from(AccountError::Invited(asked)).into_response()),
         Err(error) => Err(Failure::from(error).into_response()),
     }
 }

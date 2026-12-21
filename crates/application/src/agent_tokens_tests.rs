@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use weft_adapter_fakes::{ManualClock, MemoryAccounts, SequentialIds, TestTokens};
 use weft_domain::{GitHubLogin, Member, Timestamp, TokenError};
+use weft_ports::AccountStore as _;
 use weft_testkit::block_on;
 
 use super::*;

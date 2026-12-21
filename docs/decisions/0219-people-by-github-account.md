@@ -25,6 +25,17 @@ compared with nothing. Who is a member, then, and what is a login for?
   (`teams_founded`), and otherwise a team with a new id. So an account that takes a used login does not get the team made
   under it, and neither does its founder once somebody they added has removed them: it is the team of whoever is on it.
   The last member of such a team cannot be removed, since nobody could act for it, or add anyone to it, again.
+- **Open to sign-up, being added is being asked.** Someone acts for the first team they are on, and there anyone may
+  start a team, so which it is has to be theirs to say. A member who adds a login asks it (`invitations`, a table of
+  its own, so that nothing which reads who is on a team takes them for a member), and its account is on the team once it
+  has said yes on a page of the control plane's (`/v1/auth/join`), which names who asked and who is on the team. Someone
+  on no team is
+  brought to that page as they sign in, `weft login` and an MCP client's consent page included, and acts for no team
+  until they have joined the one that asked or started one of their own. Someone on a team already goes on acting for it,
+  and joins the other to open its previews. The answer to `members.add` says where to send them (`join_at`), as Weft
+  tells them nowhere else; `members.list` lists them with who asked (`invited_by`), and `members.remove` takes it back.
+  The operator's token still adds a member outright, and so does everyone where sign-up is closed: whoever is let in
+  there was let in by a member.
 - **Previews go by the number too.** A grant carries it (`github_id`), and a server's routing table says each member's
   (`member_ids`), beside the logins it had. A router compares numbers where both have one, and logins only where one of
   them does not: a member nobody has signed in as yet, a grant signed before the upgrade, a control plane a release behind.
@@ -42,6 +53,8 @@ compared with nothing. Who is a member, then, and what is a login for?
 - A member no session is kept of is the first account to sign in under their login from then on, as one just added is.
 - The release before reads and writes members by login, and leaves `github_id` empty for those it adds. Nothing it reads
   has changed, and what it leaves empty is filled at that person's next sign-in here.
+- Everyone on a team as the control plane is upgraded stays on it. The release before does not know of an invitation: gone
+  back to, it gives whoever is asked a team of their own, and adds at once; the invitation is there again after.
 - An MCP client's code (a minute long) sealed by one release and exchanged at the other is refused, and the client signs in
   again.
 

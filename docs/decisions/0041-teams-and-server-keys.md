@@ -74,7 +74,10 @@ machine still billed, `must-fail-crossteam`). The fifth, open sign-up, is done t
 Changed 21 December 2026 (decision 0219): a member is a GitHub account's number, and `team_gh_<login>` is the team of
 the first account to come under the login alone. It is founded once. Another account that comes under the login later,
 and someone a co-member has removed from it, gets a team with an id of its own instead. The last member of a team
-sign-up made is not removed, as nobody could act for it again.
+sign-up made is not removed, as nobody could act for it again. And where anyone may sign up, someone a member adds is
+asked, and on the team once they have said yes to it: until they have joined it or started one of their own, they act
+for no team. What someone on no team does is nobody's: a sign-in that got none was counted, and its referral credited,
+as the operator's first team.
 
 ## Consequences
 

@@ -152,7 +152,8 @@ impl From<AccountError> for Failure {
             AccountError::LastMember(_) => ErrorCode::Conflict,
             AccountError::AgentsCannotMakeTokens
             | AccountError::AppsCannotMakeTokens
-            | AccountError::TooNew(_) => ErrorCode::Forbidden,
+            | AccountError::TooNew(_)
+            | AccountError::Invited(_) => ErrorCode::Forbidden,
             AccountError::Unavailable(_) => ErrorCode::Unavailable,
         };
         Self::new(code, error.to_string())

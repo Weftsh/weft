@@ -40,6 +40,7 @@ pub mod image_optimizer;
 pub mod importer;
 pub mod install_keys;
 pub mod installation_store;
+pub mod invitation_store;
 pub mod job_queue;
 pub mod keyed;
 mod local_ports;

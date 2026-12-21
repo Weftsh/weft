@@ -211,6 +211,8 @@ export interface LogView {
 export interface WhoAmI {
   readonly login?: string;
   readonly operator: boolean;
+  /** The team the request acts for. */
+  readonly team?: string;
   /** True when this control plane bills each team for its plan (decision 0087). */
   readonly bills?: boolean;
   /** True when this control plane mails alerts (decision 0100). */
@@ -221,6 +223,8 @@ export interface WhoAmI {
 export interface Member {
   readonly login: string;
   readonly added_at: number;
+  /** Who asked them onto the team, while they have not said yes: until then they are not on it. */
+  readonly invited_by?: string;
 }
 
 /** `ActivityView` */
@@ -327,7 +331,7 @@ interface Known extends AccessAnswers, AppKeyAnswers, MarketplaceAnswers, Webhoo
   "jobs.list": JobList;
   "auth.whoami": WhoAmI;
   "members.list": { readonly members: readonly Member[] };
-  "members.add": { readonly login: string; readonly added: boolean };
+  "members.add": { readonly login: string; readonly added: boolean; readonly join_at?: string };
   "members.remove": { readonly login: string; readonly removed: boolean };
   "tokens.list": readonly Token[];
   "tokens.create": TokenMade;

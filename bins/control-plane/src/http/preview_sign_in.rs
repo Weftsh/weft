@@ -17,6 +17,7 @@ use weft_domain::{
 use weft_ports::{DomainStore, NewLogLine};
 
 use super::cookies::{self, SESSION};
+use super::join;
 use super::pages::{escape, page, query_value};
 use crate::state::{AppState, Stores};
 
@@ -157,14 +158,14 @@ pub(super) async fn sign_in<S: Stores>(
     };
     // What GitHub said of their organisations and teams counts for one refresh window (decision 0072): past it, the
     // browser goes through GitHub again, which says it afresh, before a grant is signed.
+    let here = format!(
+        "{SIGN_IN_PATH}?host={}&path={}&challenge={}&origin={}",
+        query_value(&host),
+        query_value(path.as_str()),
+        query_value(&challenge),
+        query_value(&origin)
+    );
     let Some(session) = session.filter(|session| session.fresh(now)) else {
-        let here = format!(
-            "{SIGN_IN_PATH}?host={}&path={}&challenge={}&origin={}",
-            query_value(&host),
-            query_value(path.as_str()),
-            query_value(&challenge),
-            query_value(&origin)
-        );
         let to = format!("/v1/auth/github?next={}", query_value(&here));
         return (StatusCode::SEE_OTHER, [(header::LOCATION, to)]).into_response();
     };
@@ -195,6 +196,11 @@ pub(super) async fn sign_in<S: Stores>(
             (StatusCode::SEE_OTHER, [(header::LOCATION, to)]).into_response()
         }
         Decision::Deny(_) | Decision::SignIn => {
+            // Its team has asked them: once they say yes they are on it, and back here.
+            let asked = state.accounts().invited(&account).await.unwrap_or_default();
+            if asked.iter().any(|invitation| invitation.team == project.team) {
+                return (StatusCode::SEE_OTHER, [(header::LOCATION, join::before(&here))]).into_response();
+            }
             log_refusal(&state, &project, &host, login.as_str()).await;
             not_allowed(login.as_str(), &host, &project, environment)
         }

@@ -18,12 +18,12 @@ pub fn github_account(login: &GitHubLogin) -> GitHubAccount {
     GitHubAccount::new(id >> 1, login.clone())
 }
 
-fn account(id: u64, name: &str) -> GitHubAccount {
+pub(crate) fn account(id: u64, name: &str) -> GitHubAccount {
     GitHubAccount::new(id, login(name))
 }
 
 /// Signs `account` in with a session that ends at `until`.
-async fn signs_in(store: &impl AccountStore, account: &GitHubAccount, until: u64) {
+pub(crate) async fn signs_in(store: &impl AccountStore, account: &GitHubAccount, until: u64) {
     let user = GitHubUser {
         id: account.id(),
         login: account.login().clone(),
@@ -37,7 +37,7 @@ async fn signs_in(store: &impl AccountStore, account: &GitHubAccount, until: u64
     store.start_session(&digest, SignedIn { user, until: Timestamp::from_millis(until) }).await.unwrap();
 }
 
-async fn teams(store: &impl AccountStore, account: &GitHubAccount) -> Vec<TeamId> {
+pub(crate) async fn teams(store: &impl AccountStore, account: &GitHubAccount) -> Vec<TeamId> {
     store.memberships(account).await.unwrap().into_iter().map(|on| on.team).collect()
 }
 

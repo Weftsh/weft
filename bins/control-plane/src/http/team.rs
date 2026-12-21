@@ -5,10 +5,9 @@
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use weft_contracts::ErrorCode;
-use weft_domain::{GitHubUser, TeamId};
+use weft_domain::TeamId;
 
 use super::failure::Failure;
-use crate::state::{AppState, Stores};
 
 #[derive(Debug, Clone)]
 pub(crate) struct Team(pub(crate) TeamId);
@@ -22,11 +21,4 @@ impl<S: Send + Sync> FromRequestParts<S> for Team {
             Failure::new(ErrorCode::Unavailable, "this route does not know which team it is for")
         })
     }
-}
-
-/// The team a person signed in with GitHub acts for: the first they joined, or, open to sign-up, a team of their
-/// own (decision 0041), for an account old enough (decision 0088). `None` for someone on none, or where nobody could
-/// say: what they do is no team's then, and least of all the first's, which is the operator's.
-pub(super) async fn team_of<S: Stores>(state: &AppState<S>, user: &GitHubUser) -> Option<TeamId> {
-    state.accounts().team_of(user).await.ok().flatten().map(|on| on.team)
 }

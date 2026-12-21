@@ -13,8 +13,8 @@ use weft_domain::{PERSONAL_TOKEN_DAYS, SignedIn};
 
 use super::cli_login::session;
 use super::oauth::{AUTHORIZE_PATH, resource, sealed};
-use super::page_policy;
 use super::pages::{escape, form_field, page, query_value};
+use super::{join, page_policy};
 use crate::state::{AppState, Stores};
 
 /// The fields an authorization is asked with, each named as OAuth names it, in the order the form repeats them.
@@ -67,16 +67,19 @@ pub(super) async fn ask<S: Stores>(
         Ok(authorization) => authorization,
         Err(refused) => return refused,
     };
+    // Only what was checked rides through GitHub, in a cookie a browser keeps up to 4096 bytes: whatever else the client
+    // put in its query stays behind.
+    let again: Vec<String> = fields(&state, &authorization)
+        .iter()
+        .map(|(name, value)| format!("{name}={}", query_value(value)))
+        .collect();
+    let here = format!("{AUTHORIZE_PATH}?{}", again.join("&"));
     let Some(signed_in) = session(&state, &headers).await else {
-        // Only what was checked rides through GitHub, in a cookie a browser keeps up to 4096 bytes: whatever else
-        // the client put in its query stays behind.
-        let again: Vec<String> = fields(&state, &authorization)
-            .iter()
-            .map(|(name, value)| format!("{name}={}", query_value(value)))
-            .collect();
-        let next = format!("{AUTHORIZE_PATH}?{}", again.join("&"));
-        return see_other(&format!("/v1/auth/github?next={}", query_value(&next)));
+        return see_other(&format!("/v1/auth/github?next={}", query_value(&here)));
     };
+    if let Some(first) = join::asked_first(&state, &signed_in.user, &here).await {
+        return first;
+    }
     consent(&state, &authorization, &signed_in)
 }
 
@@ -146,8 +149,8 @@ pub(super) async fn answer<S: Stores>(
             let why = format!("{} is not a member of a team on this control plane", user.login);
             return see_other(&authorization.error_back("access_denied", &why));
         }
-        Err(AccountError::TooNew(too_new)) => {
-            return see_other(&authorization.error_back("access_denied", &too_new.to_string()));
+        Err(no_team @ (AccountError::TooNew(_) | AccountError::Invited(_))) => {
+            return see_other(&authorization.error_back("access_denied", &no_team.to_string()));
         }
         Err(error) => {
             let why = format!("<p>{}</p>", escape(&error.to_string()));

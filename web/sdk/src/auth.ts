@@ -13,5 +13,8 @@ export function signInUrl(next = "/"): string {
   return `/v1/auth/github?next=${encodeURIComponent(back)}`;
 }
 
+/** The page where someone asked onto a team says yes, or starts one of their own. */
+export const JOIN_URL = "/v1/auth/join";
+
 /** Where a sign-out form posts. The API checks that it came from this control plane's own page (`Origin`). */
 export const SIGN_OUT_URL = "/v1/auth/sign-out";

@@ -11,16 +11,16 @@ use crate::{corrupt, millis, timestamp};
 
 type Result<T> = std::result::Result<T, AccountStoreError>;
 
-fn id(account: &GitHubAccount) -> Result<i64> {
+pub(crate) fn id(account: &GitHubAccount) -> Result<i64> {
     i64::try_from(account.id()).map_err(unavailable)
 }
 
-fn team(text: &str) -> Result<TeamId> {
+pub(crate) fn team(text: &str) -> Result<TeamId> {
     TeamId::parse(text).map_err(|e| unavailable(corrupt("members", e)))
 }
 
 /// Holds `account`'s other requests here until this transaction ends.
-async fn one_at_a_time(tx: &mut PgConnection, account: &GitHubAccount) -> Result<()> {
+pub(crate) async fn one_at_a_time(tx: &mut PgConnection, account: &GitHubAccount) -> Result<()> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('github_account:' || $1::text, 0))")
         .bind(id(account)?)
         .execute(tx)
@@ -29,24 +29,40 @@ async fn one_at_a_time(tx: &mut PgConnection, account: &GitHubAccount) -> Result
     Ok(())
 }
 
-/// Adds a member under their login: as the account whose session under it still works, if one does, which may be on
-/// the team already under a login it had before.
-pub(crate) async fn add(tx: &mut PgConnection, to: &TeamId, member: &Member) -> Result<bool> {
+/// The account whose session under `name` still works at `at`, if one does.
+pub(crate) async fn signed_in_as(
+    tx: &mut PgConnection,
+    name: &GitHubLogin,
+    at: Timestamp,
+) -> Result<Option<i64>> {
     let known: Option<(i64,)> = sqlx::query_as(
         "SELECT github_id FROM sessions WHERE login = $1 AND until > $2 ORDER BY until DESC LIMIT 1",
     )
-    .bind(member.login.as_str())
-    .bind(millis(member.added_at))
-    .fetch_optional(&mut *tx)
+    .bind(name.as_str())
+    .bind(millis(at))
+    .fetch_optional(tx)
     .await
     .map_err(unavailable)?;
+    Ok(known.map(|(id,)| id))
+}
+
+/// Adds a member under their login: as the account whose session under it still works, if one does, which may be on
+/// the team already under a login it had before.
+pub(crate) async fn add(tx: &mut PgConnection, to: &TeamId, member: &Member) -> Result<bool> {
+    let known = signed_in_as(tx, &member.login, member.added_at).await?;
+    sqlx::query("DELETE FROM invitations WHERE team = $1 AND login = $2")
+        .bind(to.as_str())
+        .bind(member.login.as_str())
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
     let added = sqlx::query(
         "INSERT INTO members (team, login, github_id, added_at) SELECT $1, $2, $3, $4 \
          WHERE NOT EXISTS (SELECT 1 FROM members WHERE team = $1 AND github_id = $3) ON CONFLICT DO NOTHING",
     )
     .bind(to.as_str())
     .bind(member.login.as_str())
-    .bind(known.map(|(id,)| id))
+    .bind(known)
     .bind(millis(member.added_at))
     .execute(tx)
     .await
@@ -54,9 +70,17 @@ pub(crate) async fn add(tx: &mut PgConnection, to: &TeamId, member: &Member) -> 
     Ok(added.rows_affected() > 0)
 }
 
-/// Takes `name` off the team, and then every token kept under it for that team: a token on its way meanwhile holds the
-/// member's row (`api_tokens::add`), so it is here to be deleted, or finds the row gone.
+/// Takes back what `name` was asked, takes them off the team, and then every token kept under it for that team: a
+/// token on its way meanwhile holds the member's row (`api_tokens::add`), so it is here to be deleted, or finds the row
+/// gone.
 pub(crate) async fn remove(tx: &mut PgConnection, from: &TeamId, name: &GitHubLogin) -> Result<bool> {
+    // First, so whoever is just saying yes to it is a member by the time members are read, and is removed.
+    let asked = sqlx::query("DELETE FROM invitations WHERE team = $1 AND login = $2")
+        .bind(from.as_str())
+        .bind(name.as_str())
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
     let removed = sqlx::query("DELETE FROM members WHERE team = $1 AND login = $2")
         .bind(from.as_str())
         .bind(name.as_str())
@@ -69,7 +93,7 @@ pub(crate) async fn remove(tx: &mut PgConnection, from: &TeamId, name: &GitHubLo
         .execute(tx)
         .await
         .map_err(unavailable)?;
-    Ok(removed.rows_affected() > 0)
+    Ok(removed.rows_affected() + asked.rows_affected() > 0)
 }
 
 pub(crate) async fn of(tx: &mut PgConnection, of: &TeamId) -> Result<Vec<Member>> {
@@ -141,7 +165,7 @@ pub(crate) async fn found(
 }
 
 /// Lists `account` under the login GitHub just said it has, wherever it is listed under one it had, with the tokens
-/// it made there, and makes it the member of any team that added its login and has not seen it yet.
+/// it made there, and makes it the member of any team that added its login, or whom any asked, and has not seen it yet.
 pub(crate) async fn recognise(tx: &mut PgConnection, account: &GitHubAccount) -> Result<()> {
     one_at_a_time(tx, account).await?;
     let (id, now) = (id(account)?, account.login().as_str());
@@ -167,6 +191,21 @@ pub(crate) async fn recognise(tx: &mut PgConnection, account: &GitHubAccount) ->
     )
     .bind(id)
     .bind(&added)
+    .bind(now)
+    .execute(&mut *tx)
+    .await
+    .map_err(unavailable)?;
+    let asking: Vec<String> =
+        sqlx::query_scalar("SELECT team FROM invitations WHERE login = $1 AND github_id IS NULL")
+            .bind(now)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+    sqlx::query(
+        "UPDATE invitations SET github_id = $1 WHERE team = ANY($2) AND login = $3 AND github_id IS NULL",
+    )
+    .bind(id)
+    .bind(&asking)
     .bind(now)
     .execute(tx)
     .await

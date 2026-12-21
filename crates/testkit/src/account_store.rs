@@ -12,15 +12,15 @@ use weft_ports::AccountStore;
 mod people;
 pub use people::*;
 
-fn team(id: &str) -> TeamId {
+pub(crate) fn team(id: &str) -> TeamId {
     TeamId::parse(id).unwrap()
 }
 
-fn login(text: &str) -> GitHubLogin {
+pub(crate) fn login(text: &str) -> GitHubLogin {
     GitHubLogin::parse(text).unwrap()
 }
 
-fn member(name: &str, at: u64) -> Member {
+pub(crate) fn member(name: &str, at: u64) -> Member {
     Member { login: login(name), github_id: None, added_at: Timestamp::from_millis(at) }
 }
 

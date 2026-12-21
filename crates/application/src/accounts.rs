@@ -1,12 +1,13 @@
-//! Members, sign-in sessions and personal API tokens (decision 0013; agents' tokens are `agent_tokens`): anyone may prove who they are with
-//! GitHub; only the team's members act. Sessions and tokens are random, and kept as digests.
+//! Members, sign-in sessions and personal API tokens (decision 0013; agents' tokens are `agent_tokens`, and asking
+//! someone onto a team `invitations`): anyone may prove who they are with GitHub; only the team's members act. Sessions
+//! and tokens are random, and kept as digests.
 
 use weft_domain::oauth::McpClient;
 use weft_domain::{
-    ApiToken, Caller, GitHubAccount, GitHubLogin, GitHubUser, LoginError, Member, Membership, ProjectId,
-    SESSION_LENGTH, SignedIn, TeamId, Timestamp, TokenError, TooNew, old_enough, personal_token_expires,
+    ApiToken, Caller, GitHubAccount, GitHubLogin, GitHubUser, Invitation, LoginError, Member, Membership,
+    ProjectId, SESSION_LENGTH, SignedIn, TeamId, Timestamp, TokenError, TooNew, personal_token_expires,
 };
-use weft_ports::{AccountStore, AccountStoreError, Clock, Ids, Tokens};
+use weft_ports::{AccountStoreError, Clock, Ids, InvitationStore, Tokens};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum AccountError {
@@ -26,6 +27,12 @@ pub enum AccountError {
     /// On no team, and their GitHub account too new for a team of their own (decision 0088).
     #[error("{0}")]
     TooNew(#[from] TooNew),
+    /// On no team, and asked onto one: they say which it is to be, on a page, before anything is anybody's.
+    #[error(
+        "{} asked {} onto their team: join it, or start a team of your own, at {path} on this control plane",
+        .0.by, .0.login, path = JOIN_PATH
+    )]
+    Invited(Invitation),
     #[error("accounts are unavailable right now: {0}")]
     Unavailable(String),
 }
@@ -38,6 +45,9 @@ impl From<AccountStoreError> for AccountError {
     }
 }
 
+/// The page where someone says yes to a team that asked them, or starts one of their own.
+pub const JOIN_PATH: &str = "/v1/auth/join";
+
 /// Who a browser's session is on the API (decision 0042).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SessionCaller {
@@ -47,6 +57,8 @@ pub enum SessionCaller {
     OnNoTeam(GitHubLogin),
     /// Signed in with GitHub as someone on no team, whose account is too new for a team of their own.
     TooNew(TooNew),
+    /// Signed in with GitHub as someone on no team, whom one has asked.
+    Invited(Invitation),
     /// A member, acting for this team.
     Member(TeamId, Caller),
 }
@@ -85,8 +97,9 @@ pub struct Accounts<'a, S, T: ?Sized, C: ?Sized, I: ?Sized> {
     pub min_account_days: Option<u32>,
 }
 
-impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Accounts<'_, S, T, C, I> {
-    /// Adds a member by GitHub login, and says whether they were new to the team.
+impl<S: InvitationStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Accounts<'_, S, T, C, I> {
+    /// Adds a member by GitHub login, and says whether they were new to the team: only where being added is being a
+    /// member (`add_or_invite`).
     pub async fn add_member(&self, team: &TeamId, login: &str) -> Result<(GitHubLogin, bool), AccountError> {
         let login = GitHubLogin::parse(login)?;
         // The store knows whose login it is where they are signed in now; otherwise their first sign-in says.
@@ -96,8 +109,8 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
     }
 
     /// Removes a member: their sessions stop acting for the team on their next request, and their tokens for it are
-    /// forgotten, so being added again later brings none back. Not the last of a team
-    /// sign-up made: only the first team has the operator's token to add someone with.
+    /// forgotten, so being added again later brings none back. Not the last of a team sign-up made: only the first
+    /// team has the operator's token to add someone with.
     pub async fn remove_member(
         &self,
         team: &TeamId,
@@ -124,23 +137,23 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
     }
 
     /// The team someone signed in with GitHub acts for, and the login they are listed there by: the first they
-    /// joined. Open to sign-up, someone on no team is made the first member of a team of their own, the same one
-    /// however many of their requests ask at once, and someone removed from every team gets a
-    /// new one on their next request, never one they were removed from (`specs/tla/SignUp.tla`). Closed, someone on no team acts for none. A team of one's own may need a
-    /// GitHub account so many days old, made when GitHub said: someone younger is refused with how long to wait.
+    /// joined. Someone on no team whom one has asked acts for none until they have said which it is to be (`Invited`).
+    /// Open to sign-up, anyone else on no team is made the first member of a team of their own (`found`), and someone
+    /// removed from every team gets a new one on their next request. Closed, someone on no team acts for none. A team
+    /// of one's own may need a GitHub account so many days old, made when GitHub said: someone younger is refused with
+    /// how long to wait.
     pub async fn team_of(&self, user: &GitHubUser) -> Result<Option<Membership>, AccountError> {
         let account = user.account();
         if let Some(first) = self.store.memberships(&account).await?.into_iter().next() {
             return Ok(Some(first));
         }
+        if let Some(asked) = self.store.invited(&account).await?.into_iter().next() {
+            return Err(AccountError::Invited(asked));
+        }
         if !self.open_sign_up {
             return Ok(None);
         }
-        let now = self.clock.now();
-        old_enough(&user.login, user.created_at, self.min_account_days, now)?;
-        let fresh =
-            TeamId::parse(&self.ids.next("team")).map_err(|e| AccountError::Unavailable(e.to_string()))?;
-        Ok(Some(self.store.found_team(&account, fresh, now).await?))
+        Ok(Some(self.found(user).await?))
     }
 
     /// Whether `account`, someone signed in with GitHub, is a member of `team`.
@@ -187,6 +200,7 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
             Ok(Some(on)) => SessionCaller::Member(on.team, Caller::Member(on.login)),
             Ok(None) => SessionCaller::OnNoTeam(session.user.login),
             Err(AccountError::TooNew(too_new)) => SessionCaller::TooNew(too_new),
+            Err(AccountError::Invited(asked)) => SessionCaller::Invited(asked),
             Err(error) => return Err(error),
         })
     }
@@ -245,4 +259,4 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
 
 #[cfg(test)]
 #[path = "accounts_tests.rs"]
-mod tests;
+pub(crate) mod tests;

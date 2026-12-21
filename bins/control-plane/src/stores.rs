@@ -8,9 +8,9 @@ use weft_adapter_postgres::PgStores;
 use weft_application::Autoscaling;
 use weft_ports::AppKeyStore;
 use weft_ports::{
-    AbuseStore, AccountStore, ActivityStore, AlertStore, AllowanceStore, AppStateStore, BackgroundJobStore,
-    BillingStore, BypassStore, ChallengeStore, Clock, CloudStore, DeploymentStore, DiskWriteStore,
-    DomainStore, EdgeStore, EnvStore, HygieneStore, IdempotencyStore, Ids, InstallKeyStore, JobQueue,
+    AbuseStore, ActivityStore, AlertStore, AllowanceStore, AppStateStore, BackgroundJobStore, BillingStore,
+    BypassStore, ChallengeStore, Clock, CloudStore, DeploymentStore, DiskWriteStore, DomainStore, EdgeStore,
+    EnvStore, HygieneStore, IdempotencyStore, Ids, InstallKeyStore, InvitationStore, JobQueue,
     KeyedRevisions, KeyedServers, LogStore, MarketplaceStore, MetricStore, MoveStore, NetworkStore,
     ProjectStore, ReferralStore, RolloutStore, SealedValues, Sealer, ServerStore, ShareLinkStore,
     SpreadStore, StorageStore, UploadStore, UptimeStore, WebhookStore,
@@ -33,7 +33,7 @@ pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::Delet
     type Logs: LogStore + 'static;
     type Domains: DomainStore + 'static;
     type Bypass: BypassStore + 'static;
-    type Accounts: AccountStore + 'static;
+    type Accounts: InvitationStore + 'static;
     type Clouds: CloudStore + SealedValues + 'static;
     type Activity: ActivityStore + AlertStore + 'static;
     type Idempotency: IdempotencyStore + SealedValues + 'static;

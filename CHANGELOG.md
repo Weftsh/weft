@@ -47,6 +47,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - Signing in, to the dashboard or to a preview, never leads on to another site, whatever a link holds as the page to go
   back to.
 - What someone on no team does is no longer counted, nor their referral credited, as the operator's own team's.
+- On a control plane open to sign-up, adding someone to your team asks them first: they say yes, or start a team of their
+  own, on a page that says who asked and who is on the team, as they sign in or at `/v1/auth/join`. `weft members add`
+  prints where, `weft members list` says who has not answered, and `weft whoami` names the team you act for. Where only
+  members let people in, someone added is on the team at once, as before.
 
 ### Marketplace
 

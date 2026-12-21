@@ -6,7 +6,7 @@ use weft_domain::{
     AgentGrant, AgentScope, ApiToken, Caller, DEFAULT_DAYS, ProjectSlug, Reach, TeamId, Through,
     check_token_name, expires_at,
 };
-use weft_ports::{AccountStore, Clock, Ids, Tokens};
+use weft_ports::{Clock, Ids, InvitationStore, Tokens};
 
 use crate::accounts::{AccountError, Accounts};
 
@@ -30,7 +30,7 @@ pub struct Holder {
     pub through: Option<Through>,
 }
 
-impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Accounts<'_, S, T, C, I> {
+impl<S: InvitationStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Accounts<'_, S, T, C, I> {
     /// Makes a token for an agent, for whoever `by` is; the token is returned this once, with what was kept.
     pub async fn make_agent_token(
         &self,

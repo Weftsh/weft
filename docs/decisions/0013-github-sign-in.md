@@ -32,8 +32,8 @@ let them do?
 Changed 21 December 2026 (decision 0219): a member is the GitHub account that first signs in
 under the login that was added, by its number, and another account that takes the login later is not. A member whose
 login changes is listed under the new one, with their tokens, at their next sign-in. Removing a member forgets their
-tokens for that team in the same step, the ones they made for agents included: until now they stopped, and worked again
-the day the same login was added back.
+tokens for that team in the same step, the ones they made for agents included, so adding the login again brings none
+back. Where sign-up is open, a login that is added is asked first.
 
 ## Why
 

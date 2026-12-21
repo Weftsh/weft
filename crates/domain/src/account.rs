@@ -43,6 +43,25 @@ pub struct Membership {
     pub login: GitHubLogin,
 }
 
+/// Someone asked onto a team, where anyone may sign up: a member once they say yes, and nothing on the team, nor in what
+/// they sign in to, until then (decision 0219).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Invitation {
+    pub team: TeamId,
+    pub login: GitHubLogin,
+    /// Whose it is, as a member's `github_id` says it.
+    pub github_id: Option<u64>,
+    /// Who asked them, as the activity log names them.
+    pub by: String,
+    pub at: Timestamp,
+}
+
+impl Invitation {
+    pub fn is_for(&self, account: &GitHubAccount) -> bool {
+        account.is(self.github_id, &self.login)
+    }
+}
+
 /// How long GitHub's word on someone's organisations and teams counts (decision 0072): a preview grant runs out
 /// this long after GitHub said it, and the control plane signs none from a session that heard it longer ago,
 /// sending the browser through GitHub again first. Someone removed from an organisation is let in no more once

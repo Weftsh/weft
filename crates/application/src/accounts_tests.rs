@@ -8,17 +8,17 @@ use weft_testkit::block_on;
 
 use super::*;
 
-struct World {
+pub(crate) struct World {
     store: MemoryAccounts,
     tokens: TestTokens,
-    clock: ManualClock,
+    pub(crate) clock: ManualClock,
     ids: SequentialIds,
     open_sign_up: bool,
     min_account_days: Option<u32>,
 }
 
 impl World {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             store: MemoryAccounts::default(),
             tokens: TestTokens::default(),
@@ -29,17 +29,17 @@ impl World {
         }
     }
 
-    fn open_to_sign_up() -> Self {
+    pub(crate) fn open_to_sign_up() -> Self {
         Self { open_sign_up: true, ..Self::new() }
     }
 
     /// Open to sign-up for GitHub accounts at least `days` old, on the 400th day after the epoch.
-    fn open_from(days: u32) -> Self {
+    pub(crate) fn open_from(days: u32) -> Self {
         let clock = ManualClock::at(400 * DAY_MS);
         Self { open_sign_up: true, min_account_days: Some(days), clock, ..Self::new() }
     }
 
-    fn accounts(&self) -> Accounts<'_, MemoryAccounts, TestTokens, ManualClock, SequentialIds> {
+    pub(crate) fn accounts(&self) -> Accounts<'_, MemoryAccounts, TestTokens, ManualClock, SequentialIds> {
         Accounts {
             store: &self.store,
             tokens: &self.tokens,
@@ -62,7 +62,7 @@ fn team() -> TeamId {
     TeamId::parse("team_a").unwrap()
 }
 
-fn octocat() -> GitHubUser {
+pub(crate) fn octocat() -> GitHubUser {
     GitHubUser {
         id: 1,
         login: GitHubLogin::parse("octocat").unwrap(),
@@ -75,12 +75,12 @@ fn octocat() -> GitHubUser {
 }
 
 /// Octocat, with an account made `days` days before the 400th day after the epoch.
-fn made(days: u64) -> GitHubUser {
+pub(crate) fn made(days: u64) -> GitHubUser {
     GitHubUser { created_at: days_ago(days), ..octocat() }
 }
 
 /// The team someone signed in acts for.
-fn acts_for(world: &World, user: &GitHubUser) -> Result<Option<TeamId>, AccountError> {
+pub(crate) fn acts_for(world: &World, user: &GitHubUser) -> Result<Option<TeamId>, AccountError> {
     block_on(world.accounts().team_of(user)).map(|on| on.map(|on| on.team))
 }
 

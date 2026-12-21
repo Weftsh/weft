@@ -2,13 +2,18 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 use weft_domain::{
-    ApiToken, GitHubAccount, GitHubLogin, Member, Membership, ProjectId, SignedIn, TeamId, Timestamp,
+    ApiToken, GitHubAccount, GitHubLogin, Invitation, Member, Membership, ProjectId, SignedIn, TeamId,
+    Timestamp,
 };
 use weft_ports::{AccountStore, AccountStoreError};
 
 use crate::lock;
 
+#[path = "invitations.rs"]
+mod invitations;
+
 type Members = BTreeMap<(TeamId, GitHubLogin), Member>;
+type Invitations = BTreeMap<(TeamId, GitHubLogin), Invitation>;
 
 /// Members, sessions and tokens in memory. What takes more than one of its locks takes them in the order they are
 /// here.
@@ -16,6 +21,7 @@ type Members = BTreeMap<(TeamId, GitHubLogin), Member>;
 pub struct MemoryAccounts {
     sessions: Mutex<BTreeMap<String, SignedIn>>,
     members: Mutex<Members>,
+    invitations: Mutex<Invitations>,
     tokens: Mutex<BTreeMap<String, ApiToken>>,
     founded: Mutex<BTreeSet<TeamId>>,
     named: Mutex<BTreeMap<(ProjectId, GitHubLogin), u64>>,
@@ -59,17 +65,28 @@ fn recognise(members: &mut Members, tokens: &mut BTreeMap<String, ApiToken>, acc
     }
 }
 
+/// Whether `team` lists `login`, or the account whose number is `id` under another.
+fn lists(members: &Members, team: &TeamId, login: &GitHubLogin, id: Option<u64>) -> bool {
+    let there = |m: &Member| id.is_some() && m.github_id == id;
+    members.iter().any(|((of, name), m)| of == team && (name == login || there(m)))
+}
+
+impl MemoryAccounts {
+    /// The account whose session under `login` still works at `at`, if one does.
+    fn signed_in_as(&self, login: &GitHubLogin, at: Timestamp) -> Option<u64> {
+        let sessions = lock(&self.sessions);
+        let theirs = sessions.values().filter(|s| s.user.login == *login && at < s.until);
+        theirs.max_by_key(|s| s.until).map(|s| s.user.id)
+    }
+}
+
 impl AccountStore for MemoryAccounts {
     async fn add_member(&self, team: &TeamId, member: Member) -> Result<bool, AccountStoreError> {
-        let known = lock(&self.sessions)
-            .values()
-            .filter(|s| s.user.login == member.login && member.added_at < s.until)
-            .max_by_key(|s| s.until)
-            .map(|s| s.user.id);
+        let known = self.signed_in_as(&member.login, member.added_at);
         let mut members = lock(&self.members);
         let key = (team.clone(), member.login.clone());
-        let there = |m: &Member| known.is_some() && m.github_id == known;
-        if members.contains_key(&key) || members.iter().any(|((t, _), m)| t == team && there(m)) {
+        lock(&self.invitations).remove(&key);
+        if lists(&members, team, &member.login, known) {
             return Ok(false);
         }
         members.insert(key, Member { github_id: known, ..member });
@@ -78,8 +95,10 @@ impl AccountStore for MemoryAccounts {
 
     async fn remove_member(&self, team: &TeamId, login: &GitHubLogin) -> Result<bool, AccountStoreError> {
         let mut members = lock(&self.members);
+        let key = (team.clone(), login.clone());
+        let asked = lock(&self.invitations).remove(&key).is_some();
         lock(&self.tokens).retain(|_, token| token.team != *team || token.login.as_ref() != Some(login));
-        Ok(members.remove(&(team.clone(), login.clone())).is_some())
+        Ok(members.remove(&key).is_some() || asked)
     }
 
     async fn members(&self, team: &TeamId) -> Result<Vec<Member>, AccountStoreError> {
@@ -125,7 +144,12 @@ impl AccountStore for MemoryAccounts {
 
     async fn start_session(&self, digest: &str, signed_in: SignedIn) -> Result<(), AccountStoreError> {
         let mut sessions = lock(&self.sessions);
-        recognise(&mut lock(&self.members), &mut lock(&self.tokens), &signed_in.user.account());
+        let account = signed_in.user.account();
+        let mut members = lock(&self.members);
+        for invitation in lock(&self.invitations).values_mut().filter(|i| i.is_for(&account)) {
+            invitation.github_id = Some(account.id());
+        }
+        recognise(&mut members, &mut lock(&self.tokens), &account);
         sessions.insert(digest.to_owned(), signed_in);
         Ok(())
     }
@@ -196,4 +220,5 @@ mod tests {
     use super::*;
 
     weft_testkit::account_store_contract!((MemoryAccounts::default(), ()));
+    weft_testkit::invitation_store_contract!((MemoryAccounts::default(), ()));
 }

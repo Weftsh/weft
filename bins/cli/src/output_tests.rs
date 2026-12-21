@@ -353,3 +353,26 @@ fn says_which_domain_still_pointed_at_a_server_removed_or_destroyed_last() {
     let pointed = CloudServerDestroyed { repoint: vec![unsaid], ..gone };
     assert!(text(&Done::CloudServerDestroyed(pointed)).ends_with("whose agent has not said its address yet"));
 }
+
+/// Where anyone may sign up someone added is asked, and says yes at an address only this answer gives.
+#[test]
+fn says_where_someone_asked_onto_the_team_says_yes_and_who_has_not_yet() {
+    let added = |added, join_at: Option<&str>| {
+        text(&Done::MemberAdded(MemberAdded {
+            login: "bob".to_owned(),
+            added,
+            join_at: join_at.map(str::to_owned),
+        }))
+    };
+    let at = Some("https://cp.weft.test/v1/auth/join");
+    let on = "onto your team: they are on it once they say yes at https://cp.weft.test/v1/auth/join";
+    assert_eq!(added(true, at), format!("bob is asked {on}"));
+    assert_eq!(added(false, at), format!("bob has been asked, and has not said yes yet, {on}"));
+    assert_eq!(added(false, None), "bob is a member already.");
+    // A control plane from before there was asking says neither, and everyone it lists is on the team.
+    let listed: MemberList = serde_json::from_str(
+        r#"{"members":[{"login":"alice","added_at":1},{"login":"bob","added_at":2,"invited_by":"alice"}]}"#,
+    )
+    .unwrap();
+    assert_eq!(text(&Done::Members(listed)), "alice\nbob (asked by alice, not on the team yet)");
+}

@@ -12,7 +12,7 @@ use weft_domain::SignedIn;
 
 use super::cookies::{self, SESSION};
 use super::pages::{escape, form_field, page, query_value};
-use super::{page_policy, personal_tokens};
+use super::{join, page_policy, personal_tokens};
 use crate::state::{AppState, Stores};
 
 #[derive(Deserialize)]
@@ -58,11 +58,14 @@ pub(super) async fn confirm<S: Stores>(
     let Some((port, cli_state)) = checked(cli.port.as_deref(), cli.state.as_deref()) else {
         return bad_request();
     };
+    let here = format!("/v1/auth/cli?port={port}&state={cli_state}");
     let Some(signed_in) = session(&state, &headers).await else {
-        let next = format!("/v1/auth/cli?port={port}&state={cli_state}");
-        let to = format!("/v1/auth/github?next={}", query_value(&next));
+        let to = format!("/v1/auth/github?next={}", query_value(&here));
         return (StatusCode::SEE_OTHER, [(header::LOCATION, to)]).into_response();
     };
+    if let Some(first) = join::asked_first(&state, &signed_in.user, &here).await {
+        return first;
+    }
     let login = escape(signed_in.user.login.as_str());
     let body = format!(
         "<p>Sign the <code>weft</code> command line in as <strong>{login}</strong>? It gets a token of its own, \
@@ -95,10 +98,10 @@ pub(super) async fn grant<S: Stores>(
     };
     let login = &signed_in.user.login;
     // A person's token acts for the first team they joined (decision 0041), or a team of their own for an account old
-    // enough (decision 0088): one too new is told how long to wait, on the CLI.
+    // enough (decision 0088): one too new is told how long to wait, on the CLI, and one a team has asked, to say.
     let team = match state.accounts().team_of(&signed_in.user).await {
-        Err(AccountError::TooNew(too_new)) => {
-            let why = query_value(&too_new.to_string());
+        Err(no_team @ (AccountError::TooNew(_) | AccountError::Invited(_))) => {
+            let why = query_value(&no_team.to_string());
             return back_to_cli(
                 port,
                 &format!("state={cli_state}&login={login}&error=not_a_member&why={why}"),

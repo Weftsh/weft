@@ -10,7 +10,7 @@ use super::{
     LARGEST_CLIENT_ERROR, abuse, access, agent, agent_caller, agent_updates, alerts, app_states, auth,
     billing, blobs, bypass, challenges, cli_login, cloud_sizes, clouds, dashboard, deliveries, deployments,
     diagnose, disk, domains, drain, edge, env, feedback, firewall, github, github_app, hooks, hygiene,
-    import, jobs, logs, marketplace, mcp_http, members, metrics, networks, oauth, openapi, page_policy,
+    import, jobs, join, logs, marketplace, mcp_http, members, metrics, networks, oauth, openapi, page_policy,
     preview_sign_in, production_key, projects, referrals, report, router_links, routing_table, runs,
     secret_key, server_list, servers, share_links, sign_in, smoke, ssh_keys, storage, tokens, tools, uploads,
     uptime,
@@ -187,11 +187,9 @@ fn open<S: Stores>() -> Router<AppState<S>> {
 /// Pages for a browser: their credential is the session cookie they set.
 fn pages<S: Stores>() -> Router<AppState<S>> {
     Router::new()
-        .route("/v1/auth/github", get(sign_in::start::<S>))
-        .route("/v1/auth/github/callback", get(sign_in::callback::<S>))
+        .merge(sign_in::routes::<S>())
+        .merge(join::routes::<S>())
         .route(github_app::INSTALLED, get(github_app::installed::<S>))
-        .route(sign_in::SIGNED_IN, get(sign_in::signed_in::<S>))
-        .route("/v1/auth/sign-out", post(sign_in::sign_out::<S>))
         .route("/v1/auth/cli", get(cli_login::confirm::<S>).post(cli_login::grant::<S>))
         .route(weft_contracts::SIGN_IN_PATH, get(preview_sign_in::sign_in::<S>))
         // Anyone's report of an app, with no account (decision 0089).

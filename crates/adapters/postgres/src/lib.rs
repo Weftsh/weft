@@ -26,6 +26,7 @@ mod hygiene;
 mod idempotency;
 mod install_keys;
 mod installations;
+mod invitations;
 mod jobs;
 mod keyed;
 mod logs;
