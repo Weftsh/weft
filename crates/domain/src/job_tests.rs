@@ -232,6 +232,11 @@ fn says_how_a_job_ended_in_a_word_and_nothing_before_it_ends() {
     assert_eq!(failed.outcome(), Some("failed"));
     assert!(job.expire(at(31)));
     assert_eq!(job.outcome(), Some("stopped_responding"));
+    let mut timed = Lease::new(1, 0);
+    timed.claim(&server("s1"), at(0), LEASE).unwrap();
+    assert_eq!(timed.renew(&server("s1"), at(1), LEASE), Err(LeaseError::TimeLimit));
+    timed.finish(&server("s1"), at(1), Err(crate::RAN_TOO_LONG.into())).unwrap();
+    assert_eq!(timed.outcome(), Some("timed_out"));
 }
 
 #[test]

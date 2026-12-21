@@ -250,7 +250,9 @@ pub use images::{
 };
 pub use install_key::{InstallKey, InstallStamps};
 pub use ip_net::{IpNet, IpNetError, canonical, rate_key};
-pub use job::{Job, JobKind, JobState, Lease, LeaseError, REBUILD_ROUND, Rebuild, STOPPED_RESPONDING};
+pub use job::{
+    Job, JobKind, JobState, Lease, LeaseError, RAN_TOO_LONG, REBUILD_ROUND, Rebuild, STOPPED_RESPONDING,
+};
 pub use lifecycle::{AppState, IllegalTransition, LifecycleEvent, RequestHandling};
 pub use limits::AppLimits;
 pub use lockdown::{KERNEL_SETTINGS, LOCKDOWN_TABLE, SECURITY_UPDATES, SSH_BY_KEY, lockdown_rules};

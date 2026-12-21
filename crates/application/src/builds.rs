@@ -3,8 +3,6 @@
 //! is handed only builds of apps placed on it (`placing`, `specs/tla/Placement.tla`), since an app runs where
 //! it is built.
 
-use std::time::Duration;
-
 use weft_domain::{
     BuildEnd, EnvTarget, GitHubIds, Job, JobId, JobKind, JobState, Lease, LeaseError, NoPlacement, Project,
     ProjectId, Revision, RevisionId, RevisionStatus, ServerId, TeamId, built_on,
@@ -17,20 +15,7 @@ use weft_ports::{
 use crate::deployments::{DeployError, Deployments, check};
 use crate::placing::{Placing, app_of};
 
-/// How builds are leased: how long a lease lasts, how often a build is tried, how long it may take.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BuildPolicy {
-    pub lease: Duration,
-    pub max_attempts: u32,
-    /// Renewals per attempt, so a build may run for about `lease × max_renewals`.
-    pub max_renewals: u32,
-}
-
-impl Default for BuildPolicy {
-    fn default() -> Self {
-        Self { lease: Duration::from_secs(30), max_attempts: 3, max_renewals: 60 }
-    }
-}
+pub use crate::build_policy::BuildPolicy;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum BuildError {
@@ -237,7 +222,25 @@ impl<
     }
 
     pub async fn renew(&self, job: &JobId, server: &ServerId) -> Result<(), BuildError> {
-        Ok(self.jobs.renew(job, server, self.clock.now(), self.policy.lease).await?)
+        let now = self.clock.now();
+        match self.jobs.renew(job, server, now, self.policy.lease).await {
+            Ok(()) => Ok(()),
+            Err(JobQueueError::Lease(LeaseError::TimeLimit)) => {
+                // Still calling: fail as a time limit, not as "the server stopped responding".
+                match crate::traced_jobs::Traced(self.jobs)
+                    .finish(job, server, now, Err(weft_domain::RAN_TOO_LONG.to_owned()))
+                    .await
+                {
+                    Ok(finished) => {
+                        self.apply(&finished, None, Vec::new(), None).await?;
+                    }
+                    Err(JobQueueError::Lease(LeaseError::Finished | LeaseError::NotHolder)) => {}
+                    Err(error) => return Err(error.into()),
+                }
+                Err(JobQueueError::Lease(LeaseError::TimeLimit).into())
+            }
+            Err(error) => Err(error.into()),
+        }
     }
 
     /// A deploy of an app with nothing routed yet (no build of it ever went ready) that is moving off the server it
