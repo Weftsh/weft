@@ -19,7 +19,11 @@ Then("the page names the three starter apps and seven packages", async ({ page }
   await expect(quick).toContainText("weft projects create");
   await expect(quick).toContainText("weft deploy");
   await expect(quick).not.toContainText("weft up");
-  await expect(page.getByText(/deploy-weft\.yml/)).toBeVisible();
+  const deployCi = page.locator("p.deploy-ci");
+  await expect(deployCi.locator("code", { hasText: "deploy-weft.yml" })).toBeVisible();
+  await expect(deployCi.locator("code", { hasText: "WEFT_TOKEN" })).toBeVisible();
+  await expect(deployCi.locator("code", { hasText: "WEFT_API_URL" })).toBeVisible();
+  expect(await deployCi.innerText()).not.toMatch(/`/);
 });
 
 Then("it links to the MIT starter repository on GitHub", async ({ page }) => {

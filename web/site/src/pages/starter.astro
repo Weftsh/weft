@@ -93,7 +93,11 @@ import "../styles/home.css";
         </li>
       ))}
     </ol>
-    <p class="deploy-ci">{STARTER.deployCi}</p>
+    <p class="deploy-ci">
+      A pre-wired GitHub Actions workflow (<code>{STARTER.deployCi.workflow}</code>) deploys to Weft with a{" "}
+      <code>{STARTER.deployCi.token}</code> secret and optional <code>{STARTER.deployCi.apiUrl}</code> variable
+      (defaults to <code>https://app.weft.sh</code>); on a fresh clone it skips cleanly until those are set.
+    </p>
   </section>
 
   <section class="section-band" aria-labelledby="quick-title">
@@ -217,6 +221,11 @@ import "../styles/home.css";
     max-width: 46em;
     color: var(--muted);
     font-size: 16px;
+  }
+
+  .deploy-ci code {
+    font: 400 0.92em/1.4 var(--mono);
+    color: var(--ink);
   }
 
   .clone-again {
