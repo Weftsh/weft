@@ -27,6 +27,7 @@ mod public_leaks;
 mod rule_pack;
 mod rust_tests;
 mod scan;
+mod security;
 mod semgrep;
 mod site;
 mod site_cli;

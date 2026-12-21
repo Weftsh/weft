@@ -231,6 +231,7 @@ pub(crate) fn static_checks(root: &Path) -> Result {
     problems.extend(crate::site_cli::shape(root));
     problems.extend(crate::site_prose::shape(root));
     problems.extend(crate::orphan_kills::shape(root, &files));
+    problems.extend(crate::security::shape(root, &files));
     problems.extend(crate::public_leaks::shape(root, &files));
     problems.extend(crate::cursor_paths::shape(root, &files));
     problems.extend(crate::team_sql::shape(root));
