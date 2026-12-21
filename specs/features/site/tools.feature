@@ -33,9 +33,11 @@ Feature: weft.sh tools: savings calculator, vercel.json checker, and keyless JSO
     When a visitor opens the Vercel calculator with seats 4 and bandwidth 1500 on a desktop
     Then the form shows seats 4 and bandwidth 1500
     And the comparison shows monthly savings
+    And every visible button uses Weft's button styles, not the browser default
     And downloading the PNG receipt yields an image
     When they open the same calculator URL on a phone
     Then the form shows seats 4 and bandwidth 1500
+    And every visible button uses Weft's button styles, not the browser default
     And the page fits without scrolling sideways
 
   Scenario: The vercel.json check API returns supported, mapped, and unsupported keys
