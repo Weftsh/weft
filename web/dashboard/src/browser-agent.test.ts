@@ -1,8 +1,8 @@
-// Which of the dashboard's buttons an AI agent in the browser may press (decision 0042). It reads what anyone can
-// write on the page, a commit's message or a line of an app's log, so what gives someone or something access, and what
-// removes a thing or moves production, is a person's: the button carries `data-agent-confirm`, and `allowStep` in
-// `@weft/ui` refuses the step. Every operation the dashboard sends that changes something is named here once, so a
-// new one is put on one side or the other as it is written.
+// What an AI agent in the browser may do on the dashboard (decision 0042). It reads what anyone can write on the page, a
+// commit's message or a line of an app's log, so giving access, choosing the code that runs, spending the team's money,
+// removing something and changing production are a person's: the button carries `data-agent-confirm`, and `allowStep` in
+// `@weft/ui` refuses the step. A button that sends an operation that changes something, or hands a secret out, is a
+// person's unless it is named here with why an agent may press it, so a new one is marked or decided as it is written.
 
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -10,78 +10,30 @@ import { test } from "node:test";
 
 import { OPERATIONS } from "@weft/sdk";
 
-/** Lets someone, or something, reach what the team has: marked, each with what it gives. */
-const GIVES_ACCESS = [
-  "access.allow",
-  "alerts.add",
-  "bypass.create",
-  "clouds.connect",
-  "env.copy_from",
-  "env.export",
-  "members.add",
-  "servers.connect",
-  "share.create",
-  "storage.connect",
-  "tokens.create",
-];
-
-/** Removes something, shuts someone out or moves what production serves: marked, or asked for by its name. */
-const TAKES_AWAY = [
-  "access.deny",
-  "access.private",
-  "access.protect_production",
-  "alerts.remove",
-  "app_key.rotate",
-  "bypass.revoke",
-  "clouds.disconnect",
-  "deployments.promote",
-  "domains.remove",
-  "edge.disable",
-  "env.unset",
-  "firewall.allow",
-  "firewall.block",
-  "firewall.cloudflare",
-  "firewall.limit",
-  "firewall.remove",
-  "members.remove",
-  "networks.add",
-  "networks.delete",
-  "networks.previews_reach_production",
-  "networks.remove",
-  "projects.delete",
-  "projects.rollback",
-  "servers.destroy",
-  "servers.drain",
-  "servers.remove",
-  "servers.revoke_key",
-  "servers.rotate_key",
-  "share_links.revoke",
-  "storage.disconnect",
-  "tokens.revoke",
-];
-
-/** An agent's to do, and why it gives nobody anything. */
+/** What an agent may send itself, and why: an operation, or one of the files that send it. */
 const AN_AGENTS_TOO: Record<string, string> = {
-  "alerts.settings.update": "which alerts are mailed; where to is marked",
+  "alerts.settings.update": "which alerts are mailed, to addresses a person let in",
+  "auto-deploy.tsx projects.update": "whether pushes deploy, which one more press takes back; it names no code",
   "billing.checkout": "opens Stripe's page, where a person pays",
   "billing.portal": "opens Stripe's page, where a person signs in",
-  "clouds.limit": "a number in the team's own account, changed back the same way",
-  "clouds.scaling": "how the autoscaler treats the team's own account, changed back the same way",
-  "clouds.size": "the size of the servers made next in the team's own account",
+  "branch-previews.tsx projects.update": "whether branches get previews, which one more press takes back",
   "clouds.sizes_for_token": "reads a list",
-  "deployments.create": "what an agent is for: a branch of the project's own repository",
-  "domains.add": "answers nowhere until the domain's owner points it here",
-  "edge.enable": "an address of the team's own, given back the same way",
-  "env.set": "what an agent is for; it is never told a value",
-  "import.vercel": "a project of its own, made with a token a person gave",
-  "networks.create": "a network with no project in it; adding one is marked",
-  "projects.create": "a project of its own, which has no other's variables",
-  "projects.update": "the project's own settings, each changed back the same way",
+  "env.set": "what an agent is for, production's too: it sets a value and is never told one (agents.feature)",
+  "freeze.tsx projects.update": "when an idle app freezes; it wakes on its next request",
+  "marketplace.backup": "one more backup, in the bucket a person chose",
+  "networks.create": "a network with no project in it; putting one in is a person's",
   "referrals.copied": "counts a copy",
-  "servers.create": "in the team's own account, up to the limit a person set",
-  "servers.install": "on a server a person connected",
-  "servers.label": "what a server of the team's takes, changed back the same way",
-  "servers.undrain": "a server of the team's takes apps again",
+  "servers.install_script": "shown for a person to copy, and left out of what an agent is told",
+  "servers.label": "which of the team's own apps a server of its own takes next",
+  "servers.undrain": "a server of the team's own takes its apps again",
+  "uptime-alerts.tsx projects.update": "when the team is told that production is down",
+  "worker-only.tsx projects.update": "whether the app answers requests, which one more press takes back",
+};
+
+/** One button that sends one of two, or two in one press: a mark between them. */
+const TWO_ON_A_BUTTON: Record<string, string> = {
+  "deployments.tsx": "promotes a deployment, or rolls back to the one before",
+  "new-project.tsx": "makes the project, then deploys it",
 };
 
 const here = new URL("./", import.meta.url);
@@ -90,37 +42,34 @@ const sources = readdirSync(here)
   .filter((file) => /\.tsx?$/.test(file) && !file.endsWith(".test.ts") && file !== "activity-words.ts")
   .map((file) => ({ file, text: readFileSync(new URL(file, here), "utf8") }));
 
-/** The operations that change something, each with the files that send it. */
-const sent = new Map<string, string[]>();
-for (const { id, method } of Object.values(OPERATIONS)) {
-  if (method === "GET") continue;
-  const files = sources.filter(({ text }) => text.includes(`"${id}"`)).map(({ file }) => file);
-  if (files.length > 0) sent.set(id, files);
-}
+const count = (text: string, what: RegExp) => text.match(what)?.length ?? 0;
 
-const marksIn = (file: string) =>
-  sources.find((s) => s.file === file)?.text.match(/ data-agent-confirm=/g)?.length ?? 0;
+/** The ways a file sends `id`: each call that names it, or one where the name is worked out. */
+const sends = (text: string, id: string) =>
+  text.includes(`"${id}"`) ? Math.max(1, count(text, new RegExp(`call\\("${id}"`, "g"))) : 0;
 
-test("every change the dashboard can make is a person's or an agent's too, said once", () => {
-  const said = [...GIVES_ACCESS, ...TAKES_AWAY, ...Object.keys(AN_AGENTS_TOO)];
-  assert.deepEqual(said.sort(), [...sent.keys()].sort());
-});
+/** The operations a member's browser may send that change something, or hand a secret out. */
+const changing = Object.values(OPERATIONS)
+  .filter(({ id, method }) => method !== "GET" || id === "servers.install_script")
+  .map(({ id }) => id);
 
-test("a button that gives access says what it gives, and leaves it to a person", () => {
-  for (const { file } of sources) {
-    const gives = GIVES_ACCESS.filter((id) => sent.get(id)?.includes(file));
-    // `Confirm` marks its own button, so the marks counted are the ones written beside a button that gives.
-    assert.ok(marksIn(file) >= gives.length, `${file} sends ${gives.join(", ")}: ${marksIn(file)} marked`);
+test("a button that changes something is left to a person, or named with why an agent may press it", () => {
+  const used = new Set<string>();
+  const unmarked = [];
+  for (const { file, text } of sources) {
+    const persons = changing.filter((id) => {
+      if (sends(text, id) === 0) return false;
+      const reason = [id, `${file} ${id}`].find((name) => name in AN_AGENTS_TOO);
+      if (reason) used.add(reason);
+      return !reason;
+    });
+    const needed = persons.reduce((sum, id) => sum + sends(text, id), 0) - (file in TWO_ON_A_BUTTON ? 1 : 0);
+    // `Confirm`, which asks for a name to be typed, and `SettingField` mark the button they draw.
+    const marked = count(text, / data-agent-confirm=|<Confirm\s|<SettingField\s/g);
+    if (marked < needed) unmarked.push(`${file} sends ${persons.join(", ")}, with ${marked} of ${needed} marked`);
   }
-});
-
-test("a button that takes something away is marked, or asks for its name to be typed", () => {
-  for (const id of TAKES_AWAY) {
-    for (const file of sent.get(id) ?? []) {
-      const text = sources.find((s) => s.file === file)?.text ?? "";
-      assert.ok(marksIn(file) > 0 || text.includes("<Confirm"), `${file} sends ${id} with no mark`);
-    }
-  }
+  assert.deepEqual(unmarked, []);
+  assert.deepEqual([...used].sort(), Object.keys(AN_AGENTS_TOO).sort(), "each one named is sent");
 });
 
 test("a secret shown once is out of an agent's sight", () => {

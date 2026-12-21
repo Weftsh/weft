@@ -53,17 +53,24 @@ and what makes it safe and easy for an agent in a browser to drive?
   person could, in one call instead of a dozen clicks, and the irreversible stays a person's. The refusal tells
   the agent, in the UI SDK's words, "Needs a person: … Ask them to do it themselves" (a bare `false` would read
   as "the person said no"), and the steps before it stay done, so the person finds the dialog open with the name
-  typed. Changed 21 December 2026: giving someone or something access is a person's too. What the agent reads on
-  a page anyone can write, a commit's message or a line of an app's log, and what a new member or a token takes
-  before it is removed is not given back; the API refuses an agent's token the same (decision 0030). So the
-  buttons that add a member, make a token, a bypass token or a share link, let someone into previews, mail the
-  alerts or the encrypted variables, copy variables to another project, or connect a server, a cloud account or
-  a bucket carry the mark, each saying what it gives; and a secret shown once carries `data-agent-hidden`, which
-  leaves it out of what the three tools say. An agent still fills the form in, for a person to press. Every
-  operation the dashboard sends that changes something is listed as a person's or an agent's too, with why
-  (`web/dashboard/src/browser-agent.test.ts`), so a new one is decided as it is written. The bridge
-  (`bridgeToBrowserAgent` in `web/ui`, 20 KB gzipped) loads only where `document.modelContext` exists; it hears
-  controls made before it, so it comes after the first render. Its loader costs every page about a kilobyte.
+  typed. Changed 21 December 2026: five things are a person's, not two: giving someone or something access,
+  choosing the code that runs, spending the team's money, removing something and changing production. The agent
+  reads words on the page that anyone can write, a commit's message or a line of an app's log, and undoing one
+  of the five does not take back what was done with it meanwhile; the API holds an agent's token back for the
+  same reason (decision 0030). So beside what moved production or removed something, the buttons that add a
+  member, make a token, a bypass token or a share link, let someone into previews, mail the alerts or the
+  encrypted variables, copy variables to another project, connect or install a server, a cloud account or a
+  bucket, make a server, choose its size, raise an account's limit, set its autoscaling, hold an edge address,
+  change a server's key, add a domain, save the build settings, the root directory or the production branch,
+  make or import a project, and deploy the production branch carry the mark, each saying what it does. A secret
+  shown once carries `data-agent-hidden`, which leaves it out of what the three tools say. An agent still fills
+  each form in, for a person to press. It still deploys any other branch by itself, and still sets a variable,
+  production's too: that is what it is for, it replaces a value it is never told, and the activity log says who
+  set it. Every button that sends an operation that changes something is a person's unless
+  `web/dashboard/src/browser-agent.test.ts` names it with why an agent may press it, so a new one is marked or
+  decided as it is written. The bridge (`bridgeToBrowserAgent` in `web/ui`, 20 KB gzipped) loads only where
+  `document.modelContext` exists; it hears controls made before it, so it comes after the first render. Its
+  loader costs every page about a kilobyte.
 - **Proved in a browser, against the real control plane.** The dashboard's promises are scenarios in
   `specs/features/dashboard/`, tagged `@browser` (which the Rust runner leaves to Playwright), run by
   Playwright through `playwright-bdd` against the real control plane binary (data in memory) and a GitHub
