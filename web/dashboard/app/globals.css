@@ -101,6 +101,22 @@
   }
 }
 
+/* Button UA reset (WEF-84): strip ButtonFace gray and outset borders before Tailwind / @weft/ui paint. */
+button {
+  appearance: none;
+  -webkit-appearance: none;
+  margin: 0;
+  background: transparent;
+  border: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
 body {
   background: var(--background);
   color: var(--foreground);

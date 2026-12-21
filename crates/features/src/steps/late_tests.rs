@@ -79,8 +79,12 @@ fn an_agent_that_stops_in_time_is_not_waited_for_again() {
 fn an_agent_that_never_stops_is_named() {
     let data = ServerData::new("weft-features-late");
     let folder = data.path().to_owned();
-    let (_stop, thread, _written) = slow_agent(&folder, Duration::ZERO);
+    let (stop, thread, _written) = slow_agent(&folder, Duration::ZERO);
     wait(thread, &folder, data.writes(), Duration::from_millis(20));
     drop(data);
     assert_eq!(ended(Duration::from_millis(100)), vec![folder]);
+    // Stop the agent so its reaper leaves LATE; otherwise the next test in this process (cargo test
+    // without nextest) waits on it forever and fails, and the cucumber run's end check does too.
+    stop.store(true, Ordering::SeqCst);
+    assert_eq!(ended(Duration::from_secs(10)), Vec::<std::path::PathBuf>::new());
 }
