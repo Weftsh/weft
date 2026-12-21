@@ -27,6 +27,7 @@ mod rust_tests;
 mod scan;
 mod semgrep;
 mod site;
+mod site_cli;
 mod specs;
 mod tlc;
 mod tool_hosts;

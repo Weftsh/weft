@@ -1,0 +1,14 @@
+---
+// Single audited JSON-LD emitter for weft.sh pages. Serializes `data` and escapes `<` so a catalog
+// string cannot close the script tag early (script breakout / XSS). Prefer this component over a
+// hand-rolled JSON-LD script tag with unescaped stringify.
+interface Props {
+  data: Record<string, unknown> | readonly unknown[];
+}
+
+const { data } = Astro.props;
+const json = (JSON.stringify(data) ?? "null").replace(/</g, "\\u003c");
+---
+
+{/* nosemgrep: astro-set-html -- single audited JSON-LD emitter; < escaped to block script breakout */}
+<script type="application/ld+json" set:html={json} />

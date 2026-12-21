@@ -1,0 +1,15 @@
+rules:
+  - id: astro-jsonld-stringify
+    languages: [generic]
+    severity: ERROR
+    paths:
+      include:
+        - "*.astro"
+    message: >-
+      Raw `set:html={JSON.stringify(...)}` without escaping `<` can close a `<script>` early when a value
+      holds `</script>` (nested calls and spaces after `{` included). Use `<JsonLd data={...} />` from
+      `web/site/src/components/JsonLd.astro` (escapes `<` to `\u003c` and holds the audited `nosemgrep`).
+    patterns:
+      # Match through the attribute's closing `}` so pattern-not-regex can see a trailing `.replace`.
+      - pattern-regex: set:html\s*=\s*\{\s*JSON\.stringify\([^;\n]*\}
+      - pattern-not-regex: \.replace\(/</g,

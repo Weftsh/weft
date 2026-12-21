@@ -1,0 +1,13 @@
+---
+const payload = { name: "shop" };
+const buildSchema = (item: { name: string }) => ({ "@type": "Thing", name: item.name });
+const item = { name: "shop" };
+---
+<!-- ruleid: astro-jsonld-stringify -->
+<script type="application/ld+json" set:html={JSON.stringify(payload)} />
+<!-- ruleid: astro-jsonld-stringify -->
+<script type="application/ld+json" set:html={JSON.stringify(buildSchema(item))} />
+<!-- ruleid: astro-jsonld-stringify -->
+<script type="application/ld+json" set:html={ JSON.stringify(payload) } />
+<!-- ok: astro-jsonld-stringify -->
+<script type="application/ld+json" set:html={JSON.stringify(payload).replace(/</g, "\\u003c")} />
