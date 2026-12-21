@@ -162,10 +162,6 @@ where
             return Ok(None);
         }
         let referrer_team = TeamId::own(&pending.referrer);
-        let lock = self.billing.lock_billing(&referrer_team).await?;
-        let customer = self.customer_held(&lock, &referrer_team).await;
-        self.billing.unlock_billing(lock).await;
-        let customer_id = customer?;
         // Written before Stripe is asked: it takes one amount for the referral's key, whichever invoice a try is for.
         let settled = self
             .referrals
@@ -174,9 +170,14 @@ where
         let Some(pending) = settled.filter(|referral| referral.standing == ReferralStanding::Pending) else {
             return Ok(None);
         };
-        let description = format!("Weft referral: {} signed up", pending.referred_login);
-        let tx =
-            self.stripe.credit_balance(&customer_id, pending.amount_cents, &pending.id, &description).await?;
+        let customer = self.customer(&referrer_team, None).await?;
+        let tx = match self.credit(&customer, &pending).await {
+            Err(BillingError::NoCustomer(_)) => {
+                let next = self.customer(&referrer_team, Some(&customer)).await?;
+                self.credit(&next, &pending).await?
+            }
+            tx => tx?,
+        };
         let Some(credited) = self.referrals.mark_credited(&pending.id, &tx, self.clock.now()).await? else {
             // Another delivery already credited; Stripe's idempotency key made the credit a no-op.
             return Ok(None);
@@ -200,16 +201,38 @@ where
         Ok(self.billing.billing_for_customer(customer).await?.map(|billing| billing.team))
     }
 
-    /// The Stripe customer `team`'s credit goes to, made and kept if it has none, under its billing lock: read before
-    /// it, a plan the team paid for as Stripe answered would be written over (`specs/tla/PlanStanding.tla`).
-    async fn customer_held(&self, lock: &B::BillingLock, team: &TeamId) -> Result<String, ReferralError> {
+    /// Credits `customer` for `referral`, once however often it is asked: the key is the referral's and the customer's,
+    /// as Stripe takes one again only for the same customer.
+    async fn credit(&self, customer: &str, referral: &Referral) -> Result<String, BillingError> {
+        let key = format!("{}-{customer}", referral.id);
+        let description = format!("Weft referral: {} signed up", referral.referred_login);
+        self.stripe.credit_balance(customer, referral.amount_cents, &key, &description).await
+    }
+
+    /// The Stripe customer `team`'s credit goes to, which is not `gone`, one Stripe has no more.
+    async fn customer(&self, team: &TeamId, gone: Option<&str>) -> Result<String, ReferralError> {
+        let lock = self.billing.lock_billing(team).await?;
+        let customer = self.customer_held(&lock, team, gone).await;
+        self.billing.unlock_billing(lock).await;
+        customer
+    }
+
+    /// The customer kept for `team`, or one made and kept if it has none, under its billing lock: read before it, a
+    /// plan the team paid for as Stripe answered would be written over (`specs/tla/PlanStanding.tla`).
+    async fn customer_held(
+        &self,
+        lock: &B::BillingLock,
+        team: &TeamId,
+        gone: Option<&str>,
+    ) -> Result<String, ReferralError> {
         let kept = self.billing.billing(team).await?;
         let mut billing = kept.unwrap_or_else(|| TeamBilling::new(team.clone()));
-        let customer = self.stripe.ensure_customer(team, billing.customer.as_deref()).await?;
-        if billing.customer.as_deref() != Some(customer.as_str()) {
-            billing.customer = Some(customer.clone());
-            self.billing.save_billing(lock, &billing).await?;
+        if let Some(customer) = billing.customer.as_ref().filter(|kept| Some(kept.as_str()) != gone) {
+            return Ok(customer.clone());
         }
+        let customer = self.stripe.make_customer(team, gone).await?;
+        billing.customer = Some(customer.clone());
+        self.billing.save_billing(lock, &billing).await?;
         Ok(customer)
     }
 }

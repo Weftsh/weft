@@ -25,7 +25,6 @@ pub(super) struct Account {
     pub(super) sessions: BTreeMap<String, Value>,
     pub(super) subscriptions: BTreeMap<String, Value>,
     customers: Vec<String>,
-    /// Balance transaction ids by Idempotency-Key (decision 0197).
     /// Idempotency key → what was first sent under it, and the balance transaction's id.
     balance_credits: BTreeMap<String, (String, String)>,
     /// The customer made under each Idempotency-Key.
@@ -56,6 +55,13 @@ fn missing(what: &str) -> Answer {
     let error = json!({ "error": { "type": "invalid_request_error", "code": "resource_missing",
         "message": format!("No such {what}") } });
     (StatusCode::NOT_FOUND, axum::Json(error))
+}
+
+/// The customer a form names is not there: a 400, as every parameter that is wrong.
+fn no_customer(customer: &str) -> Answer {
+    let error = json!({ "error": { "type": "invalid_request_error", "code": "resource_missing", "param": "customer",
+        "message": format!("No such customer: '{customer}'") } });
+    (StatusCode::BAD_REQUEST, axum::Json(error))
 }
 
 fn refused(message: &str) -> Answer {
@@ -152,6 +158,9 @@ async fn start_checkout(State(account): State<Shared>, headers: HeaderMap, body:
         return refused("You may only specify one of these parameters: allow_promotion_codes, discounts");
     }
     let mut account = held(&account);
+    if let Some(gone) = asked.get("customer").filter(|customer| !account.customers.contains(customer)) {
+        return no_customer(gone);
+    }
     let id = account.id("cs");
     let session = json!({ "id": id, "object": "checkout.session", "status": "open",
         "url": format!("https://checkout.stripe.test/c/pay/{id}"),
@@ -248,7 +257,7 @@ async fn portal(State(account): State<Shared>, headers: HeaderMap, body: String)
     let mut account = held(&account);
     let customer = asked.get("customer").cloned().unwrap_or_default();
     if !account.customers.contains(&customer) {
-        return missing(&format!("customer: '{customer}'"));
+        return no_customer(&customer);
     }
     let id = account.id("bps");
     ok(
@@ -290,12 +299,12 @@ impl BillingProvider for Hosted {
     async fn portal(&self, c: &str, r: &str) -> Result<String, weft_ports::BillingError> {
         self.stripe.portal(c, r).await
     }
-    async fn ensure_customer(
+    async fn make_customer(
         &self,
         team: &weft_domain::TeamId,
-        customer: Option<&str>,
+        gone: Option<&str>,
     ) -> Result<String, weft_ports::BillingError> {
-        self.stripe.ensure_customer(team, customer).await
+        self.stripe.make_customer(team, gone).await
     }
     async fn credit_balance(
         &self,
@@ -335,6 +344,14 @@ impl StripeHost for Hosted {
     fn set_status(&self, subscription: &str, status: &str) {
         if let Some(found) = held(&self.account).subscriptions.get_mut(subscription) {
             found["status"] = json!(status);
+        }
+    }
+
+    fn delete_customer(&self, customer: &str) {
+        let mut account = held(&self.account);
+        account.customers.retain(|kept| kept != customer);
+        for theirs in account.subscriptions.values_mut().filter(|s| s["customer"] == customer) {
+            theirs["status"] = json!("canceled");
         }
     }
 

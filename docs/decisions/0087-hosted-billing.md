@@ -193,3 +193,16 @@ the subscription from Stripe and kept only its discounts.
   a status Weft does not know. What was stored stands.
 - `specs/tla/PlanStanding.tla` loses an event and still catches up; without these readings it does not
   (`must-fail-lost`).
+
+## Changed 21 December 2026: a customer or a subscription Stripe no longer has
+
+A team whose plan had ended could never pay again once the operator deleted its customer in Stripe's dashboard, or
+moved from test keys to live ones: the checkout read the subscription it kept, was told Stripe has none, and stopped
+there, or sent the customer it kept and was refused. The checkout now goes on without either. That is done with the
+plan off alone, where nothing is forgotten that anyone pays for; a plan that is on, and that Stripe says it does not
+have, stands as it was, because a wrong key would otherwise lapse every team.
+
+That Stripe has no such thing is read from its error's code (`resource_missing`) and no longer from a bare 404, which
+a proxy between answers too, and a missing customer is an answer of its own (`BillingError::NoCustomer`). A referral's
+credit to a customer that is gone makes the team another and credits that one, once. A plan that has ended no longer
+says who the team's customer is, so a late event of it brings no deleted one back.

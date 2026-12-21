@@ -87,7 +87,7 @@ async fn invoice_paid_credits_the_referrer_once_and_ignores_zero() {
     let referred = GitHubLogin::parse("hubot").unwrap();
     let code = state.referrals().ensure_code(&referrer).await.unwrap();
     let team = TeamId::own(&referred);
-    let row = state.referrals().attribute(Some(&code.code), &referred, &team).await.unwrap().unwrap();
+    state.referrals().attribute(Some(&code.code), &referred, &team).await.unwrap().unwrap();
 
     let mut billing = TeamBilling::new(team);
     billing.customer = Some("cus_referred".into());
@@ -106,7 +106,6 @@ async fn invoice_paid_credits_the_referrer_once_and_ignores_zero() {
     assert_eq!(answer["credited"], true, "{answer}");
     assert_eq!(answer["amount_cents"], 500);
     assert_eq!(stripe.balance_credits().len(), 1);
-    assert!(stripe.balance_credits().contains_key(&row.id));
 
     let (status, answer) = deliver(&app, Some(signature(SECRET, NOW, &paid)), &paid).await;
     assert_eq!((status, answer), (StatusCode::OK, json!({"ignored": "invoice.paid"})));

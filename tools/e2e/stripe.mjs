@@ -54,8 +54,11 @@ const send = (res, status, body) => {
   res.writeHead(status, { "content-type": "application/json" });
   res.end(JSON.stringify(body));
 };
-const refuse = (res, status, message, code) => send(res, status, { error: { type: "invalid_request_error", code, message } });
+const refuse = (res, status, message, code, param) =>
+  send(res, status, { error: { type: "invalid_request_error", code, message, param } });
 const missing = (res, what) => refuse(res, 404, `No such ${what}`, "resource_missing");
+/** The customer a form names is not there: a 400, as for every parameter that is wrong. */
+const noCustomer = (res, customer) => refuse(res, 400, `No such customer: '${customer}'`, "resource_missing", "customer");
 const page = (res, title, body) => {
   res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
   res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">` +
@@ -165,7 +168,7 @@ async function api(req, res, url) {
     if (asked.get("mode") !== "subscription") return refuse(res, 400, "mode must be subscription");
     if (asked.get("line_items[0][price]") !== PRICE.id) return missing(res, `price: '${asked.get("line_items[0][price]")}'`);
     const customer = asked.get("customer");
-    if (customer && !customers.has(customer)) return missing(res, `customer: '${customer}'`);
+    if (customer && !customers.has(customer)) return noCustomer(res, customer);
     const sid = id("cs");
     const session = {
       id: sid, object: "checkout.session", status: "open", mode: "subscription", url: `${base}/c/pay/${sid}`,
@@ -224,7 +227,7 @@ async function api(req, res, url) {
   }
   if (req.method === "POST" && path === "/v1/billing_portal/sessions") {
     const customer = asked.get("customer");
-    if (!customers.has(customer)) return missing(res, `customer: '${customer}'`);
+    if (!customers.has(customer)) return noCustomer(res, customer);
     const pid = id("bps");
     sessions.set(pid, { id: pid, portal: customer, return_url: asked.get("return_url") });
     return send(res, 200, { id: pid, object: "billing_portal.session", url: `${base}/p/session/${pid}` });

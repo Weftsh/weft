@@ -151,8 +151,8 @@ impl BillingProvider for Account {
     async fn portal(&self, c: &str, r: &str) -> Result<String, BillingError> {
         self.stripe.portal(c, r).await
     }
-    async fn ensure_customer(&self, team: &TeamId, customer: Option<&str>) -> Result<String, BillingError> {
-        self.stripe.ensure_customer(team, customer).await
+    async fn make_customer(&self, team: &TeamId, gone: Option<&str>) -> Result<String, BillingError> {
+        self.stripe.make_customer(team, gone).await
     }
     async fn credit_balance(
         &self,
@@ -203,6 +203,10 @@ impl StripeHost for Account {
             60,
             || (object(&self.api, Call::Get(&[]), &path)["status"] == "past_due").then_some(()),
         );
+    }
+
+    fn delete_customer(&self, customer: &str) {
+        object(&self.api, Call::Delete, &format!("/v1/customers/{customer}"));
     }
 
     fn expire(&self, session: &str) {

@@ -42,7 +42,7 @@ impl From<BillingError> for PlanError {
         match error {
             BillingError::NotFound(what) => Self::Refused(format!("Stripe has no {what}")),
             BillingError::NotOurs(what) => Self::Refused(format!("Stripe's {what} is not one Weft made")),
-            BillingError::Refused(why) => Self::Refused(why),
+            BillingError::Refused(why) | BillingError::NoCustomer(why) => Self::Refused(why),
             BillingError::Unreachable(why) => Self::Unreachable(why),
         }
     }

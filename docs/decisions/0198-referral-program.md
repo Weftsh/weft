@@ -58,3 +58,6 @@ otherwise be refused for good. The Referrals tab shows the credit earned in doll
 
 Not decided here, as they change the promise again: a most that one person may earn, and taking a credit back when the
 invoice is refunded or disputed.
+
+The key names the customer as well as the referral, since Stripe takes one again only for the same path: a referrer
+whose customer was deleted at Stripe is given another, which is credited in its place (decision 0087).

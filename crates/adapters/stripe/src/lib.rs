@@ -101,7 +101,7 @@ impl BillingProvider for Stripe {
             if let Some(customer) = &checkout.customer {
                 form.push(("customer", customer.as_str()));
             }
-            read::checkout(&api.call(Call::Post(&form), "/v1/checkout/sessions", "price")?)
+            read::checkout(&api.call(Call::Post(&form), "/v1/checkout/sessions", "such price")?)
         })
         .await
     }
@@ -185,16 +185,17 @@ impl BillingProvider for Stripe {
         .await
     }
 
-    async fn ensure_customer(&self, team: &TeamId, customer: Option<&str>) -> Result<String, BillingError> {
-        if let Some(id) = customer.filter(|c| !c.is_empty()) {
-            return Ok(id.to_owned());
-        }
+    async fn make_customer(&self, team: &TeamId, gone: Option<&str>) -> Result<String, BillingError> {
         let team = team.as_str().to_owned();
+        // One customer for a team, however often it is asked for one: a credit on another would never be spent. Stripe
+        // answers a key with what it first made for a day, deleted since or not, so the next one has a key of its own.
+        let key = match gone {
+            None => format!("weft-customer-{team}"),
+            Some(gone) => format!("weft-customer-{team}-after-{}", segment(gone)?),
+        };
         self.call(move |api| {
             let metadata = format!("metadata[{TEAM_KEY}]");
             let form = [(metadata.as_str(), team.as_str())];
-            // One customer for a team, however often it is asked for one: a credit on another would never be spent.
-            let key = format!("weft-customer-{team}");
             let made =
                 api.call(Call::PostIdempotent { form: &form, key: &key }, "/v1/customers", "customer")?;
             made.get("id")
@@ -220,8 +221,15 @@ impl BillingProvider for Stripe {
             let path = format!("/v1/customers/{customer}/balance_transactions");
             let form =
                 [("amount", amount.as_str()), ("currency", "usd"), ("description", description.as_str())];
-            let what = format!("customer {customer} balance");
-            let made = api.call(Call::PostIdempotent { form: &form, key: &idempotency_key }, &path, &what)?;
+            let made = api
+                .call(Call::PostIdempotent { form: &form, key: &idempotency_key }, &path, "customer")
+                .map_err(|error| match error {
+                    // The path names the customer and nothing else.
+                    BillingError::NotFound(_) => {
+                        BillingError::NoCustomer(format!("No such customer: '{customer}'"))
+                    }
+                    error => error,
+                })?;
             made.get("id")
                 .and_then(serde_json::Value::as_str)
                 .map(str::to_owned)

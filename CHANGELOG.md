@@ -69,6 +69,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A referral credits what the referred team's first invoice collected, at most the plan's month of $5: a friend who pays
   in full still earns their referrer a free month, one who paid $1 with a code earns them $1. The dashboard's Referrals
   tab and `weft referrals` say what was earned in dollars.
+- A team can pay again when Stripe no longer has the customer or the plan kept of it (deleted in Stripe's dashboard, or
+  an operator who moved from test keys to live ones). Before, every try was refused.
 
 ### Marketplace
 

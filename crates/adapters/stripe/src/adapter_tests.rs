@@ -62,6 +62,14 @@ fn says_stripe_refused_a_key_it_does_not_know_and_never_says_the_key() {
     });
 }
 
+/// A 404 is Stripe's word that it has no such thing only with Stripe's own code: a checkout forgets a plan on that word.
+#[test]
+fn a_404_that_is_not_stripes_is_not_a_subscription_gone() {
+    let page = "HTTP/1.1 404 Not Found\r\ncontent-length: 14\r\nconnection: close\r\n\r\n<h1>Oops.</h1>";
+    let said = run(Stripe::at(&answering(page), KEY, PLAN).subscription("sub_1"));
+    assert!(matches!(said, Err(weft_ports::BillingError::Unreachable(_))), "{said:?}");
+}
+
 #[test]
 fn refuses_an_id_that_is_not_one_stripe_gives_before_sending_it() {
     run(async {

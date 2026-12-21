@@ -15,6 +15,8 @@ pub trait StripeHost: BillingProvider {
     fn set_status(&self, subscription: &str, status: &str);
     /// A session's link runs out unpaid.
     fn expire(&self, session: &str);
+    /// The operator deletes a customer in Stripe's dashboard, which ends its subscriptions.
+    fn delete_customer(&self, customer: &str);
 }
 
 fn team() -> TeamId {
@@ -125,22 +127,33 @@ pub async fn ends_no_session_that_was_paid_first(host: &impl StripeHost) {
 pub async fn makes_a_team_one_customer_however_often_it_is_asked(host: &impl StripeHost) {
     // A team of this run's own: Stripe remembers what it made for a day.
     let team = TeamId::parse(&format!("team_{}", std::process::id())).unwrap();
-    let made = host.ensure_customer(&team, None).await.unwrap();
-    assert_eq!(host.ensure_customer(&team, None).await.unwrap(), made);
-    assert_eq!(
-        host.ensure_customer(&team, Some("cus_kept")).await.unwrap(),
-        "cus_kept",
-        "what it has is kept"
-    );
+    let made = host.make_customer(&team, None).await.unwrap();
+    assert_eq!(host.make_customer(&team, None).await.unwrap(), made);
+    host.delete_customer(&made);
+    let next = host.make_customer(&team, Some(&made)).await.unwrap();
+    assert_ne!(next, made, "one that is there, in its place");
+    assert_eq!(host.make_customer(&team, Some(&made)).await.unwrap(), next, "and one alone");
+}
+
+pub async fn says_apart_that_a_customer_is_gone(host: &impl StripeHost) {
+    let (subscription, _) = paid(host, 1).await;
+    let customer = host.subscription(&subscription).await.unwrap().customer;
+    host.delete_customer(&customer);
+    assert_eq!(host.subscription(&subscription).await.unwrap().status, "canceled", "its plan ended with it");
+    let gone = |said: Result<String, BillingError>| {
+        assert!(matches!(said, Err(BillingError::NoCustomer(_))), "{said:?}");
+    };
+    for customer in [customer.as_str(), "cus_none"] {
+        let again = checkout(host, 1, Some(customer.to_owned()));
+        gone(host.start_checkout(&again).await.map(|session| session.id));
+        gone(host.credit_balance(customer, 500, "ref_gone", "Weft referral").await);
+        gone(host.portal(customer, "https://weft.test/team").await);
+    }
 }
 
 pub async fn has_nothing_by_an_id_it_never_gave(host: &impl StripeHost) {
     assert!(matches!(host.checkout("cs_none").await, Err(BillingError::NotFound(_))));
     assert!(matches!(host.subscription("sub_none").await, Err(BillingError::NotFound(_))));
-    assert!(matches!(
-        host.portal("cus_none", "https://weft.test/team").await,
-        Err(BillingError::NotFound(_))
-    ));
 }
 
 pub async fn opens_the_portal_for_a_customer(host: &impl StripeHost) {
@@ -151,7 +164,7 @@ pub async fn opens_the_portal_for_a_customer(host: &impl StripeHost) {
 }
 
 pub async fn credits_a_customers_balance_idempotently(host: &impl StripeHost) {
-    let customer = host.ensure_customer(&team(), None).await.unwrap();
+    let customer = host.make_customer(&team(), None).await.unwrap();
     let first = host.credit_balance(&customer, 500, "ref_reward_1", "Weft referral").await.unwrap();
     let again = host.credit_balance(&customer, 500, "ref_reward_1", "Weft referral").await.unwrap();
     assert_eq!(first, again, "the same idempotency key credits once");
@@ -162,10 +175,6 @@ pub async fn credits_a_customers_balance_idempotently(host: &impl StripeHost) {
         ),
         "and is for one amount alone"
     );
-    assert!(matches!(
-        host.credit_balance("cus_none", 500, "ref_x", "x").await,
-        Err(BillingError::NotFound(_))
-    ));
 }
 
 #[macro_export]
@@ -180,7 +189,7 @@ macro_rules! billing_provider_contract {
                 reads_the_status_stripe_moved_a_subscription_to, a_cancelled_subscription_takes_no_new_quantity,
                 an_expired_session_has_no_link, ends_a_session_so_that_nobody_can_pay_at_it,
                 ends_no_session_that_was_paid_first, makes_a_team_one_customer_however_often_it_is_asked, has_nothing_by_an_id_it_never_gave, opens_the_portal_for_a_customer,
-                credits_a_customers_balance_idempotently);
+                credits_a_customers_balance_idempotently, says_apart_that_a_customer_is_gone);
         }
     };
     ($make:expr) => {
@@ -193,7 +202,7 @@ macro_rules! billing_provider_contract {
                 reads_the_status_stripe_moved_a_subscription_to, a_cancelled_subscription_takes_no_new_quantity,
                 an_expired_session_has_no_link, ends_a_session_so_that_nobody_can_pay_at_it,
                 ends_no_session_that_was_paid_first, makes_a_team_one_customer_however_often_it_is_asked, has_nothing_by_an_id_it_never_gave, opens_the_portal_for_a_customer,
-                credits_a_customers_balance_idempotently);
+                credits_a_customers_balance_idempotently, says_apart_that_a_customer_is_gone);
         }
     };
 }

@@ -34,8 +34,8 @@ struct Held {
     sessions: BTreeMap<String, (NewCheckout, CheckoutSession)>,
     subscriptions: BTreeMap<String, Subscription>,
     customers: BTreeSet<String>,
-    /// The customer made for each team that had none.
-    made_for: BTreeMap<TeamId, String>,
+    /// The customer made for each team, first and in the place of each that is gone.
+    made_for: BTreeMap<(TeamId, Option<String>), String>,
     /// Whether making a customer waits once before it answers.
     slow: bool,
     /// Idempotency key → what was credited under it, and the balance transaction's id (decision 0198).
@@ -47,6 +47,13 @@ impl Held {
     fn id(&mut self, kind: &str) -> String {
         self.next += 1;
         format!("{kind}_test_{}", self.next)
+    }
+
+    fn has_customer(&self, customer: &str) -> Result<(), BillingError> {
+        if self.customers.contains(customer) {
+            return Ok(());
+        }
+        Err(BillingError::NoCustomer(format!("No such customer: '{customer}'")))
     }
 }
 
@@ -122,9 +129,20 @@ impl FakeStripe {
         }
     }
 
-    /// Stripe knows no such subscription from now on, as with the key of another account.
-    pub fn forget(&self, subscription: &str) {
-        lock(&self.0).subscriptions.remove(subscription);
+    /// Stripe knows no such subscription or checkout session from now on, as with the key of another account.
+    pub fn forget(&self, id: &str) {
+        let mut held = lock(&self.0);
+        held.subscriptions.remove(id);
+        held.sessions.remove(id);
+    }
+
+    /// The operator deletes a customer in Stripe's dashboard, which ends its subscriptions.
+    pub fn delete_customer(&self, customer: &str) {
+        let mut held = lock(&self.0);
+        held.customers.remove(customer);
+        for theirs in held.subscriptions.values_mut().filter(|s| s.customer == customer) {
+            "canceled".clone_into(&mut theirs.status);
+        }
     }
 
     /// A subscription's period ends at `end` from now on.
@@ -194,6 +212,9 @@ impl BillingProvider for FakeStripe {
             return Err(BillingError::Refused("Promotion code not found or inactive".to_owned()));
         }
         let mut held = lock(&self.0);
+        if let Some(customer) = &checkout.customer {
+            held.has_customer(customer)?;
+        }
         let id = held.id("cs");
         let session = CheckoutSession {
             url: Some(format!("https://checkout.stripe.test/c/pay/{id}")),
@@ -254,17 +275,11 @@ impl BillingProvider for FakeStripe {
 
     async fn portal(&self, customer: &str, _return_url: &str) -> Result<String, BillingError> {
         let mut held = lock(&self.0);
-        if !held.customers.contains(customer) {
-            return Err(BillingError::NotFound(format!("customer {customer}")));
-        }
+        held.has_customer(customer)?;
         Ok(format!("https://billing.stripe.test/p/session/{}", held.id("bps")))
     }
 
-    async fn ensure_customer(&self, team: &TeamId, customer: Option<&str>) -> Result<String, BillingError> {
-        if let Some(id) = customer.filter(|c| !c.is_empty()) {
-            lock(&self.0).customers.insert(id.to_owned());
-            return Ok(id.to_owned());
-        }
+    async fn make_customer(&self, team: &TeamId, gone: Option<&str>) -> Result<String, BillingError> {
         let mut waits = lock(&self.0).slow;
         poll_fn(|cx| {
             if std::mem::take(&mut waits) {
@@ -275,12 +290,13 @@ impl BillingProvider for FakeStripe {
         })
         .await;
         let mut held = lock(&self.0);
-        if let Some(made) = held.made_for.get(team) {
+        let asked = (team.clone(), gone.map(str::to_owned));
+        if let Some(made) = held.made_for.get(&asked) {
             return Ok(made.clone());
         }
         let id = held.id("cus");
         held.customers.insert(id.clone());
-        held.made_for.insert(team.clone(), id.clone());
+        held.made_for.insert(asked, id.clone());
         Ok(id)
     }
 
@@ -292,9 +308,7 @@ impl BillingProvider for FakeStripe {
         _description: &str,
     ) -> Result<String, BillingError> {
         let mut held = lock(&self.0);
-        if !held.customers.contains(customer) {
-            return Err(BillingError::NotFound(format!("customer {customer}")));
-        }
+        held.has_customer(customer)?;
         let asked = Credited { customer: customer.to_owned(), cents };
         if let Some((credited, id)) = held.balance_credits.get(idempotency_key) {
             if *credited != asked {
@@ -341,6 +355,9 @@ mod tests {
         }
         fn expire(&self, session: &str) {
             FakeStripe::expire(self, session);
+        }
+        fn delete_customer(&self, customer: &str) {
+            FakeStripe::delete_customer(self, customer);
         }
     }
 

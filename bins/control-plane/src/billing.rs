@@ -44,7 +44,7 @@ trait RunBilling: Send + Sync {
     ) -> Pending<'_, Subscription>;
     fn cancel_owned(&self, subscription: String) -> Pending<'_, Subscription>;
     fn portal_owned(&self, customer: String, return_url: String) -> Pending<'_, String>;
-    fn ensure_customer_owned(&self, team: TeamId, customer: Option<String>) -> Pending<'_, String>;
+    fn make_customer_owned(&self, team: TeamId, gone: Option<String>) -> Pending<'_, String>;
     fn credit_balance_owned(
         &self,
         customer: String,
@@ -92,8 +92,8 @@ impl<T: BillingProvider> RunBilling for T {
         Box::pin(async move { self.portal(&customer, &return_url).await })
     }
 
-    fn ensure_customer_owned(&self, team: TeamId, customer: Option<String>) -> Pending<'_, String> {
-        Box::pin(async move { self.ensure_customer(&team, customer.as_deref()).await })
+    fn make_customer_owned(&self, team: TeamId, gone: Option<String>) -> Pending<'_, String> {
+        Box::pin(async move { self.make_customer(&team, gone.as_deref()).await })
     }
 
     fn credit_balance_owned(
@@ -165,12 +165,12 @@ impl BillingProvider for Stripe {
         self.0.portal_owned(customer.to_owned(), return_url.to_owned())
     }
 
-    fn ensure_customer(
+    fn make_customer(
         &self,
         team: &TeamId,
-        customer: Option<&str>,
+        gone: Option<&str>,
     ) -> impl Future<Output = Result<String, BillingError>> + Send {
-        self.0.ensure_customer_owned(team.clone(), customer.map(str::to_owned))
+        self.0.make_customer_owned(team.clone(), gone.map(str::to_owned))
     }
 
     fn credit_balance(

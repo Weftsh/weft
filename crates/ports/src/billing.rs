@@ -15,6 +15,10 @@ pub enum BillingError {
     /// follow or to judge.
     #[error("Stripe's {0} is not one Weft made")]
     NotOurs(String),
+    /// Stripe has no such customer, in its own words: deleted there, or of another account. Apart from the rest, as the
+    /// team it was kept for can go on with another.
+    #[error("Stripe refused: {0}")]
+    NoCustomer(String),
     /// Stripe answered with a refusal, in its own words.
     #[error("Stripe refused: {0}")]
     Refused(String),
@@ -116,12 +120,12 @@ pub trait BillingProvider: Send + Sync {
         return_url: &str,
     ) -> impl Future<Output = Result<String, BillingError>> + Send;
 
-    /// A Stripe customer for `team` when the referrer has none yet (decision 0197), with `weft_team` metadata: the
-    /// same one however often it is asked for.
-    fn ensure_customer(
+    /// Makes a Stripe customer for `team` (decision 0198), with `weft_team` metadata: the same one however often it is
+    /// asked for, and another in the place of `gone`, one it was made before that Stripe has no more.
+    fn make_customer(
         &self,
         team: &TeamId,
-        customer: Option<&str>,
+        gone: Option<&str>,
     ) -> impl Future<Output = Result<String, BillingError>> + Send;
 
     /// Credits `customer`'s balance by `cents` (negative amount at Stripe) with `idempotency_key` (decision 0197).

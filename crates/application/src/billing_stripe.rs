@@ -3,6 +3,8 @@
 //! webhook, which reads the subscription from Stripe as it is now and stores that, never the event's own copy
 //! (`specs/tla/PlanStanding.tla`).
 
+use std::ops::ControlFlow;
+
 use weft_domain::billing::{is_over, monthly, quantity};
 use weft_domain::discounted;
 use weft_domain::{Activity, PlanStanding, TeamBilling, TeamId};
@@ -114,51 +116,17 @@ where
                 Ok(_) | Err(_) => return Err(PlanError::AlreadyOn),
             };
         }
-        if let Some(id) = billing.checkout.clone() {
-            let kept = match self.stripe.checkout(&id).await {
-                Ok(CheckoutSession { state: CheckoutState::Open, url: Some(url), .. })
-                    if promo_code.is_none() =>
-                {
-                    return Ok(Checkout::Pay(url));
-                }
-                // A code goes on a session as it is made. The link given before is ended first, or each could be paid
-                // at, for two plans.
-                Ok(CheckoutSession { state: CheckoutState::Open, .. }) => {
-                    self.stripe.expire_checkout(&id).await
-                }
-                read => read,
-            };
-            match kept {
-                Ok(done) if done.state == CheckoutState::Complete => {
-                    if let Some(subscription) = done.subscription {
-                        let read = self.stripe.subscription(&subscription).await?;
-                        billing = self.keep(lock, billing, read).await?.billing;
-                        if billing.standing.is_on() {
-                            return Ok(Checkout::On);
-                        }
-                    }
-                }
-                Ok(_) | Err(BillingError::NotFound(_)) => {}
-                Err(error) => return Err(error.into()),
-            }
-        }
+        let mut billing = match self.last_session(lock, billing, promo_code.is_some()).await? {
+            ControlFlow::Break(answer) => return Ok(answer),
+            ControlFlow::Continue(billing) => billing,
+        };
         if billing.standing == PlanStanding::Incomplete {
             return Err(PlanError::Refused(
                 "the last checkout's first payment has not gone through yet: try again in a minute"
                     .to_owned(),
             ));
         }
-        if let Some(subscription) = billing.subscription.clone() {
-            let read = self.stripe.subscription(&subscription).await?;
-            if standing_of(&read)?.is_on() {
-                self.keep(lock, billing, read).await?;
-                return Err(PlanError::AlreadyOn);
-            }
-            // Paying would bring it back beside the new one, so it goes first.
-            if !is_over(&read.status) {
-                self.stripe.cancel(&subscription).await?;
-            }
-        }
+        self.end_last_plan(lock, &billing).await?;
         if !self.price_is_the_plan().await? {
             return Err(PlanError::Refused(format!(
                 "{} is not the plan: $5.00 a month for 2 servers and $3.00 for each after, graduated",
@@ -166,24 +134,79 @@ where
             )));
         }
         let quantity = quantity(self.connected(team).await?);
-        let session = self
-            .stripe
-            .start_checkout(&NewCheckout {
-                team: team.clone(),
-                price: self.price.to_owned(),
-                quantity,
-                customer: billing.customer.clone(),
-                promo_code: promo_code.map(str::to_owned),
-                success_url: self.paid_url.to_owned(),
-                cancel_url: self.return_url.to_owned(),
-            })
-            .await?;
+        let mut asked = NewCheckout {
+            team: team.clone(),
+            price: self.price.to_owned(),
+            quantity,
+            customer: billing.customer.clone(),
+            promo_code: promo_code.map(str::to_owned),
+            success_url: self.paid_url.to_owned(),
+            cancel_url: self.return_url.to_owned(),
+        };
+        let session = match self.stripe.start_checkout(&asked).await {
+            // Deleted at Stripe, which makes another as the person pays.
+            Err(BillingError::NoCustomer(_)) if asked.customer.is_some() => {
+                asked.customer = None;
+                billing.customer = None;
+                self.stripe.start_checkout(&asked).await?
+            }
+            session => session?,
+        };
         billing.checkout = Some(session.id.clone());
         self.store.save_billing(lock, &billing).await?;
         session
             .url
             .map(Checkout::Pay)
             .ok_or_else(|| PlanError::Refused("Stripe gave no link to pay at".to_owned()))
+    }
+
+    /// What became of the session the team was last given: one still open is the link to pay at, one that was paid is its
+    /// plan, and otherwise the team's billing as it stands goes on to a new one.
+    async fn last_session(
+        &self,
+        lock: &B::BillingLock,
+        billing: TeamBilling,
+        with_code: bool,
+    ) -> Result<ControlFlow<Checkout, TeamBilling>, PlanError> {
+        let Some(id) = &billing.checkout else { return Ok(ControlFlow::Continue(billing)) };
+        let last = match self.stripe.checkout(id).await {
+            Ok(CheckoutSession { state: CheckoutState::Open, url: Some(url), .. }) if !with_code => {
+                return Ok(ControlFlow::Break(Checkout::Pay(url)));
+            }
+            // A code goes on a session as it is made. The link given before is ended first, or each could be paid at, for
+            // two plans.
+            Ok(CheckoutSession { state: CheckoutState::Open, .. }) => self.stripe.expire_checkout(id).await,
+            read => read,
+        };
+        let paid = match last {
+            Ok(last) if last.state == CheckoutState::Complete => last.subscription,
+            Ok(_) | Err(BillingError::NotFound(_)) => None,
+            Err(error) => return Err(error.into()),
+        };
+        let Some(subscription) = paid else { return Ok(ControlFlow::Continue(billing)) };
+        let read = self.stripe.subscription(&subscription).await?;
+        let billing = self.keep(lock, billing, read).await?.billing;
+        let on = billing.standing.is_on();
+        Ok(if on { ControlFlow::Break(Checkout::On) } else { ControlFlow::Continue(billing) })
+    }
+
+    /// Sees the plan the team had over at Stripe before it is sold another: paying would bring it back beside the new one.
+    async fn end_last_plan(&self, lock: &B::BillingLock, billing: &TeamBilling) -> Result<(), PlanError> {
+        let Some(subscription) = &billing.subscription else { return Ok(()) };
+        let read = match self.stripe.subscription(subscription).await {
+            Ok(read) => read,
+            // Another account's, or made in its test mode. The plan is off here, so nobody pays for it either.
+            Err(BillingError::NotFound(_)) => return Ok(()),
+            Err(error) => return Err(error.into()),
+        };
+        if standing_of(&read)?.is_on() {
+            self.keep(lock, billing.clone(), read).await?;
+            return Err(PlanError::AlreadyOn);
+        }
+        if !is_over(&read.status) {
+            self.stripe.cancel(subscription).await?;
+        }
+        Ok(())
     }
 
     /// A webhook's prompt: the team's plan read from Stripe as it is now, under the team's lock, and stored. `None`
@@ -271,9 +294,12 @@ where
         read: Subscription,
     ) -> Result<Kept, PlanError> {
         let standing = standing_of(&read)?;
+        // A plan that ended says nothing of who pays next: its customer may be gone, and another kept since.
+        let theirs = standing.is_on() || before.customer.is_none();
+        let customer = Some(read.customer.clone()).filter(|customer| theirs && !customer.is_empty());
         let billing = TeamBilling {
             team: before.team.clone(),
-            customer: Some(read.customer.clone()).filter(|c| !c.is_empty()).or(before.customer.clone()),
+            customer: customer.or(before.customer.clone()),
             subscription: Some(read.id.clone()),
             item: read.item.clone(),
             standing,

@@ -141,3 +141,41 @@ fn a_plan_stripe_cannot_speak_of_stands_as_it_was() {
     assert!(matches!(world.pass().as_slice(), [(_, Err(PlanError::Refused(_)))]), "said in the log");
     assert_eq!(world.standing(), PlanStanding::Active);
 }
+
+/// The operator moved from test keys to live ones, or deleted a customer in Stripe's dashboard. The plan is off, and
+/// nothing Weft kept of it is there: it is no reason to refuse a team that wants to pay.
+#[test]
+fn a_team_stripe_knows_nothing_of_any_more_can_pay_again() {
+    let world = World::new();
+    world.live();
+    world.checkout().unwrap();
+    world.pay();
+    world.stripe_moves("canceled");
+    let before = block_on(world.plan().billing(&world.team)).unwrap();
+    let customer = before.customer.clone().unwrap();
+    world.stripe.forget(&world.session());
+    world.stripe.forget(&world.subscription());
+    world.stripe.delete_customer(&customer);
+
+    assert!(matches!(world.checkout(), Ok(Checkout::Pay(_))));
+    assert_eq!(world.stripe.asked_for(&world.session()).unwrap().customer, None, "a new one as it is paid");
+    world.pay();
+    let paid = block_on(world.plan().billing(&world.team)).unwrap();
+    assert_eq!(paid.standing, PlanStanding::Active);
+    assert!(paid.customer.is_some() && paid.customer != before.customer, "{paid:?}");
+}
+
+/// A referral's credit gave the team another customer. The plan that ended with the old one still names it.
+#[test]
+fn a_late_word_of_an_ended_plan_brings_back_no_customer_that_is_gone() {
+    let world = World::new();
+    world.checkout().unwrap();
+    world.pay();
+    world.stripe_moves("canceled");
+    let mut kept = block_on(world.plan().billing(&world.team)).unwrap();
+    kept.customer = Some("cus_credited".to_owned());
+    block_on(weft_testkit::billing_store::save(&world.store, &kept));
+    world.stripe_moves("canceled");
+    let customer = block_on(world.plan().billing(&world.team)).unwrap().customer;
+    assert_eq!(customer.as_deref(), Some("cus_credited"));
+}

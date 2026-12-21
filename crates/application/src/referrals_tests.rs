@@ -2,7 +2,7 @@ use std::future::Future;
 use std::pin::pin;
 use std::task::{Context, Waker};
 use weft_adapter_fakes::{
-    FakeStripe, ManualClock, MemoryBilling, MemoryReferrals, PLAN_PRICE, SequentialIds, TestTokens,
+    Credited, FakeStripe, ManualClock, MemoryBilling, MemoryReferrals, PLAN_PRICE, SequentialIds, TestTokens,
 };
 
 use weft_domain::{GitHubLogin, PlanStanding, Referral, ReferralStanding, TeamBilling, TeamId, reward_cents};
@@ -98,8 +98,7 @@ fn credits_on_first_paid_invoice_once_and_ignores_zero() {
     let referred = login("hubot");
     let code = weft_testkit::block_on(referrals.ensure_code(&referrer)).unwrap();
     let team = TeamId::own(&referred);
-    let row =
-        weft_testkit::block_on(referrals.attribute(Some(&code.code), &referred, &team)).unwrap().unwrap();
+    weft_testkit::block_on(referrals.attribute(Some(&code.code), &referred, &team)).unwrap().unwrap();
     let mut referred_billing = TeamBilling::new(team);
     referred_billing.customer = Some("cus_referred".into());
     weft_testkit::block_on(save(&billing, &referred_billing));
@@ -109,7 +108,7 @@ fn credits_on_first_paid_invoice_once_and_ignores_zero() {
     let awarded = weft_testkit::block_on(rewards.on_paid_invoice(&by("cus_referred", 500))).unwrap().unwrap();
     assert_eq!(awarded.amount_cents, reward_cents());
     assert_eq!(awarded.referrer_team, TeamId::own(&referrer));
-    assert_eq!(stripe.balance_credits().get(&row.id).cloned(), Some(awarded.stripe_balance_tx));
+    assert_eq!(stripe.balance_credits().into_values().collect::<Vec<_>>(), [awarded.stripe_balance_tx]);
     assert!(weft_testkit::block_on(rewards.on_paid_invoice(&by("cus_referred", 500))).unwrap().is_none());
     assert_eq!(stripe.balance_credits().len(), 1);
 }
@@ -173,9 +172,10 @@ fn finishes_a_credit_that_was_not_marked_with_the_amount_it_began_with() {
     let (store, billing, stripe, tokens, ids, clock) = world();
     let referral = hubot_signs_up(&store, (&tokens, &ids, &clock));
     let referrer = TeamId::own(&referral.referrer);
-    let customer = weft_testkit::block_on(stripe.ensure_customer(&referrer, None)).unwrap();
+    let customer = weft_testkit::block_on(stripe.make_customer(&referrer, None)).unwrap();
     weft_testkit::block_on(store.settle_award(&referral.id, 100, clock.now())).unwrap().unwrap();
-    let begun = weft_testkit::block_on(stripe.credit_balance(&customer, 100, &referral.id, "Weft")).unwrap();
+    let key = format!("{}-{customer}", referral.id);
+    let begun = weft_testkit::block_on(stripe.credit_balance(&customer, 100, &key, "Weft")).unwrap();
 
     let subscription = Some(paid_by(&stripe, &referral.referred_team));
     let invoice = PaidInvoice { subscription, amount_paid: 500, ..PaidInvoice::default() };
@@ -183,6 +183,28 @@ fn finishes_a_credit_that_was_not_marked_with_the_amount_it_began_with() {
     let awarded = weft_testkit::block_on(rewards.on_paid_invoice(&invoice)).unwrap().unwrap();
     assert_eq!((awarded.amount_cents, awarded.stripe_balance_tx), (100, begun));
     assert_eq!(stripe.credited().len(), 1);
+}
+
+/// The operator deleted the referrer's customer in Stripe's dashboard: every try was refused, and so was every later
+/// invoice's.
+#[test]
+fn a_referrer_whose_customer_was_deleted_is_credited_as_another_once() {
+    let (store, billing, stripe, tokens, ids, clock) = world();
+    let referral = hubot_signs_up(&store, (&tokens, &ids, &clock));
+    let referrer = TeamId::own(&referral.referrer);
+    let deleted = weft_testkit::block_on(stripe.make_customer(&referrer, None)).unwrap();
+    let kept = TeamBilling { customer: Some(deleted.clone()), ..TeamBilling::new(referrer.clone()) };
+    weft_testkit::block_on(save(&billing, &kept));
+    stripe.delete_customer(&deleted);
+
+    let subscription = Some(paid_by(&stripe, &referral.referred_team));
+    let invoice = PaidInvoice { subscription, amount_paid: 500, ..PaidInvoice::default() };
+    let rewards = ReferralRewards { referrals: &store, billing: &billing, stripe: &stripe, clock: &clock };
+    weft_testkit::block_on(rewards.on_paid_invoice(&invoice)).unwrap().unwrap();
+    assert!(weft_testkit::block_on(rewards.on_paid_invoice(&invoice)).unwrap().is_none(), "sent again");
+    let customer = weft_testkit::block_on(billing.billing(&referrer)).unwrap().unwrap().customer.unwrap();
+    assert_ne!(customer, deleted, "the one its next invoice goes to");
+    assert_eq!(stripe.credited(), [Credited { customer, cents: 500 }]);
 }
 
 #[test]

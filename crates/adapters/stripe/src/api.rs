@@ -53,9 +53,11 @@ impl Api {
         Self { base, key: key.to_owned(), plan_price: plan_price.to_owned(), http }
     }
 
-    /// The object Stripe answered, or why not: `NotFound` for what it has no record of (`what` names it),
-    /// `Refused` with Stripe's own message for any other refusal, `Unreachable` when it could not be asked, or when
-    /// its answer was lost or cut short on the way: what it did or said is then not known.
+    /// The object Stripe answered, or why not: `NotFound` for what it has no record of (`what` names it), `NoCustomer`
+    /// when that is the customer a call named, `Refused` with Stripe's own message for any other refusal,
+    /// `Unreachable` when it could not be asked, or when its answer was lost or cut short on the way: what it did or
+    /// said is then not known. That Stripe has no record of a thing is read from its error's code, never from a bare
+    /// 404, which a proxy between answers as well.
     pub(crate) fn call(&self, call: Call<'_>, path: &str, what: &str) -> Result<Value, BillingError> {
         let url = format!("{}{path}", self.base);
         let auth = format!("Bearer {}", self.key);
@@ -94,17 +96,33 @@ impl Api {
         match status {
             200..=299 => body
                 .map_err(|why| BillingError::Unreachable(format!("its answer did not arrive whole: {why}"))),
-            404 => Err(BillingError::NotFound(what.to_owned())),
-            400..=499 => Err(BillingError::Refused(message(body.ok(), status))),
-            _ => Err(BillingError::Unreachable(message(body.ok(), status))),
+            400..=499 => Err(refusal(body.as_ref().ok(), status, what)),
+            _ => Err(BillingError::Unreachable(message(body.as_ref().ok(), status))),
         }
     }
 }
 
+/// What a 4xx says. An id Stripe has no record of is its code `resource_missing`: a 404 for one in the path, and a 400
+/// for one in the form, where `param` says which.
+fn refusal(body: Option<&Value>, status: u16, what: &str) -> BillingError {
+    let error = |field: &str| body?.get("error")?.get(field)?.as_str();
+    let said = message(body, status);
+    if error("code") == Some("resource_missing") {
+        return match (error("param"), status) {
+            (Some("customer"), _) => BillingError::NoCustomer(said),
+            (_, 404) => BillingError::NotFound(what.to_owned()),
+            _ => BillingError::Refused(said),
+        };
+    }
+    if status == 404 && error("message").is_none() {
+        return BillingError::Unreachable(format!("{status} from something that is not Stripe"));
+    }
+    BillingError::Refused(said)
+}
+
 /// What Stripe said was wrong, in its own words; never the key, which it does not echo.
-fn message(body: Option<Value>, status: u16) -> String {
-    body.as_ref()
-        .and_then(|body| body.pointer("/error/message"))
+fn message(body: Option<&Value>, status: u16) -> String {
+    body.and_then(|body| body.pointer("/error/message"))
         .and_then(Value::as_str)
         .map_or_else(|| format!("Stripe answered {status}"), str::to_owned)
 }
