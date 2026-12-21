@@ -15,14 +15,11 @@ use axum::extract::Request;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::Response;
 
-use crate::output::FUNCTION_HEADER;
+use crate::names::{
+    FUNCTION_HEADER, MIDDLEWARE, MIDDLEWARE_NEXT, MIDDLEWARE_OVERRIDE, MIDDLEWARE_REQUEST, MIDDLEWARE_REWRITE,
+};
 use crate::proxy::plain as text;
 use crate::serve::Target;
-
-const NEXT: &str = "x-middleware-next";
-const REWRITE: &str = "x-middleware-rewrite";
-const OVERRIDE: &str = "x-middleware-override-headers";
-const REQUEST: &str = "x-middleware-request-";
 
 /// Headers of the middleware's answer that describe that answer alone, never the final one.
 const ITS_OWN: [&str; 8] = [
@@ -64,8 +61,8 @@ pub(crate) async fn call(target: &Target<'_>, function: &str, request: &mut Requ
     let uri = request.uri().clone();
     let answer = target.to_app(uri.path(), uri.query(), asked).await;
     let headers = answer.headers();
-    let rewrite = headers.get(REWRITE).and_then(|v| v.to_str().ok()).map(str::to_owned);
-    if rewrite.is_none() && headers.get(NEXT).is_none() {
+    let rewrite = headers.get(MIDDLEWARE_REWRITE).and_then(|v| v.to_str().ok()).map(str::to_owned);
+    if rewrite.is_none() && headers.get(MIDDLEWARE_NEXT).is_none() {
         return Said::Answered(without_its_own(answer));
     }
     let rewrite = match rewrite.map(|to| on_this_site(&to, target.host)) {
@@ -80,7 +77,7 @@ pub(crate) async fn call(target: &Target<'_>, function: &str, request: &mut Requ
     override_headers(headers, request.headers_mut());
     let kept = headers
         .iter()
-        .filter(|(name, _)| !name.as_str().starts_with("x-middleware-") && !ITS_OWN.contains(&name.as_str()))
+        .filter(|(name, _)| !name.as_str().starts_with(MIDDLEWARE) && !ITS_OWN.contains(&name.as_str()))
         .filter_map(|(name, value)| Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned())))
         .collect();
     Said::GoOn { rewrite, headers: kept }
@@ -89,7 +86,7 @@ pub(crate) async fn call(target: &Target<'_>, function: &str, request: &mut Requ
 /// The middleware's own answer, without the headers that steer the router.
 fn without_its_own(mut answer: Response) -> Response {
     let steering: Vec<HeaderName> =
-        answer.headers().keys().filter(|name| name.as_str().starts_with("x-middleware-")).cloned().collect();
+        answer.headers().keys().filter(|name| name.as_str().starts_with(MIDDLEWARE)).cloned().collect();
     for name in steering {
         answer.headers_mut().remove(name);
     }
@@ -111,9 +108,10 @@ fn on_this_site(to: &str, host: &str) -> Option<String> {
 /// The request headers the middleware set: with `x-middleware-override-headers`, the request keeps only those
 /// it lists (and its host and forwarding headers), each with the value it gave.
 fn override_headers(said: &HeaderMap, request: &mut HeaderMap) {
-    let listed: Option<Vec<String>> = said.get(OVERRIDE).and_then(|v| v.to_str().ok()).map(|list| {
-        list.split(',').map(|name| name.trim().to_ascii_lowercase()).filter(|n| !n.is_empty()).collect()
-    });
+    let listed: Option<Vec<String>> =
+        said.get(MIDDLEWARE_OVERRIDE).and_then(|v| v.to_str().ok()).map(|list| {
+            list.split(',').map(|name| name.trim().to_ascii_lowercase()).filter(|n| !n.is_empty()).collect()
+        });
     if let Some(listed) = &listed {
         let kept = |name: &str| {
             listed.iter().any(|l| l == name) || name == "host" || name.starts_with("x-forwarded-")
@@ -124,7 +122,7 @@ fn override_headers(said: &HeaderMap, request: &mut HeaderMap) {
         }
     }
     for (name, value) in said {
-        let Some(set) = name.as_str().strip_prefix(REQUEST) else { continue };
+        let Some(set) = name.as_str().strip_prefix(MIDDLEWARE_REQUEST) else { continue };
         let allowed = listed.as_ref().is_none_or(|listed| listed.iter().any(|l| l == set));
         if let (true, Ok(set)) = (allowed, HeaderName::try_from(set)) {
             request.insert(set, value.clone());
@@ -151,7 +149,7 @@ mod tests {
     #[test]
     fn keeps_only_the_request_headers_the_middleware_lists() {
         let mut said = HeaderMap::new();
-        said.insert(OVERRIDE, HeaderValue::from_static("x-greeting, accept"));
+        said.insert(MIDDLEWARE_OVERRIDE, HeaderValue::from_static("x-greeting, accept"));
         said.insert("x-middleware-request-x-greeting", HeaderValue::from_static("hello"));
         said.insert("x-middleware-request-cookie", HeaderValue::from_static("smuggled=1"));
         let mut request = HeaderMap::new();

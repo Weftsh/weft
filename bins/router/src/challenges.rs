@@ -13,8 +13,8 @@ use axum::response::{IntoResponse, Response};
 
 use crate::https::Secure;
 use crate::moving;
+use crate::names::CHALLENGE_SENT_ON;
 use crate::proxy::Via;
-use crate::spread_on::CHALLENGE_SENT_ON;
 use crate::state::RouterState;
 
 /// Where an ACME authority asks for its HTTP-01 answers.

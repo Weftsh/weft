@@ -1,6 +1,6 @@
 //! Forwarding a request to the app that serves it, on this server, or to the router it moved to, and its answer
-//! back; and a connection the visitor and the app agree to switch to another protocol (a WebSocket), joined end to
-//! end for as long as both keep it open.
+//! back; and a connection the visitor and the app agree to switch to a WebSocket, joined end to end for as long as both
+//! keep it open.
 
 use std::net::IpAddr;
 
@@ -15,6 +15,7 @@ use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::{TokioExecutor, TokioIo};
 
+use crate::entry::{self, WebSocket, off_the_connection};
 use crate::opening::Paced;
 
 /// One connection pool for every app on the server.
@@ -28,18 +29,6 @@ pub(crate) fn client() -> AppClient {
     connector.set_nodelay(true);
     Client::builder(TokioExecutor::new()).build(Paced::new(connector))
 }
-
-/// Headers that describe one connection, not the request: never passed on (RFC 9110, section 7.6.1).
-const HOP_BY_HOP: [&str; 8] = [
-    "connection",
-    "keep-alive",
-    "proxy-authenticate",
-    "proxy-authorization",
-    "te",
-    "trailer",
-    "transfer-encoding",
-    "upgrade",
-];
 
 /// Where a request goes on to.
 pub(crate) enum Via<'a> {
@@ -99,22 +88,22 @@ pub(crate) async fn forward<H: Held>(
         return plain(StatusCode::BAD_REQUEST, "That path cannot be passed on.");
     };
     let (mut parts, body) = request.into_parts();
-    // A switch of protocol is the one hop-by-hop thing passed on: both ends must agree to it.
-    let switch = switch_asked(&parts.headers);
-    let visitor_side = switch.as_ref().and_then(|_| parts.extensions.remove::<OnUpgrade>());
+    // A WebSocket is the one hop-by-hop thing passed on: both ends must agree to it.
+    let websocket = parts.extensions.remove::<WebSocket>().is_some();
+    let visitor_side = parts.extensions.remove::<OnUpgrade>().filter(|_| websocket);
     // Apps are spoken to in HTTP/1.1, and visitors answered in their own version, whatever the app replies in.
     let visitor_version = parts.version;
     parts.version = Version::HTTP_11;
     parts.uri = uri;
-    strip_hop_by_hop(&mut parts.headers);
+    // What the visitor's connection asked for is off already (`entry`); nothing the build put there is the router's.
+    off_the_connection(&mut parts.headers, |_| true);
     if to_app {
         crate::preview::strip_credentials(&mut parts.headers);
     }
-    // A visitor on HTTP/2 names the host in the request line alone; HTTP/1.1 needs it in a header.
+    // A request a visitor made names its host already; HTTP/1.1 needs it in one of the router's own too.
     parts.headers.entry(header::HOST).or_insert(host_header);
-    if let Some(protocol) = &switch {
-        parts.headers.insert(header::CONNECTION, HeaderValue::from_static("upgrade"));
-        parts.headers.insert(header::UPGRADE, protocol.clone());
+    if websocket {
+        switch_to_a_websocket(&mut parts.headers);
     }
     let forwarded = [
         ("x-forwarded-host", Some(host.to_owned())),
@@ -139,21 +128,22 @@ pub(crate) async fn forward<H: Held>(
         Err(error) => return not_answering(host, whom, said, &error),
     };
     held.answered();
-    if answer.status() == StatusCode::SWITCHING_PROTOCOLS
-        && let (Some(visitor_side), Some(protocol)) = (visitor_side, switch)
-    {
+    if answer.status() == StatusCode::SWITCHING_PROTOCOLS {
+        // To nothing else, and to nobody who did not ask: what followed would be neither's.
+        let Some(visitor_side) = visitor_side.filter(|_| entry::names_a_websocket(answer.headers())) else {
+            return not_answering(host, whom, said, "it switched to a protocol it was not asked for");
+        };
         let app_side = hyper::upgrade::on(&mut answer);
         tokio::spawn(join(visitor_side, app_side, held));
         let (mut parts, _) = answer.into_parts();
         parts.version = visitor_version;
-        strip_hop_by_hop(&mut parts.headers);
-        parts.headers.insert(header::CONNECTION, HeaderValue::from_static("upgrade"));
-        parts.headers.insert(header::UPGRADE, protocol);
+        off_the_connection(&mut parts.headers, |_| false);
+        switch_to_a_websocket(&mut parts.headers);
         return Response::from_parts(parts, Body::empty());
     }
     let (mut parts, body) = answer.into_parts();
     parts.version = visitor_version;
-    strip_hop_by_hop(&mut parts.headers);
+    off_the_connection(&mut parts.headers, |_| false);
     Response::from_parts(
         parts,
         Body::new(body.map_frame(move |frame| {
@@ -163,15 +153,10 @@ pub(crate) async fn forward<H: Held>(
     )
 }
 
-/// The protocol a request asks to switch to (`Upgrade`, with `Connection: upgrade`), if it asks.
-fn switch_asked(headers: &HeaderMap) -> Option<HeaderValue> {
-    let asks = headers
-        .get_all(header::CONNECTION)
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|value| value.split(','))
-        .any(|token| token.trim().eq_ignore_ascii_case("upgrade"));
-    asks.then(|| headers.get(header::UPGRADE).cloned()).flatten()
+/// Says of the connection that it switches to a WebSocket, as a request for one and the answer that agrees both do.
+fn switch_to_a_websocket(headers: &mut HeaderMap) {
+    headers.insert(header::CONNECTION, HeaderValue::from_static("upgrade"));
+    headers.insert(header::UPGRADE, HeaderValue::from_static(entry::WEBSOCKET));
 }
 
 /// An error and every error under it, as one line.
@@ -199,19 +184,6 @@ async fn join<H>(visitor: OnUpgrade, app: OnUpgrade, held: H) {
     // Either end going away is how a socket ends; there is nobody to tell.
     let _closed = tokio::io::copy_bidirectional(&mut visitor, &mut app).await;
     drop(held);
-}
-
-/// Removes the hop-by-hop headers, and any the `Connection` header names.
-fn strip_hop_by_hop(headers: &mut HeaderMap) {
-    let named: Vec<String> = headers
-        .get_all(header::CONNECTION)
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|value| value.split(',').map(|name| name.trim().to_ascii_lowercase()))
-        .collect();
-    for name in HOP_BY_HOP.iter().copied().map(str::to_owned).chain(named) {
-        headers.remove(name.as_str());
-    }
 }
 
 pub(crate) fn plain(status: StatusCode, message: &str) -> Response {

@@ -16,12 +16,9 @@ use axum::response::Response;
 use weft_contracts::HostRoute;
 
 use crate::load::Matched;
+use crate::names::CHALLENGE_SENT_ON;
 use crate::proxy::plain as text;
 use crate::state::RouterState;
-
-/// Marks an authority's challenge another of the app's routers sent on here, which goes no further: forged, it only
-/// keeps a challenge where it landed.
-pub(crate) const CHALLENGE_SENT_ON: &str = "x-weft-challenge-sent-on";
 
 /// The answer for a request whose host is `route`'s, matched to its app here: from another of the app's servers when
 /// this router's own replicas cannot serve it now and one of those servers takes it, else from this one; and whether

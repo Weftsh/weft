@@ -16,6 +16,7 @@ use weft_contracts::{LOCAL_KEY_FILE, LOCAL_KEY_HEADER, RoutingTable};
 use weft_domain::cloudflare::{CONNECTING_IP, is_cloudflare, visitor_named_by_cloudflare};
 use weft_domain::{Firewall, IpNet, canonical, client_address};
 
+use crate::names::FORWARDED_FOR;
 use crate::proxy::plain as text;
 use crate::smoke::Smoke;
 use crate::state::RouterState;
@@ -31,7 +32,7 @@ pub(crate) fn note_visitor(request: &mut Request, trusted: &[IpNet]) {
         return;
     };
     let forwarded: Vec<&str> =
-        request.headers().get_all("x-forwarded-for").iter().filter_map(|v| v.to_str().ok()).collect();
+        request.headers().get_all(FORWARDED_FOR).iter().filter_map(|v| v.to_str().ok()).collect();
     let visitor = client_address(peer, &forwarded, trusted);
     request.extensions_mut().insert(Visitor(visitor));
 }
