@@ -659,6 +659,10 @@ down gets paid for again.
   `weft-features-late-*` folder: `an_agent_that_never_stops_is_named` left its reaper in the process-wide
   `LATE` list, and without nextest every lib test shares one process. Stop the agent and drain `LATE` at
   the end of that test (`late_tests.rs`).
+- `install::apt_tests` failed with "pasta … does not acknowledge TCP keep-alives" or `dpkg` needing root:
+  the step those tests extract once ended at `tmp="$(mktemp -d)"`, and decision 0202 put `pasta_keeps_tcp_alive`
+  (and pasta's AppArmor) in that range, so the apt mock hit the real host. Cut the step at `pasta_keeps_tcp_alive`;
+  keepalive and AppArmor have their own tests.
 
 ## Map
 

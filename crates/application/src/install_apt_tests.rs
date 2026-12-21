@@ -208,14 +208,18 @@ fn install_packages(system: (&str, &str), policy: &str) -> Installed {
     let dir = TempDir::new("install-packages");
     let (apt, os_release) = (dir.path().join("apt"), dir.path().join("os-release"));
     std::fs::write(&os_release, format!("ID={}\nVERSION_CODENAME={}\n", system.0, system.1)).unwrap();
-    let step = script[at(&script, "# needrestart")..at(&script, "tmp=\"$(mktemp -d)\"")]
+    // Through archive_packages only: pasta_keeps_tcp_alive (decision 0202) and pasta's AppArmor step touch the
+    // real host and are held by their own tests, not this apt mock.
+    let step = script[at(&script, "# needrestart")..at(&script, "pasta_keeps_tcp_alive")]
         .replace("criu_package /etc/apt ", &format!("criu_package {} ", apt.display()))
         .replace("/etc/os-release", &os_release.display().to_string());
     assert!(
         step.contains(&format!("criu_package {} ", apt.display()))
             && !step.contains("/etc/apt")
-            && !step.contains("/etc/os-release"),
-        "the step is the test's own, never the machine's: {step}"
+            && !step.contains("/etc/os-release")
+            && !step.contains("pasta_keeps_tcp_alive")
+            && step.contains("archive_packages"),
+        "the step is the test's own apt run, never the machine's pasta upgrade: {step}"
     );
     let programs = [
         (
