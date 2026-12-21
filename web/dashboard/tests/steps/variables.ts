@@ -2,6 +2,8 @@
 // a project's variables (decision 0200). Values are never revealed in the browser.
 
 import { mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
@@ -9,6 +11,9 @@ import { createBdd } from "playwright-bdd";
 import { asOperator, buildEverything, reveal, test } from "./fixtures.ts";
 
 const { Given, When, Then } = createBdd(test);
+
+/** Screenshots for visual checks: use tmpdir (Cursor VM artifact dirs fail with EACCES on CI). */
+const artifactsDir = () => process.env.WEFT_ARTIFACTS_DIR?.trim() || join(tmpdir(), "weft-dashboard-artifacts");
 
 interface EnvList {
   readonly variables: readonly {
@@ -214,7 +219,7 @@ Then("nothing scrolls sideways at the variables widths", async ({ page }) => {
 });
 
 When("I capture the variables screen as {string}", async ({ page }, name: string) => {
-  const dir = "/opt/cursor/artifacts";
+  const dir = artifactsDir();
   mkdirSync(dir, { recursive: true });
   for (const width of [1280, 375] as const) {
     await page.setViewportSize({ width, height: 900 });

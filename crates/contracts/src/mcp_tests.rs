@@ -53,6 +53,7 @@ fn lists_one_tool_per_operation_with_its_inputs() {
             .unwrap_or_else(|| panic!("no tool for {}", op.id));
         let required: Vec<&str> = op.inputs.iter().filter(|i| i.required).map(|i| i.name).collect();
         assert_eq!(tool["inputSchema"]["required"], json!(required), "{}", op.id);
+        assert!(tool["annotations"]["readOnlyHint"].is_boolean(), "{} annotations", op.id);
         for input in op.inputs {
             let kind = if input.flag { "boolean" } else { "string" };
             assert_eq!(
@@ -62,6 +63,47 @@ fn lists_one_tool_per_operation_with_its_inputs() {
             );
         }
     }
+}
+
+#[test]
+fn keyless_surface_lists_only_keyless_tools() {
+    let reply = match step_on(
+        &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).to_string(),
+        Surface::Keyless,
+    ) {
+        Step::Answer(answer) => answer,
+        other => panic!("expected answer, got {other:?}"),
+    };
+    let tools = reply["result"]["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), crate::keyless_mcp::KEYLESS_TOOLS.len());
+    assert!(tools.iter().all(|t| t["annotations"]["readOnlyHint"] == true));
+}
+
+#[test]
+fn http_surface_lists_operations_only() {
+    let reply =
+        match step_on(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).to_string(), Surface::Http)
+        {
+            Step::Answer(answer) => answer,
+            other => panic!("expected answer, got {other:?}"),
+        };
+    let tools = reply["result"]["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), OPERATIONS.len());
+}
+
+#[test]
+fn keyless_surface_yields_call_for_management_tools_before_input_checks() {
+    let Step::Call(call) = step_on(
+        &json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "create_project", "arguments": {}}
+        })
+        .to_string(),
+        Surface::Keyless,
+    ) else {
+        panic!("expected Call so the transport can answer 401");
+    };
+    assert_eq!(call.op.id, "projects.create");
 }
 
 #[test]

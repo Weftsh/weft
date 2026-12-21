@@ -233,7 +233,7 @@ pub use dns_challenge::{
     CHALLENGE_LABEL, ChallengeChange, Challenges, challenge_changes, challenge_name, is_challenge_name,
     is_challenge_value,
 };
-pub use domain_record::{DnsRecord, Production, RecordType, points_by_address, records_for};
+pub use domain_record::{DnsRecord, Production, RecordType, name_in_zone, points_by_address, records_for};
 pub use domain_status::{DomainStatus, Pointing, Resolved, can_have_public_certificate, pointing, to_ask};
 pub use edge::{EdgeRecord, Unfit};
 pub use env::{EnvError, EnvName, EnvTarget, MAX_ENV_VALUE_LEN, check_env_value};

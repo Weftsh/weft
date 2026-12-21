@@ -25,6 +25,7 @@ pub mod failover;
 mod fixtures;
 mod github;
 mod github_app;
+mod github_settings;
 mod http;
 mod idempotency;
 mod importer;

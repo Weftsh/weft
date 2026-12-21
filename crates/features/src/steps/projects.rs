@@ -171,6 +171,7 @@ fn config(address: std::net::SocketAddr, open_sign_up: bool) -> Config {
         secret_key: None,
         github_webhook_secret: Some(WEBHOOK_SECRET.to_owned()),
         public_url: format!("http://{address}"),
+        mcp_url: None,
         github_app: None,
         weft_app: None,
         releases_url: "https://releases.weft.test".to_owned(),

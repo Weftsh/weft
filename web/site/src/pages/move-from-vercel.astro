@@ -54,6 +54,9 @@ import "../styles/home.css";
     </table>
   </section>
 
+  <p class="wrap related-starter">
+    Starting fresh instead? Clone the <a href="/starter">Nx monorepo starter</a>.
+  </p>
   <p class="wrap related-hygiene">
     On servers you own, Weft also surfaces{" "}
     <a class="link" href={PAGES.hygiene.path}>
@@ -66,6 +69,17 @@ import "../styles/home.css";
 </Base>
 
 <style>
+  .related-starter {
+    margin: 0 auto;
+    padding-bottom: 8px;
+    color: var(--muted);
+    font-size: 16px;
+  }
+
+  .related-starter a {
+    color: var(--clay-ink);
+  }
+
   .related-hygiene {
     margin: 0 auto;
     padding-bottom: clamp(48px, 6vw, 72px);

@@ -1,5 +1,6 @@
 //! Keyless marketing tools on weft.sh (`POST /api/tools/*`), served by this control plane and
-//! proxied from Caddy on the marketing host. No credential; CORS open; IP rate-limited.
+//! proxied from Caddy on the marketing host (and from `mcp.weft.sh` for MCP keyless tools,
+//! decision 0213). No credential; CORS open; IP rate-limited.
 
 mod dockerfile_gen;
 mod domain_advice;
@@ -30,7 +31,7 @@ pub(super) const NEXTJS_DOCKERFILE: &str = "/api/tools/nextjs-dockerfile";
 
 const ALLOW_HEADERS: &str = "content-type, x-weft-tool-source";
 
-/// Routes for keyless weft.sh tools (no token).
+/// Routes for keyless weft.sh / mcp.weft.sh tools (no token).
 pub(super) fn routes<S: Stores>() -> Router<AppState<S>> {
     Router::new()
         .route(
@@ -101,6 +102,15 @@ fn json_response(status: StatusCode, body: impl Serialize, extra: &[(&str, &str)
 enum ToolSource {
     AgentApi,
     WebWidget,
+    McpKeyless,
+}
+
+fn source_label(source: ToolSource) -> &'static str {
+    match source {
+        ToolSource::WebWidget => "web-widget",
+        ToolSource::AgentApi => "agent-api",
+        ToolSource::McpKeyless => "mcp-keyless",
+    }
 }
 
 fn tool_source(headers: &HeaderMap) -> ToolSource {
@@ -110,6 +120,7 @@ fn tool_source(headers: &HeaderMap) -> ToolSource {
         .map(|s| s.trim().to_ascii_lowercase());
     match header.as_deref() {
         Some("web-widget") => ToolSource::WebWidget,
+        Some("mcp-keyless") => ToolSource::McpKeyless,
         _ => ToolSource::AgentApi,
     }
 }
