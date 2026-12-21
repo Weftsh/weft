@@ -354,24 +354,10 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           TAG: ${{ contains(inputs.version, '-') && 'next' || 'latest' }}
         # A rehearsal packs and checks what would go out and sends nothing, provenance included.
-        # A 404 on the scoped package means the @weft org is not yet claimed on npm: the GitHub release
-        # already stands (decision 0105); warn and leave the run green so release is not red for npm alone.
+        # Any npm failure (including E404) fails this job; NPM_TOKEN / the @weft org must be set up to publish.
         run: |
-          set +e
           if [ "$REHEARSE" = true ]; then
-            out=$(npm publish --dry-run --access public --tag "$TAG" 2>&1)
-            status=$?
+            npm publish --dry-run --access public --tag "$TAG"
           else
-            out=$(npm publish --provenance --access public --tag "$TAG" 2>&1)
-            status=$?
+            npm publish --provenance --access public --tag "$TAG"
           fi
-          set -e
-          printf '%s\n' "$out"
-          if [ "$status" -eq 0 ]; then
-            exit 0
-          fi
-          if printf '%s\n' "$out" | grep -qE 'E404|404 Not Found'; then
-            echo "::warning::@weft/app could not be published (npm 404: create the @weft org on npmjs.com and grant NPM_TOKEN publish). The GitHub release stands."
-            exit 0
-          fi
-          exit "$status"

@@ -34,10 +34,9 @@ dramatically without dropping a gate, a signature check, or the ruleset that req
 - **`vars.WEFT_LINUX_RUNNER`** (repository or org) selects the Linux runner label for CI, Heavy, Release (Linux
   targets), Deploy, vendors, build-time, pebble and CLA. Empty means `ubuntu-latest`. Arm and macOS jobs keep
   their own labels. Lundin can flip Blacksmith (or any larger runner) on or off without editing workflows.
-- **npm `@weft/app` 404 is soft.** Release run 50834549603 published the GitHub release, then `npm publish` got
-  `E404` because the `@weft` scope is not claimed on the registry. The job still packs, typechecks and tests; on
-  404 it warns and exits 0 so the release run is not red for npm alone. Any other npm error still fails the job.
-  Creating the org and granting `NPM_TOKEN` publish rights is an operator step, not a code gate.
+- **`WEFT_BIN_DIR` checks every requested binary**, including extras named with `--also` (e.g. `weft-load` for the
+  load suite): the prebuilt path verifies each name is present and executable, same as the local build path would
+  produce. `tools/lib/prebuilt-bins_test.sh` holds that.
 
 ## Baseline (2026-12-21, `ubuntu-latest`)
 
@@ -45,7 +44,7 @@ dramatically without dropping a gate, a signature check, or the ruleset that req
 | --- | --- | --- | --- |
 | CI (`ci.yml`) | 50865935722 | 15.2 m | one `gates` job 14.8 m (tests ~330 s, dashboard ~231 s, site ~97 s, clippy ~57 s) |
 | Heavy | 50865988584 | 12.4 m | load 12.2 m; conformance shards 8–12 m each (each rebuilding); upgrade 7.7 m |
-| Release | 50834549603 | ~9.8 m | musl x86_64 8.7 m, musl arm64 7.2 m; npm failed E404 after publish |
+| Release | 50834549603 | ~9.8 m | musl x86_64 8.7 m, musl arm64 7.2 m |
 | Deploy | typical | ~15 m | serial Node + musl after waiting on serial main CI |
 
 Expected after this change (same gates, same runners): CI wall ≈ longest leg (~8–12 m rust with coverage) instead of

@@ -5,7 +5,7 @@
 #   # shellcheck source=tools/lib/prebuilt-bins.sh
 #   . "$ROOT/tools/lib/prebuilt-bins.sh"
 #   B=$(weft_release_bins weft-control-plane weft-agent weft-router weft)
-# Optional extra packages for the build path only: weft_release_bins --also weft-load -- weft-control-plane ...
+# Optional extras (verified on the prebuilt path too): weft_release_bins --also weft-load -- weft-control-plane ...
 weft_release_bins() {
   local also=() bins=()
   while [ $# -gt 0 ]; do
@@ -18,7 +18,7 @@ weft_release_bins() {
   bins+=("$@")
   if [ -n "${WEFT_BIN_DIR:-}" ]; then
     local bin
-    for bin in "${bins[@]}"; do
+    for bin in "${bins[@]}" "${also[@]}"; do
       [ -x "$WEFT_BIN_DIR/$bin" ] || {
         echo "WEFT_BIN_DIR=$WEFT_BIN_DIR is missing executable $bin" >&2
         return 1
