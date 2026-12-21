@@ -9,10 +9,12 @@ Feature: The dashboard: a project's settings
   --build-command` and the rest set them, fill what vercel.json leaves unset (decision 0098), from its next build.
   The tab also says when the project's apps freeze once nobody
   opens them, and a member changes it for previews and for production apart, as `weft projects update
-  --freeze-previews --freeze-production` does, at once (decision 0051). Last, it says when production's own key
-  (`WEFT_TOKEN`) was rotated and whether production's app holds the key now in use, as `weft app-key show` does; a
-  member who thinks it leaked rotates it, after typing the project's name, as `weft app-key rotate` does: the old key
-  is refused at once, and production is deployed again so its app is given the new one (decision 0187).
+  --freeze-previews --freeze-production` does, at once (decision 0051). It says whether branch previews deploy on
+  push, and a member turns them off or on as `weft projects update --branch-previews` does, at once. Last, it says
+  when production's own key (`WEFT_TOKEN`) was rotated and whether production's app holds the key now in use, as
+  `weft app-key show` does; a member who thinks it leaked rotates it, after typing the project's name, as
+  `weft app-key rotate` does: the old key is refused at once, and production is deployed again so its app is given
+  the new one (decision 0187).
 
   Background:
     Given octocat is a member of the team
@@ -112,6 +114,19 @@ Feature: The dashboard: a project's settings
     And the API says "node-pin" sets no build settings of its own
     And axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
+
+  Scenario: A member turns branch previews off, then on again
+    Given the team has a project "previewed" from "acme/previewed"
+    When I open the settings of "previewed" signed in as "octocat"
+    Then the line "Branch previews" says "On: every other branch gets a preview on push."
+    When I turn off branch previews
+    Then the line "Branch previews" says "Off: only main deploys on push."
+    And the API says "previewed" has branch previews off
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+    When I turn on branch previews
+    Then the line "Branch previews" says "On: every other branch gets a preview on push."
+    And the API says "previewed" has branch previews on
 
   Scenario: A member keeps previews on, then leaves them to Weft again
     Given the team has a project "idle" from "acme/idle"

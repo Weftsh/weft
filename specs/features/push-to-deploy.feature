@@ -132,3 +132,14 @@ Feature: Deploy on push
     And the server takes its next job
     Then the server built it and reported back
     And production serves the latest deployment
+
+  Scenario: Branch previews off skips a non-production push and still deploys main
+    Given I ran `weft projects update shop --branch-previews off`
+    And a server is connected
+    When GitHub delivers a push of "feature/login" at commit "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d" to acme/shop
+    Then GitHub's delivery is accepted
+    And shop has 0 deployments
+    And `weft activity` says once "skipped a push to feature/login of shop"
+    When GitHub delivers a push of "main" at commit "2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e" to acme/shop
+    And the server takes its next job
+    Then production serves the latest deployment

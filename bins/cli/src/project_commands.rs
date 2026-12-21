@@ -41,6 +41,7 @@ pub(crate) fn projects(client: &Client, command: ProjectsCommand) -> Result<Done
             dev_command,
             dockerfile_path,
             node_version,
+            branch_previews_enabled,
         } => {
             let update = UpdateProject {
                 root_directory,
@@ -53,12 +54,14 @@ pub(crate) fn projects(client: &Client, command: ProjectsCommand) -> Result<Done
                 dev_command,
                 dockerfile_path,
                 node_version,
+                branch_previews_enabled,
             };
             let changed = done::Changed {
                 next_deploy: update.root_directory.is_some()
                     || update.production_branch.is_some()
                     || !update.build_changes().is_empty(),
                 freeze: update.freeze_previews.is_some() || update.freeze_production.is_some(),
+                branch_previews: update.branch_previews_enabled.is_some(),
             };
             let updated = client.put(&format!("/v1/projects/{}", segment(&name)), &update);
             updated.map(|project| Done::Updated(project, changed))

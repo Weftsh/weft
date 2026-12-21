@@ -96,6 +96,13 @@ pub trait ProjectStore: Send + Sync {
         branch: &str,
     ) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
 
+    /// Whether non-production branch pushes create preview deployments; false for a project it does not have.
+    fn set_branch_previews_enabled(
+        &self,
+        project: &ProjectId,
+        enabled: bool,
+    ) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
+
     fn set_access(
         &self,
         project: &ProjectId,

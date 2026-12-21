@@ -329,8 +329,7 @@ pub enum ProjectsCommand {
         #[arg(long = "node-version")]
         node_version: Option<String>,
     },
-    /// Change a project's settings: where it lives, its production branch and its build settings apply from its next
-    /// deploy, when it freezes at once
+    /// Change a project's settings (root, branch, build, freeze, branch previews)
     Update {
         /// The project's name
         name: String,
@@ -352,21 +351,21 @@ pub enum ProjectsCommand {
         /// The project's own build command, used where the repository's vercel.json sets none; "" clears it
         #[arg(long)]
         build_command: Option<String>,
-        /// The project's own output directory, inside the project's, used where the repository's vercel.json sets
-        /// none; "" clears it
+        /// The project's own output directory, inside the project's, used where vercel.json sets none; "" clears it
         #[arg(long)]
         output_directory: Option<String>,
-        /// The project's own development command for weft dev, used where the repository's vercel.json sets none;
-        /// "" clears it
+        /// The project's own development command for weft dev, used where vercel.json sets none; "" clears it
         #[arg(long)]
         dev_command: Option<String>,
-        /// Relative Dockerfile path inside the project (such as ci_cd/Dockerfile), or `none` to skip root
-        /// Dockerfile detection and use native framework detection; "" clears it
+        /// Relative Dockerfile path, or `none` to skip root Dockerfile detection; "" clears it
         #[arg(long = "dockerfile", alias = "dockerfile-path")]
         dockerfile_path: Option<String>,
         /// Node version for builds; `auto` or "" clears to auto-detect (repo pin, else Node 22 LTS)
         #[arg(long = "node-version")]
         node_version: Option<String>,
+        /// Whether non-production branches create preview deployments: on or off
+        #[arg(long = "branch-previews", value_name = "on|off")]
+        branch_previews_enabled: Option<String>,
     },
     /// List the team's projects
     List,

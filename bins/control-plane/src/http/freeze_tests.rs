@@ -43,6 +43,34 @@ async fn tells_routers_when_each_environment_freezes_and_custom_domains_freeze_w
 }
 
 #[tokio::test]
+async fn turns_branch_previews_off_and_on_again() {
+    let (app, _) = project_with_builds(&[("main", true)]).await;
+    let (_, shop) = authed(&app, Method::GET, "/v1/projects/shop", None).await;
+    assert_eq!(shop["branch_previews_enabled"], true);
+
+    let (status, shop) =
+        authed(&app, Method::PUT, "/v1/projects/shop", Some(json!({"branch_previews_enabled": "off"}))).await;
+    assert_eq!(status, StatusCode::OK, "{shop}");
+    assert_eq!(shop["branch_previews_enabled"], false);
+
+    let (status, refused) =
+        authed(&app, Method::PUT, "/v1/projects/shop", Some(json!({"branch_previews_enabled": "maybe"})))
+            .await;
+    assert_eq!(
+        (status, refused["code"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("invalid_input")),
+        "{refused}"
+    );
+    let (_, shop) = authed(&app, Method::GET, "/v1/projects/shop", None).await;
+    assert_eq!(shop["branch_previews_enabled"], false, "a bad value leaves it as it was");
+
+    let (status, shop) =
+        authed(&app, Method::PUT, "/v1/projects/shop", Some(json!({"branch_previews_enabled": "on"}))).await;
+    assert_eq!(status, StatusCode::OK, "{shop}");
+    assert_eq!(shop["branch_previews_enabled"], true);
+}
+
+#[tokio::test]
 async fn refuses_a_freeze_it_cannot_read_and_moves_nothing() {
     let (app, _) = project_with_builds(&[("main", true)]).await;
     let change = json!({"root_directory": "web", "freeze_previews": "0"});

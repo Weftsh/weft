@@ -5,13 +5,15 @@
 // `--production-branch` set them, both from the project's next deploy, changed in place. What a build runs comes from
 // vercel.json in that folder, or the framework Weft finds there, and the project's own build settings fill what
 // vercel.json leaves unset (decision 0098, build-settings.tsx); each deploy lists what it did not apply. Then when the
-// project's apps freeze once nobody opens them, changed at once (freeze.tsx), and last production's own key, rotated
-// when it leaked (decision 0187, production-key.tsx). Under that, the project is deleted, after typing its name, as
-// `weft projects delete` does (decision 0193, delete-project.tsx).
+// project's apps freeze once nobody opens them, changed at once (freeze.tsx), whether branch previews deploy on push
+// (branch-previews.tsx), and last production's own key, rotated when it leaked (decision 0187, production-key.tsx).
+// Under that, the project is deleted, after typing its name, as `weft projects delete` does (decision 0193,
+// delete-project.tsx).
 
 import { call, type Project } from "@weft/sdk";
 import { Words } from "@weft/ui";
 
+import { BranchPreviews } from "./branch-previews.tsx";
 import { BuildSettings } from "./build-settings.tsx";
 import { buildsWith } from "./build-words.ts";
 import { FreezeSettings } from "./freeze.tsx";
@@ -68,6 +70,7 @@ function ProductionBranch({ project, onSaved }: { project: Project; onSaved: () 
 
 export function Settings({ project, onChanged }: { project: Project; onChanged: () => void }) {
   const root = project.root_directory;
+  const branchPreviews = project.branch_previews_enabled !== false;
   return (
     <ul aria-label="Settings" className="divide-y divide-border rounded-lg border border-border bg-card">
       <Setting
@@ -77,6 +80,19 @@ export function Settings({ project, onChanged }: { project: Project; onChanged: 
       >
         <ProductionBranch project={project} onSaved={onChanged} />
       </Setting>
+      <Setting
+        label="Branch previews"
+        state={
+          <Words
+            text={
+              branchPreviews
+                ? "On: every other branch gets a preview on push."
+                : `Off: only \`${project.production_branch}\` deploys on push.`
+            }
+          />
+        }
+        action={<BranchPreviews project={project} onChanged={onChanged} />}
+      />
       <Setting
         label="Root directory"
         state={<Words text={root ? `\`${root}\`` : "The repository's root"} />}

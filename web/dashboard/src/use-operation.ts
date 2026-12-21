@@ -9,6 +9,8 @@ import { ApiError, call, type Inputs, type SessionOperationId } from "@weft/sdk"
 import type { Outputs } from "@weft/sdk";
 import { useCallback, useEffect, useState } from "react";
 
+import { report } from "../errors/client-errors.ts";
+
 export interface Read<T> {
   readonly data?: T;
   readonly error?: ApiError;
@@ -16,10 +18,24 @@ export interface Read<T> {
   readonly reload: () => void;
 }
 
+/** Whether this refusal is a connection / gateway failure worth reporting after retries are spent. */
+function isConnectionFailure(error: ApiError): boolean {
+  return error.status === 0 || error.status === 502 || error.status === 503 || error.status === 504;
+}
+
 /** An `ApiError` for whatever a call threw: the API's refusal, or the network's failure in words. */
 export function asApiError(error: unknown): ApiError {
-  if (error instanceof ApiError) return error;
-  return new ApiError(0, "unavailable", "the control plane did not answer: check your connection and try again");
+  if (error instanceof ApiError) {
+    if (isConnectionFailure(error)) report(error);
+    return error;
+  }
+  const unavailable = new ApiError(
+    0,
+    "unavailable",
+    "the control plane did not answer: check your connection and try again",
+  );
+  report(unavailable);
+  return unavailable;
 }
 
 /** A preload shares a read started this recently, so pointing at a link again and again reads once. */

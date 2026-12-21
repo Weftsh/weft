@@ -20,6 +20,7 @@ pub fn project(id: &str, team: &str, name: &str) -> Project {
         freeze: weft_domain::FreezePolicy::default(),
         firewall: weft_domain::Firewall::default(),
         production_branch: "main".to_owned(),
+        branch_previews_enabled: true,
         imported_from: None,
         build: Default::default(),
         created_at: Timestamp::from_millis(1),
@@ -157,6 +158,18 @@ pub async fn keeps_who_may_open_a_project(store: &impl ProjectStore) {
     let found = store.find(&team("team_a"), &slug("shop")).await.unwrap().unwrap();
     assert_eq!(found.access, private, "kept private");
     assert!(store.list(&team("team_a")).await.unwrap()[0].access.private, "listed private too");
+}
+
+pub async fn keeps_whether_branch_previews_deploy(store: &impl ProjectStore) {
+    let shop = project("prj_1", "team_a", "shop");
+    store.create(shop.clone()).await.unwrap();
+    let found = store.find(&team("team_a"), &slug("shop")).await.unwrap().unwrap();
+    assert!(found.branch_previews_enabled, "new projects deploy branch previews");
+    assert!(store.set_branch_previews_enabled(&shop.id, false).await.unwrap());
+    assert!(!store.by_id(&shop.id).await.unwrap().unwrap().branch_previews_enabled);
+    assert!(store.set_branch_previews_enabled(&shop.id, true).await.unwrap());
+    assert!(store.list(&team("team_a")).await.unwrap()[0].branch_previews_enabled);
+    assert!(!store.set_branch_previews_enabled(&ProjectId::parse("prj_9").unwrap(), false).await.unwrap());
 }
 
 pub async fn keeps_when_a_projects_apps_freeze(store: &impl ProjectStore) {
@@ -306,6 +319,7 @@ macro_rules! project_store_contract {
                 changes_a_projects_root_directory,
                 keeps_a_projects_production_branch,
                 keeps_who_may_open_a_project,
+                keeps_whether_branch_previews_deploy,
                 keeps_when_a_projects_apps_freeze,
                 keeps_a_projects_build_settings,
                 keeps_the_vercel_project_a_project_was_imported_from,
@@ -328,6 +342,7 @@ macro_rules! project_store_contract {
                 changes_a_projects_root_directory,
                 keeps_a_projects_production_branch,
                 keeps_who_may_open_a_project,
+                keeps_whether_branch_previews_deploy,
                 keeps_when_a_projects_apps_freeze,
                 keeps_a_projects_build_settings,
                 keeps_the_vercel_project_a_project_was_imported_from,

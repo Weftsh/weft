@@ -12,6 +12,20 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - Keyless JSON API `POST /api/tools/vercel-savings` on weft.sh: deterministic Vercel Pro vs Weft + DigitalOcean
   breakdown, CORS-friendly, IP rate-limited, with schema hints on 400. Agents discover it from `/llms.txt`.
 
+### Dashboard
+
+- Idempotent dashboard `GET` reads briefly retry (up to three tries over about a second) on a dropped connection or
+  502/503/504, so a control-plane deploy blip recovers without flashing a "can't connect" banner; mutations are never
+  retried that way. Browser errors that cannot reach `/v1/client-errors` while offline wait in a bounded in-memory
+  queue and flush once a later API call succeeds or the browser comes online again, without re-queueing forever.
+
+### Projects
+
+- A project can turn off branch preview deployments (`branch_previews_enabled`, default on):
+  `weft projects update <project> --branch-previews off` (or the Settings toggle). With it off, GitHub
+  pushes and pull-request events to non-production branches create no preview build and record a skip in
+  the activity log; pushes to the production branch still deploy as usual.
+
 ## 0.1.6 (2026-12-21)
 
 ### Errors

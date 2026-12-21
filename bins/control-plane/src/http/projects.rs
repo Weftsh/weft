@@ -108,6 +108,15 @@ pub(super) async fn update<S: Stores>(
     if let Some(branch) = &input.production_branch {
         weft_domain::check_branch(branch.trim()).map_err(weft_application::ProjectError::from)?;
     }
+    let branch_previews = match input.branch_previews_enabled.as_deref() {
+        None => None,
+        Some(state) => Some(weft_application::networks::on_or_off(state).ok_or_else(|| {
+            Failure::new(
+                weft_contracts::ErrorCode::InvalidInput,
+                format!("`{state}` is not on or off for branch_previews_enabled"),
+            )
+        })?),
+    };
     let build = input.build_changes();
     let mut checked = weft_domain::ProjectBuild::default();
     for (setting, value) in &build {
@@ -125,6 +134,9 @@ pub(super) async fn update<S: Stores>(
     }
     if !build.is_empty() {
         project = projects.set_build(&team, &name, &build).await?;
+    }
+    if let Some(enabled) = branch_previews {
+        project = projects.set_branch_previews_enabled(&team, &name, enabled).await?;
     }
     Ok(Json(one(&state, project).await?))
 }

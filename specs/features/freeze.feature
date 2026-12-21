@@ -69,3 +69,12 @@ Feature: Idle previews freeze, and wake on the next request
     When I run `weft projects update shop --freeze-previews 30`
     Then it prints "Updated shop: from now"
     And it prints "freeze  previews after 30 idle minutes; production stays on (default)"
+
+  Scenario: A project turns branch previews off and on again
+    When I run `weft projects get shop`
+    Then it prints "previews  on"
+    When I run `weft projects update shop --branch-previews off`
+    Then it prints "Updated shop: from now"
+    And it prints "previews  off"
+    When I run `weft projects update shop --branch-previews on`
+    Then it prints "previews  on"

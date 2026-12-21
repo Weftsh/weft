@@ -33,6 +33,7 @@ fn project(id: &str, name: &str, team: &str) -> Project {
         freeze: weft_domain::FreezePolicy::default(),
         firewall: weft_domain::Firewall::default(),
         production_branch: "main".to_owned(),
+        branch_previews_enabled: true,
         imported_from: None,
         build: Default::default(),
         created_at: Timestamp::from_millis(0),
