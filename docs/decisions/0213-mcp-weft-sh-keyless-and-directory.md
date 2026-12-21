@@ -32,6 +32,9 @@ duplicating the control plane or breaking OAuth 2.1 discovery?
   it, and `initialize`, `tools/list` and a tool that does not exist were never counted. No route keeps a large body for
   somebody it does not know, but the two webhooks, whose signature is over all of it: each is sent 1 MB
   (`bins/control-plane/src/http/open_bodies_tests.rs`).
+  *Changed 21 December 2026:* what a tool answers is passed on up to 1 MB and past that said to be too large. A tool's
+  refusal is passed on in its own words, field by field, as `(invalid_input)`, and its rate limit as `(rate_limited)` with
+  the seconds to wait; both came as one line saying the tool answered 400, or as `(internal)`.
 - **Keyless calls POST `/api/tools/*` in process**, with `X-Weft-Tool-Source: mcp-keyless` so PostHog tags
   `source: "mcp-keyless"`, and forward `x-forwarded-for`, `x-real-ip`, and `user-agent` so each caller keeps its
   own IP rate-limit bucket. New keyless routes: `/api/tools/vps-size`, `/api/tools/nextjs-dockerfile`,

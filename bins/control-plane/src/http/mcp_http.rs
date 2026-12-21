@@ -3,6 +3,7 @@
 //! Authenticated calls go through this control plane's API in process; keyless calls POST to `/api/tools/*`
 //! with PostHog `source: mcp-keyless`, forwarding the caller's IP and User-Agent for rate limits.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::Router;
@@ -11,6 +12,7 @@ use axum::extract::{DefaultBodyLimit, FromRequest, Request, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method as HttpMethod, StatusCode, header};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::post;
+use serde::Deserialize;
 use serde_json::{Map, Value};
 use tower::ServiceExt;
 use weft_contracts::keyless_mcp::KeylessTool;
@@ -25,6 +27,9 @@ use crate::state::{AppState, Stores};
 
 /// The largest answer of the API a tool call reads: a project's whole log page is the longest.
 const LARGEST_ANSWER: usize = 16 << 20;
+/// The largest answer of a keyless tool a call passes on: many times any tool's own. An answer is read, written out again
+/// and escaped into the call's, so a larger one costs several times its size, for anyone who asks.
+const LARGEST_KEYLESS_ANSWER: usize = 1 << 20;
 /// The header a client names the MCP version it speaks in, after `initialize`.
 const PROTOCOL_HEADER: &str = "mcp-protocol-version";
 /// How keyless tools tag PostHog and the JSON body (`X-Weft-Tool-Source`).
@@ -72,14 +77,13 @@ fn sign_in_first<S: Stores>(state: &AppState<S>, headers: &HeaderMap, sent_one: 
 }
 
 /// 429 for an address that has sent more keyless messages than it may, whatever they say, with how long to wait.
-fn too_many(seconds: u64) -> Response {
-    let wait = if seconds == 1 { "1 second".to_owned() } else { format!("{seconds} seconds") };
+fn too_many(wait: u64) -> Response {
     let why = format!(
-        "too many requests from this address: MCP without signing in takes {KEYLESS_A_MINUTE} a minute, try again in \
-         {wait}"
+        "too many requests from this address: MCP without signing in takes {KEYLESS_A_MINUTE} a minute, try again in {}",
+        seconds(wait)
     );
     let mut response = Failure::new(ErrorCode::RateLimited, why).into_response();
-    response.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from(seconds));
+    response.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from(wait));
     response
 }
 
@@ -150,8 +154,8 @@ async fn serve_keyless<S: Stores>(
     if let Err(response) = protocol_ok(headers) {
         return response;
     }
-    if let Some(seconds) = rate.wait(headers) {
-        return too_many(seconds);
+    if let Some(wait) = rate.wait(headers) {
+        return too_many(wait);
     }
     let body = match message_of(request).await {
         Ok(body) => body,
@@ -227,7 +231,50 @@ async fn perform_keyless(
         .body(Body::from(body.to_string()))
         .map_err(|error| unexpected(format!("the keyless call could not be made: {error}")))?;
     let Ok(response) = tools.oneshot(request).await;
-    read_api_answer(response).await
+    read_tool_answer(tool, response).await
+}
+
+/// How a keyless tool says no, to the site's pages as well as here: why, and what is wrong with each input.
+#[derive(Deserialize)]
+struct ToolRefused {
+    error: String,
+    #[serde(default)]
+    fields: BTreeMap<String, String>,
+}
+
+/// What a keyless tool answered, its refusal said as the API says one: an agent reads only the words and the code, never
+/// the status or `Retry-After`.
+async fn read_tool_answer(tool: &KeylessTool, response: Response) -> Result<Value, ApiError> {
+    let refused = |code: ErrorCode, why: String| Err(ApiError::new(code, why));
+    let (status, name) = (response.status(), tool.name);
+    let wait = response.headers().get(header::RETRY_AFTER).and_then(|v| v.to_str().ok()?.parse().ok());
+    let Ok(bytes) = to_bytes(response.into_body(), LARGEST_KEYLESS_ANSWER).await else {
+        let why = format!("`{name}` has more to say of this than one call answers: send it less at once");
+        return refused(ErrorCode::InvalidInput, why);
+    };
+    if status.is_success() {
+        return serde_json::from_slice(&bytes).or_else(|error| {
+            refused(ErrorCode::Internal, format!("`{name}`'s answer is not JSON: {error}"))
+        });
+    }
+    if status == StatusCode::TOO_MANY_REQUESTS {
+        let wait = seconds(wait.unwrap_or(1));
+        return refused(ErrorCode::RateLimited, format!("`{name}` is called too often: try again in {wait}"));
+    }
+    let code = if status.is_client_error() { ErrorCode::InvalidInput } else { ErrorCode::Internal };
+    match serde_json::from_slice::<ToolRefused>(&bytes) {
+        Ok(said) => {
+            let fields =
+                said.fields.iter().map(|(input, why)| format!(" `{input}` {why}.")).collect::<String>();
+            refused(code, format!("{}{fields}", said.error))
+        }
+        Err(_) => refused(code, format!("`{name}` answered {status}")),
+    }
+}
+
+/// How long to wait, in words.
+fn seconds(wait: u64) -> String {
+    if wait == 1 { "1 second".to_owned() } else { format!("{wait} seconds") }
 }
 
 async fn read_api_answer(response: Response) -> Result<Value, ApiError> {

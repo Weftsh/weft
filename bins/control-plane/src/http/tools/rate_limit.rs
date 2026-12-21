@@ -50,7 +50,8 @@ impl IpRateLimiter {
         let candidate = previous + self.interval;
         let next = if candidate > floor + self.interval { candidate } else { floor + self.interval };
         if next > now {
-            let retry = (next - now).as_secs().max(1);
+            // Rounded up: asked again a moment sooner, it is refused again.
+            let retry = u64::try_from((next - now).as_millis().div_ceil(1_000)).unwrap_or(u64::MAX);
             return Decision {
                 allowed: false,
                 retry_after_seconds: retry,
