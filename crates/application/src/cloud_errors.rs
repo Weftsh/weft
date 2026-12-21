@@ -1,6 +1,6 @@
 //! Why a cloud account or a server Weft makes in one was refused, in the words a person reads.
 
-use weft_domain::{LARGEST_LIMIT, raised};
+use weft_domain::{LARGEST_LIMIT, NeedsPlan, raised};
 use weft_ports::{CloudStoreError, ProviderError};
 
 use crate::install::UnsafeSetting;
@@ -28,6 +28,8 @@ pub enum CloudError {
          {}`", raised(*.limit)
     )]
     AtLimit { kind: &'static str, limit: u32 },
+    #[error(transparent)]
+    NeedsPlan(#[from] NeedsPlan),
     #[error("{kind} runs {running} of Weft's servers: set at least {running}, or remove servers first")]
     BelowServers { kind: &'static str, running: u32 },
     #[error("{0} still runs servers Weft made: destroy them first with `weft servers destroy <id>`")]

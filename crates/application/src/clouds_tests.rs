@@ -1,6 +1,7 @@
 use weft_adapter_fakes::{FakeCloud, ManualClock, MemoryClouds, SequentialIds, TestSealer};
 use weft_testkit::block_on;
 
+use weft_domain::NeedsPlan;
 use weft_ports::ComputeProvider;
 
 use super::*;
@@ -93,7 +94,8 @@ fn creates_a_server_that_installs_weft_on_its_first_boot() {
     let world = world();
     world.connect("2").unwrap();
     let (server, machine) =
-        block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &test_release())).unwrap();
+        block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &test_release(), None))
+            .unwrap();
     assert_eq!(machine.name, format!("weft-{}", server.id.as_str().replace('_', "-")));
     let boot = world.cloud.user_data(&machine.name).unwrap();
     assert!(boot.starts_with("#!/bin/bash") && boot.contains(&format!("WEFT_SERVER_ID={}\n", server.id)));
@@ -105,7 +107,7 @@ fn tags_every_server_with_weft_and_the_teams_do_tag() {
     block_on(world.clouds().connect(&world.cloud, CloudKind::DigitalOcean, "fra1", "2", "provider-token"))
         .unwrap();
     let (_, machine) =
-        block_on(world.clouds().create_server(&world.cloud, CloudKind::DigitalOcean, &test_release()))
+        block_on(world.clouds().create_server(&world.cloud, CloudKind::DigitalOcean, &test_release(), None))
             .unwrap();
     assert_eq!(
         world.cloud.tags_of(&machine.name).unwrap(),
@@ -119,9 +121,25 @@ fn stops_at_the_accounts_limit() {
     let world = world();
     world.connect("1").unwrap();
     let cloud = &world.cloud;
-    block_on(world.clouds().create_server(cloud, CloudKind::Hetzner, &test_release())).unwrap();
-    let second = block_on(world.clouds().create_server(cloud, CloudKind::Hetzner, &test_release()));
+    block_on(world.clouds().create_server(cloud, CloudKind::Hetzner, &test_release(), None)).unwrap();
+    let second = block_on(world.clouds().create_server(cloud, CloudKind::Hetzner, &test_release(), None));
     assert_eq!(second.unwrap_err(), CloudError::AtLimit { kind: "hetzner", limit: 1 });
+}
+
+/// The store counts the team's servers again as it keeps one, so what a person was told a moment before is not taken for
+/// true: nothing is asked of the provider, and it is said as the plan's refusal, not as the account's limit.
+#[test]
+fn makes_no_server_past_what_the_team_may_hold_without_a_plan() {
+    let world = world();
+    world.connect("9").unwrap();
+    let cap = Some(ServerCap { most: 1, why: NeedsPlan::ThirdServer });
+    let make =
+        || block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &test_release(), cap));
+    let (first, _) = make().unwrap();
+    assert_eq!(make().unwrap_err(), CloudError::NeedsPlan(NeedsPlan::ThirdServer));
+    assert_eq!(block_on(world.store.servers(&world.team)).unwrap().len(), 1, "nothing is kept of it");
+    block_on(world.clouds().destroy_server(&world.cloud, &first)).unwrap();
+    make().unwrap();
 }
 
 #[test]
@@ -130,7 +148,7 @@ fn destroys_what_it_made_and_only_then_lets_the_account_go() {
     world.connect("2").unwrap();
     let cloud = &world.cloud;
     let (server, _) =
-        block_on(world.clouds().create_server(cloud, CloudKind::Hetzner, &test_release())).unwrap();
+        block_on(world.clouds().create_server(cloud, CloudKind::Hetzner, &test_release(), None)).unwrap();
     let held = block_on(world.clouds().disconnect(CloudKind::Hetzner));
     assert_eq!(held, Err(CloudError::HasServers("hetzner")));
     block_on(world.clouds().destroy_server(cloud, &server)).unwrap();
@@ -142,7 +160,8 @@ fn destroys_what_it_made_and_only_then_lets_the_account_go() {
 #[test]
 fn creates_nothing_without_a_connected_account() {
     let world = world();
-    let refused = block_on(world.clouds().create_server(&world.cloud, CloudKind::Vultr, &test_release()));
+    let refused =
+        block_on(world.clouds().create_server(&world.cloud, CloudKind::Vultr, &test_release(), None));
     assert_eq!(refused.unwrap_err(), CloudError::NotConnected("vultr"));
 }
 
@@ -152,10 +171,10 @@ fn gives_back_its_place_under_the_limit_when_the_provider_refuses() {
     world.connect("1").unwrap();
     // A provider that no longer takes the account's token: the create fails after the server was reserved.
     let revoked = FakeCloud::for_token("another-token");
-    let refused = block_on(world.clouds().create_server(&revoked, CloudKind::Hetzner, &test_release()));
+    let refused = block_on(world.clouds().create_server(&revoked, CloudKind::Hetzner, &test_release(), None));
     assert!(matches!(refused, Err(CloudError::TokenRefused { kind: "hetzner", .. })), "{refused:?}");
     assert!(block_on(world.store.servers(&world.team)).unwrap().is_empty(), "nothing is kept of it");
-    block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &test_release())).unwrap();
+    block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &test_release(), None)).unwrap();
 }
 
 #[test]
@@ -175,9 +194,11 @@ fn keeps_its_place_under_the_limit_when_the_providers_answer_is_lost() {
     let world = world();
     world.connect("1").unwrap();
     world.cloud.lose_next_answer();
-    let lost = block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &test_release()));
+    let lost =
+        block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &test_release(), None));
     assert!(matches!(lost, Err(CloudError::Unanswered { .. })), "{lost:?}");
-    let again = block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &test_release()));
+    let again =
+        block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &test_release(), None));
     assert!(
         matches!(again, Err(CloudError::AtLimit { .. })),
         "the machine may exist: no second one {again:?}"
@@ -190,7 +211,8 @@ fn settles_a_lost_answer_by_asking_the_provider_what_it_holds() {
     let world = world();
     world.connect("2").unwrap();
     world.cloud.lose_next_answer();
-    block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &test_release())).unwrap_err();
+    block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &test_release(), None))
+        .unwrap_err();
     let rows = block_on(world.store.servers(&world.team)).unwrap();
     let early = block_on(world.clouds().settle(&world.cloud, CloudKind::Hetzner, &rows, &[])).unwrap();
     assert!(early.is_empty(), "a create may still be on its way: {early:?}");
@@ -218,12 +240,13 @@ fn frees_the_place_of_a_reservation_whose_machine_was_never_made() {
         region: "fra1".to_owned(),
         created_at: world.clock.now(),
     };
-    assert!(block_on(world.store.reserve(reserved.clone())).unwrap());
+    assert!(block_on(world.store.reserve(reserved.clone(), None)).unwrap() == Reserved::Kept);
     world.clock.advance(weft_domain::RESERVATION_SETTLES);
     let done = block_on(world.clouds().settle(&world.cloud, CloudKind::Hetzner, &[reserved], &[])).unwrap();
     assert_eq!(done, ["freed srv_half's place: hetzner never made it"]);
     assert!(
-        block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &test_release())).is_ok()
+        block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &test_release(), None))
+            .is_ok()
     );
 }
 
@@ -235,7 +258,8 @@ fn opens_a_token_the_first_team_sealed_before_accounts_were_a_teams() {
     account.sealed_token = world.sealer.seal("provider-token", "cloud-token/hetzner");
     block_on(world.store.connect(account)).unwrap();
     assert!(
-        block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &test_release())).is_ok()
+        block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &test_release(), None))
+            .is_ok()
     );
 }
 
@@ -256,7 +280,7 @@ fn never_settles_nor_destroys_another_teams_server() {
     };
     let ours = block_on(world.store.accounts(&world.team)).unwrap().remove(0);
     block_on(world.store.connect(CloudAccount { team: theirs.team.clone(), ..ours })).unwrap();
-    assert!(block_on(world.store.reserve(theirs.clone())).unwrap());
+    assert!(block_on(world.store.reserve(theirs.clone(), None)).unwrap() == Reserved::Kept);
     world.clock.advance(weft_domain::RESERVATION_SETTLES);
     let done =
         block_on(world.clouds().settle(&world.cloud, CloudKind::Hetzner, std::slice::from_ref(&theirs), &[]))
@@ -308,7 +332,8 @@ fn never_sets_a_limit_below_the_servers_it_runs() {
     let world = world();
     world.connect("3").unwrap();
     for _ in 0..2 {
-        block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &test_release())).unwrap();
+        block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &test_release(), None))
+            .unwrap();
     }
     let lowered = block_on(world.clouds().set_limit(&world.cloud, CloudKind::Hetzner, "1")).unwrap_err();
     assert_eq!(
@@ -324,8 +349,9 @@ fn never_sets_a_limit_below_the_servers_it_runs() {
 fn says_how_to_raise_a_limit_it_is_at() {
     let world = world();
     world.connect("1").unwrap();
-    block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &test_release())).unwrap();
-    let held = block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &test_release()));
+    block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &test_release(), None)).unwrap();
+    let held =
+        block_on(world.clouds().create_server(&world.cloud, CloudKind::Hetzner, &test_release(), None));
     let held = held.map(|_| ()).unwrap_err().to_string();
     assert!(held.ends_with("raise it with `weft clouds limit hetzner 3`"), "{held}");
 }

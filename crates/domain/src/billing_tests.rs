@@ -98,12 +98,13 @@ fn no_card_until_the_first_app_is_live() {
 
 #[test]
 fn two_servers_without_a_card_and_any_number_on_the_plan() {
-    assert_eq!(may_add_server(PlanStanding::None, 0), Ok(()));
-    assert_eq!(may_add_server(PlanStanding::None, 1), Ok(()));
-    assert_eq!(may_add_server(PlanStanding::None, 2), Err(NeedsPlan::ThirdServer));
-    assert_eq!(may_add_server(PlanStanding::Active, 40), Ok(()));
-    assert_eq!(may_add_server(PlanStanding::PastDue, 40), Ok(()));
-    assert_eq!(may_add_server(PlanStanding::Lapsed, 0), Err(NeedsPlan::Lapsed));
+    for standing in [PlanStanding::None, PlanStanding::Incomplete] {
+        let cap = server_cap(standing).unwrap();
+        assert_eq!((cap.one_more(0), cap.one_more(1)), (Ok(()), Ok(())), "{standing:?}");
+        assert_eq!(cap.one_more(2), Err(NeedsPlan::ThirdServer), "{standing:?}");
+    }
+    assert_eq!((server_cap(PlanStanding::Active), server_cap(PlanStanding::PastDue)), (None, None));
+    assert_eq!(server_cap(PlanStanding::Lapsed).unwrap().one_more(0), Err(NeedsPlan::Lapsed));
 }
 
 #[test]

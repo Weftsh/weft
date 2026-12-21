@@ -161,7 +161,7 @@ fn no_card_until_the_first_app_is_live() {
 fn a_third_server_needs_the_plan_counting_those_on_their_way() {
     let world = World::new();
     world.call_in("srv_a");
-    assert_eq!(block_on(world.plan().may_add_server(&world.team)), Ok(()));
+    assert!(block_on(world.plan().may_add_server(&world.team)).is_ok());
     let target = SshTarget::parse("203.0.113.9", None, None).unwrap();
     let connection = ServerConnection {
         id: ServerId::parse("srv_b").unwrap(),
@@ -171,7 +171,7 @@ fn a_third_server_needs_the_plan_counting_those_on_their_way() {
         host_key: None,
         created_at: Timestamp::from_millis(0),
     };
-    block_on(world.servers.connect(connection)).unwrap();
+    block_on(world.servers.connect(connection, None)).unwrap().unwrap();
     let refused = block_on(world.plan().may_add_server(&world.team));
     assert_eq!(refused, Err(PlanError::NeedsPlan(NeedsPlan::ThirdServer)), "one connected, one on its way");
     assert_eq!(block_on(world.plan().connected(&world.team)), Ok(1), "only one is billed yet");

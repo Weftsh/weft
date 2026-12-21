@@ -162,3 +162,16 @@ of those defaults decide money.
   `unpaid` and `paused` were.
 - **An answer that did not arrive whole** is Stripe not reached, so the control plane still starts, as it does when Stripe
   is down. It read as a price that is not the plan, which it refuses to start with.
+
+## Changed 21 December 2026: two servers without a card, however many are added at once
+
+The two servers a team may hold without a card were counted in one step and the new one kept in a later one, so what was
+added at the same moment, by two people or by a person and the autoscaler, was not counted together.
+
+The store that keeps a new server now counts the team's servers in the same step (`ServerCap`, handed to
+`ServerStore::connect` and `CloudStore::reserve`): in one transaction under a lock of the team's own, across the servers
+connected over SSH, reserved or made in a cloud, and called in, each counted once and a retired one not at all
+(`specs/tla/Allowance.tla` is the model: a count and a write in two steps, `must-fail-unlocked`, breaks). A team on a plan
+has no cap and takes no lock. The check before stays, so that a refusal spends nothing of the daily allowance, and both
+say the same words with the same code. A team that already holds more than two keeps them all, as it does when a plan
+lapses.

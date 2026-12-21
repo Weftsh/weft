@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use weft_adapter_crypto::HmacSha256;
 use weft_application::{Billing, PlanError, PlanMoved};
-use weft_domain::{Activity, NeedsPlan, PriceTiers, Project, TeamId};
+use weft_domain::{Activity, NeedsPlan, PriceTiers, Project, ServerCap, TeamId};
 use weft_ports::{
     ActivityStore, BillingError, BillingProvider, CheckoutSession, Clock, MessageAuth, NewCheckout,
     Subscription,
@@ -258,11 +258,12 @@ impl<S: Stores> AppState<S> {
         }
     }
 
-    /// Whether `team` may add one more server: always, on a control plane that does not bill.
-    pub(crate) async fn may_add_server(&self, team: &TeamId) -> Result<(), PlanError> {
+    /// Whether `team` may add one more server, and what the store that keeps it holds the team to: always and to
+    /// nothing, on a control plane that does not bill.
+    pub(crate) async fn may_add_server(&self, team: &TeamId) -> Result<Option<ServerCap>, PlanError> {
         match self.plan() {
             Some(plan) => plan.may_add_server(team).await,
-            None => Ok(()),
+            None => Ok(None),
         }
     }
 

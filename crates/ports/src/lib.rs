@@ -92,7 +92,7 @@ pub use certificates::{CertError, CertificateAuthority, Dns01, Http01, IssuedCer
 pub use challenge_store::{ChallengeStore, StoredChallenge};
 pub use changes::{ChangeFeed, ChangeFeedError, Heard};
 pub use clock::Clock;
-pub use clouds::{CloudStore, CloudStoreError, LimitSet};
+pub use clouds::{CloudStore, CloudStoreError, LimitSet, Reserved};
 pub use commands::{CommandError, CommandOutcome, CommandRunner, CommandSpec, dependency_programs};
 pub use compute::{ComputeProvider, FloatingAddress, Machine, NewMachine, OfferedSize, ProviderError};
 pub use config::{ConfigError, ConfigSource, FrameworkDetector, RepoFiles};

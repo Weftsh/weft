@@ -9,9 +9,11 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use weft_adapter_fakes::{FakeStripe, PLAN_PRICE, TestMessageAuth};
-use weft_domain::{BuildEnd, RevisionId, TeamId};
+use weft_application::{CloudError, ConnectError, PlanError};
+use weft_domain::{BuildEnd, NeedsPlan, RevisionId, TeamId};
 use weft_ports::MessageAuth;
 
+use super::super::failure::Failure;
 use super::super::router;
 use super::super::tests::{State, TOKEN, agent, authed, call, state};
 use super::tests::{SECRET, billing, paid};
@@ -102,6 +104,17 @@ async fn a_third_server_needs_the_plan() {
     assert_eq!(paid(&app, &stripe).await.0, StatusCode::OK);
     let (status, connected) = call(&app, Method::POST, "/v1/servers", Some(third), Some(TOKEN)).await;
     assert_eq!(status, StatusCode::CREATED, "{connected}");
+}
+
+/// The same refusal, word for word, code and status, wherever it is found: before a server is asked for, or by the store
+/// that counts again as it keeps one.
+#[test]
+fn a_server_the_store_refuses_reads_as_one_refused_before() {
+    let said = |failure: Failure| format!("{failure:?}");
+    let before = said(PlanError::NeedsPlan(NeedsPlan::ThirdServer).into());
+    assert!(before.contains("BillingRequired"), "{before}");
+    assert_eq!(said(ConnectError::NeedsPlan(NeedsPlan::ThirdServer).into()), before);
+    assert_eq!(said(CloudError::NeedsPlan(NeedsPlan::ThirdServer).into()), before);
 }
 
 /// A control plane that does not bill holds nothing back, however many servers and apps a team has.

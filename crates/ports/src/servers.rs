@@ -5,8 +5,8 @@ use std::future::Future;
 use std::collections::BTreeSet;
 
 use weft_domain::{
-    AgentReport, ConnectionKey, Placement, ProjectId, ServerConnection, ServerId, ServerLabel, ServerRecord,
-    Standing, TeamId, Timestamp,
+    AgentReport, ConnectionKey, NeedsPlan, Placement, ProjectId, ServerCap, ServerConnection, ServerId,
+    ServerLabel, ServerRecord, Standing, TeamId, Timestamp,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -25,7 +25,10 @@ pub enum ServerStoreError {
 /// - `list` returns a team's servers, sorted by id. `fleet` returns every team's servers that called in at
 ///   `since` or later and are not retired, sorted by id: what an agent rollout counts (decision 0069), and only the
 ///   operator's.
-/// - `connect` keeps a server connected over SSH but not installed yet (decision 0016), as its team's;
+/// - `connect` keeps a server connected over SSH but not installed yet (decision 0016), as its team's. With a `cap` it
+///   is a compare-and-set (`specs/tla/Allowance.tla`'s count and insert in one step): kept only while the team holds
+///   fewer servers than that, called in and not retired, connected, or reserved in its cloud accounts, each counted
+///   once, so servers added at once never pass it together; else it says why not.
 ///   `connections` lists a team's by id, and `connection` finds one of a team's; `disconnect` forgets one of a
 ///   team's, the key Weft made for it with it, and says whether there was one.
 /// - `pin_host_key` keeps the key the server presented on its first SSH connection, which every later
@@ -82,7 +85,8 @@ pub trait ServerStore: Send + Sync {
     fn connect(
         &self,
         connection: ServerConnection,
-    ) -> impl Future<Output = Result<(), ServerStoreError>> + Send;
+        cap: Option<ServerCap>,
+    ) -> impl Future<Output = Result<Result<(), NeedsPlan>, ServerStoreError>> + Send;
 
     fn connections(
         &self,

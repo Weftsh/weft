@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use weft_domain::billing::{may_add_server, may_build, monthly};
+use weft_domain::billing::{ServerCap, may_build, monthly, server_cap};
 use weft_domain::{
     MonthlyPrice, NeedsPlan, PlanStanding, RevisionStatus, Standing, TeamBilling, TeamId, Timestamp,
 };
@@ -148,13 +148,12 @@ where
         Ok(may_build(standing, self.first_app_live(team).await?)?)
     }
 
-    /// Whether the team may add one more server: two without a card.
-    pub async fn may_add_server(&self, team: &TeamId) -> Result<(), PlanError> {
-        let standing = self.billing(team).await?.standing;
-        if standing.is_on() {
-            return Ok(());
-        }
-        Ok(may_add_server(standing, self.holding(team).await?)?)
+    /// Whether the team may add one more server, two without a card, and what the store that keeps it holds the team
+    /// to: others added since are counted there again, in the step that keeps it.
+    pub async fn may_add_server(&self, team: &TeamId) -> Result<Option<ServerCap>, PlanError> {
+        let Some(cap) = server_cap(self.billing(team).await?.standing) else { return Ok(None) };
+        cap.one_more(self.holding(team).await?)?;
+        Ok(Some(cap))
     }
 
     pub async fn show(&self, team: &TeamId) -> Result<PlanShown, PlanError> {

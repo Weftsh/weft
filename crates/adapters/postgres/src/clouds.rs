@@ -1,9 +1,12 @@
 //! `CloudStore` on Postgres: each team's accounts, one per provider, and the servers created in them.
 
 use sqlx::{Postgres, Transaction};
-use weft_domain::{CloudAccount, CloudKind, CloudServer, MonthlyPrice, ScalingMode, ServerId, TeamId};
-use weft_ports::{CloudStore, CloudStoreError, LimitSet};
+use weft_domain::{
+    CloudAccount, CloudKind, CloudServer, MonthlyPrice, ScalingMode, ServerCap, ServerId, TeamId,
+};
+use weft_ports::{CloudStore, CloudStoreError, LimitSet, Reserved};
 
+use crate::server_cap::one_more;
 use crate::{PgStores, corrupt, millis, timestamp};
 
 fn unavailable(error: impl std::fmt::Display) -> CloudStoreError {
@@ -158,7 +161,11 @@ impl CloudStore for PgStores {
         Ok(gone.rows_affected() > 0)
     }
 
-    async fn reserve(&self, server: CloudServer) -> Result<bool, CloudStoreError> {
+    async fn reserve(
+        &self,
+        server: CloudServer,
+        cap: Option<ServerCap>,
+    ) -> Result<Reserved, CloudStoreError> {
         let mut tx = locked(self).await?;
         let max: Option<(i32,)> =
             sqlx::query_as("SELECT max_servers FROM team_cloud_accounts WHERE team = $1 AND provider = $2")
@@ -169,11 +176,15 @@ impl CloudStore for PgStores {
                 .map_err(unavailable)?;
         let Some((max,)) = max else {
             tx.rollback().await.map_err(unavailable)?;
-            return Ok(false);
+            return Ok(Reserved::AtLimit);
         };
         if i64::from(kept(&mut tx, &server.team, server.kind).await?) >= i64::from(max) {
             tx.rollback().await.map_err(unavailable)?;
-            return Ok(false);
+            return Ok(Reserved::AtLimit);
+        }
+        if let Err(why) = one_more(&mut tx, &server.team, cap).await.map_err(unavailable)? {
+            tx.rollback().await.map_err(unavailable)?;
+            return Ok(Reserved::NeedsPlan(why));
         }
         sqlx::query(
             "INSERT INTO cloud_servers (id, team, provider, machine, region, created_at) \
@@ -189,7 +200,7 @@ impl CloudStore for PgStores {
         .await
         .map_err(unavailable)?;
         tx.commit().await.map_err(unavailable)?;
-        Ok(true)
+        Ok(Reserved::Kept)
     }
 
     async fn set_limit(

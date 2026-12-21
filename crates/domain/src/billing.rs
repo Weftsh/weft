@@ -191,14 +191,30 @@ pub const fn may_build(standing: PlanStanding, first_app_live: bool) -> Result<(
     }
 }
 
-/// Whether a team with `servers` connected may add one more: the plan's two without a card.
-pub const fn may_add_server(standing: PlanStanding, servers: u64) -> Result<(), NeedsPlan> {
+/// The most servers a team may hold while no plan is on, and why not one more. The store that keeps a new server counts
+/// the team's against it in the same step, so servers added at once never pass it together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ServerCap {
+    pub most: u64,
+    pub why: NeedsPlan,
+}
+
+impl ServerCap {
+    /// Whether a team that holds `servers` may have one more.
+    pub const fn one_more(self, servers: u64) -> Result<(), NeedsPlan> {
+        if servers < self.most { Ok(()) } else { Err(self.why) }
+    }
+}
+
+/// What a team's servers are held to: the plan's two without a card, no more of them once a plan has lapsed, and any
+/// number while it is on.
+pub const fn server_cap(standing: PlanStanding) -> Option<ServerCap> {
     match standing {
-        PlanStanding::Lapsed => Err(NeedsPlan::Lapsed),
-        PlanStanding::None | PlanStanding::Incomplete if servers >= INCLUDED_SERVERS => {
-            Err(NeedsPlan::ThirdServer)
+        PlanStanding::Active | PlanStanding::PastDue => None,
+        PlanStanding::Lapsed => Some(ServerCap { most: 0, why: NeedsPlan::Lapsed }),
+        PlanStanding::None | PlanStanding::Incomplete => {
+            Some(ServerCap { most: INCLUDED_SERVERS, why: NeedsPlan::ThirdServer })
         }
-        _ => Ok(()),
     }
 }
 

@@ -260,7 +260,7 @@ impl<S: Stores> AppState<S> {
             ids: &*self.ids,
             clock: &*self.clock,
             policy: weft_domain::ScalingPolicy::default(),
-            plan: Ok(()),
+            plan: Ok(None),
             stranded: &[],
         }
     }

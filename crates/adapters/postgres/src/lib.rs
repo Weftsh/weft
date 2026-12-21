@@ -42,6 +42,7 @@ mod projects_fields;
 mod referrals;
 mod rollouts;
 mod sealed;
+mod server_cap;
 mod server_rows;
 mod servers;
 mod share_links;

@@ -3,7 +3,9 @@
 
 use std::future::Future;
 
-use weft_domain::{CloudAccount, CloudKind, CloudServer, MonthlyPrice, ScalingMode, ServerId, TeamId};
+use weft_domain::{
+    CloudAccount, CloudKind, CloudServer, MonthlyPrice, NeedsPlan, ScalingMode, ServerCap, ServerId, TeamId,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CloudStoreError {
@@ -21,6 +23,16 @@ pub enum LimitSet {
     BelowServers(u32),
 }
 
+/// What became of a place asked for a server about to be made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reserved {
+    Kept,
+    /// The account keeps as many servers as its limit, or the team has no such account.
+    AtLimit,
+    /// The team holds as many servers as it may without a plan (decision 0087).
+    NeedsPlan(NeedsPlan),
+}
+
 /// Cloud accounts, one per provider for each team, and the servers created in them (decision 0041). Every read
 /// and change is one team's: another team's accounts and servers are never listed, changed or counted.
 ///
@@ -31,7 +43,9 @@ pub enum LimitSet {
 /// - `reserve` is a compare-and-set against the account's limit as the store holds it (`specs/tla/CloudLimit.tla`):
 ///   it keeps a server about to be made only while its team has an account of that kind and keeps fewer servers
 ///   there than its limit, and says whether it did, so two that create at once never pass the limit together,
-///   nor one a limit lowered meanwhile. Its `machine` may be empty until `created`.
+///   nor one a limit lowered meanwhile. With a `cap` it is kept only while the team holds fewer servers than that as
+///   well, wherever they came from, counted in the same step as `ServerStore::connect` counts them. Its `machine` may
+///   be empty until `created`.
 /// - `set_limit` changes an account's limit and its price in one step with the same check as `connect`, under the
 ///   lock `reserve` takes.
 /// - `created` keeps a server made in an account, or fills in the provider's id of one its team reserved;
@@ -59,7 +73,11 @@ pub trait CloudStore: Send + Sync {
         kind: CloudKind,
     ) -> impl Future<Output = Result<bool, CloudStoreError>> + Send;
 
-    fn reserve(&self, server: CloudServer) -> impl Future<Output = Result<bool, CloudStoreError>> + Send;
+    fn reserve(
+        &self,
+        server: CloudServer,
+        cap: Option<ServerCap>,
+    ) -> impl Future<Output = Result<Reserved, CloudStoreError>> + Send;
 
     fn set_limit(
         &self,

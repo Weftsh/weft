@@ -1,8 +1,8 @@
 use weft_adapter_fakes::{ManualClock, MemoryServers};
 use weft_domain::{
     AgentReport, ConnectionKey, JobId, JobKind, Lease, Move, MoveCause, MoveEvent, MoveId, MovePhase,
-    Placement, RepoRef, RevisionId, ServerConnection, ServerRecord, Spread, SpreadEvent, SpreadPhase,
-    Standing, TeamId, Timestamp,
+    NeedsPlan, Placement, RepoRef, RevisionId, ServerCap, ServerConnection, ServerRecord, Spread,
+    SpreadEvent, SpreadPhase, Standing, TeamId, Timestamp,
 };
 use weft_testkit::block_on;
 
@@ -130,6 +130,8 @@ fn leaves_an_app_alone_when_no_server_has_room_for_it() {
 /// (`Placement.tla`'s race). Everything else is the memory store's.
 struct ReadBeforeAnotherPlaced(MemoryServers);
 
+type Connected = Result<Result<(), NeedsPlan>, ServerStoreError>;
+
 impl ServerStore for ReadBeforeAnotherPlaced {
     async fn seen(
         &self,
@@ -146,8 +148,8 @@ impl ServerStore for ReadBeforeAnotherPlaced {
     async fn fleet(&self, since: Timestamp) -> Result<Vec<ServerRecord>, ServerStoreError> {
         self.0.fleet(since).await
     }
-    async fn connect(&self, c: ServerConnection) -> Result<(), ServerStoreError> {
-        self.0.connect(c).await
+    async fn connect(&self, c: ServerConnection, cap: Option<ServerCap>) -> Connected {
+        self.0.connect(c, cap).await
     }
     async fn connections(&self, team: &TeamId) -> Result<Vec<ServerConnection>, ServerStoreError> {
         self.0.connections(team).await
