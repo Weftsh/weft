@@ -52,7 +52,7 @@ Given("a server {string} with {int} MB has called in", async ({ request }, serve
 
 When("I open the servers signed in as {string}", async ({ page }, login: string) => {
   await page.goto("/servers/");
-  await page.getByRole("link", { name: "Sign in with GitHub" }).click();
+  await page.getByRole("link", { name: "Continue with GitHub" }).click();
   await page.getByLabel("GitHub login").fill(login);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("link", { name: "Servers", exact: true })).toHaveAttribute("aria-current", "page");

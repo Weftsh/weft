@@ -2,8 +2,8 @@
 
 // Making a project and deploying it: pick a repository, get a URL (the PRD's first run). The form makes the project
 // with `projects.create`, deploys its production branch with `deployments.create`, as `weft projects create` then
-// `weft deploy` do, and opens the project's page, where the build runs and its address appears. What the API says
-// is wrong with a value is shown as it said it, and the form keeps what was typed.
+// `weft deploy` do, and opens the project's page, where the build runs and its address appears. Picking a listed
+// repository prefills the project name (editable) and shows a calm preview of the future free host.
 
 import { call } from "@weft/sdk";
 import { Button, Card, TextField } from "@weft/ui";
@@ -12,8 +12,9 @@ import { useState, type FormEvent, type ReactNode } from "react";
 
 import { Advanced } from "./advanced.tsx";
 import { projectHref } from "./links.ts";
+import { futureHost, slugifyRepo } from "./project-name.ts";
 import { Refused } from "./refused.tsx";
-import { RepositoryField } from "./repository-field.tsx";
+import { RepositoryField, type RepoChoice } from "./repository-field.tsx";
 import { asApiError } from "./use-operation.ts";
 
 const text = (form: FormData, name: string) => String(form.get(name) ?? "").trim();
@@ -23,6 +24,19 @@ export function NewProject({ onMade, other }: { onMade: () => void; other?: Reac
   const router = useRouter();
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
+  const [name, setName] = useState("");
+  const [autoName, setAutoName] = useState<string>();
+  const host = futureHost(name);
+
+  function pick(choice: RepoChoice) {
+    const slug = slugifyRepo(choice.repo);
+    if (!slug) return;
+    // Prefill only when the name is empty or still the last auto-filled value, so a typed name is not overwritten.
+    if (!name || name === autoName) {
+      setName(slug);
+      setAutoName(slug);
+    }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -59,15 +73,26 @@ export function NewProject({ onMade, other }: { onMade: () => void; other?: Reac
   return (
     <Card title="From a GitHub repository" actions={other}>
       <form onSubmit={submit} aria-label="New project" className="grid gap-4 sm:grid-cols-2 sm:gap-x-3">
-        <TextField
-          name="name"
-          label="Name"
-          required
-          autoComplete="off"
-          description="Lowercase letters, digits and single hyphens: it is part of every address the project gets."
-          hint="Give the project a name."
-        />
-        <RepositoryField />
+        <div className="grid min-w-0 content-start gap-1.5 sm:col-span-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end sm:gap-x-4">
+          <TextField
+            name="name"
+            label="Name"
+            required
+            autoComplete="off"
+            value={name}
+            onValueChange={setName}
+            description="Lowercase letters, digits and single hyphens: it is part of every address the project gets."
+            hint="Give the project a name."
+          />
+          {host ? (
+            <p className="min-w-0 pb-6 text-xs text-muted-foreground sm:max-w-xs sm:text-right" aria-live="polite">
+              Will live at <span className="break-all font-mono text-foreground">{host}</span>
+            </p>
+          ) : (
+            <span className="hidden sm:block" />
+          )}
+        </div>
+        <RepositoryField onPicked={pick} />
         <Advanced
           defaults="the repository's default branch deploys to production, built from its root"
           className="sm:col-span-2"

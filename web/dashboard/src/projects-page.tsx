@@ -2,12 +2,15 @@
 
 // The home page: the team's projects, each a row that says whether it is up and opens it, and "New project", which
 // opens a form to make one from a GitHub repository or to bring one over from Vercel (its code loaded only when asked
-// for). The list is read again every few seconds while a build is under way, so a row moves on by itself.
+// for). A brand-new team sees a guided first-run checklist before a cold empty form. The list is read again every few
+// seconds while a build is under way, so a row moves on by itself.
 
-import type { Project } from "@weft/sdk";
+import type { Project, WhoAmI } from "@weft/sdk";
 import { Badge, Button, Card, Notice, Words } from "@weft/ui";
 import { useEffect, useState } from "react";
 
+import { FirstRunCard, WorthNextCard } from "./first-run-card.tsx";
+import { browserStorage, firstRunOf, showFirstRun, showWorthNext } from "./first-run.ts";
 import { NETWORKS_HREF, projectHref } from "./links.ts";
 import { later } from "./later.tsx";
 import { Reveal } from "./reveal.tsx";
@@ -95,8 +98,8 @@ function ProjectList({ read }: { read: Read<readonly Project[]> }) {
   if (read.data.length === 0) {
     return (
       <Card>
-        <p className="text-sm">
-          <Words text="No projects yet: deploy the first above, or run `weft projects create`, then `weft deploy`." />
+        <p className="text-sm text-muted-foreground">
+          No projects yet. When a server is connected, pick a repository above and deploy — your live URL appears here.
         </p>
       </Card>
     );
@@ -153,9 +156,11 @@ function JustDeleted() {
   return said ? <Notice>{said}</Notice> : null;
 }
 
-function Projects() {
+function Projects({ me }: { me: WhoAmI }) {
   const projects = useOperation("projects.list", {});
+  const servers = useOperation("servers.list", {});
   const { data, reload } = projects;
+  const [skipped, setSkipped] = useState(false);
   // A build waiting for a server is read again too: it starts once a server has room.
   const building = data?.some((project) => project.newest?.status === "building") ?? false;
   useEffect(() => {
@@ -163,15 +168,43 @@ function Projects() {
     const next = setTimeout(reload, 3000);
     return () => clearTimeout(next);
   }, [building, data, reload]);
+
+  const serverList = servers.data ?? [];
+  const projectList = data ?? [];
+  const ready = Boolean(servers.data && data);
+  const state = firstRunOf(serverList, projectList);
+  const guided = ready && !skipped && showFirstRun(state, me, browserStorage());
+  const worthNext = ready && showWorthNext(state, me, browserStorage());
+  // Open New project by itself only once a server exists and there is still no project — never before a server.
+  const openNewAtFirst = ready && state.hasServer && !state.hasProject && !guided;
+
+  function openProjectForm() {
+    // Prefer the New project control: Reveal's button carries the action text.
+    const named = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+      (el) => el.textContent?.trim() === "New project",
+    );
+    if (named?.getAttribute("aria-expanded") === "false") named.click();
+  }
+
   return (
     // `grid-cols-1` is minmax(0, 1fr): without it an auto column grows to a long free host
     // (`<project>-<scope>.…`) and the page scrolls sideways on a phone (decision 0195).
     <div className="grid grid-cols-1 gap-6">
       <JustDeleted />
+      {guided ? (
+        <FirstRunCard
+          state={state}
+          me={me}
+          bills={Boolean(me.bills)}
+          onOpenProject={openProjectForm}
+          onSkip={() => setSkipped(true)}
+        />
+      ) : null}
+      {worthNext ? <WorthNextCard me={me} /> : null}
       <Reveal
         heading={<h1 className="text-2xl font-semibold tracking-tight">Projects</h1>}
         action="New project"
-        openAtFirst={projects.data?.length === 0}
+        openAtFirst={openNewAtFirst}
       >
         <NewOrImported onMade={projects.reload} />
       </Reveal>
@@ -190,5 +223,5 @@ function Projects() {
 }
 
 export function ProjectsPage() {
-  return <Shell>{() => <Projects />}</Shell>;
+  return <Shell>{(me) => <Projects me={me} />}</Shell>;
 }

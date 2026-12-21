@@ -15,6 +15,7 @@ import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { APP_STATUS, appNote, runsOn } from "./app-words.ts";
 import { DeployRunTimeline } from "./deploy-run-timeline.tsx";
 import { later } from "./later.tsx";
+import { LiveUrl } from "./live-url.tsx";
 import { PrivateAddress } from "./private-address.tsx";
 import { Reveal } from "./reveal.tsx";
 import { servesAt } from "./serves-at.ts";
@@ -36,14 +37,20 @@ function BuildOutputDetails({
   name,
   deployment,
   openRef,
+  openAtFirst = false,
 }: {
   name: string;
   deployment: Deployment;
   /** Lets Raw logs on the timeline open this details element. */
   openRef?: MutableRefObject<(() => void) | undefined>;
+  /** First deploy: open the build log so progress is visible without a click. */
+  openAtFirst?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(openAtFirst);
   const details = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (openAtFirst) BuildOutput.preload();
+  }, [openAtFirst]);
   useEffect(() => {
     if (!openRef) return;
     openRef.current = () => {
@@ -56,7 +63,7 @@ function BuildOutputDetails({
     };
   }, [openRef]);
   return (
-    <details ref={details} className="text-sm" onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <details ref={details} className="text-sm" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary
         className="w-fit cursor-pointer text-muted-foreground hover:text-foreground"
         onPointerEnter={BuildOutput.preload}
@@ -100,6 +107,8 @@ interface RowProps {
   readonly address?: string;
   /** Whether that address is a private project's, which only the projects in its networks reach (decision 0167). */
   readonly isPrivate?: boolean;
+  /** Open build output without a click (the project's very first deployment). */
+  readonly openBuildAtFirst?: boolean;
   /** The paths the app's background jobs go to, on production's row. */
   readonly jobs?: readonly string[];
   /** What moves production from this row: promoting it, or rolling back from it. */
@@ -112,7 +121,7 @@ interface RowProps {
   };
 }
 
-function Row({ name, deployment, address, isPrivate, jobs, move }: RowProps) {
+function Row({ name, deployment, address, isPrivate, openBuildAtFirst, jobs, move }: RowProps) {
   const building = deployment.status === "building";
   const finished = deployment.status === "ready" || deployment.status === "failed";
   const [runDetails, setRunDetails] = useState(false);
@@ -134,12 +143,11 @@ function Row({ name, deployment, address, isPrivate, jobs, move }: RowProps) {
         </p>
         {address && isPrivate ? <PrivateAddress url={address} /> : null}
         {address && !isPrivate ? (
-          <a
-            href={address}
-            className="min-w-0 max-w-full truncate text-sm text-accent underline-offset-4 hover:underline"
-          >
-            {address.replace(/^https?:\/\//, "")} ↗
-          </a>
+          <LiveUrl
+            url={address}
+            // Distinct from the header's "production" so two Copy/Open controls are not the same name (decision 0165).
+            label={deployment.production ? `${deployment.branch} production` : deployment.branch}
+          />
         ) : null}
         {deployment.status === "ready" && deployment.app && appNote(deployment.app) ? (
           <p className="text-sm text-muted-foreground">{appNote(deployment.app)}</p>
@@ -183,7 +191,12 @@ function Row({ name, deployment, address, isPrivate, jobs, move }: RowProps) {
         ) : null}
         {deployment.running ? <WhatItRuns name={name} running={deployment.running} jobs={jobs} /> : null}
         {deployment.disk_writes ? <DiskWarning writes={deployment.disk_writes} /> : null}
-        <BuildOutputDetails name={name} deployment={deployment} openRef={openBuildOutput} />
+        <BuildOutputDetails
+          name={name}
+          deployment={deployment}
+          openRef={openBuildOutput}
+          openAtFirst={openBuildAtFirst}
+        />
         {deployment.warnings?.length ? <ConfigWarnings warnings={deployment.warnings} /> : null}
       </div>
       {move ? (
@@ -278,10 +291,9 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
       ) : null}
       {data?.length === 0 ? (
         <Card>
-          <p className="text-sm">
-            <Words
-              text={`No deployments yet. Deploy \`${project.production_branch}\` above, or run \`weft deploy ${name}\`.`}
-            />
+          <p className="text-sm text-muted-foreground">
+            No deployments yet. Deploy <span className="font-mono">{project.production_branch}</span> above — the build
+            runs on your server and the live URL appears here.
           </p>
         </Card>
       ) : null}
@@ -297,6 +309,9 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
               deployment={deployment}
               address={addresses.get(deployment.id)}
               isPrivate={project.private}
+              openBuildAtFirst={
+                data.length === 1 && (deployment.status === "building" || deployment.status === "ready")
+              }
               jobs={deployment.production ? jobPaths : undefined}
               move={moveFrom(deployment)}
             />

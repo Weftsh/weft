@@ -9,6 +9,7 @@ import type { AppKeyAnswers } from "./app-key-types.ts";
 import type { BillingView, CheckoutLink, PortalLink } from "./billing-types.ts";
 import type { Domain, DomainTarget } from "./domain-types.ts";
 import type { EnvChanged, EnvVar } from "./env-types.ts";
+import type { GitHubRepositories } from "./github-types.ts";
 import type { Job, JobList } from "./job-types.ts";
 import type { MetricsView, UptimeView } from "./metrics-types.ts";
 import type { Network, NetworkDeleted, ProjectDeleted } from "./network-types.ts";
@@ -270,12 +271,6 @@ export interface ImportReport {
   /** Each domain the import added, with its record and where DNS points it now: the switch from Vercel (decision
    * 0098). Absent when it added none. */
   readonly switch?: readonly Domain[];
-}
-
-/** `GitHubRepositories`: what Weft's GitHub App reads for the team, and where to install it on more. */
-export interface GitHubRepositories {
-  readonly install_url: string;
-  readonly repositories: readonly { readonly repo: string; readonly private: boolean }[];
 }
 
 /** `StorageView`: the team's bucket, never its secret. An empty `prefix` is the whole bucket. */

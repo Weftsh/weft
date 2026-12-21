@@ -8,6 +8,9 @@ pub struct GitHubRepository {
     /// `owner/name`.
     pub repo: String,
     pub private: bool,
+    /// GitHub's default branch, when the App listing named one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_branch: Option<String>,
 }
 
 /// What `weft github repos` says: every repository Weft can read for the team, and where to install the App on

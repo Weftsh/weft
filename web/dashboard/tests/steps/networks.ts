@@ -38,7 +38,7 @@ Given(
 // Once the page has read the networks and the team's projects, so a step after it never races the list.
 When("I open the networks signed in as {string}", async ({ page }, login: string) => {
   await page.goto("/networks/");
-  await page.getByRole("link", { name: "Sign in with GitHub" }).click();
+  await page.getByRole("link", { name: "Continue with GitHub" }).click();
   await page.getByLabel("GitHub login").fill(login);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { name: "Networks", level: 1 })).toBeVisible();

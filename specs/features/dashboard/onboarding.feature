@@ -1,0 +1,89 @@
+@browser
+Feature: The dashboard: new-user onboarding
+  A brand-new team is guided from sign-in through a first server, repository and deploy to a live URL, without a
+  cold empty project form. The checklist follows real server and project state; Skip for now is remembered. The
+  repository picker prefills the project name and a future host preview. The first deploy opens build output, and
+  a live URL offers Copy and Open. Holds at 375px and 1280px in light and dark with no sideways scroll.
+
+  Scenario: The sign-in screen states the promise and shows a first-deploy preview
+    When I open the dashboard
+    Then I see "Continue with GitHub"
+    And I see "Already use Weft?"
+    And I see "Sign in"
+    And I see "Your app, live on your own servers"
+    And I see "First deploy in about 5 minutes"
+    And I see "acme/web-app → web-app.weft.cx"
+    And the sign-in screen fits without sideways scroll at 375 and 1280 in light and dark
+
+  Scenario: A new team with no server is asked to add a server first, not dropped into New project
+    Given octocat is a member of the team
+    And onboarding guidance is fresh
+    And the dashboard lists no servers or projects
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    Then I see "Get your first app live"
+    And I see "Add your first server"
+    And I see "Add a server"
+    And the "New project" form is closed
+    And nothing offers a cold empty project form first
+    When I follow "Add a server"
+    Then I am on the servers page
+
+  Scenario: Skip for now hides the guided card for this browser
+    Given octocat is a member of the team
+    And onboarding guidance is fresh
+    And the dashboard lists no servers or projects
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    Then I see "Get your first app live"
+    When I skip first-run onboarding
+    Then I do not see "Get your first app live"
+    When I reload the dashboard
+    Then I do not see "Get your first app live"
+
+  Scenario: The first-run checklist advances as a server, project and ready deploy arrive, and Skip dismisses it
+    Given octocat is a member of the team
+    And onboarding guidance is fresh
+    And the team has no projects for onboarding
+    Given a server is connected
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    Then I see "Get your first app live"
+    And I see "Connect GitHub & pick a repo"
+    And I see "Pick a repository"
+    Given the team has a project "onset" from "acme/onset"
+    When I reload the dashboard
+    Then I see "Deploy your first repo"
+    Given "onset" has two ready deployments of "main"
+    When I reload the dashboard
+    Then I do not see "Get your first app live"
+    And I see "Worth doing next"
+    And I see "First deploy"
+    When I dismiss worth doing next
+    Then I do not see "Worth doing next"
+
+  Scenario: Picking a listed repository prefills the project name and shows a future URL
+    Given octocat is a member of the team
+    And a server is connected
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    And I install Weft's GitHub App on octocat's own repository "notes" from the new project form
+    And I pick the repository "octocat/notes" on the new project form
+    Then the project name is "notes"
+    And I see "Will live at"
+    And I see "notes-…….weft.cx"
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+
+  Scenario: The first deploy opens build output, and a live URL has Copy and Open
+    Given octocat is a member of the team
+    And the team has a project "arrive" from "acme/arrive"
+    And a server is connected
+    And a server is building a deployment of "arrive" that has printed "weft:progress step=clone done" then "building"
+    When I open the project "arrive" signed in as "octocat"
+    Then the newest deployment's build output is open
+    When the running build succeeds
+    And I reload the project page
+    Then the project header has Copy URL and Open for production
+    And copying the production URL from the header says so
+    And the onboarding surfaces fit without sideways scroll at 375 and 1280 in light and dark

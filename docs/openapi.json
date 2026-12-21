@@ -1528,6 +1528,13 @@
       "GitHubRepository": {
         "description": "A repository the team's installations of the App cover.",
         "properties": {
+          "default_branch": {
+            "description": "GitHub's default branch, when the App listing named one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "private": {
             "type": "boolean"
           },

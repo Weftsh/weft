@@ -39,8 +39,11 @@ Given(
   },
 );
 
-/** The address and what is said beside it. */
-const besideTheAddress = (page: Page) => page.locator("span", { has: page.getByRole("link", { name: /↗$/ }) });
+/** The address and what is said beside it (header row: LiveUrl + Uptime; not the nested LiveUrl or deploy list). */
+const besideTheAddress = (page: Page) =>
+  page.locator("span.flex.min-w-0.flex-wrap.items-center.gap-2", {
+    has: page.getByRole("link", { name: /↗$/ }),
+  });
 
 Then("beside production's address I see {string}", async ({ page }, text: string) => {
   await expect(besideTheAddress(page)).toContainText(text);

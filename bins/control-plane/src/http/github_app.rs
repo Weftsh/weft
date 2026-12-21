@@ -48,7 +48,11 @@ pub(super) async fn repositories<S: Stores>(
     let repositories = listed
         .repositories
         .into_iter()
-        .map(|r| GitHubRepository { repo: r.repo.to_string(), private: r.private })
+        .map(|r| GitHubRepository {
+            repo: r.repo.to_string(),
+            private: r.private,
+            default_branch: r.default_branch,
+        })
         .collect();
     Ok(Json(GitHubRepositories { install_url: listed.install_url, repositories }))
 }

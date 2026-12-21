@@ -14,7 +14,7 @@ const BILLED = process.env.WEFT_TEST_BILLED_URL ?? "";
 
 async function signedIn(page: Page, path: string, login: string): Promise<void> {
   await page.goto(`${BILLED}${path}`);
-  await page.getByRole("link", { name: "Sign in with GitHub" }).click();
+  await page.getByRole("link", { name: "Continue with GitHub" }).click();
   await page.getByLabel("GitHub login").fill(login);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();

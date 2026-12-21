@@ -24,7 +24,7 @@ function thatToken(): { id: string; token: string } {
 }
 
 async function signIn(page: import("@playwright/test").Page, login: string): Promise<void> {
-  await page.getByRole("link", { name: "Sign in with GitHub" }).click();
+  await page.getByRole("link", { name: "Continue with GitHub" }).click();
   await page.getByLabel("GitHub login").fill(login);
   await page.getByRole("button", { name: "Sign in" }).click();
 }

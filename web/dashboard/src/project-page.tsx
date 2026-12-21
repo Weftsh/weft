@@ -11,6 +11,7 @@ import { useSearchParams } from "next/navigation";
 
 import { Deployments } from "./deployments.tsx";
 import { isTab, projectHref, TABS, type Tab } from "./links.ts";
+import { LiveUrl } from "./live-url.tsx";
 import { PrivateAddress } from "./private-address.tsx";
 import { Shell } from "./session.tsx";
 import { Access, Domains, Jobs, Logs, Metrics, Settings, Variables } from "./tab-code.ts";
@@ -64,9 +65,7 @@ function Header({ project }: { project: Project }) {
           <PrivateAddress url={project.url} />
         ) : project.production ? (
           <span className="flex min-w-0 flex-wrap items-center gap-2">
-            <a href={project.url} className="min-w-0 break-all text-accent underline-offset-4 hover:underline">
-              {project.url.replace(/^https?:\/\//, "")} ↗
-            </a>
+            <LiveUrl url={project.url} label="production" />
             <Uptime name={project.name} />
           </span>
         ) : (
