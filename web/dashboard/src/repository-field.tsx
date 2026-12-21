@@ -3,9 +3,9 @@
 // The repository a new project builds. When Weft's GitHub App reads repositories for the team, they are shown as a
 // searchable list (private/public, default branch) the person can pick; typing still filters, and a free-text
 // owner/name remains valid. A team it reads nothing for yet is told how a private repository gets read (decision 0045).
-// Rows use Button with !justify / !items overrides: Button's base justify-center/items-center would otherwise win
-// over className in CSS source order and centre the name. Badges stack under the path on a phone so long shared
-// prefixes cannot ellipsize distinct names to the same owner/mes-… string.
+// Rows use Button with ! overrides on every breakpoint: Button's base justify-center/items-center/shrink-0 win CSS
+// source order and centre the name in the full-width listbox (WEF-83). owner/name is flush left (ellipsis when
+// narrow); badges stay flush right; dividers separate rows.
 
 import { Badge, Button, TextField, cx } from "@weft/ui";
 import { useId, useMemo, useState } from "react";
@@ -14,6 +14,12 @@ import { repoParts } from "./repo-parts.ts";
 import { useOperation } from "./use-operation.ts";
 
 const link = "text-accent underline underline-offset-4";
+
+/** Full-width list row: ! beats Button's inline-flex / justify-center / items-center / h-10 (CSS source order). */
+const rowClass = cx(
+  "!flex !h-auto w-full !min-w-0 !shrink !items-center !justify-between !gap-3 !rounded-none",
+  "!px-3.5 !py-2.5 text-left !font-normal hover:bg-muted/60",
+);
 
 export interface RepoChoice {
   readonly repo: string;
@@ -95,26 +101,21 @@ export function RepositoryField({
         className="max-h-48 min-w-0 overflow-auto rounded-md border border-border bg-card"
       >
         {filtered.length === 0 ? (
-          <li className="px-3 py-2 text-sm text-muted-foreground">No match — keep typing owner/name.</li>
+          <li className="px-3.5 py-2.5 text-sm text-muted-foreground">No match — keep typing owner/name.</li>
         ) : (
           filtered.map((repo) => {
             const selected = picked === repo.repo || query === repo.repo;
             const { owner, name } = repoParts(repo.repo);
             // role=option on the control itself: a role=option list item wrapping a button is nested-interactive.
             return (
-              <li key={repo.repo} role="none">
+              <li key={repo.repo} role="none" className="border-b border-border last:border-b-0">
                 <Button
                   type="button"
                   role="option"
                   aria-selected={selected}
+                  title={repo.repo}
                   variant="ghost"
-                  className={cx(
-                    // ! beats Button's justify-center / items-center / whitespace-nowrap (CSS source order).
-                    "flex h-auto w-full min-w-0 flex-col !items-stretch gap-1 rounded-none px-3 py-2 text-left",
-                    "!whitespace-normal font-normal hover:bg-muted/60",
-                    "sm:flex-row sm:!items-center sm:!justify-between sm:gap-2",
-                    selected && "bg-muted/40",
-                  )}
+                  className={cx(rowClass, selected && "bg-accent/10")}
                   onClick={() => {
                     setQuery(repo.repo);
                     setPicked(repo.repo);
@@ -122,7 +123,10 @@ export function RepositoryField({
                   }}
                 >
                   {/* owner/ and name stay adjacent so accessible name and hasText still read owner/name. */}
-                  <span className="min-w-0 break-words font-mono text-sm">
+                  <span
+                    data-repo-path
+                    className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap font-mono text-sm"
+                  >
                     {owner ? (
                       <span data-repo-owner className="text-muted-foreground">
                         {owner}/
@@ -132,7 +136,7 @@ export function RepositoryField({
                       {name}
                     </span>
                   </span>
-                  <span className="flex shrink-0 flex-wrap items-center gap-1">
+                  <span data-repo-badges className="inline-flex shrink-0 items-center gap-1.5">
                     <Badge tone={repo.private ? "busy" : "neutral"}>{repo.private ? "private" : "public"}</Badge>
                     {repo.default_branch ? <Badge>{repo.default_branch}</Badge> : null}
                   </span>

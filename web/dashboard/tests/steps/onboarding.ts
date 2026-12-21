@@ -111,15 +111,11 @@ Then(
       const full = `${owner}/${name}`;
       const option = list.getByRole("option", { name: full });
       await expect(option).toBeVisible();
-      const nameEl = option.locator("[data-repo-name]");
-      await expect(nameEl).toHaveText(name);
-      // The leaf name must not ellipsize: the old single-line owner/repo+badges layout clipped every
-      // admin-remix/mes-* to the same admin-remix/mes-… string.
-      const clipped = await nameEl.evaluate((el) => el.scrollWidth - el.clientWidth);
-      expect(clipped, `${full} name clipped at 375px`).toBeLessThanOrEqual(0);
+      await expect(option.locator("[data-repo-name]")).toHaveText(name);
       await expect(option.locator("[data-repo-owner]")).toHaveText(`${owner}/`);
-      // Contiguous owner/name remains in the option's text (for hasText steps and screen readers).
+      // Contiguous owner/name remains in the option's text and title (for hasText, screen readers, hover).
       await expect(option).toContainText(full);
+      await expect(option).toHaveAttribute("title", full);
     }
     const names = await list.getByRole("option").evaluateAll((nodes) =>
       nodes.map((n) => {
@@ -134,33 +130,71 @@ Then(
   },
 );
 
-Then("the repository picker rows are left-aligned at 1280", async ({ page }) => {
-  await reveal(page, "New project");
-  await page.setViewportSize({ width: 1280, height: 800 });
-  const list = page.getByRole("listbox", { name: "Repositories Weft can read" });
-  const option = list.getByRole("option").first();
-  await expect(option).toBeVisible();
-  const layout = await option.evaluate((el) => {
-    const style = getComputedStyle(el);
-    const listBox = el.closest('[role="listbox"]')!.getBoundingClientRect();
-    const nameBox = el.querySelector("[data-repo-name]")!.getBoundingClientRect();
-    return {
-      textAlign: style.textAlign,
-      justifyContent: style.justifyContent,
-      nameLeft: nameBox.left - listBox.left,
-      listWidth: listBox.width,
-    };
-  });
-  expect(layout.textAlign).toBe("left");
-  expect(layout.justifyContent).toBe("space-between");
-  // Name sits in the left padding of the row, not centred in the list.
-  expect(layout.nameLeft, "repo name should sit near the left edge").toBeLessThan(layout.listWidth / 4);
-});
+// WEF-83: each row must be a full-width left path / right badges line, never centred in the listbox.
+const PICKER_WIDTHS = [375, 390, 414, 768, 1280] as const;
+const EDGE_SLACK_PX = 24;
 
-Then("the repository picker fits without sideways scroll at 375 and 1280", async ({ page }) => {
+Then(
+  "every repository picker row spans the listbox with path left and badges right at 375, 390, 414, 768 and 1280",
+  async ({ page }) => {
+    await reveal(page, "New project");
+    const list = page.getByRole("listbox", { name: "Repositories Weft can read" });
+    await expect(list.getByRole("option").first()).toBeVisible();
+    for (const width of PICKER_WIDTHS) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect(list.getByRole("option").first()).toBeVisible();
+      const layouts = await list.getByRole("option").evaluateAll((nodes) =>
+        nodes.map((el) => {
+          const style = getComputedStyle(el);
+          const listEl = el.closest('[role="listbox"]')!;
+          const listBox = listEl.getBoundingClientRect();
+          const rowBox = el.getBoundingClientRect();
+          const pathBox = el.querySelector("[data-repo-path]")!.getBoundingClientRect();
+          const badgesBox = el.querySelector("[data-repo-badges]")!.getBoundingClientRect();
+          const listStyle = getComputedStyle(listEl);
+          const padLeft = Number.parseFloat(listStyle.paddingLeft) || 0;
+          const padRight = Number.parseFloat(listStyle.paddingRight) || 0;
+          return {
+            textAlign: style.textAlign,
+            justifyContent: style.justifyContent,
+            display: style.display,
+            rowWidth: rowBox.width,
+            listInnerWidth: listBox.width - padLeft - padRight,
+            pathLeft: pathBox.left - listBox.left,
+            badgesRight: listBox.right - badgesBox.right,
+            pathNotCentered: pathBox.left < listBox.left + listBox.width / 3,
+          };
+        }),
+      );
+      expect(layouts.length, `no options at ${width}px`).toBeGreaterThan(0);
+      for (const [i, layout] of layouts.entries()) {
+        const where = `option ${i} at ${width}px`;
+        expect(layout.display, `${where} display`).toMatch(/^flex$/);
+        expect(layout.textAlign, `${where} text-align`).toBe("left");
+        expect(layout.justifyContent, `${where} justify`).toBe("space-between");
+        // Row spans the listbox's content box (scrollbar may shave a few px).
+        expect(layout.rowWidth, `${where} full width`).toBeGreaterThan(layout.listInnerWidth - 8);
+        expect(layout.pathLeft, `${where} path flush-left`).toBeLessThanOrEqual(EDGE_SLACK_PX);
+        expect(layout.badgesRight, `${where} badges flush-right`).toBeLessThanOrEqual(EDGE_SLACK_PX);
+        expect(layout.pathNotCentered, `${where} path must not be centred`).toBe(true);
+      }
+    }
+  },
+);
+
+Then("the repository picker fits without sideways scroll at 375, 390, 414, 768 and 1280", async ({ page }) => {
   await reveal(page, "New project");
-  await expect(page.getByRole("listbox", { name: "Repositories Weft can read" })).toBeVisible();
-  await noSideways(page, [375, 1280]);
+  const list = page.getByRole("listbox", { name: "Repositories Weft can read" });
+  await expect(list).toBeVisible();
+  for (const width of PICKER_WIDTHS) {
+    await page.setViewportSize({ width, height: 800 });
+    const overflow = await list.evaluate((el) => ({
+      list: el.scrollWidth - el.clientWidth,
+      page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    }));
+    expect(overflow.list, `listbox scrollWidth at ${width}px`).toBeLessThanOrEqual(0);
+    expect(overflow.page, `page scrollWidth at ${width}px`).toBeLessThanOrEqual(0);
+  }
 });
 
 Then("the project name is {string}", async ({ page }, name: string) => {
