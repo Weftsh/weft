@@ -5,6 +5,15 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Alerts
+
+- Alert emails are less noisy (decision 0196): a server offline is still marked in the activity log after a minute,
+  but the mail waits four minutes of sustained quiet (and is withdrawn, with no recovery mail, if the server comes
+  back sooner); offline and a lost edge standby are one incident mail; a planned `weft-agent` upgrade holds offline
+  and edge-standby mails for three minutes; a server that flaps is not re-mailed for twenty minutes after a
+  connection incident; and a first production's TLS/certificate failures wait three minutes for ACME before a
+  production-down mail. Domain, application and feature tests hold each case with an injectable clock.
+
 ### Dashboard
 
 - New-user onboarding (phase 1): the signed-out screen states the promise ("Your app, live on your own servers. First deploy in about 5 minutes."), offers Continue with GitHub plus Already use Weft? Sign in, and shows a calm four-stage first-deploy preview beside it. A new team with no server or no project sees a Get your first app live checklist on Projects (Add a server → Connect GitHub & pick a repo → Deploy → Live) driven by real state, with Skip for now remembered per person; once live, a dismissible Worth doing next list appears. The new-project form shows a searchable repository list (private/public and default branch when known), prefills the project name from the repo, and previews the future free host. The first deployment opens build output by itself, and production URLs offer Copy URL and Open. Browser tests hold sign-in, checklist progression, the repo picker, first-deploy and live URL at 375px and 1280px in light and dark with no sideways scroll.
