@@ -164,8 +164,8 @@ fn page(
 /// the build output's functions.
 async fn fallback(target: &Target<'_>, page: &Page) -> Option<Answer> {
     let named = page.prerender.fallback.as_deref()?;
-    let functions = target.site?.root.parent()?.join("functions");
-    let body = crate::files::read_within(&functions, &functions.join(named)).await?;
+    let functions = target.site?.root.beside("functions")?;
+    let body = functions.read(&functions.path().join(named)).await?;
     let route = target.route;
     let deploy = target.state.data_dir().join("builds").join(&route.project);
     let kept = tokio::fs::metadata(deploy.join(format!("{}.deploy.json", route.revision))).await.ok()?;
@@ -257,3 +257,7 @@ fn said(mut response: Response, found: &'static str) -> Response {
 #[cfg(test)]
 #[path = "prerender_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "prerender_links_tests.rs"]
+mod links_tests;
