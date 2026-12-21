@@ -10,11 +10,15 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetEnv {
-    /// The value; empty keeps the sealed plaintext when the name already exists (edit scopes only).
+    /// The value for every environment named. Empty, where the variable has one already: each environment named keeps
+    /// its own, and one that has none takes the other's, which for a token held to previews production's is not.
     pub value: String,
     /// `production`, `preview`, both comma-separated, `both` or `all`; absent means both.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environments: Option<String>,
+    /// Take the variable's value away from every environment not named, so it applies where it is named only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub only: bool,
     /// Say what would change, with the same checks, and change nothing.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dry_run: bool,
@@ -58,6 +62,12 @@ pub struct EnvChanged {
     /// Of those, the environments that had a value already, which the new one replaces.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub replaced: Vec<String>,
+    /// Of the environments set, those that keep the value they had: no new one was given.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unchanged: Vec<String>,
+    /// The environments whose value was taken away, as the change was for the others only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removed_from: Vec<String>,
     /// For an unset: whether the variable was there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub removed: Option<bool>,

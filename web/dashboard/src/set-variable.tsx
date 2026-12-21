@@ -1,8 +1,8 @@
 "use client";
 
 // Setting a variable: `env.set`, as `weft env set` calls it, which deploys again what each environment it touches runs
-// (decision 0109). Values stay encrypted and are never revealed in the browser (decision 0200). Edit keeps the sealed
-// value when the value field is left empty.
+// (decision 0109). Values stay encrypted and are never revealed in the browser (decision 0200). An edit is of the whole
+// variable: with the value left empty each environment ticked keeps its own, and one unticked loses it.
 
 import { call } from "@weft/sdk";
 import { Button, CheckboxField, Notice, TextField } from "@weft/ui";
@@ -14,7 +14,7 @@ import { afterSet } from "./variable-words.ts";
 export type VariableDraft = {
   readonly key: string;
   readonly environments: readonly string[];
-  /** When editing, empty value keeps the sealed plaintext (scopes only). */
+  /** When editing, an empty value keeps the one each environment has. */
   readonly editing?: boolean;
 };
 
@@ -58,6 +58,7 @@ export function SetVariable({
         key: nextKey,
         value,
         environments: environments.join(","),
+        ...(editing ? { only: true } : {}),
       });
       if (!editing) form.reset();
       setDone(afterSet(changed));
@@ -120,6 +121,7 @@ export function SetVariable({
             defaultChecked={draft ? draft.environments.includes("preview") : true}
           />
         </div>
+        {editing ? <p className="text-xs text-muted-foreground">Untick one to remove the value there.</p> : null}
       </fieldset>
       <div className="grid gap-3 sm:col-span-2">
         {error ? <Notice tone="error">{error}</Notice> : null}
