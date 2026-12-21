@@ -70,7 +70,8 @@ fn runs_nothing_rust_for_a_docs_or_architecture_change() {
             rust: crates(&[]),
             specs: Specs::Skip,
             deny: false,
-            site: None,
+            // docs/ is a site input: the marketing site's licence copy gate reads it.
+            site: Some(Pages::Only(BTreeSet::new())),
             dashboard: false,
             app_sdk: false,
             web_lint: false,
@@ -352,21 +353,6 @@ fn checks_deploys_and_the_site_again_when_the_platform_json_schema_changes() {
         Some(Pages::Only(BTreeSet::new())),
         "weft.sh serves it as text, which no Lighthouse page reads"
     );
-}
-
-#[test]
-fn checks_the_site_again_when_a_guide_it_renders_changes_and_nothing_for_other_docs() {
-    for (guide, page) in [("docs/guide.md", "/docs/guide"), ("docs/self-hosting.md", "/docs/self-hosting")] {
-        let plan = plan_for(&files(&[guide]), &workspace());
-        assert_eq!(
-            plan.site,
-            Some(Pages::Only(BTreeSet::from([page]))),
-            "weft.sh renders {guide} at {page} alone"
-        );
-        assert_eq!(plan.rust, crates(&[]), "{guide} is read by no crate");
-    }
-    let plan = plan_for(&files(&["docs/e2e.md", "docs/decisions/0104-docs-on-weft-sh.md"]), &workspace());
-    assert!(plan.site.is_none(), "the site renders the two guides alone");
 }
 
 #[test]

@@ -910,7 +910,7 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 | Dashboard (`web/sdk`, `web/ui`, `web/dashboard`, decision 0042): the SDK's and `web/ui`'s tests, every package's types, the static build, the browser features in `specs/features/dashboard/` (Playwright against the real control plane, in three shards, axe at desktop and phone widths, no sideways scroll, plus WEF-84 guardrails: UA buttons, XHR 4xx/5xx, console/`pageerror`, five-width overflow, list/picker alignment via `@weft/guardrails`), the JavaScript budget | | When those, the contract, the control plane's HTTP layer, the GitHub, Hetzner, Vercel and S3 stand-ins, what the web packages share, or how the web gates run changed |
 | Web lint (decision 0128): ESLint (JavaScript's, typescript-eslint's, Astro's and React's hooks rules), Prettier's layout and Unslop's TypeScript rule packs (`unslop check`, `web/unslop.config.json`, decision 0129) on every web package, `pnpm --dir web run lint`, beside clippy and the tests as Semgrep is | When the commit holds a file in `web/` | When anything in `web/` or how the web gates run changed |
 | App SDK (`web/app-sdk`, decision 0105): its tests (its routes held to the contract's), its types and the declarations it ships checked as an app would import them, and what `npm pack` would publish | | When `web/app-sdk/`, `web/sdk/src/operations.ts`, what the web packages share, or how the web gates run changed |
-| Marketing site (`web/site`) and the docs it renders at /docs: build, the scenarios in `specs/features/site/` (Playwright: every call to action sends its event, copy rules, attribution, every link in the guides leads somewhere, axe at desktop and phone widths, no sideways scroll, plus WEF-84 guardrails via `@weft/guardrails`), Lighthouse as a phone (performance and accessibility ≥ 95, LCP < 1.5 s) on every page a change can move: a guide alone moves only the page it renders at, the agent skill (served as text) none (`xtask/src/site.rs`) | | When `web/`, `specs/features/site/`, `skills/`, `docs/guide.md`, `docs/self-hosting.md`, or how the web gates run changed |
+| Marketing site (`web/site`) and the docs it renders at /docs: build, the scenarios in `specs/features/site/` (Playwright: every call to action sends its event, copy rules, attribution, every link in the guides leads somewhere, axe at desktop and phone widths, no sideways scroll, plus WEF-84 guardrails via `@weft/guardrails`), Lighthouse as a phone (performance and accessibility ≥ 95, LCP < 1.5 s) on every page a change can move: a guide alone moves only the page it renders at, other `docs/` and the agent skill (licence copy / text) none (`xtask/src/site.rs`) | | When `web/`, `specs/features/site/`, `skills/`, `docs/`, or how the web gates run changed |
 
 "Affected crates" means the crates a change touches and every crate that depends on them, tests included.
 A change to a global input runs everything: `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `rustfmt.toml`,
@@ -984,10 +984,10 @@ CI minutes are a cost we keep as low as possible without lowering the bar. CI co
 - Runs on pushes to `main` and on pull requests only; work-branch pushes run nothing. Run
   `cargo xtask affected` (or `gates`) before pushing.
 - `concurrency` cancels a superseded run on the same branch.
-- Changes that touch only docs (`**/*.md`, `docs/`) do not start CI, except `CLAUDE.md`, whose map is checked,
-  `CHANGELOG.md`, whose shape is checked,
-  `skills/`, whose agent skill the CLI's tests hold to the contract, `docs/guide.md` and `docs/self-hosting.md`,
-  which weft.sh renders at /docs (decision 0104), and `docs/openapi.json`, which a test holds to the contract.
+- Changes that touch only markdown outside `docs/` (`**/*.md`) do not start CI, except `CLAUDE.md`, whose map is
+  checked, `CHANGELOG.md`, whose shape is checked, `skills/`, whose agent skill the CLI's tests hold to the
+  contract, and everything under `docs/` (licence copy the site gate reads, the guides weft.sh renders at /docs,
+  decision 0104, and `docs/openapi.json`, which a test holds to the contract).
 - Caches: the pinned toolchain (`rust-toolchain.toml`), Rust dependencies and the TLC jar come from caches;
   dependencies are saved only from `main`. Tools come as prebuilt binaries (`taiki-e/install-action`), never
   `cargo install` in CI. Never build with the runner's floating stable: see "Known fixes".

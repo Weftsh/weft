@@ -15,10 +15,12 @@ use crate::metadata::cargo;
 const CHROME: &str = "/usr/bin/google-chrome";
 
 /// Inputs of the site that move one page or none: each guide is rendered at a page of its own and read by no other
-/// (`web/site/src/pages/docs/[guide].astro`), and the agent skill is served as text, which Lighthouse never judges.
-const ONE_PAGE: [(&str, Option<&str>); 4] = [
+/// (`web/site/src/pages/docs/[guide].astro`); other docs (decisions, runbooks) and the agent skill are copy the site's
+/// licence gate reads, which Lighthouse never judges. More-specific `docs/` paths must come before `docs/`.
+const ONE_PAGE: [(&str, Option<&str>); 5] = [
     ("docs/guide.md", Some("/docs/guide")),
     ("docs/self-hosting.md", Some("/docs/self-hosting")),
+    ("docs/", None),
     ("README.md", Some("/docs")),
     ("skills/", None),
 ];
@@ -129,10 +131,21 @@ mod tests {
 
     #[test]
     fn judges_every_page_once_anything_else_of_the_site_changes() {
-        for other in
-            ["web/site/src/layouts/Base.astro", "web/pnpm-lock.yaml", "xtask/src/site.rs", "docs/guide"]
-        {
+        for other in ["web/site/src/layouts/Base.astro", "web/pnpm-lock.yaml", "xtask/src/site.rs"] {
             assert_eq!(of(&["docs/guide.md", other]), Pages::Every, "{other}");
         }
+    }
+
+    #[test]
+    fn judges_no_page_for_other_docs_the_licence_gate_reads() {
+        assert_eq!(
+            of(&["docs/decisions/0213-mcp-weft-sh-keyless-and-directory.md", "docs/e2e.md"]),
+            Pages::Only(BTreeSet::new())
+        );
+        assert_eq!(
+            of(&["docs/guide.md", "docs/decisions/0104-docs-on-weft-sh.md"]),
+            Pages::Only(BTreeSet::from(["/docs/guide"])),
+            "a guide still names its page when other docs change beside it"
+        );
     }
 }

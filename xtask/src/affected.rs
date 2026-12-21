@@ -58,9 +58,9 @@ const WEB_SHARED: [&str; 12] = [
 /// `web/`, their configuration with it, and the xtask code that runs them alone.
 const WEB_LINT_INPUTS: [&str; 2] = ["web/", "xtask/src/web_lint.rs"];
 /// Inputs of the marketing site's gate beyond what every web package shares: the site, its scenarios, the agent skill
-/// it serves, and the guides it renders at /docs (decision 0104).
-const SITE_INPUTS: [&str; 6] =
-    ["web/site/", "specs/features/site/", "skills/", "docs/guide.md", "docs/self-hosting.md", "README.md"];
+/// it serves, and everything under `docs/` (guides rendered at /docs, decision 0104; and every other doc the site's
+/// licence copy gate reads, including `docs/decisions/`).
+const SITE_INPUTS: [&str; 5] = ["web/site/", "specs/features/site/", "skills/", "docs/", "README.md"];
 /// Inputs of the app SDK's gate (decision 0105) beyond what every web package shares: the package, and the list of
 /// operations its routes are held to.
 const APP_SDK_INPUTS: [&str; 2] = ["web/app-sdk/", "web/sdk/src/operations.ts"];
