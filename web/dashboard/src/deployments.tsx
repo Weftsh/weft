@@ -255,10 +255,18 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
     return { label: "Promote", names: `Promote ${which}`, confirm: MOVES_PRODUCTION, act: act(promote) };
   };
 
+  const autoDeployOff = project.auto_deploy === false;
   const heading = (
-    <h2 id="deployments-heading" className="text-base font-semibold">
-      Deployments
-    </h2>
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <h2 id="deployments-heading" className="text-base font-semibold">
+        Deployments
+      </h2>
+      {autoDeployOff ? (
+        <span title="GitHub pushes do not deploy; use Deploy a branch">
+          <Badge tone="neutral">Manual deploys</Badge>
+        </span>
+      ) : null}
+    </div>
   );
   return (
     <section aria-labelledby="deployments-heading" className="grid min-w-0 grid-cols-1 gap-3 overflow-hidden">

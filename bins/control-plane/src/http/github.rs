@@ -133,9 +133,8 @@ async fn push<S: Stores>(state: &AppState<S>, body: &[u8]) -> Result<(StatusCode
             held.push(json!({ "project": project.name.to_string(), "waits": why }));
             continue;
         }
-        // Branch previews off: a non-production push builds nothing (no error; activity notes the skip).
-        if !project.deploys_push_of(branch) {
-            let why = "branch previews are disabled";
+        // Auto-deploy off, or branch previews off for a non-production push: builds nothing (2xx; activity notes).
+        if let Some(why) = project.push_skip_reason(branch) {
             let entry = weft_domain::Activity {
                 team: project.team.clone(),
                 at: state.clock.now(),
@@ -218,10 +217,10 @@ async fn pull_request<S: Stores>(
     let mut told = Vec::new();
     let mut skipped = Vec::new();
     for project in reached(state, repo, event.installation.as_ref()).await? {
-        if !project.deploys_push_of(branch) {
+        if let Some(why) = project.push_skip_reason(branch) {
             skipped.push(json!({
                 "project": project.name.to_string(),
-                "reason": "branch previews are disabled",
+                "reason": why,
             }));
             continue;
         }

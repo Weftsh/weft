@@ -123,6 +123,9 @@ pub struct Project {
     /// Whether GitHub pushes and pull requests to non-production branches create preview deployments. Production
     /// branch pushes always deploy. Defaults to `true`.
     pub branch_previews_enabled: bool,
+    /// Whether GitHub pushes create deployments at all (decision 0203). When off, production and preview pushes
+    /// are skipped; a deploy someone asks for (CLI, API, dashboard) still builds. Defaults to `true`.
+    pub auto_deploy: bool,
     /// Whether production down/up is mailed for this project (decision 0197). Defaults to `true`.
     pub uptime_alerts_enabled: bool,
     /// Whether a recovery (`back up`) is mailed after a mailed down; downs still mail when
@@ -150,10 +153,26 @@ impl Project {
         crate::env::EnvTarget::for_branch(branch, &self.production_branch)
     }
 
-    /// Whether a push or pull-request event for `branch` should create a preview deployment. Production always
-    /// deploys; a preview branch is skipped when [`Self::branch_previews_enabled`] is off.
+    /// Whether a push or pull-request event for `branch` should create a deployment. Off when
+    /// [`Self::auto_deploy`] is off (every branch); otherwise production always deploys and a preview branch is
+    /// skipped when [`Self::branch_previews_enabled`] is off.
     pub fn deploys_push_of(&self, branch: &str) -> bool {
-        self.branch_previews_enabled || self.environment_for(branch) == crate::env::EnvTarget::Production
+        self.auto_deploy
+            && (self.branch_previews_enabled
+                || self.environment_for(branch) == crate::env::EnvTarget::Production)
+    }
+
+    /// Why a push of `branch` is skipped, if it is: auto-deploy off, or branch previews off for a non-production
+    /// branch. `None` when the push should deploy.
+    pub fn push_skip_reason(&self, branch: &str) -> Option<&'static str> {
+        if !self.auto_deploy {
+            return Some("auto-deploy is off");
+        }
+        if self.branch_previews_enabled || self.environment_for(branch) == crate::env::EnvTarget::Production {
+            None
+        } else {
+            Some("branch previews are disabled")
+        }
     }
 }
 
@@ -175,6 +194,7 @@ mod tests {
             firewall: crate::firewall::Firewall::default(),
             production_branch: "main".to_owned(),
             branch_previews_enabled: enabled,
+            auto_deploy: true,
             uptime_alerts_enabled: true,
             uptime_recovery_alerts: true,
             downtime_alert_delay_seconds: None,
@@ -189,13 +209,27 @@ mod tests {
     fn branch_previews_default_to_on_and_skip_only_non_production() {
         let on = shop(true);
         assert!(on.branch_previews_enabled);
+        assert!(on.auto_deploy);
         assert_eq!(on.environment_for("feature"), EnvTarget::Preview);
         assert!(on.deploys_push_of("feature"));
         assert!(on.deploys_push_of("main"));
+        assert_eq!(on.push_skip_reason("feature"), None);
 
         let off = shop(false);
         assert!(!off.deploys_push_of("feature"));
         assert!(off.deploys_push_of("main"));
+        assert_eq!(off.push_skip_reason("feature"), Some("branch previews are disabled"));
+        assert_eq!(off.push_skip_reason("main"), None);
+    }
+
+    #[test]
+    fn auto_deploy_off_skips_every_branch_including_production() {
+        let mut off = shop(true);
+        off.auto_deploy = false;
+        assert!(!off.deploys_push_of("feature"));
+        assert!(!off.deploys_push_of("main"));
+        assert_eq!(off.push_skip_reason("main"), Some("auto-deploy is off"));
+        assert_eq!(off.push_skip_reason("feature"), Some("auto-deploy is off"));
     }
 
     #[test]

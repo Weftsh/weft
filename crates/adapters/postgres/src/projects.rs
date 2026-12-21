@@ -14,9 +14,9 @@ macro_rules! columns {
     () => {
         "id, team, name, repo, created_at, root_directory, access_grantees, protect_production, \
          freeze_previews_minutes, freeze_production_minutes, firewall_rules, rate_limit_requests, \
-         rate_limit_seconds, production_branch, branch_previews_enabled, uptime_alerts_enabled, \
-         uptime_recovery_alerts, downtime_alert_delay_seconds, pause_alerts_during_deploy, \
-         build_settings, private, imported_from"
+         rate_limit_seconds, production_branch, branch_previews_enabled, auto_deploy, \
+         uptime_alerts_enabled, uptime_recovery_alerts, downtime_alert_delay_seconds, \
+         pause_alerts_during_deploy, build_settings, private, imported_from"
     };
 }
 
@@ -64,6 +64,7 @@ fn project(row: &PgRow) -> Result<Project, ProjectStoreError> {
         firewall: firewall.map_err(|e| bad(&e))?,
         production_branch: text("production_branch")?,
         branch_previews_enabled: flag("branch_previews_enabled")?,
+        auto_deploy: flag("auto_deploy")?,
         uptime_alerts_enabled: flag("uptime_alerts_enabled")?,
         uptime_recovery_alerts: flag("uptime_recovery_alerts")?,
         downtime_alert_delay_seconds: number("downtime_alert_delay_seconds")?
@@ -94,10 +95,10 @@ impl ProjectStore for PgStores {
             "INSERT INTO projects (id, team, name, repo, created_at, root_directory, access_grantees, \
              protect_production, freeze_previews_minutes, freeze_production_minutes, firewall_rules, \
              rate_limit_requests, rate_limit_seconds, production_branch, branch_previews_enabled, \
-             uptime_alerts_enabled, uptime_recovery_alerts, downtime_alert_delay_seconds, \
+             auto_deploy, uptime_alerts_enabled, uptime_recovery_alerts, downtime_alert_delay_seconds, \
              pause_alerts_during_deploy, build_settings, private, imported_from) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, \
-             $19, $20, $21, $22)",
+             $19, $20, $21, $22, $23)",
         )
         .bind(project.id.as_str())
         .bind(project.team.as_str())
@@ -114,6 +115,7 @@ impl ProjectStore for PgStores {
         .bind(crate::firewall::limit(&project.firewall).1)
         .bind(&project.production_branch)
         .bind(project.branch_previews_enabled)
+        .bind(project.auto_deploy)
         .bind(project.uptime_alerts_enabled)
         .bind(project.uptime_recovery_alerts)
         .bind(project.downtime_alert_delay_seconds.map(|s| i32::try_from(s).unwrap_or(i32::MAX)))
@@ -240,6 +242,16 @@ impl ProjectStore for PgStores {
         enabled: bool,
     ) -> Result<bool, ProjectStoreError> {
         let updated = sqlx::query("UPDATE projects SET branch_previews_enabled = $2 WHERE id = $1")
+            .bind(project.as_str())
+            .bind(enabled)
+            .execute(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        Ok(updated.rows_affected() > 0)
+    }
+
+    async fn set_auto_deploy(&self, project: &ProjectId, enabled: bool) -> Result<bool, ProjectStoreError> {
+        let updated = sqlx::query("UPDATE projects SET auto_deploy = $2 WHERE id = $1")
             .bind(project.as_str())
             .bind(enabled)
             .execute(&self.pool)

@@ -13,6 +13,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Platform
 
+- Projects can turn **auto-deploy** off: GitHub pushes no longer create deployments (including production), while
+  Deploy a branch / `weft deploy` / a specific commit still build. Default stays on for new and existing projects.
+  Toggle it in Project Settings, with `weft projects update --auto-deploy on|off`, or `projects.update`. When off,
+  the project header shows "Auto-deploy off" and the Deployments tab shows "Manual deploys" beside the Deploy
+  action. (decision 0203)
 - Dockerfile builds no longer fail with `EMFILE: too many open files` during `npm install` (and similar): every
   `buildah build` gets `--ulimit nofile` raised to 65,536 (or the agent's hard limit, if lower), new installs
   set `LimitNOFILE=65536` on `weft-agent` and `weft-runtime`, and a normal agent/runtime release upgrade raises

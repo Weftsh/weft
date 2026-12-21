@@ -5,7 +5,8 @@ Feature: Deploy on push
   Vercel: a branch whose deploys `git.deploymentEnabled` turns off, or one its `ignoreCommand` exits 0 for, told
   the commit the branch last went live with, what the pushed commit says of itself and what GitHub says of the push: the
   repository's id, the login of the commit's author and the pull request open from the branch (decision 0142). A deploy
-  someone asks for builds whatever they say.
+  someone asks for builds whatever they say. A project can turn auto-deploy off so every push is skipped while a
+  deploy someone asks for still builds (decision 0203).
 
   Background:
     Given the control plane is running
@@ -143,3 +144,15 @@ Feature: Deploy on push
     When GitHub delivers a push of "main" at commit "2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e" to acme/shop
     And the server takes its next job
     Then production serves the latest deployment
+
+  Scenario: Auto-deploy off skips every push and a manual deploy still builds
+    Given I ran `weft projects update shop --auto-deploy off`
+    And a server is connected
+    When GitHub delivers a push of "main" at commit "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d" to acme/shop
+    Then GitHub's delivery is accepted
+    And shop has 0 deployments
+    And `weft activity` says once "skipped a push to main of shop"
+    When I run `weft deploy shop`
+    And the server takes its next job
+    Then the server built it and reported back
+    And production serves the latest deployment

@@ -2446,6 +2446,10 @@
       },
       "ProjectView": {
         "properties": {
+          "auto_deploy": {
+            "description": "Whether GitHub pushes create deployments; `true` from a control plane that does not say (decision 0203).",
+            "type": "boolean"
+          },
           "branch_previews_enabled": {
             "description": "Whether non-production branch pushes create preview deployments; `true` from a control plane that does\nnot say.",
             "type": "boolean"
@@ -6930,6 +6934,10 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "auto_deploy": {
+                    "description": "Whether GitHub pushes create deployments: on or off (default on). Manual deploys still build when off",
+                    "type": "string"
+                  },
                   "branch_previews_enabled": {
                     "description": "Whether pushes and pull requests to non-production branches create preview deployments: on or off (default on). Production branch pushes always deploy",
                     "type": "string"
@@ -7020,7 +7028,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Change a project's settings: where it lives, its production branch and its build settings apply from its next deploy, when it freezes at once, whether branch previews deploy, and uptime alert prefs",
+        "summary": "Change a project's settings: where it lives, its production branch and its build settings apply from its next deploy, when it freezes at once, whether auto-deploy and branch previews run, and uptime alert prefs",
         "tags": [
           "projects"
         ],

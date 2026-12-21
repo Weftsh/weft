@@ -161,6 +161,26 @@ async fn skips_a_preview_push_when_branch_previews_are_off_and_still_deploys_pro
 }
 
 #[tokio::test]
+async fn skips_every_push_when_auto_deploy_is_off() {
+    let state = state().await;
+    let team = weft_domain::TeamId::first();
+    state.projects().set_auto_deploy(&team, "shop", false).await.unwrap();
+
+    let production = push("refs/heads/main", COMMIT);
+    let (status, answer) = deliver(&state, "push", &production, Some(&signature(SECRET, &production))).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    assert_eq!(answer["deployments"], json!([]));
+    assert_eq!(answer["skipped"], json!([{ "project": "shop", "reason": "auto-deploy is off" }]));
+    assert_eq!(deployments(&state).await, 0);
+
+    let preview = push("refs/heads/feature/login", "2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e");
+    let (status, answer) = deliver(&state, "push", &preview, Some(&signature(SECRET, &preview))).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    assert_eq!(answer["skipped"], json!([{ "project": "shop", "reason": "auto-deploy is off" }]));
+    assert_eq!(deployments(&state).await, 0);
+}
+
+#[tokio::test]
 async fn refuses_an_unsigned_a_forged_or_a_tampered_delivery() {
     let state = state().await;
     let body = push("refs/heads/main", COMMIT);

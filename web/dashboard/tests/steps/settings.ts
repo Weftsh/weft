@@ -2,6 +2,8 @@
 // build settings and when its apps freeze, set on the page and read back from the API. Each opens from its line on the
 // tab first.
 
+import { mkdirSync } from "node:fs";
+
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
@@ -216,6 +218,51 @@ Then("the API says {string} has branch previews off", async ({ request }, name: 
     branch_previews_enabled?: boolean;
   };
   expect(project.branch_previews_enabled).toBe(false);
+});
+
+When("I turn off auto-deploy", async ({ page }) => {
+  await page.getByRole("button", { name: "Turn off auto-deploy" }).click();
+  await expect(page.getByRole("listitem", { name: "Auto-deploy" })).toContainText(
+    "Off: pushes do nothing; deploy a branch or commit by hand.",
+  );
+});
+
+When("I turn on auto-deploy", async ({ page }) => {
+  await page.getByRole("button", { name: "Turn on auto-deploy" }).click();
+  await expect(page.getByRole("listitem", { name: "Auto-deploy" })).toContainText(
+    "On: GitHub pushes deploy automatically.",
+  );
+});
+
+Then("the API says {string} has auto-deploy on", async ({ request }, name: string) => {
+  const project = (await asOperator(request, "GET", `/v1/projects/${name}`)) as { auto_deploy?: boolean };
+  expect(project.auto_deploy).not.toBe(false);
+});
+
+Then("the API says {string} has auto-deploy off", async ({ request }, name: string) => {
+  const project = (await asOperator(request, "GET", `/v1/projects/${name}`)) as { auto_deploy?: boolean };
+  expect(project.auto_deploy).toBe(false);
+});
+
+Then("the project header shows {string}", async ({ page }, words: string) => {
+  await expect(page.locator("main").getByText(words, { exact: true })).toBeVisible();
+});
+
+Then("the page offers {string}", async ({ page }, words: string) => {
+  await expect(page.getByRole("button", { name: words })).toBeVisible();
+});
+
+Then("auto-deploy off fits desktop and phone widths", async ({ page }) => {
+  const dir = "/opt/cursor/artifacts";
+  mkdirSync(dir, { recursive: true });
+  for (const width of [1280, 375] as const) {
+    await page.setViewportSize({ width, height: width === 1280 ? 800 : 844 });
+    await expect(page.getByRole("listitem", { name: "Auto-deploy" })).toBeVisible();
+    await expect(page.getByText("Auto-deploy off", { exact: true })).toBeVisible();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow, `sideways scroll at ${width}px`).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: `${dir}/auto-deploy-off-${width}.png`, fullPage: true });
+  }
 });
 
 Then("the Node version override fits desktop and phone widths", async ({ page }) => {

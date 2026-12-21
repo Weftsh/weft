@@ -9,12 +9,14 @@ Feature: The dashboard: a project's settings
   --build-command` and the rest set them, fill what vercel.json leaves unset (decision 0098), from its next build.
   The tab also says when the project's apps freeze once nobody
   opens them, and a member changes it for previews and for production apart, as `weft projects update
-  --freeze-previews --freeze-production` does, at once (decision 0051). It says whether branch previews deploy on
-  push, and a member turns them off or on as `weft projects update --branch-previews` does, at once. Last, it says
-  when production's own key (`WEFT_TOKEN`) was rotated and whether production's app holds the key now in use, as
-  `weft app-key show` does; a member who thinks it leaked rotates it, after typing the project's name, as
-  `weft app-key rotate` does: the old key is refused at once, and production is deployed again so its app is given
-  the new one (decision 0187).
+  --freeze-previews --freeze-production` does, at once (decision 0051). It says whether GitHub pushes deploy at all
+  (auto-deploy), and a member turns that off or on as `weft projects update --auto-deploy` does, at once (decision
+  0203); when off, the header and Deployments tab say so, and Deploy a branch still works. It says whether branch
+  previews deploy on push, and a member turns them off or on as `weft projects update --branch-previews` does, at
+  once. Last, it says when production's own key (`WEFT_TOKEN`) was rotated and whether production's app holds the
+  key now in use, as `weft app-key show` does; a member who thinks it leaked rotates it, after typing the project's
+  name, as `weft app-key rotate` does: the old key is refused at once, and production is deployed again so its app
+  is given the new one (decision 0187).
 
   Background:
     Given octocat is a member of the team
@@ -127,6 +129,25 @@ Feature: The dashboard: a project's settings
     When I turn on branch previews
     Then the line "Branch previews" says "On: every other branch gets a preview on push."
     And the API says "previewed" has branch previews on
+
+  Scenario: A member turns auto-deploy off, then on again, and the badge shows on Deployments
+    Given the team has a project "manual" from "acme/manual"
+    When I open the settings of "manual" signed in as "octocat"
+    Then the line "Auto-deploy" says "On: GitHub pushes deploy automatically."
+    When I turn off auto-deploy
+    Then the line "Auto-deploy" says "Off: pushes do nothing; deploy a branch or commit by hand."
+    And the API says "manual" has auto-deploy off
+    And the project header shows "Auto-deploy off"
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+    And auto-deploy off fits desktop and phone widths
+    When I open its "Deployments" tab
+    Then I see "Manual deploys"
+    And the page offers "Deploy a branch"
+    When I open the settings of "manual" signed in as "octocat"
+    And I turn on auto-deploy
+    Then the line "Auto-deploy" says "On: GitHub pushes deploy automatically."
+    And the API says "manual" has auto-deploy on
 
   Scenario: A member keeps previews on, then leaves them to Weft again
     Given the team has a project "idle" from "acme/idle"

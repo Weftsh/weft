@@ -49,6 +49,7 @@ function Uptime({ name }: { name: string }) {
 
 function Header({ project }: { project: Project }) {
   // Which code it is, and where production serves it: an address only once one does.
+  const autoDeployOff = project.auto_deploy === false;
   return (
     <div className="grid min-w-0 gap-1 overflow-hidden">
       <a href="/" className="text-sm text-muted-foreground hover:text-foreground">
@@ -60,6 +61,11 @@ function Header({ project }: { project: Project }) {
           {project.repo}
           {project.root_directory ? ` · ${project.root_directory}` : ""}
         </span>
+        {autoDeployOff ? (
+          <span title="GitHub pushes do not deploy; deploy a branch or commit by hand">
+            <Badge tone="neutral">Auto-deploy off</Badge>
+          </span>
+        ) : null}
         {project.taken_down ? null : project.production && project.private ? (
           // Nothing checks a private project from outside, where it has no address (decision 0167).
           <PrivateAddress url={project.url} />

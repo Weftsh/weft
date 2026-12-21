@@ -89,6 +89,7 @@ const MIGRATIONS: &[(i32, &str, &str)] = &[
     (82, "referrals", include_str!("../migrations/0082_referrals.sql")),
     (83, "revision_commit_message", include_str!("../migrations/0083_revision_commit_message.sql")),
     (84, "env_write_only", include_str!("../migrations/0084_env_write_only.sql")),
+    (85, "auto_deploy", include_str!("../migrations/0085_auto_deploy.sql")),
 ];
 
 /// An arbitrary, fixed key for `pg_advisory_xact_lock`: "weft" in ASCII.

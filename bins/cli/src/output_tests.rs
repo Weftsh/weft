@@ -11,6 +11,7 @@ fn project(name: &str) -> ProjectView {
         root_directory: None,
         production_branch: "main".to_owned(),
         branch_previews_enabled: true,
+        auto_deploy: true,
         uptime_alerts_enabled: true,
         uptime_recovery_alerts: true,
         downtime_alert_delay_seconds: None,
@@ -37,8 +38,9 @@ fn prints_a_created_project_with_its_url() {
     assert_eq!(
         text(&Done::Created(project("shop"))),
         "Created shop\n  repo    acme/shop\n  root    (the repository's root)\n  branch  main\n  \
-         url     https://shop.weft.test\n  previews  on\n  freeze  previews after 15 idle minutes (default); \
-         production stays on (default)\n  build   (the repository's or its framework's)"
+         url     https://shop.weft.test\n  previews  on\n  auto-deploy  on\n  \
+         freeze  previews after 15 idle minutes (default); production stays on (default)\n  \
+         build   (the repository's or its framework's)"
     );
 }
 
