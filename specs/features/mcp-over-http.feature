@@ -1,15 +1,16 @@
 Feature: MCP from the control plane, signed in in the browser
-  An MCP client connects to the control plane by its address, `/v1/mcp`, with no `weft` binary (decision 0161). The
-  first time, it opens the person's browser: they sign in with GitHub, allow it on the control plane's own page, and
-  their browser hands the client a code on their own machine, which the client exchanges for a token of its own. A
-  client given a token by hand sends it as a bearer token.
+  An MCP client connects to the control plane by its address, `/v1/mcp`, with no `weft` binary (decisions 0161 and
+  0213). `/v1/mcp` requires OAuth or a bearer (401 on connect for OAuth 2.1 discovery). Keyless calculators live at
+  `/v1/mcp/keyless` without a token. The first time a client needs to act as a person, it opens their browser: they
+  sign in with GitHub, allow it on the control plane's own page, and their browser hands the client a code on their
+  own machine, which the client exchanges for a token of its own. A client given a token by hand sends it as a bearer.
 
   Background:
     Given the control plane is running with GitHub sign-in
     And I ran `weft members add octocat`
 
   Scenario: A member lets an MCP client in from the browser, and it calls tools as them
-    When an MCP client connects to the control plane with no token
+    When an MCP client connects with no token
     Then it is told where to sign in
     When octocat lets the MCP client in from the browser
     And the MCP client exchanges its code
@@ -17,6 +18,12 @@ Feature: MCP from the control plane, signed in in the browser
     And the MCP client's "whoami" tool says "octocat"
     When the MCP client calls its "create_project" tool for "shop" from "acme/shop"
     Then `weft projects list` shows "shop"
+
+  Scenario: Keyless tools answer without a token
+    When an MCP client lists keyless tools with no token
+    Then only keyless MCP tools are listed
+    When an MCP client calls the keyless "vercel_savings" tool
+    Then the keyless tool answers without an error
 
   Scenario: A code is exchanged once, only with its own verifier, and within a minute
     When octocat lets the MCP client in from the browser

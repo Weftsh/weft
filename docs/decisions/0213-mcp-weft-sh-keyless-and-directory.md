@@ -1,0 +1,45 @@
+# 0213: `mcp.weft.sh` serves keyless tools beside authenticated `/v1/mcp`
+
+Date: 2026-12-21. Status: accepted.
+
+## Question
+
+MCP at `/v1/mcp` (decision 0161) already mirrors every Weft operation behind OAuth 2.1 or a bearer token, with
+**401 on connect** so clients discover OAuth via `WWW-Authenticate`. Directory reviewers also want
+**unauthenticated** calculators (VPS sizing, Vercel cost comparison, `vercel.json` check, Next.js Dockerfile,
+domain readiness), clear **tool annotations**, and a stable host (`mcp.weft.sh`). How do we expose that without
+duplicating the control plane or breaking OAuth 2.1 discovery?
+
+## Decision
+
+- **One control plane, two MCP paths.** `https://mcp.weft.sh` is a Caddy TLS name that reverse-proxies the same
+  `weft-control-plane` as `app.weft.sh`. Set `WEFT_MCP_URL=https://mcp.weft.sh` so OAuth resource metadata and Origin
+  checks accept that host. There is no second MCP binary.
+- **`/v1/mcp` stays strict (decision 0161).** Without a valid bearer, every request—including `initialize` and
+  `tools/list`—answers `401` with `WWW-Authenticate` pointing at Host-aware
+  `/.well-known/oauth-protected-resource/v1/mcp`. With a token, the surface lists every contract operation
+  (with MCP ToolAnnotations). Cookies are never accepted.
+- **`/v1/mcp/keyless` is the public calculator surface.** No token. `tools/list` offers only
+  `weft_contracts::keyless_mcp`. Calling a management tool on this path still answers `401` with the same
+  resource metadata (before input validation), so a mistaken client is steered to OAuth. `weft mcp` (stdio)
+  stays operations-only.
+- **Keyless calls POST `/api/tools/*` in process**, with `X-Weft-Tool-Source: mcp-keyless` so PostHog tags
+  `source: "mcp-keyless"`, and forward `x-forwarded-for`, `x-real-ip`, and `user-agent` so each caller keeps its
+  own IP rate-limit bucket. New keyless routes: `/api/tools/vps-size`, `/api/tools/nextjs-dockerfile`,
+  `/api/tools/domain-check`.
+- **Typed keyless inputs.** Each keyless argument declares `string` / `number` / `boolean` / `json` in the MCP
+  schema; bodies are built from that type (string fields never become numbers; numbers may parse numeric
+  strings). Keyless tool argument names match the `/api/tools/*` handlers (e.g. `node_major`, `productions`).
+- **Tool annotations** (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) come from
+  `weft_contracts::mcp_annotations`. Hints for clients and directory reviewers, never a security boundary.
+- **Discovery.** `GET /.well-known/mcp.json` names the authenticated URL, `keyless_url`, Host-aware `health`,
+  OAuth well-knowns, license (`FSL-1.1-ALv2`), and keyless tool names. Directory copy:
+  `docs/mcp-directory-submissions.md`.
+- **Language.** Weft is **open-code / source-available under FSL-1.1-ALv2**. Never call it OSI “open-source”.
+
+## Consequences
+
+- Directory submissions can point at `https://mcp.weft.sh/v1/mcp` (auth) and `https://mcp.weft.sh/v1/mcp/keyless`
+  (keyless) with one health check and clear read vs write classification.
+- Self-hosters leave `WEFT_MCP_URL` unset and use `WEFT_PUBLIC_URL` paths only.
+- Adding a keyless tool means one `/api/tools/*` handler and one row in `KEYLESS_TOOLS`.

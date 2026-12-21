@@ -18,8 +18,7 @@ const TS_TOOLS: &str = "web/site/src/tools";
 
 /// Keys compared with raw equality (prose and examples left out). `required` and `oneOf` are
 /// handled separately so array order / prose inside branches do not false-positive.
-const COMPARED: &[&str] =
-    &["type", "enum", "minimum", "maximum", "minLength", "maxLength", "default"];
+const COMPARED: &[&str] = &["type", "enum", "minimum", "maximum", "minLength", "maxLength", "default"];
 
 /// Problems when a Rust `SCHEMA_HINT` and its TS `REQUEST_SCHEMA_HINT` disagree, or one side is missing.
 pub(crate) fn shape(root: &Path) -> Vec<String> {

@@ -4,6 +4,7 @@ use std::net::SocketAddr;
 
 pub use crate::abuse_settings::AbuseSettings;
 pub use crate::cloud::CloudApis;
+pub use crate::github_settings::{GitHubApp, WeftApp};
 pub use crate::stripe_settings::StripeSettings;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -28,9 +29,10 @@ pub struct Config {
     /// The secret GitHub signs webhook deliveries with (`WEFT_GITHUB_WEBHOOK_SECRET`); without one, the
     /// webhook is off and pushes deploy nothing.
     pub github_webhook_secret: Option<String>,
-    /// Where browsers reach this control plane (`WEFT_PUBLIC_URL`), for GitHub to send people back to:
-    /// `http://<listen>` when unset.
+    /// Where browsers reach this control plane (`WEFT_PUBLIC_URL`); `http://<listen>` when unset.
     pub public_url: String,
+    /// Public MCP host (`WEFT_MCP_URL`); Host-aware OAuth beside `public_url` (decision 0213).
+    pub mcp_url: Option<String>,
     /// The GitHub OAuth app people sign in with (`WEFT_GITHUB_CLIENT_ID` and `WEFT_GITHUB_CLIENT_SECRET`);
     /// without one, sign-in is off and only the operator's token works.
     pub github_app: Option<GitHubApp>,
@@ -104,27 +106,6 @@ pub struct PostHogSettings {
     pub key: String,
 }
 
-/// A GitHub OAuth app's credentials.
-#[derive(Clone, PartialEq, Eq)]
-pub struct GitHubApp {
-    pub client_id: String,
-    pub client_secret: String,
-}
-
-impl std::fmt::Debug for GitHubApp {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("GitHubApp").field("client_id", &self.client_id).finish_non_exhaustive()
-    }
-}
-
-/// Weft's GitHub App: which, and where its private key is (read once, at start).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WeftApp {
-    pub id: String,
-    pub slug: String,
-    pub key_path: std::path::PathBuf,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ConfigError {
     #[error(
@@ -154,6 +135,8 @@ pub enum ConfigError {
     HalfAWeftApp,
     #[error("WEFT_PUBLIC_URL must be an http:// or https:// URL, such as https://weft.example.com")]
     BadPublicUrl,
+    #[error("WEFT_MCP_URL must be an http:// or https:// URL, such as https://mcp.weft.sh")]
+    BadMcpUrl, // decision 0213
     #[error("WEFT_FREEZE_PREVIEWS_AFTER `{0}` is not a number of minutes, or `never`")]
     BadFreezeAfter(String),
     #[error("{0} must be an http:// or https:// URL, such as https://github.example.com")]
@@ -323,7 +306,9 @@ impl Config {
         if !(public_url.starts_with("http://") || public_url.starts_with("https://")) {
             return Err(ConfigError::BadPublicUrl);
         }
-        let (github_app, weft_app) = (github_app(&get)?, weft_app(&get)?);
+        let mcp_url = mcp_url(get("WEFT_MCP_URL"))?;
+        let (github_app, weft_app) =
+            (crate::github_settings::github_app(&get)?, crate::github_settings::weft_app(&get)?);
         let open_sign_up = open_sign_up(get("WEFT_OPEN_SIGN_UP").as_deref())?;
         Ok(Self {
             listen,
@@ -335,6 +320,7 @@ impl Config {
             secret_key,
             github_webhook_secret,
             public_url,
+            mcp_url,
             github_app,
             weft_app,
             releases_url: get("WEFT_RELEASES_URL")
@@ -370,28 +356,13 @@ impl Config {
     }
 }
 
-/// The OAuth app people sign in with: both of its settings, or neither.
-fn github_app(get: &impl Fn(&str) -> Option<String>) -> Result<Option<GitHubApp>, ConfigError> {
-    match (
-        get("WEFT_GITHUB_CLIENT_ID").filter(|s| !s.is_empty()),
-        get("WEFT_GITHUB_CLIENT_SECRET").filter(|s| !s.is_empty()),
-    ) {
-        (Some(client_id), Some(client_secret)) => Ok(Some(GitHubApp { client_id, client_secret })),
-        (None, None) => Ok(None),
-        _ => Err(ConfigError::HalfAGitHubApp),
-    }
-}
-
-/// Weft's GitHub App, which reads private repositories: all three of its settings, or none.
-fn weft_app(get: &impl Fn(&str) -> Option<String>) -> Result<Option<WeftApp>, ConfigError> {
-    match (
-        get("WEFT_GITHUB_APP_ID").filter(|s| !s.is_empty()),
-        get("WEFT_GITHUB_APP_SLUG").filter(|s| !s.is_empty()),
-        get("WEFT_GITHUB_APP_KEY").filter(|s| !s.is_empty()),
-    ) {
-        (Some(id), Some(slug), Some(key)) => Ok(Some(WeftApp { id, slug, key_path: key.into() })),
-        (None, None, None) => Ok(None),
-        _ => Err(ConfigError::HalfAWeftApp),
+fn mcp_url(raw: Option<String>) -> Result<Option<String>, ConfigError> {
+    match raw.filter(|u| !u.is_empty()) {
+        None => Ok(None),
+        Some(u) if u.starts_with("http://") || u.starts_with("https://") => {
+            Ok(Some(u.trim_end_matches('/').to_owned()))
+        }
+        Some(_) => Err(ConfigError::BadMcpUrl),
     }
 }
 

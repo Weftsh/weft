@@ -29,7 +29,7 @@ fn sent(refused: Result<Authorization, AuthorizeRefused>) -> String {
 }
 
 fn code(now: u64) -> IssuedCode {
-    let authorization = authorize(&ask(&client().id()), RESOURCE).unwrap();
+    let authorization = authorize(&ask(&client().id()), &[RESOURCE]).unwrap();
     IssuedCode::new(&authorization, "octocat", "team_1", Timestamp::from_millis(now), "n1".to_owned())
 }
 
@@ -169,15 +169,15 @@ fn a_client_id_someone_wrote_is_checked_as_registering_would_check_it() {
 fn authorizes_a_registered_client_with_an_s256_challenge() {
     let client = client();
     let id = client.id();
-    let authorization = authorize(&ask(&id), RESOURCE).unwrap();
+    let authorization = authorize(&ask(&id), &[RESOURCE]).unwrap();
     assert_eq!(authorization.client, client);
     assert_eq!(authorization.redirect.as_str(), REDIRECT);
     assert_eq!(authorization.challenge, CHALLENGE);
     assert_eq!(authorization.code_back("c 1"), format!("{REDIRECT}?code=c%201&state=x%26y%3Dz"));
     let no_resource = AuthorizationAsk { resource: None, state: None, ..ask(&id) };
-    assert_eq!(authorize(&no_resource, RESOURCE).unwrap().code_back("c"), format!("{REDIRECT}?code=c"));
+    assert_eq!(authorize(&no_resource, &[RESOURCE]).unwrap().code_back("c"), format!("{REDIRECT}?code=c"));
     let trailing = AuthorizationAsk { resource: Some("https://weft.example/v1/mcp/"), ..ask(&id) };
-    assert!(authorize(&trailing, RESOURCE).is_ok());
+    assert!(authorize(&trailing, &[RESOURCE]).is_ok());
 }
 
 #[test]
@@ -185,20 +185,26 @@ fn shows_rather_than_sends_a_refusal_for_a_client_or_redirect_that_does_not_chec
     let id = client().id();
     let elsewhere = AuthorizationAsk { redirect_uri: Some("http://127.0.0.1:5000/other"), ..ask(&id) };
     assert_eq!(
-        authorize(&elsewhere, RESOURCE),
+        authorize(&elsewhere, &[RESOURCE]),
         Err(AuthorizeRefused::Shown(ClientRefused::UnregisteredRedirect))
     );
     let evil = AuthorizationAsk { redirect_uri: Some("https://evil.example/cb"), ..ask(&id) };
-    assert_eq!(authorize(&evil, RESOURCE), Err(AuthorizeRefused::Shown(ClientRefused::UnregisteredRedirect)));
+    assert_eq!(
+        authorize(&evil, &[RESOURCE]),
+        Err(AuthorizeRefused::Shown(ClientRefused::UnregisteredRedirect))
+    );
     let none = AuthorizationAsk { redirect_uri: None, ..ask(&id) };
-    assert_eq!(authorize(&none, RESOURCE), Err(AuthorizeRefused::Shown(ClientRefused::UnregisteredRedirect)));
+    assert_eq!(
+        authorize(&none, &[RESOURCE]),
+        Err(AuthorizeRefused::Shown(ClientRefused::UnregisteredRedirect))
+    );
     let unknown = AuthorizationAsk { client_id: Some("wmc1.!!!"), ..ask(&id) };
-    assert_eq!(authorize(&unknown, RESOURCE), Err(AuthorizeRefused::Shown(ClientRefused::UnknownClient)));
+    assert_eq!(authorize(&unknown, &[RESOURCE]), Err(AuthorizeRefused::Shown(ClientRefused::UnknownClient)));
     let spaced = AuthorizationAsk { state: Some("a b"), ..ask(&id) };
-    assert_eq!(authorize(&spaced, RESOURCE), Err(AuthorizeRefused::Shown(ClientRefused::State)));
+    assert_eq!(authorize(&spaced, &[RESOURCE]), Err(AuthorizeRefused::Shown(ClientRefused::State)));
     let long = "s".repeat(257);
     let long_state = AuthorizationAsk { state: Some(&long), ..ask(&id) };
-    assert_eq!(authorize(&long_state, RESOURCE), Err(AuthorizeRefused::Shown(ClientRefused::State)));
+    assert_eq!(authorize(&long_state, &[RESOURCE]), Err(AuthorizeRefused::Shown(ClientRefused::State)));
 }
 
 #[test]
@@ -206,26 +212,26 @@ fn sends_back_to_the_redirect_what_oauth_says_is_wrong_with_the_rest() {
     let id = client().id();
     let implicit = AuthorizationAsk { response_type: Some("token"), ..ask(&id) };
     assert!(
-        sent(authorize(&implicit, RESOURCE))
+        sent(authorize(&implicit, &[RESOURCE]))
             .starts_with(&format!("{REDIRECT}?error=unsupported_response_type&"))
     );
     let plain = AuthorizationAsk { code_challenge_method: Some("plain"), ..ask(&id) };
-    let to = sent(authorize(&plain, RESOURCE));
+    let to = sent(authorize(&plain, &[RESOURCE]));
     assert!(to.starts_with(&format!("{REDIRECT}?error=invalid_request&")), "{to}");
     assert!(to.ends_with("&state=x%26y%3Dz"), "{to}");
     let short = AuthorizationAsk { code_challenge: Some("short"), ..ask(&id) };
-    assert!(sent(authorize(&short, RESOURCE)).contains("error=invalid_request"));
+    assert!(sent(authorize(&short, &[RESOURCE])).contains("error=invalid_request"));
     let missing = AuthorizationAsk { code_challenge: None, ..ask(&id) };
-    assert!(sent(authorize(&missing, RESOURCE)).contains("error=invalid_request"));
+    assert!(sent(authorize(&missing, &[RESOURCE])).contains("error=invalid_request"));
     let other = AuthorizationAsk { resource: Some("https://other.example/v1/mcp"), ..ask(&id) };
-    assert!(sent(authorize(&other, RESOURCE)).contains("error=invalid_target"));
+    assert!(sent(authorize(&other, &[RESOURCE])).contains("error=invalid_target"));
 }
 
 #[test]
 fn a_code_is_exchanged_by_its_own_client_and_redirect_with_its_verifier_before_it_runs_out() {
     let code = code(1_000);
     assert_eq!(code.expires_at, 61_000);
-    assert_eq!(token_ask(&token(&code, CHALLENGE), RESOURCE), Ok(()));
+    assert_eq!(token_ask(&token(&code, CHALLENGE), &[RESOURCE]), Ok(()));
     assert_eq!(exchange(&code, &token(&code, CHALLENGE), CHALLENGE, Timestamp::from_millis(60_999)), Ok(()));
 }
 
@@ -265,7 +271,7 @@ fn refuses_a_verifier_whose_challenge_is_not_the_codes() {
 fn a_token_request_holds_every_field_before_its_code_is_opened() {
     let code = code(1_000);
     let refresh = TokenAsk { grant_type: Some("refresh_token"), ..token(&code, CHALLENGE) };
-    assert_eq!(token_ask(&refresh, RESOURCE), Err(TokenRefused::UnsupportedGrant));
+    assert_eq!(token_ask(&refresh, &[RESOURCE]), Err(TokenRefused::UnsupportedGrant));
     for missing in [
         TokenAsk { code: None, ..token(&code, CHALLENGE) },
         TokenAsk { code: Some(""), ..token(&code, CHALLENGE) },
@@ -276,13 +282,13 @@ fn a_token_request_holds_every_field_before_its_code_is_opened() {
         token(&code, "has a space in it and is long enough to be a verifier otherwise"),
     ] {
         assert_eq!(
-            token_ask(&missing, RESOURCE).map_err(|e| e.error()),
+            token_ask(&missing, &[RESOURCE]).map_err(|e| e.error()),
             Err("invalid_request"),
             "{missing:?}"
         );
     }
     let other = TokenAsk { resource: Some("https://other.example/v1/mcp"), ..token(&code, CHALLENGE) };
-    assert_eq!(token_ask(&other, RESOURCE), Err(TokenRefused::InvalidTarget));
+    assert_eq!(token_ask(&other, &[RESOURCE]), Err(TokenRefused::InvalidTarget));
 }
 
 #[test]

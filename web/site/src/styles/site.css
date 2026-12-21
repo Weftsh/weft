@@ -523,8 +523,9 @@ a {
 
 @media (max-width: 560px) {
   .nav {
-    justify-content: space-between;
-    gap: 12px;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 12px 16px;
   }
 
   /* The call to action beside the logo signs in too. */

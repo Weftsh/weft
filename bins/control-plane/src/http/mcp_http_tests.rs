@@ -1,6 +1,5 @@
-//! MCP at `/v1/mcp` (decision 0161), tried as a client and as an attacker: a token from signing in calls tools; no
-//! token, a wrong or revoked one, a browser's cookie or another site's page gets nothing; an agent token reaches what
-//! it reaches and no more.
+//! MCP at `/v1/mcp` and `/v1/mcp/keyless` (decisions 0161 and 0213): a token from signing in calls tools;
+//! no token on `/v1/mcp` gets 401 for OAuth discovery; keyless calculators work on `/v1/mcp/keyless`.
 
 use axum::Router;
 use axum::http::{Method, StatusCode, header};
@@ -18,6 +17,10 @@ async fn mcp(app: &Router, token: Option<&str>, more: &[(&str, &str)], message: 
     let mut headers: Vec<(&str, &str)> = bearer.iter().map(|b| ("authorization", b.as_str())).collect();
     headers.extend_from_slice(more);
     send(app, Method::POST, "/v1/mcp", &headers, &message.to_string()).await
+}
+
+async fn mcp_keyless(app: &Router, more: &[(&str, &str)], message: &Value) -> Answer {
+    send(app, Method::POST, "/v1/mcp/keyless", more, &message.to_string()).await
 }
 
 /// `tool` called with `arguments`: what it said, and whether it was an error.
@@ -48,8 +51,12 @@ async fn a_client_signed_in_through_the_browser_calls_tools_as_its_member() {
     assert_eq!(mcp(&app, Some(&token), &speaks, &initialized).await.status, StatusCode::ACCEPTED);
     let listed =
         mcp(&app, Some(&token), &speaks, &json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).await;
-    let tools = listed.json()["result"]["tools"].as_array().unwrap().len();
-    assert_eq!(tools, weft_contracts::OPERATIONS.len());
+    let listed_body = listed.json();
+    let tools = listed_body["result"]["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), weft_contracts::OPERATIONS.len());
+    let annotations = tools.iter().find(|t| t["name"] == "deploy").unwrap();
+    assert_eq!(annotations["annotations"]["readOnlyHint"], false);
+    assert_eq!(annotations["annotations"]["openWorldHint"], true);
 
     let (me, failed) = call(&app, &token, "whoami", json!({})).await;
     assert!(!failed && me.contains("octocat"), "{me}");
@@ -62,22 +69,101 @@ async fn a_client_signed_in_through_the_browser_calls_tools_as_its_member() {
 }
 
 #[tokio::test]
-async fn says_where_to_sign_in_to_a_client_without_a_token_that_works() {
+async fn without_a_token_slash_v1_mcp_is_401_and_keyless_path_serves_calculators() {
     let state = state();
     let app = router(state.clone());
+    // OAuth 2.1 discovery: initialize without a credential is 401 (decision 0161).
     let none = mcp(&app, None, &[], &hello()).await;
-    assert_eq!(none.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(none.status, StatusCode::UNAUTHORIZED, "{}", none.body);
     let challenge = none.headers[header::WWW_AUTHENTICATE].to_str().unwrap();
     assert_eq!(challenge, format!("Bearer resource_metadata=\"{METADATA}\""));
+
+    let listed = mcp_keyless(&app, &[], &json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).await;
+    assert_eq!(listed.status, StatusCode::OK, "{}", listed.body);
+    let listed_body = listed.json();
+    let tools = listed_body["result"]["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), weft_contracts::keyless_mcp::KEYLESS_TOOLS.len());
+    assert!(tools.iter().all(|t| t["annotations"]["readOnlyHint"] == true));
+
+    let savings = json!({
+        "jsonrpc": "2.0", "id": 3, "method": "tools/call",
+        "params": {"name": "vercel_savings", "arguments": {"team_seats": "2", "monthly_bandwidth_gb": "100"}}
+    });
+    let answered = mcp_keyless(&app, &[], &savings).await;
+    assert_eq!(answered.status, StatusCode::OK, "{}", answered.body);
+    assert_eq!(answered.json()["result"]["isError"], false, "{}", answered.body);
+
+    // Management tool on the keyless path (even with missing args) gets 401, not a 200 validation error.
+    let deploy = json!({
+        "jsonrpc": "2.0", "id": 4, "method": "tools/call",
+        "params": {"name": "create_project", "arguments": {}}
+    });
+    let refused = mcp_keyless(&app, &[], &deploy).await;
+    assert_eq!(refused.status, StatusCode::UNAUTHORIZED, "{}", refused.body);
+    let challenge = refused.headers[header::WWW_AUTHENTICATE].to_str().unwrap();
+    assert_eq!(challenge, format!("Bearer resource_metadata=\"{METADATA}\""));
+
     let wrong = mcp(&app, Some("wft_not-a-token-this-control-plane-made"), &[], &hello()).await;
     assert_eq!(wrong.status, StatusCode::UNAUTHORIZED);
     let challenge = wrong.headers[header::WWW_AUTHENTICATE].to_str().unwrap();
     assert_eq!(challenge, format!("Bearer error=\"invalid_token\", resource_metadata=\"{METADATA}\""));
-    // A browser signed in here sends its cookie, and is told the same: MCP takes a bearer token alone.
     let jar = browser(&state, "octocat", true).await;
     let cookie = mcp(&app, None, &[("cookie", &jar)], &hello()).await;
     assert_eq!(cookie.status, StatusCode::UNAUTHORIZED);
     assert_eq!(send(&app, Method::GET, "/v1/mcp", &[], "").await.status, StatusCode::METHOD_NOT_ALLOWED);
+    let discovery = send(&app, Method::GET, "/.well-known/mcp.json", &[], "").await;
+    assert_eq!(discovery.status, StatusCode::OK, "{}", discovery.body);
+    assert!(discovery.body.contains("streamable-http") && discovery.body.contains("keyless_url"));
+    assert_eq!(discovery.json()["transport"]["health"], "http://cp.weft.test/healthz");
+}
+
+#[tokio::test]
+async fn keyless_rate_limits_are_isolated_per_forwarded_ip() {
+    let app = router(state());
+    let savings = json!({
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "vercel_savings", "arguments": {"team_seats": 1, "monthly_bandwidth_gb": 10}}
+    });
+    // Exhaust the 30/min bucket for 203.0.113.10 (vercel_savings limiter). MCP wraps 429 as isError.
+    let mut limited = false;
+    for _ in 0..40 {
+        let answered = mcp_keyless(&app, &[("x-forwarded-for", "203.0.113.10")], &savings).await;
+        assert_eq!(answered.status, StatusCode::OK, "{}", answered.body);
+        if answered.json()["result"]["isError"] == json!(true) {
+            assert!(
+                answered.body.contains("Too many")
+                    || answered.body.contains("429")
+                    || answered.body.contains("rate"),
+                "{}",
+                answered.body
+            );
+            limited = true;
+            break;
+        }
+    }
+    assert!(limited, "expected 203.0.113.10 to hit the keyless rate limit");
+    let other = mcp_keyless(&app, &[("x-forwarded-for", "203.0.113.20")], &savings).await;
+    assert_eq!(other.status, StatusCode::OK, "another IP must keep its own bucket: {}", other.body);
+    assert_eq!(other.json()["result"]["isError"], false, "{}", other.body);
+}
+
+#[tokio::test]
+async fn mcp_keyless_passes_node_major_through_to_nextjs_dockerfile() {
+    let app = router(state());
+    for major in [20_u64, 22] {
+        let asked = json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "nextjs_dockerfile", "arguments": {"node_major": major}}
+        });
+        let answered = mcp_keyless(&app, &[], &asked).await;
+        assert_eq!(answered.status, StatusCode::OK, "{major}: {}", answered.body);
+        let body = answered.json();
+        let text = body["result"]["content"][0]["text"].as_str().unwrap_or_default();
+        assert!(
+            text.contains(&format!("FROM node:{major}-alpine")),
+            "node_major {major} must reach the Dockerfile, got: {text}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -89,15 +175,43 @@ async fn another_sites_page_and_a_version_it_does_not_speak_get_nothing() {
         let from = [("origin", origin)];
         assert_eq!(mcp(&app, Some(&token), &from, &hello()).await.status, StatusCode::FORBIDDEN, "{origin}");
         assert_eq!(
-            mcp(&app, None, &from, &hello()).await.status,
+            mcp_keyless(&app, &from, &hello()).await.status,
             StatusCode::FORBIDDEN,
-            "{origin} with no token"
+            "{origin} keyless"
         );
     }
     let here = [("origin", "http://cp.weft.test")];
     assert_eq!(mcp(&app, Some(&token), &here, &hello()).await.status, StatusCode::OK);
     let old = [("mcp-protocol-version", "2024-11-05")];
     assert_eq!(mcp(&app, Some(&token), &old, &hello()).await.status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn mcp_host_gets_its_own_resource_metadata_and_health_when_mcp_url_is_set() {
+    let mut state = state();
+    state.mcp_url = Some("https://mcp.weft.test".to_owned());
+    let app = router(state);
+    let meta = send(
+        &app,
+        Method::GET,
+        "/.well-known/oauth-protected-resource/v1/mcp",
+        &[("host", "mcp.weft.test")],
+        "",
+    )
+    .await;
+    assert_eq!(meta.status, StatusCode::OK, "{}", meta.body);
+    assert_eq!(meta.json()["resource"], "https://mcp.weft.test/v1/mcp");
+    let discovery = send(&app, Method::GET, "/.well-known/mcp.json", &[("host", "mcp.weft.test")], "").await;
+    assert_eq!(discovery.json()["transport"]["url"], "https://mcp.weft.test/v1/mcp");
+    assert_eq!(discovery.json()["transport"]["keyless_url"], "https://mcp.weft.test/v1/mcp/keyless");
+    assert_eq!(discovery.json()["transport"]["health"], "https://mcp.weft.test/healthz");
+    let introduced = mcp(&app, None, &[("host", "mcp.weft.test")], &hello()).await;
+    assert_eq!(introduced.status, StatusCode::UNAUTHORIZED);
+    let challenge = introduced.headers[header::WWW_AUTHENTICATE].to_str().unwrap();
+    assert!(
+        challenge.contains("https://mcp.weft.test/.well-known/oauth-protected-resource/v1/mcp"),
+        "{challenge}"
+    );
 }
 
 #[tokio::test]
