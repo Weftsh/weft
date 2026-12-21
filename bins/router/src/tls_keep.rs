@@ -70,7 +70,7 @@ impl Unkept {
 }
 
 /// The file a certificate for `host` is kept in: a wildcard's `*` is `_` there.
-fn file_for(host: &str) -> String {
+pub(crate) fn file_for(host: &str) -> String {
     match host.strip_prefix("*.") {
         Some(domain) => format!("_.{domain}.json"),
         None => format!("{host}.json"),

@@ -121,11 +121,11 @@ async fn a_server_production_is_spread_to_says_what_it_knows() {
     assert_eq!(plane.shown().await, "refused on the spread");
 }
 
+/// The edge passes a visitor's connection on whole, its TLS untouched (decision 0086), so its router asks for no
+/// certificate for a domain that runs elsewhere, and has nothing to say of one.
 #[tokio::test]
-async fn a_server_that_holds_the_teams_edge_says_what_it_knows() {
+async fn a_server_that_only_passes_the_domain_on_as_the_edge_says_nothing_of_its_certificate() {
     let plane = plane().await;
-    plane.refused("srv_1", "refused at the edge").await;
-    assert_eq!(plane.shown().await, NOTHING);
     let edge = EdgeRecord {
         team: TeamId::first(),
         cloud: CloudKind::Hetzner,
@@ -138,5 +138,8 @@ async fn a_server_that_holds_the_teams_edge_says_what_it_knows() {
         ending: None,
     };
     plane.state.servers.start_edge(&edge).await.unwrap();
-    assert_eq!(plane.shown().await, "refused at the edge");
+    plane.refused("srv_1", "refused at the edge").await;
+    assert_eq!(plane.shown().await, NOTHING);
+    plane.refused("srv_5", "refused where it runs").await;
+    assert_eq!(plane.shown().await, "refused where it runs");
 }
