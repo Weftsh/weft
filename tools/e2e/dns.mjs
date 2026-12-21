@@ -2,7 +2,7 @@
 // A stand-in for the DNS a visitor's machine asks, for the flows in docs/e2e.md (decision 0098): custom domains as
 // their owners' DNS providers would answer for them, over UDP, so a control plane checks them as it would on the
 // internet. Nothing is answered until a test sets it, as an owner would make a record:
-//   POST /_stand-in/records  {"name": "www.shop.example.com", "cname": "shop.weft.localhost"}
+//   POST /_stand-in/records  {"name": "www.shop.example.com", "cname": "shop-<scope>.weft.localhost"}
 //   POST /_stand-in/records  {"name": "shop.example.com", "a": ["127.0.0.1"]}        (and "aaaa": [...])
 //   POST /_stand-in/records  {"name": "_weft.shop.example.com", "txt": ["weft-verify=..."]}   (TXT, decision 0182)
 //   POST /_stand-in/records  {"name": "down.example.com", "servfail": true}         (DNS gives no answer either way)

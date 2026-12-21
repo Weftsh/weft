@@ -111,11 +111,15 @@ for app in site "${NAMES[@]}"; do
 done
 
 weft() { WEFT_TOKEN=$(cat "$R/token") WEFT_API_URL=http://127.0.0.1:$CP "$B/weft" "$@"; }
+# Production free host from the control plane (`<project>-<scope>.…`, decision 0195).
+host_of() { weft --json projects get "$1" | python3 "$ROOT/tools/lib/host_from_json.py"; }
 ready() { [ "$(weft --json deployments list "$1" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d[0]["status"] if d else "none")')" = ready ]; }
-answers() { curl -sf --noproxy '*' --max-time 5 -H "Host: $1.weft.localhost" "http://127.0.0.1:$ROUTER/" | grep -q "$1"; }
+answers() { # <project> <word in body>
+  curl -sf --noproxy '*' --max-time 5 -H "Host: $(host_of "$1")" "http://127.0.0.1:$ROUTER/" | grep -q "$2"
+}
 agent_online() { weft --json servers list | python3 -c 'import json,sys; sys.exit(0 if any(s["id"] == "srv_load" and s["status"] == "online" for s in json.load(sys.stdin)) else 1)'; }
-# `<project>/<revision>` of the app the router answers on <name>.weft.localhost, and its replicas' addresses.
-app_of() { python3 - "$D" "$1.weft.localhost" << 'PY'
+# `<project>/<revision>` of the app the router answers on <host>, and its replicas' addresses.
+app_of() { python3 - "$D" "$1" << 'PY'
 import json, sys
 data, host = sys.argv[1:]
 route = next(r for r in json.load(open(f"{data}/routes.json"))["routes"] if r["host"] == host)
@@ -157,10 +161,11 @@ wait_for "the router answering on :$ROUTER" 30 curl -s --noproxy '*' -o /dev/nul
 wait_for "the agent calling in" 60 agent_online
 for app in site "${NAMES[@]}"; do weft projects create "$app" --repo "acme/$app" > /dev/null && weft deploy "$app" > /dev/null; done
 for app in site "${NAMES[@]}"; do wait_for "$app built and ready" 300 ready "$app"; done
-for app in site "${NAMES[@]}"; do wait_for "$app answering" 60 answers "$app"; done
+for app in site "${NAMES[@]}"; do wait_for "$app answering" 60 answers "$app" "$app"; done
+SHOP_HOST=$(host_of shop) SITE_HOST=$(host_of site)
 holds "Given Weft built as a release and running, with a static site and several apps deployed"
 
-read -r SHOP DIRECT _ <<< "$(app_of shop)"
+read -r SHOP DIRECT _ <<< "$(app_of "$SHOP_HOST")"
 [ -n "${DIRECT:-}" ] || fail "the shop has no replica to ask directly"
 time_it() { # <name> <url> <host or -> <concurrency> <expected text>
   local host=()
@@ -171,10 +176,10 @@ time_it() { # <name> <url> <host or -> <concurrency> <expected text>
 }
 for c in 1 16; do
   time_it "direct-$c" "http://$DIRECT/" - $c shop
-  time_it "routed-$c" "http://127.0.0.1:$ROUTER/" shop.weft.localhost $c shop
+  time_it "routed-$c" "http://127.0.0.1:$ROUTER/" "$SHOP_HOST" $c shop
 done
 holds "When an app is asked directly and through the router, one request at a time and sixteen at a time"
-time_it static-1 "http://127.0.0.1:$ROUTER/" site.weft.localhost 1 site
+time_it static-1 "http://127.0.0.1:$ROUTER/" "$SITE_HOST" 1 site
 python3 - "$U" $OVERHEAD_MS << 'PY' || fail "the router's overhead is over its target"
 import json, sys
 u, target = sys.argv[1], float(sys.argv[2])
@@ -194,7 +199,7 @@ holds "And the static site answers in under 10 ms at the 95th percentile"
 weft projects update shop --freeze-production 1 > /dev/null
 for round in $(seq 1 "$ROUNDS"); do
   wait_for "the shop frozen (round $round)" 300 frozen "$SHOP"
-  "$B/weft-load" storm "http://127.0.0.1:$ROUTER/" --host shop.weft.localhost --expect shop --requests 50 \
+  "$B/weft-load" storm "http://127.0.0.1:$ROUTER/" --host "$SHOP_HOST" --expect shop --requests 50 \
     --limit-ms 30000 --every > "$U/wake-$round.json"
   say "  round $round: $(storm_said "$U/wake-$round.json")"
   # load.json is written now and then: see the router's word that the app woke before waiting for it to freeze again.

@@ -320,7 +320,8 @@ deploy_entry() { # <project>: deployed, and its outcome in outcome, code, why, s
   done
   case "$status" in
     ready)
-      code=$(curl -s --noproxy '*' --max-time 30 -o "$R/answer" -w '%{http_code}' -H "Host: $1.weft.localhost" \
+      code=$(curl -s --noproxy '*' --max-time 30 -o "$R/answer" -w '%{http_code}' \
+        -H "Host: $(weft --json projects get "$1" | python3 "$ROOT/tools/lib/host_from_json.py")" \
         "http://127.0.0.1:$ROUTER/" || echo 000)
       if [ "$code" -ge 200 ] && [ "$code" -lt 500 ] && ! grep -q "^No app is deployed at" "$R/answer"; then
         outcome=deployed

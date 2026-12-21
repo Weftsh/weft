@@ -212,15 +212,17 @@ fi
 if [ "$PART" = first-live ]; then
   http_port=$(sed -n 's/^WEFT_ROUTER_LISTEN=.*:\([0-9][0-9]*\)$/\1/p' /etc/weft/router.env)
   [ -n "$http_port" ] || fail "the install wrote no router port to /etc/weft/router.env"
-  # What the app's page says, as a visitor sees it at production's address: through the router, by its name.
-  page() { curl -fsS --noproxy '*' --max-time 10 -H "Host: shop.weft.localhost" "http://127.0.0.1:$http_port/"; }
+  # What the app's page says, as a visitor sees it at production's address: through the router, by its free host.
+  host_of() { weft --json projects get "$1" | python3 "$ROOT/tools/lib/host_from_json.py"; }
+  page() { curl -fsS --noproxy '*' --max-time 10 -H "Host: $(host_of shop)" "http://127.0.0.1:$http_port/"; }
   says() { page | grep -q "$1"; }
   mkdir -p "$R/app" && cp -R "$ROOT/tools/timed/next-app/." "$R/app/"
   weft projects create shop --repo acme/shop > "$LOG/deploy.log"
   weft deploy shop --folder "$R/app" 2>&1 | stamped >> "$LOG/deploy.log"
   holds "And a Next.js app is deployed to it"
+  SHOP_HOST=$(host_of shop)
   # Waited for past the line, so a slow run says how slow; judged by the line.
-  wait_for "the Next.js app answering at shop.weft.localhost" 900 says "revision 1"
+  wait_for "the Next.js app answering at $SHOP_HOST" 900 says "revision 1"
   took=$(since "$start")
   say "the app answered through the router $took s after the server was connected"
   within "$took" 300 || fail "over 5 minutes"
@@ -231,7 +233,7 @@ if [ "$PART" = first-live ]; then
   start=$(now)
   weft deploy shop --folder "$R/app" 2>&1 | stamped > "$LOG/redeploy.log"
   holds "When a change to it is deployed"
-  wait_for "the change answering at shop.weft.localhost" 900 says "revision 2"
+  wait_for "the change answering at $SHOP_HOST" 900 says "revision 2"
   took=$(since "$start")
   say "the change answered through the router $took s after it was deployed"
   within "$took" 180 || fail "over 3 minutes"
@@ -258,8 +260,10 @@ echo "<h1>Hello from a self-hosted Weft</h1>" > "$R/site/index.html"
 weft projects create hello --repo acme/hello > "$LOG/deploy.log"
 weft deploy hello --folder "$R/site" 2>&1 | stamped >> "$LOG/deploy.log"
 holds "And a site is deployed to it from a folder"
-answers() { curl -fsS -H "Host: hello.$domain" "http://127.0.0.1:$http_port/" | grep -q "Hello from a self-hosted Weft"; }
-wait_for "the site answering at hello.$domain" 600 answers
+host_of() { weft --json projects get "$1" | python3 "$ROOT/tools/lib/host_from_json.py"; }
+HELLO_HOST=$(host_of hello)
+answers() { curl -fsS -H "Host: $HELLO_HOST" "http://127.0.0.1:$http_port/" | grep -q "Hello from a self-hosted Weft"; }
+wait_for "the site answering at $HELLO_HOST" 600 answers
 took=$(since "$start")
 say "the site answered $took s after self-hosting began"
 within "$took" 600 || fail "over 10 minutes"
@@ -270,7 +274,7 @@ holds "Then the site answers on its address, under 10 minutes after self-hosting
 # the next release, then the one before, each one command, with visitors on the site throughout. Untimed: a person's
 # upgrade waits on nothing but apt and the download, which the first install timed.
 visitors() { # <name>: a visitor asking for the site every 20 ms until told to stop, each answer counted in <name>.json
-  python3 - "$http_port" "hello.$domain" "$R/$1-stop" "$LOG/$1.json" << 'PY' &
+  python3 - "$http_port" "$HELLO_HOST" "$R/$1-stop" "$LOG/$1.json" << 'PY' &
 import json, os, sys, time, urllib.request
 port, host, stop, out = sys.argv[1:5]
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))

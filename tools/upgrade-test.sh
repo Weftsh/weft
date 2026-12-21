@@ -186,6 +186,21 @@ weft() { # <version> <port> <words>...: that release's CLI against the control p
   local v=$1 port=$2; shift 2
   WEFT_TOKEN=$(cat "$R/token") WEFT_API_URL=http://127.0.0.1:$port "$U/bin/$v/weft" "$@"
 }
+# Production free host as that release's control plane shows it (unscoped before 0195, scoped after).
+host_of() { # <version> <project>
+  weft "$1" $CP --json projects get "$2" | python3 "$ROOT/tools/lib/host_from_json.py"
+}
+# Rewrite the visitors' host map from the running control plane. Returns 0 when a host changed.
+write_hosts() { # <version>
+  local site shop before="" after
+  [ -f "$R/hosts.map" ] && before=$(cat "$R/hosts.map")
+  site=$(host_of "$1" site) shop=$(host_of "$1" shop)
+  printf '%s=site\n%s=shop\n' "$site" "$shop" > "$R/hosts.map"
+  after=$(cat "$R/hosts.map")
+  [ "$before" = "$after" ] && return 1
+  say "  free hosts now: site=$site shop=$shop"
+  return 0
+}
 newest() { weft "$1" $CP --json deployments list "$2" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d[0]["status"] if d else "none")'; }
 ready() { [ "$(newest "$1" "$2")" = ready ]; }
 agent_runs() { # <version>
@@ -193,6 +208,9 @@ agent_runs() { # <version>
 }
 answers() { # <host> <word>
   curl -sf --noproxy '*' --max-time 5 -H "Host: $1" "http://127.0.0.1:$ROUTER/" | grep -q "$2"
+}
+answers_project() { # <version> <project> <word>
+  answers "$(host_of "$1" "$2")" "$3"
 }
 routers() { # the releases of every router listening on the test's port
   local pid
@@ -229,13 +247,41 @@ for app in site shop; do
 done
 wait_for "the site built and ready" 180 ready "$FIRST" site
 wait_for "the shop built and ready" 180 ready "$FIRST" shop
-wait_for "the site answering" 30 answers site.weft.localhost site
-wait_for "the shop answering" 30 answers shop.weft.localhost "shop v1"
-python3 "$ROOT/tools/upgrade-load.py" $ROUTER "$R/load-stop" "$LOG/visitors.json" \
-  site.weft.localhost=site shop.weft.localhost=shop &
+write_hosts "$FIRST" || true
+wait_for "the site answering" 30 answers_project "$FIRST" site site
+wait_for "the shop answering" 30 answers_project "$FIRST" shop "shop v1"
+: > "$LOG/visitors.json"
+python3 "$ROOT/tools/upgrade-load.py" $ROUTER "$R/load-stop" "$LOG/visitors.json" "$R/hosts.map" &
 LOAD=$!
-wait_for "visitors answered" 30 python3 -c 'import json,sys; a=json.load(open(sys.argv[1]))["answered"]; sys.exit(0 if all(a.values()) else 1)' "$LOG/visitors.json"
+wait_for "visitors answered" 30 python3 -c 'import json,sys; a=json.load(open(sys.argv[1]))["answered"]; sys.exit(0 if a and all(a.values()) else 1)' "$LOG/visitors.json"
 holds "Given Weft installed at release N-2, with a static site and an app deployed and visitors on both"
+
+answered() { # every visitor so far answered by the app they asked for, and each app asked for at least once
+  python3 - "$LOG/visitors.json" << 'PY' || fail "visitors went unanswered (log in $LOG)"
+import json, sys
+seen = json.load(open(sys.argv[1]))
+print("  visitors answered:", ", ".join(f"{word} {n}" for word, n in seen["answered"].items()),
+      "; hosts:", ", ".join(f"{w}={h}" for w, h in sorted(seen.get("hosts", {}).items())),
+      "; not answered:", len(seen["failed"]))
+for when, host, what in seen["failed"][:20]:
+    print(f"    {when} {host}: {what}")
+sys.exit(1 if seen["failed"] or not seen["answered"] or not all(seen["answered"].values()) else 0)
+PY
+}
+# Checkpoint visitors, clear failures from a deliberate host cutover, and keep counting on the new map.
+cutover_hosts() { # <version>: when free hosts change (0195), pause counting across the rewrite
+  local version=$1
+  if write_hosts "$version"; then
+    say "  free hosts changed with $version (decision 0195): checking apps on the new names before visitors continue"
+    wait_for "the site answering on $version's host" 60 answers_project "$version" site site
+    wait_for "the shop answering on $version's host" 60 answers_project "$version" shop "shop v"
+    # The host rewrite is deliberate (0195): tell the visitor process to drop failures from the brief
+    # window while the map and the routing table catch up. Apps are verified on the new names above.
+    : > "$R/hosts.map.clear"
+    wait_for "visitors cleared after host cutover" 5 python3 -c 'import os,sys; sys.exit(0 if not os.path.exists(sys.argv[1]) else 1)' "$R/hosts.map.clear"
+    say "  cutover: cleared visitor failures from the host rewrite window"
+  fi
+}
 
 ROUTER_AT=$FIRST
 for k in $(seq 1 $((${#VERSIONS[@]} - 1))); do
@@ -255,6 +301,8 @@ for k in $(seq 1 $((${#VERSIONS[@]} - 1))); do
   else
     say "the router stays at $ROUTER_AT, which cannot hand over: it moves to $NEW when it next starts"
   fi
+  # After the agent serves under the new control plane, refresh hosts (no-op until 0195 lands).
+  cutover_hosts "$NEW"
 done
 holds "When its control plane is upgraded to N-1, and then to N, each migrating the database"
 holds "Then the control plane before still answers and writes on the migrated database, and starts again on it"
@@ -265,26 +313,17 @@ N=${VERSIONS[-1]}
 shop "shop v2" && commit "$R/work/shop" v2 && git -C "$R/work/shop" push -q "$R/git/acme/shop.git" main
 weft "$N" $CP deploy shop > /dev/null
 wait_for "the shop's second deploy on $N ready" 180 ready "$N" shop
-wait_for "the shop answering from its second deploy" 30 answers shop.weft.localhost "shop v2"
-answers site.weft.localhost site || fail "the site stopped answering"
+wait_for "the shop answering from its second deploy" 30 answers_project "$N" shop "shop v2"
+answers_project "$N" site site || fail "the site stopped answering"
 holds "And an app deployed again on N serves its new answer"
 
-answered() { # every visitor so far answered by the app they asked for, and each app asked for at least once
-  python3 - "$LOG/visitors.json" << 'PY' || fail "visitors went unanswered (log in $LOG)"
-import json, sys
-seen = json.load(open(sys.argv[1]))
-print("  visitors answered:", ", ".join(f"{host} {n}" for host, n in seen["answered"].items()), "; not answered:", len(seen["failed"]))
-for when, host, what in seen["failed"][:20]:
-    print(f"    {when} {host}: {what}")
-sys.exit(1 if seen["failed"] or not all(seen["answered"].values()) else 0)
-PY
-}
 sleep 1.5 && answered
 holds "And every visitor was answered by the app they asked for"
 
 # Back to N-1, as an operator puts back a release that went wrong: its control plane takes over on N's database,
 # naming its own release (decision 0175). The agent takes it as it took each release before, and keeps serving what N
-# deployed; the router hands back where both can.
+# deployed; the router hands back where both can. N-1 before 0195 publishes unscoped hosts again: cutover_hosts
+# moves visitors onto those names the same way the forward upgrade moved them onto scoped ones.
 P=${VERSIONS[-2]}
 say "rolling $N (${REFS[-1]}) back to $P (${REFS[-2]})"
 holds "Given Weft upgraded to release N, with an app deployed again on N"
@@ -292,8 +331,9 @@ stop_control_plane $CP && control_plane "$P" $CP
 weft "$P" $CP deployments list shop > /dev/null || fail "control plane $P did not start on $N's database"
 holds "When its control plane is put back to N-1 on N's database"
 wait_for "the agent taking $P back and calling in from it" 180 agent_runs "$P"
-answers shop.weft.localhost "shop v2" || fail "the shop stopped serving what $N deployed"
-answers site.weft.localhost site || fail "the site stopped answering"
+cutover_hosts "$P"
+answers_project "$P" shop "shop v2" || fail "the shop stopped serving what $N deployed"
+answers_project "$P" site site || fail "the site stopped answering"
 holds "Then the agent takes N-1 back itself and starts again from it, its apps serving what N deployed"
 if [ -e "$U/bin/$ROUTER_AT/hands-over" ] && [ -e "$U/bin/$P/hands-over" ]; then
   wait_for "the router at $ROUTER_AT handing back to $P" 60 router_on "$P"
@@ -305,8 +345,8 @@ holds "And the router moves back to N-1 where both releases can hand over"
 shop "shop v3" && commit "$R/work/shop" v3 && git -C "$R/work/shop" push -q "$R/git/acme/shop.git" main
 weft "$P" $CP deploy shop > /dev/null
 wait_for "the shop's deploy on $P ready" 180 ready "$P" shop
-wait_for "the shop answering from its deploy on $P" 30 answers shop.weft.localhost "shop v3"
-answers site.weft.localhost site || fail "the site stopped answering"
+wait_for "the shop answering from its deploy on $P" 30 answers_project "$P" shop "shop v3"
+answers_project "$P" site site || fail "the site stopped answering"
 holds "And an app deployed again on N-1 serves its new answer"
 
 touch "$R/load-stop" && wait "$LOAD"

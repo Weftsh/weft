@@ -163,6 +163,12 @@ relay() { # <name> <listen port> <target port>
   wait_for "the $1 relay on :$2" 10 listening "$2"
 }
 weft() { WEFT_TOKEN=$(cat "$R/token") WEFT_API_URL=http://127.0.0.1:$CP "$B/weft" "$@"; }
+# Free hosts from the control plane (`<project>-<scope>.…`, decision 0195).
+host_of() { weft --json projects get "$1" | python3 "$ROOT/tools/lib/host_from_json.py"; }
+preview_of() { weft --json deployments list "$1" | python3 "$ROOT/tools/lib/host_from_json.py" --branch "$2"; }
+write_hosts() {
+  printf '%s=site\n%s=shop\n' "$(host_of site)" "$(host_of shop)" > "$R/hosts.map"
+}
 newest() { # <project>: the newest deployment's id and status
   weft --json deployments list "$1" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d[0]["id"], d[0]["status"]) if d else print("none none")'
 }
@@ -178,7 +184,7 @@ status_of() { # <host>: what the router answers a browser on it
 answers() { # <host> <word>
   curl -sf --noproxy '*' --max-time 5 -H "Host: $1" "http://127.0.0.1:$ROUTER/" | grep -q "$2"
 }
-asks_who() { [ "$(status_of feature--shop.preview.weft.localhost)" = 303 ]; }
+asks_who() { [ "$(status_of "$PREVIEW_HOST")" = 303 ]; }
 in_bucket() { # <revision>: whether the bucket holds its build, asked of moto itself
   curl -sf --noproxy '*' "http://127.0.0.1:$S3/chaos-weft?list-type=2&prefix=weft/images/" | grep -q "/$1.tar.gz<"
 }
@@ -186,7 +192,7 @@ deploy_serves() { # a new version of the app deployed, and its answer served
   shop_again
   weft deploy shop > /dev/null
   wait_for "shop v$VERSION built and ready" 300 ready_version
-  wait_for "shop v$VERSION answering" 60 answers shop.weft.localhost "shop v$VERSION"
+  wait_for "shop v$VERSION answering" 60 answers "$(host_of shop)" "shop v$VERSION"
 }
 ready_version() { [ "$(newest shop | cut -d' ' -f2)" = ready ]; }
 
@@ -206,13 +212,15 @@ AWS_SECRET_ACCESS_KEY=x weft storage connect --endpoint "http://127.0.0.1:$S3_RE
 for app in site shop; do weft projects create "$app" --repo "acme/$app" > /dev/null && weft deploy "$app" > /dev/null; done
 weft deploy shop --branch feature > /dev/null
 for app in site:main shop:main shop:feature; do wait_for "${app/:/ at } built and ready" 300 ready "${app%:*}" "${app#*:}"; done
-wait_for "the site answering" 60 answers site.weft.localhost site
-wait_for "the app answering" 60 answers shop.weft.localhost "shop v1"
+SITE_HOST=$(host_of site) SHOP_HOST=$(host_of shop) PREVIEW_HOST=$(preview_of shop feature)
+write_hosts
+wait_for "the site answering" 60 answers "$SITE_HOST" site
+wait_for "the app answering" 60 answers "$SHOP_HOST" "shop v1"
 wait_for "the preview asking who you are" 60 asks_who
-python3 "$ROOT/tools/upgrade-load.py" $ROUTER "$R/load-stop" "$LOG/visitors.json" \
-  site.weft.localhost=site shop.weft.localhost=shop &
+: > "$LOG/visitors.json"
+python3 "$ROOT/tools/upgrade-load.py" $ROUTER "$R/load-stop" "$LOG/visitors.json" "$R/hosts.map" &
 LOAD=$!
-wait_for "visitors answered" 30 python3 -c 'import json,sys; a=json.load(open(sys.argv[1]))["answered"]; sys.exit(0 if all(a.values()) else 1)' "$LOG/visitors.json"
+wait_for "visitors answered" 30 python3 -c 'import json,sys; a=json.load(open(sys.argv[1]))["answered"]; sys.exit(0 if a and all(a.values()) else 1)' "$LOG/visitors.json"
 holds "Given Weft running with the team's bucket, a static site, an app and its protected preview, and visitors on the site and the app"
 
 unanswered() { # whether any visitor so far was not answered by the app they asked for
@@ -222,7 +230,7 @@ still_serving() { # <seconds>: visitors keep being answered for that long, and t
   local until=$((SECONDS + $1))
   while [ $SECONDS -lt "$until" ]; do
     ! unanswered || fail "visitors went unanswered (log in $LOG/visitors.json)"
-    asks_who || fail "the preview answered without asking who you are: $(status_of feature--shop.preview.weft.localhost)"
+    asks_who || fail "the preview answered without asking who you are: $(status_of "$PREVIEW_HOST")"
     sleep 1
   done
 }
@@ -265,10 +273,10 @@ touch "$R/load-stop" && wait "$LOAD"
 python3 - "$LOG/visitors.json" << 'PY' || fail "visitors went unanswered (log in $LOG)"
 import json, sys
 seen = json.load(open(sys.argv[1]))
-print("  visitors answered:", ", ".join(f"{host} {n}" for host, n in seen["answered"].items()), "; not answered:", len(seen["failed"]))
+print("  visitors answered:", ", ".join(f"{word} {n}" for word, n in seen["answered"].items()), "; not answered:", len(seen["failed"]))
 for when, host, what in seen["failed"][:20]:
     print(f"    {when} {host}: {what}")
-sys.exit(1 if seen["failed"] or not all(seen["answered"].values()) else 0)
+sys.exit(1 if seen["failed"] or not seen["answered"] or not all(seen["answered"].values()) else 0)
 PY
 holds "And every visitor until then was answered by the app they asked for"
 
@@ -279,9 +287,13 @@ for pid in $(cat "$R/agent.pid" "$R/router.pid"); do for _ in $(seq 1 50); do go
 router
 agent
 holds "When the server restarts while the control plane is down, everything on it killed at once"
-wait_for "the site answering again" 30 answers site.weft.localhost site
-wait_for "the app answering again" 60 answers shop.weft.localhost "shop v$VERSION"
-asks_who || fail "the preview answered without asking who you are: $(status_of feature--shop.preview.weft.localhost)"
+# Hosts come from routes.json while the control plane is down (projects get needs it).
+SITE_HOST=$(python3 -c 'import json,sys; print(next(r["host"] for r in json.load(open(sys.argv[1]+"/routes.json"))["routes"] if r["environment"]=="production" and r["host"].startswith("site")) )' "$D")
+SHOP_HOST=$(python3 -c 'import json,sys; print(next(r["host"] for r in json.load(open(sys.argv[1]+"/routes.json"))["routes"] if r["environment"]=="production" and r["host"].startswith("shop")) )' "$D")
+PREVIEW_HOST=$(python3 -c 'import json,sys; print(next(r["host"] for r in json.load(open(sys.argv[1]+"/routes.json"))["routes"] if r["environment"]=="preview"))' "$D")
+wait_for "the site answering again" 30 answers "$SITE_HOST" site
+wait_for "the app answering again" 60 answers "$SHOP_HOST" "shop v$VERSION"
+asks_who || fail "the preview answered without asking who you are: $(status_of "$PREVIEW_HOST")"
 holds "Then the site and the app answer again, and the preview still asks who you are"
 control_plane
 wait_for "the agent calling in again" 90 server_is online

@@ -1,7 +1,9 @@
 # ZAP's automation plan for tools/zap-scan.sh (decision 0119): what it scans, how hard, and what it writes.
 # The script serves the control plane on 127.0.0.1:4780 (the operator's token added to every request to it, by ZAP's
-# own ZAP_AUTH_HEADER_* settings) and a router on :8180 with a static site, an app and a protected preview. ZAP reads
-# this file from /zap/wrk, the folder the script hands it, and writes its reports there.
+# own ZAP_AUTH_HEADER_* settings) and a router on :8180 with a static site, an app and a protected preview. Free hosts
+# are filled in at run time (`__SITE_HOST__`, `__SHOP_HOST__`, `__PREVIEW_HOST__`) from `weft projects get` /
+# deployments (decision 0195). ZAP reads this file from /zap/wrk, the folder the script hands it, and writes its
+# reports there.
 env:
   contexts:
     - name: control-plane
@@ -11,19 +13,19 @@ env:
         - "http://127\\.0\\.0\\.1:4780/.*"
     - name: site
       urls:
-        - http://site.weft.localhost:8180/
+        - http://__SITE_HOST__:8180/
       includePaths:
-        - "http://site\\.weft\\.localhost:8180/.*"
+        - "http://__SITE_HOST_RE__:8180/.*"
     - name: app
       urls:
-        - http://shop.weft.localhost:8180/
+        - http://__SHOP_HOST__:8180/
       includePaths:
-        - "http://shop\\.weft\\.localhost:8180/.*"
+        - "http://__SHOP_HOST_RE__:8180/.*"
     - name: preview
       urls:
-        - http://feature--shop.preview.weft.localhost:8180/
+        - http://__PREVIEW_HOST__:8180/
       includePaths:
-        - "http://feature--shop\\.preview\\.weft\\.localhost:8180/.*"
+        - "http://__PREVIEW_HOST_RE__:8180/.*"
   parameters:
     failOnError: true
     failOnWarning: false
@@ -45,26 +47,26 @@ jobs:
   # What a visitor meets at the router: a site with an optimised image, an app, and a preview that asks who you are.
   - type: requestor
     requests:
-      - url: http://site.weft.localhost:8180/_vercel/image?url=%2Flogo.png&w=64&q=75
+      - url: http://__SITE_HOST__:8180/_vercel/image?url=%2Flogo.png&w=64&q=75
         method: GET
-      - url: http://feature--shop.preview.weft.localhost:8180/
+      - url: http://__PREVIEW_HOST__:8180/
         method: GET
         headers:
           - "Accept: text/html"
   - type: spider
     parameters:
       context: site
-      url: http://site.weft.localhost:8180/
+      url: http://__SITE_HOST__:8180/
       maxDuration: 1
   - type: spider
     parameters:
       context: app
-      url: http://shop.weft.localhost:8180/
+      url: http://__SHOP_HOST__:8180/
       maxDuration: 1
   - type: spider
     parameters:
       context: preview
-      url: http://feature--shop.preview.weft.localhost:8180/
+      url: http://__PREVIEW_HOST__:8180/
       maxDuration: 1
   - type: passiveScan-wait
     parameters:
