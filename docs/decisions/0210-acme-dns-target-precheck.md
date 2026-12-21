@@ -36,7 +36,11 @@ keep Let's Encrypt's failed-validation budget intact, and how does an operator s
   agent sends it on `POST /v1/agent/apps` (`AppsReport.tls`). The control plane keeps it on the server's last apps
   word. `weft servers diagnose` (human and `--json`) and `GET /v1/projects/{project}/domains` (`status_detail`)
   surface that standing when the router has a concrete wait or refusal. A domain already `live` is not overwritten
-  by a stale wait; an `active` word from one server wins over another server's `waiting_dns` / `refused`.
+  by a stale wait; an `active` word from one server wins over another server's `waiting_dns` / `refused`. Changed 21
+  December 2026: only the servers a visitor of the project's production reaches are asked, which are its home, the servers
+  it is spread to, both ends of a move under way, one it moved off that still forwards the domain, and the team's edge:
+  those whose own routing table names the domain.
+  Any server of the team could hide a refusal, or write the sentence shown as Weft's.
 
 ## Why
 

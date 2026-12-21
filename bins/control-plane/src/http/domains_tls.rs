@@ -8,7 +8,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use weft_domain::{CustomDomain, HostTls, Project, Timestamp};
 
-use super::super::app_states;
 use super::super::failure::Failure;
 use super::super::routing_table::table_for;
 use crate::state::{AppState, Stores};
@@ -63,3 +62,7 @@ fn troubles_in(said: &[HostTls], now: Timestamp) -> BTreeMap<String, String> {
 #[cfg(test)]
 #[path = "domains_tls_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "domains_served_by_tests.rs"]
+mod served_by_tests;
