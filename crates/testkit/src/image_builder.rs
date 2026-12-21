@@ -1,8 +1,10 @@
 //! The `ImageBuilder` contract: `weft_testkit::image_builder_contract!(make())`. Every image is built `FROM
 //! scratch`, so no builder needs the network or a registry.
 
+use std::path::Path;
 use std::time::Duration;
 
+use weft_domain::ImageConfig;
 use weft_ports::{ImageBuild, ImageBuildError, ImageBuilder};
 
 use crate::TempDir;
@@ -96,6 +98,46 @@ pub fn makes_the_folders_above_the_filesystem_open_to_pass_through(builder: &imp
     assert!(rootfs.join("srv/hello.txt").is_file());
 }
 
+/// A repository may commit `.weft-image` as a link to anywhere the agent's user may write (another project's build, the
+/// agent's own programs): the image's filesystem goes in the checkout all the same, and what the link led to is left
+/// as it was.
+pub fn writes_through_no_link_at_the_folder_of_the_filesystem(builder: &impl ImageBuilder) {
+    let dir = TempDir::new("image-checkout");
+    let victim = dir.path().join("victim");
+    std::fs::create_dir_all(victim.join("rootfs")).unwrap();
+    std::fs::write(victim.join("rootfs/kept.txt"), "another project's\n").unwrap();
+    let checkout = dir.path().join("revision");
+    std::fs::create_dir_all(&checkout).unwrap();
+    std::fs::write(checkout.join("Dockerfile"), DOCKERFILE).unwrap();
+    std::fs::write(checkout.join("hello.txt"), "hi\n").unwrap();
+    std::os::unix::fs::symlink(&victim, checkout.join(".weft-image")).unwrap();
+    let rootfs = checkout.join(ImageConfig::ROOTFS);
+    let build = ImageBuild {
+        context: &checkout,
+        dockerfile: "Dockerfile",
+        tag: "localhost/weft-contract-link:latest",
+        args: &[],
+        rootfs: &rootfs,
+        timeout: Duration::from_secs(120),
+        output: None,
+    };
+    builder.build(&build).unwrap();
+    assert_eq!(names(&victim), ["rootfs"], "something was written where the link leads");
+    assert_eq!(names(&victim.join("rootfs")), ["kept.txt"], "another's filesystem was replaced");
+    assert_eq!(names(dir.path()), ["revision", "victim"], "the export was left behind");
+    let real = std::fs::canonicalize(&rootfs).unwrap();
+    assert!(real.starts_with(std::fs::canonicalize(&checkout).unwrap()), "{}", real.display());
+    assert!(rootfs.join("srv/hello.txt").is_file(), "the image is not where it runs from");
+}
+
+fn names(folder: &Path) -> Vec<String> {
+    let entries = std::fs::read_dir(folder).unwrap();
+    let mut names: Vec<String> =
+        entries.map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
+    names.sort();
+    names
+}
+
 #[macro_export]
 macro_rules! image_builder_contract {
     ($make:expr) => {
@@ -121,6 +163,11 @@ macro_rules! image_builder_contract {
             #[test]
             fn makes_the_folders_above_the_filesystem_open_to_pass_through() {
                 $crate::image_builder::makes_the_folders_above_the_filesystem_open_to_pass_through(&$make);
+            }
+
+            #[test]
+            fn writes_through_no_link_at_the_folder_of_the_filesystem() {
+                $crate::image_builder::writes_through_no_link_at_the_folder_of_the_filesystem(&$make);
             }
         }
     };
