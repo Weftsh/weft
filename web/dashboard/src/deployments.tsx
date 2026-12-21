@@ -204,7 +204,7 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
     </h2>
   );
   return (
-    <section aria-labelledby="deployments-heading" className="grid gap-3">
+    <section aria-labelledby="deployments-heading" className="grid min-w-0 grid-cols-1 gap-3 overflow-hidden">
       {/* A project taken down is refused every deploy (decision 0089): no button offers one. */}
       {project.taken_down ? (
         heading
@@ -241,7 +241,10 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
         </Card>
       ) : null}
       {data?.length ? (
-        <ul aria-label="Deployments" className="divide-y divide-border rounded-lg border border-border bg-card">
+        <ul
+          aria-label="Deployments"
+          className="min-w-0 divide-y divide-border overflow-hidden rounded-lg border border-border bg-card"
+        >
           {data.map((deployment) => (
             <Row
               key={deployment.id}
