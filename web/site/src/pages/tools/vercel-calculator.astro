@@ -210,17 +210,27 @@ import { NO_CARD, PAGES } from "../../content";
     flex-direction: column;
     gap: 10px;
     font-size: 15px;
+    min-width: 0;
   }
 
-  .side li {
+  /* Line items are built in the client script, so child selectors must be :global or they never apply. */
+  .side :global(li) {
     display: flex;
     justify-content: space-between;
-    gap: 16px;
+    align-items: baseline;
+    gap: 1rem;
     border-bottom: 1px dotted var(--rule);
     padding-bottom: 8px;
+    min-width: 0;
   }
 
-  .side li span:last-child {
+  .side :global(li span:first-child) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .side :global(li span:last-child) {
+    flex-shrink: 0;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
