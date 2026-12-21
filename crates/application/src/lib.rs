@@ -81,6 +81,7 @@ pub mod rebuilds;
 pub mod redeploys;
 pub mod referrals;
 pub mod rekey;
+pub mod release_command;
 pub mod runs;
 pub mod server_build;
 pub mod server_install;
@@ -115,7 +116,7 @@ pub use background_jobs::{BackgroundJobs, JobsError};
 pub use billing::{Billing, PlanError, PlanMoved, PlanShown, STRIPE};
 pub use billing_stripe::{Checkout, Kept, Prompt, plan_words, plan_words_discounted};
 pub use blobs::{Blob, BlobListing, Blobs, BlobsError};
-pub use builds::{BuildError, BuildPolicy, Builds, Claim, DeployPlan};
+pub use builds::{BuildError, BuildPolicy, Builds, DeployPlan};
 pub use bypass::{Bypass, BypassError};
 pub use challenges::{CHALLENGE_LEASE, ChallengeError, ChallengeRequests, ChallengesPass, Wildcard};
 pub use cloud_sizes::SizesOffered;
@@ -148,6 +149,7 @@ pub use offline::{Offline, OfflineError, Told, WATCHER};
 pub use pinned::pinned_productions;
 pub use placing::{Placing, app_of};
 pub use pool::pool_of;
+pub use prebuilds::Claim;
 pub use preview_comments::{PreviewComments, PreviewNote, comment_body, marker};
 pub use processes::{
     ProcessPlan, STABLE_AFTER, WantedProcess, plan_processes, process_id, replica_id, restart_delay,
@@ -156,6 +158,7 @@ pub use processes::{
 pub use production_keys::{KeyStanding, KeyedProject, ProductionKeys};
 pub use projects::{NewProject, ProjectError, Projects};
 pub use referrals::{Awarded, ReferralError, ReferralRewards, ReferralShown, Referrals};
+pub use release_command::ReleaseCommand;
 pub use runs::{Run, RunError, Runs};
 pub use server_build::{BuildOutcome, BuildRequest, BuildTools, Deployment, run_build};
 pub use server_install::{FACTS_COMMAND, Install, InstallError, Installed, Release, read_facts};

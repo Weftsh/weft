@@ -15,6 +15,7 @@ use weft_ports::{
 use crate::builds_kept::kept_message;
 use crate::deployments::{DeployError, Deployments, check};
 use crate::placing::{Placing, app_of};
+use crate::prebuilds::Claim;
 
 pub use crate::build_policy::BuildPolicy;
 
@@ -36,13 +37,6 @@ pub struct DeployPlan {
     pub replaces: Option<RevisionId>,
     /// The server that would build and serve it, or why it would wait for one.
     pub server: Result<ServerId, NoPlacement>,
-}
-
-/// A claim: the job handed out, if any, and whether it queued a prebuild (decision 0094).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Claim {
-    pub job: Option<Job>,
-    pub queued_ahead: bool,
 }
 
 #[derive(Debug)]
@@ -223,10 +217,11 @@ impl<
                 break;
             };
             if let Some(job) = self.settle(server, claimed, &ahead).await? {
-                return Ok(Claim { job: Some(job), queued_ahead: ahead.queued });
+                let built_ahead = ahead.built.contains(&job.id);
+                return Ok(Claim { job: Some(job), queued_ahead: ahead.queued, built_ahead });
             }
         }
-        Ok(Claim { job: None, queued_ahead: ahead.queued })
+        Ok(Claim { queued_ahead: ahead.queued, ..Claim::default() })
     }
 
     pub async fn renew(&self, job: &JobId, server: &ServerId) -> Result<(), BuildError> {

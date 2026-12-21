@@ -34,6 +34,14 @@ production's server was refused the build for ever: production answered 503 unti
 preview in a project that never built production places production: with the previews, whose server has the build, if it
 fits there, else where a production deploy would go. `specs/tla/Promotion.tla` models both.
 
+Changed 21 December 2026: a rebuild does not run the deployment's release command. It ran where the deployment was first
+built, and a deployment is built again only once that succeeded. It ran again on every server that lacked the build, for
+a move, a failover or a rollback: an older deployment's migrations ran against what a newer one had left, and one that
+refuses to run twice kept the app from starting on the server it moved to. A deploy a build server built ahead
+(decision 0094) whose build the app's server then cannot take from the bucket is built there without it too. What a
+release command writes into its build folder is therefore on the server that first built it alone, as it is with
+spreads (decision 0178).
+
 ## Why
 
 - The server already knows what it should serve (its routing table) and what it has (its disk). Asking on the

@@ -23,6 +23,7 @@ use weft_ports::{
 };
 
 use crate::deploy_config::resolve_deploy;
+use crate::release_command::ReleaseCommand;
 use crate::skip::skipped_by;
 
 #[derive(Debug, Clone, Copy)]
@@ -47,9 +48,8 @@ pub struct BuildRequest<'a> {
     pub pushed: bool,
     /// Production's build, or a preview's: what `VERCEL_ENV` says to an `ignoreCommand`.
     pub production: bool,
-    /// Whether its release command runs: not where a production is built again as a spread, whose home ran it
-    /// (decision 0178).
-    pub release: bool,
+    /// Whether its release command runs: only where the deployment is first built (`crate::release_command`).
+    pub release: ReleaseCommand,
     /// What the image is named on the server when the app is built from a Dockerfile (decision 0077): the same
     /// for every build of the project, so the next one finds the layers this one made.
     pub image: &'a str,
@@ -289,14 +289,14 @@ fn say_parts(tools: &BuildTools<'_>, provided: &Provided) {
     }
 }
 
-/// The install, build and release commands (the last only when `release`), each with whether it finds the
+/// The install, build and release commands (the last only in a first build), each with whether it finds the
 /// dependencies' programs first on its `PATH`. The install puts those programs in place and runs with the toolchain's
 /// alone, as Vercel's does, so a `pnpm` a dependency installed never stands in for the one the build was given.
-fn commands_of(spec: &DeploySpec, release: bool) -> Vec<(String, bool)> {
+fn commands_of(spec: &DeploySpec, release: ReleaseCommand) -> Vec<(String, bool)> {
     [
         (&spec.build.install_command, false),
         (&spec.build.build_command, true),
-        (&spec.build.release_command.clone().filter(|_| release), true),
+        (&spec.build.release_command.clone().filter(|_| release.runs()), true),
     ]
     .into_iter()
     .filter_map(|(command, programs)| Some((command.clone()?, programs)))

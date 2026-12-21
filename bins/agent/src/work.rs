@@ -11,7 +11,7 @@ use weft_adapter_config_vercel::{BuildOutputApi, PlatformJson, VercelJson};
 use weft_adapter_frameworks::PackageJson;
 use weft_adapter_fs::FsRepo;
 use weft_application::build_system::PrepareSystem;
-use weft_application::{BuildOutcome, BuildRequest, BuildTools, redact, run_build, secrets};
+use weft_application::{BuildOutcome, BuildRequest, BuildTools, ReleaseCommand, redact, run_build, secrets};
 use weft_contracts::{AssignedJob, Work};
 use weft_domain::{BuildHook, ConfigKind, DeploySpec, RepoRef, RootDirectory};
 use weft_ports::{ConfigSource, RepoFiles, Source};
@@ -155,6 +155,8 @@ impl Agent {
             upload,
             build,
             worker_only,
+            again,
+            built_ahead,
             ..
         } = &job.work
         else {
@@ -190,8 +192,8 @@ impl Agent {
             systems: systems.as_ref().map(|prepare| prepare as &PrepareSystem<'_>),
             say: &said,
         };
-        // A production built again as a spread leaves its release command to its home (decision 0178).
-        let release = !crate::apps::is_spread(self.last_routes().as_ref(), project, revision);
+        let spread = crate::apps::is_spread(self.last_routes().as_ref(), project, revision);
+        let release = ReleaseCommand::of(*again, *built_ahead, spread);
         let image = format!("localhost/weft-{}", project.to_ascii_lowercase());
         let request = BuildRequest {
             repo: &repo,
@@ -248,3 +250,7 @@ pub(crate) fn fresh(path: &Path) -> std::io::Result<()> {
     }
     std::fs::create_dir_all(path)
 }
+
+#[cfg(test)]
+#[path = "work_tests.rs"]
+mod tests;

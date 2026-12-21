@@ -113,6 +113,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A promoted preview is built on the server production runs on, so production no longer answers 503 after a promotion.
   Promoting or going back in a project that never deployed production places it, so its background jobs are sent to it
   and its crons run (decision 0036).
+- An app's release command runs once for each deployment. It had run again on every other server that built the
+  deployment again, as after a rollback (decision 0036).
 
 ## 0.1.9 (2026-12-21)
 

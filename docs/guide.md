@@ -429,8 +429,10 @@ React Router) keeps it, and so does an app with a Procfile, with `api/` named on
 
 A repository whose Procfile has a `web:` line is an app: the agent starts it with a `PORT` once it is built,
 the deploy goes live only when it listens there, and the router passes it every request its files do not
-answer. A `release:` line (migrations, say) runs after the build; if it fails, the deploy does not go live. A
-process that crashes is started again at once, then after 10s, 20s, 40s and up to five minutes while it keeps
+answer. A `release:` line (migrations, say) runs after the build; if it fails, the deploy does not go live. It runs
+once for each deployment, where it is first built: a server that builds the deployment again (a move, a rollback)
+does not run it, so a file it writes beside the app is not there; write files in the build command. A process that
+crashes is started again at once, then after 10s, 20s, 40s and up to five minutes while it keeps
 crashing; a minute up and it is forgiven. Each process runs in a container of its own (runc, decision 0047): it sees the system's
 programs, its language runtime and its own build, read-only but for the build, and nothing else of the server (not
 the agent's token, not another app), as `nobody` or the build's owner, held to its memory (512 MB in production,

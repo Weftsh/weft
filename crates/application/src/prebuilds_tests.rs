@@ -8,7 +8,8 @@ use weft_domain::{
 use weft_ports::{Clock, DeploymentStore, JobQueue, ServerStore};
 use weft_testkit::block_on;
 
-use crate::builds::{BuildPolicy, Builds, Claim};
+use crate::builds::{BuildPolicy, Builds};
+use crate::prebuilds::Claim;
 
 /// The app's server (`srv_app`, labelled `prod` and `preview`) and the build server (`srv_build`, labelled `build`).
 struct World {
@@ -117,7 +118,9 @@ fn a_build_server_builds_ahead_and_the_apps_server_takes_its_job_once_it_is_done
     assert_eq!(ahead.kind.revision(), &revision);
     assert_eq!(world.asks("srv_app").job, None, "still waiting while it builds");
     assert_eq!(world.report(&ahead, "srv_build", BuildEnd::Ready), RevisionStatus::Building, "not ready yet");
-    let deploy = world.asks("srv_app").job.expect("now the app's server takes its job");
+    let claim = world.asks("srv_app");
+    assert!(claim.built_ahead, "its release command ran as it was built ahead");
+    let deploy = claim.job.expect("now the app's server takes its job");
     assert!(deploy.kind.is_deploy());
     assert_eq!(world.report(&deploy, "srv_app", BuildEnd::Ready), RevisionStatus::Ready);
     assert_eq!(
@@ -179,7 +182,9 @@ fn with_no_build_server_online_the_apps_server_builds_it_itself() {
     world.asks("srv_app");
     world.wait(61);
     world.calls_in("srv_app", "prod,preview", false);
-    let deploy = world.asks("srv_app").job.expect("it does not wait on a server that is away");
+    let claim = world.asks("srv_app");
+    assert!(!claim.built_ahead, "nothing of it was built, so its release command has yet to run");
+    let deploy = claim.job.expect("it does not wait on a server that is away");
     assert!(deploy.kind.is_deploy());
     world.calls_in("srv_build", "build", true);
     assert_eq!(world.asks("srv_build").job, None, "a prebuild whose deploy's job was taken is never built");

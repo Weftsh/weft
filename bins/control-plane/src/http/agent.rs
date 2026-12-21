@@ -129,6 +129,7 @@ async fn claim_one<S: Stores>(
     };
     let worker_only = projects.get(project).is_some_and(|found| found.worker_only);
     let assigned = AssignedJob::of(&job, lease_seconds, env).with_token(token).on_toolchain(ran);
+    let assigned = assigned.after_a_prebuild(claim.built_ahead);
     let assigned =
         assigned.of_folder(folder).with_build(settings).with_worker_only(worker_only).with_related(related);
     if job.kind.is_deploy() {
