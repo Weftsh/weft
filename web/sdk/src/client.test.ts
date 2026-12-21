@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { ApiError, call, request } from "./client.ts";
+import { ApiError, GET_TRIES, call, onCallSuccess, request } from "./client.ts";
+
+const noSleep = async () => undefined;
 
 test("fills the path, and puts the rest in the body of a write", () => {
   const made = request("env.set", { name: "shop", key: "API_URL", value: "https://x", environments: "preview" });
@@ -62,4 +64,112 @@ test("throws what the API said when it refuses", async () => {
     assert.equal(error.message, "no project called shop");
     return true;
   });
+});
+
+test("a GET that answers 503 once then 200 is tried again and succeeds", async () => {
+  let hits = 0;
+  globalThis.fetch = (async () => {
+    hits += 1;
+    if (hits === 1) return new Response("gateway", { status: 503, statusText: "Unavailable" });
+    return new Response(JSON.stringify({ login: "octocat" }), { status: 200 });
+  }) as typeof fetch;
+  const me = await call("auth.whoami", {}, { sleep: noSleep });
+  assert.equal(hits, 2);
+  assert.deepEqual(me, { login: "octocat" });
+});
+
+test("a GET that answers 503 every time is tried a bounded number of times then refused", async () => {
+  let hits = 0;
+  globalThis.fetch = (async () => {
+    hits += 1;
+    return new Response(JSON.stringify({ code: "unavailable", message: "restarting" }), { status: 503 });
+  }) as typeof fetch;
+  await assert.rejects(call("auth.whoami", {}, { sleep: noSleep }), (error: unknown) => {
+    assert.ok(error instanceof ApiError);
+    assert.equal(error.status, 503);
+    return true;
+  });
+  assert.equal(hits, GET_TRIES);
+});
+
+test("a GET network failure then a 200 recovers without the caller seeing the failure", async () => {
+  let hits = 0;
+  globalThis.fetch = (async () => {
+    hits += 1;
+    if (hits === 1) throw new TypeError("Failed to fetch");
+    return new Response(JSON.stringify([]), { status: 200 });
+  }) as typeof fetch;
+  assert.deepEqual(await call("projects.list", {}, { sleep: noSleep }), []);
+  assert.equal(hits, 2);
+});
+
+test("a POST that answers 503 is not tried again", async () => {
+  let hits = 0;
+  globalThis.fetch = (async () => {
+    hits += 1;
+    return new Response(JSON.stringify({ code: "unavailable", message: "restarting" }), { status: 503 });
+  }) as typeof fetch;
+  await assert.rejects(
+    call("projects.create", { name: "shop", repo: "acme/shop" }, { sleep: noSleep }),
+    (error: unknown) => {
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.status, 503);
+      return true;
+    },
+  );
+  assert.equal(hits, 1);
+});
+
+test("a DELETE that answers 502 is not tried again", async () => {
+  let hits = 0;
+  globalThis.fetch = (async () => {
+    hits += 1;
+    return new Response("bad gateway", { status: 502 });
+  }) as typeof fetch;
+  await assert.rejects(call("projects.delete", { name: "shop" }, { sleep: noSleep }), (error: unknown) => {
+    assert.ok(error instanceof ApiError);
+    assert.equal(error.status, 502);
+    return true;
+  });
+  assert.equal(hits, 1);
+});
+
+test("a PUT that answers 503 is not tried again", async () => {
+  let hits = 0;
+  globalThis.fetch = (async () => {
+    hits += 1;
+    return new Response(JSON.stringify({ code: "unavailable", message: "restarting" }), { status: 503 });
+  }) as typeof fetch;
+  await assert.rejects(
+    call("env.set", { name: "shop", key: "X", value: "1" }, { sleep: noSleep }),
+    (error: unknown) => {
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.status, 503);
+      return true;
+    },
+  );
+  assert.equal(hits, 1);
+});
+
+test("a 404 on a GET is not tried again", async () => {
+  let hits = 0;
+  globalThis.fetch = (async () => {
+    hits += 1;
+    return new Response(JSON.stringify({ code: "not_found", message: "gone" }), { status: 404 });
+  }) as typeof fetch;
+  await assert.rejects(call("projects.get", { name: "shop" }, { sleep: noSleep }), /gone/);
+  assert.equal(hits, 1);
+});
+
+test("a successful call runs every onCallSuccess listener", async () => {
+  let heard = 0;
+  const stop = onCallSuccess(() => {
+    heard += 1;
+  });
+  globalThis.fetch = (async () => new Response("[]", { status: 200 })) as typeof fetch;
+  await call("projects.list", {});
+  assert.equal(heard, 1);
+  stop();
+  await call("projects.list", {});
+  assert.equal(heard, 1);
 });
