@@ -84,6 +84,7 @@ impl World {
             production_branch: "main".to_owned(),
             branch_previews_enabled: true,
             auto_deploy: true,
+            worker_only: false,
             uptime_alerts_enabled: true,
             uptime_recovery_alerts: true,
             downtime_alert_delay_seconds: None,
@@ -140,6 +141,17 @@ fn checks_only_projects_with_something_in_production() {
     let due: Vec<String> =
         block_on(world.uptime().due()).unwrap().iter().map(|p| p.name.to_string()).collect();
     assert_eq!(due, ["shop"]);
+}
+
+#[test]
+fn skips_worker_only_projects_even_with_production() {
+    let world = World::new();
+    let jobs = world.project("prj_jobs", "jobs", true);
+    assert!(block_on(world.projects.set_worker_only(&jobs.id, true)).unwrap());
+    world.project("prj_shop", "shop", true);
+    let due: Vec<String> =
+        block_on(world.uptime().due()).unwrap().iter().map(|p| p.name.to_string()).collect();
+    assert_eq!(due, ["shop"], "worker-only jobs has production but no HTTP to probe");
 }
 
 #[test]

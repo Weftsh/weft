@@ -103,6 +103,14 @@ const AUTO_DEPLOY: Input = Input {
     flag: false,
 };
 
+const WORKER_ONLY: Input = Input {
+    name: "worker_only",
+    summary: "Whether a Dockerfile project's one process is a background worker with no HTTP PORT: on or off \
+              (default off). Applies from the next deploy",
+    required: false,
+    flag: false,
+};
+
 const UPTIME_ALERTS: Input = Input {
     name: "uptime_alerts_enabled",
     summary: "Whether production down/up is mailed for this project: on or off (default on)",
@@ -162,8 +170,8 @@ pub(crate) const UPDATE: Operation = Operation {
     cli: &["projects", "update"],
     mcp_tool: "update_project",
     summary: "Change a project's settings: where it lives, its production branch and its build settings apply from \
-              its next deploy, when it freezes at once, whether auto-deploy and branch previews run, and uptime \
-              alert prefs",
+              its next deploy, when it freezes at once, whether auto-deploy and branch previews run, whether a \
+              Dockerfile runs as a worker only, and uptime alert prefs",
     inputs: &[
         PROJECT,
         ROOT_DIRECTORY,
@@ -178,6 +186,7 @@ pub(crate) const UPDATE: Operation = Operation {
         NODE_VERSION,
         BRANCH_PREVIEWS,
         AUTO_DEPLOY,
+        WORKER_ONLY,
         UPTIME_ALERTS,
         UPTIME_RECOVERY,
         DOWNTIME_DELAY,

@@ -60,6 +60,7 @@ fn build(
         image: "localhost/weft-prj_shop",
         toolchain: None,
         settings: None,
+        worker_only: false,
         deployment: crate::Deployment::default(),
     };
     let said = RefCell::new(Vec::new());

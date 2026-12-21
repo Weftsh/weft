@@ -54,6 +54,7 @@ fn built_with(hooks: Option<&PutHook<'_>>, runner: &ScriptedRunner, routing: &st
         image: "localhost/weft-prj_site",
         toolchain: None,
         settings: None,
+        worker_only: false,
         deployment: crate::Deployment::default(),
     };
     let tools = BuildTools {

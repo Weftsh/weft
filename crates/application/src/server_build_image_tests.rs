@@ -2,7 +2,7 @@
 
 use weft_adapter_config_dockerfile::Dockerfile;
 use weft_adapter_fakes::FakeImageBuilder;
-use weft_domain::ImageConfig;
+use weft_domain::{ImageConfig, ServiceKind};
 
 use super::*;
 
@@ -23,6 +23,15 @@ fn build_image(
     files: &[(&str, &str)],
     env: &BTreeMap<String, String>,
     images: Option<&dyn ImageBuilder>,
+) -> (BuildOutcome, ScriptedRunner, TempDir) {
+    build_image_as(files, env, images, false)
+}
+
+fn build_image_as(
+    files: &[(&str, &str)],
+    env: &BTreeMap<String, String>,
+    images: Option<&dyn ImageBuilder>,
+    worker_only: bool,
 ) -> (BuildOutcome, ScriptedRunner, TempDir) {
     let source = FixtureSource::new("acme/shop", files);
     let runner = ScriptedRunner::default();
@@ -45,6 +54,7 @@ fn build_image(
         image: "localhost/weft-prj_shop",
         toolchain: None,
         settings: None,
+        worker_only,
         deployment: crate::Deployment::default(),
     };
     let tools = BuildTools {
@@ -80,15 +90,28 @@ fn builds_the_image_and_runs_it_as_the_apps_one_web_process() {
         (image.args(), image.port(), image.working_dir()),
         (vec!["node".into(), "server.js".into()], 3000, "/app")
     );
-    let web: Vec<(&str, &str)> =
-        spec.services.iter().map(|s| (s.name.as_str(), s.command.as_str())).collect();
-    assert_eq!(web, [("web", "node server.js")]);
+    let web: Vec<(&str, ServiceKind)> = spec.services.iter().map(|s| (s.name.as_str(), s.kind)).collect();
+    assert_eq!(web, [("web", ServiceKind::Web)]);
+    assert_eq!(spec.services[0].command, "node server.js");
     assert!(
         dir.path().join(ImageConfig::ROOTFS).join("app/server.js").is_file(),
         "its filesystem is in the checkout"
     );
     let log = std::fs::read_to_string(dir.path().join("build.log")).unwrap();
     assert!(log.contains("STEP 3/5: COPY . ."), "the image's build is in the build log:\n{log}");
+}
+
+#[test]
+fn builds_a_worker_only_image_as_one_worker_process() {
+    let files = [("Dockerfile", NODE_APP), ("server.js", "// the worker")];
+    let (outcome, _, _) = build_image_as(&files, &BTreeMap::new(), Some(&FakeImageBuilder), true);
+    assert_eq!(outcome.result, Ok(()));
+    let spec = outcome.spec.unwrap();
+    assert!(spec.web().is_none(), "no HTTP service");
+    let workers: Vec<(&str, ServiceKind)> = spec.services.iter().map(|s| (s.name.as_str(), s.kind)).collect();
+    assert_eq!(workers, [("worker", ServiceKind::Worker)]);
+    assert_eq!(spec.services[0].command, "node server.js");
+    assert!(spec.image.is_some());
 }
 
 #[test]

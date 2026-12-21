@@ -35,6 +35,7 @@ fn built(before: &[(&'static str, &'static str)], after: &[(&'static str, &'stat
         image: "localhost/weft-prj_shop",
         toolchain: None,
         settings: None,
+        worker_only: false,
         deployment: crate::Deployment::default(),
     };
     let runner = ScriptedRunner::default();

@@ -226,6 +226,7 @@ impl World {
             production_branch: "main".to_owned(),
             branch_previews_enabled: true,
             auto_deploy: true,
+            worker_only: false,
             imported_from: None,
             created_at: self.clock.now(),
             ..weft_testkit::project_store::project(project, team.as_str(), "unused")
