@@ -4,7 +4,7 @@
 
 use serde::Serialize;
 use serde_json::json;
-use weft_domain::marketplace::{ServiceTemplate, catalog};
+use weft_domain::marketplace::{ServiceTemplate, TemplateStatus, catalog};
 
 /// Path of the held file, relative to the repository root.
 pub const SITE_CATALOG_PATH: &str = "web/site/src/data/marketplace-catalog.json";
@@ -84,15 +84,11 @@ fn app(template: &ServiceTemplate) -> App {
         restore: template.backup.restore,
     };
     let status = template.status.as_str().to_owned();
-    let status_label = match template.status.as_str() {
-        "available" => "Available",
-        _ => "Coming soon",
-    }
-    .to_owned();
-    let provision = if template.status.as_str() == "available" {
-        format!("weft marketplace provision {} <name>", template.id)
-    } else {
-        String::new()
+    let (status_label, provision) = match template.status {
+        TemplateStatus::Available => {
+            ("Available".to_owned(), format!("weft marketplace provision {} <name>", template.id))
+        }
+        TemplateStatus::ComingSoon => ("Coming soon".to_owned(), String::new()),
     };
     App {
         id: template.id.to_string(),

@@ -44,7 +44,8 @@ const jsonLd = {
 ---
 
 <Base page={MARKETPLACE_PAGE}>
-  <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
+  {/* nosemgrep: astro-set-html -- build-time JSON-LD from domain-held catalog, < escaped */}
+  <script type="application/ld+json" set:html={JSON.stringify(jsonLd).replace(/</g, "\\u003c")} />
   <section class="wrap page-head" aria-labelledby="marketplace-title">
     <h1 id="marketplace-title">{MARKETPLACE.headline}</h1>
     <p class="lead">{MARKETPLACE.lead}</p>
