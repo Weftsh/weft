@@ -1,0 +1,40 @@
+id: fails-after-the-write
+language: rust
+severity: error
+message: What comes after a handler's `writing` must not fail its answer.
+note: |
+  The write is done, so a 5xx here says that it was not, and whoever sent it does it again. Read what the answer needs
+  before the write, or answer without what cannot be read (decision 0031, bins/control-plane/src/writing.rs).
+files:
+  - bins/control-plane/src/**/*.rs
+ignores:
+  - "**/*_tests.rs"
+rule:
+  any:
+    # Something awaited and passed on with `?`, in a statement after the one that writes.
+    - kind: try_expression
+      has:
+        kind: await_expression
+      inside:
+        stopBy:
+          kind: function_item
+        # Another function, arm or branch is not after it.
+        not:
+          any:
+            - kind: function_item
+            - kind: match_arm
+            - kind: else_clause
+        follows:
+          stopBy: end
+          has:
+            stopBy: end
+            pattern: writing($$$WRITE)
+    # Something awaited whose answer, a failure too, is the handler's own.
+    - kind: await_expression
+      inside:
+        kind: block
+      follows:
+        stopBy: end
+        has:
+          stopBy: end
+          pattern: writing($$$WRITE)

@@ -60,6 +60,7 @@ pub mod telemetry;
 pub mod upload_sweep;
 pub mod uptime;
 mod web_risk_settings;
+mod writing;
 
 pub use config::{CloudApis, Config};
 pub use http::router;
