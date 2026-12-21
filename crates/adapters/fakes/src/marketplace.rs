@@ -110,8 +110,16 @@ impl MarketplaceStore for MemoryMarketplace {
             .collect())
     }
 
-    async fn clear_backup_config(&self, service: &ServiceId) -> Result<bool, MarketplaceStoreError> {
-        Ok(lock(&self.backup_configs).remove(service).is_some())
+    async fn clear_backup_config(
+        &self,
+        team: &TeamId,
+        service: &ServiceId,
+    ) -> Result<bool, MarketplaceStoreError> {
+        let mut configs = lock(&self.backup_configs);
+        match configs.get(service) {
+            Some(config) if &config.team == team => Ok(configs.remove(service).is_some()),
+            _ => Ok(false),
+        }
     }
 
     async fn add_backup(&self, backup: BackupRecord) -> Result<(), MarketplaceStoreError> {

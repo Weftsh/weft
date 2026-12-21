@@ -52,10 +52,12 @@ pub(super) async fn backup_config(
 
 pub(super) async fn clear_backup_config(
     stores: &PgStores,
+    team: &TeamId,
     service: &ServiceId,
 ) -> Result<bool, MarketplaceStoreError> {
-    let done = sqlx::query("DELETE FROM marketplace_backup_config WHERE service = $1")
+    let done = sqlx::query("DELETE FROM marketplace_backup_config WHERE service = $1 AND team = $2")
         .bind(service.as_str())
+        .bind(team.as_str())
         .execute(&stores.pool)
         .await
         .map_err(unavailable)?;

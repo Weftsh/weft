@@ -80,6 +80,7 @@ pub trait MarketplaceStore: Send + Sync {
 
     fn clear_backup_config(
         &self,
+        team: &TeamId,
         service: &ServiceId,
     ) -> impl Future<Output = Result<bool, MarketplaceStoreError>> + Send;
 

@@ -118,13 +118,15 @@ async fn write_status_fields(
     service: &MarketplaceService,
 ) -> Result<(), MarketplaceStoreError> {
     sqlx::query(
-        "UPDATE marketplace_services SET status = $2, server = $3, port = $4, detail = $5 WHERE id = $1",
+        "UPDATE marketplace_services SET status = $2, server = $3, port = $4, detail = $5 \
+         WHERE id = $1 AND team = $6",
     )
     .bind(service.id.as_str())
     .bind(service.status.as_str())
     .bind(service.server.as_ref().map(ServerId::as_str))
     .bind(service.port.map(i32::from))
     .bind(&service.detail)
+    .bind(service.team.as_str())
     .execute(&mut **tx)
     .await
     .map_err(unavailable)?;
@@ -342,8 +344,12 @@ impl MarketplaceStore for PgStores {
         crate::marketplace_backups::backup_configured_ids(self, team).await
     }
 
-    async fn clear_backup_config(&self, service: &ServiceId) -> Result<bool, MarketplaceStoreError> {
-        crate::marketplace_backups::clear_backup_config(self, service).await
+    async fn clear_backup_config(
+        &self,
+        team: &TeamId,
+        service: &ServiceId,
+    ) -> Result<bool, MarketplaceStoreError> {
+        crate::marketplace_backups::clear_backup_config(self, team, service).await
     }
 
     async fn add_backup(&self, backup: BackupRecord) -> Result<(), MarketplaceStoreError> {
