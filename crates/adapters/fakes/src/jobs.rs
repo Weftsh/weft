@@ -1,14 +1,28 @@
+use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
 use weft_domain::{Job, JobId, JobState, ServerId, Timestamp};
-use weft_ports::{JobQueue, JobQueueError};
+use weft_ports::{JobQueue, JobQueueError, UNTOLD_AFTER};
 
 use crate::lock;
 
 /// Jobs in memory, oldest first. Every call runs under one lock, as one transaction would.
 #[derive(Debug, Default)]
-pub struct MemoryJobs(Mutex<Vec<Job>>);
+pub struct MemoryJobs(
+    Mutex<Vec<Job>>,
+    /// The builds whose deployment is not known to have ended with them, since when each may be handed out as untold.
+    Mutex<BTreeMap<JobId, Timestamp>>,
+);
+
+impl MemoryJobs {
+    /// `job` as it just ended, its deployment still to be ended with it when it has one.
+    fn ended(&self, job: &Job, now: Timestamp) {
+        if job.kind.is_deploy() {
+            lock(&self.1).insert(job.id.clone(), now);
+        }
+    }
+}
 
 impl JobQueue for MemoryJobs {
     async fn enqueue(&self, job: Job) -> Result<Job, JobQueueError> {
@@ -73,11 +87,41 @@ impl JobQueue for MemoryJobs {
         let job =
             jobs.iter_mut().find(|j| &j.id == id).ok_or_else(|| JobQueueError::UnknownJob(id.clone()))?;
         job.lease.finish(server, now, outcome)?;
+        self.ended(job, now);
         Ok(job.clone())
     }
 
     async fn expire(&self, now: Timestamp) -> Result<Vec<Job>, JobQueueError> {
-        Ok(lock(&self.0).iter_mut().filter_map(|job| job.lease.expire(now).then(|| job.clone())).collect())
+        let mut jobs = lock(&self.0);
+        let expired: Vec<Job> =
+            jobs.iter_mut().filter_map(|job| job.lease.expire(now).then(|| job.clone())).collect();
+        expired.iter().for_each(|job| self.ended(job, now));
+        Ok(expired)
+    }
+
+    async fn untold(&self, now: Timestamp) -> Result<Vec<Job>, JobQueueError> {
+        let jobs = lock(&self.0);
+        let mut untold = lock(&self.1);
+        let mut handed = Vec::new();
+        for job in jobs.iter().filter(|job| matches!(job.lease.state, JobState::Failed { .. })) {
+            if handed.len() == 100 {
+                break;
+            }
+            if let Some(since) = untold.get_mut(&job.id).filter(|since| now.since(**since) >= UNTOLD_AFTER) {
+                *since = now;
+                handed.push(job.clone());
+            }
+        }
+        Ok(handed)
+    }
+
+    async fn is_told(&self, id: &JobId) -> Result<bool, JobQueueError> {
+        Ok(!lock(&self.1).contains_key(id))
+    }
+
+    async fn told(&self, id: &JobId) -> Result<(), JobQueueError> {
+        lock(&self.1).remove(id);
+        Ok(())
     }
 
     async fn get(&self, id: &JobId) -> Result<Option<Job>, JobQueueError> {
@@ -88,10 +132,12 @@ impl JobQueue for MemoryJobs {
 impl MemoryJobs {
     /// Forgets the project's builds and runs, for deleting it (decision 0193).
     pub fn forget_project(&self, project: &weft_domain::ProjectId) {
-        crate::lock(&self.0).retain(|job| match &job.kind {
+        let mut jobs = crate::lock(&self.0);
+        jobs.retain(|job| match &job.kind {
             weft_domain::JobKind::Build { project: of, .. }
             | weft_domain::JobKind::Run { project: of, .. } => of != project,
         });
+        lock(&self.1).retain(|id, _| jobs.iter().any(|job| &job.id == id));
     }
 }
 

@@ -387,6 +387,7 @@ fn rebuilds_only_a_ready_revision_of_an_app_placed_on_the_server_that_asks() {
     assert_eq!(rebuild(&building.id, "s1", "f1"), None, "still building: its build is under way");
     assert_eq!(rebuild(&RevisionId::parse("rev_unknown").unwrap(), "s1", "f1"), None);
 }
+mod builds_end_tests;
 #[path = "builds_lease_tests.rs"]
 mod lease;
 #[path = "builds_move_tests.rs"]

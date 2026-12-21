@@ -23,6 +23,11 @@ macro_rules! columns {
     };
 }
 
+#[path = "jobs_run.rs"]
+mod run;
+#[path = "jobs_told.rs"]
+mod told;
+
 /// The rebuild a row is, if it is one: the server it is for, the data folder that asked and the round it
 /// asked in (0 for one queued before rounds).
 fn again(row: &PgRow) -> Result<Option<Rebuild>, JobQueueError> {
@@ -120,8 +125,10 @@ fn read_job(row: &PgRow) -> Result<Job, JobQueueError> {
     })
 }
 
-/// Writes a job's lease back, inside the transaction that read it.
-async fn write(tx: &mut Transaction<'_, Postgres>, job: &Job) -> Result<(), JobQueueError> {
+/// Writes a job's lease back, inside the transaction that read it. A deploy's build that has ended is untold from now on
+/// (`jobs_told.rs`).
+async fn write(tx: &mut Transaction<'_, Postgres>, job: &Job, now: Timestamp) -> Result<(), JobQueueError> {
+    let untold = job.kind.is_deploy() && job.lease.outcome().is_some();
     let (state, holder, until, reason) = match &job.lease.state {
         JobState::Queued => ("queued", None, None, None),
         JobState::Leased { server, until } => {
@@ -131,8 +138,8 @@ async fn write(tx: &mut Transaction<'_, Postgres>, job: &Job) -> Result<(), JobQ
         JobState::Failed { reason } => ("failed", None, None, Some(reason.clone())),
     };
     sqlx::query(
-        "UPDATE jobs SET state = $2, holder = $3, lease_until = $4, reason = $5, attempts = $6, renewals = $7 \
-         WHERE id = $1",
+        "UPDATE jobs SET state = $2, holder = $3, lease_until = $4, reason = $5, attempts = $6, renewals = $7, \
+         untold_since = $8 WHERE id = $1",
     )
     .bind(job.id.as_str())
     .bind(state)
@@ -141,6 +148,7 @@ async fn write(tx: &mut Transaction<'_, Postgres>, job: &Job) -> Result<(), JobQ
     .bind(reason)
     .bind(number(job.lease.attempts))
     .bind(number(job.lease.renewals))
+    .bind(untold.then(|| millis(now)))
     .execute(&mut **tx)
     .await
     .map_err(unavailable)?;
@@ -152,6 +160,7 @@ impl PgStores {
     async fn change(
         &self,
         id: &JobId,
+        now: Timestamp,
         change: impl FnOnce(&mut Job) -> Result<(), JobQueueError>,
     ) -> Result<Job, JobQueueError> {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
@@ -171,7 +180,7 @@ impl PgStores {
                 return Err(refused);
             }
         };
-        write(&mut tx, &found).await?;
+        write(&mut tx, &found, now).await?;
         tx.commit().await.map_err(unavailable)?;
         Ok(found)
     }
@@ -230,36 +239,6 @@ impl PgStores {
     }
 }
 
-impl PgStores {
-    /// Adds a run (decision 0083) unless its work is there already: its command and its server in columns of their
-    /// own, and no repository or branch.
-    async fn insert_run(&self, job: &Job, key: &str) -> Result<(), JobQueueError> {
-        let JobKind::Run { run: _, project, revision, environment, command, server } = &job.kind else {
-            return Err(JobQueueError::Unavailable("only a run is added as one".to_owned()));
-        };
-        sqlx::query(
-            "INSERT INTO jobs (id, work_key, kind, project, revision, state, attempts, max_attempts, renewals, \
-             max_renewals, created_at, environment, pushed, command, run_server) \
-             VALUES ($1, $2, 'run', $3, $4, 'queued', 0, $5, 0, $6, $7, $8, false, $9, $10) \
-             ON CONFLICT DO NOTHING",
-        )
-        .bind(job.id.as_str())
-        .bind(key)
-        .bind(project.as_str())
-        .bind(revision.as_str())
-        .bind(number(job.lease.max_attempts))
-        .bind(number(job.lease.max_renewals))
-        .bind(millis(job.created_at))
-        .bind(environment.as_str())
-        .bind(command.as_str())
-        .bind(server.as_str())
-        .execute(&self.pool)
-        .await
-        .map_err(unavailable)?;
-        Ok(())
-    }
-}
-
 impl JobQueue for PgStores {
     /// Inserts, then reads back the job that stands for the work: the same key first, else the rebuild of the
     /// same folder still pending. One that finished between the two leaves neither, so the insert is tried
@@ -310,7 +289,7 @@ impl JobQueue for PgStores {
             let mut job = read_job(&row)?;
             if job.lease.claimable(now) {
                 job.lease.claim(server, now, lease)?;
-                write(&mut tx, &job).await?;
+                write(&mut tx, &job, now).await?;
                 tx.commit().await.map_err(unavailable)?;
                 return Ok(Some(job));
             }
@@ -345,7 +324,7 @@ impl JobQueue for PgStores {
         now: Timestamp,
         lease: Duration,
     ) -> Result<(), JobQueueError> {
-        self.change(id, |job| Ok(job.lease.renew(server, now, lease)?)).await.map(|_| ())
+        self.change(id, now, |job| Ok(job.lease.renew(server, now, lease)?)).await.map(|_| ())
     }
 
     async fn finish(
@@ -355,7 +334,7 @@ impl JobQueue for PgStores {
         now: Timestamp,
         outcome: Result<(), String>,
     ) -> Result<Job, JobQueueError> {
-        self.change(id, |job| Ok(job.lease.finish(server, now, outcome)?)).await
+        self.change(id, now, |job| Ok(job.lease.finish(server, now, outcome)?)).await
     }
 
     async fn expire(&self, now: Timestamp) -> Result<Vec<Job>, JobQueueError> {
@@ -373,12 +352,24 @@ impl JobQueue for PgStores {
         for row in &rows {
             let mut candidate = read_job(row)?;
             if candidate.lease.expire(now) {
-                write(&mut tx, &candidate).await?;
+                write(&mut tx, &candidate, now).await?;
                 expired.push(candidate);
             }
         }
         tx.commit().await.map_err(unavailable)?;
         Ok(expired)
+    }
+
+    async fn untold(&self, now: Timestamp) -> Result<Vec<Job>, JobQueueError> {
+        self.untold_jobs(now).await
+    }
+
+    async fn is_told(&self, id: &JobId) -> Result<bool, JobQueueError> {
+        self.is_job_told(id).await
+    }
+
+    async fn told(&self, id: &JobId) -> Result<(), JobQueueError> {
+        self.job_told(id).await
     }
 
     async fn get(&self, id: &JobId) -> Result<Option<Job>, JobQueueError> {

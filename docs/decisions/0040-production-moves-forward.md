@@ -25,6 +25,15 @@ rollback. Until now every ready build of the production branch was promoted as i
 - **"Newer" is judged inside the compare-and-set**, against the alias the write is conditioned on, and the
   check runs again on a conflict. Judging it against an earlier read (the model's `must-fail-stale`) lets an
   older build replace a newer one that went live in between.
+- **A build's end is finished whatever stops half way** (Changed 21 December 2026). A build ends in the job queue, then
+  in its deployment, then in production's alias, and until now a control plane that stopped, or a store that failed,
+  between two of them left the rest undone for good: a build that ran out of tries read "Building" for ever, with every
+  other that ran out in the same look, and a production build kept ready never went live, its server's repeated report
+  taken as done. The queue now holds a deploy's build as untold from the write that ends it until its deployment and
+  production stand as it left them (`JobQueue::told`, `jobs.untold_since`). While it is held, a repeated report finishes
+  what the first left, and one that failed is handed out again a minute later to whichever control plane looks. Once it
+  is told, a repeated report changes nothing, so an answer lost on its way never takes production back from where a
+  person has put it since. One build that cannot be ended holds up no other, and no server's claim.
 - **A person's promote and rollback are unchanged**: any ready deployment, older or newer, without rebuilding.
 
 ## Why
@@ -37,7 +46,9 @@ rollback. Until now every ready build of the production branch was promoted as i
 
 ## What the model claims
 
-`specs/tla/Deploys.tla` (`specs/README.md`): production always serves a ready revision; an automatic
-promotion never moves it to an older one; after a rollback only a person moves it; and left alone, it ends on
-the newest deploy that built. `must-fail-naive` is the code before this decision, `must-fail-nopin` checks
-"newer" but lets builds override a rollback, and `must-fail-stale` judges "newer" against an earlier read.
+`specs/tla/Deploys.tla` (`specs/README.md`): production always serves a ready revision; an automatic promotion
+never moves it to an older one; after a rollback only a person moves it; and left alone, it ends on the newest
+deploy that built. `must-fail-naive` is the code before this decision, `must-fail-nopin` checks "newer" but
+lets builds override a rollback, and `must-fail-stale` judges "newer" against an earlier read.
+`DeploysReportsMC`'s `must-fail-once` takes a repeated report as done though production never moved (the code before 21 December
+2026), and `must-fail-again` promotes on every repeated report, over a person's own promotion.

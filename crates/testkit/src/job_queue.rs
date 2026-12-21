@@ -201,6 +201,45 @@ pub async fn fails_jobs_whose_last_attempt_ran_out(queue: &impl JobQueue) {
     assert_eq!(queue.expire(at(100)).await.unwrap(), vec![], "a failed job expires once");
 }
 
+/// What ends in the queue ends a deployment kept elsewhere, by a control plane that may stop in between: a deploy's build
+/// is held from the moment it ends until the queue is told, and one that failed is handed out again, to one caller at a
+/// time (`specs/tla/Deploys.tla`).
+pub async fn holds_a_builds_end_until_it_is_told(queue: &impl JobQueue) {
+    let ids = |jobs: Vec<Job>| jobs.into_iter().map(|job| job.id.to_string()).collect::<Vec<_>>();
+    let deploy = build_job("job_ran_out", "rev_1", 1);
+    let lease = Lease::new(1, 10);
+    for (id, revision) in [("job_ran_out", "rev_1"), ("job_failed", "rev_2"), ("job_ready", "rev_3")] {
+        queue.enqueue(Job { lease: lease.clone(), ..build_job(id, revision, 1) }).await.unwrap();
+        queue.claim(&server("s1"), at(0), LEASE, &any).await.unwrap().unwrap();
+    }
+    let job = |id: &str| JobId::parse(id).unwrap();
+    queue.finish(&job("job_failed"), &server("s1"), at(1), Err("npm said no".to_owned())).await.unwrap();
+    queue.finish(&job("job_ready"), &server("s1"), at(1), Ok(())).await.unwrap();
+    assert_eq!(ids(queue.expire(at(31)).await.unwrap()), ["job_ran_out"]);
+    for ended in ["job_ran_out", "job_failed", "job_ready"] {
+        assert!(!queue.is_told(&job(ended)).await.unwrap(), "{ended} is held until told");
+    }
+    assert!(ids(queue.untold(at(60)).await.unwrap()).is_empty(), "whoever ended it has a minute");
+    let handed = queue.untold(at(61)).await.unwrap();
+    assert!(matches!(handed[0].lease.state, JobState::Failed { .. }), "as it ended: {handed:?}");
+    assert_eq!(ids(handed), ["job_failed"], "never one that succeeded: its server says what it built");
+    assert_eq!(ids(queue.untold(at(91)).await.unwrap()), ["job_ran_out"], "and each to one caller a minute");
+    queue.told(&job("job_ran_out")).await.unwrap();
+    queue.told(&job("job_ready")).await.unwrap();
+    assert!(
+        queue.is_told(&job("job_ran_out")).await.unwrap() && queue.is_told(&job("job_ready")).await.unwrap()
+    );
+    assert_eq!(ids(queue.untold(at(400)).await.unwrap()), ["job_failed"], "until it is told");
+
+    let ahead = Job { id: job("job_ahead"), kind: deploy.kind.ahead().unwrap(), lease, ..deploy };
+    for other in [ahead, run_job("run_1", "true", 2)] {
+        let id = queue.enqueue(other).await.unwrap().id;
+        queue.claim(&server("s2"), at(400), LEASE, &any).await.unwrap().unwrap();
+        queue.finish(&id, &server("s2"), at(401), Err("no".to_owned())).await.unwrap();
+        assert!(queue.is_told(&id).await.unwrap(), "{id} ends no deployment");
+    }
+}
+
 pub async fn hands_out_only_what_the_caller_accepts_and_lists_what_waits(queue: &impl JobQueue) {
     queue.enqueue(build_job("job_1", "rev_1", 1)).await.unwrap();
     queue.enqueue(build_job("job_2", "rev_2", 2)).await.unwrap();
@@ -229,6 +268,7 @@ macro_rules! job_queue_contract {
                 gives_an_expired_lease_to_another_server_and_refuses_the_first,
                 renews_only_for_the_holder,
                 fails_jobs_whose_last_attempt_ran_out,
+                holds_a_builds_end_until_it_is_told,
                 keeps_each_run_and_never_hands_one_out_twice,
                 hands_out_only_what_the_caller_accepts_and_lists_what_waits);
         }
@@ -246,6 +286,7 @@ macro_rules! job_queue_contract {
                 gives_an_expired_lease_to_another_server_and_refuses_the_first,
                 renews_only_for_the_holder,
                 fails_jobs_whose_last_attempt_ran_out,
+                holds_a_builds_end_until_it_is_told,
                 keeps_each_run_and_never_hands_one_out_twice,
                 hands_out_only_what_the_caller_accepts_and_lists_what_waits);
         }

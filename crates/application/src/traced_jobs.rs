@@ -77,6 +77,20 @@ impl<J: JobQueue + ?Sized> Traced<'_, J> {
         }
         Ok(expired)
     }
+
+    /// The builds that failed a while ago with their deployment still to be ended with them.
+    pub(crate) async fn untold(&self, now: Timestamp) -> Result<Vec<Job>, JobQueueError> {
+        let untold = self.0.untold(now).await?;
+        for job in &untold {
+            span(job).in_scope(|| tracing::warn!("ended, and its deployment was not: ending it"));
+        }
+        Ok(untold)
+    }
+
+    /// The job's deployment has ended with it.
+    pub(crate) async fn told(&self, id: &JobId) -> Result<(), JobQueueError> {
+        self.0.told(id).await
+    }
 }
 
 /// The line that says how `job` ended, and its telemetry event, in its span. Why a build failed is in the line, the

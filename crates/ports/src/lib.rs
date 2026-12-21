@@ -112,7 +112,7 @@ pub use image_builds::{ImageBuild, ImageBuildError, ImageBuilder};
 pub use images::{FetchError, ImageError, ImageFetcher, ImageOptimizer};
 pub use import::{ImportError, ImportedProject, ImportedVariable, Importer};
 pub use install_keys::{InstallAdmission, InstallKeyStore, OwnAdmission};
-pub use jobs::{JobQueue, JobQueueError};
+pub use jobs::{JobQueue, JobQueueError, UNTOLD_AFTER};
 pub use keyed::{InService, KeyedRevisions, KeyedServers, ServerOnKey};
 pub use logs::{
     BUILD_PROCESS, KEPT_BUILD_LINES, KEPT_BUILDS, KEPT_LOG_LINES, LogLine, LogStore, LogStoreError,
