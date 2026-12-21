@@ -3,6 +3,7 @@
 //! one transaction would.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::Ordering;
 
 use weft_domain::moves::busy;
 use weft_domain::{
@@ -22,6 +23,18 @@ pub(crate) fn drain(spreads: &mut Spreads, server: &ServerId) {
         spread.phase = SpreadPhase::Leaving;
         spread.left_at = None;
     }
+}
+
+/// The spreads `asked` takes, oldest first.
+fn oldest_first(spreads: &Spreads, asked: impl Fn(&Spread) -> bool) -> Vec<Spread> {
+    let mut some: Vec<Spread> = spreads.values().filter(|spread| asked(spread)).cloned().collect();
+    some.sort_by(|a, b| {
+        a.made_at
+            .cmp(&b.made_at)
+            .then_with(|| a.project.cmp(&b.project))
+            .then_with(|| a.server.cmp(&b.server))
+    });
+    some
 }
 
 impl SpreadStore for MemoryServers {
@@ -113,13 +126,11 @@ impl SpreadStore for MemoryServers {
     }
 
     async fn spreads(&self) -> Result<Vec<Spread>, ServerStoreError> {
-        let mut all: Vec<Spread> = lock(&self.7).values().cloned().collect();
-        all.sort_by(|a, b| {
-            a.made_at
-                .cmp(&b.made_at)
-                .then_with(|| a.project.cmp(&b.project))
-                .then_with(|| a.server.cmp(&b.server))
-        });
-        Ok(all)
+        self.9.fetch_add(1, Ordering::SeqCst);
+        Ok(oldest_first(&lock(&self.7), |_| true))
+    }
+
+    async fn spreads_of(&self, projects: &[ProjectId]) -> Result<Vec<Spread>, ServerStoreError> {
+        Ok(oldest_first(&lock(&self.7), |spread| projects.contains(&spread.project)))
     }
 }

@@ -117,6 +117,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   deployment again, as after a rollback (decision 0036).
 - A server that holds an app with no deployment that worked, or one that was taken down, can be drained; and an app
   that does not start on the server it moved to no longer holds up every move after it (decision 0071).
+- One team's custom domains, moves and takedowns no longer slow another team's servers: what each server asks the
+  control plane every few seconds reads its own team's alone (decision 0162).
 
 ## 0.1.9 (2026-12-21)
 

@@ -206,7 +206,8 @@ where
             return Ok(None);
         };
         if cause == MoveCause::Autoscaler && next.environment == EnvTarget::Production {
-            let pinned = pinned_productions(self.domains, self.published).await?;
+            let its = std::slice::from_ref(&next.project);
+            let pinned = pinned_productions(self.domains, its, self.published).await?;
             if let Some(domain) = pinned.get(&next.project).and_then(|domains| domains.first()) {
                 let app = self.app(&next.project, next.environment).await?;
                 return Err(MoveError::Pinned { server: from.to_string(), app, domain: domain.to_string() });

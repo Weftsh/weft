@@ -110,7 +110,9 @@ async fn production_here<S: Stores>(
     team: &TeamId,
     server: &ServerId,
 ) -> Result<BTreeMap<ProjectId, ProjectSlug>, Failure> {
-    let placements = state.servers.placements().await.map_err(unavailable)?;
+    let projects = state.projects().list(team).await?;
+    let ids: Vec<_> = projects.iter().map(|project| project.id.clone()).collect();
+    let placements = state.servers.placements_of(&ids).await.map_err(unavailable)?;
     let placed = |project: &ProjectId| {
         placements.iter().any(|placement| {
             placement.project == *project
@@ -118,7 +120,6 @@ async fn production_here<S: Stores>(
                 && placement.environment == EnvTarget::Production
         })
     };
-    let projects = state.projects().list(team).await?;
     Ok(projects
         .into_iter()
         .filter(|project| placed(&project.id))

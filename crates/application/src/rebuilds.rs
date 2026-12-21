@@ -96,7 +96,7 @@ impl<
         if placed.iter().any(|p| apps.contains(&p.environment) && &p.server == server) {
             return Ok(true);
         }
-        let moving = self.servers.moving().await?;
+        let moving = self.servers.moving_in(&project.team).await?;
         if moving.iter().any(|m| {
             m.phase.holds_room()
                 && m.project == project.id

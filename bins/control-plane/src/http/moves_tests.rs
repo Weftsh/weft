@@ -369,3 +369,6 @@ async fn the_servers_list_names_each_move_on_both_servers_and_what_the_one_left_
     assert_eq!(srv_1["forwards"][0]["records"], json!([record]));
     assert_eq!(srv_2["forwards"], Value::Null);
 }
+
+#[path = "agent_reads_tests.rs"]
+mod agent_reads;

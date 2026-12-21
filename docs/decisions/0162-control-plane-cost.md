@@ -78,6 +78,15 @@ them on a larger control plane, so the cost of each server falls as servers are 
   of every team's rows) fails the suite before a release, where until now nothing would have said so.
 - A read a server makes every few seconds answers for its team's projects in one query, never one per project and never
   across every team: the routing table is held to it, and a new read for it gets a store method that takes the list.
+
+  Changed 21 December 2026: the parts of the table added since read every team's moves, spreads, takedowns and custom
+  domains again, and so did an agent's claim of background jobs and its word on its apps, so what one team added was
+  read back for every server of every other team each time. Each of these reads takes
+  the team or its projects now (`MoveStore::moving_in` and `last_off`, `AbuseStore::taken_down_of`, `spreads_of`,
+  `placements_of`), the forwarding of domains whose production moved off a server in one query where it was one for each
+  server. What holds it is no longer only the cost suite: the fakes count each read of a whole table, and a test finds
+  none in what an agent asks every few seconds; and ast-grep's `every-teams-rows-in-an-agents-call` refuses such a read
+  in the files that answer it.
 - The numbers are a shared runner's or a sandbox's, and the prices DigitalOcean's list prices on this date. A failure is
   read from `results.json` and `statements.tsv` and fixed like any other red gate, never by moving the target, which is
   the PRD's. `COST_SERVERS`, `COST_MINUTES` and `COST_SETTLE_SECONDS` make a run larger by hand.

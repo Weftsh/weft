@@ -242,6 +242,41 @@ pub async fn lists_the_moves_off_a_server_over_or_not_newest_first(store: &(impl
     assert!(store.moves_off(&server("srv_2")).await.unwrap().is_empty(), "moves onto it are not off it");
 }
 
+/// The last move of each of `projects`' productions off each of `servers`: its id and phase.
+async fn last(store: &impl MoveStore, servers: &[&str], projects: &[&str]) -> Vec<(String, MovePhase)> {
+    let servers: Vec<_> = servers.iter().map(|id| server(id)).collect();
+    let projects: Vec<_> = projects.iter().map(|id| ProjectId::parse(id).unwrap()).collect();
+    let found = store.last_off(&servers, &projects).await.unwrap();
+    found.into_iter().map(|m| (m.id.to_string(), m.phase)).collect()
+}
+
+/// What a server's routing table reads (decision 0162): one team's moves in flight, and the newest move of each
+/// production asked about off each server asked about.
+pub async fn lists_a_teams_moves_and_the_last_of_each_production_off_a_server(
+    store: &(impl ServerStore + MoveStore),
+) {
+    pool(store).await;
+    placed(store, "docs", "srv_1").await;
+    assert!(last(store, &["srv_1"], &["shop", "docs"]).await.is_empty(), "nothing moved off it yet");
+    store.book(booking("mov_1", "shop", "srv_1", "srv_2", 5)).await.unwrap();
+    store.advance(&id("mov_1"), MoveEvent::Cancel, at(6), Some("not yet")).await.unwrap();
+    store.book(booking("mov_2", "shop", "srv_1", "srv_2", 7)).await.unwrap();
+    let ours = store.moving_in(&ours()).await.unwrap();
+    assert_eq!(ours.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["mov_2"], "in flight");
+    assert!(store.moving_in(&team("another")).await.unwrap().is_empty(), "no team is shown another's");
+    let booked = [("mov_2".to_owned(), MovePhase::Booked)];
+    assert_eq!(last(store, &["srv_1"], &["shop"]).await, booked, "the newest alone");
+    store.advance(&id("mov_2"), MoveEvent::Cancel, at(8), None).await.unwrap();
+    store.book(booking("mov_3", "docs", "srv_1", "srv_3", 9)).await.unwrap();
+    assert_eq!(
+        last(store, &["srv_1", "srv_2"], &["shop", "docs"]).await,
+        [("mov_3".to_owned(), MovePhase::Booked), ("mov_2".to_owned(), MovePhase::Cancelled)],
+        "by server, then project"
+    );
+    assert!(last(store, &["srv_1"], &["blog"]).await.is_empty());
+    assert!(last(store, &["srv_2"], &["shop"]).await.is_empty(), "a move onto it is not off it");
+}
+
 #[macro_export]
 macro_rules! move_store_contract {
     (async $make:expr, $run:path) => {
@@ -259,6 +294,7 @@ macro_rules! move_store_contract {
                 records_when_the_names_moved_once,
                 retires_no_server_a_move_in_flight_leaves_or_takes,
                 lists_the_moves_off_a_server_over_or_not_newest_first,
+                lists_a_teams_moves_and_the_last_of_each_production_off_a_server,
                 fails_an_app_over_from_a_quiet_server_once,
                 fails_over_only_from_a_server_whose_agent_is_quiet,
                 fails_over_onto_a_calling_active_server_of_the_same_team_alone,
@@ -286,6 +322,7 @@ macro_rules! move_store_contract {
                 records_when_the_names_moved_once,
                 retires_no_server_a_move_in_flight_leaves_or_takes,
                 lists_the_moves_off_a_server_over_or_not_newest_first,
+                lists_a_teams_moves_and_the_last_of_each_production_off_a_server,
                 fails_an_app_over_from_a_quiet_server_once,
                 fails_over_only_from_a_server_whose_agent_is_quiet,
                 fails_over_onto_a_calling_active_server_of_the_same_team_alone,

@@ -147,7 +147,7 @@ pub use moving_undrain::Undrained;
 pub use names::{Names, NamesError, Pass};
 pub use networks::{Networks, NetworksError};
 pub use offline::{Offline, OfflineError, Told, WATCHER};
-pub use pinned::pinned_productions;
+pub use pinned::{Pinned, pinned_among, pinned_productions};
 pub use placing::{Placing, app_of};
 pub use pool::pool_of;
 pub use prebuilds::Claim;

@@ -62,8 +62,9 @@ pub(super) async fn table_for<S: Stores>(
 ) -> Result<RoutingTable, Failure> {
     let (projects, ids) = routed_projects(state, team).await?;
     let placements = state.servers.placements_of(&ids).await.map_err(unavailable)?;
-    let parts = Parts::of(state, team, asking).await?;
-    let open = projects.iter().filter(|p| !p.access.private).map(|p| p.id.clone()).collect();
+    let domains = state.custom_domains.of_projects(&ids).await.map_err(unavailable)?;
+    let parts = Parts::of(state, team, asking, &domains, &placements).await?;
+    let open: Vec<_> = projects.iter().filter(|p| !p.access.private).map(|p| p.id.clone()).collect();
     let team_spreads = team_spreads(state, team, asking, &open).await?;
     let edge = EdgeParts::of(state, team, asking, (&placements, &team_spreads)).await?;
     let spreads = SpreadParts::of(state, team, asking, &placements, &team_spreads).await?;
@@ -76,7 +77,6 @@ pub(super) async fn table_for<S: Stores>(
                 .find(|p| &p.project == project && p.environment == environment)
                 .is_none_or(|p| &p.server == asking)
     };
-    let domains = state.custom_domains.of_projects(&ids).await.map_err(unavailable)?;
     let revoked = state.share_links().named_revoked(&ids).await.map_err(unavailable)?;
     let (access, firewalls) = guards(&projects, &domains, &revoked);
     let routed = state.deployments.routed(&ids).await.map_err(unavailable)?;
@@ -280,9 +280,11 @@ async fn routed_projects<S: Stores>(
     team: &TeamId,
 ) -> Result<(Vec<weft_domain::Project>, Vec<weft_domain::ProjectId>), Failure> {
     let mut projects = state.projects().list(team).await?;
-    let down = state.reports.taken_down().await.map_err(unavailable)?;
-    projects.retain(|project| !down.iter().any(|t| t.project == project.id));
-    let ids = projects.iter().map(|project| project.id.clone()).collect();
+    let mut ids: Vec<ProjectId> = projects.iter().map(|project| project.id.clone()).collect();
+    let down = state.reports.taken_down_of(&ids).await.map_err(unavailable)?;
+    let up = |id: &ProjectId| !down.iter().any(|takedown| &takedown.project == id);
+    projects.retain(|project| up(&project.id));
+    ids.retain(up);
     Ok((projects, ids))
 }
 
