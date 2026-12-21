@@ -1,6 +1,6 @@
 # 0069. Agents update themselves, in stages, with a kill switch
 
-Date: 2026-12-04. Status: accepted.
+Date: 2026-12-04. Status: accepted; where the signing key is kept, and how the hosted control plane is built, changed by decision 0215.
 
 ## Question
 

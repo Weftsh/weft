@@ -1,6 +1,6 @@
 # 0105: @weft/app, the SDK an app uses for its files and its jobs
 
-Date: 2026-12-07. Status: accepted.
+Date: 2026-12-07. Status: accepted; the npm publish runs in the `release` environment since decision 0215.
 
 ## Question
 
