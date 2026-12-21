@@ -34,7 +34,7 @@ Feature: The dashboard: live run timeline
     When I open Run details on the newest deployment
     Then the live deploy timeline is on the newest deployment
 
-  Scenario: A provisioning server shows the live timeline; an online one does not
+  Scenario: A provisioning server shows the live timeline
     Given the team has a Hetzner account in "nbg1"
     When I open the servers signed in as "octocat"
     And I make a server in hetzner
@@ -44,6 +44,8 @@ Feature: The dashboard: live run timeline
     And the live provision timeline on the new server says "Step 2 of 4"
     When I expand the live provision timeline on the new server
     Then the live provision timeline on the new server lists the steps "Create droplet", "Install runtime", "Connect edge", "Ready"
+
+  Scenario: An online server does not show the live timeline
     Given the team has a project "steady" from "acme/steady"
     And "steady" has two ready deployments of "main"
     When I open the servers signed in as "octocat"
