@@ -168,9 +168,10 @@ down gets paid for again.
   `ProcessRuntime` and ran `docker-entrypoint.sh` on the host): never bare-kill pasta; restart each container
   whose `/proc/<pid>/exe` is `(deleted)`; refuse image specs under `ProcessRuntime`; wait for weft-runtime
   instead of silent fallback when containers already exist (decision 0206).
-- Apt package-install tests failed without ambient pasta (`pasta  does not acknowledge…`, or a real `dpkg` on
-  noble): the apt step also runs `pasta_keeps_tcp_alive`. Stub a new-enough `pasta` on the test PATH; keepalive
-  upgrade is held in `install_pasta_keepalive_tests`.
+- Apt package-install tests that ran through `pasta_keeps_tcp_alive` tried a real `dpkg` or needed ambient pasta:
+  cut the step before that call (keepalive and AppArmor are held by their own tests).
+- A live process named `pasta` made by copying `/bin/sleep` exited at once on Ubuntu 26.04 CI: sleep is rust
+  coreutils' multicall binary, which leaves when argv[0] is not an applet. Copy bash/sh and `while :; do sleep`.
 - Astro scoped `<style>` selectors never matched JS-built nodes on weft.sh tools (empty `<ul>` + `.side li`, then
   `.vj-note` / `li.empty`): Astro stamps `data-astro-cid-*` only on the file's static template. Wrap dynamic parts in
   `:global(...)`. `cargo xtask check` refuses scoped tag/class/id selectors absent from that template.

@@ -325,11 +325,14 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("bin")).unwrap();
         // A real binary named `pasta` so `/proc/<pid>/stat` reports that name (a shebang would show `sh`).
+        // Do not copy `/bin/sleep`: on Ubuntu 26.04 it is rust coreutils' multicall binary, which exits when
+        // argv[0] is not a known applet. Bash (or dash) keeps running under the copied name.
         let pasta_bin = root.join("bin/pasta");
-        fs::copy("/bin/sleep", &pasta_bin).unwrap();
+        let shell = ["/bin/bash", "/bin/sh"].iter().copied().find(|p| Path::new(p).is_file()).unwrap();
+        fs::copy(shell, &pasta_bin).unwrap();
         fs::set_permissions(&pasta_bin, fs::Permissions::from_mode(0o755)).unwrap();
         let mut child = Command::new(&pasta_bin)
-            .arg("120")
+            .args(["-c", "while :; do sleep 60; done"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
