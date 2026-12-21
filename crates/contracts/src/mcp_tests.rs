@@ -53,6 +53,7 @@ fn lists_one_tool_per_operation_with_its_inputs() {
             .unwrap_or_else(|| panic!("no tool for {}", op.id));
         let required: Vec<&str> = op.inputs.iter().filter(|i| i.required).map(|i| i.name).collect();
         assert_eq!(tool["inputSchema"]["required"], json!(required), "{}", op.id);
+        assert!(tool["annotations"]["readOnlyHint"].is_boolean(), "{} annotations", op.id);
         for input in op.inputs {
             let kind = if input.flag { "boolean" } else { "string" };
             assert_eq!(
@@ -62,6 +63,33 @@ fn lists_one_tool_per_operation_with_its_inputs() {
             );
         }
     }
+}
+
+#[test]
+fn http_without_a_token_lists_only_keyless_tools() {
+    let reply = match step_on(
+        &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).to_string(),
+        Surface::Http { authenticated: false },
+    ) {
+        Step::Answer(answer) => answer,
+        other => panic!("expected answer, got {other:?}"),
+    };
+    let tools = reply["result"]["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), crate::keyless_mcp::KEYLESS_TOOLS.len());
+    assert!(tools.iter().all(|t| t["annotations"]["readOnlyHint"] == true));
+}
+
+#[test]
+fn http_with_a_token_lists_keyless_and_operations() {
+    let reply = match step_on(
+        &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).to_string(),
+        Surface::Http { authenticated: true },
+    ) {
+        Step::Answer(answer) => answer,
+        other => panic!("expected answer, got {other:?}"),
+    };
+    let tools = reply["result"]["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), crate::keyless_mcp::KEYLESS_TOOLS.len() + OPERATIONS.len());
 }
 
 #[test]

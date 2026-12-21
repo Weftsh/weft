@@ -211,8 +211,9 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route_layer(middleware::from_fn_with_state(state.clone(), crate::idempotency::once_per_key::<S>))
         .route_layer(middleware::from_fn_with_state(state.clone(), auth::require_token::<S>));
     let agents = agent_routes(&state);
-    // MCP's tool calls go to the API's own routes in process, behind every layer above (decision 0161).
-    let mcp = mcp_http::routes::<S>(api.clone().with_state(state.clone()));
+    // MCP's authenticated calls go to the API; keyless tools go to `/api/tools/*` (decisions 0161, 0208).
+    let tools = tools::routes::<S>().with_state(state.clone());
+    let mcp = mcp_http::routes::<S>(api.clone().with_state(state.clone()), tools);
     Router::new()
         .merge(open::<S>())
         .merge(api)

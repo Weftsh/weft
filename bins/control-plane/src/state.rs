@@ -115,6 +115,8 @@ pub struct AppState<S: Stores> {
     pub open_sign_up: bool,
     /// Where browsers reach this control plane, without a trailing slash.
     pub public_url: String,
+    /// Public MCP host (`WEFT_MCP_URL`), when set: same `/v1/mcp`, Host-aware OAuth (decision 0208).
+    pub mcp_url: Option<String>,
     /// The dashboard's built files (decision 0042), served at every path the API does not answer.
     pub dashboard: Option<std::path::PathBuf>,
     pub ids: Arc<dyn Ids>,
@@ -218,6 +220,7 @@ impl<S: Stores> AppState<S> {
             freeze_previews_after: config.freeze_previews_after,
             open_sign_up: config.open_sign_up,
             public_url: config.public_url.clone(),
+            mcp_url: config.mcp_url.clone(),
             dashboard: config.dashboard_dir.clone(),
             ids: Arc::new(ids),
             clock: Arc::new(clock),
@@ -296,6 +299,7 @@ impl<S: Stores> Clone for AppState<S> {
             freeze_previews_after: self.freeze_previews_after,
             open_sign_up: self.open_sign_up,
             public_url: self.public_url.clone(),
+            mcp_url: self.mcp_url.clone(),
             dashboard: self.dashboard.clone(),
             ids: Arc::clone(&self.ids),
             clock: Arc::clone(&self.clock),

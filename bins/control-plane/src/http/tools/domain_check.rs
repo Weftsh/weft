@@ -15,7 +15,7 @@ use weft_domain::Captured;
 
 use super::domain_advice::{DomainAdvice, advise};
 use super::rate_limit::IpRateLimiter;
-use super::{client_ip, json_response, tool_source};
+use super::{client_ip, json_response, source_label, tool_source};
 use crate::state::{AppState, Stores};
 
 pub(super) const LARGEST_BODY: usize = 4_096;
@@ -133,10 +133,7 @@ fn validate(body: &Value) -> Result<String, Value> {
 
 fn track<S: Stores>(state: &AppState<S>, advice: &DomainAdvice, source: super::ToolSource, user_agent: &str) {
     let Some(analytics) = state.analytics.clone() else { return };
-    let source_label = match source {
-        super::ToolSource::WebWidget => "web-widget",
-        super::ToolSource::AgentApi => "agent-api",
-    };
+    let source_label = source_label(source);
     // Never send the caller's domain to PostHog — only structural flags.
     let event = Captured {
         event: EVENT.to_owned(),

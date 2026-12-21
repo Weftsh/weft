@@ -121,9 +121,11 @@ async fn sign_in(world: &mut Weft, login: String, browser: Browser) {
     (client.code, client.error) = (code, error);
 }
 
-#[when("an MCP client connects to the control plane with no token")]
-async fn connects_with_no_token(world: &mut Weft) {
-    let answered = mcp(world, None, &hello()).await;
+#[when("an MCP client calls a management tool with no token")]
+async fn calls_management_with_no_token(world: &mut Weft) {
+    let asked = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "whoami", "arguments": {}}});
+    let answered = mcp(world, None, &asked).await;
     client(world).answered = Some(answered);
 }
 
@@ -138,6 +140,44 @@ async fn told_where_to_sign_in(world: &mut Weft) {
     let server =
         send(format!("{api}/.well-known/oauth-authorization-server"), "", String::new(), None).await.2;
     assert_eq!(server["authorization_endpoint"], format!("{api}/oauth/authorize"), "{server}");
+}
+
+#[when("an MCP client lists tools with no token")]
+async fn lists_tools_with_no_token(world: &mut Weft) {
+    let answered = mcp(world, None, &json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).await;
+    client(world).answered = Some(answered);
+}
+
+#[then("only keyless MCP tools are listed")]
+fn only_keyless_listed(world: &mut Weft) {
+    let (status, _, body) = client(world).answered.clone().expect("no tools/list answer");
+    assert_eq!(status, 200, "{body}");
+    let tools = body["result"]["tools"].as_array().expect("tools array");
+    assert_eq!(tools.len(), weft_contracts::keyless_mcp::KEYLESS_TOOLS.len(), "{body}");
+    assert!(tools.iter().all(|t| t["annotations"]["readOnlyHint"] == true), "{body}");
+}
+
+#[when(expr = "an MCP client calls the keyless {string} tool")]
+async fn calls_keyless(world: &mut Weft, tool: String) {
+    let arguments = match tool.as_str() {
+        "vercel_savings" => json!({"team_seats": "2", "monthly_bandwidth_gb": "50"}),
+        "vps_size" => json!({"framework": "astro", "monthly_requests": "10000"}),
+        "vercel_json_check" => json!({"vercel_json": "{}"}),
+        "nextjs_dockerfile" => json!({}),
+        "domain_check" => json!({"domain": "www.example.com"}),
+        other => panic!("no keyless fixture for {other}"),
+    };
+    let asked = json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+        "params": {"name": tool, "arguments": arguments}});
+    let answered = mcp(world, None, &asked).await;
+    client(world).answered = Some(answered);
+}
+
+#[then("the keyless tool answers without an error")]
+fn keyless_ok(world: &mut Weft) {
+    let (status, _, body) = client(world).answered.clone().expect("no keyless call");
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["result"]["isError"], false, "{body}");
 }
 
 #[when(regex = r"^(\S+) lets the MCP client in from the browser$")]

@@ -254,8 +254,12 @@ pub enum AuthorizeRefused {
     Sent { to: String },
 }
 
-/// The authorization `ask` stands for, checked: the client and its redirect first, then what may go back to it.
-pub fn authorize(ask: &AuthorizationAsk<'_>, resource: &str) -> Result<Authorization, AuthorizeRefused> {
+fn resource_ok(asked: Option<&str>, allowed: &[&str]) -> bool {
+    asked.is_none_or(|r| allowed.iter().any(|a| a.trim_end_matches('/') == r.trim_end_matches('/')))
+}
+
+/// The authorization `ask` stands for, checked against `resources` (public and optional MCP hosts).
+pub fn authorize(ask: &AuthorizationAsk<'_>, resources: &[&str]) -> Result<Authorization, AuthorizeRefused> {
     let client = McpClient::from_id(ask.client_id.unwrap_or_default()).map_err(AuthorizeRefused::Shown)?;
     let redirect = client
         .redirect(ask.redirect_uri.unwrap_or_default())
@@ -275,7 +279,7 @@ pub fn authorize(ask: &AuthorizationAsk<'_>, resource: &str) -> Result<Authoriza
     if ask.code_challenge_method != Some("S256") || !pkce_value(&authorization.challenge) {
         return Err(refuse("invalid_request", "a PKCE `code_challenge` made with `S256` is required"));
     }
-    if ask.resource.is_some_and(|r| r.trim_end_matches('/') != resource.trim_end_matches('/')) {
+    if !resource_ok(ask.resource, resources) {
         return Err(refuse("invalid_target", "this control plane serves only its own MCP endpoint"));
     }
     Ok(authorization)
@@ -353,7 +357,8 @@ impl TokenRefused {
 }
 
 /// What a token request must hold before its code is opened: every field, and a verifier PKCE could have made.
-pub fn token_ask(ask: &TokenAsk<'_>, resource: &str) -> Result<(), TokenRefused> {
+/// `resources` are the MCP endpoints this control plane serves.
+pub fn token_ask(ask: &TokenAsk<'_>, resources: &[&str]) -> Result<(), TokenRefused> {
     if ask.grant_type != Some("authorization_code") {
         return Err(TokenRefused::UnsupportedGrant);
     }
@@ -363,7 +368,7 @@ pub fn token_ask(ask: &TokenAsk<'_>, resource: &str) -> Result<(), TokenRefused>
     if !ask.code_verifier.is_some_and(pkce_value) {
         return Err(TokenRefused::InvalidRequest("a PKCE `code_verifier` is required"));
     }
-    if ask.resource.is_some_and(|r| r.trim_end_matches('/') != resource.trim_end_matches('/')) {
+    if !resource_ok(ask.resource, resources) {
         return Err(TokenRefused::InvalidTarget);
     }
     Ok(())

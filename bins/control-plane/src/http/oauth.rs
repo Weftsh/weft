@@ -5,7 +5,7 @@
 //! a personal token, as `weft login` gets.
 
 use axum::extract::State;
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -34,6 +34,8 @@ pub(super) fn routes<S: Stores>() -> Router<AppState<S>> {
         .route("/.well-known/oauth-protected-resource", get(protected_resource::<S>))
         .route("/.well-known/oauth-protected-resource/v1/mcp", get(protected_resource::<S>))
         .route("/.well-known/oauth-authorization-server", get(authorization_server::<S>))
+        // MCP directory discovery (decision 0208): transport URL, auth, and what keyless tools exist.
+        .route("/.well-known/mcp.json", get(mcp_discovery::<S>))
         .route(REGISTER_PATH, post(register::<S>))
         .route(TOKEN_PATH, post(token::<S>))
         .route(AUTHORIZE_PATH, get(super::oauth_consent::ask::<S>).post(super::oauth_consent::answer::<S>))
@@ -44,23 +46,94 @@ pub(super) fn issuer<S: Stores>(state: &AppState<S>) -> &str {
     state.public_url.trim_end_matches('/')
 }
 
-/// What a token from here is for: the MCP endpoint (RFC 8707).
+/// What a token from here is for: the MCP endpoint on the public control plane (RFC 8707).
 pub(super) fn resource<S: Stores>(state: &AppState<S>) -> String {
     format!("{}{MCP_PATH}", issuer(state))
 }
 
-/// Where a client reads how to sign in to the MCP endpoint (RFC 9728), as a 401 from it says.
-pub(super) fn resource_metadata<S: Stores>(state: &AppState<S>) -> String {
-    format!("{}/.well-known/oauth-protected-resource{MCP_PATH}", issuer(state))
+/// Every MCP resource URL this control plane serves: `WEFT_PUBLIC_URL/v1/mcp` and, when set, `WEFT_MCP_URL/v1/mcp`.
+pub(super) fn resources<S: Stores>(state: &AppState<S>) -> Vec<String> {
+    let mut urls = vec![resource(state)];
+    if let Some(mcp) = state.mcp_url.as_deref() {
+        let alt = format!("{}{MCP_PATH}", mcp.trim_end_matches('/'));
+        if !urls.iter().any(|u| u.trim_end_matches('/') == alt.trim_end_matches('/')) {
+            urls.push(alt);
+        }
+    }
+    urls
+}
+
+/// The resource for this request's Host when it is `WEFT_MCP_URL`, else the control plane's own.
+pub(super) fn resource_for<S: Stores>(state: &AppState<S>, headers: &HeaderMap) -> String {
+    if let Some(mcp) = state.mcp_url.as_deref()
+        && host_matches(headers, mcp)
+    {
+        return format!("{}{MCP_PATH}", mcp.trim_end_matches('/'));
+    }
+    resource(state)
+}
+
+/// Where a client reads how to sign in (RFC 9728), as a 401 from `/v1/mcp` says — Host-aware for `mcp.weft.sh`.
+pub(super) fn resource_metadata_for<S: Stores>(state: &AppState<S>, headers: &HeaderMap) -> String {
+    let base = if let Some(mcp) = state.mcp_url.as_deref()
+        && host_matches(headers, mcp)
+    {
+        mcp.trim_end_matches('/')
+    } else {
+        issuer(state)
+    };
+    format!("{base}/.well-known/oauth-protected-resource{MCP_PATH}")
+}
+
+fn host_matches(headers: &HeaderMap, url: &str) -> bool {
+    let Some(host) = headers.get(header::HOST).and_then(|v| v.to_str().ok()) else {
+        return false;
+    };
+    let host = host.split(':').next().unwrap_or(host);
+    url_host(url).is_some_and(|expected| expected.eq_ignore_ascii_case(host))
+}
+
+fn url_host(url: &str) -> Option<&str> {
+    let rest = url.split("://").nth(1)?;
+    Some(rest.split(['/', ':']).next().unwrap_or(rest))
 }
 
 /// `GET /.well-known/oauth-protected-resource[/v1/mcp]`: the MCP endpoint, and who signs a client in to it.
-async fn protected_resource<S: Stores>(State(state): State<AppState<S>>) -> Response {
+async fn protected_resource<S: Stores>(State(state): State<AppState<S>>, headers: HeaderMap) -> Response {
     Json(json!({
-        "resource": resource(&state),
+        "resource": resource_for(&state, &headers),
         "authorization_servers": [issuer(&state)],
         "bearer_methods_supported": ["header"],
         "resource_name": "Weft",
+        "scopes_supported": [],
+    }))
+    .into_response()
+}
+
+/// `GET /.well-known/mcp.json`: how directories and clients find this MCP server (decision 0208).
+async fn mcp_discovery<S: Stores>(State(state): State<AppState<S>>, headers: HeaderMap) -> Response {
+    let mcp = resource_for(&state, &headers);
+    let keyless: Vec<&str> =
+        weft_contracts::keyless_mcp::KEYLESS_TOOLS.iter().map(|tool| tool.name).collect();
+    Json(json!({
+        "name": "Weft",
+        "description": "Weft Deploy MCP: keyless calculators without a token, and every Weft API operation once signed in. Open-code / source-available under FSL-1.1-ALv2.",
+        "website": "https://weft.sh",
+        "license": "FSL-1.1-ALv2",
+        "transport": {
+            "type": "streamable-http",
+            "url": mcp,
+            "health": format!("{}/healthz", issuer(&state)),
+        },
+        "authentication": {
+            "oauth2": {
+                "authorization_server": format!("{}/.well-known/oauth-authorization-server", issuer(&state)),
+                "protected_resource": resource_metadata_for(&state, &headers),
+            },
+            "bearer_token": true,
+        },
+        "keyless_tools": keyless,
+        "capabilities": { "tools": {} },
     }))
     .into_response()
 }
@@ -161,7 +234,9 @@ async fn token<S: Stores>(State(state): State<AppState<S>>, body: String) -> Res
         code_verifier: code_verifier.as_deref(),
         resource: resource_asked.as_deref(),
     };
-    if let Err(why) = oauth::token_ask(&ask, &resource(&state)) {
+    let allowed = resources(&state);
+    let allowed_refs: Vec<&str> = allowed.iter().map(String::as_str).collect();
+    if let Err(why) = oauth::token_ask(&ask, &allowed_refs) {
         return refused(&why);
     }
     let Some(issued) = opened(&state, code.as_deref().unwrap_or_default()) else {

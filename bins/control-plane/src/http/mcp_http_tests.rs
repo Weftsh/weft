@@ -48,8 +48,15 @@ async fn a_client_signed_in_through_the_browser_calls_tools_as_its_member() {
     assert_eq!(mcp(&app, Some(&token), &speaks, &initialized).await.status, StatusCode::ACCEPTED);
     let listed =
         mcp(&app, Some(&token), &speaks, &json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).await;
-    let tools = listed.json()["result"]["tools"].as_array().unwrap().len();
-    assert_eq!(tools, weft_contracts::OPERATIONS.len());
+    let listed_body = listed.json();
+    let tools = listed_body["result"]["tools"].as_array().unwrap();
+    assert_eq!(
+        tools.len(),
+        weft_contracts::keyless_mcp::KEYLESS_TOOLS.len() + weft_contracts::OPERATIONS.len()
+    );
+    let annotations = tools.iter().find(|t| t["name"] == "deploy").unwrap();
+    assert_eq!(annotations["annotations"]["readOnlyHint"], false);
+    assert_eq!(annotations["annotations"]["openWorldHint"], true);
 
     let (me, failed) = call(&app, &token, "whoami", json!({})).await;
     assert!(!failed && me.contains("octocat"), "{me}");
@@ -62,22 +69,51 @@ async fn a_client_signed_in_through_the_browser_calls_tools_as_its_member() {
 }
 
 #[tokio::test]
-async fn says_where_to_sign_in_to_a_client_without_a_token_that_works() {
+async fn without_a_token_lists_and_calls_keyless_tools_and_asks_oauth_for_the_rest() {
     let state = state();
     let app = router(state.clone());
+    // Keyless: initialize and tools/list work with no credential (decision 0208).
     let none = mcp(&app, None, &[], &hello()).await;
-    assert_eq!(none.status, StatusCode::UNAUTHORIZED);
-    let challenge = none.headers[header::WWW_AUTHENTICATE].to_str().unwrap();
+    assert_eq!(none.status, StatusCode::OK, "{}", none.body);
+    assert_eq!(none.json()["result"]["serverInfo"]["name"], "weft");
+    let listed = mcp(&app, None, &[], &json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).await;
+    assert_eq!(listed.status, StatusCode::OK, "{}", listed.body);
+    let listed_body = listed.json();
+    let tools = listed_body["result"]["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), weft_contracts::keyless_mcp::KEYLESS_TOOLS.len());
+    assert!(tools.iter().all(|t| t["annotations"]["readOnlyHint"] == true));
+
+    let savings = json!({
+        "jsonrpc": "2.0", "id": 3, "method": "tools/call",
+        "params": {"name": "vercel_savings", "arguments": {"team_seats": "2", "monthly_bandwidth_gb": "100"}}
+    });
+    let answered = mcp(&app, None, &[], &savings).await;
+    assert_eq!(answered.status, StatusCode::OK, "{}", answered.body);
+    assert_eq!(answered.json()["result"]["isError"], false, "{}", answered.body);
+    assert!(answered.body.contains("vercel") || answered.body.contains("weft"), "{}", answered.body);
+
+    // A management tool without a token gets 401 with where to sign in.
+    let deploy = json!({
+        "jsonrpc": "2.0", "id": 4, "method": "tools/call",
+        "params": {"name": "whoami", "arguments": {}}
+    });
+    let refused = mcp(&app, None, &[], &deploy).await;
+    assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+    let challenge = refused.headers[header::WWW_AUTHENTICATE].to_str().unwrap();
     assert_eq!(challenge, format!("Bearer resource_metadata=\"{METADATA}\""));
+
     let wrong = mcp(&app, Some("wft_not-a-token-this-control-plane-made"), &[], &hello()).await;
     assert_eq!(wrong.status, StatusCode::UNAUTHORIZED);
     let challenge = wrong.headers[header::WWW_AUTHENTICATE].to_str().unwrap();
     assert_eq!(challenge, format!("Bearer error=\"invalid_token\", resource_metadata=\"{METADATA}\""));
-    // A browser signed in here sends its cookie, and is told the same: MCP takes a bearer token alone.
+    // A browser signed in here sends its cookie: MCP still takes a bearer token alone for management tools.
     let jar = browser(&state, "octocat", true).await;
-    let cookie = mcp(&app, None, &[("cookie", &jar)], &hello()).await;
+    let cookie = mcp(&app, None, &[("cookie", &jar)], &deploy).await;
     assert_eq!(cookie.status, StatusCode::UNAUTHORIZED);
     assert_eq!(send(&app, Method::GET, "/v1/mcp", &[], "").await.status, StatusCode::METHOD_NOT_ALLOWED);
+    let discovery = send(&app, Method::GET, "/.well-known/mcp.json", &[], "").await;
+    assert_eq!(discovery.status, StatusCode::OK, "{}", discovery.body);
+    assert!(discovery.body.contains("streamable-http") && discovery.body.contains("keyless_tools"));
 }
 
 #[tokio::test]
@@ -98,6 +134,37 @@ async fn another_sites_page_and_a_version_it_does_not_speak_get_nothing() {
     assert_eq!(mcp(&app, Some(&token), &here, &hello()).await.status, StatusCode::OK);
     let old = [("mcp-protocol-version", "2024-11-05")];
     assert_eq!(mcp(&app, Some(&token), &old, &hello()).await.status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn mcp_host_gets_its_own_resource_metadata_when_mcp_url_is_set() {
+    let mut state = state();
+    state.mcp_url = Some("https://mcp.weft.test".to_owned());
+    let app = router(state);
+    let from_mcp = [("host", "mcp.weft.test"), ("origin", "https://mcp.weft.test")];
+    let meta = send(
+        &app,
+        Method::GET,
+        "/.well-known/oauth-protected-resource/v1/mcp",
+        &[("host", "mcp.weft.test")],
+        "",
+    )
+    .await;
+    assert_eq!(meta.status, StatusCode::OK, "{}", meta.body);
+    assert_eq!(meta.json()["resource"], "https://mcp.weft.test/v1/mcp");
+    let discovery = send(&app, Method::GET, "/.well-known/mcp.json", &[("host", "mcp.weft.test")], "").await;
+    assert_eq!(discovery.json()["transport"]["url"], "https://mcp.weft.test/v1/mcp");
+    let introduced = mcp(&app, None, &from_mcp, &hello()).await;
+    assert_eq!(introduced.status, StatusCode::OK, "{}", introduced.body);
+    let whoami =
+        json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"whoami","arguments":{}}});
+    let refused = mcp(&app, None, &from_mcp, &whoami).await;
+    assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+    let challenge = refused.headers[header::WWW_AUTHENTICATE].to_str().unwrap();
+    assert!(
+        challenge.contains("https://mcp.weft.test/.well-known/oauth-protected-resource/v1/mcp"),
+        "{challenge}"
+    );
 }
 
 #[tokio::test]
