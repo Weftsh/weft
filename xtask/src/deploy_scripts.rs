@@ -116,6 +116,10 @@ fn file_has(root: &Path, rel: &str, needles: &[&str]) -> Vec<String> {
 }
 
 #[cfg(test)]
+#[path = "deploy_scripts_sandbox.rs"]
+mod sandbox;
+
+#[cfg(test)]
 #[path = "deploy_scripts_tests.rs"]
 mod tests;
 

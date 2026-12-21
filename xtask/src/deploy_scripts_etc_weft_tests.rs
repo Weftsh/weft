@@ -1,12 +1,10 @@
-//! Fail-loud `/etc/weft` verify (decision 0205): the script deploy.yml runs after install.
+//! Fail-loud `/etc/weft` verify and heal-before-restart (decision 0205).
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
-}
+use super::sandbox::{HealthServer, Sandbox, repo_root};
 
 fn temp_dir(label: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
@@ -129,4 +127,48 @@ fn deploy_yml_and_etc_weft_sh_hold_the_fail_loud_smoke_check() {
             || yml.contains("bash /tmp/weft-etc-weft.sh heal"),
         "must not rely only on silent top-level chown"
     );
+}
+
+/// Deploy heals the whole `/etc/weft` tree to `root:weft` (dirs `0750`, files never world-readable)
+/// before restarting the control plane (decision 0205).
+#[test]
+fn install_heals_etc_weft_ownership_before_restarting_the_control_plane() {
+    let box_env = Sandbox::new("heal-etc-weft");
+    let health = HealthServer::start("200 OK");
+    // World-readable secrets must be tightened without being removed.
+    std::fs::set_permissions(box_env.etc_weft.join("github-app.pem"), std::fs::Permissions::from_mode(0o644))
+        .expect("chmod pem");
+
+    let out = box_env.run_install(&health.url, "heal0205");
+    assert!(
+        out.status.success(),
+        "expected healthy install: stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let heal = std::fs::read_to_string(&box_env.heal_log).expect("heal log");
+    let etc = box_env.etc_weft.display().to_string();
+    assert!(
+        heal.contains(&format!("chown -R root:weft {etc}")),
+        "expected chown -R root:weft before restart: {heal}"
+    );
+    assert!(
+        heal.contains("chmod 0750") && heal.contains("chmod o-rwx"),
+        "expected dir 0750 and file o-rwx heals: {heal}"
+    );
+    let systemctl = std::fs::read_to_string(&box_env.systemctl_log).expect("systemctl log");
+    assert!(systemctl.contains("restart weft-control-plane"), "restart missing: {systemctl}");
+    // Same log: chown/chmod must precede the restart the systemctl shim also records here.
+    let chown_at = heal.find("chown -R root:weft").expect("chown");
+    let chmod_at = heal.find("chmod 0750").expect("chmod");
+    let restart_at = heal.find("systemctl restart weft-control-plane").expect("restart in heal log");
+    assert!(chown_at < restart_at, "chown must precede restart:\n{heal}");
+    assert!(chmod_at < restart_at, "chmod must precede restart:\n{heal}");
+    assert!(
+        box_env.etc_weft.join("github-app.pem").is_file(),
+        "control-plane secrets under /etc/weft must stay"
+    );
+    let pem_mode =
+        std::fs::metadata(box_env.etc_weft.join("github-app.pem")).expect("pem meta").permissions().mode()
+            & 0o777;
+    assert_eq!(pem_mode & 0o007, 0, "pem must not be world-accessible, got {pem_mode:o}");
 }
