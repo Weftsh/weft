@@ -149,6 +149,11 @@ export interface Cloud {
   readonly raise_to?: number;
   /** The size of the servers Weft makes there, as the provider names it: the one picked, or the one Weft picks. */
   readonly size?: string;
+  /**
+   * Tags every DigitalOcean droplet Weft makes for this team carries (`weft` and `weft-team-<slug>`), for Managed
+   * Postgres, Redis/Valkey and Cloud Firewall trusted sources; absent for other providers.
+   */
+  readonly firewall_tags?: readonly string[];
 }
 
 /** `SizeView`: one size a provider offers in a region. */

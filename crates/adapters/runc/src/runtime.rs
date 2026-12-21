@@ -61,7 +61,7 @@ impl RuncRuntime {
         std::fs::create_dir_all(dir.join("state"))?;
         std::fs::create_dir_all(dir.join("bundles"))?;
         let host = Host::probe(&dir);
-        // Root agent (no weft-runtime): upgrade pasta before taking apps over (decision 0200).
+        // Root agent (no weft-runtime): upgrade pasta before taking apps over (decision 0202).
         if host.root {
             crate::network::ensure_keeps_tcp_alive().map_err(std::io::Error::other)?;
         }

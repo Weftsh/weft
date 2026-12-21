@@ -96,9 +96,12 @@ impl DigitalOcean {
 
 impl ComputeProvider for DigitalOcean {
     async fn create(&self, token: &str, machine: &NewMachine<'_>) -> Result<Machine, ProviderError> {
+        let mut tags = Vec::with_capacity(1 + machine.extra_tags.len());
+        tags.push(machine.tag);
+        tags.extend_from_slice(machine.extra_tags);
         let body = json!({
             "name": machine.name, "region": machine.region, "size": machine.size, "image": IMAGE,
-            "user_data": machine.user_data, "tags": [machine.tag],
+            "user_data": machine.user_data, "tags": tags,
         });
         let (api, token) = (self.api.clone(), token.to_owned());
         blocking(move || {

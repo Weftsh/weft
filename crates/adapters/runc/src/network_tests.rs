@@ -279,7 +279,7 @@ fn never_leaves_a_network_behind_when_an_app_starts_again_under_its_id() {
 }
 
 /// An idle TCP socket with `SO_KEEPALIVE` (1 s delay) stays open well past `delay + 15 s` through pasta (decision
-/// 0200). Ubuntu 24.04's pasta treated keep-alive probes as duplicate ACKs and dropped the connection with
+/// 0202). Ubuntu 24.04's pasta treated keep-alive probes as duplicate ACKs and dropped the connection with
 /// `ETIMEDOUT` at that mark; a fixed pasta acknowledges them.
 #[test]
 fn keeps_an_idle_tcp_socket_alive_past_its_first_keepalive_probe() {
@@ -338,7 +338,7 @@ print('ok', flush=True)
     let output = runtime.read_output(id, 0).0;
     assert!(
         output.contains("ok"),
-        "keepalive TCP through pasta must stay up past delay+15s (decision 0200):\n{output}"
+        "keepalive TCP through pasta must stay up past delay+15s (decision 0202):\n{output}"
     );
     runtime.stop(id).unwrap();
     drop(echo.join());

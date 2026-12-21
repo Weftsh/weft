@@ -21,13 +21,12 @@ pub(super) fn digitalocean(servers: Servers) -> Router {
             );
         }
         assert_eq!(field(&body, "image"), "ubuntu-24-04-x64");
-        let tag = body["tags"][0].as_str().unwrap_or_default().to_owned();
         match keep(
             &s,
             field(&body, "name"),
             field(&body, "region"),
             &field(&body, "size"),
-            tag,
+            tags_of(&body),
             field(&body, "user_data"),
         ) {
             Ok(stored) => (StatusCode::ACCEPTED, Json(json!({"droplet": droplet(&stored)}))),
@@ -88,13 +87,13 @@ pub(super) fn hetzner(servers: Servers) -> Router {
             return refused();
         }
         assert_eq!(field(&body, "image"), "ubuntu-24.04");
-        let tag = body["labels"].as_object().and_then(|l| l.keys().next().cloned()).unwrap_or_default();
+        let tags = body["labels"].as_object().map(|l| l.keys().cloned().collect()).unwrap_or_default();
         match keep(
             &s,
             field(&body, "name"),
             field(&body, "location"),
             &field(&body, "server_type"),
-            tag,
+            tags,
             field(&body, "user_data"),
         ) {
             Ok(stored) => (
@@ -158,13 +157,12 @@ pub(super) fn vultr(servers: Servers) -> Router {
             return refused();
         }
         assert_eq!(body["os_id"], 2284);
-        let tag = body["tags"][0].as_str().unwrap_or_default().to_owned();
         match keep(
             &s,
             field(&body, "label"),
             field(&body, "region"),
             &field(&body, "plan"),
-            tag,
+            tags_of(&body),
             field(&body, "user_data"),
         ) {
             Ok(stored) => (StatusCode::ACCEPTED, Json(json!({"instance": instance(&stored)}))),

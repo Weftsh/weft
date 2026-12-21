@@ -1,4 +1,4 @@
-//! Ubuntu 24.04's pasta drops TCP keep-alives; the install upgrades it to Ubuntu 26.04's (decision 0200).
+//! Ubuntu 24.04's pasta drops TCP keep-alives; the install upgrades it to Ubuntu 26.04's (decision 0202).
 
 use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
@@ -92,7 +92,7 @@ fn upgrades_ubuntu_24_04_when_pasta_is_too_old() {
         Some(("passt_0.0~git20260120.386b5f5-1_amd64.deb", sum)),
     );
     assert_eq!(ran.status, 0, "{}", ran.said);
-    assert!(ran.said.contains("decision 0200"), "{}", ran.said);
+    assert!(ran.said.contains("decision 0202"), "{}", ran.said);
     let installed = ran.installed.expect("dpkg ran");
     assert!(installed.contains("passt_0.0~git20260120.386b5f5-1_amd64.deb"), "{installed}");
     assert!(installed.contains("--force-confnew"), "{installed}");
@@ -136,7 +136,7 @@ fn refuses_a_download_whose_sum_does_not_match() {
 
 #[test]
 fn pins_match_the_runtime_upgrade() {
-    // Must stay equal to `weft-adapter-runc`'s `network_upgrade::{PACKAGE` / `SUM_*` (decision 0200).
+    // Must stay equal to `weft-adapter-runc`'s `network_upgrade::{PACKAGE` / `SUM_*` (decision 0202).
     assert!(PASTA_KEEPALIVE.contains("0.0~git20260120.386b5f5-1"));
     assert!(PASTA_KEEPALIVE.contains("49eaf773c120432bdf439d26d3de4d9867116580a819e6eba815b600c45b9840"));
     assert!(PASTA_KEEPALIVE.contains("286241bcb83670aab48764820c4633b848c33d17ff56e20039b7ac52355930e4"));

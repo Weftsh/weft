@@ -1,4 +1,4 @@
-//! Whether the pasta on this server acknowledges TCP keep-alive probes (decision 0200): upgrade Ubuntu 24.04's
+//! Whether the pasta on this server acknowledges TCP keep-alive probes (decision 0202): upgrade Ubuntu 24.04's
 //! archive package when this process is root (weft-runtime / a root agent), then refuse anything still too old.
 
 use std::process::Command;
@@ -40,7 +40,7 @@ pub(crate) fn version_line(path: &str) -> Result<String, String> {
 }
 
 /// Whether the pasta found on `PATH` acknowledges TCP keep-alives. On Ubuntu 24.04 as root, upgrades the package
-/// first (decision 0200) so an agent rollout that restarts weft-runtime fixes existing servers. Asked once per process.
+/// first (decision 0202) so an agent rollout that restarts weft-runtime fixes existing servers. Asked once per process.
 pub(crate) fn keeps_tcp_alive() -> Result<(), String> {
     static CHECK: OnceLock<Result<(), String>> = OnceLock::new();
     CHECK.get_or_init(|| upgrade::ensure(&upgrade::Host::ambient())).clone()
@@ -53,7 +53,7 @@ pub(crate) fn keeps_tcp_alive_line(line: &str) -> Result<(), String> {
         Some(date) if date >= SINCE => Ok(()),
         _ => Err(format!(
             "pasta {line} drops idle TCP connections that use SO_KEEPALIVE (~10 s after the first probe): need \
-             git{SINCE} or later (decision 0200). On Ubuntu 24.04 the weft-runtime service upgrades pasta when \
+             git{SINCE} or later (decision 0202). On Ubuntu 24.04 the weft-runtime service upgrades pasta when \
              the agent moves to a release that includes this check; or re-run `weft servers install`"
         )),
     }
@@ -82,7 +82,7 @@ mod tests {
     fn refuses_ubuntu_24_04s_pasta() {
         let err = keeps_tcp_alive_line("pasta 0.0~git20240220.1e6f92b-1").unwrap_err();
         assert!(err.contains("SO_KEEPALIVE"), "{err}");
-        assert!(err.contains("decision 0200"), "{err}");
+        assert!(err.contains("decision 0202"), "{err}");
         assert!(err.contains("weft-runtime"), "{err}");
     }
 }

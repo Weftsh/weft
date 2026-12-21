@@ -1,4 +1,4 @@
-# 0200: pasta acknowledges TCP keep-alives
+# 0202: pasta acknowledges TCP keep-alives
 
 Date: 2026-12-21. Status: accepted.
 

@@ -28,6 +28,7 @@ mod catalog_billing;
 mod catalog_blobs;
 mod catalog_clouds;
 mod catalog_edge;
+mod catalog_env;
 mod catalog_firewall;
 mod catalog_github;
 mod catalog_jobs;
@@ -132,7 +133,10 @@ pub use diagnosis::{AgentHealth, BucketNamed, DIAGNOSIS_ACTIVITY, PlacedApp, Ser
 pub use disk::{AppDiskWrites, DiskReport};
 pub use domains::{AddDomain, DomainList, DomainRecord, DomainRemoved, DomainTarget, DomainView};
 pub use edge::{EdgePass, EdgeRole, EdgeShown, EdgeView, EnableEdge};
-pub use env::{EnvChanged, EnvList, EnvValues, EnvVarView, RedeployView, SetEnv, UnsetEnv};
+pub use env::{
+    CopyEnv, EnvChanged, EnvCopied, EnvExported, EnvList, EnvValues, EnvVarView, ExportEnv, RedeployView,
+    SetEnv, UnsetEnv,
+};
 pub use errors::{ApiError, ErrorCode};
 pub use firewall::{
     ChangeIpRule, FirewallView, IpRuleView, ProjectFirewall, RateLimitView, SetCloudflare, SetRateLimit,

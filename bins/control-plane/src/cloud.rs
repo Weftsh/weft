@@ -18,6 +18,7 @@ struct Owned {
     size: String,
     user_data: String,
     tag: String,
+    extra_tags: Vec<String>,
 }
 
 trait RunCompute: Send + Sync {
@@ -41,12 +42,14 @@ trait RunCompute: Send + Sync {
 impl<T: ComputeProvider> RunCompute for T {
     fn create_owned(&self, new: Owned) -> Pending<'_, Machine> {
         Box::pin(async move {
+            let extra: Vec<&str> = new.extra_tags.iter().map(String::as_str).collect();
             let machine = NewMachine {
                 name: &new.name,
                 region: &new.region,
                 size: &new.size,
                 user_data: &new.user_data,
                 tag: &new.tag,
+                extra_tags: &extra,
             };
             self.create(&new.token, &machine).await
         })
@@ -123,6 +126,7 @@ impl ComputeProvider for Cloud {
             size: machine.size.to_owned(),
             user_data: machine.user_data.to_owned(),
             tag: machine.tag.to_owned(),
+            extra_tags: machine.extra_tags.iter().map(|t| (*t).to_owned()).collect(),
         })
     }
 

@@ -5,7 +5,7 @@
 
 /// Ubuntu 26.04's passt, which acknowledges keep-alive probes (passt 2024_11_21 and later).
 pub(crate) const PASTA_KEEPALIVE: &str = r#"# pasta-keepalive: begin
-# The first pasta that acknowledges TCP keep-alive probes (decision 0200; passt 2024_11_21.238c69f).
+# The first pasta that acknowledges TCP keep-alive probes (decision 0202; passt 2024_11_21.238c69f).
 PASTA_KEEPALIVE_SINCE=20241121
 # Ubuntu 26.04's passt on Ubuntu 24.04: libc6 (>= 2.38) as 24.04's own, and a pasta that keeps TCP alive.
 PASTA_KEEPALIVE_VERSION=0.0~git20260120.386b5f5-1
@@ -20,7 +20,7 @@ pasta_keeps_tcp_alive() {
   date="$(pasta_keepalive_date)"
   if [ -n "$date" ] && [ "$date" -ge "$PASTA_KEEPALIVE_SINCE" ]; then return 0; fi
   if [ "$system" != ubuntu:noble ]; then
-    echo "pasta $(pasta --version 2>/dev/null | head -n 1) does not acknowledge TCP keep-alives (need git$PASTA_KEEPALIVE_SINCE or later, decision 0200)" >&2
+    echo "pasta $(pasta --version 2>/dev/null | head -n 1) does not acknowledge TCP keep-alives (need git$PASTA_KEEPALIVE_SINCE or later, decision 0202)" >&2
     return 1
   fi
   case "$machine" in
@@ -42,7 +42,7 @@ pasta_keeps_tcp_alive() {
   deb="passt_${PASTA_KEEPALIVE_VERSION}_${arch}.deb"
   # Named pasta_deb so it is not the install's later tmp folder marker.
   pasta_deb="$(mktemp -d)"
-  echo "Ubuntu 24.04's pasta drops TCP keep-alives: installing Ubuntu 26.04's $PASTA_KEEPALIVE_VERSION (decision 0200)" >&2
+  echo "Ubuntu 24.04's pasta drops TCP keep-alives: installing Ubuntu 26.04's $PASTA_KEEPALIVE_VERSION (decision 0202)" >&2
   if ! curl -fsSL -o "$pasta_deb/$deb" "$mirror/pool/universe/p/passt/$deb"; then
     rm -rf "$pasta_deb"
     echo "could not download $deb from $mirror: curl says why above" >&2

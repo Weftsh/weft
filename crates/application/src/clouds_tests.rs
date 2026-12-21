@@ -100,6 +100,21 @@ fn creates_a_server_that_installs_weft_on_its_first_boot() {
 }
 
 #[test]
+fn tags_every_server_with_weft_and_the_teams_do_tag() {
+    let world = world();
+    block_on(world.clouds().connect(&world.cloud, CloudKind::DigitalOcean, "fra1", "2", "provider-token"))
+        .unwrap();
+    let (_, machine) =
+        block_on(world.clouds().create_server(&world.cloud, CloudKind::DigitalOcean, &test_release()))
+            .unwrap();
+    assert_eq!(
+        world.cloud.tags_of(&machine.name).unwrap(),
+        ["weft".to_owned(), "weft-team-team_default".to_owned()]
+    );
+    assert_eq!(block_on(world.cloud.list("provider-token", CLOUD_TAG)).unwrap().len(), 1);
+}
+
+#[test]
 fn stops_at_the_accounts_limit() {
     let world = world();
     world.connect("1").unwrap();

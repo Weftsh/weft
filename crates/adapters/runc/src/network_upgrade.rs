@@ -1,4 +1,4 @@
-//! Upgrades pasta on Ubuntu 24.04 when the archive's is too old to acknowledge TCP keep-alives (decision 0200).
+//! Upgrades pasta on Ubuntu 24.04 when the archive's is too old to acknowledge TCP keep-alives (decision 0202).
 //! Called from the runtime as root so an agent rollout that restarts `weft-runtime` fixes existing servers without a
 //! hand reinstall — the same path as the install script's `pasta_keeps_tcp_alive`, with the same package and sums.
 
@@ -79,7 +79,7 @@ pub(crate) fn ensure(host: &Host) -> Result<(), String> {
     let deb = format!("passt_{PACKAGE}_{arch}.deb");
     let url = format!("{mirror}/pool/universe/p/passt/{deb}");
     eprintln!(
-        "Ubuntu 24.04's pasta drops TCP keep-alives: installing Ubuntu 26.04's {PACKAGE} (decision 0200)"
+        "Ubuntu 24.04's pasta drops TCP keep-alives: installing Ubuntu 26.04's {PACKAGE} (decision 0202)"
     );
     install_deb(&host.path, &url, sum, &deb)?;
     let after = version_line(&host.path)?;
@@ -94,7 +94,7 @@ pub(crate) fn ensure(host: &Host) -> Result<(), String> {
 fn too_old(line: &str, why: &str) -> String {
     format!(
         "pasta {line} drops idle TCP connections that use SO_KEEPALIVE (~10 s after the first probe): need \
-         git{SINCE} or later (decision 0200). {why}. On Ubuntu 24.04 the weft-runtime service upgrades pasta when \
+         git{SINCE} or later (decision 0202). {why}. On Ubuntu 24.04 the weft-runtime service upgrades pasta when \
          the agent moves to a release that includes this check; or re-run `weft servers install`, then restart each \
          app (or `pkill -x pasta; pkill -x pasta.avx2`)"
     )

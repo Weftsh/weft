@@ -34,6 +34,7 @@ mod domains;
 mod drain;
 mod edge;
 mod env;
+mod env_export;
 mod failure;
 mod feedback;
 mod firewall;
@@ -97,6 +98,16 @@ fn project_parts<S: Stores>() -> Router<AppState<S>> {
     parts.merge(networks::routes::<S>())
 }
 
+/// Environment variables: list, set, unset, pull, same-team copy, encrypted export (decision 0200).
+fn env_routes<S: Stores>() -> Router<AppState<S>> {
+    Router::new()
+        .route("/v1/projects/{name}/env", get(env::list::<S>))
+        .route("/v1/projects/{name}/env/copy-from", post(env::copy_from::<S>))
+        .route("/v1/projects/{name}/env/export", post(env_export::export::<S>))
+        .route("/v1/projects/{name}/env/{key}", put(env::set::<S>).delete(env::unset::<S>))
+        .route("/v1/projects/{name}/env/values/{environment}", get(env::pull::<S>))
+}
+
 /// What agents call (`weft_contracts::AGENT_ROUTES`), each with a server's key or the agents' token.
 fn agent_routes<S: Stores>(state: &AppState<S>) -> Router<AppState<S>> {
     Router::new()
@@ -145,9 +156,7 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         .route("/v1/projects/{name}/deployments/{id}/promote", post(deployments::promote::<S>))
         .route("/v1/projects/{name}/deployments/{id}/logs", get(logs::build::<S>))
         .route("/v1/projects/{name}/rollback", post(deployments::rollback::<S>))
-        .route("/v1/projects/{name}/env", get(env::list::<S>))
-        .route("/v1/projects/{name}/env/{key}", put(env::set::<S>).delete(env::unset::<S>))
-        .route("/v1/projects/{name}/env/values/{environment}", get(env::pull::<S>))
+        .merge(env_routes::<S>())
         .route("/v1/projects/{name}/logs", get(logs::get::<S>))
         .route("/v1/projects/{name}/logs/whole", get(router_links::whole_log::<S>))
         .route("/v1/projects/{name}/metrics/full", get(router_links::full_metrics::<S>))
@@ -313,6 +322,9 @@ mod team_tests;
 mod referrals_tests;
 
 #[cfg(test)]
+mod env_security_tests;
+
+#[cfg(test)]
 mod session_tests;
 
 #[cfg(test)]
@@ -353,6 +365,8 @@ mod agent_updates_tests;
 mod app_states_tests;
 #[cfg(test)]
 mod build_log_tests;
+#[cfg(test)]
+mod clouds_tests;
 #[cfg(test)]
 mod deployment_tests;
 #[cfg(test)]

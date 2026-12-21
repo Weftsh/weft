@@ -39,6 +39,7 @@ mod mcp;
 mod metrics;
 mod networks;
 mod output;
+mod output_env;
 mod project_commands;
 mod project_words;
 mod reference;

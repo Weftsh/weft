@@ -2,9 +2,9 @@
 
 use weft_contracts::{
     BypassCreated, BypassList, BypassRevoked, DeployPlan, DeploymentView, DomainList, DomainRemoved,
-    DomainView, EnvChanged, EnvList, EnvValues, ImportReport, InstallScript, LogView, MemberAdded,
-    MemberList, MemberRemoved, MetricsView, ProjectView, ServerConnected, ServerInstalled, ServerView,
-    TokenCreated, TokenRevoked, TokenView, UptimeView, WhoAmI,
+    DomainView, EnvChanged, EnvCopied, EnvExported, EnvList, EnvValues, ImportReport, InstallScript, LogView,
+    MemberAdded, MemberList, MemberRemoved, MetricsView, ProjectView, ServerConnected, ServerInstalled,
+    ServerView, TokenCreated, TokenRevoked, TokenView, UptimeView, WhoAmI,
 };
 
 /// Who `weft login` signed in, where their token is kept, and when it stops and after how many days, as the control
@@ -41,6 +41,9 @@ pub(crate) enum Done {
     EnvList(String, EnvList),
     EnvChanged(String, EnvChanged),
     EnvValues(String, EnvValues),
+    EnvCopied(String, EnvCopied),
+    /// One-time export key and decrypt command — never the ciphertext blob.
+    EnvExported(String, EnvExported),
     Logs(String, LogView),
     /// A deployment's build output, by its id.
     BuildLog(String, LogView),
