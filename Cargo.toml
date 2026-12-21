@@ -98,13 +98,17 @@ weft-testkit = { path = "crates/testkit" }
 
 # External crates. Versions live here so every crate builds against the same ones.
 anyhow = "1"
+aes = "0.9"
 base64 = "0.22"
+block-padding = "0.4"
+cbc = { version = "0.2", features = ["alloc", "block-padding"] }
 chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc", "getrandom"] }
 ed25519-dalek = { version = "3", default-features = false, features = ["fast", "zeroize"] }
 clap = { version = "4", features = ["derive"] }
 ctrlc = { version = "3", features = ["termination"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "query"] }
 hmac = "0.13"
+pbkdf2 = "0.13"
 jiff = { version = "1.1", default-features = false, features = ["std"] }
 instant-acme = { version = "0.8", default-features = false, features = ["ring", "hyper-rustls", "rcgen"] }
 http-body-util = "0.1"

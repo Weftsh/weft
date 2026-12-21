@@ -909,7 +909,7 @@ Set an environment variable for production, previews or both, and deploy again w
 | --- | --- | --- |
 | `name` | required | The project's name |
 | `key` | required | The variable's name: letters, digits and `_`, such as DATABASE_URL |
-| `value` | required | The value, kept encrypted |
+| `value` | required | The value, kept encrypted; empty keeps the sealed value when editing scopes |
 | `environments` | optional | production, preview, or both comma-separated (default: both) |
 | `dry_run` | flag | Say what would happen, and change nothing |
 | `no_redeploy` | flag | Change the variable only: what runs keeps its values until its next deploy |
@@ -935,6 +935,37 @@ Show every environment variable's value in one environment, as a .env file.
 
 - HTTP: `GET /v1/projects/{name}/env/values/{environment}`
 - MCP tool: `pull_env`
+- Token: one that reaches the project; production's for production's values
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `environment` | required | production or preview |
+
+## `weft env copy-from`
+
+Copy variables from another project on the same team, resealing server-side (never returns values).
+
+- HTTP: `POST /v1/projects/{name}/env/copy-from`
+- MCP tool: `copy_env_from`
+- Token: one that reaches the project; production's when it sets production
+
+| Input | | What it is |
+| --- | --- | --- |
+| `name` | required | The project's name |
+| `from` | required | The source project's name on this team |
+| `environment` | required | production or preview: which environment to copy |
+| `keys` | optional | Names to copy, comma-separated; absent means every variable in that environment |
+| `overwrite` | flag | Replace names the target already has (default: false) |
+| `dry_run` | flag | Say what would happen, and change nothing |
+| `no_redeploy` | flag | Change the variable only: what runs keeps its values until its next deploy |
+
+## `weft env export`
+
+Email an encrypted .env for one environment; the HTTP answer is only the one-time key (never values or the blob).
+
+- HTTP: `POST /v1/projects/{name}/env/export`
+- MCP tool: `export_env`
 - Token: one that reaches the project; production's for production's values
 
 | Input | | What it is |

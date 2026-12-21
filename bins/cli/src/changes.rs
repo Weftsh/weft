@@ -1,7 +1,7 @@
 //! How a change to a project reads: its settings changed, an environment variable set or removed, and what a dry
 //! run of a deploy or of either would do.
 
-use weft_contracts::{DeployPlan, EnvChanged, ProjectView};
+use weft_contracts::{DeployPlan, EnvChanged, EnvCopied, EnvExported, ProjectView};
 
 use crate::done::Changed;
 
@@ -64,6 +64,45 @@ fn targets(changed: &EnvChanged) -> String {
         })
         .collect();
     each.join(" and ")
+}
+
+/// Names copied from another project — never values.
+pub(crate) fn env_copied(project: &str, copied: &EnvCopied) -> String {
+    let mut parts = Vec::new();
+    if copied.dry_run {
+        parts.push(format!("Would copy from {} into {project} ({})", copied.from, copied.environment));
+    } else {
+        parts.push(format!("Copied from {} into {project} ({})", copied.from, copied.environment));
+    }
+    if !copied.copied.is_empty() {
+        parts.push(format!("  new: {}", copied.copied.join(", ")));
+    }
+    if !copied.overwritten.is_empty() {
+        parts.push(format!("  overwritten: {}", copied.overwritten.join(", ")));
+    }
+    if !copied.skipped.is_empty() {
+        parts.push(format!("  skipped (already set): {}", copied.skipped.join(", ")));
+    }
+    if copied.copied.is_empty() && copied.overwritten.is_empty() && copied.skipped.is_empty() {
+        parts.push("  nothing to copy".to_owned());
+    }
+    parts.join("\n")
+}
+
+/// One-time key and decrypt command for a mailed ciphertext — never the blob.
+pub(crate) fn env_exported(project: &str, exported: &EnvExported) -> String {
+    format!(
+        "Emailed encrypted .env for {project} ({count} variable{s}) to {email}\n\
+         Filename: {filename}\n\
+         One-time key (shown once — not stored or emailed):\n{key}\n\
+         Decrypt with:\n{command}",
+        count = exported.variable_count,
+        s = if exported.variable_count == 1 { "" } else { "s" },
+        email = exported.sent_to_masked_email,
+        filename = exported.filename,
+        key = exported.key,
+        command = exported.decrypt_command,
+    )
 }
 
 /// What a deploy would do: where it would build and serve, what it would replace, what it would get.

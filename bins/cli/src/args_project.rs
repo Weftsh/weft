@@ -96,6 +96,38 @@ pub enum EnvCommand {
         #[arg(long, default_value = "production")]
         environment: String,
     },
+    /// Copy variables from another project on the same team (never prints values)
+    #[command(name = "copy-from")]
+    CopyFrom {
+        /// The target project's name
+        project: String,
+        /// The source project's name on this team
+        #[arg(long)]
+        from: String,
+        /// production or preview: which environment to copy
+        #[arg(long)]
+        environment: String,
+        /// Names to copy, comma-separated; absent means every variable in that environment
+        #[arg(long)]
+        keys: Option<String>,
+        /// Replace names the target already has
+        #[arg(long)]
+        overwrite: bool,
+        /// Say which names would be copied, overwritten or skipped, and change nothing
+        #[arg(long)]
+        dry_run: bool,
+        /// Copy only: what runs keeps its values until its next deploy
+        #[arg(long)]
+        no_redeploy: bool,
+    },
+    /// Email an encrypted .env for one environment; print the one-time key (never the blob)
+    Export {
+        /// The project's name
+        project: String,
+        /// production or preview
+        #[arg(long)]
+        environment: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]

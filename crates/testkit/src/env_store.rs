@@ -12,6 +12,7 @@ pub fn stored(name: &str, target: EnvTarget, sealed: &[u8], at: u64) -> StoredEn
         name: EnvName::parse(name).unwrap(),
         target,
         sealed: sealed.to_vec(),
+        write_only: false,
         updated_at: Timestamp::from_millis(at),
     }
 }

@@ -19,6 +19,8 @@ pub enum EnvError {
     InvalidName(String),
     #[error("Weft sets {0} itself: pick another name")]
     Reserved(String),
+    #[error("a variable needs a value")]
+    EmptyValue,
     #[error("a variable's value is at most 64 KB")]
     ValueTooLong,
     #[error("`{0}` is not an environment: use production, preview, or both")]

@@ -16,6 +16,7 @@ mod digest;
 mod ed25519;
 mod hmac;
 mod identity;
+mod openssl_file;
 mod router_key;
 mod ssh;
 mod tokens;
@@ -25,6 +26,10 @@ pub use crate::digest::{csp_hash, pkce_challenge, sha256_hex};
 pub use crate::ed25519::{Ed25519Check, Ed25519Signer};
 pub use crate::hmac::HmacSha256;
 pub use crate::identity::IdentityKey;
+pub use crate::openssl_file::{
+    PBKDF2_ITERS, decode_blob_base64, decrypt_aes256_cbc_pbkdf2, decrypt_command, encode_blob_base64,
+    encrypt_aes256_cbc_pbkdf2, one_time_passphrase,
+};
 pub use crate::router_key::{ChannelCertificate, RouterKey, ed25519_spki};
 pub use crate::ssh::Ed25519SshKeys;
 pub use crate::tokens::RandomTokens;

@@ -39,8 +39,19 @@ fn sealed_bytes(store: &MemoryEnv) -> Vec<Vec<u8>> {
 #[test]
 fn a_switched_control_plane_seals_every_variable_again_and_each_still_opens() {
     let (store, clock, old) = (MemoryEnv::default(), ManualClock::at(7), TestSealer::under("old"));
-    for (name, value) in [("DATABASE_URL", "postgres://db"), ("API_KEY", "k-1"), ("EMPTY", "")] {
-        block_on(vars(&store, &old, &clock).set(&shop(), name, value, "")).unwrap();
+    for (name, value) in [("DATABASE_URL", "postgres://db"), ("API_KEY", "k-1")] {
+        block_on(vars(&store, &old, &clock).set(&shop(), name, value, "", false)).unwrap();
+    }
+    // Empty plaintext can already be sealed (historical); set refuses a new empty value (decision 0200).
+    for target in [EnvTarget::Production, EnvTarget::Preview] {
+        let stored = StoredEnv {
+            name: EnvName::parse("EMPTY").unwrap(),
+            target,
+            sealed: old.seal("", "prj_shop/EMPTY"),
+            write_only: false,
+            updated_at: Timestamp::from_millis(7),
+        };
+        block_on(store.set(&shop(), stored)).unwrap();
     }
     let ring = switched();
     let rekey = Rekey { values: &store, ring: &ring };
@@ -69,7 +80,7 @@ fn a_switched_control_plane_seals_every_variable_again_and_each_still_opens() {
 #[test]
 fn seals_nothing_again_before_the_switch_and_counts_what_is_under_the_key_that_goes() {
     let (store, clock, old) = (MemoryEnv::default(), ManualClock::at(7), TestSealer::under("old"));
-    block_on(vars(&store, &old, &clock).set(&shop(), "API_KEY", "k-1", "production")).unwrap();
+    block_on(vars(&store, &old, &clock).set(&shop(), "API_KEY", "k-1", "production", false)).unwrap();
     let before = sealed_bytes(&store);
     for ring in [KeyRing::accepting(sealer("old"), sealer("new")), KeyRing::settled(sealer("old"))] {
         let rekey = Rekey { values: &store, ring: &ring };
@@ -87,8 +98,14 @@ fn seals_nothing_again_before_the_switch_and_counts_what_is_under_the_key_that_g
 #[test]
 fn leaves_a_value_under_a_key_it_does_not_hold_as_it_is_and_counts_it() {
     let (store, clock) = (MemoryEnv::default(), ManualClock::at(7));
-    block_on(vars(&store, &TestSealer::under("stranger"), &clock).set(&shop(), "API_KEY", "k-1", "preview"))
-        .unwrap();
+    block_on(vars(&store, &TestSealer::under("stranger"), &clock).set(
+        &shop(),
+        "API_KEY",
+        "k-1",
+        "preview",
+        false,
+    ))
+    .unwrap();
     let before = sealed_bytes(&store);
     let ring = switched();
     let rekey = Rekey { values: &store, ring: &ring };
@@ -111,6 +128,7 @@ fn a_value_moved_to_another_project_opens_under_no_key() {
         name: EnvName::parse("API_KEY").unwrap(),
         target: EnvTarget::Production,
         sealed: stolen,
+        write_only: false,
         updated_at: Timestamp::from_millis(7),
     };
     block_on(store.set(&shop(), stored)).unwrap();
@@ -128,6 +146,7 @@ fn reads_every_page() {
             name: EnvName::parse(&name).unwrap(),
             target: EnvTarget::Preview,
             sealed: old.seal("value", &format!("prj_shop/{name}")),
+            write_only: false,
             updated_at: Timestamp::from_millis(7),
         };
         block_on(store.set(&shop(), stored)).unwrap();
@@ -156,7 +175,10 @@ impl SealedValues for SetMeanwhile<'_> {
 
     async fn reseal(&self, value: &SealedValue, now: &[u8]) -> Result<bool, SealedStoreError> {
         let ring = switched();
-        vars(self.store, &ring, &self.clock).set(&shop(), "API_KEY", "k-2", "production").await.unwrap();
+        vars(self.store, &ring, &self.clock)
+            .set(&shop(), "API_KEY", "k-2", "production", false)
+            .await
+            .unwrap();
         self.store.reseal(value, now).await
     }
 }
@@ -164,7 +186,7 @@ impl SealedValues for SetMeanwhile<'_> {
 #[test]
 fn keeps_a_change_a_person_made_while_the_pass_ran() {
     let (store, clock, old) = (MemoryEnv::default(), ManualClock::at(7), TestSealer::under("old"));
-    block_on(vars(&store, &old, &clock).set(&shop(), "API_KEY", "k-1", "production")).unwrap();
+    block_on(vars(&store, &old, &clock).set(&shop(), "API_KEY", "k-1", "production", false)).unwrap();
     let ring = switched();
     let racing = SetMeanwhile { store: &store, clock: ManualClock::at(8) };
     let pass = block_on(Rekey { values: &racing, ring: &ring }.pass(SealedKind::Variables)).unwrap();

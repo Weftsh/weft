@@ -142,7 +142,9 @@ fn needs(guard: Guard, project: Option<String>, asked: Asked<'_>, body: &Bytes) 
         }
         Guard::Environments => {
             // As the handler reads it: left out means both; what does not parse is taken as production.
-            let targets = EnvTarget::parse_list(&field(body, "environments").unwrap_or_default());
+            // `env.copy_from` names a single `environment` instead of `environments`.
+            let listed = field(body, "environments").or_else(|| field(body, "environment"));
+            let targets = EnvTarget::parse_list(&listed.unwrap_or_default());
             production_if(targets.map_or(true, |targets| targets.contains(&EnvTarget::Production)))
         }
         Guard::Environment => production_if(asked.environment != Some(EnvTarget::Preview.as_str())),

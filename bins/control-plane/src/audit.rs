@@ -9,9 +9,10 @@ use weft_ports::ActivityStore;
 
 use crate::state::{AppState, Stores};
 
-/// The reads that hand out a secret, by operation id: a project's variables' values, and a server's install script
-/// with the key that enrols it. Every other read reveals nothing a member cannot see, and is not written down.
-pub(crate) const SECRET_READS: &[&str] = &["env.pull", "servers.install_script"];
+/// Operations that hand out a secret, by id: a project's variables (`env.pull`), a one-time export key
+/// (`env.export`, POST), and a server's install script with the key that enrols it. Every other read reveals
+/// nothing a member cannot see, and is not written down.
+pub(crate) const SECRET_READS: &[&str] = &["env.pull", "env.export", "servers.install_script"];
 
 /// Marks a refused answer (403) with the refusal's own words, in the response's extensions, which never leave the
 /// server: the activity log says why, as the caller was told.

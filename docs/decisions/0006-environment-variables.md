@@ -22,7 +22,10 @@ they kept, and when does a change reach an app?
   the old revision was built with. On the server the values sit beside the build in `<revision>.env.json`,
   readable by the agent's user only, outside anything the router serves.
 - **Shown only when asked.** Listings name the variables and their environments, never values. `env pull`
-  (and its MCP tool) prints them, for whoever holds the API token.
+  (and its MCP tool) prints them for whoever holds the API token. The dashboard never carries plaintext:
+  edit and same-team copy stay name-only; `env.export` emails ciphertext and returns only a one-time key
+  (decision 0200).
+
 
 ## Why
 

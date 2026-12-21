@@ -91,7 +91,7 @@ async fn claim_one<S: Stores>(
         return Ok(Some(AssignedJob::of(&job, lease_seconds, std::collections::BTreeMap::new())));
     };
     let target = *environment;
-    let mut env = match state.env_vars().values(project, target).await {
+    let mut env = match state.env_vars().values_for_build(project, target).await {
         Ok(env) => env,
         Err(error) => {
             // A build without its variables would go live misconfigured: it fails, saying which one.

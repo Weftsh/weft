@@ -1,4 +1,6 @@
-//! Environment variables on the wire. A listing never carries values; only `env pull` does.
+//! Environment variables on the wire. A listing never carries values; only `env.pull` opens them for a
+//! CLI `.env` file. The dashboard stays write-only: inline edit, same-team copy (names only), and
+//! split-channel encrypted export (decision 0200).
 
 use std::collections::BTreeMap;
 
@@ -7,6 +9,7 @@ use serde::{Deserialize, Serialize};
 /// The body of `env.set`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct SetEnv {
+    /// The value; empty keeps the sealed plaintext when the name already exists (edit scopes only).
     pub value: String,
     /// `production`, `preview`, both comma-separated, `both` or `all`; absent means both.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -87,4 +90,68 @@ pub struct RedeployView {
 pub struct EnvValues {
     pub environment: String,
     pub values: BTreeMap<String, String>,
+}
+
+/// The body of `env.copy_from`: copy sealed variables from another project on the same team.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct CopyEnv {
+    /// The source project's name on this team.
+    pub from: String,
+    /// `production` or `preview`: which environment to copy from (and into).
+    pub environment: String,
+    /// Names to copy, comma-separated; absent or empty means every variable in that environment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keys: Option<String>,
+    /// When true, replace names the target already has; when false, skip them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub overwrite: bool,
+    /// Say which names would be copied, overwritten or skipped, and change nothing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dry_run: bool,
+    /// Copy only: what runs keeps its values until its next deploy.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_redeploy: bool,
+}
+
+/// What `env.copy_from` did, or would do: names only, never values.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct EnvCopied {
+    pub from: String,
+    pub environment: String,
+    /// Names written that the target did not have.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub copied: Vec<String>,
+    /// Names replaced because `overwrite` was true.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub overwritten: Vec<String>,
+    /// Names left alone because they already existed and `overwrite` was false.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skipped: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dry_run: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub redeploys: Vec<RedeployView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept: Vec<String>,
+}
+
+/// The body of `env.export`: email an encrypted `.env` for one environment (decision 0200).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct ExportEnv {
+    /// `production` or `preview`.
+    pub environment: String,
+}
+
+/// What `env.export` answered: the one-time key and where the ciphertext was mailed — never the blob or values.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct EnvExported {
+    /// One-time passphrase: shown once, never stored or emailed.
+    pub key: String,
+    /// Copy-pasteable OpenSSL decrypt one-liner.
+    pub decrypt_command: String,
+    /// Confirmed alert address that received the ciphertext, with the local part masked.
+    pub sent_to_masked_email: String,
+    pub variable_count: u32,
+    /// Suggested filename for the emailed ciphertext (for the decrypt command).
+    pub filename: String,
 }
