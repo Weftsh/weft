@@ -36,6 +36,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Marketing site
 
+- The vercel.json checker's empty-column placeholders are italic again (scoped CSS now reaches the JS-built
+  `li.empty` nodes, same root cause as the calculator breakdown gap).
 - The Vercel → Weft calculator breakdown lines keep a clear gap between each label and its dollar amount on
   desktop and phone (Astro scoped styles now reach the JS-built list items).
 - Vercel bill → Weft savings calculator at `/tools/vercel-calculator`: live side-by-side estimate, shareable URL
