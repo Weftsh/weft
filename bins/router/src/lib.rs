@@ -35,6 +35,7 @@ mod crossing;
 mod dns01;
 pub mod duties;
 mod edge;
+mod entry;
 mod files;
 mod firewall;
 pub mod forward;
@@ -77,6 +78,9 @@ mod spread_on;
 mod state;
 pub mod stopping;
 pub mod tls;
+#[cfg(test)]
+#[path = "told_app_tests.rs"]
+mod told_app;
 mod transforms;
 mod turns;
 mod waking;

@@ -21,6 +21,7 @@ use weft_domain::{ProjectId, ProjectSlug, TeamId};
 
 use crate::access::{At, Seen};
 use crate::crossing::Hopped;
+use crate::entry;
 use crate::firewall::Visitor;
 use crate::load::Matched;
 use crate::meter::ForApp;
@@ -69,8 +70,8 @@ pub(crate) type Refusal = (StatusCode, String);
 
 /// The answer to a call `caller` made, whatever it asked for.
 pub(crate) async fn answer(state: &Arc<RouterState>, caller: &Caller, mut request: Request) -> Response {
-    let asked = request.headers().get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or_default();
-    let Some(target) = internal_target(asked) else {
+    let asked = entry::asked_host(request.headers()).map(|host| host.name().to_owned()).unwrap_or_default();
+    let Some(target) = internal_target(&asked) else {
         let why = format!("An app calls another as http://<project>.internal; {asked} is not such a name.");
         return text(StatusCode::NOT_FOUND, &why);
     };

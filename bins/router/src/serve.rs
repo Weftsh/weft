@@ -27,17 +27,15 @@ use crate::routed;
 use crate::state::RouterState;
 use crate::waking;
 
-pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Request) -> Response {
+pub(crate) async fn handle(State(state): State<Arc<RouterState>>, mut request: Request) -> Response {
+    let host = match crate::entry::enter(&mut request) {
+        Ok(host) => host,
+        Err(refused) => return refused,
+    };
     // An app's call inside its team's networks (decision 0167), which came in on its caller port.
     if let Some(caller) = request.extensions().get::<crate::calls::Caller>().cloned() {
         return crate::calls::answer(&state, &caller, request).await;
     }
-    let host = request
-        .headers()
-        .get(header::HOST)
-        .and_then(|h| h.to_str().ok())
-        .map(|h| h.split(':').next().unwrap_or(h).to_ascii_lowercase())
-        .unwrap_or_default();
     // An edge server sends on a request for an app on another of the team's servers, challenges and all (decision 0086).
     if let Some(to) = crate::edge::to_pass(&state, &host, &request) {
         return crate::edge::send_on(&state, to, &host, request).await;

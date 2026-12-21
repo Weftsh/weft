@@ -170,7 +170,10 @@ fn judge(state: &RouterState, route: &HostRoute, asked: &Asked<'_>) -> Judged {
     match sign_in {
         Some(sign_in) if browser => {
             let path = uri.path_and_query().map_or("/", |p| p.as_str());
-            let back = Back { route, port: host_port(headers), path };
+            // The port the browser asked on: a router whose ports 80 and 443 were taken answers on another
+            // (`router_port` in the install script), and sign-in must send the browser back there.
+            let port = crate::entry::asked_host(headers).and_then(|host| host.port());
+            let back = Back { route, port, path };
             (Some(Seen::SentToSignIn), Err(send_to_sign_in(state, &sign_in, &back)))
         }
         _ => {
@@ -315,13 +318,6 @@ struct Back<'a> {
     route: &'a HostRoute,
     port: Option<u16>,
     path: &'a str,
-}
-
-/// The port the browser named in its Host header: a router whose ports 80 and 443 were taken answers on another
-/// (`router_port` in the install script), and sign-in must send the browser back there.
-fn host_port(headers: &HeaderMap) -> Option<u16> {
-    let (_, port) = headers.get(header::HOST)?.to_str().ok()?.rsplit_once(':')?;
-    port.bytes().all(|b| b.is_ascii_digit()).then(|| port.parse().ok()).flatten()
 }
 
 /// Off to the control plane to sign in, keeping a fresh verifier in this browser.

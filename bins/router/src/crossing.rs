@@ -8,7 +8,7 @@ use std::net::IpAddr;
 use std::sync::Arc;
 
 use axum::extract::Request;
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderValue, StatusCode};
 use axum::response::Response;
 use rustls::pki_types::CertificateDer;
 use weft_adapter_crypto::ed25519_spki;
@@ -59,8 +59,8 @@ pub(crate) async fn send(
     request.headers_mut().remove(HOP_VISITOR);
     request.headers_mut().remove(HOP_PROTO);
     let path = request.uri().path_and_query().map_or("/", |path| path.as_str()).to_owned();
-    let asked =
-        request.headers().get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or(target).to_owned();
+    let asked = crate::entry::asked_host(request.headers());
+    let asked = asked.map_or_else(|| target.to_owned(), |host| host.to_string());
     proxy::forward(Via::Crossing(sender), &path, (&asked, true), None, request, ()).await
 }
 

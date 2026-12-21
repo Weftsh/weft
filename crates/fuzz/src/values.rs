@@ -4,7 +4,7 @@
 
 use weft_domain::{
     CronSchedule, CustomDomain, ImageSettings, IpNet, NodeAsk, PathPattern, PreviewLabel, Range, RemoteUrl,
-    Timestamp, Version, fill, image_request,
+    RequestHost, Timestamp, Version, fill, image_request,
 };
 
 /// A pattern, a path and a destination, split at NUL bytes: a pattern reads or is refused, a path matches it or not,
@@ -27,6 +27,9 @@ pub fn request_values(data: &[u8]) {
     let Ok(text) = std::str::from_utf8(data) else { return };
     if let Some(label) = PreviewLabel::parse(text) {
         assert_eq!(PreviewLabel::parse(&label.to_string()).as_ref(), Some(&label));
+    }
+    if let Some(host) = RequestHost::parse(text) {
+        assert_eq!(RequestHost::parse(&host.to_string()).as_ref(), Some(&host));
     }
     if let Ok(domain) = CustomDomain::parse(text, &["weft.app", "weft.dev"]) {
         assert_eq!(CustomDomain::parse(domain.as_str(), &["weft.app", "weft.dev"]).as_ref(), Ok(&domain));
