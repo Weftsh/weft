@@ -30,6 +30,7 @@ mod scan;
 mod semgrep;
 mod site;
 mod site_cli;
+mod site_prose;
 mod specs;
 mod team_sql;
 mod tlc;
