@@ -1,0 +1,111 @@
+//! The `MarketplaceStore` contract: `weft_testkit::marketplace_store_contract!((store, guard))`.
+
+use weft_domain::marketplace::{
+    MAX_SERVICES, MarketplaceName, MarketplaceService, ServiceChange, ServiceStatus, TemplateId,
+};
+use weft_domain::{ServiceId, TeamId, Timestamp};
+use weft_ports::{MarketplaceStore, MarketplaceStoreError};
+
+fn team(id: &str) -> TeamId {
+    TeamId::parse(id).unwrap()
+}
+
+fn name(name: &str) -> MarketplaceName {
+    MarketplaceName::parse(name).unwrap()
+}
+
+fn service(team_id: &str, service_name: &str, id: &str) -> MarketplaceService {
+    MarketplaceService {
+        id: ServiceId::parse(id).unwrap(),
+        team: team(team_id),
+        name: name(service_name),
+        template: TemplateId::parse("neon").unwrap(),
+        status: ServiceStatus::Provisioning,
+        server: None,
+        port: None,
+        sealed_password: vec![9, 9, 9],
+        links: Default::default(),
+        created_at: Timestamp::from_millis(1),
+        detail: None,
+    }
+}
+
+pub async fn keeps_each_teams_services_apart_by_name(store: &impl MarketplaceStore) {
+    store.create(service("team_a", "shop-db", "svc_a1")).await.unwrap();
+    store.create(service("team_a", "cache", "svc_a2")).await.unwrap();
+    store.create(service("team_b", "shop-db", "svc_b1")).await.unwrap();
+    let names: Vec<String> =
+        store.of_team(&team("team_a")).await.unwrap().iter().map(|s| s.name.to_string()).collect();
+    assert_eq!(names, ["cache", "shop-db"]);
+    assert_eq!(
+        store.find(&team("team_a"), &name("shop-db")).await.unwrap().map(|s| s.id.to_string()),
+        Some("svc_a1".into())
+    );
+    assert!(store.find(&team("team_c"), &name("shop-db")).await.unwrap().is_none());
+}
+
+pub async fn refuses_a_name_the_team_has_and_a_service_past_its_limit(store: &impl MarketplaceStore) {
+    store.create(service("team_a", "shop-db", "svc_a1")).await.unwrap();
+    assert_eq!(
+        store.create(service("team_a", "shop-db", "svc_dup")).await,
+        Err(MarketplaceStoreError::NameTaken(name("shop-db")))
+    );
+    for n in 1..MAX_SERVICES {
+        store.create(service("team_a", &format!("svc-{n}"), &format!("svc_x{n}"))).await.unwrap();
+    }
+    assert_eq!(
+        store.create(service("team_a", "one-more", "svc_over")).await,
+        Err(MarketplaceStoreError::TooMany)
+    );
+    assert_eq!(store.of_team(&team("team_a")).await.unwrap().len(), MAX_SERVICES);
+    store.create(service("team_b", "one-more", "svc_b_ok")).await.unwrap();
+}
+
+pub async fn changes_a_service_as_it_is_held(store: &impl MarketplaceStore) {
+    store.create(service("team_a", "shop-db", "svc_a1")).await.unwrap();
+    let changed = store
+        .change(&team("team_a"), &name("shop-db"), ServiceChange::Status(ServiceStatus::Running))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(changed.status, ServiceStatus::Running);
+    assert_eq!(
+        store
+            .change(&team("team_b"), &name("shop-db"), ServiceChange::Status(ServiceStatus::Failed))
+            .await
+            .unwrap(),
+        None
+    );
+}
+
+pub async fn deletes_only_the_teams_own_service(store: &impl MarketplaceStore) {
+    store.create(service("team_a", "shop-db", "svc_a1")).await.unwrap();
+    store.create(service("team_b", "shop-db", "svc_b1")).await.unwrap();
+    assert!(store.delete(&team("team_a"), &name("shop-db")).await.unwrap());
+    assert!(!store.delete(&team("team_a"), &name("shop-db")).await.unwrap());
+    assert!(store.find(&team("team_b"), &name("shop-db")).await.unwrap().is_some());
+}
+
+#[macro_export]
+macro_rules! marketplace_store_contract {
+    (async $make:expr, $run:path) => {
+        mod marketplace_store_contract {
+            #[allow(unused_imports)]
+            use super::*;
+            $crate::__contract_cases!(marketplace_store; async $make, $run;
+                keeps_each_teams_services_apart_by_name,
+                refuses_a_name_the_team_has_and_a_service_past_its_limit,
+                changes_a_service_as_it_is_held, deletes_only_the_teams_own_service);
+        }
+    };
+    ($make:expr) => {
+        mod marketplace_store_contract {
+            #[allow(unused_imports)]
+            use super::*;
+            $crate::__contract_cases!(marketplace_store; sync $make;
+                keeps_each_teams_services_apart_by_name,
+                refuses_a_name_the_team_has_and_a_service_past_its_limit,
+                changes_a_service_as_it_is_held, deletes_only_the_teams_own_service);
+        }
+    };
+}

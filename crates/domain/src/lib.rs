@@ -82,6 +82,7 @@ pub mod ip_net;
 pub mod job;
 pub mod lifecycle;
 pub mod limits;
+pub mod marketplace;
 pub mod metric_route;
 pub mod metrics;
 pub mod moves;
@@ -261,7 +262,10 @@ pub use hygiene_parse::{
     unattended_periodic, unattended_standing, updates_available,
 };
 pub use idempotency::{IdempotencyKeyError, KEY_KEPT_FOR, check_idempotency_key};
-pub use ids::{BackgroundJobId, InvalidId, JobId, MoveId, ProjectId, RevisionId, ServerId, TeamId, UploadId};
+pub use ids::{
+    BackgroundJobId, BackupId, InvalidId, JobId, MoveId, ProjectId, RevisionId, ServerId, ServiceId, TeamId,
+    UploadId,
+};
 pub use image_config::ImageConfig;
 pub use images::{
     DEFAULT_QUALITY, DEFAULT_SIZES, ImageFormat, ImageRequest, ImageRequestError, ImageSource, answer_format,

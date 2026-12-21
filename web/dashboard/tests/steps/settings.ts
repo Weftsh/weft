@@ -266,7 +266,7 @@ Then("auto-deploy off fits desktop and phone widths", async ({ page }) => {
     await expect(page.getByText("Auto-deploy off", { exact: true })).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, `sideways scroll at ${width}px`).toBeLessThanOrEqual(0);
-    await page.screenshot({ path: `${dir}/auto-deploy-off-${width}.png`, fullPage: true });
+    await page.screenshot({ path: join(dir, `auto-deploy-off-${width}.png`), fullPage: true });
   }
 });
 
@@ -305,7 +305,7 @@ Then("worker-only on fits desktop and phone widths", async ({ page }) => {
     );
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, `sideways scroll at ${width}px`).toBeLessThanOrEqual(0);
-    await page.screenshot({ path: `${dir}/worker-only-on-${width}.png`, fullPage: true });
+    await page.screenshot({ path: join(dir, `worker-only-on-${width}.png`), fullPage: true });
   }
 });
 

@@ -26,6 +26,7 @@ pub enum EnvStoreError {
 ///
 /// - `set` stores a name's value for one environment, replacing the one that environment had.
 /// - `unset` removes a name from every environment, and says whether it was there.
+/// - `unset_target` removes a name from one environment only.
 /// - `list` returns every stored value, sorted by name, then production before preview.
 pub trait EnvStore: Send + Sync {
     fn set(
@@ -38,6 +39,13 @@ pub trait EnvStore: Send + Sync {
         &self,
         project: &ProjectId,
         name: &EnvName,
+    ) -> impl Future<Output = Result<bool, EnvStoreError>> + Send;
+
+    fn unset_target(
+        &self,
+        project: &ProjectId,
+        name: &EnvName,
+        target: EnvTarget,
     ) -> impl Future<Output = Result<bool, EnvStoreError>> + Send;
 
     fn list(&self, project: &ProjectId)

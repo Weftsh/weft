@@ -12,6 +12,7 @@ const PAGES = [
   "out/project/index.html",
   "out/servers/index.html",
   "out/networks/index.html",
+  "out/marketplace/index.html",
   "out/team/index.html",
 ];
 

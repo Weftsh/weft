@@ -24,6 +24,15 @@ impl EnvStore for MemoryEnv {
         Ok(values.len() != before)
     }
 
+    async fn unset_target(
+        &self,
+        project: &ProjectId,
+        name: &EnvName,
+        target: EnvTarget,
+    ) -> Result<bool, EnvStoreError> {
+        Ok(lock(&self.values).remove(&(project.clone(), name.clone(), target)).is_some())
+    }
+
     async fn list(&self, project: &ProjectId) -> Result<Vec<StoredEnv>, EnvStoreError> {
         Ok(lock(&self.values).iter().filter(|((p, _, _), _)| p == project).map(|(_, v)| v.clone()).collect())
     }

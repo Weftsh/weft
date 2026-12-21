@@ -1,0 +1,62 @@
+// Marketplace services on the wire (decision 0214): curated templates, Self-Hosted Neon, BYO-S3 backup.
+
+/** `MarketplaceCatalogItem`: one catalog template as listed. */
+export interface MarketplaceCatalogItem {
+  readonly id: string;
+  readonly name: string;
+  readonly summary: string;
+  readonly category: string;
+  readonly category_label: string;
+  readonly status: string;
+  readonly exports: readonly string[];
+  readonly backup_byo_s3: boolean;
+  readonly backup_scheduled: boolean;
+  readonly backup_restore: boolean;
+  readonly recommended: boolean;
+}
+
+/** `MarketplaceServiceView`: a provisioned service as shown. */
+export interface MarketplaceService {
+  readonly id: string;
+  readonly name: string;
+  readonly template: string;
+  readonly status: string;
+  readonly server: string | null;
+  readonly port: number | null;
+  readonly projects: readonly string[];
+  readonly has_backup_config: boolean;
+  readonly detail: string | null;
+}
+
+/** `MarketplaceServiceDeleted`: what deleting a service did. */
+export interface MarketplaceServiceDeleted {
+  readonly service: string;
+  readonly deleted: boolean;
+}
+
+/** `MarketplaceBackupView`: one backup record. */
+export interface MarketplaceBackup {
+  readonly id: string;
+  readonly service: string;
+  readonly object_key: string;
+  readonly status: string;
+  readonly bytes: number | null;
+  readonly created_at: number;
+  readonly finished_at: number | null;
+  readonly detail: string | null;
+}
+
+/** What marketplace operations answer, by operation id: part of `Outputs` (`types.ts`). */
+export interface MarketplaceAnswers {
+  "marketplace.catalog": readonly MarketplaceCatalogItem[];
+  "marketplace.list": readonly MarketplaceService[];
+  "marketplace.show": MarketplaceService;
+  "marketplace.provision": MarketplaceService;
+  "marketplace.delete": MarketplaceServiceDeleted;
+  "marketplace.link": MarketplaceService;
+  "marketplace.unlink": MarketplaceService;
+  "marketplace.backup_config": MarketplaceService;
+  "marketplace.backup": MarketplaceBackup;
+  "marketplace.backups": readonly MarketplaceBackup[];
+  "marketplace.restore": MarketplaceBackup;
+}

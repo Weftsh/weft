@@ -5,8 +5,8 @@ use crate::operations::{Guard, Input, Method, Operation};
 use crate::{
     catalog_abuse, catalog_access, catalog_agents, catalog_alerts, catalog_billing, catalog_blobs,
     catalog_clouds, catalog_edge, catalog_env, catalog_firewall, catalog_github, catalog_jobs, catalog_logs,
-    catalog_members, catalog_networks, catalog_projects, catalog_referrals, catalog_runs, catalog_secret_key,
-    catalog_servers, catalog_storage, catalog_tokens, catalog_uploads,
+    catalog_marketplace, catalog_members, catalog_networks, catalog_projects, catalog_referrals,
+    catalog_runs, catalog_secret_key, catalog_servers, catalog_storage, catalog_tokens, catalog_uploads,
 };
 
 const PROJECT: Input = Input { name: "name", summary: "The project's name", required: true, flag: false };
@@ -66,6 +66,17 @@ pub const OPERATIONS: &[Operation] = &[
     catalog_firewall::REMOVE,
     catalog_firewall::LIMIT,
     catalog_firewall::CLOUDFLARE,
+    catalog_marketplace::CATALOG,
+    catalog_marketplace::LIST,
+    catalog_marketplace::SHOW,
+    catalog_marketplace::PROVISION,
+    catalog_marketplace::DELETE,
+    catalog_marketplace::LINK,
+    catalog_marketplace::UNLINK,
+    catalog_marketplace::BACKUP_CONFIG,
+    catalog_marketplace::BACKUP,
+    catalog_marketplace::BACKUPS,
+    catalog_marketplace::RESTORE,
     catalog_networks::LIST,
     catalog_networks::SHOW,
     catalog_networks::CREATE,
