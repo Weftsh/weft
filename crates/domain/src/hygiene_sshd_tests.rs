@@ -58,6 +58,8 @@ fn a_file_it_cannot_read_leaves_what_it_could_have_said_unknown() {
     // Weft's own comes first, and nothing after it changes what it decided.
     assert_eq!(takes(SHIPPED, &[no, HostFile::Unreadable]), Some(false));
     assert_eq!(takes(SHIPPED, &[said("PasswordAuthentication yes\n"), HostFile::Unreadable]), Some(true));
+    // What was not read could have come first and allowed a password alone.
+    assert_eq!(takes(SHIPPED, &[HostFile::Unreadable, said("AuthenticationMethods publickey\n")]), None);
 }
 
 #[test]

@@ -82,19 +82,16 @@ impl Config<'_> {
             return Some(true);
         }
         let asks = both(self.flag(KEYBOARD, true), pam);
-        both(either(self.flag(PASSWORDS, true), asks), self.a_password_is_enough())
+        both(either(self.flag(PASSWORDS, true), asks), Some(self.a_password_is_enough()))
     }
 
     /// `AuthenticationMethods` lists what a sign-in takes, one list after another: where every list names a key, a
-    /// password alone opens nothing.
-    fn a_password_is_enough(&self) -> Option<bool> {
-        match self.first.get(METHODS) {
-            None => Some(true),
-            Some(None) => None,
-            Some(Some(lists)) => Some(
-                lists.split_whitespace().any(|list| !unquoted(list).split(',').any(|m| m == "publickey")),
-            ),
-        }
+    /// password alone opens nothing. A file nobody could read may hold such a list: passwords that are on are said to
+    /// be on all the same, rather than not known.
+    fn a_password_is_enough(&self) -> bool {
+        self.first.get(METHODS).and_then(Option::as_ref).is_none_or(|lists| {
+            lists.split_whitespace().any(|list| !unquoted(list).split(',').any(|m| m == "publickey"))
+        })
     }
 
     fn flag(&self, setting: &str, unset: bool) -> Option<bool> {
