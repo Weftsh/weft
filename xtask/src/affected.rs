@@ -13,11 +13,35 @@ use crate::site::Pages;
 use crate::specs::Specs;
 
 /// The workflow that runs the gates. GitHub's other workflows (the heavy suites, releases, the CLA check) run on
-/// their own, and nothing in this one reads them.
+/// their own: the static checks read them, and a few tests do (`READ_BY_TESTS`).
 const CI_WORKFLOW: &str = ".github/workflows/ci.yml";
 /// Files whose change can alter how every crate builds, lints or is checked: these force a full run.
 const GLOBAL_FILES: [&str; 4] = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "rustfmt.toml"];
 const GLOBAL_DIRS: [&str; 4] = [".cargo/", ".unslop/", CI_WORKFLOW, "xtask/"];
+/// What only the static checks and the rule pack read, both of which every run starts with on every file: a change to
+/// a rule runs xtask's own tests, which hold each rule to what broke it, and no crate's, which it cannot move. Before,
+/// a new rule cost a full run, which is a reason not to write one (decision 0215).
+const RULES_ALONE: [&str; 19] = [
+    ".unslop/ast-grep/",
+    ".unslop/sgconfig.yml",
+    ".unslop/requirements.txt",
+    "xtask/src/astro_css",
+    "xtask/src/changelog",
+    "xtask/src/deploy_scripts",
+    "xtask/src/map.rs",
+    "xtask/src/migrations",
+    "xtask/src/orphan_kills",
+    "xtask/src/posthog",
+    "xtask/src/public_leaks",
+    "xtask/src/rule_pack",
+    "xtask/src/scan",
+    "xtask/src/site_cli",
+    "xtask/src/tool_hosts",
+    "xtask/src/tools_",
+    "xtask/src/upgrade_wiring",
+    "xtask/src/web_graph",
+    "xtask/src/workflows",
+];
 /// The parts of xtask that run the web gates and nothing else (the dashboard's static rules among them): a change to
 /// one changes how those gates run and nothing a Rust test sees, so it is not a global input, and runs xtask's own
 /// tests and the web gates it reaches.
@@ -39,7 +63,7 @@ pub(crate) const TLC_SMOKE: &str = "CloudLimit";
 
 /// What every web package shares, and how the web gates run (the workflow, and the part of xtask that runs them,
 /// not its fuzz, mutants or coverage commands): inputs of every web gate.
-const WEB_SHARED: [&str; 12] = [
+const WEB_SHARED: [&str; 13] = [
     "web/package.json",
     "web/pnpm-lock.yaml",
     "web/pnpm-workspace.yaml",
@@ -48,6 +72,7 @@ const WEB_SHARED: [&str; 12] = [
     "web/guardrails/",
     CI_WORKFLOW,
     "xtask/src/gates.rs",
+    "xtask/src/legs.rs",
     "xtask/src/background.rs",
     "xtask/src/web_rules.rs",
     "xtask/src/site.rs",
@@ -58,9 +83,17 @@ const WEB_SHARED: [&str; 12] = [
 /// `web/`, their configuration with it, and the xtask code that runs them alone.
 const WEB_LINT_INPUTS: [&str; 2] = ["web/", "xtask/src/web_lint.rs"];
 /// Inputs of the marketing site's gate beyond what every web package shares: the site, its scenarios, the agent skill
-/// it serves, and the guides it renders at /docs (decision 0104).
-const SITE_INPUTS: [&str; 6] =
-    ["web/site/", "specs/features/site/", "skills/", "docs/guide.md", "docs/self-hosting.md", "README.md"];
+/// it serves, the guides it renders at /docs (decision 0104), and production's Caddyfile, whose redirects its server
+/// reads.
+const SITE_INPUTS: [&str; 7] = [
+    "web/site/",
+    "specs/features/site/",
+    "skills/",
+    "docs/guide.md",
+    "docs/self-hosting.md",
+    "README.md",
+    ".github/deploy/Caddyfile",
+];
 /// Inputs of the app SDK's gate (decision 0105) beyond what every web package shares: the package, and the list of
 /// operations its routes are held to.
 const APP_SDK_INPUTS: [&str; 2] = ["web/app-sdk/", "web/sdk/src/operations.ts"];
@@ -104,6 +137,19 @@ const READ_BY: [(&str, &str); 12] = [
     ("fuzz/", "weft-fuzz"),
 ];
 
+/// Files only a crate's own tests read: that crate is tested, and nothing that depends on it.
+const READ_BY_TESTS: [(&str, &str); 6] = [
+    // `weft install`'s tests hold the script to what a release publishes, and to the heavy suites that try it.
+    (".github/workflows/release.yml", "weft-cli"),
+    (".github/workflows/heavy.yml", "weft-cli"),
+    // Its seeds test holds the heavy suites' list of fuzz targets to the ones there are.
+    (".github/workflows/heavy.yml", "weft-fuzz"),
+    // xtask's run what a workflow or a deploy runs, against stand-ins.
+    (".github/", "xtask"),
+    ("tools/ci-wait.sh", "xtask"),
+    ("tools/lib/", "xtask"),
+];
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Scope {
     Everything,
@@ -127,6 +173,11 @@ impl Scope {
             Self::AllBut(names) => Self::AllBut(names.union(gone).cloned().collect()),
             Self::Packages(names) => Self::Packages(names.difference(gone).cloned().collect()),
         }
+    }
+
+    /// Whether no crate is in it.
+    pub(crate) fn is_empty(&self) -> bool {
+        matches!(self, Self::Packages(names) if names.is_empty())
     }
 
     /// Whether `name`'s tests are in it.
@@ -180,8 +231,7 @@ impl Plan {
     /// at least five minutes above this (checkout, toolchain, caches). Larger runners (`WEFT_LINUX_RUNNER`) share the
     /// same budgets and finish sooner, so they keep proportional headroom. Browser legs have their own job timeouts.
     pub(crate) fn gate_minutes(&self) -> u8 {
-        let tests = !matches!(&self.rust, Scope::Packages(names) if names.is_empty());
-        if tests { 18 } else { 14 }
+        if self.rust.is_empty() { 14 } else { 18 }
     }
 }
 
@@ -195,74 +245,33 @@ pub(crate) fn changed_files(root: &Path, base: &str) -> Result<Option<Vec<String
     if !known.status.success() {
         return Ok(None);
     }
-    let mut files = git_lines(root, &["diff", "--name-only", base])?;
-    files.extend(git_lines(root, &["ls-files", "--others", "--exclude-standard"])?);
+    // A file moved from one crate to another is named at both places: with renames found, git names the new one alone,
+    // and the crate it left went untested. `-z`: git quotes a name with a byte outside ASCII in its lines.
+    let mut files = git_names(root, &["diff", "--name-only", "--no-renames", "-z", base])?;
+    files.extend(git_names(root, &["ls-files", "--others", "--exclude-standard", "-z"])?);
     files.sort();
     files.dedup();
     Ok(Some(files))
 }
 
-fn git_lines(root: &Path, args: &[&str]) -> Result<Vec<String>> {
+/// The file names a git command that takes `-z` lists.
+fn git_names(root: &Path, args: &[&str]) -> Result<Vec<String>> {
     let output = Command::new("git").args(args).current_dir(root).output()?;
     if !output.status.success() {
         return Err(
             format!("git {} failed: {}", args.join(" "), String::from_utf8_lossy(&output.stderr)).into()
         );
     }
-    Ok(String::from_utf8(output.stdout)?.lines().map(str::to_owned).collect())
+    Ok(output
+        .stdout
+        .split(|b| *b == 0)
+        .filter(|name| !name.is_empty())
+        .map(|name| String::from_utf8_lossy(name).into_owned())
+        .collect())
 }
 
-/// Whether the plan for what changed since `base` runs a web gate, so CI sets up Node only then.
-pub(crate) fn needs_node(root: &Path, base: Option<&str>) -> Result<bool> {
-    let changed = match base {
-        Some(base) => changed_files(root, base)?,
-        None => None,
-    };
-    Ok(changed.is_none_or(|files| {
-        let plan = plan_for(&files, &[]);
-        plan.site.is_some() || plan.dashboard || plan.app_sdk
-    }))
-}
-
-/// Whether the plan for what changed since `base` runs the marketing site gate (a CI site leg).
-pub(crate) fn needs_site(root: &Path, base: Option<&str>) -> Result<bool> {
-    Ok(plan_since(root, base)?.site.is_some())
-}
-
-/// Whether the plan for what changed since `base` runs the dashboard gate (a CI dashboard leg).
-pub(crate) fn needs_dashboard(root: &Path, base: Option<&str>) -> Result<bool> {
-    Ok(plan_since(root, base)?.dashboard)
-}
-
-/// Whether the plan for what changed since `base` runs Semgrep, so CI installs it only then.
-pub(crate) fn needs_semgrep(root: &Path, base: Option<&str>) -> Result<bool> {
-    let changed = match base {
-        Some(base) => changed_files(root, base)?,
-        None => None,
-    };
-    Ok(changed.is_none_or(|files| Lint::of(&files).runs()))
-}
-
-/// Whether the plan for what changed since `base` runs the container tests, so CI installs CRIU only then.
-pub(crate) fn needs_criu(root: &Path, base: Option<&str>) -> Result<bool> {
-    tests_crate(root, base, crate::containers::CRATE)
-}
-
-/// Whether the plan for what changed since `base` runs the image builder's tests, so CI sees to buildah only then.
-pub(crate) fn needs_buildah(root: &Path, base: Option<&str>) -> Result<bool> {
-    tests_crate(root, base, crate::images::CRATE)
-}
-
-/// How many minutes CI's gates step may take for what changed since `base`.
-pub(crate) fn gate_minutes(root: &Path, base: Option<&str>) -> Result<u8> {
-    Ok(plan_since(root, base)?.gate_minutes())
-}
-
-fn tests_crate(root: &Path, base: Option<&str>, name: &str) -> Result<bool> {
-    Ok(plan_since(root, base)?.rust.has(name))
-}
-
-fn plan_since(root: &Path, base: Option<&str>) -> Result<Plan> {
+/// The plan for what changed since `base`; everything, with no base or one this clone does not have.
+pub(crate) fn plan_since(root: &Path, base: Option<&str>) -> Result<Plan> {
     let changed = match base {
         Some(base) => changed_files(root, base)?,
         None => None,
@@ -274,9 +283,13 @@ fn plan_since(root: &Path, base: Option<&str>) -> Result<Plan> {
 }
 
 pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
-    let global = changed.iter().filter(|file| !RUNS_WEB_GATES_ONLY.contains(&file.as_str())).any(|file| {
-        GLOBAL_FILES.contains(&file.as_str()) || GLOBAL_DIRS.iter().any(|dir| file.starts_with(dir))
-    });
+    let a_rule = |file: &str| RULES_ALONE.iter().any(|rule| file.starts_with(rule));
+    let global = changed
+        .iter()
+        .filter(|file| !RUNS_WEB_GATES_ONLY.contains(&file.as_str()) && !a_rule(file))
+        .any(|file| {
+            GLOBAL_FILES.contains(&file.as_str()) || GLOBAL_DIRS.iter().any(|dir| file.starts_with(dir))
+        });
     // The web gates build with Node, not Cargo: a Rust-wide input leaves them alone.
     let reaches = |inputs: &[&str]| {
         changed.iter().any(|file| inputs.iter().chain(&WEB_SHARED).any(|dir| file.starts_with(dir)))
@@ -292,7 +305,10 @@ pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
     // change to how the gates run checks one more, to show TLC still starts and judges.
     let specs = if changed.iter().any(|file| file == HOW_TLC_CHECKS) {
         Specs::All
-    } else if changed.iter().any(|file| HOW_GATES_RUN.iter().any(|how| file.starts_with(how))) {
+    } else if changed
+        .iter()
+        .any(|file| !a_rule(file) && HOW_GATES_RUN.iter().any(|how| file.starts_with(how)))
+    {
         Specs::of(changed).with(TLC_SMOKE)
     } else {
         Specs::of(changed)
@@ -313,8 +329,13 @@ pub(crate) fn plan_for(changed: &[String], packages: &[Package]) -> Plan {
             }
         }
     }
+    let mut rust = with_dependents(touched, packages);
+    for file in changed {
+        let readers = READ_BY_TESTS.iter().filter(|(read, _)| file.starts_with(read));
+        rust.extend(readers.map(|(_, package)| (*package).to_owned()));
+    }
     Plan {
-        rust: Scope::Packages(with_dependents(touched, packages)),
+        rust: Scope::Packages(rust),
         specs,
         deny: changed.iter().any(|f| f.ends_with("Cargo.toml") || f.ends_with("deny.toml")),
         site,

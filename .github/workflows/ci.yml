@@ -1,8 +1,8 @@
 name: CI
 
-# CI confirms what the local gates already proved, as cheaply as it can (CLAUDE.md, "CI budget"; decision 0208):
-# - three legs side by side (rust, marketing site, dashboard), then a required `gates` aggregator so rulesets that
-#   name the `gates` check keep working; each leg still runs every gate it owns with the same rigor;
+# CI confirms what the local gates already proved, as cheaply as it can (CLAUDE.md, "CI budget"; decisions 0208, 0215):
+# - its legs run side by side (`xtask/src/legs.rs`), those a change cannot reach not at all, as `cargo xtask plan`
+#   said; then the required `gates` job, which a ruleset names, passes only when each leg did what the plan said;
 # - docs-only changes do not start it at all, but for the two guides weft.sh renders at /docs (decision 0104),
 #   CLAUDE.md (its crate map) and CHANGELOG.md (its shape, decision 0110);
 # - it runs only what changed since the last commit CI passed on (a pull request's base): clippy and tests on
@@ -79,14 +79,19 @@ jobs:
   plan:
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
+    # What `cargo xtask plan` prints, name by name (`cargo xtask check` holds the two together).
     outputs:
+      rust: ${{ steps.want.outputs.rust }}
+      containers: ${{ steps.want.outputs.containers }}
+      coverage: ${{ steps.want.outputs.coverage }}
       site: ${{ steps.want.outputs.site }}
       dashboard: ${{ steps.want.outputs.dashboard }}
-      node: ${{ steps.want.outputs.node }}
-      criu: ${{ steps.want.outputs.criu }}
-      buildah: ${{ steps.want.outputs.buildah }}
-      semgrep: ${{ steps.want.outputs.semgrep }}
+      rust_parts: ${{ steps.want.outputs.rust_parts }}
+      dashboard_parts: ${{ steps.want.outputs.dashboard_parts }}
       rust_minutes: ${{ steps.want.outputs.rust_minutes }}
+      node: ${{ steps.want.outputs.node }}
+      semgrep: ${{ steps.want.outputs.semgrep }}
+      coverage_containers: ${{ steps.want.outputs.coverage_containers }}
       base: ${{ steps.base.outputs.base }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -98,8 +103,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&status=success&per_page=1" \
-            --jq '.workflow_runs[0].head_sha // empty' || true)
+          passed=$(tools/lib/main-runs.sh passed || true)
           if [ -n "$passed" ]; then echo "BASE=$passed" >> "$GITHUB_ENV"; else echo "no passing run found; base stays $BASE"; fi
       - name: Fetch the base commit
         id: base
@@ -126,26 +130,105 @@ jobs:
       - name: What each leg needs
         id: want
         run: |
-          site=$(cargo xtask needs-site --base "$BASE")
-          echo "site=$site" >> "$GITHUB_OUTPUT"
-          dashboard=$(cargo xtask needs-dashboard --base "$BASE")
-          echo "dashboard=$dashboard" >> "$GITHUB_OUTPUT"
-          node=$(cargo xtask needs-node --base "$BASE")
-          echo "node=$node" >> "$GITHUB_OUTPUT"
-          criu=$(cargo xtask needs-criu --base "$BASE")
-          echo "criu=$criu" >> "$GITHUB_OUTPUT"
-          buildah=$(cargo xtask needs-buildah --base "$BASE")
-          echo "buildah=$buildah" >> "$GITHUB_OUTPUT"
-          semgrep=$(cargo xtask needs-semgrep --base "$BASE")
-          echo "semgrep=$semgrep" >> "$GITHUB_OUTPUT"
-          rust_minutes=$(cargo xtask gate-minutes --base "$BASE")
-          echo "rust_minutes=$rust_minutes" >> "$GITHUB_OUTPUT"
+          cargo xtask plan --base "$BASE" > "$RUNNER_TEMP/plan"
+          cat "$RUNNER_TEMP/plan"
+          cat "$RUNNER_TEMP/plan" >> "$GITHUB_OUTPUT"
 
-  rust:
+  # Every gate that runs no Rust test and no browser.
+  lint:
     needs: plan
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
-    # At least five minutes above the gates-step budget (`cargo xtask gate-minutes`, ≥18 with tests) so checkout,
-    # toolchain and cache setup/save never race the job cap (run 50892613474: gates green, step timeout killed CI).
+    timeout-minutes: 15
+    env:
+      BASE: ${{ needs.plan.outputs.base }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Fetch the base commit
+        run: git fetch --no-tags --depth=1 origin "$BASE" || echo "base $BASE not fetched; every gate will run"
+      - name: Read the pinned toolchain
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      - name: LLVM's tools for the pinned toolchain
+        run: cargo --version && rustup component add llvm-tools
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-lint
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-directories: ~/.cache/weft
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: cargo-deny,cargo-machete
+      # The web lint and the app SDK's gate need Node; the browser legs install their own.
+      - if: needs.plan.outputs.node == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: web/.node-version
+      - if: needs.plan.outputs.node == 'true'
+        name: pnpm, at the pinned version
+        run: |
+          corepack enable
+          pnpm_store=$(cd web && pnpm store path)
+          echo "PNPM_STORE=$pnpm_store" >> "$GITHUB_ENV"
+      - if: needs.plan.outputs.node == 'true'
+        id: pnpm-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ env.PNPM_STORE }}
+          key: pnpm-${{ hashFiles('web/pnpm-lock.yaml') }}
+      - name: Python version for Semgrep and ast-grep caches
+        run: |
+          python=$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')
+          echo "PYTHON=$python" >> "$GITHUB_ENV"
+      - if: needs.plan.outputs.semgrep == 'true'
+        id: semgrep-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/weft-semgrep
+          key: semgrep-py${{ env.PYTHON }}-${{ hashFiles('.semgrep/requirements.txt') }}
+      - id: ast-grep-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/weft-ast-grep
+          key: ast-grep-py${{ env.PYTHON }}-${{ hashFiles('.unslop/requirements.txt') }}
+      - name: The lint gates, on what changed
+        run: cargo xtask ci --base "$BASE" --leg lint
+      - if: needs.plan.outputs.node == 'true' && github.ref == 'refs/heads/main' && steps.pnpm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ env.PNPM_STORE }}
+          key: pnpm-${{ hashFiles('web/pnpm-lock.yaml') }}
+      - if: needs.plan.outputs.semgrep == 'true' && github.ref == 'refs/heads/main' && steps.semgrep-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/weft-semgrep
+          key: semgrep-py${{ env.PYTHON }}-${{ hashFiles('.semgrep/requirements.txt') }}
+      - if: github.ref == 'refs/heads/main' && steps.ast-grep-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/weft-ast-grep
+          key: ast-grep-py${{ env.PYTHON }}-${{ hashFiles('.unslop/requirements.txt') }}
+
+  # The crates' tests, in as many parts as the plan says, each on a runner of its own.
+  rust:
+    needs: plan
+    if: needs.plan.outputs.rust == 'true'
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.rust_parts) }}
+    # At least five minutes above the gates-step budget (`rust_minutes`, ≥18 with tests) so checkout, toolchain and
+    # cache setup/save never race the job cap (run 50892613474: gates green, step timeout killed CI).
     timeout-minutes: 25
     env:
       BASE: ${{ needs.plan.outputs.base }}
@@ -171,29 +254,109 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: ci-rust
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-directories: ~/.cache/weft
+          save-if: ${{ github.ref == 'refs/heads/main' && startsWith(matrix.part, '1/') }}
       - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
-          tool: cargo-nextest,cargo-deny,cargo-llvm-cov,cargo-machete
-      # The app SDK gate needs Node; site/dashboard legs install their own.
-      - if: needs.plan.outputs.node == 'true'
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version-file: web/.node-version
-      - if: needs.plan.outputs.node == 'true'
-        name: pnpm, at the pinned version
+          tool: cargo-nextest
+      - name: buildah
         run: |
-          corepack enable
-          pnpm_store=$(cd web && pnpm store path)
-          echo "PNPM_STORE=$pnpm_store" >> "$GITHUB_ENV"
-      - if: needs.plan.outputs.node == 'true'
-        id: pnpm-cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+          command -v buildah || sudo apt-get install -y -qq buildah ||
+            { sudo apt-get update -qq && sudo apt-get install -y -qq buildah; }
+          buildah --version
+      - name: The Rust tests, on what changed
+        timeout-minutes: ${{ fromJSON(needs.plan.outputs.rust_minutes) }}
+        env:
+          PART: ${{ matrix.part }}
+        run: cargo xtask ci --base "$BASE" --leg rust --part "$PART"
+
+  # The tests that make real containers, as root.
+  containers:
+    needs: plan
+    if: needs.plan.outputs.containers == 'true'
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    env:
+      BASE: ${{ needs.plan.outputs.base }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          path: ${{ env.PNPM_STORE }}
-          key: pnpm-${{ hashFiles('web/pnpm-lock.yaml') }}
-      - if: needs.plan.outputs.criu == 'true'
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Fetch the base commit
+        run: git fetch --no-tags --depth=1 origin "$BASE" || echo "base $BASE not fetched; every gate will run"
+      - name: Read the pinned toolchain
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      - name: LLVM's tools for the pinned toolchain
+        run: cargo --version && rustup component add llvm-tools
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-rust
+          save-if: false
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: cargo-nextest
+      - name: CRIU, nftables, pasta, runsc and sshd
+        env:
+          RUNSC: 20261207.2
+          RUNSC_SHA256: 9f09e4ec9f95423480f8059b392b43906943eeccaf50ee553b43527a9db1dcd8
+        run: |
+          sudo apt-get install -y -qq --no-install-recommends criu nftables passt openssh-server ||
+            { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends criu nftables passt openssh-server; }
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/runsc.deb" \
+            "https://storage.googleapis.com/gvisor/releases/pool/$RUNSC/binary-amd64/runsc.deb"
+          echo "$RUNSC_SHA256  $RUNNER_TEMP/runsc.deb" | sha256sum -c -
+          sudo dpkg -i "$RUNNER_TEMP/runsc.deb"
+          sudo criu check
+          sudo nft --version
+          command -v pasta
+          runsc --version
+          command -v sshd
+      - name: The container tests
+        run: cargo xtask ci --base "$BASE" --leg containers
+
+  # The gated crates a change has files of: their tests, measured (decision 0113).
+  coverage:
+    needs: plan
+    if: needs.plan.outputs.coverage == 'true'
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 25
+    env:
+      BASE: ${{ needs.plan.outputs.base }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Fetch the base commit
+        run: git fetch --no-tags --depth=1 origin "$BASE" || echo "base $BASE not fetched; every gate will run"
+      - name: Read the pinned toolchain
+        run: |
+          toolchain=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          echo "TOOLCHAIN=$toolchain-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      - name: LLVM's tools for the pinned toolchain
+        run: cargo --version && rustup component add llvm-tools
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-rust
+          save-if: false
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: cargo-nextest,cargo-llvm-cov
+      - if: needs.plan.outputs.coverage_containers == 'true'
         name: CRIU, nftables, pasta, runsc and sshd
         env:
           RUNSC: 20261207.2
@@ -210,45 +373,13 @@ jobs:
           command -v pasta
           runsc --version
           command -v sshd
-      - if: needs.plan.outputs.buildah == 'true'
-        name: buildah
+      - name: buildah
         run: |
           command -v buildah || sudo apt-get install -y -qq buildah ||
             { sudo apt-get update -qq && sudo apt-get install -y -qq buildah; }
           buildah --version
-      - name: Python version for Semgrep and ast-grep caches
-        run: |
-          python=$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')
-          echo "PYTHON=$python" >> "$GITHUB_ENV"
-      - if: needs.plan.outputs.semgrep == 'true'
-        id: semgrep-cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: ~/.cache/weft-semgrep
-          key: semgrep-py${{ env.PYTHON }}-${{ hashFiles('.semgrep/requirements.txt') }}
-      - id: ast-grep-cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: ~/.cache/weft-ast-grep
-          key: ast-grep-py${{ env.PYTHON }}-${{ hashFiles('.unslop/requirements.txt') }}
-      - name: The rust gates, on what changed
-        timeout-minutes: ${{ fromJSON(needs.plan.outputs.rust_minutes) }}
-        run: cargo xtask ci --base "$BASE" --leg rust
-      - if: needs.plan.outputs.node == 'true' && github.ref == 'refs/heads/main' && steps.pnpm-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: ${{ env.PNPM_STORE }}
-          key: pnpm-${{ hashFiles('web/pnpm-lock.yaml') }}
-      - if: needs.plan.outputs.semgrep == 'true' && github.ref == 'refs/heads/main' && steps.semgrep-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: ~/.cache/weft-semgrep
-          key: semgrep-py${{ env.PYTHON }}-${{ hashFiles('.semgrep/requirements.txt') }}
-      - if: github.ref == 'refs/heads/main' && steps.ast-grep-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: ~/.cache/weft-ast-grep
-          key: ast-grep-py${{ env.PYTHON }}-${{ hashFiles('.unslop/requirements.txt') }}
+      - name: Coverage, of the gated crates that changed
+        run: cargo xtask ci --base "$BASE" --leg coverage
 
   site:
     needs: plan
@@ -275,9 +406,10 @@ jobs:
             ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
           key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
       - run: cargo --version
+      # The control plane it builds is the dashboard leg's, which saves what it is built from.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: ci-site
+          shared-key: ci-dashboard
           save-if: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -294,10 +426,15 @@ jobs:
       - name: The marketing site gate
         run: cargo xtask ci --base "$BASE" --leg site
 
+  # The dashboard's browser features, in as many parts as the plan says, each on a runner of its own.
   dashboard:
     needs: plan
     if: needs.plan.outputs.dashboard == 'true'
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.dashboard_parts) }}
     timeout-minutes: 20
     env:
       BASE: ${{ needs.plan.outputs.base }}
@@ -322,7 +459,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: ci-dashboard
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && startsWith(matrix.part, '1/') }}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: web/.node-version
@@ -336,25 +473,47 @@ jobs:
           path: ${{ env.PNPM_STORE }}
           key: pnpm-${{ hashFiles('web/pnpm-lock.yaml') }}
       - name: The dashboard gate
-        run: cargo xtask ci --base "$BASE" --leg dashboard
+        env:
+          PART: ${{ matrix.part }}
+        run: cargo xtask ci --base "$BASE" --leg dashboard --part "$PART"
 
-  # Required check name for ruleset 30008776 (`gates` + `signed`). Always runs; fails the run when any leg failed.
+  # Required check name for ruleset 30008776 (`gates` + `signed`). Always runs, and passes only when every leg did what
+  # the plan said: one the plan asked for passed, and one it did not was skipped. An answer that is neither `true` nor
+  # `false` (a plan that failed, an output nothing sets) fails the run: read as `false`, it once left out the browser
+  # legs of a change that reached them and passed (decision 0215).
   gates:
     if: always() && !cancelled()
-    needs: [plan, rust, site, dashboard]
+    needs: [plan, lint, rust, containers, coverage, site, dashboard]
     runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 2
     steps:
-      - name: Every CI leg green
+      - name: Every leg did what the plan said
         env:
           PLAN: ${{ needs.plan.result }}
+          LINT: ${{ needs.lint.result }}
           RUST: ${{ needs.rust.result }}
+          WANT_RUST: ${{ needs.plan.outputs.rust }}
+          CONTAINERS: ${{ needs.containers.result }}
+          WANT_CONTAINERS: ${{ needs.plan.outputs.containers }}
+          COVERAGE: ${{ needs.coverage.result }}
+          WANT_COVERAGE: ${{ needs.plan.outputs.coverage }}
           SITE: ${{ needs.site.result }}
+          WANT_SITE: ${{ needs.plan.outputs.site }}
           DASHBOARD: ${{ needs.dashboard.result }}
+          WANT_DASHBOARD: ${{ needs.plan.outputs.dashboard }}
         run: |
-          echo "plan=$PLAN rust=$RUST site=$SITE dashboard=$DASHBOARD"
-          [ "$PLAN" = success ] || { echo "::error::plan leg $PLAN"; exit 1; }
-          [ "$RUST" = success ] || { echo "::error::rust leg $RUST"; exit 1; }
-          [ "$SITE" = success ] || [ "$SITE" = skipped ] || { echo "::error::site leg $SITE"; exit 1; }
-          [ "$DASHBOARD" = success ] || [ "$DASHBOARD" = skipped ] || { echo "::error::dashboard leg $DASHBOARD"; exit 1; }
-          echo "all CI legs green"
+          failed=0
+          leg() {
+            case "$2:$3" in
+              true:success | false:skipped) echo "$1: $3" ;;
+              *) echo "::error::the $1 leg ended in '$3', and the plan said '$2'"; failed=1 ;;
+            esac
+          }
+          leg plan true "$PLAN"
+          leg lint true "$LINT"
+          leg rust "$WANT_RUST" "$RUST"
+          leg containers "$WANT_CONTAINERS" "$CONTAINERS"
+          leg coverage "$WANT_COVERAGE" "$COVERAGE"
+          leg site "$WANT_SITE" "$SITE"
+          leg dashboard "$WANT_DASHBOARD" "$DASHBOARD"
+          exit "$failed"
