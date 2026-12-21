@@ -86,13 +86,17 @@ pub(crate) fn static_checks(root: &Path) -> Result {
     let mut problems = architecture.violations(&packages);
     problems.extend(scan::forbidden_code(root, &files, &architecture.forbidden_code(&packages)));
     problems.extend(scan::oversized_files(root, &files));
-    problems.extend(scan::secrets(root, &files));
+    problems.extend(side_by_side(&[
+        &|| crate::secret_shapes::found(root, &files),
+        &|| crate::public_leaks::shape(root, &files),
+        &|| crate::deploy_scripts::shape(root),
+        &|| crate::orphan_kills::shape(root, &files),
+    ]));
     problems.extend(web_rules::violations(root, &files));
     problems.extend(astro_css::violations(root, &files));
     problems.extend(web_graph::violations(root, &files));
     problems.extend(crate::workflows::shape(root));
     problems.extend(crate::workflows::trusts_a_forks_run(root, &files));
-    problems.extend(crate::deploy_scripts::shape(root));
     problems.extend(crate::upgrade_wiring::shape(root));
     problems.extend(crate::tools_proxy::shape(root));
     problems.extend(crate::tools_schema::shape(root));
@@ -100,8 +104,6 @@ pub(crate) fn static_checks(root: &Path) -> Result {
     problems.extend(crate::posthog::shape(root));
     problems.extend(crate::site_cli::shape(root));
     problems.extend(crate::site_prose::shape(root));
-    problems.extend(crate::orphan_kills::shape(root, &files));
-    problems.extend(crate::public_leaks::shape(root, &files));
     problems.extend(crate::cursor_paths::shape(root, &files));
     problems.extend(crate::team_sql::shape(root));
     problems.extend(changelog::shape(root));
@@ -119,6 +121,20 @@ pub(crate) fn static_checks(root: &Path) -> Result {
         eprintln!("  - {problem}");
     }
     Err(format!("{} static check(s) failed", problems.len()).into())
+}
+
+/// What these checks found, in their order. The ones that take longest (a quarter of a second to one, where every other
+/// takes a few hundredths) run at the same time, so that a check added beside them does not make the rest wait.
+fn side_by_side(checks: &[&(dyn Fn() -> Vec<String> + Sync)]) -> Vec<String> {
+    std::thread::scope(|threads| {
+        let started: Vec<_> = checks.iter().map(|check| threads.spawn(check)).collect();
+        started
+            .into_iter()
+            .flat_map(|check| {
+                check.join().unwrap_or_else(|_| vec!["a static check stopped short: see above".to_owned()])
+            })
+            .collect()
+    })
 }
 
 /// Every TLA+ model, as `cargo xtask specs` checks them.
