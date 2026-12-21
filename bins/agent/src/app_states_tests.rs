@@ -173,8 +173,8 @@ fn sends_again_when_anything_it_says_changes_or_a_minute_has_passed() {
         not_after: None,
         failures: None,
         retry_at: Some(NOW + 20_000),
-        observed: vec!["1.2.3.4".to_owned()],
-        expected: vec!["5.6.7.8".to_owned()],
+        observed: vec!["192.0.2.1".to_owned()],
+        expected: vec!["198.51.100.1".to_owned()],
     }];
     assert!(sent.due(&report("running"), &waiting, at(NOW + 1)), "TLS standing changed");
 }

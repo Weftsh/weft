@@ -325,7 +325,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### HTTPS
 
-- A host the certificate authority refused is asked for again after 30 seconds, then after 1, 2, 5 and 15 minutes, then after an hour at most, instead of a flat hour. A custom domain added before its DNS was made was held without HTTPS for an hour even once its DNS pointed here minutes later (calculator.adminremix.com). The wait starts again from 30 seconds after a success, and when the host leaves the routing table and comes back. Router tests hold the schedule, the retry minutes after DNS is made, and both resets.
+- A host the certificate authority refused is asked for again after 30 seconds, then after 1, 2, 5 and 15 minutes, then after an hour at most, instead of a flat hour. A custom domain added before its DNS was made was held without HTTPS for an hour even once its DNS pointed here minutes later (calculator.example.com). The wait starts again from 30 seconds after a success, and when the host leaves the routing table and comes back. Router tests hold the schedule, the retry minutes after DNS is made, and both resets.
 
 ### Cloud accounts
 

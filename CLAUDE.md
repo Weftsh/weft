@@ -167,6 +167,11 @@ down gets paid for again.
 - Every new static gate or Semgrep rule must include a verbatim negative regression test/fixture matching
   the exact failing syntax from the triggering PR/incident (use synthetic non-sensitive values for leak
   gates).
+- Never assume `RoutingTable.addresses` or the router's `points_here()` always match a server's own direct
+  IP. Any routing, DNS, or TLS change must preserve and test both: (a) non-edge servers in an edge-enabled
+  team, whose public names resolve to the team's edge address rather than that server's IP (decision 0086);
+  and (b) Cloudflare-proxied custom domains, whose public DNS resolves to Cloudflare anycast IPs rather than
+  the origin (decision 0102). Parking those hosts in `waiting_dns` breaks issuance and renewals.
 
 ### Known fixes
 
