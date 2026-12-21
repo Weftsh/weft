@@ -7,6 +7,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Platform
 
+- Dockerfile projects can run as a **worker only**: turn on `worker_only` in Project Settings, with
+  `weft projects update --worker-only on|off`, or `projects.update`. The next Dockerfile deploy is one
+  `worker` process that does not listen on `PORT` (BullMQ, Sidekiq, Celery, cron loops); the agent no longer
+  waits sixty seconds for a port that never opens. Uptime probes skip the project while the setting is on.
+  Default stays off (a Dockerfile is still a web process). Applies from the next deploy (decision 0206).
 - `weft-uninstall` on a host that also runs the control plane no longer removes the `weft` user/group or
   runs `chgrp root /etc/weft`. It leaves control-plane secrets in place and heals the **whole** `/etc/weft`
   tree to `root:weft` (directories `0750`, files never world-readable, without loosening owner-only secrets),

@@ -110,6 +110,13 @@ pub trait ProjectStore: Send + Sync {
         enabled: bool,
     ) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
 
+    /// Whether a Dockerfile deploy runs as a worker only (decision 0206); false for a project it does not have.
+    fn set_worker_only(
+        &self,
+        project: &ProjectId,
+        enabled: bool,
+    ) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
+
     /// Whether production down/up is mailed (decision 0197); false for a project it does not have.
     fn set_uptime_alerts_enabled(
         &self,

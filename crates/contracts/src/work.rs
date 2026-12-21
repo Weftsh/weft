@@ -54,6 +54,10 @@ pub enum Work {
         /// what its configuration leaves unset.
         #[serde(default, skip_serializing_if = "weft_domain::ProjectBuild::is_empty")]
         build: Box<weft_domain::ProjectBuild>,
+        /// Whether a Dockerfile build's one process is a worker with no HTTP PORT (decision 0206). Absent or
+        /// false from a control plane from before it: one web process, as decision 0077.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        worker_only: bool,
         /// Where the deploy is reached, which its build and its app are told as Vercel tells them (decision 0139).
         /// Absent from a control plane from before it: the build and the app go without those variables.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -117,6 +121,7 @@ impl AssignedJob {
                 again: again.is_some(),
                 upload: None,
                 build: Box::default(),
+                worker_only: false,
                 urls: None,
                 previous: None,
                 github: None,
@@ -154,6 +159,15 @@ impl AssignedJob {
     pub fn with_build(mut self, settings: weft_domain::ProjectBuild) -> Self {
         if let Work::Build { build, .. } = &mut self.work {
             **build = settings;
+        }
+        self
+    }
+
+    /// The job, with whether a Dockerfile build runs as a worker only (decision 0206).
+    #[must_use]
+    pub fn with_worker_only(mut self, enabled: bool) -> Self {
+        if let Work::Build { worker_only, .. } = &mut self.work {
+            *worker_only = enabled;
         }
         self
     }

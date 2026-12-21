@@ -14,7 +14,7 @@ macro_rules! columns {
     () => {
         "id, team, name, repo, created_at, root_directory, access_grantees, protect_production, \
          freeze_previews_minutes, freeze_production_minutes, firewall_rules, rate_limit_requests, \
-         rate_limit_seconds, production_branch, branch_previews_enabled, auto_deploy, \
+         rate_limit_seconds, production_branch, branch_previews_enabled, auto_deploy, worker_only, \
          uptime_alerts_enabled, uptime_recovery_alerts, downtime_alert_delay_seconds, \
          pause_alerts_during_deploy, build_settings, private, imported_from"
     };
@@ -65,6 +65,7 @@ fn project(row: &PgRow) -> Result<Project, ProjectStoreError> {
         production_branch: text("production_branch")?,
         branch_previews_enabled: flag("branch_previews_enabled")?,
         auto_deploy: flag("auto_deploy")?,
+        worker_only: flag("worker_only")?,
         uptime_alerts_enabled: flag("uptime_alerts_enabled")?,
         uptime_recovery_alerts: flag("uptime_recovery_alerts")?,
         downtime_alert_delay_seconds: number("downtime_alert_delay_seconds")?
@@ -95,10 +96,11 @@ impl ProjectStore for PgStores {
             "INSERT INTO projects (id, team, name, repo, created_at, root_directory, access_grantees, \
              protect_production, freeze_previews_minutes, freeze_production_minutes, firewall_rules, \
              rate_limit_requests, rate_limit_seconds, production_branch, branch_previews_enabled, \
-             auto_deploy, uptime_alerts_enabled, uptime_recovery_alerts, downtime_alert_delay_seconds, \
-             pause_alerts_during_deploy, build_settings, private, imported_from) \
+             auto_deploy, worker_only, uptime_alerts_enabled, uptime_recovery_alerts, \
+             downtime_alert_delay_seconds, pause_alerts_during_deploy, build_settings, private, \
+             imported_from) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, \
-             $19, $20, $21, $22, $23)",
+             $19, $20, $21, $22, $23, $24)",
         )
         .bind(project.id.as_str())
         .bind(project.team.as_str())
@@ -106,21 +108,22 @@ impl ProjectStore for PgStores {
         .bind(project.repo.to_string())
         .bind(millis(project.created_at))
         .bind(project.root.as_ref().map(RootDirectory::as_str))
-        .bind(grantees(&project.access))
+        .bind(crate::projects_fields::grantees(&project.access))
         .bind(project.access.protect_production)
-        .bind(stored(project.freeze.previews))
-        .bind(stored(project.freeze.production))
+        .bind(crate::projects_fields::stored(project.freeze.previews))
+        .bind(crate::projects_fields::stored(project.freeze.production))
         .bind(crate::firewall::rules(&project.firewall))
         .bind(crate::firewall::limit(&project.firewall).0)
         .bind(crate::firewall::limit(&project.firewall).1)
         .bind(&project.production_branch)
         .bind(project.branch_previews_enabled)
         .bind(project.auto_deploy)
+        .bind(project.worker_only)
         .bind(project.uptime_alerts_enabled)
         .bind(project.uptime_recovery_alerts)
         .bind(project.downtime_alert_delay_seconds.map(|s| i32::try_from(s).unwrap_or(i32::MAX)))
         .bind(project.pause_alerts_during_deploy)
-        .bind(build_settings(&project.build))
+        .bind(crate::projects_fields::build_settings(&project.build))
         .bind(project.access.private)
         .bind(project.imported_from.as_deref())
         .execute(&self.pool)
@@ -260,6 +263,16 @@ impl ProjectStore for PgStores {
         Ok(updated.rows_affected() > 0)
     }
 
+    async fn set_worker_only(&self, project: &ProjectId, enabled: bool) -> Result<bool, ProjectStoreError> {
+        let updated = sqlx::query("UPDATE projects SET worker_only = $2 WHERE id = $1")
+            .bind(project.as_str())
+            .bind(enabled)
+            .execute(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        Ok(updated.rows_affected() > 0)
+    }
+
     async fn set_uptime_alerts_enabled(
         &self,
         project: &ProjectId,
@@ -325,7 +338,7 @@ impl ProjectStore for PgStores {
             "UPDATE projects SET access_grantees = $2, protect_production = $3, private = $4 WHERE id = $1",
         )
         .bind(project.as_str())
-        .bind(grantees(access))
+        .bind(crate::projects_fields::grantees(access))
         .bind(access.protect_production)
         .bind(access.private)
         .execute(&self.pool)
@@ -339,8 +352,8 @@ impl ProjectStore for PgStores {
             "UPDATE projects SET freeze_previews_minutes = $2, freeze_production_minutes = $3 WHERE id = $1",
         )
         .bind(project.as_str())
-        .bind(stored(freeze.previews))
-        .bind(stored(freeze.production))
+        .bind(crate::projects_fields::stored(freeze.previews))
+        .bind(crate::projects_fields::stored(freeze.production))
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;
@@ -350,7 +363,7 @@ impl ProjectStore for PgStores {
     async fn set_build(&self, project: &ProjectId, build: &ProjectBuild) -> Result<bool, ProjectStoreError> {
         let updated = sqlx::query("UPDATE projects SET build_settings = $2 WHERE id = $1")
             .bind(project.as_str())
-            .bind(build_settings(build))
+            .bind(crate::projects_fields::build_settings(build))
             .execute(&self.pool)
             .await
             .map_err(unavailable)?;
@@ -374,19 +387,4 @@ impl ProjectStore for PgStores {
     ) -> Result<FirewallChanged, ProjectStoreError> {
         crate::firewall::change(self, project, change).await
     }
-}
-
-/// When an environment freezes, as kept: a week of minutes fits an `integer` many times over.
-fn stored(after: FreezeAfter) -> Option<i32> {
-    after.stored().map(|minutes| i32::try_from(minutes).unwrap_or(i32::MAX))
-}
-
-/// A project's own build settings, as kept: JSON with a key for each one set, or null for none.
-fn build_settings(build: &ProjectBuild) -> Option<String> {
-    (!build.is_empty()).then(|| serde_json::to_string(build).unwrap_or_default())
-}
-
-/// Who `access` lets in, as kept.
-fn grantees(access: &AccessPolicy) -> String {
-    access.grantees().iter().map(ToString::to_string).collect::<Vec<_>>().join(" ")
 }

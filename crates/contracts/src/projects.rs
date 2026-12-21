@@ -66,6 +66,10 @@ pub struct UpdateProject {
     /// still build when off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_deploy: Option<String>,
+    /// Whether a Dockerfile deploy's one process is a worker with no HTTP PORT: `on` or `off` (default `off`,
+    /// decision 0206). Applies from the next deploy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worker_only: Option<String>,
     /// Whether production down/up is mailed: `on` or `off` (default `on`, decision 0197).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub uptime_alerts_enabled: Option<String>,
@@ -116,6 +120,10 @@ pub struct ProjectView {
     /// Whether GitHub pushes create deployments; `true` from a control plane that does not say (decision 0203).
     #[serde(default = "auto_deploy_on")]
     pub auto_deploy: bool,
+    /// Whether a Dockerfile deploy runs as a worker only; `false` from a control plane that does not say
+    /// (decision 0206).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub worker_only: bool,
     /// Whether production down/up is mailed; `true` from a control plane that does not say (decision 0197).
     #[serde(default = "alerts_on", skip_serializing_if = "Clone::clone")]
     pub uptime_alerts_enabled: bool,
@@ -203,6 +211,7 @@ impl ProjectView {
             production_branch: project.production_branch.clone(),
             branch_previews_enabled: project.branch_previews_enabled,
             auto_deploy: project.auto_deploy,
+            worker_only: project.worker_only,
             uptime_alerts_enabled: project.uptime_alerts_enabled,
             uptime_recovery_alerts: project.uptime_recovery_alerts,
             downtime_alert_delay_seconds: project.downtime_alert_delay_seconds,

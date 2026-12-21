@@ -11,6 +11,7 @@ Created blog
   url     https://blog-26usdws0.weft.test
   previews  on
   auto-deploy  on
+  worker-only  off
   freeze  previews after 15 idle minutes (default); production stays on (default)
   build   (the repository's or its framework's)
 --- stderr

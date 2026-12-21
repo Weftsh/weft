@@ -96,6 +96,13 @@ impl ProjectStore for MemoryProjects {
         Ok(true)
     }
 
+    async fn set_worker_only(&self, project: &ProjectId, enabled: bool) -> Result<bool, ProjectStoreError> {
+        let mut projects = lock(&self.0);
+        let Some(found) = projects.values_mut().find(|p| p.id == *project) else { return Ok(false) };
+        found.worker_only = enabled;
+        Ok(true)
+    }
+
     async fn set_uptime_alerts_enabled(
         &self,
         project: &ProjectId,

@@ -74,6 +74,7 @@ pub(super) fn build_with(
         image: "localhost/weft-prj_shop",
         toolchain: ran,
         settings: None,
+        worker_only: false,
         deployment: crate::Deployment::default(),
     };
     let said = RefCell::new(Vec::new());
@@ -195,6 +196,7 @@ fn emits_progress_markers_for_clone_and_build() {
         image: "localhost/weft-prj_shop",
         toolchain: None,
         settings: None,
+        worker_only: false,
         deployment: crate::Deployment::default(),
     };
     let said = RefCell::new(Vec::new());

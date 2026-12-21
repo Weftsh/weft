@@ -108,9 +108,7 @@ pub(super) async fn update<S: Stores>(
     if let Some(branch) = &input.production_branch {
         weft_domain::check_branch(branch.trim()).map_err(weft_application::ProjectError::from)?;
     }
-    let branch_previews =
-        on_or_off_field(input.branch_previews_enabled.as_deref(), "branch_previews_enabled")?;
-    let auto_deploy = on_or_off_field(input.auto_deploy.as_deref(), "auto_deploy")?;
+    let toggles = deploy_toggles(&input)?;
     let uptime = uptime_prefs(&input)?;
     let build = input.build_changes();
     let mut checked = weft_domain::ProjectBuild::default();
@@ -130,14 +128,50 @@ pub(super) async fn update<S: Stores>(
     if !build.is_empty() {
         project = projects.set_build(&team, &name, &build).await?;
     }
-    if let Some(enabled) = branch_previews {
-        project = projects.set_branch_previews_enabled(&team, &name, enabled).await?;
-    }
-    if let Some(enabled) = auto_deploy {
-        project = projects.set_auto_deploy(&team, &name, enabled).await?;
-    }
+    project = apply_deploy_toggles(&projects, &team, &name, project, toggles).await?;
     project = apply_uptime_prefs(&projects, &team, &name, project, uptime).await?;
     Ok(Json(one(&state, project).await?))
+}
+
+struct DeployToggles {
+    branch_previews: Option<bool>,
+    auto_deploy: Option<bool>,
+    worker_only: Option<bool>,
+}
+
+fn deploy_toggles(input: &UpdateProject) -> Result<DeployToggles, Failure> {
+    Ok(DeployToggles {
+        branch_previews: on_or_off_field(
+            input.branch_previews_enabled.as_deref(),
+            "branch_previews_enabled",
+        )?,
+        auto_deploy: on_or_off_field(input.auto_deploy.as_deref(), "auto_deploy")?,
+        worker_only: on_or_off_field(input.worker_only.as_deref(), "worker_only")?,
+    })
+}
+
+async fn apply_deploy_toggles<S, I, C>(
+    projects: &weft_application::Projects<'_, S, I, C>,
+    team: &TeamId,
+    name: &str,
+    mut project: Project,
+    toggles: DeployToggles,
+) -> Result<Project, Failure>
+where
+    S: weft_ports::ProjectStore,
+    I: weft_ports::Ids + ?Sized,
+    C: weft_ports::Clock + ?Sized,
+{
+    if let Some(enabled) = toggles.branch_previews {
+        project = projects.set_branch_previews_enabled(team, name, enabled).await?;
+    }
+    if let Some(enabled) = toggles.auto_deploy {
+        project = projects.set_auto_deploy(team, name, enabled).await?;
+    }
+    if let Some(enabled) = toggles.worker_only {
+        project = projects.set_worker_only(team, name, enabled).await?;
+    }
+    Ok(project)
 }
 
 struct UptimePrefs {

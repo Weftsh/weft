@@ -1,5 +1,6 @@
 //! A build from a Dockerfile (decision 0077): the image built on the server, its filesystem put in the revision's
-//! checkout, and how it runs kept in the deploy spec, with the one web process it is.
+//! checkout, and how it runs kept in the deploy spec, with one web process by default, or one worker when the
+//! project is worker-only (decision 0206).
 //!
 //! The builder must not put that filesystem inside the Docker/Buildah context while the image builds: a Dockerfile
 //! that `COPY . .` (and a whole-tree check after it) would otherwise see Weft's own `.weft-image` folder.
@@ -46,8 +47,9 @@ pub(crate) fn build_image(
             format!("the image built from {dockerfile} names nothing to run: give it a CMD or an ENTRYPOINT");
         return BuildOutcome::failed(why, Some(spec));
     }
-    spec.services =
-        vec![Service { name: "web".to_owned(), command: config.command(), kind: ServiceKind::Web }];
+    let (name, kind) =
+        if request.worker_only { ("worker", ServiceKind::Worker) } else { ("web", ServiceKind::Web) };
+    spec.services = vec![Service { name: name.to_owned(), command: config.command(), kind }];
     spec.image = Some(config);
     BuildOutcome::built(spec)
 }

@@ -2559,6 +2559,10 @@
           "url": {
             "description": "Where production is served: its verified custom domain when it has one (the shortest, then the first by\nname), else `https://<project>.<platform domain>`; for a private project, where its networks reach it,\n`http://<project>.internal`.",
             "type": "string"
+          },
+          "worker_only": {
+            "description": "Whether a Dockerfile deploy runs as a worker only; `false` from a control plane that does not say\n(decision 0206).",
+            "type": "boolean"
           }
         },
         "required": [
@@ -6997,6 +7001,10 @@
                   "uptime_recovery_alerts": {
                     "description": "Whether recovery (back up) mails are sent after a mailed down: on or off (default on)",
                     "type": "string"
+                  },
+                  "worker_only": {
+                    "description": "Whether a Dockerfile project's one process is a background worker with no HTTP PORT: on or off (default off). Applies from the next deploy",
+                    "type": "string"
                   }
                 },
                 "required": [],
@@ -7028,7 +7036,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Change a project's settings: where it lives, its production branch and its build settings apply from its next deploy, when it freezes at once, whether auto-deploy and branch previews run, and uptime alert prefs",
+        "summary": "Change a project's settings: where it lives, its production branch and its build settings apply from its next deploy, when it freezes at once, whether auto-deploy and branch previews run, whether a Dockerfile runs as a worker only, and uptime alert prefs",
         "tags": [
           "projects"
         ],

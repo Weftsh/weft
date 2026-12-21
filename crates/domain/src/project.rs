@@ -126,6 +126,9 @@ pub struct Project {
     /// Whether GitHub pushes create deployments at all (decision 0203). When off, production and preview pushes
     /// are skipped; a deploy someone asks for (CLI, API, dashboard) still builds. Defaults to `true`.
     pub auto_deploy: bool,
+    /// Whether a Dockerfile deploy's one process is a worker with no HTTP `PORT` (decision 0206). Defaults to
+    /// `false` (one web process, as decision 0077). Applies from the next deploy.
+    pub worker_only: bool,
     /// Whether production down/up is mailed for this project (decision 0197). Defaults to `true`.
     pub uptime_alerts_enabled: bool,
     /// Whether a recovery (`back up`) is mailed after a mailed down; downs still mail when
@@ -195,6 +198,7 @@ mod tests {
             production_branch: "main".to_owned(),
             branch_previews_enabled: enabled,
             auto_deploy: true,
+            worker_only: false,
             uptime_alerts_enabled: true,
             uptime_recovery_alerts: true,
             downtime_alert_delay_seconds: None,

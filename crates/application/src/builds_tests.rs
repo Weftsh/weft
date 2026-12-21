@@ -55,7 +55,6 @@ impl World {
 /// Commits as GitHub sends them: full ids.
 const PUSHED: &str = "abc1230000000000000000000000000000000000";
 const NEXT: &str = "def4560000000000000000000000000000000000";
-
 fn project() -> Project {
     Project {
         id: ProjectId::parse("prj_1").unwrap(),
@@ -69,6 +68,7 @@ fn project() -> Project {
         production_branch: "main".to_owned(),
         branch_previews_enabled: true,
         auto_deploy: true,
+        worker_only: false,
         uptime_alerts_enabled: true,
         uptime_recovery_alerts: true,
         downtime_alert_delay_seconds: None,
@@ -387,7 +387,6 @@ fn rebuilds_only_a_ready_revision_of_an_app_placed_on_the_server_that_asks() {
     assert_eq!(rebuild(&building.id, "s1", "f1"), None, "still building: its build is under way");
     assert_eq!(rebuild(&RevisionId::parse("rev_unknown").unwrap(), "s1", "f1"), None);
 }
-
 #[path = "builds_lease_tests.rs"]
 mod lease;
 #[path = "builds_move_tests.rs"]

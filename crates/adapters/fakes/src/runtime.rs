@@ -30,6 +30,8 @@ pub struct MemoryRuntime {
     pids: Mutex<BTreeMap<String, Vec<u32>>>,
     /// Whether it takes apps' calls to each other, as a runtime with networks of their own does.
     calls: Mutex<bool>,
+    /// Exit code and output for a process that must die as soon as `start` records it (decision 0206).
+    die_on_start: Mutex<Option<(i32, String)>>,
 }
 
 impl MemoryRuntime {
@@ -39,6 +41,11 @@ impl MemoryRuntime {
             *status = ProcessStatus::Exited { code, output_tail: output_tail.to_owned() };
             lock(&self.output).insert(id.to_owned(), output_tail.to_owned());
         }
+    }
+
+    /// The next `start` leaves the process exited, as a worker that crashes during startup.
+    pub fn die_on_start(&self, code: i32, output_tail: &str) {
+        *lock(&self.die_on_start) = Some((code, output_tail.to_owned()));
     }
 
     /// Makes a running process print something.
@@ -94,9 +101,17 @@ impl MemoryRuntime {
 
 impl Runtime for MemoryRuntime {
     fn start(&self, spec: &ProcessSpec) -> Result<(), RuntimeError> {
+        let die = lock(&self.die_on_start).take();
         let mut processes = lock(&self.processes);
         if !matches!(processes.get(&spec.id), Some((_, ProcessStatus::Running))) {
-            processes.insert(spec.id.clone(), (spec.clone(), ProcessStatus::Running));
+            let status = match &die {
+                Some((code, output)) => {
+                    lock(&self.output).insert(spec.id.clone(), output.clone());
+                    ProcessStatus::Exited { code: Some(*code), output_tail: output.clone() }
+                }
+                None => ProcessStatus::Running,
+            };
+            processes.insert(spec.id.clone(), (spec.clone(), status));
         }
         Ok(())
     }

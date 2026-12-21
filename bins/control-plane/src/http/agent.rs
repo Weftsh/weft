@@ -126,8 +126,10 @@ async fn claim_one<S: Stores>(
         Some(found) => super::related::related(state, found, &projects, branch).await?,
         None => Vec::new(),
     };
+    let worker_only = projects.get(project).is_some_and(|found| found.worker_only);
     let assigned = AssignedJob::of(&job, lease_seconds, env).with_token(token).on_toolchain(ran);
-    let assigned = assigned.of_folder(folder).with_build(settings).with_related(related);
+    let assigned =
+        assigned.of_folder(folder).with_build(settings).with_worker_only(worker_only).with_related(related);
     Ok(Some(assigned.reached_at(told.urls, told.previous).with_github(told.github)))
 }
 

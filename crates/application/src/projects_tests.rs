@@ -87,6 +87,21 @@ fn auto_deploy_defaults_to_on_and_turn_off_skips_every_push() {
 }
 
 #[test]
+fn worker_only_defaults_to_off_and_turns_on() {
+    let world = World::new();
+    let shop = block_on(world.projects().create(&team(), &new("shop", "acme/shop"))).unwrap();
+    assert!(!shop.worker_only);
+    let on = block_on(world.projects().set_worker_only(&team(), "shop", true)).unwrap();
+    assert!(on.worker_only);
+    assert!(block_on(world.projects().get(&team(), "shop")).unwrap().worker_only);
+    let off = block_on(world.projects().set_worker_only(&team(), "shop", false)).unwrap();
+    assert!(!off.worker_only);
+    let other = TeamId::parse("team_b").unwrap();
+    let refused = block_on(world.projects().set_worker_only(&other, "shop", true));
+    assert!(matches!(refused, Err(ProjectError::NotFound(_))), "another team's project: {refused:?}");
+}
+
+#[test]
 fn keeps_the_vercel_project_a_project_was_imported_from() {
     let world = World::new();
     let shop = block_on(world.projects().create(&team(), &new("shop", "acme/shop"))).unwrap();

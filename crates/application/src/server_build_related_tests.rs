@@ -51,6 +51,7 @@ fn build(
         image: "localhost/weft-prj_shop",
         toolchain: None,
         settings: None,
+        worker_only: false,
         deployment: crate::Deployment {
             project: "prj_shop",
             revision: "rev_1",

@@ -47,6 +47,7 @@ impl World {
             production_branch: "main".to_owned(),
             branch_previews_enabled: true,
             auto_deploy: true,
+            worker_only: false,
             uptime_alerts_enabled: true,
             uptime_recovery_alerts: true,
             downtime_alert_delay_seconds: None,

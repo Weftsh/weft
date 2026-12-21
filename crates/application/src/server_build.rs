@@ -59,6 +59,8 @@ pub struct BuildRequest<'a> {
     /// The project's own build settings (decision 0098), which fill what its configuration leaves unset; none:
     /// the configuration and the framework's preset alone.
     pub settings: Option<&'a ProjectBuild>,
+    /// Whether a Dockerfile build's one process is a worker with no HTTP PORT (decision 0206).
+    pub worker_only: bool,
     /// Which deploy it is and where it is reached, as Vercel's variables tell its commands (decision 0139).
     pub deployment: Deployment<'a>,
 }

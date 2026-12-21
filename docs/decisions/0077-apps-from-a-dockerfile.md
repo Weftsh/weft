@@ -79,5 +79,6 @@ run, on a server Weft does not own?
   would give it, reached on whatever port it listens on.
 - buildah and pasta both run without root and without a daemon, as the agent does, and come from the
   distribution's own archive, which is where the install takes runc and CRIU from.
-- One Dockerfile is one web process. Docker Compose files, a worker from a Dockerfile and a Dockerfile's
-  `HEALTHCHECK` are not part of v1; Weft checks an image app as it checks every app, by its port.
+- One Dockerfile is one web process by default. A project may opt into a worker-only Dockerfile deploy
+  (decision 0206). Docker Compose files and a Dockerfile's `HEALTHCHECK` are not part of v1; Weft checks an
+  image web app as it checks every app, by its port.

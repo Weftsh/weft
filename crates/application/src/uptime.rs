@@ -115,10 +115,14 @@ where
         ))
     }
 
-    /// Every project with something in production: those a check is due for each minute.
+    /// Every project with something in production: those a check is due for each minute. A worker-only
+    /// Dockerfile project (decision 0206) is skipped: it has no HTTP surface to probe.
     pub async fn due(&self) -> Result<Vec<Project>, UptimeError> {
         let mut due = Vec::new();
         for project in self.projects.all().await? {
+            if project.worker_only {
+                continue;
+            }
             if self.deployments.alias(&project.id).await?.current().is_some() {
                 due.push(project);
             }

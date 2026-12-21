@@ -780,7 +780,7 @@ Show one project and its URL.
 
 ## `weft projects update`
 
-Change a project's settings: where it lives, its production branch and its build settings apply from its next deploy, when it freezes at once, whether auto-deploy and branch previews run, and uptime alert prefs.
+Change a project's settings: where it lives, its production branch and its build settings apply from its next deploy, when it freezes at once, whether auto-deploy and branch previews run, whether a Dockerfile runs as a worker only, and uptime alert prefs.
 
 - HTTP: `PUT /v1/projects/{name}`
 - MCP tool: `update_project`
@@ -801,6 +801,7 @@ Change a project's settings: where it lives, its production branch and its build
 | `node_version` | optional | Node version for builds (20, 22.x, 22.14.0, lts/*); wins over engines.node, .nvmrc and .node-version. Omit or "" / auto for auto-detect (repo pin, else Node 22 LTS) |
 | `branch_previews_enabled` | optional | Whether pushes and pull requests to non-production branches create preview deployments: on or off (default on). Production branch pushes always deploy |
 | `auto_deploy` | optional | Whether GitHub pushes create deployments: on or off (default on). Manual deploys still build when off |
+| `worker_only` | optional | Whether a Dockerfile project's one process is a background worker with no HTTP PORT: on or off (default off). Applies from the next deploy |
 | `uptime_alerts_enabled` | optional | Whether production down/up is mailed for this project: on or off (default on) |
 | `uptime_recovery_alerts` | optional | Whether recovery (back up) mails are sent after a mailed down: on or off (default on) |
 | `downtime_alert_delay_seconds` | optional | Continuous downtime before a production-down mail, in seconds; default clears the override |

@@ -102,6 +102,7 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
             production_branch,
             branch_previews_enabled: true,
             auto_deploy: true,
+            worker_only: false,
             uptime_alerts_enabled: true,
             uptime_recovery_alerts: true,
             downtime_alert_delay_seconds: None,
@@ -273,6 +274,21 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
             return Err(ProjectError::NotFound(name.to_owned()));
         }
         project.auto_deploy = enabled;
+        Ok(project)
+    }
+
+    /// Whether a Dockerfile deploy's one process is a worker with no HTTP PORT (decision 0206).
+    pub async fn set_worker_only(
+        &self,
+        team: &TeamId,
+        name: &str,
+        enabled: bool,
+    ) -> Result<Project, ProjectError> {
+        let mut project = self.get(team, name).await?;
+        if !self.store.set_worker_only(&project.id, enabled).await? {
+            return Err(ProjectError::NotFound(name.to_owned()));
+        }
+        project.worker_only = enabled;
         Ok(project)
     }
 

@@ -154,7 +154,7 @@ pub enum ProjectsCommand {
         #[arg(long = "node-version")]
         node_version: Option<String>,
     },
-    /// Change a project's settings (root, branch, build, freeze, branch previews, auto-deploy, uptime mail)
+    /// Change a project's settings (root, branch, build, freeze, branch previews, auto-deploy, worker-only, uptime mail)
     Update(Box<ProjectUpdate>),
     /// List the team's projects
     List,
@@ -212,6 +212,9 @@ pub struct ProjectUpdate {
     /// Whether GitHub pushes create deployments: on or off (manual deploys still work when off)
     #[arg(long = "auto-deploy", value_name = "on|off")]
     pub auto_deploy: Option<String>,
+    /// Whether a Dockerfile project runs as a background worker with no HTTP PORT: on or off
+    #[arg(long = "worker-only", value_name = "on|off")]
+    pub worker_only: Option<String>,
     /// Whether production down/up is mailed: on or off
     #[arg(long = "uptime-alerts", value_name = "on|off")]
     pub uptime_alerts_enabled: Option<String>,
