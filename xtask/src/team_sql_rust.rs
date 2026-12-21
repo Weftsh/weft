@@ -1,7 +1,8 @@
 //! Rust string-literal scan for [`super::mutations`]: skips comments and char literals so an
 //! unmatched `"` in a comment or a `'"'` / `b'"'` char cannot flip quote parity for the rest of the file.
+//! Emits the inner text of every `"…"`, `b"…"`, `r"…"`, `r#"…"#"`, and `br#"…"#"` literal.
 
-/// Rust `"…"` / `b"…"` / raw `r#"…"#" ` literals, skipping comments and `'…'` / `b'…'` chars.
+/// Rust string / byte-string / raw-string literals, skipping comments and `'…'` / `b'…'` chars.
 pub(super) fn rust_string_literals(text: &str) -> Vec<String> {
     let bytes = text.as_bytes();
     let mut out = Vec::new();
@@ -10,11 +11,10 @@ pub(super) fn rust_string_literals(text: &str) -> Vec<String> {
         if skip_line_comment(bytes, &mut i)
             || skip_block_comment(bytes, &mut i)
             || skip_char_lit(bytes, &mut i)
-            || skip_raw_string(bytes, &mut i)
         {
             continue;
         }
-        if let Some(lit) = take_normal_string(bytes, &mut i) {
+        if let Some(lit) = take_raw_string(bytes, &mut i).or_else(|| take_normal_string(bytes, &mut i)) {
             let mut buf = lit;
             while let Some(more) = peek_adjacent_string(bytes, &mut i) {
                 buf.push_str(&more);
@@ -98,13 +98,14 @@ fn skip_char_lit(bytes: &[u8], i: &mut usize) -> bool {
     true
 }
 
-fn skip_raw_string(bytes: &[u8], i: &mut usize) -> bool {
+/// Inner text of `r"…"`, `r#"…"#"`, `br"…"`, `br#"…"#"`. Returns `None` without advancing on mismatch.
+fn take_raw_string(bytes: &[u8], i: &mut usize) -> Option<String> {
     let mut j = *i;
     if bytes.get(j).copied() == Some(b'b') {
         j += 1;
     }
     if bytes.get(j).copied() != Some(b'r') {
-        return false;
+        return None;
     }
     j += 1;
     let mut hashes = 0usize;
@@ -113,9 +114,10 @@ fn skip_raw_string(bytes: &[u8], i: &mut usize) -> bool {
         j += 1;
     }
     if bytes.get(j).copied() != Some(b'"') {
-        return false;
+        return None;
     }
     j += 1;
+    let content_start = j;
     while j < bytes.len() {
         if bytes.get(j).copied() == Some(b'"') {
             let mut k = 0usize;
@@ -123,14 +125,17 @@ fn skip_raw_string(bytes: &[u8], i: &mut usize) -> bool {
                 k += 1;
             }
             if k == hashes {
+                let content =
+                    String::from_utf8_lossy(bytes.get(content_start..j).unwrap_or(&[])).into_owned();
                 *i = j + 1 + hashes;
-                return true;
+                return Some(content);
             }
         }
         j += 1;
     }
+    let content = String::from_utf8_lossy(bytes.get(content_start..).unwrap_or(&[])).into_owned();
     *i = bytes.len();
-    true
+    Some(content)
 }
 
 fn take_normal_string(bytes: &[u8], i: &mut usize) -> Option<String> {
@@ -145,12 +150,8 @@ fn take_normal_string(bytes: &[u8], i: &mut usize) -> Option<String> {
     let mut buf = String::new();
     while let Some(&c) = bytes.get(j) {
         if c == b'\\' {
-            if let Some(&next) = bytes.get(j + 1) {
-                buf.push(next as char);
-                j += 2;
-                continue;
-            }
-            break;
+            push_escape(&mut buf, bytes, &mut j);
+            continue;
         }
         if c == b'"' {
             *i = j + 1;
@@ -163,15 +164,101 @@ fn take_normal_string(bytes: &[u8], i: &mut usize) -> Option<String> {
     Some(buf)
 }
 
+/// Decode one Rust string escape starting at `\` (`j` points at the backslash).
+fn push_escape(buf: &mut String, bytes: &[u8], j: &mut usize) {
+    *j += 1;
+    let Some(&next) = bytes.get(*j) else {
+        return;
+    };
+    match next {
+        b'n' => {
+            buf.push('\n');
+            *j += 1;
+        }
+        b'r' => {
+            buf.push('\r');
+            *j += 1;
+        }
+        b't' => {
+            buf.push('\t');
+            *j += 1;
+        }
+        b'0' => {
+            buf.push('\0');
+            *j += 1;
+        }
+        b'\\' => {
+            buf.push('\\');
+            *j += 1;
+        }
+        b'"' => {
+            buf.push('"');
+            *j += 1;
+        }
+        b'\'' => {
+            buf.push('\'');
+            *j += 1;
+        }
+        b'\n' => {
+            *j += 1;
+            while bytes.get(*j).is_some_and(|c| matches!(*c, b' ' | b'\t')) {
+                *j += 1;
+            }
+        }
+        b'\r' => {
+            *j += 1;
+            if bytes.get(*j).copied() == Some(b'\n') {
+                *j += 1;
+            }
+            while bytes.get(*j).is_some_and(|c| matches!(*c, b' ' | b'\t')) {
+                *j += 1;
+            }
+        }
+        b'x' => {
+            *j += 1;
+            for _ in 0..2 {
+                if bytes.get(*j).is_some_and(|c| c.is_ascii_hexdigit()) {
+                    *j += 1;
+                }
+            }
+            // Keep SQL token boundaries intact without inventing an identifier char.
+            buf.push(' ');
+        }
+        b'u' => {
+            *j += 1;
+            if bytes.get(*j).copied() == Some(b'{') {
+                *j += 1;
+                while bytes.get(*j).is_some_and(|c| *c != b'}') {
+                    *j += 1;
+                }
+                if bytes.get(*j).copied() == Some(b'}') {
+                    *j += 1;
+                }
+            }
+            buf.push(' ');
+        }
+        other => {
+            buf.push(other as char);
+            *j += 1;
+        }
+    }
+}
+
 fn peek_adjacent_string(bytes: &[u8], i: &mut usize) -> Option<String> {
     let mut j = *i;
     while let Some(&c) = bytes.get(j) {
         match c {
             b' ' | b'\t' | b'\n' | b'\r' => j += 1,
             b'\\' if bytes.get(j + 1) == Some(&b'\n') => j += 2,
+            b'\\' if bytes.get(j + 1) == Some(&b'\r') => {
+                j += 2;
+                if bytes.get(j) == Some(&b'\n') {
+                    j += 1;
+                }
+            }
             _ => break,
         }
     }
     *i = j;
-    take_normal_string(bytes, i)
+    take_raw_string(bytes, i).or_else(|| take_normal_string(bytes, i))
 }

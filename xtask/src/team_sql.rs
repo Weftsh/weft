@@ -151,9 +151,8 @@ fn mutations(text: &str) -> Vec<(String, &'static str, String)> {
             let abs_kind = from + at;
             let table_start = abs_kind + verb_len;
             let table_slice = flat.get(table_start..).unwrap_or("");
-            let table = take_sql_name(&table_slice.to_ascii_lowercase())
-                .map(|(name, _)| name)
-                .unwrap_or_default();
+            let table =
+                take_sql_name(&table_slice.to_ascii_lowercase()).map(|(name, _)| name).unwrap_or_default();
             if table.is_empty() || table == "as" || table == "only" {
                 from = abs_kind + 1;
                 continue;

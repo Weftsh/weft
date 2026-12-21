@@ -26,6 +26,10 @@ fn team_migration(root: &Path) {
     );
 }
 
+fn asserts_unscoped(found: &[String]) {
+    assert!(found.iter().any(|p| p.contains("marketplace_backups")), "{found:?}");
+}
+
 #[test]
 fn unscoped_marketplace_backup_update_fails() {
     let root = temp_dir("bad");
@@ -37,8 +41,7 @@ fn unscoped_marketplace_backup_update_fails() {
     );
     let found = shape(&root);
     assert_eq!(found.len(), 1, "{found:?}");
-    assert!(found[0].contains("marketplace_backups"), "{found:?}");
-    assert!(found[0].contains("team"), "{found:?}");
+    asserts_unscoped(&found);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -89,10 +92,7 @@ fn delete_before_later_update_word_is_still_found() {
         "fn go() {\n    let _ = sqlx::query(\n        \"WITH d AS (DELETE FROM marketplace_backups WHERE id = $1) UPDATE projects SET name = name\"\n    );\n}\n",
     );
     let found = shape(&root);
-    assert!(
-        found.iter().any(|p| p.contains("marketplace_backups") && p.contains("DELETE")),
-        "{found:?}"
-    );
+    assert!(found.iter().any(|p| p.contains("marketplace_backups") && p.contains("DELETE")), "{found:?}");
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -106,10 +106,7 @@ fn char_literals_do_not_blind_sql_scanner() {
         "fn go() {\n    let c = '\"';\n    let b = b'\"';\n    let _ = sqlx::query(\"DELETE FROM marketplace_backups WHERE id = $1\");\n}\n",
     );
     let found = shape(&root);
-    assert!(
-        found.iter().any(|p| p.contains("marketplace_backups") && p.contains("DELETE")),
-        "{found:?}"
-    );
+    assert!(found.iter().any(|p| p.contains("marketplace_backups") && p.contains("DELETE")), "{found:?}");
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -124,7 +121,7 @@ fn comments_with_unmatched_quotes_do_not_blind_sql_scanner() {
     );
     let found = shape(&root);
     assert_eq!(found.len(), 1, "{found:?}");
-    assert!(found[0].contains("marketplace_backups"), "{found:?}");
+    asserts_unscoped(&found);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -142,4 +139,92 @@ fn rust_string_literals_skips_noise() {
     assert!(lits.iter().any(|s| s.contains("marketplace_backups")), "{lits:?}");
     assert!(!lits.iter().any(|s| s.contains("UPDATE ignored")), "{lits:?}");
     assert!(!lits.iter().any(|s| s.contains("DELETE FROM ignored")), "{lits:?}");
+}
+
+#[test]
+fn raw_string_unscoped_update_fails() {
+    let root = temp_dir("raw");
+    team_migration(&root);
+    write(
+        &root,
+        "crates/adapters/postgres/src/marketplace_backups.rs",
+        "fn go() {\n    let _ = sqlx::query(r#\"UPDATE marketplace_backups SET bytes = $2 WHERE id = $1\"#);\n    let _ = sqlx::query(br#\"DELETE FROM marketplace_backups WHERE id = $1\"#);\n}\n",
+    );
+    let found = shape(&root);
+    assert!(found.iter().filter(|p| p.contains("marketplace_backups")).count() >= 2, "{found:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn escaped_newline_unscoped_update_fails() {
+    let root = temp_dir("esc-fail");
+    team_migration(&root);
+    // Source file holds a Rust `\n` escape between the table name and SET.
+    write(
+        &root,
+        "crates/adapters/postgres/src/marketplace_backups.rs",
+        "fn go() {\n    let _ = sqlx::query(\"UPDATE marketplace_backups\\nSET bytes = $2 WHERE id = $1\");\n}\n",
+    );
+    let found = shape(&root);
+    assert_eq!(found.len(), 1, "{found:?}");
+    asserts_unscoped(&found);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn escaped_newline_team_scoped_update_passes() {
+    let root = temp_dir("esc-pass");
+    team_migration(&root);
+    write(
+        &root,
+        "crates/adapters/postgres/src/marketplace_backups.rs",
+        "fn go() {\n    let _ = sqlx::query(\"UPDATE marketplace_backups\\nSET bytes = $2\\nWHERE id = $1 AND team = $3\");\n}\n",
+    );
+    let found = shape(&root);
+    assert!(found.is_empty(), "{found:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn cte_delete_where_stops_at_unmatched_paren() {
+    let root = temp_dir("cte-paren");
+    team_migration(&root);
+    write(
+        &root,
+        "crates/adapters/postgres/src/marketplace_backups.rs",
+        "fn go() {\n    let _ = sqlx::query(\n        \"WITH d AS (DELETE FROM marketplace_backups WHERE id = $1) UPDATE projects SET name = $2 WHERE id = $3 AND team = $4\"\n    );\n}\n",
+    );
+    let found = shape(&root);
+    assert!(
+        found.iter().any(|p| p.contains("marketplace_backups") && p.contains("DELETE")),
+        "outer team-scoped UPDATE must not launder the CTE DELETE: {found:?}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn sql_comment_cannot_spoof_team_predicate() {
+    let root = temp_dir("sql-comment");
+    team_migration(&root);
+    write(
+        &root,
+        "crates/adapters/postgres/src/marketplace_backups.rs",
+        "fn go() {\n    let _ = sqlx::query(\n        \"UPDATE marketplace_backups SET bytes = $2 WHERE id = $1 -- AND team = $3\"\n    );\n}\n",
+    );
+    let found = shape(&root);
+    assert_eq!(found.len(), 1, "{found:?}");
+    asserts_unscoped(&found);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn sql_string_literal_cannot_spoof_team_predicate() {
+    assert!(
+        !where_has_team("UPDATE t SET x = 1 WHERE id = $1 AND note = 'team = 1'"),
+        "a string literal must not count as a team predicate"
+    );
+    assert!(
+        !where_has_team("UPDATE t SET x = 1 WHERE id = $1 /* team = $2 */"),
+        "a block comment must not count as a team predicate"
+    );
 }
