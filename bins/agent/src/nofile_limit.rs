@@ -34,12 +34,18 @@ pub(crate) fn raise_for_this_process() {
 /// reloads systemd. No-op when not root or when the units are already covered. Does not restart the agent: the
 /// process raise above covers soft limits now; the drop-in covers hard limits on the next start.
 pub(crate) fn reconcile_systemd_units() {
-    if !is_root() {
+    reconcile_at(Path::new("/etc/systemd/system"), is_root());
+}
+
+/// As [`reconcile_systemd_units`], with the units directory and whether this process is root injectable for
+/// tests. Production always passes `/etc/systemd/system` and the real uid.
+pub(crate) fn reconcile_at(units: &Path, root: bool) {
+    if !root {
         return;
     }
     let mut wrote = false;
     for unit in UNITS {
-        match ensure_dropin(Path::new("/etc/systemd/system"), unit) {
+        match ensure_dropin(units, unit) {
             Ok(true) => {
                 eprintln!("wrote LimitNOFILE={OPEN_FILES} drop-in for {unit} (decision 0204)");
                 wrote = true;
@@ -98,6 +104,28 @@ mod tests {
         std::fs::write(&path, "# stale\n[Service]\nLimitNOFILE=1024\n").unwrap();
         assert!(ensure_dropin(units, "weft-agent.service").unwrap(), "rewrites a stale drop-in");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    }
+
+    #[test]
+    fn reconcile_at_writes_both_unit_dropins_only_when_root() {
+        let dir = TempDir::new("nofile-reconcile");
+        let units = dir.path();
+        reconcile_at(units, false);
+        assert!(
+            !units.join("weft-agent.service.d").exists() && !units.join("weft-runtime.service.d").exists(),
+            "non-root must leave the units directory alone"
+        );
+        reconcile_at(units, true);
+        for unit in UNITS {
+            let path = units.join(format!("{unit}.d")).join(DROPIN);
+            let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+            assert!(text.contains(&format!("LimitNOFILE={OPEN_FILES}\n")), "{unit}: {text}");
+        }
+        // Idempotent: matching drop-ins are left alone (reconcile_at then has nothing to daemon-reload).
+        reconcile_at(units, true);
+        for unit in UNITS {
+            assert!(!ensure_dropin(units, unit).unwrap(), "{unit} drop-in already matched");
+        }
     }
 
     #[test]
