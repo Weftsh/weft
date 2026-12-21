@@ -13,20 +13,21 @@ pub fn apt_check(output: &str) -> Option<(u32, u32)> {
 }
 
 /// `/var/lib/update-notifier/updates-available` human text, e.g. "5 updates can be applied immediately." and
-/// "2 of these updates are security updates."
+/// "2 of these updates are standard security updates.": the updates waiting, and those of them for security. Ubuntu
+/// says the security ones a line for each place they come from, so those are added up. What it offers besides
+/// ("1 additional security update can be applied with ESM Apps.") waits for a subscription this server has not got,
+/// and is no update of its own.
 #[must_use]
 pub fn updates_available(text: &str) -> Option<(u32, u32)> {
     let mut updates = None;
-    let mut security = None;
+    let mut security: Option<u32> = None;
     for line in text.lines() {
         let lower = line.to_ascii_lowercase();
-        if lower.contains("security update")
-            && let Some(n) = first_number(line)
-        {
-            security = Some(n);
+        let Some(n) = first_number(line).filter(|_| !lower.contains("additional")) else { continue };
+        if lower.contains("security update") {
+            security = Some(security.unwrap_or(0).saturating_add(n));
         } else if lower.contains("update")
             && (lower.contains("can be applied") || lower.contains("available"))
-            && let Some(n) = first_number(line)
         {
             updates = Some(n);
         }
@@ -87,12 +88,13 @@ pub fn ufw_active(text: &str) -> Option<bool> {
     None
 }
 
-/// `nft list tables` / a Weft `firewall.nft` file: true when `table` appears (e.g. `weft_lockdown` or `filter`).
+/// `nft list tables` / a Weft `firewall.nft` file: true when `table` appears (e.g. `weft_lockdown` or `filter`)
+/// outside a comment.
 #[must_use]
 pub fn nft_has_table(text: &str, table: &str) -> bool {
     let needle = table.to_ascii_lowercase();
     text.lines().any(|line| {
-        let lower = line.to_ascii_lowercase();
+        let lower = line.split('#').next().unwrap_or_default().to_ascii_lowercase();
         lower.contains("table") && lower.split_whitespace().any(|word| word == needle)
     })
 }

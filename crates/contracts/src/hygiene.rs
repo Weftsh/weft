@@ -36,6 +36,8 @@ pub struct HygienePayload {
     /// `true` when SSH password authentication is enabled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ssh_password_auth: Option<bool>,
+    /// Whether a firewall is configured on the server (Weft's own table, or ufw enabled), read from its files: the
+    /// agent is not root, so it cannot see whether the rules are loaded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub firewall_active: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -53,8 +55,17 @@ pub struct HygienePayload {
 pub struct HygieneView {
     /// When the agent last reported, in milliseconds since the epoch.
     pub checked_at: u64,
-    /// `ok`, `attention`, or `unknown`.
+    /// `attention` when a check found something; `ok` only when every check it rests on was answered and answered
+    /// well; `unknown` when one could not be read, which `unknown` names.
     pub standing: String,
+    /// The checks nobody could read on this server, each by the name of its field here: they are not known to be
+    /// good. Left out when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unknown: Vec<String>,
+    /// The report in one line, as `weft servers list` and the dashboard say it: what needs attention, then what is
+    /// not known.
+    #[serde(default)]
+    pub summary: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub security_updates_pending: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -63,6 +74,8 @@ pub struct HygieneView {
     pub unattended_upgrades: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ssh_password_auth: Option<bool>,
+    /// Whether a firewall is configured on the server (Weft's own table, or ufw enabled), read from its files: the
+    /// agent is not root, so it cannot see whether the rules are loaded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub firewall_active: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -82,21 +95,10 @@ impl HygieneView {
     /// One short line for the CLI under the server row.
     #[must_use]
     pub fn said(&self) -> String {
-        let mut parts = Vec::new();
-        if let Some(n) = self.security_updates_pending {
-            parts.push(if n == 1 { "1 security update".to_owned() } else { format!("{n} security updates") });
+        if self.summary.is_empty() {
+            return format!("hygiene {}", self.standing);
         }
-        if self.reboot_required {
-            parts.push("reboot required".to_owned());
-        }
-        if self.version_drift {
-            parts.push("version drift".to_owned());
-        }
-        if parts.is_empty() {
-            format!("hygiene {}", self.standing)
-        } else {
-            format!("hygiene {}: {}", self.standing, parts.join(", "))
-        }
+        format!("hygiene {}: {}", self.standing, self.summary)
     }
 }
 
@@ -105,6 +107,8 @@ impl From<weft_domain::ServerHygiene> for HygieneView {
         Self {
             checked_at: h.at.as_millis(),
             standing: h.standing().as_str().to_owned(),
+            unknown: h.unknown().into_iter().map(|check| check.field().to_owned()).collect(),
+            summary: h.summary(),
             security_updates_pending: h.security_updates_pending,
             updates_pending: h.updates_pending,
             reboot_required: h.reboot_required,

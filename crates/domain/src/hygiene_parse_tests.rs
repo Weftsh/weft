@@ -16,6 +16,41 @@ fn updates_available_reads_ubuntu_notifier_text() {
     assert_eq!(updates_available("1 update can be applied immediately.\n"), Some((1, 0)));
 }
 
+/// Ubuntu 24.04's own words with Ubuntu Pro not attached: the offer at the end is not an update of this server's.
+#[test]
+fn counts_standard_security_updates_beside_an_esm_offer() {
+    let text = "\
+Expanded Security Maintenance for Applications is not enabled.
+
+15 updates can be applied immediately.
+12 of these updates are standard security updates.
+To see these additional updates run: apt list --upgradable
+
+1 additional security update can be applied with ESM Apps.
+Learn more about enabling ESM Apps service at https://ubuntu.com/esm
+";
+    assert_eq!(updates_available(text), Some((15, 12)));
+    let offered_alone = "\
+0 updates can be applied immediately.
+
+9 additional security updates can be applied with ESM Infra.
+";
+    assert_eq!(updates_available(offered_alone), Some((0, 0)));
+}
+
+#[test]
+fn adds_up_the_security_updates_of_each_place_they_come_from() {
+    let text = "\
+Expanded Security Maintenance for Infrastructure is enabled.
+
+10 updates can be applied immediately.
+2 of these updates are ESM Apps security updates.
+1 of these updates is a ESM Infra security update.
+4 of these updates are standard security updates.
+";
+    assert_eq!(updates_available(text), Some((10, 7)));
+}
+
 #[test]
 fn sshd_password_auth_reads_sshd_t_and_config() {
     assert_eq!(sshd_password_auth("passwordauthentication no\n"), Some(false));
@@ -52,6 +87,12 @@ fn ufw_active_reads_status_line() {
 fn nft_has_table_finds_named_table() {
     assert!(nft_has_table("table inet weft_lockdown\ntable ip filter\n", "weft_lockdown"));
     assert!(!nft_has_table("table inet filter\n", "weft_lockdown"));
+}
+
+#[test]
+fn a_comment_naming_the_table_is_not_a_firewall() {
+    assert!(!nft_has_table("# table inet weft_lockdown was here\nflush ruleset\n", "weft_lockdown"));
+    assert!(nft_has_table("table inet weft_lockdown { # Weft's own\n", "weft_lockdown"));
 }
 
 #[test]

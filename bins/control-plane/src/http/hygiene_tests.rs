@@ -100,6 +100,37 @@ async fn a_clean_report_stands_ok_without_version_drift() {
     let srv = list.as_array().unwrap().iter().find(|s| s["id"] == "srv_1").unwrap();
     assert_eq!(srv["hygiene"]["standing"], "ok");
     assert_eq!(srv["hygiene"]["version_drift"], false);
+    assert_eq!(srv["hygiene"]["summary"], "0 security updates");
+    assert!(srv["hygiene"].get("unknown").is_none(), "{list}");
+}
+
+#[tokio::test]
+async fn a_report_that_could_not_read_every_check_names_them_in_the_list_and_in_diagnose() {
+    let state = state();
+    let (server, team) = (ServerId::parse("srv_1").unwrap(), TeamId::first());
+    state
+        .servers
+        .seen(&server, &team, &AgentReport::new("0.1.0", Some(1024)), Timestamp::from_millis(1_000))
+        .await
+        .unwrap();
+    let app = crate::router(state);
+    // What an agent from before this said of a Debian server: no update-notifier, and all it could read is well.
+    let debian = json!({
+        "server": "srv_1",
+        "hygiene": {
+            "reboot_required": false, "unattended_upgrades": "active", "ssh_password_auth": false,
+            "tls_cert_expires_in_days": 60, "agent_version": "0.1.0"
+        }
+    });
+    let (status, body) = agent(&app, "/v1/agent/hygiene", debian).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, list) = call(&app, Method::GET, "/v1/servers", None, Some(TOKEN)).await;
+    let (_, diagnosis) = call(&app, Method::GET, "/v1/servers/srv_1/diagnose", None, Some(TOKEN)).await;
+    for hygiene in [&list[0]["hygiene"], &diagnosis["server"]["hygiene"]] {
+        assert_eq!(hygiene["standing"], "unknown", "{hygiene}");
+        assert_eq!(hygiene["unknown"], json!(["security_updates_pending", "firewall_active"]));
+        assert_eq!(hygiene["summary"], "patch status and firewall not known");
+    }
 }
 
 #[tokio::test]
