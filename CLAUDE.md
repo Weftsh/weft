@@ -149,6 +149,14 @@ down gets paid for again.
 
 ### Known fixes
 
+- `weft link` (no project name) failed in this cloud sandbox with "`https://x-access-token:…@github.com/…` is not a
+  GitHub repository": git's `url.*.insteadOf` rewrites `https://github.com/` remotes with a token userinfo, and
+  `github_repo` only stripped the bare host. It now accepts HTTPS remotes with userinfo. A features scenario that
+  links from the checkout's remote fails with empty stdout and that stderr when the parser is wrong.
+- A router test (`a_request_let_go_as_the_app_wakes_finds_the_replica_another_is_reading`) failed when the before/after
+  replica strings had the same length (`…41000` / `…41001`) on a filesystem with 1-second mtimes: `Watched::fresh`
+  compares `(mtime, len)` and returned the held table without waiting on the read lock. Use unequal-length replica
+  strings (or bump mtime) so the second write is always a change.
 - `fsl.software` is unreachable from the cloud sandbox: the FSL-1.1-ALv2 text comes from the npm package
   `spdx-license-list` (`licenses/FSL-1.1-ALv2.json`), which is how `LICENSE.md` was made.
 - cargo-deny 0.22 takes `--config` before the subcommand: `cargo deny --config .unslop/deny.toml check`.
