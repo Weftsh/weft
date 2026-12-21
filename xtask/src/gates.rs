@@ -234,6 +234,7 @@ pub(crate) fn static_checks(root: &Path) -> Result {
     problems.extend(crate::public_leaks::shape(root, &files));
     problems.extend(crate::cursor_paths::shape(root, &files));
     problems.extend(crate::team_sql::shape(root));
+    problems.extend(crate::security::shape(root, &files));
     problems.extend(changelog::shape(root));
     problems.extend(migrations::shape(root));
     problems.extend(packages.iter().filter(|p| p.description.is_none()).map(|p| {
