@@ -88,7 +88,7 @@ mod uptime;
 pub(crate) use self::auth::BySession;
 pub(crate) use self::failure::Failure;
 #[cfg(test)]
-pub(crate) use self::routes::operations;
+use self::routes::operations;
 pub use self::routes::router;
 pub(crate) use self::team::Team;
 

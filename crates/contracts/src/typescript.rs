@@ -44,9 +44,9 @@ pub fn typescript() -> String {
         OPERATIONS.iter().filter(|op| operator_only(op)).map(|op| quoted(op.id)).collect();
     out.push_str("/** What only the operator's token may do: no browser's session is ever allowed it. */\n");
     let _ = writeln!(out, "export type OperatorOperationId = {};\n", operator.join(" | "));
-    let token: Vec<String> = OPERATIONS.iter().filter(|op| token_only(op)).map(|op| quoted(op.id)).collect();
+    let ids: Vec<String> = OPERATIONS.iter().filter(|op| token_only(op)).map(|op| quoted(op.id)).collect();
     out.push_str("/** What hands out a secret no browser's session is given: a token's alone. */\n");
-    let _ = writeln!(out, "export type TokenOperationId = {};\n", token.join(" | "));
+    let _ = writeln!(out, "export type TokenOperationId = {};\n", ids.join(" | "));
     out.push_str("/** What a browser's session may be allowed, as a member of a team. */\n");
     out.push_str(
         "export type SessionOperationId = Exclude<OperationId, OperatorOperationId | TokenOperationId>;\n\n",
