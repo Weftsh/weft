@@ -37,7 +37,8 @@ async fn served_by(world: &Weft, id: &str) -> Result<(), String> {
     if placed.as_deref() != Some(id) {
         return Err(format!("shop's production is placed on {placed:?}"));
     }
-    let answer = ask(Arc::clone(&server(world, id).router), &format!("{SHOP}/"), &[]).await;
+    let host = super::hosts::scoped_host(world, SHOP).await;
+    let answer = ask(Arc::clone(&server(world, id).router), &format!("{host}/"), &[]).await;
     if answer != (200, ANSWER.to_owned()) {
         return Err(format!("{id}'s router answered {answer:?}"));
     }
@@ -86,12 +87,13 @@ fn named(world: &Weft, server: &str) -> String {
 #[given(regex = r"^requests for shop keep arriving at (srv_\d+|the server Weft made)$")]
 async fn requests_keep_arriving(world: &mut Weft, at: String) {
     let router = Arc::clone(&server(world, &named(world, &at)).router);
+    let host = super::hosts::scoped_host(world, SHOP).await;
     let pool = world.pool.as_mut().expect("no servers of this scenario's are running");
     let (stop, answered) = (Arc::new(AtomicBool::new(false)), Arc::clone(&pool.answered));
     let stopped = Arc::clone(&stop);
     let traffic = tokio::spawn(async move {
         while !stopped.load(Ordering::SeqCst) {
-            let answer = ask(Arc::clone(&router), &format!("{SHOP}/"), &[]).await;
+            let answer = ask(Arc::clone(&router), &format!("{host}/"), &[]).await;
             answered.lock().unwrap().push(answer);
             tokio::time::sleep(Duration::from_millis(10)).await;
         }

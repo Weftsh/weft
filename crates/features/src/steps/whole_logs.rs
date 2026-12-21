@@ -89,7 +89,8 @@ fn the_link_gets(world: &mut Weft, expected: u16) {
 }
 
 #[then(expr = "the link asked on {string} gets status {int}")]
-fn the_link_on_another_host_gets(world: &mut Weft, host: String, expected: u16) {
+async fn the_link_on_another_host_gets(world: &mut Weft, host: String, expected: u16) {
+    let host = super::hosts::scoped_host(world, &host).await;
     assert_eq!(status(world, link(world), Some(&host)), expected);
 }
 

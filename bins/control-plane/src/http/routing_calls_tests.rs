@@ -103,15 +103,15 @@ fn lists_each_app_of_the_projects_a_network_holds_once_with_where_it_runs_and_is
     assert_eq!(
         apps,
         [
-            ("web", RouteEnvironment::Production, None, Some("srv_a"), Some("web.weft.app")),
+            ("web", RouteEnvironment::Production, None, Some("srv_a"), Some("web-webatirc.weft.app")),
             (
                 "web",
                 RouteEnvironment::Preview,
                 Some("feature/login"),
                 Some("srv_b"),
-                Some("feature-login--web.weft.page")
+                Some("feature-login--web-webatirc.weft.page")
             ),
-            ("api", RouteEnvironment::Production, None, None, Some("api.weft.app")),
+            ("api", RouteEnvironment::Production, None, None, Some("api-api02863.weft.app")),
         ],
         "production's build is one app, called at production's name; admin is in no network"
     );
@@ -128,7 +128,7 @@ fn a_build_of_the_production_branch_production_does_not_serve_calls_as_productio
     let newer = calls.apps.iter().find(|app| app.revision == "rev_web_0").unwrap();
     assert_eq!((newer.environment, newer.host.as_deref()), (RouteEnvironment::Production, None));
     let live = calls.apps.iter().find(|app| app.revision == "rev_web_old").unwrap();
-    assert_eq!(live.host.as_deref(), Some("web.weft.app"));
+    assert_eq!(live.host.as_deref(), Some("web-webatirc.weft.app"));
 }
 
 #[test]

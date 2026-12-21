@@ -12,6 +12,7 @@ use crate::world::Weft;
 #[given(regex = r#"^someone reported "([^"]+)" as (\w+), saying "([^"]+)"$"#)]
 #[when(regex = r#"^someone reports "([^"]+)" as (\w+), saying "([^"]+)"$"#)]
 async fn someone_reports(world: &mut Weft, address: String, reason: String, details: String) {
+    let address = super::hosts::scoped_text(world, &address).await;
     let url = format!("{}/report", world.api.clone().expect("the control plane is not running"));
     let body = serde_json::json!({ "address": address, "reason": reason, "details": details }).to_string();
     let answer = tokio::task::spawn_blocking(move || {
@@ -46,7 +47,8 @@ fn the_report_is_refused(world: &mut Weft, text: String) {
 }
 
 #[given(regex = r#"^Web Risk lists "([^"]+)" as social engineering$"#)]
-fn web_risk_lists(world: &mut Weft, url: String) {
+async fn web_risk_lists(world: &mut Weft, url: String) {
+    let url = super::hosts::scoped_text(world, &url).await;
     world
         .reputation
         .as_ref()

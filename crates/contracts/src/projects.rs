@@ -153,7 +153,10 @@ impl ProjectView {
             url: if project.access.private {
                 crate::internal_url(project)
             } else {
-                format!("https://{}", production_host(&project.name, platform_domain))
+                format!(
+                    "https://{}",
+                    production_host(&project.name, &weft_domain::project_scope(&project.id), platform_domain)
+                )
             },
             private: project.access.private,
             freeze: Some(FreezeView {

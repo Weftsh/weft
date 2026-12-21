@@ -104,7 +104,7 @@ async fn checks_production_once_a_minute_however_often_the_loop_runs() {
     let plane = plane(true).await;
     plane.check(&[200]).await;
     plane.check(&[]).await;
-    assert_eq!(*plane.probe.asked.lock().unwrap(), ["https://shop.weft.test/"]);
+    assert_eq!(*plane.probe.asked.lock().unwrap(), ["https://shop-1757ems0.weft.test/"]);
     let view = plane.uptime("shop").await;
     assert_eq!((view["status"].as_str(), view["since"].as_u64()), (Some("up"), Some(TWO)), "{view}");
     assert_eq!((view["answered"].as_u64(), view["checked"].as_u64()), (Some(1), Some(1)));
@@ -121,7 +121,7 @@ async fn tells_the_team_once_when_production_goes_down_and_once_when_it_comes_ba
     assert_eq!(
         plane.told().await,
         [
-            "shop's production is down: 502 from https://shop.weft.test/",
+            "shop's production is down: 502 from https://shop-1757ems0.weft.test/",
             "shop's production is back up after 3 minutes"
         ]
     );

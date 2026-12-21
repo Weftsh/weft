@@ -37,6 +37,7 @@ pub(crate) async fn open_as(
     if let Some(login) = &login {
         world.orgs.insert(login.clone(), orgs.clone());
     }
+    let target = super::hosts::scoped_url(world, target).await;
     let mut browser = browser(world);
     let github = world.github.clone();
     let url = format!("http://{target}");
@@ -87,7 +88,8 @@ fn the_browser_shows(world: &mut Weft, text: String) {
 }
 
 #[then(expr = "the browser is still on {string}")]
-fn still_on(world: &mut Weft, target: String) {
+async fn still_on(world: &mut Weft, target: String) {
+    let target = super::hosts::scoped_url(world, &target).await;
     let page = world.page.as_ref().unwrap();
     assert_eq!(page.url, format!("http://{target}"));
 }
@@ -115,6 +117,7 @@ pub(super) async fn refreshes(world: &mut Weft) {
 async fn link_opened_elsewhere(world: &mut Weft, login: String, target: String) {
     let router = world.router.clone().expect("no server is connected");
     let github = world.github.clone().expect("no GitHub sign-in");
+    let target = super::hosts::scoped_url(world, &target).await;
     let url = format!("http://{target}");
     let page = tokio::task::spawn_blocking(move || {
         let person = AtGitHub { github: &github, id: github_id(&login), login: &login, orgs: &[] };
@@ -131,9 +134,11 @@ async fn link_opened_elsewhere(world: &mut Weft, login: String, target: String) 
 #[when(regex = r#"^that preview's cookie alone is sent to "([^"]+)" from another browser$"#)]
 async fn cookie_sent_elsewhere(world: &mut Weft, target: String) {
     let signed_in = world.browser.take().expect("nobody opened a preview");
+    let from = super::hosts::scoped_host(world, "feature-login--shop.preview.test").await;
+    let target = super::hosts::scoped_url(world, &target).await;
     let to = target.split('/').next().unwrap_or_default().to_owned();
     let mut other = Browser::new().resolving(".preview.test", world.router.as_deref().unwrap());
-    other.take_cookie(&signed_in, "feature-login--shop.preview.test", &to, "weft_preview");
+    other.take_cookie(&signed_in, &from, &to, "weft_preview");
     world.browser = Some(other);
     open(world, &target, None).await;
 }

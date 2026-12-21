@@ -9,7 +9,7 @@ use weft_domain::{
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ProjectStoreError {
-    #[error("{0} is taken: a project's name is its address on the platform, so choose another")]
+    #[error("{0} is taken in this team: choose another name")]
     NameTaken(ProjectSlug),
     #[error("the project store is unavailable: {0}")]
     Unavailable(String),
@@ -26,12 +26,15 @@ pub enum FirewallChanged {
     Made { firewall: Firewall, changed: bool },
 }
 
-/// Projects, unique by name across every team: a name is the project's address (decision 0041).
+/// Projects, unique by name inside a team. Free hosts are `<project>-<scope>.<platform>` (decision 0195), so
+/// two teams may both have `shop`.
 ///
-/// - `create` refuses a project with a name any team's project has, atomically: two creates racing for one
-///   name leave exactly one project.
+/// - `create` refuses a project with a name the same team already has, atomically: two creates racing for one
+///   name in one team leave exactly one project.
 /// - `find` finds a team's project by name; another team's is never found.
-/// - `named` finds a project by name whatever its team, for what serves its address.
+/// - `named` finds one project by name whatever its team (arbitrary if two teams share the name); prefer
+///   `by_scope` for a host's project.
+/// - `by_scope` finds the project whose free-host scope is `scope`, whatever its team.
 /// - `by_id` finds a project by id whatever its team, for what knows only its id (a custom domain, a build).
 /// - `with_repo` lists every team's projects that deploy a repository, by name.
 /// - `list` returns a team's projects sorted by name; `all` every team's, by name, for what serves them all
@@ -58,6 +61,12 @@ pub trait ProjectStore: Send + Sync {
     fn named(
         &self,
         name: &ProjectSlug,
+    ) -> impl Future<Output = Result<Option<Project>, ProjectStoreError>> + Send;
+
+    /// The project whose free-host scope is `scope` (decision 0195).
+    fn by_scope(
+        &self,
+        scope: &str,
     ) -> impl Future<Output = Result<Option<Project>, ProjectStoreError>> + Send;
 
     fn by_id(

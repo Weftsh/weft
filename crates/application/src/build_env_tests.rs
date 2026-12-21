@@ -2,10 +2,22 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
 
-use weft_domain::RepoRef;
+use weft_domain::{
+    BranchLabel, ProjectId, ProjectSlug, RepoRef, preview_host, production_host, project_scope,
+};
 use weft_ports::Fetched;
 
 use super::*;
+
+fn shop_urls(branch: &str) -> weft_domain::DeployUrls {
+    let id = ProjectId::parse("prj_shop").unwrap();
+    let scope = project_scope(&id);
+    let slug = ProjectSlug::parse("shop").unwrap();
+    weft_domain::DeployUrls {
+        branch: preview_host(&BranchLabel::from_branch(branch), &slug, &scope, "preview.weft.app"),
+        production: production_host(&slug, &scope, "weft.app"),
+    }
+}
 
 /// What `branch` of acme/shop's build commands run with, beside `env`.
 fn commands_env(branch: &str, env: &[(&str, &str)]) -> Vec<(String, String)> {
@@ -26,10 +38,7 @@ fn framework_env(
 ) -> Vec<(String, String)> {
     let repo = RepoRef::parse("acme/shop").unwrap();
     let project = BTreeMap::new();
-    let urls = weft_domain::DeployUrls {
-        branch: format!("{}--shop.preview.weft.app", branch.replace('/', "-")),
-        production: "shop.weft.app".to_owned(),
-    };
+    let urls = shop_urls(branch);
     let said = weft_domain::GitHubIds::new(Some(117_716_146), Some("ada"), None);
     let request = BuildRequest {
         repo: &repo,
@@ -90,11 +99,12 @@ fn gives_a_build_the_variables_vercel_gives_its_builds() {
         (values(&env, "VERCEL_PROJECT_ID"), values(&env, "VERCEL_DEPLOYMENT_ID")),
         (vec!["prj_shop"], vec!["rev_1"])
     );
+    let urls = shop_urls("feature/login");
     assert_eq!(
         (values(&env, "VERCEL_URL"), values(&env, "VERCEL_BRANCH_URL")),
-        (vec!["feature-login--shop.preview.weft.app"], vec!["feature-login--shop.preview.weft.app"])
+        (vec![urls.branch.as_str()], vec![urls.branch.as_str()])
     );
-    assert_eq!(values(&env, "VERCEL_PROJECT_PRODUCTION_URL"), ["shop.weft.app"]);
+    assert_eq!(values(&env, "VERCEL_PROJECT_PRODUCTION_URL"), [urls.production.as_str()]);
     assert!(values(&env, "VERCEL_GIT_PREVIOUS_SHA").is_empty(), "the ignoreCommand's alone");
     assert_eq!(
         (values(&env, "VERCEL_GIT_REPO_ID"), values(&env, "VERCEL_GIT_COMMIT_AUTHOR_LOGIN")),
@@ -126,8 +136,9 @@ fn tells_a_build_kept_off_vercel_all_but_that_it_is_on_vercel() {
 #[test]
 fn gives_a_frameworks_build_the_deploys_variables_under_its_prefix() {
     let env = framework_env(Some("nextjs"), "feature/login", false, &[("NEXT_PUBLIC_VERCEL_ENV", "mine")]);
-    assert_eq!(values(&env, "NEXT_PUBLIC_VERCEL_URL"), ["feature-login--shop.preview.weft.app"]);
-    assert_eq!(values(&env, "NEXT_PUBLIC_VERCEL_PROJECT_PRODUCTION_URL"), ["shop.weft.app"]);
+    let urls = shop_urls("feature/login");
+    assert_eq!(values(&env, "NEXT_PUBLIC_VERCEL_URL"), [urls.branch.as_str()]);
+    assert_eq!(values(&env, "NEXT_PUBLIC_VERCEL_PROJECT_PRODUCTION_URL"), [urls.production.as_str()]);
     assert_eq!(values(&env, "NEXT_PUBLIC_VERCEL_GIT_COMMIT_REF"), ["feature/login"]);
     assert_eq!(values(&env, "NEXT_PUBLIC_VERCEL_ENV"), ["mine"], "the project's own, once");
     assert_eq!(values(&env, "TURBO_CI_VENDOR_ENV_KEY"), ["NEXT_PUBLIC_VERCEL_"]);
@@ -142,5 +153,5 @@ fn copies_for_a_nuxt_build_what_vercel_gives_it_while_keeping_it_off_vercel() {
     let env = framework_env(Some("nuxtjs"), "main", true, &[]);
     assert!(values(&env, "VERCEL").is_empty() && values(&env, "VERCEL_ENV").is_empty(), "{env:?}");
     assert_eq!(values(&env, "NUXT_ENV_VERCEL_ENV"), ["production"], "std-env reads no NUXT_ENV_ variable");
-    assert_eq!(values(&env, "NUXT_ENV_VERCEL_URL"), ["main--shop.preview.weft.app"]);
+    assert_eq!(values(&env, "NUXT_ENV_VERCEL_URL"), [shop_urls("main").branch.as_str()]);
 }

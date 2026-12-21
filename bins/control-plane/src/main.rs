@@ -1,21 +1,18 @@
 //! `weft-control-plane`: serve the API until interrupted.
 
-use weft_adapter_cloudflare::Cloudflare;
 use weft_adapter_crypto::{HmacSha256, XChaChaSealer};
 use weft_adapter_fakes::{
     MemoryAccounts, MemoryBypass, MemoryDeployments, MemoryDomains, MemoryEnv, MemoryJobs, MemoryLogs,
     MemoryProjects, MemoryServers,
 };
 use weft_adapter_github::{GitHubAppClient, GitHubOAuth};
-use weft_adapter_nameserver::{Authority, NameServer};
 use weft_adapter_postgres::PgStores;
-use weft_adapter_route53::Route53;
 use weft_adapter_system::{RandomIds, SystemClock};
 use weft_adapter_vercel::VercelApi;
 use weft_adapter_webrisk::WebRisk;
 use weft_control_plane::changes::Changes;
 use weft_control_plane::loops::Loops;
-use weft_control_plane::names::{self, Publisher, Settings};
+use weft_control_plane::names_publish::publish_names;
 use weft_control_plane::secret_keys::SecretKeys;
 use weft_control_plane::stopping::signalled;
 use weft_control_plane::telemetry::Events;
@@ -329,69 +326,4 @@ async fn serve<S: Stores>(state: AppState<S>, config: &Config, telemetry: Events
         anyhow::bail!("{ended}, so the control plane stops, to be started again");
     }
     Ok(())
-}
-
-/// Weft's names in DNS, where the operator says (decision 0050): answered by the control plane itself
-/// (`WEFT_DNS_LISTEN`) or published in their Cloudflare zones (`WEFT_CLOUDFLARE_TOKEN`) or Route 53 hosted
-/// zones (`WEFT_ROUTE53_ACCESS_KEY_ID`), with the loop that
-/// keeps them where apps run. What answers, when the control plane does, is kept until it stops.
-async fn publish_names<S: Stores>(
-    state: &AppState<S>,
-    config: &Config,
-    loops: &mut Loops,
-) -> anyhow::Result<Option<weft_adapter_nameserver::Serving>> {
-    let settings =
-        Settings::from_env(|key| std::env::var(key).ok(), &config.public_url).map_err(anyhow::Error::msg)?;
-    let domains = [config.platform_domain.as_str(), config.previews_domain.as_str()];
-    let Some(settings) = settings else {
-        eprintln!(
-            "app names are not published: set WEFT_DNS_LISTEN to answer for {} and {} here, or WEFT_CLOUDFLARE_TOKEN \
-             or WEFT_ROUTE53_ACCESS_KEY_ID to publish them in their Cloudflare or Route 53 zones",
-            domains[0], domains[1]
-        );
-        return Ok(None);
-    };
-    let (settle, private) = (settings.settle(), settings.private);
-    let also = if private { "; private addresses are published too" } else { "" };
-    match settings.publisher {
-        Publisher::Answer { listen, nameservers } => {
-            let named: Vec<&str> = nameservers.iter().map(String::as_str).collect();
-            let authority =
-                Authority::new(&domains, &named).map_err(|e| anyhow::anyhow!("WEFT_DNS_NAMESERVERS: {e}"))?;
-            let server = NameServer::new(authority);
-            let serving =
-                server.serve(listen).await.map_err(|e| anyhow::anyhow!("WEFT_DNS_LISTEN {listen}: {e}"))?;
-            eprintln!(
-                "app names under {} and {} are answered at {} over UDP and TCP; name servers: {}{also}",
-                domains[0],
-                domains[1],
-                serving.address,
-                nameservers.join(", ")
-            );
-            loops.start("names", names::run(state.clone(), server, private, settle));
-            Ok(Some(serving))
-        }
-        Publisher::Route53 { credentials, api } => {
-            eprintln!(
-                "app names under {} and {} are published in their Route 53 hosted zones{also}",
-                domains[0], domains[1]
-            );
-            loops.start(
-                "names",
-                names::run(state.clone(), Route53::at(&api, credentials, &domains), private, settle),
-            );
-            Ok(None)
-        }
-        Publisher::Cloudflare { token, api } => {
-            eprintln!(
-                "app names under {} and {} are published in their Cloudflare zones{also}",
-                domains[0], domains[1]
-            );
-            loops.start(
-                "names",
-                names::run(state.clone(), Cloudflare::at(&api, &token, &domains), private, settle),
-            );
-            Ok(None)
-        }
-    }
 }

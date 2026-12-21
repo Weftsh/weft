@@ -95,11 +95,12 @@ impl World {
 #[test]
 fn a_domain_under_its_zone_gets_a_cname_to_productions_name_wherever_production_runs() {
     let world = World::default();
-    assert_eq!(world.records("www.shop.example", true), ["CNAME www shop.weft.app"]);
+    let host = format!("shop-{}.weft.app", weft_domain::project_scope(&shop().id));
+    assert_eq!(world.records("www.shop.example", true), [format!("CNAME www {host}")]);
     world.server("srv_a", "95.217.0.1", 0);
     world.place_production("srv_a");
     world.live();
-    assert_eq!(world.records("www.shop.example", true), ["CNAME www shop.weft.app"]);
+    assert_eq!(world.records("www.shop.example", true), [format!("CNAME www {host}")]);
 }
 
 #[test]
@@ -220,7 +221,8 @@ fn an_apex_gets_the_edge_address_while_edge_mode_is_on_wherever_production_runs(
     world.place_production("srv_b");
     world.live();
     assert_eq!(world.records("shop.example", true), ["A @ 95.217.0.50"]);
-    assert_eq!(world.records("www.shop.example", true), ["CNAME www shop.weft.app"], "follows the name");
+    let host = format!("shop-{}.weft.app", weft_domain::project_scope(&shop().id));
+    assert_eq!(world.records("www.shop.example", true), [format!("CNAME www {host}")], "follows the name");
     block_on(world.servers.end_edge(&started.team, started.revision, NOW)).unwrap();
     assert_eq!(world.records("shop.example", true), ["A @ 95.217.0.2"], "turned off");
 }

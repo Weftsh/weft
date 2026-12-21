@@ -5,7 +5,7 @@ $ weft deploy shop --dry-run
 exit 0
 --- stdout
 Would deploy main of shop to production.
-It goes live at https://shop.weft.test when its build is ready.
+It goes live at https://shop-1757ems0.weft.test when its build is ready.
 It would wait: no server yet: connect one, and the build starts on it.
 It gets API_URL.
 Nothing was deployed.

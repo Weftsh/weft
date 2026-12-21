@@ -47,7 +47,10 @@ fn points_a_production_at_its_home_and_each_spread_serving_it_but_no_spread_star
     spread(&world, &shop, "srv_d", &[SpreadEvent::Serve, SpreadEvent::End]);
     let both = ["95.217.0.1", "95.217.0.2"];
     // main's preview name is production's build, so it points where production runs.
-    assert_eq!(world.wanted(false), [entry("main--shop.weft.page", &both), entry("shop.weft.app", &both)]);
+    assert_eq!(
+        world.wanted(false),
+        [entry(&prev("prj_shop", "main", "shop"), &both), entry(&prod("prj_shop", "shop"), &both)]
+    );
 }
 
 #[test]
@@ -58,17 +61,26 @@ fn leaves_out_a_server_quiet_as_long_as_a_failover_waits_and_keeps_the_home_when
     let quiet = failover::FAIL_AFTER.as_millis() as u64;
     world.server("srv_b", "team_a", Some("95.217.0.2"), quiet);
     let home = ["95.217.0.1"];
-    assert_eq!(world.wanted(false), [entry("main--shop.weft.page", &home), entry("shop.weft.app", &home)]);
+    assert_eq!(
+        world.wanted(false),
+        [entry(&prev("prj_shop", "main", "shop"), &home), entry(&prod("prj_shop", "shop"), &home)]
+    );
     world.server("srv_b", "team_a", Some("95.217.0.2"), 0);
     world.server("srv_a", "team_a", Some("95.217.0.1"), quiet);
     let spread_alone = ["95.217.0.2"];
     assert_eq!(
         world.wanted(false),
-        [entry("main--shop.weft.page", &spread_alone), entry("shop.weft.app", &spread_alone)],
+        [
+            entry(&prev("prj_shop", "main", "shop"), &spread_alone),
+            entry(&prod("prj_shop", "shop"), &spread_alone)
+        ],
         "the home has gone quiet, its spread still calls"
     );
     world.server("srv_b", "team_a", Some("95.217.0.2"), quiet);
-    assert_eq!(world.wanted(false), [entry("main--shop.weft.page", &home), entry("shop.weft.app", &home)]);
+    assert_eq!(
+        world.wanted(false),
+        [entry(&prev("prj_shop", "main", "shop"), &home), entry(&prod("prj_shop", "shop"), &home)]
+    );
 }
 
 #[test]
@@ -81,8 +93,8 @@ fn a_preview_points_at_its_own_server_alone_whatever_production_spreads() {
     world.place(&shop, EnvTarget::Preview, "srv_a");
     spread(&world, &shop, "srv_b", &[SpreadEvent::Serve]);
     let zone = world.wanted(false);
-    assert!(zone.contains(&entry("login--shop.weft.page", &["95.217.0.1"])), "{zone:?}");
-    assert!(zone.contains(&entry("shop.weft.app", &["95.217.0.1", "95.217.0.2"])), "{zone:?}");
+    assert!(zone.contains(&entry(&prev("prj_shop", "login", "shop"), &["95.217.0.1"])), "{zone:?}");
+    assert!(zone.contains(&entry(&prod("prj_shop", "shop"), &["95.217.0.1", "95.217.0.2"])), "{zone:?}");
 }
 
 #[test]
@@ -94,14 +106,15 @@ fn a_pass_records_when_the_names_first_left_a_spread_that_was_leaving_when_it_re
         let all = block_on(world.servers.spreads()).unwrap();
         all.into_iter().find(|s| s.server.as_str() == "srv_b").unwrap().left_at
     };
+    let shop_host = prod("prj_shop", "shop");
     block_on(world.names(false).reconcile(NOW)).unwrap();
     assert_eq!(left_at(), None, "serving: the names point at it");
-    assert_eq!(world.dns.addresses("shop.weft.app").len(), 2);
+    assert_eq!(world.dns.addresses(&shop_host).len(), 2);
     let srv_b = ServerId::parse("srv_b").unwrap();
     assert!(block_on(world.servers.advance_spread(&shop, &srv_b, SpreadEvent::End)).unwrap());
     let later = Timestamp::from_millis(NOW.as_millis() + 1_000);
     block_on(world.names(false).reconcile(later)).unwrap();
-    assert_eq!(world.dns.addresses("shop.weft.app"), ["95.217.0.1".parse::<IpAddr>().unwrap()]);
+    assert_eq!(world.dns.addresses(&shop_host), ["95.217.0.1".parse::<IpAddr>().unwrap()]);
     assert_eq!(left_at(), Some(later));
     block_on(world.names(false).reconcile(Timestamp::from_millis(NOW.as_millis() + 2_000))).unwrap();
     assert_eq!(left_at(), Some(later), "the first time is kept");

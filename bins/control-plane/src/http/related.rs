@@ -34,7 +34,7 @@ pub(super) async fn related<S: Stores>(
         .map(|other| {
             let own: Vec<CustomDomain> =
                 domains.iter().filter(|(_, of)| of == &other.id).map(|(domain, _)| domain.clone()).collect();
-            let urls = DeployUrls::of(&other.name, branch, &own, ours);
+            let urls = DeployUrls::of(&other.name, &other.id, branch, &own, ours);
             let mut ready = routed.iter().filter(|routed| routed.project == other.id).flat_map(|r| &r.ready);
             let ready = ready.any(|revision| revision.branch == branch);
             RelatedProject {

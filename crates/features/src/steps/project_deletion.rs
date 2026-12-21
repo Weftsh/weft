@@ -51,7 +51,8 @@ fn nothing_frozen_of(world: &mut Weft, project: String) {
 }
 
 #[then(regex = r#"^it prints JSON saying "([^"]+)" was deleted, with the domain "([^"]+)"$"#)]
-fn json_says_deleted(world: &mut Weft, name: String, domain: String) {
+async fn json_says_deleted(world: &mut Weft, name: String, domain: String) {
+    let domain = super::hosts::scoped_host(world, &domain).await;
     let last = world.last.as_ref().expect("no command ran");
     let json: serde_json::Value =
         serde_json::from_str(&last.stdout).unwrap_or_else(|e| panic!("{e}: {}", last.stdout));

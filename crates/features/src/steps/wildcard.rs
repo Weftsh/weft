@@ -86,6 +86,7 @@ fn the_control_plane_refuses(world: &mut Weft, text: String) {
 /// The handshake is made with the certificate the router holds for the name; a preview asks who is opening it.
 #[then(expr = "{string} answers over HTTPS, asking who is opening it")]
 async fn answers_over_https_asking_for_sign_in(world: &mut Weft, host: String) {
+    let host = super::hosts::scoped_host(world, &host).await;
     let answer = super::https::https_get(world, &host).await;
     assert!(answer.starts_with("HTTP/1.1 401"), "{answer}");
 }

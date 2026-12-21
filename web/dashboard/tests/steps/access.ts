@@ -87,7 +87,10 @@ Then("the API says production of {string} asks for sign-in", async ({ request },
 Then("the link opens the preview of {string} of {string}", async ({ page }, branch: string, name: string) => {
   const text = await page.getByRole("form", { name: "Make a share link" }).locator("pre").innerText();
   const url = new URL(text.trim());
-  expect(url.hostname.startsWith(`${branch.replaceAll("/", "-")}--${name}.`), url.hostname).toBe(true);
+  // Scoped free hosts are `<branch>--<project>-<scope>.…` (decision 0195); unscoped `<branch>--<project>.…` is left for
+  // older fixtures. Either form is the preview of this branch and project.
+  const label = `${branch.replaceAll("/", "-")}--${name}`;
+  expect(url.hostname.startsWith(`${label}.`) || url.hostname.startsWith(`${label}-`), url.hostname).toBe(true);
   expect(url.pathname).toBe("/.weft/share");
   expect(url.searchParams.get("link")).toMatch(/^[0-9a-f]+\.[0-9a-f]+$/);
 });

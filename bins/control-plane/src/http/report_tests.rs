@@ -46,21 +46,21 @@ async fn open() -> Router {
 async fn takes_no_reports_on_a_control_plane_closed_to_sign_up() {
     let app = router(state());
     assert_eq!(page(&app, get("/report")).await.0, StatusCode::NOT_FOUND);
-    let fields = "address=https%3A%2F%2Fshop.weft.test%2F&reason=phishing";
+    let fields = "address=https%3A%2F%2Fshop-1757ems0.weft.test%2F&reason=phishing";
     assert_eq!(page(&app, posted(fields)).await.0, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
 async fn takes_a_report_from_the_form_and_thanks_whoever_sent_it() {
     let app = open().await;
-    let (status, form) = page(&app, get("/report?address=https%3A%2F%2Fshop.weft.test%2Flogin")).await;
+    let (status, form) =
+        page(&app, get("/report?address=https%3A%2F%2Fshop-1757ems0.weft.test%2Flogin")).await;
     assert_eq!(status, StatusCode::OK);
     assert!(
-        form.contains(r#"value="https://shop.weft.test/login""#),
+        form.contains(r#"value="https://shop-1757ems0.weft.test/login""#),
         "the link's address is filled in: {form}"
     );
-    let fields =
-        "address=https%3A%2F%2Fshop.weft.test%2Flogin&reason=phishing&details=My+bank%27s+page&contact=";
+    let fields = "address=https%3A%2F%2Fshop-1757ems0.weft.test%2Flogin&reason=phishing&details=My+bank%27s+page&contact=";
     let (status, thanks) = page(&app, posted(fields)).await;
     assert_eq!(status, StatusCode::OK, "{thanks}");
     assert!(thanks.contains("Thank you"), "{thanks}");
@@ -68,7 +68,7 @@ async fn takes_a_report_from_the_form_and_thanks_whoever_sent_it() {
     let report = &listed["reports"][0];
     assert_eq!(
         (&report["url"], &report["reason"]),
-        (&json!("https://shop.weft.test/login"), &json!("phishing"))
+        (&json!("https://shop-1757ems0.weft.test/login"), &json!("phishing"))
     );
     assert_eq!(
         (&report["details"], &report["contact"]),

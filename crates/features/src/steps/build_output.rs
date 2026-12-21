@@ -47,7 +47,7 @@ fn config(extra: Extra<'_>) -> String {
         ),
         Extra::Conditions => (
             r#"{"src": "^(/.*)$", "has": [{"type": "header", "key": "rsc"}], "dest": "/fn?flight=1"},
-               {"src": "^/whose$", "has": [{"type": "host", "value": "(?<app>[a-z]+)\\.weft\\.test"}], "dest": "/fn?site=$app"},
+               {"src": "^/whose$", "has": [{"type": "host", "value": "(?<app>[a-z]+)-[a-z0-9]{8}\\.weft\\.test"}], "dest": "/fn?site=$app"},
                {"src": "^/members$", "missing": [{"type": "cookie", "key": "session", "value": "[a-z0-9]+"}], "status": 403},
                {"src": "^/odd$", "has": [{"type": "header", "key": "x-odd", "value": "(unclosed"}], "dest": "/fn?odd=1"},
                {"src": "^/named$", "dest": "/fn?name=$SITE_NAME&other=$OTHER", "env": ["SITE_NAME"]},"#
@@ -320,6 +320,7 @@ async fn the_router_answers_with_status_and(world: &mut Weft, url: String, statu
 
 #[then(expr = "the router on that server redirects {string} to {string}")]
 async fn the_router_redirects(world: &mut Weft, url: String, location: String) {
+    let location = super::hosts::scoped_text(world, &location).await;
     let (status, headers, _) = answer(world, &url, &[]).await;
     assert_eq!(status, 307);
     assert_eq!(headers.get("location").and_then(|v| v.to_str().ok()), Some(location.as_str()));

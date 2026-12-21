@@ -49,13 +49,13 @@ function Uptime({ name }: { name: string }) {
 function Header({ project }: { project: Project }) {
   // Which code it is, and where production serves it: an address only once one does.
   return (
-    <div className="grid gap-1">
+    <div className="grid min-w-0 gap-1 overflow-hidden">
       <a href="/" className="text-sm text-muted-foreground hover:text-foreground">
         ← Projects
       </a>
-      <h1 className="break-all font-mono text-2xl font-semibold tracking-tight">{project.name}</h1>
-      <p className="flex flex-wrap gap-x-3 gap-y-1 text-sm text-muted-foreground">
-        <span>
+      <h1 className="min-w-0 break-all font-mono text-2xl font-semibold tracking-tight">{project.name}</h1>
+      <p className="flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-sm text-muted-foreground">
+        <span className="min-w-0 break-all">
           {project.repo}
           {project.root_directory ? ` · ${project.root_directory}` : ""}
         </span>
@@ -63,8 +63,8 @@ function Header({ project }: { project: Project }) {
           // Nothing checks a private project from outside, where it has no address (decision 0167).
           <PrivateAddress url={project.url} />
         ) : project.production ? (
-          <span className="flex flex-wrap items-center gap-2">
-            <a href={project.url} className="break-all text-accent underline-offset-4 hover:underline">
+          <span className="flex min-w-0 flex-wrap items-center gap-2">
+            <a href={project.url} className="min-w-0 break-all text-accent underline-offset-4 hover:underline">
               {project.url.replace(/^https?:\/\//, "")} ↗
             </a>
             <Uptime name={project.name} />
@@ -95,7 +95,8 @@ function Opened({ name, tab, hours }: { name: string; tab: Tab; hours: string | 
     href: projectHref(name, t.id),
   }));
   return (
-    <div className="grid gap-6">
+    // `grid-cols-1` keeps a long free host from widening the page on a phone (decision 0195).
+    <div className="grid grid-cols-1 gap-6">
       <Header project={project.data} />
       {project.data.taken_down ? (
         <Notice tone="error">

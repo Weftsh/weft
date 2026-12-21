@@ -52,7 +52,8 @@ fn what_the_app_said(world: &Weft) -> Value {
 }
 
 #[then(regex = r#"^the app was told (\S+) opened "([^"]+)", for a minute, signed with its key$"#)]
-fn the_app_was_told(world: &mut Weft, login: String, host: String) {
+async fn the_app_was_told(world: &mut Weft, login: String, host: String) {
+    let host = super::hosts::scoped_host(world, &host).await;
     let said = what_the_app_said(world);
     let token = said["identity"].as_str().unwrap_or_else(|| panic!("the app was told nobody: {said}"));
     let jwk: Value = serde_json::from_str(said["key"].as_str().expect("the app was given no key")).unwrap();
@@ -76,6 +77,7 @@ fn made_up(login: &str, host: &str) -> String {
 #[when(regex = r#"^an agent opens "([^"]+)" with the bypass token, saying it is "([^"]+)"$"#)]
 async fn an_agent_says_who(world: &mut Weft, url: String, login: String) {
     let token = super::bypass::created(world).0;
+    let url = super::hosts::scoped_url(world, &url).await;
     let host = url.split('/').next().unwrap_or_default();
     let forged = made_up(&login, host);
     let headers = [("x-weft-protection-bypass", token.as_str()), ("x-weft-identity", forged.as_str())];
@@ -84,6 +86,7 @@ async fn an_agent_says_who(world: &mut Weft, url: String, login: String) {
 
 #[when(regex = r#"^a visitor opens "([^"]+)" saying it is "([^"]+)"$"#)]
 async fn a_visitor_says_who(world: &mut Weft, url: String, login: String) {
+    let url = super::hosts::scoped_url(world, &url).await;
     let forged = made_up(&login, url.split('/').next().unwrap_or_default());
     world.answer = Some(through_the_router_with(world, &url, &[("x-weft-identity", &forged)]).await);
 }

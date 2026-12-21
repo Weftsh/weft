@@ -9,10 +9,10 @@ pub use crate::stripe_settings::StripeSettings;
 #[derive(Clone, PartialEq, Eq)]
 pub struct Config {
     pub listen: SocketAddr,
-    /// Production URLs are `https://<project>.<platform_domain>`.
+    /// Production URLs: `https://<project>-<scope>.<platform_domain>` (`weft.cx` hosted; never `weft.sh`).
     pub platform_domain: String,
-    /// Preview URLs are `https://<branch>--<project>.<previews_domain>`; a domain of its own, on the Public
-    /// Suffix List in production, so previews can never share cookies with anything else.
+    /// Preview URLs are `https://<branch>--<project>-<scope>.<previews_domain>`; a domain of its own, on the
+    /// Public Suffix List in production, so previews can never share cookies with anything else.
     pub previews_domain: String,
     /// The bearer token every API client must send.
     pub token: String,

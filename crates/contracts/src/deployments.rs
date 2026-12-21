@@ -192,10 +192,11 @@ pub fn url_of(project: &Project, branch: &str, production: bool, domains: &Domai
     if project.access.private {
         return internal_url(project);
     }
+    let scope = weft_domain::project_scope(&project.id);
     let host = if production {
-        production_host(&project.name, &domains.platform)
+        production_host(&project.name, &scope, &domains.platform)
     } else {
-        preview_host(&BranchLabel::from_branch(branch), &project.name, &domains.previews)
+        preview_host(&BranchLabel::from_branch(branch), &project.name, &scope, &domains.previews)
     };
     format!("https://{host}")
 }

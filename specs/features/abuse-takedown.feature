@@ -45,7 +45,7 @@ Feature: Hosted abuse controls: a report link, reputation checks on new apps, an
     Given someone reported "https://shop.weft.test/login" as phishing, saying "A copy of my bank's sign-in page"
     And I ran `weft abuse takedown shop --reason "Phishing for a bank's customers"`
     When I run `weft abuse`
-    Then it does not print "https://shop.weft.test/login"
+    Then it does not print "https://shop-1757ems0.weft.test/login"
     And it prints "Phishing for a bank's customers"
 
   Scenario: A project taken down cannot be deployed

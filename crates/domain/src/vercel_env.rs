@@ -28,14 +28,22 @@ pub struct DeployUrls {
 
 impl DeployUrls {
     /// The addresses of a deploy of `branch` of `project`, which has `domains` of its own.
-    pub fn of(project: &ProjectSlug, branch: &str, domains: &[CustomDomain], ours: OurDomains<'_>) -> Self {
+    pub fn of(
+        project: &ProjectSlug,
+        id: &crate::ids::ProjectId,
+        branch: &str,
+        domains: &[CustomDomain],
+        ours: OurDomains<'_>,
+    ) -> Self {
+        let scope = crate::names::project_scope(id);
         let shortest = domains
             .iter()
             .map(CustomDomain::as_str)
             .min_by(|a, b| a.len().cmp(&b.len()).then_with(|| a.cmp(b)));
         Self {
-            branch: preview_host(&BranchLabel::from_branch(branch), project, ours.previews),
-            production: shortest.map_or_else(|| production_host(project, ours.platform), ToOwned::to_owned),
+            branch: preview_host(&BranchLabel::from_branch(branch), project, &scope, ours.previews),
+            production: shortest
+                .map_or_else(|| production_host(project, &scope, ours.platform), ToOwned::to_owned),
         }
     }
 }

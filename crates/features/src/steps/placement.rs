@@ -109,6 +109,7 @@ async fn the_routing_table_has_no_route_for(world: &mut Weft, host: String) {
 
 #[then(expr = "the routes for {word} send nothing to {word}")]
 async fn the_routes_for_send_nothing_to(world: &mut Weft, server: String, host: String) {
+    let host = super::hosts::scoped_host(world, &host).await;
     let body = agent_call(world, "GET", format!("/v1/agent/routes?server={server}"), None).await;
     let table: RoutingTable = serde_json::from_str(&body).unwrap();
     assert!(table.routes.iter().all(|route| route.host != host), "{body}");

@@ -87,9 +87,9 @@ const PAGES: readonly { id: Page; label: string; href: string }[] = [
 function Header({ login, signedIn, page }: { login?: string | undefined; signedIn: boolean; page: Page }) {
   return (
     <header className="border-b border-border bg-card">
-      <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-3 px-4">
-        <nav aria-label="Main" className="flex min-w-0 items-center gap-5">
-          <a href="/" className="flex items-center gap-2 font-semibold tracking-tight">
+      <div className="mx-auto flex h-14 min-w-0 max-w-5xl items-center justify-between gap-3 overflow-hidden px-4">
+        <nav aria-label="Main" className="flex min-w-0 items-center gap-3 sm:gap-5">
+          <a href="/" className="flex shrink-0 items-center gap-2 font-semibold tracking-tight">
             <span aria-hidden="true" className="inline-block size-3 rotate-45 rounded-[2px] bg-accent" />
             Weft
           </a>
@@ -99,7 +99,7 @@ function Header({ login, signedIn, page }: { login?: string | undefined; signedI
                   key={link.id}
                   href={link.href}
                   aria-current={link.id === page ? "page" : undefined}
-                  className="text-sm text-muted-foreground hover:text-foreground aria-[current=page]:font-medium aria-[current=page]:text-foreground"
+                  className="truncate text-sm text-muted-foreground hover:text-foreground aria-[current=page]:font-medium aria-[current=page]:text-foreground"
                 >
                   {link.label}
                 </a>
@@ -107,7 +107,7 @@ function Header({ login, signedIn, page }: { login?: string | undefined; signedI
             : null}
         </nav>
         {signedIn ? (
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 shrink-0 items-center gap-2">
             {/* On a phone the header's links come first: who is signed in shows from the small breakpoint up. */}
             {login ? <span className="hidden truncate text-sm text-muted-foreground sm:inline">{login}</span> : null}
             <SignOut />
@@ -128,7 +128,7 @@ export function Shell({ children, page = "projects" }: { children: (me: WhoAmI) 
       <AgentBridge />
       <Navigation />
       <Header login={session.state === "member" ? session.me.login : undefined} signedIn={signedIn} page={page} />
-      <main className="mx-auto max-w-5xl px-4 py-8">
+      <main className="mx-auto min-w-0 max-w-5xl overflow-x-clip px-4 py-8">
         {session.state === "loading" ? (
           <p aria-busy="true" className="text-sm text-muted-foreground">
             Loading…
@@ -149,7 +149,7 @@ export function Shell({ children, page = "projects" }: { children: (me: WhoAmI) 
         {session.state === "member" ? children(session.me) : null}
       </main>
       {session.state === "member" ? (
-        <footer className="mx-auto flex max-w-5xl justify-end px-4 pb-8">
+        <footer className="mx-auto flex min-w-0 max-w-5xl justify-end overflow-hidden px-4 pb-8">
           <Button type="button" variant="ghost" size="sm" onClick={() => setFeedbackOpen(true)}>
             Feedback
           </Button>

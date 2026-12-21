@@ -1,7 +1,7 @@
 //! Reports of abuse and takedowns (decision 0089): an address someone reported, read back to the project it is
 //! about, what was reported, and what a project taken down says to its team.
 
-use crate::hostname::{OurDomains, PreviewLabel};
+use crate::hostname::{OurDomains, PreviewLabel, ProductionLabel};
 use crate::ids::{ProjectId, TeamId};
 use crate::names::ProjectSlug;
 use crate::time::Timestamp;
@@ -94,19 +94,21 @@ pub fn reported_address(raw: &str) -> Result<ReportedAddress, ReportError> {
     Ok(ReportedAddress { url, host: host.to_owned() })
 }
 
-/// The project a name on Weft's own domains belongs to: `<project>.<platform>` or `<branch>--<project>.<previews>`.
-/// A custom domain is looked up among the projects' own; anything else belongs to none.
-pub fn project_named_by(host: &str, ours: OurDomains<'_>) -> Option<ProjectSlug> {
+/// The project a name on Weft's own domains belongs to, by its scope: `<project>-<scope>.<platform>` or
+/// `<branch>--<project>-<scope>.<previews>` (decision 0195). A custom domain is looked up among the projects'
+/// own; anything else belongs to none. The scope alone identifies the project; the name is for people.
+pub fn project_scoped_by(host: &str, ours: OurDomains<'_>) -> Option<(ProjectSlug, String)> {
     if let Some(label) = PreviewLabel::from_host(host, ours.previews) {
-        return Some(label.project);
+        return Some((label.project, label.scope));
     }
-    let host = host.trim_end_matches('.').to_ascii_lowercase();
-    let label =
-        host.strip_suffix(&ours.platform.trim_end_matches('.').to_ascii_lowercase())?.strip_suffix('.')?;
-    if label.contains('.') {
-        return None;
-    }
-    ProjectSlug::parse(label).ok()
+    let label = ProductionLabel::from_host(host, ours.platform)?;
+    Some((label.project, label.scope))
+}
+
+/// The project name a Weft host carries, when the host is one of ours. Prefer [`project_scoped_by`] when
+/// looking the project up: two teams may share a name.
+pub fn project_named_by(host: &str, ours: OurDomains<'_>) -> Option<ProjectSlug> {
+    project_scoped_by(host, ours).map(|(project, _)| project)
 }
 
 /// What a reporter said of it, trimmed, within [`DETAILS_MAX`].

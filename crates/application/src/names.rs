@@ -171,7 +171,7 @@ where
             let revisions = self.deployments.revisions(&project.id).await?;
             let alias = self.deployments.alias(&project.id).await?;
             let team = servers.get(&project.team).map_or(&[][..], Vec::as_slice);
-            for name in app_names(&project.name, alias.current(), &revisions, self.domains) {
+            for name in app_names(&project.name, &project.id, alias.current(), &revisions, self.domains) {
                 let at = match edges.get(&project.team) {
                     Some(edge) => BTreeSet::from([*edge]),
                     None => named_at(team, &placements, &spreads, &project.id, name.runs_as, now),

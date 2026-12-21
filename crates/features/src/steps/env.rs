@@ -16,6 +16,7 @@ async fn the_listing_shows(world: &mut Weft, command: String, name: String, envi
 
 #[then(regex = r#"^`(weft env pull [^`]+)` prints "([^"]+)"$"#)]
 async fn pull_prints(world: &mut Weft, command: String, line: String) {
+    let line = super::hosts::scoped_text(world, &line).await;
     let outcome = weft(world, &command, TOKEN).await;
     assert!(outcome.stdout.lines().any(|l| l == line), "no line {line:?} in: {}", outcome.stdout);
 }

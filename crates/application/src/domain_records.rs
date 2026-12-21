@@ -52,7 +52,10 @@ impl<D: DeploymentStore, S: ServerStore + MoveStore + EdgeStore> DomainRecords<'
         now: Timestamp,
     ) -> Result<(String, BTreeSet<IpAddr>), DomainsError> {
         let reached = self.production_reached_at(project, now).await?;
-        Ok((production_host(&project.name, self.platform_domain), reached))
+        Ok((
+            production_host(&project.name, &weft_domain::project_scope(&project.id), self.platform_domain),
+            reached,
+        ))
     }
 
     /// Production's own name, whether Weft publishes it, and the addresses production is reached at: where a custom
@@ -75,7 +78,8 @@ impl<D: DeploymentStore, S: ServerStore + MoveStore + EdgeStore> DomainRecords<'
         domains: Vec<CustomDomain>,
         to: Option<IpAddr>,
     ) -> Vec<(CustomDomain, Vec<DnsRecord>)> {
-        let host = production_host(&project.name, self.platform_domain);
+        let host =
+            production_host(&project.name, &weft_domain::project_scope(&project.id), self.platform_domain);
         let reached: BTreeSet<IpAddr> = to.into_iter().collect();
         let production = Production { host: &host, published: self.published, addresses: &reached };
         domains

@@ -1,5 +1,7 @@
 //! The deploys a project's own rules skip (decision 0068), through `run_build`.
 
+use weft_domain::{BranchLabel, ProjectId, ProjectSlug, preview_host, project_scope};
+
 use super::*;
 
 /// Builds `branch` of acme/shop, as a push would start it when `pushed`.
@@ -8,8 +10,14 @@ fn deploy(source: &FixtureSource, runner: &ScriptedRunner, branch: &str, pushed:
     let repo = RepoRef::parse("acme/shop").unwrap();
     let env =
         BTreeMap::from([("VERCEL_ENV".to_owned(), "mine".to_owned()), ("API".to_owned(), "x".to_owned())]);
+    let id = ProjectId::parse("prj_shop").unwrap();
     let urls = weft_domain::DeployUrls {
-        branch: "feature-login--shop.preview.weft.app".to_owned(),
+        branch: preview_host(
+            &BranchLabel::from_branch("feature/login"),
+            &ProjectSlug::parse("shop").unwrap(),
+            &project_scope(&id),
+            "preview.weft.app",
+        ),
         production: "shop.example".to_owned(),
     };
     let said = weft_domain::GitHubIds::new(Some(117_716_146), Some("ada"), None);
@@ -116,7 +124,14 @@ fn gives_the_ignore_command_what_vercel_gives_it_and_the_projects_variables() {
         (vec!["117716146"], vec!["ada"], vec![""]),
         "what GitHub said of the push (decision 0142)"
     );
-    assert_eq!(value("VERCEL_URL"), ["feature-login--shop.preview.weft.app"]);
+    let id = ProjectId::parse("prj_shop").unwrap();
+    let preview = preview_host(
+        &BranchLabel::from_branch("feature/login"),
+        &ProjectSlug::parse("shop").unwrap(),
+        &project_scope(&id),
+        "preview.weft.app",
+    );
+    assert_eq!(value("VERCEL_URL"), [preview.as_str()]);
     assert_eq!(
         (value("VERCEL_PROJECT_ID"), value("VERCEL_DEPLOYMENT_ID")),
         (vec!["prj_shop"], vec!["rev_1"])

@@ -5,7 +5,7 @@ $ weft projects list
 exit 0
 --- stdout
 NAME  REPO       URL
-blog  acme/blog  https://blog.weft.test
-shop  acme/shop  https://shop.weft.test
+blog  acme/blog  https://blog-26usdws0.weft.test
+shop  acme/shop  https://shop-1757ems0.weft.test
 --- stderr
 (nothing)

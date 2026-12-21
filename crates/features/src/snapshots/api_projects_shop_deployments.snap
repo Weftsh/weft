@@ -43,7 +43,7 @@ GET /v1/projects/shop/deployments
       ],
       "title": "Deploy feature/login"
     },
-    "url": "https://feature-login--shop.preview.test",
+    "url": "https://feature-login--shop-1757ems0.preview.test",
     "waits": "no server yet: connect one, and the build starts on it"
   },
   {
@@ -85,7 +85,7 @@ GET /v1/projects/shop/deployments
       ],
       "title": "Deploy main"
     },
-    "url": "https://main--shop.preview.test",
+    "url": "https://main--shop-1757ems0.preview.test",
     "waits": "no server yet: connect one, and the build starts on it"
   }
 ]

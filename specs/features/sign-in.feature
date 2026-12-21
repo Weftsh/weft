@@ -29,13 +29,14 @@ Feature: Signing in with GitHub
     Then the browser is told "not a member of this team"
     And `weft login` fails, saying "monalisa is not a member"
 
-  Scenario: A member of another team never sees this team's projects, nor takes their names
+  Scenario: A member of another team never sees this team's projects, and may reuse the name on a host of its own
     Given I ran `weft projects create shop --repo acme/shop`
     And octocat is a member of another team
     And octocat ran `weft login` and signed in with GitHub in the browser
     Then `weft projects list` with their saved token does not say "shop"
     And `weft projects get shop` with their saved token fails with exit code 5
-    And `weft projects create shop --repo other/shop` with their saved token fails with exit code 6
+    And `weft projects create shop --repo other/shop` with their saved token succeeds
+    And their "shop" and this team's "shop" have different free hosts
 
   Scenario: A member of another team never sees this team's servers, nor labels or diagnoses them
     Given I ran `weft servers connect 203.0.113.7`

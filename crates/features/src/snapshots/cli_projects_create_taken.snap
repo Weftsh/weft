@@ -6,4 +6,4 @@ exit 6
 --- stdout
 (nothing)
 --- stderr
-error: shop is taken: a project's name is its address on the platform, so pick another
+error: shop is taken in this team: pick another name

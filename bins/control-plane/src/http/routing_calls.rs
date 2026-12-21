@@ -79,7 +79,7 @@ fn apps_of(
     ours: OurDomains<'_>,
 ) -> Vec<InternalApp> {
     let mut apps: Vec<InternalApp> = Vec::new();
-    for name in app_names(&project.name, list.production.as_ref(), &list.ready, ours) {
+    for name in app_names(&project.name, &project.id, list.production.as_ref(), &list.ready, ours) {
         let revision = name.revision.to_string();
         if apps.iter().any(|app| app.revision == revision) {
             continue;

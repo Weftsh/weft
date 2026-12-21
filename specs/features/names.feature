@@ -1,8 +1,9 @@
 Feature: Every app's name resolves to the server that runs it
-  An app's production name and each branch's preview name resolve to the server that runs them, with no DNS
-  for anyone to set up: the control plane answers for Weft's domains itself (`WEFT_DNS_LISTEN`), and the
-  operator points the domains' name servers at it once. It answers for nothing else, never looks anything up
-  for anyone, and publishes only addresses on the public internet.
+  An app's production name (`<project>-<scope>.…`) and each branch's preview name resolve to the server that
+  runs them, with no DNS for anyone to set up: the control plane answers for Weft's domains itself
+  (`WEFT_DNS_LISTEN`), or publishes the same names in Cloudflare, Route 53 or DigitalOcean Domains, and the
+  operator points the domains' name servers at that place once. It answers for nothing else, never looks
+  anything up for anyone, and publishes only addresses on the public internet (decision 0195).
 
   Background:
     Given the control plane is running

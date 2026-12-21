@@ -30,10 +30,10 @@ async fn tells_routers_when_each_environment_freezes_and_custom_domains_freeze_w
     );
     let (_, table) = call(&app, Method::GET, "/v1/agent/routes", None, Some(AGENT_TOKEN)).await;
     let expected = [
-        ("shop.weft.test", Some(1800)),
-        ("feature-login--shop.preview.test", None),
+        ("shop-1757ems0.weft.test", Some(1800)),
+        ("feature-login--shop-1757ems0.preview.test", None),
         // Production's own build, at its branch's preview name: one process, so production's policy holds.
-        ("main--shop.preview.test", Some(1800)),
+        ("main--shop-1757ems0.preview.test", Some(1800)),
         // A custom domain with no limit would keep production on: the router freezes an app only when every
         // host it answers on lets it.
         ("shop.example.com", Some(1800)),

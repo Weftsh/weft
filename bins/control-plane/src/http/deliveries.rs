@@ -141,7 +141,7 @@ fn assigned<S: Stores>(
     Some(AssignedDelivery {
         job: job.id.to_string(),
         project: name.to_string(),
-        host: production_host(name, &state.domains.platform),
+        host: production_host(name, &weft_domain::project_scope(&job.project), &state.domains.platform),
         path: job.path.as_str().to_owned(),
         payload: job.payload.clone(),
         attempt: job.delivery.attempts,

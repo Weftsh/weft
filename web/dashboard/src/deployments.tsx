@@ -118,7 +118,7 @@ function Row({ name, deployment, address, isPrivate, jobs, move }: RowProps) {
   const [runDetails, setRunDetails] = useState(false);
   const openBuildOutput = useRef<(() => void) | undefined>(undefined);
   return (
-    <li className="grid gap-2 px-4 py-3 sm:grid-cols-[1fr_auto] sm:items-center sm:gap-4">
+    <li className="grid min-w-0 grid-cols-1 gap-2 overflow-hidden px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-4">
       <div className="grid min-w-0 gap-1">
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <Status deployment={deployment} />
@@ -134,7 +134,10 @@ function Row({ name, deployment, address, isPrivate, jobs, move }: RowProps) {
         </p>
         {address && isPrivate ? <PrivateAddress url={address} /> : null}
         {address && !isPrivate ? (
-          <a href={address} className="truncate text-sm text-accent underline-offset-4 hover:underline">
+          <a
+            href={address}
+            className="min-w-0 max-w-full truncate text-sm text-accent underline-offset-4 hover:underline"
+          >
             {address.replace(/^https?:\/\//, "")} ↗
           </a>
         ) : null}
@@ -246,7 +249,7 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
     </h2>
   );
   return (
-    <section aria-labelledby="deployments-heading" className="grid gap-3">
+    <section aria-labelledby="deployments-heading" className="grid min-w-0 grid-cols-1 gap-3 overflow-hidden">
       {/* A project taken down is refused every deploy (decision 0089): no button offers one. */}
       {project.taken_down ? (
         heading
@@ -283,7 +286,10 @@ export function Deployments({ project, onProductionMoved }: { project: Project; 
         </Card>
       ) : null}
       {data?.length ? (
-        <ul aria-label="Deployments" className="divide-y divide-border rounded-lg border border-border bg-card">
+        <ul
+          aria-label="Deployments"
+          className="min-w-0 divide-y divide-border overflow-hidden rounded-lg border border-border bg-card"
+        >
           {data.map((deployment) => (
             <Row
               key={deployment.id}

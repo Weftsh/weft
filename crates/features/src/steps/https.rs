@@ -65,6 +65,7 @@ async fn get(world: &Weft, host: &str, got: &mut Vec<u8>, stage: &mut &'static s
 
 #[then(expr = "{string} answers over HTTPS with {string}")]
 async fn answers_over_https(world: &mut Weft, host: String, body: String) {
+    let host = super::hosts::scoped_host(world, &host).await;
     let answer = https_get(world, &host).await;
     assert!(answer.starts_with("HTTP/1.1 200") && answer.trim_end().ends_with(&body), "{answer}");
 }
@@ -73,6 +74,8 @@ async fn answers_over_https(world: &mut Weft, host: String, body: String) {
 async fn plain_http_is_sent(world: &mut Weft, url: String, to: String) {
     use tower::ServiceExt;
 
+    let url = super::hosts::scoped_url(world, &url).await;
+    let to = super::hosts::scoped_url(world, &to).await;
     let (host, path) = url.split_once('/').map(|(h, p)| (h, format!("/{p}"))).unwrap();
     let request = axum::http::Request::builder()
         .uri(path)
@@ -87,6 +90,7 @@ async fn plain_http_is_sent(world: &mut Weft, url: String, to: String) {
 
 #[then(expr = "{string} answers over HTTPS telling the browser to use HTTPS alone there for two years")]
 async fn tells_the_browser_to_use_https_alone(world: &mut Weft, host: String) {
+    let host = super::hosts::scoped_host(world, &host).await;
     let answer = https_get(world, &host).await;
     let head = answer.split("\r\n\r\n").next().unwrap_or_default();
     let told: Vec<&str> = head
@@ -103,6 +107,7 @@ async fn tells_the_browser_to_use_https_alone(world: &mut Weft, host: String) {
 async fn plain_http_tells_nothing(world: &mut Weft, url: String) {
     use tower::ServiceExt;
 
+    let url = super::hosts::scoped_url(world, &url).await;
     let (host, path) = url.split_once('/').map(|(h, p)| (h, format!("/{p}"))).unwrap();
     let request = axum::http::Request::builder()
         .uri(path)
@@ -115,6 +120,7 @@ async fn plain_http_tells_nothing(world: &mut Weft, url: String) {
 }
 
 #[then(expr = "the authority was asked for {string} and nothing else")]
-fn asked_only_for(world: &mut Weft, host: String) {
+async fn asked_only_for(world: &mut Weft, host: String) {
+    let host = super::hosts::scoped_host(world, &host).await;
     assert_eq!(world.authority.as_ref().unwrap().issued(), [host]);
 }

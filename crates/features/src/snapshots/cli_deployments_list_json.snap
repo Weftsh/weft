@@ -10,7 +10,7 @@ exit 0
     "branch": "feature/login",
     "status": "building",
     "production": false,
-    "url": "https://feature-login--shop.preview.test",
+    "url": "https://feature-login--shop-1757ems0.preview.test",
     "created_at": 1000,
     "waits": "no server yet: connect one, and the build starts on it",
     "timeline": {
@@ -52,7 +52,7 @@ exit 0
     "branch": "main",
     "status": "building",
     "production": false,
-    "url": "https://main--shop.preview.test",
+    "url": "https://main--shop-1757ems0.preview.test",
     "created_at": 1000,
     "waits": "no server yet: connect one, and the build starts on it",
     "timeline": {

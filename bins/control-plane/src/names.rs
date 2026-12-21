@@ -8,7 +8,9 @@ use weft_application::{Names, NamesError, Pass};
 use weft_domain::OurDomains;
 use weft_ports::Dns;
 
-pub use crate::names_settings::{CLOUDFLARE_SETTLE, Publisher, ROUTE53_SETTLE, Settings};
+pub use crate::names_settings::{
+    CLOUDFLARE_SETTLE, DIGITALOCEAN_SETTLE, Publisher, ROUTE53_SETTLE, Settings,
+};
 use crate::state::{AppState, Stores};
 
 /// How often the zone is brought up to date when nothing announces a change: what a server going quiet, which

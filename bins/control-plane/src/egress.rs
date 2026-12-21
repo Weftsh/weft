@@ -49,6 +49,9 @@ pub fn reaches(config: &Config, relay: Option<&str>, get: &impl Fn(&str) -> Opti
             crate::names_settings::Publisher::Route53 { api, .. } => {
                 add(&mut found, &api, "Weft's names in Route 53");
             }
+            crate::names_settings::Publisher::DigitalOcean { api, .. } => {
+                add(&mut found, &api, "Weft's names in DigitalOcean Domains");
+            }
             crate::names_settings::Publisher::Answer { .. } => {}
         }
     }

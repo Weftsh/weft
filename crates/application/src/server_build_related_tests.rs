@@ -4,18 +4,23 @@
 
 use std::cell::RefCell;
 
-use weft_domain::RelatedProject;
+use weft_domain::{
+    BranchLabel, ProjectId, ProjectSlug, RelatedProject, preview_host, production_host, project_scope,
+};
 
 use super::*;
 
 /// api, another project of acme/shop's team, with a preview of `feature/cart` ready.
 fn api() -> RelatedProject {
+    let id = ProjectId::parse("prj_api").unwrap();
+    let scope = project_scope(&id);
+    let slug = ProjectSlug::parse("api").unwrap();
     RelatedProject {
         id: "prj_api".to_owned(),
         name: "api".to_owned(),
         imported_from: Some("prj_vercel_api".to_owned()),
-        production: "api.weft.test".to_owned(),
-        preview: Some("feature-cart--api.preview.test".to_owned()),
+        production: production_host(&slug, &scope, "weft.test"),
+        preview: Some(preview_host(&BranchLabel::from_branch("feature/cart"), &slug, &scope, "preview.test")),
     }
 }
 
@@ -84,16 +89,18 @@ fn tells_the_build_where_the_projects_it_names_are_reached_as_vercel_does() {
     let config =
         r#"{"buildCommand": "make", "ignoreCommand": "exit 1", "relatedProjects": ["prj_vercel_api"]}"#;
     runner.fail_when("exit 1", "");
-    let (outcome, said) = build(config, Some(&[api()]), &runner);
+    let related = api();
+    let (outcome, said) = build(config, Some(std::slice::from_ref(&related)), &runner);
     assert_eq!(outcome.result, Ok(()));
-    let expected = concat!(
-        r#"[{"project":{"id":"prj_api","name":"api"},"production":{"alias":"api.weft.test"},"#,
-        r#""preview":{"branch":"feature-cart--api.preview.test"}}]"#
+    let expected = format!(
+        r#"[{{"project":{{"id":"prj_api","name":"api"}},"production":{{"alias":"{}"}},"preview":{{"branch":"{}"}}}}]"#,
+        related.production,
+        related.preview.as_deref().unwrap()
     );
     for env in runner.env() {
         assert_eq!(
             told(&env, "VERCEL_RELATED_PROJECTS"),
-            [expected],
+            [expected.as_str()],
             "the ignoreCommand and the build alike"
         );
     }

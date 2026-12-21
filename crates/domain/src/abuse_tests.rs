@@ -1,4 +1,5 @@
 use super::*;
+use crate::names::project_scope;
 
 const OURS: OurDomains<'static> = OurDomains { platform: "weft.app", previews: "weft.dev" };
 
@@ -39,15 +40,22 @@ fn refuses_what_is_not_a_web_address() {
 }
 
 #[test]
-fn reads_which_project_a_name_on_our_domains_belongs_to() {
+fn reads_which_project_a_scoped_name_on_our_domains_belongs_to() {
+    let scope = project_scope(&ProjectId::parse("prj_1").unwrap());
     let named = |host: &str| project_named_by(host, OURS).map(|slug| slug.as_str().to_owned());
-    assert_eq!(named("shop.weft.app"), Some("shop".to_owned()));
-    assert_eq!(named("SHOP.weft.app."), Some("shop".to_owned()));
-    assert_eq!(named("fix-login--shop.weft.dev"), Some("shop".to_owned()));
+    let scoped =
+        |host: &str| project_scoped_by(host, OURS).map(|(slug, scope)| (slug.as_str().to_owned(), scope));
+    assert_eq!(named(&format!("shop-{scope}.weft.app")), Some("shop".to_owned()));
+    assert_eq!(scoped(&format!("SHOP-{scope}.weft.app.")), Some(("shop".to_owned(), scope.clone())));
+    assert_eq!(
+        scoped(&format!("fix-login--shop-{scope}.weft.dev")),
+        Some(("shop".to_owned(), scope.clone()))
+    );
+    assert_eq!(named("shop.weft.app"), None, "a host without a scope is not ours");
     assert_eq!(named("weft.app"), None);
-    assert_eq!(named("a.shop.weft.app"), None);
+    assert_eq!(named(&format!("a.shop-{scope}.weft.app")), None);
     assert_eq!(named("shop.example.com"), None);
-    assert_eq!(named("shop.weft.dev"), None, "a preview name always names its branch");
+    assert_eq!(named(&format!("shop-{scope}.weft.dev")), None, "a preview name always names its branch");
 }
 
 #[test]

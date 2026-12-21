@@ -213,7 +213,8 @@ fn the_command_fails_with(world: &mut Weft, code: i32) {
 }
 
 #[then(expr = "it prints {string}")]
-fn it_prints(world: &mut Weft, text: String) {
+async fn it_prints(world: &mut Weft, text: String) {
+    let text = super::hosts::scoped_text(world, &text).await;
     let last = world.last();
     assert!(
         last.stdout.contains(&text),
@@ -223,20 +224,26 @@ fn it_prints(world: &mut Weft, text: String) {
         last.stderr
     );
 }
+
+/// Leaves `text` unscoped on purpose: scenarios that name an old free host (e.g. `shop.weft.test`) assert the
+/// CLI never prints that form once hosts are scoped (decision 0195). Rewriting would turn the check into
+/// "does not print the URL it just printed".
 #[then(expr = "it does not print {string}")]
 fn it_does_not_print(world: &mut Weft, text: String) {
     assert!(!world.last().stdout.contains(&text), "stdout has {text:?}: {}", world.last().stdout);
 }
 
 #[then(expr = "it fails with {string}")]
-fn it_fails_with(world: &mut Weft, text: String) {
+async fn it_fails_with(world: &mut Weft, text: String) {
+    let text = super::hosts::scoped_text(world, &text).await;
     let last = world.last();
     assert_ne!(last.code, 0, "it did not fail: {}", last.stdout);
     assert!(last.stderr.contains(&text), "stderr lacks {text:?}: {}", last.stderr);
 }
 
 #[then(expr = "it says {string}")]
-fn it_says(world: &mut Weft, text: String) {
+async fn it_says(world: &mut Weft, text: String) {
+    let text = super::hosts::scoped_text(world, &text).await;
     assert!(world.last().stderr.contains(&text), "stderr lacks {text:?}: {}", world.last().stderr);
 }
 

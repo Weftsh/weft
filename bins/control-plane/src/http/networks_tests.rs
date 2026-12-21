@@ -149,8 +149,14 @@ async fn hands_routers_a_private_projects_routes_apart_with_the_networks_that_re
     let (status, _) = authed(&app, Method::PUT, "/v1/projects/api/access/private", Some(on)).await;
     assert_eq!(status, StatusCode::OK);
     let (_, table) = call(&app, Method::GET, "/v1/agent/routes", None, Some(AGENT_TOKEN)).await;
-    assert_eq!(hosts(&table["routes"]), ["web.weft.test", "main--web.preview.test"], "{table}");
-    assert_eq!(hosts(&table["private"]), ["api.weft.test", "main--api.preview.test"]);
+    let routes = hosts(&table["routes"]);
+    assert_eq!(routes.len(), 2, "{table}");
+    assert!(routes.iter().any(|h| h.starts_with("web-") && h.ends_with(".weft.test")), "{table}");
+    assert!(routes.iter().any(|h| h.starts_with("main--web-") && h.ends_with(".preview.test")), "{table}");
+    let private = hosts(&table["private"]);
+    assert_eq!(private.len(), 2, "{table}");
+    assert!(private.iter().any(|h| h.starts_with("api-") && h.ends_with(".weft.test")), "{table}");
+    assert!(private.iter().any(|h| h.starts_with("main--api-") && h.ends_with(".preview.test")), "{table}");
     let calls = &table["calls"];
     let mut projects: Vec<&str> =
         calls["projects"].as_array().unwrap().iter().filter_map(|project| project["name"].as_str()).collect();
@@ -166,7 +172,11 @@ async fn hands_routers_a_private_projects_routes_apart_with_the_networks_that_re
         .map(|app| (app["name"].as_str().unwrap(), app["host"].as_str().unwrap()))
         .collect();
     assert_eq!(apps.len(), 2, "production's one process each: {calls}");
-    assert!(apps.contains(&("api", "api.weft.test")) && apps.contains(&("web", "web.weft.test")), "{apps:?}");
+    assert!(
+        apps.iter().any(|(n, h)| *n == "api" && h.starts_with("api-") && h.ends_with(".weft.test"))
+            && apps.iter().any(|(n, h)| *n == "web" && h.starts_with("web-") && h.ends_with(".weft.test")),
+        "{apps:?}"
+    );
 }
 
 /// A server whose agent said where it is and its router's key is listed for calls from the team's other servers,

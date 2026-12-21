@@ -17,13 +17,13 @@ async fn links_each_server_that_serves_the_project_on_its_production_host_for_fi
     let [link] = whole["links"].as_array().unwrap().as_slice() else { panic!("one link: {whole}") };
     assert_eq!(link["server"], "srv_1");
     let url = link["url"].as_str().unwrap();
-    let grant = url.strip_prefix("https://shop.weft.test/.weft/logs?grant=").unwrap();
+    let grant = url.strip_prefix("https://shop-1757ems0.weft.test/.weft/logs?grant=").unwrap();
     let (_, table) = call(&app, Method::GET, "/v1/agent/routes", None, Some(AGENT_TOKEN)).await;
     let key = table["key"].as_str().unwrap().to_owned();
     let grant =
         RouterGrant::decode(grant, Kept::Logs, |json, signature| Ed25519Check.verify(&key, json, signature))
             .unwrap();
-    assert_eq!((grant.project.as_str(), grant.host.as_str()), ("prj_1", "shop.weft.test"));
+    assert_eq!((grant.project.as_str(), grant.host.as_str()), ("prj_1", "shop-1757ems0.weft.test"));
     assert_eq!(grant.expires_at - grant.issued_at, ROUTER_GRANT_MS);
     assert_eq!(link["expires_at"], grant.expires_at);
 }
@@ -45,7 +45,7 @@ async fn links_full_metrics_with_a_grant_for_metrics_alone() {
     assert_eq!(status, StatusCode::OK, "{full}");
     let [link] = full["links"].as_array().unwrap().as_slice() else { panic!("one link: {full}") };
     let url = link["url"].as_str().unwrap();
-    let grant = url.strip_prefix("https://shop.weft.test/.weft/metrics?grant=").unwrap();
+    let grant = url.strip_prefix("https://shop-1757ems0.weft.test/.weft/metrics?grant=").unwrap();
     let (_, table) = call(&app, Method::GET, "/v1/agent/routes", None, Some(AGENT_TOKEN)).await;
     let key = table["key"].as_str().unwrap().to_owned();
     let check =

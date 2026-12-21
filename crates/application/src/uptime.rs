@@ -100,7 +100,10 @@ where
         if let Some(domain) = self.canonical.verified_domain(project).await? {
             return Ok(format!("https://{domain}/"));
         }
-        Ok(format!("https://{}/", production_host(&project.name, self.platform_domain)))
+        Ok(format!(
+            "https://{}/",
+            production_host(&project.name, &weft_domain::project_scope(&project.id), self.platform_domain)
+        ))
     }
 
     /// Every project with something in production: those a check is due for each minute.

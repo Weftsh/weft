@@ -17,7 +17,7 @@ impl ProjectStore for MemoryProjects {
     async fn create(&self, project: Project) -> Result<(), ProjectStoreError> {
         let mut projects = lock(&self.0);
         let key = (project.team.clone(), project.name.clone());
-        if projects.keys().any(|(_, name)| *name == project.name) {
+        if projects.contains_key(&key) {
             return Err(ProjectStoreError::NameTaken(project.name));
         }
         projects.insert(key, project);
@@ -30,6 +30,10 @@ impl ProjectStore for MemoryProjects {
 
     async fn named(&self, name: &ProjectSlug) -> Result<Option<Project>, ProjectStoreError> {
         Ok(lock(&self.0).values().find(|p| p.name == *name).cloned())
+    }
+
+    async fn by_scope(&self, scope: &str) -> Result<Option<Project>, ProjectStoreError> {
+        Ok(lock(&self.0).values().find(|p| weft_domain::project_scope(&p.id) == scope).cloned())
     }
 
     async fn by_id(&self, id: &ProjectId) -> Result<Option<Project>, ProjectStoreError> {

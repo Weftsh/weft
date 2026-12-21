@@ -72,22 +72,25 @@ fn team() -> Vec<ServerRecord> {
 
 #[test]
 fn an_edge_server_that_runs_none_of_it_passes_its_hosts_to_the_home_and_each_serving_spread_in_turn() {
-    let pass = serving("srv_edge", &team()).pass(&id("srv_edge"), "shop.weft.test", &shop()).unwrap();
+    let pass =
+        serving("srv_edge", &team()).pass(&id("srv_edge"), "shop-1757ems0.weft.test", &shop()).unwrap();
     assert_eq!((pass.to, pass.also.as_slice(), pass.here), (at(1), [at(2)].as_slice(), false));
-    assert_eq!(pass.host, "shop.weft.test");
+    assert_eq!(pass.host, "shop-1757ems0.weft.test");
 }
 
 #[test]
 fn an_edge_server_that_serves_it_takes_its_own_turn_beside_the_others() {
-    let from_home = serving("srv_home", &team()).pass(&id("srv_home"), "shop.weft.test", &shop()).unwrap();
+    let from_home =
+        serving("srv_home", &team()).pass(&id("srv_home"), "shop-1757ems0.weft.test", &shop()).unwrap();
     assert_eq!((from_home.to, from_home.also, from_home.here), (at(2), Vec::new(), true));
-    let from_spread = serving("srv_two", &team()).pass(&id("srv_two"), "shop.weft.test", &shop()).unwrap();
+    let from_spread =
+        serving("srv_two", &team()).pass(&id("srv_two"), "shop-1757ems0.weft.test", &shop()).unwrap();
     assert_eq!((from_spread.to, from_spread.here), (at(1), true), "the home first, then itself");
 }
 
 #[test]
 fn a_starting_spread_takes_no_turn_and_one_running_it_passes_every_visitor_on() {
-    let pass = serving("srv_new", &team()).pass(&id("srv_new"), "shop.weft.test", &shop()).unwrap();
+    let pass = serving("srv_new", &team()).pass(&id("srv_new"), "shop-1757ems0.weft.test", &shop()).unwrap();
     assert_eq!((pass.to, pass.also.as_slice(), pass.here), (at(1), [at(2)].as_slice(), false));
 }
 
@@ -95,9 +98,10 @@ fn a_starting_spread_takes_no_turn_and_one_running_it_passes_every_visitor_on() 
 fn a_server_quiet_as_long_as_a_failover_waits_takes_no_turn() {
     let mut records = team();
     records[1] = record("srv_two", 2, 0);
-    let from_home = serving("srv_home", &records).pass(&id("srv_home"), "shop.weft.test", &shop());
+    let from_home = serving("srv_home", &records).pass(&id("srv_home"), "shop-1757ems0.weft.test", &shop());
     assert_eq!(from_home, None, "the home alone serves it: answered here");
-    let from_edge = serving("srv_edge", &records).pass(&id("srv_edge"), "shop.weft.test", &shop()).unwrap();
+    let from_edge =
+        serving("srv_edge", &records).pass(&id("srv_edge"), "shop-1757ems0.weft.test", &shop()).unwrap();
     assert_eq!((from_edge.to, from_edge.also, from_edge.here), (at(1), Vec::new(), false));
 }
 
@@ -105,7 +109,7 @@ fn a_server_quiet_as_long_as_a_failover_waits_takes_no_turn() {
 fn an_edge_server_whose_agent_takes_no_spreads_is_given_no_turns() {
     let mut records = team();
     records[3] = ServerRecord { takes_spreads: false, ..records[3].clone() };
-    assert_eq!(serving("srv_edge", &records).pass(&id("srv_edge"), "shop.weft.test", &shop()), None);
+    assert_eq!(serving("srv_edge", &records).pass(&id("srv_edge"), "shop-1757ems0.weft.test", &shop()), None);
 }
 
 #[test]
@@ -117,7 +121,7 @@ fn a_production_on_its_home_alone_is_given_no_turns() {
         &[spread("srv_two", SpreadPhase::Leaving)],
         Timestamp::from_millis(NOW),
     );
-    assert_eq!(alone.pass(&id("srv_edge"), "shop.weft.test", &shop()), None);
+    assert_eq!(alone.pass(&id("srv_edge"), "shop-1757ems0.weft.test", &shop()), None);
 }
 
 #[test]
@@ -126,7 +130,7 @@ fn an_edge_server_whose_spread_starts_or_leaves_passes_every_visitor_to_the_home
         let spreads = [spread("srv_two", phase)];
         let now = Timestamp::from_millis(NOW);
         let alone = Serving::of(&id("srv_two"), &team(), &[home("srv_home")], &spreads, now);
-        let pass = alone.pass(&id("srv_two"), "shop.weft.test", &shop());
+        let pass = alone.pass(&id("srv_two"), "shop-1757ems0.weft.test", &shop());
         let pass = pass.map(|pass| (pass.to, pass.also, pass.here));
         assert_eq!(
             pass,

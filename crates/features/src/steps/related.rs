@@ -28,6 +28,8 @@ async fn given_related(
     related: String,
     production: String,
 ) {
+    let preview = super::hosts::scoped_host(world, &preview).await;
+    let production = super::hosts::scoped_host(world, &production).await;
     let (id, revision) = revision(world, &project, &side).await;
     let data = world.agent_data.as_ref().expect("no server is connected").path();
     let kept = data.join("builds").join(id.as_str()).join(format!("{revision}.vercel.json"));

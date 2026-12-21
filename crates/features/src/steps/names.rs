@@ -51,14 +51,15 @@ async fn a_server_at_is_connected(world: &mut Weft, address: String) {
 /// What the control plane's name server says of `name`, once it says `expected` or two seconds have passed:
 /// names are published by a loop that hears of each change, not by the request that made it.
 async fn answer(world: &Weft, name: &str, expected: &Answered) -> Answered {
+    let name = super::hosts::scoped_host(world, name).await;
     let at = world.dns.as_ref().expect("the control plane answers no DNS").serving.address;
-    let mut answered = ask(at, name).await.unwrap();
+    let mut answered = ask(at, &name).await.unwrap();
     for _ in 0..100 {
         if &answered == expected {
             break;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
-        answered = ask(at, name).await.unwrap();
+        answered = ask(at, &name).await.unwrap();
     }
     answered
 }
@@ -78,6 +79,7 @@ async fn does_not_exist(world: &mut Weft, name: String) {
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     let dns = world.dns.as_ref().expect("the control plane answers no DNS");
     weft_control_plane::names::publish_once(state, &dns.server, false).await.unwrap();
+    let name = super::hosts::scoped_host(world, &name).await;
     assert_eq!(ask(dns.serving.address, &name).await.unwrap(), Answered::NoSuchName, "{name}");
 }
 

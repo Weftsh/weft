@@ -137,3 +137,49 @@ fn says_what_is_wrong_with_a_route_53_setting() {
         "{three}"
     );
 }
+
+#[test]
+fn publishes_in_digitalocean_given_a_token_and_never_shows_it() {
+    let digitalocean = settings(&[("WEFT_DIGITALOCEAN_DNS_TOKEN", " do-secret-token ")]).unwrap().unwrap();
+    let api = weft_adapter_digitalocean_dns::API.to_owned();
+    assert_eq!(digitalocean.publisher, Publisher::DigitalOcean { token: "do-secret-token".into(), api });
+    assert_eq!(digitalocean.settle(), DIGITALOCEAN_SETTLE);
+    assert!(!format!("{digitalocean:?}").contains("do-secret-token"), "{digitalocean:?}");
+    let stand_in = settings(&[
+        ("WEFT_DIGITALOCEAN_DNS_TOKEN", "t"),
+        ("WEFT_DIGITALOCEAN_DNS_API_URL", "http://127.0.0.1:4706/v2"),
+    ]);
+    let Publisher::DigitalOcean { api, .. } = stand_in.unwrap().unwrap().publisher else {
+        panic!("DigitalOcean")
+    };
+    assert_eq!(api, "http://127.0.0.1:4706/v2");
+}
+
+#[test]
+fn refuses_digitalocean_beside_another_publisher() {
+    let both = settings(&[("WEFT_CLOUDFLARE_TOKEN", "t"), ("WEFT_DIGITALOCEAN_DNS_TOKEN", "d")]);
+    assert_eq!(
+        both.unwrap_err(),
+        "WEFT_CLOUDFLARE_TOKEN and WEFT_DIGITALOCEAN_DNS_TOKEN are both set: Weft's names are published in one place, so keep one"
+    );
+    let four = settings(&[
+        ("WEFT_DNS_LISTEN", "0.0.0.0:53"),
+        ("WEFT_CLOUDFLARE_TOKEN", "t"),
+        ("WEFT_ROUTE53_ACCESS_KEY_ID", "AKID"),
+        ("WEFT_ROUTE53_SECRET_ACCESS_KEY", "secret"),
+        ("WEFT_DIGITALOCEAN_DNS_TOKEN", "d"),
+    ]);
+    let four = four.unwrap_err();
+    assert!(
+        four.starts_with(
+            "WEFT_DNS_LISTEN, WEFT_CLOUDFLARE_TOKEN, WEFT_ROUTE53_ACCESS_KEY_ID and WEFT_DIGITALOCEAN_DNS_TOKEN are all set"
+        ),
+        "{four}"
+    );
+    assert!(!four.contains("secret"), "{four}");
+    let api = settings(&[
+        ("WEFT_DIGITALOCEAN_DNS_TOKEN", "t"),
+        ("WEFT_DIGITALOCEAN_DNS_API_URL", "api.digitalocean.com"),
+    ]);
+    assert!(api.unwrap_err().contains("is a URL"));
+}
