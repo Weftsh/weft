@@ -27,7 +27,7 @@ When(
   "I open the {word} of {string} signed in as {string}",
   async ({ page }, tab: string, name: string, login: string) => {
     await page.goto(`/project/?name=${encodeURIComponent(name)}&tab=${tab}`);
-    await page.getByRole("link", { name: "Sign in with GitHub" }).click();
+    await page.getByRole("link", { name: "Continue with GitHub" }).click();
     await page.getByLabel("GitHub login").fill(login);
     await page.getByRole("button", { name: "Sign in" }).click();
     const label = tab.charAt(0).toUpperCase() + tab.slice(1);
@@ -41,7 +41,7 @@ When("I open the dashboard", async ({ page }) => {
 });
 
 When("I sign in with GitHub as {string}", async ({ page }, login: string) => {
-  await page.getByRole("link", { name: "Sign in with GitHub" }).click();
+  await page.getByRole("link", { name: "Continue with GitHub" }).click();
   await page.getByLabel("GitHub login").fill(login);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
@@ -51,7 +51,7 @@ When("I sign in with GitHub as {string}", async ({ page }, login: string) => {
 // the list it acts on.
 When("I open the project {string} signed in as {string}", async ({ page }, name: string, login: string) => {
   await page.goto(`/project/?name=${encodeURIComponent(name)}`);
-  await page.getByRole("link", { name: "Sign in with GitHub" }).click();
+  await page.getByRole("link", { name: "Continue with GitHub" }).click();
   await page.getByLabel("GitHub login").fill(login);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();

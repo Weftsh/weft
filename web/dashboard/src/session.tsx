@@ -3,14 +3,15 @@
 // Who this browser is signed in as, and the frame every page sits in: the header, and what to show instead of the
 // page when nobody is signed in (sign in with GitHub) or the person is on no team (how to be added).
 
-import { SIGN_OUT_URL, signInUrl, type WhoAmI } from "@weft/sdk";
-import { Button, buttonClass, Card, Notice, Words } from "@weft/ui";
+import { SIGN_OUT_URL, type WhoAmI } from "@weft/sdk";
+import { Button, Card, Notice, Words } from "@weft/ui";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { AgentBridge } from "./agent-bridge.tsx";
 import { later } from "./later.tsx";
 import { SERVERS_HREF, teamHref } from "./links.ts";
 import { Navigation } from "./navigation.tsx";
+import { SignIn } from "./sign-in.tsx";
 import { asApiError, keptAnswer, read } from "./use-operation.ts";
 
 export type Session =
@@ -57,21 +58,6 @@ function SignOut() {
         Sign out
       </Button>
     </form>
-  );
-}
-
-function SignIn() {
-  const here = typeof window === "undefined" ? "/" : window.location.pathname + window.location.search;
-  return (
-    <Card className="mx-auto max-w-md text-center">
-      <h1 className="text-xl font-semibold">Sign in to Weft</h1>
-      <p className="mt-2 text-sm text-muted-foreground">
-        Your team&apos;s projects, deployments, variables and domains, on the servers you bring.
-      </p>
-      <a href={signInUrl(here)} className={`${buttonClass("primary")} mt-6 w-full`}>
-        Sign in with GitHub
-      </a>
-    </Card>
   );
 }
 

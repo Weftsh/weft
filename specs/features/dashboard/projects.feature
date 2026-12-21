@@ -4,9 +4,13 @@ Feature: The dashboard: signing in and projects
   and it signs in with GitHub; everything it does, the CLI and MCP do too. These run in Chromium through
   Playwright against the real control plane; the Rust runner leaves them alone.
 
-  Scenario: Someone not signed in is asked to sign in with GitHub
+  Scenario: Someone not signed in is asked to continue with GitHub
     When I open the dashboard
-    Then I see "Sign in with GitHub"
+    Then I see "Continue with GitHub"
+    And I see "Your app, live on your own servers"
+    And I see "First deploy in about 5 minutes"
+    And I see "Already use Weft?"
+    And I see "acme/web-app → web-app.weft.cx"
 
   Scenario: A member signs in and sees their team's projects
     Given octocat is a member of the team
@@ -100,7 +104,7 @@ Feature: The dashboard: signing in and projects
     When I open the dashboard
     And I sign in with GitHub as "octocat"
     And I sign out
-    Then I see "Sign in with GitHub"
+    Then I see "Continue with GitHub"
 
   Scenario: The projects page reads well for everyone, on a desktop and on a phone
     Given octocat is a member of the team

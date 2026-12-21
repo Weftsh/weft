@@ -17,6 +17,9 @@ export interface TextFieldProps {
   description?: ReactNode;
   error?: string | undefined;
   onEdit?: () => void;
+  /** Controlled value; with `onValueChange`, the field is driven by the parent. */
+  value?: string;
+  onValueChange?: (value: string) => void;
   required?: boolean;
   defaultValue?: string;
   placeholder?: string;
@@ -30,6 +33,9 @@ export interface TextFieldProps {
   hint?: string;
   secret?: boolean;
   className?: string;
+  /** Id of a listbox this field autocompletes against. */
+  "aria-controls"?: string;
+  "aria-autocomplete"?: "list" | "none";
 }
 
 export const inputClass = cx(
@@ -39,7 +45,7 @@ export const inputClass = cx(
 );
 
 export function TextField(props: TextFieldProps) {
-  const { name, label, description, error, onEdit, secret, hint, className, ...input } = props;
+  const { name, label, description, error, onEdit, onValueChange, secret, hint, className, ...input } = props;
   return (
     <Field
       name={name}
@@ -51,7 +57,10 @@ export function TextField(props: TextFieldProps) {
         {...input}
         {...(secret ? { "data-agent-secret": "", type: "password", autoComplete: "off" } : {})}
         className={inputClass}
-        onValueChange={() => onEdit?.()}
+        onValueChange={(value) => {
+          onValueChange?.(value);
+          onEdit?.();
+        }}
       />
       {description ? (
         <FieldDescription className="text-xs text-muted-foreground">{description}</FieldDescription>

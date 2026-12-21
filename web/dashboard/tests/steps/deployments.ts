@@ -63,8 +63,18 @@ When("the build prints {string} and fails", async ({ request }, text: string) =>
   await report(request, running, { succeeded: false, detail: text });
 });
 
+// A claim already held by "a server is building…": finish it so production gets an address (buildEverything finds none waiting).
+When("the running build succeeds", async ({ request }) => {
+  const running = getRunningBuild();
+  if (!running) throw new Error("no build is running");
+  await report(request, running, { succeeded: true, commit: "a".repeat(40) });
+});
+
 When("I open the newest deployment's build output", async ({ page }) => {
-  await newest(page).getByText("Build output", { exact: true }).click();
+  // First deploy opens the log by itself; only click when it is still closed.
+  if ((await buildOutput(page).count()) === 0) {
+    await newest(page).getByText("Build output", { exact: true }).click();
+  }
   await expect(newest(page).locator('[aria-busy="true"]')).toHaveCount(0);
 });
 
@@ -174,13 +184,15 @@ Then("its warnings list {string}", async ({ page }, warning: string) => {
 // An address on a row opens that deployment: production's on the one it serves, a branch's preview on the newest
 // ready deployment of that branch, and none on an older one, whose branch's address now shows something newer.
 Then("the newest deployment shows production's address", async ({ page }) => {
-  await expect(newest(page).getByRole("link")).toHaveCount(1);
+  await expect(newest(page).getByRole("link").filter({ hasText: "↗" })).toHaveCount(1);
+  await expect(newest(page).getByRole("button", { name: /Copy URL · .+ production/ })).toBeVisible();
+  await expect(newest(page).getByRole("link", { name: /Open · .+ production/ })).toBeVisible();
 });
 
 Then("the newest deployment shows no address", async ({ page }) => {
-  await expect(newest(page).getByRole("link")).toHaveCount(0);
+  await expect(newest(page).getByRole("link").filter({ hasText: "↗" })).toHaveCount(0);
 });
 
 Then("the deployment before the newest shows no address", async ({ page }) => {
-  await expect(beforeNewest(page).getByRole("link")).toHaveCount(0);
+  await expect(beforeNewest(page).getByRole("link").filter({ hasText: "↗" })).toHaveCount(0);
 });

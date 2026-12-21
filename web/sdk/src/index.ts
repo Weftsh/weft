@@ -18,6 +18,7 @@ export type * from "./app-key-types.ts";
 export type * from "./billing-types.ts";
 export type * from "./domain-types.ts";
 export type * from "./env-types.ts";
+export type * from "./github-types.ts";
 export type * from "./job-types.ts";
 export type * from "./metrics-types.ts";
 export type * from "./network-types.ts";

@@ -82,7 +82,11 @@ When(
   "I install Weft's GitHub App on octocat's own repository {string} from the new project form",
   async ({ page }, repository: string) => {
     await reveal(page, "New project");
-    await page.getByRole("link", { name: "Install Weft's GitHub App" }).click();
+    // Fresh install vs already linked (another scenario installed it): both copy lead to the stand-in's install page.
+    const install = page
+      .getByRole("link", { name: "Install Weft's GitHub App" })
+      .or(page.getByRole("link", { name: "Install it on more" }));
+    await install.click();
     await page.getByLabel("Account").fill("octocat");
     await page.getByLabel("Private repositories, by name, separated by spaces").fill(repository);
     await page.getByRole("button", { name: "Install" }).click();
@@ -94,10 +98,8 @@ When(
 
 Then("the new project form offers {string}", async ({ page }, repo: string) => {
   await reveal(page, "New project");
-  const field = page.getByLabel("GitHub repository");
-  // The field offers repositories once the App's list has come back, which on a slow runner is after it shows.
-  await expect(field).toHaveAttribute("list", /.+/);
-  const list = await field.getAttribute("list");
-  await expect(page.locator(`datalist[id="${list}"] option[value="${repo}"]`)).toHaveCount(1);
+  const list = page.getByRole("listbox", { name: "Repositories Weft can read" });
+  // The list fills once the App's answer has come back, which on a slow runner is after the form shows.
+  await expect(list.getByRole("option").filter({ hasText: repo })).toHaveCount(1);
   await expect(page.getByRole("link", { name: "Install it on more" })).toBeVisible();
 });

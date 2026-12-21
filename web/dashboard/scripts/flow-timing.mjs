@@ -14,7 +14,7 @@ const link = process.argv[4] === "slow" ? { mbps: 1.6, latency: 150 } : { mbps: 
 const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
 const page = await (await browser.newContext()).newPage();
 await page.goto(`${base}/`);
-await page.getByRole("link", { name: "Sign in with GitHub" }).click();
+await page.getByRole("link", { name: "Continue with GitHub" }).click();
 await page.getByLabel("GitHub login").fill(login);
 await page.getByRole("button", { name: "Sign in" }).click();
 await page.getByRole("list", { name: "Projects" }).waitFor();
