@@ -120,12 +120,9 @@ fn ts_string_array(text: &str, name: &str) -> Vec<String> {
         .collect()
 }
 
-/// A path the licence gate would scan under `dir`: `.md` where that tree is mostly prose, else `.ts`.
+/// A `.md` path under `dir`: `licence.ts` scans Markdown in every `COPY_DIRS` entry (`COPY_EXT`).
 fn licence_sample(dir: &str) -> String {
-    match dir {
-        "docs" | "skills" => format!("{dir}/example.md"),
-        _ => format!("{dir}/example.ts"),
-    }
+    format!("{dir}/example.md")
 }
 
 /// GitHub Actions `paths` filter: last matching pattern wins (`!` negates).
@@ -276,7 +273,7 @@ fn every_licence_copy_path_triggers_the_site_gate_and_is_in_ci_paths() {
     }
 
     for path in [
-        "web/dashboard/src/example.ts",
+        "web/dashboard/src/example.md",
         "CONTRIBUTING.md",
         "CLAUDE.md",
         "ROADMAP.md",
@@ -297,21 +294,18 @@ fn every_licence_copy_path_triggers_the_site_gate_and_is_in_ci_paths() {
     assert_eq!(push, pull, "push.paths and pull_request.paths must stay identical");
     assert!(!push.is_empty(), "ci.yml paths lists were empty");
     for path in &samples {
-        let md_under_dir =
-            copy_dirs.iter().find_map(|dir| path.starts_with(dir).then(|| format!("{dir}/example.md")));
         assert!(
             ci_paths_include(&push, path),
             "{path} is licence copy but excluded by ci.yml paths {push:?}"
         );
-        if let Some(md) = md_under_dir {
-            // Prose trees (`docs/`, `skills/`) must keep `.md` re-included after `!**/*.md`.
-            if md.starts_with("docs/") || md.starts_with("skills/") {
-                assert!(
-                    ci_paths_include(&push, &md),
-                    "{md} under a licence COPY_DIRS entry is excluded by ci.yml paths {push:?}"
-                );
-            }
-        }
+    }
+    // Every COPY_DIRS tree can hold `.md` (`COPY_EXT`); each must stay re-included after `!**/*.md`.
+    for dir in &copy_dirs {
+        let md = licence_sample(dir);
+        assert!(
+            ci_paths_include(&push, &md),
+            "{md} under a licence COPY_DIRS entry is excluded by ci.yml paths {push:?}"
+        );
     }
     for file in &copy_files {
         assert!(
