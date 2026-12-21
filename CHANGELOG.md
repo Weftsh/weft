@@ -7,6 +7,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Dashboard
 
+- The searchable repository picker on New project left-aligns each row and puts the repository name on its own line above the owner and badges, so long shared prefixes (as on live `admin-remix/mes-admin`, `mes-backend`, `mes-qwik-lander`) stay distinguishable at 375px instead of truncating to the same `owner/mes-…` string. A browser scenario holds left alignment at 1280, full name visibility at 375, and no sideways scroll at both widths.
 - New-user onboarding (phase 1): the signed-out screen states the promise ("Your app, live on your own servers. First deploy in about 5 minutes."), offers Continue with GitHub plus Already use Weft? Sign in, and shows a calm four-stage first-deploy preview beside it. A new team with no server or no project sees a Get your first app live checklist on Projects (Add a server → Connect GitHub & pick a repo → Deploy → Live) driven by real state, with Skip for now remembered per person; once live, a dismissible Worth doing next list appears. The new-project form shows a searchable repository list (private/public and default branch when known), prefills the project name from the repo, and previews the future free host. The first deployment opens build output by itself, and production URLs offer Copy URL and Open. Browser tests hold sign-in, checklist progression, the repo picker, first-deploy and live URL at 375px and 1280px in light and dark with no sideways scroll.
 
 ## 0.1.5 (2026-12-20)

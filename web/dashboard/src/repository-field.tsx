@@ -3,10 +3,14 @@
 // The repository a new project builds. When Weft's GitHub App reads repositories for the team, they are shown as a
 // searchable list (private/public, default branch) the person can pick; typing still filters, and a free-text
 // owner/name remains valid. A team it reads nothing for yet is told how a private repository gets read (decision 0045).
+// Rows use Button with !justify / !items overrides: Button's base justify-center/items-center would otherwise win
+// over className in CSS source order and centre the name. Badges stack under the path on a phone so long shared
+// prefixes cannot ellipsize distinct names to the same owner/mes-… string.
 
-import { Badge, Button, TextField } from "@weft/ui";
+import { Badge, Button, TextField, cx } from "@weft/ui";
 import { useId, useMemo, useState } from "react";
 
+import { repoParts } from "./repo-parts.ts";
 import { useOperation } from "./use-operation.ts";
 
 const link = "text-accent underline underline-offset-4";
@@ -95,6 +99,7 @@ export function RepositoryField({
         ) : (
           filtered.map((repo) => {
             const selected = picked === repo.repo || query === repo.repo;
+            const { owner, name } = repoParts(repo.repo);
             // role=option on the control itself: a role=option list item wrapping a button is nested-interactive.
             return (
               <li key={repo.repo} role="none">
@@ -103,16 +108,30 @@ export function RepositoryField({
                   role="option"
                   aria-selected={selected}
                   variant="ghost"
-                  className={`flex h-auto w-full min-w-0 items-center justify-between gap-2 rounded-none px-3 py-2 text-left font-normal hover:bg-muted/60 ${
-                    selected ? "bg-muted/40" : ""
-                  }`}
+                  className={cx(
+                    // ! beats Button's justify-center / items-center / whitespace-nowrap (CSS source order).
+                    "flex h-auto w-full min-w-0 flex-col !items-stretch gap-1 rounded-none px-3 py-2 text-left",
+                    "!whitespace-normal font-normal hover:bg-muted/60",
+                    "sm:flex-row sm:!items-center sm:!justify-between sm:gap-2",
+                    selected && "bg-muted/40",
+                  )}
                   onClick={() => {
                     setQuery(repo.repo);
                     setPicked(repo.repo);
                     onPicked?.(repo);
                   }}
                 >
-                  <span className="min-w-0 truncate font-mono text-sm">{repo.repo}</span>
+                  {/* owner/ and name stay adjacent so accessible name and hasText still read owner/name. */}
+                  <span className="min-w-0 break-words font-mono text-sm">
+                    {owner ? (
+                      <span data-repo-owner className="text-muted-foreground">
+                        {owner}/
+                      </span>
+                    ) : null}
+                    <span data-repo-name className="font-medium text-foreground">
+                      {name}
+                    </span>
+                  </span>
                   <span className="flex shrink-0 flex-wrap items-center gap-1">
                     <Badge tone={repo.private ? "busy" : "neutral"}>{repo.private ? "private" : "public"}</Badge>
                     {repo.default_branch ? <Badge>{repo.default_branch}</Badge> : null}
