@@ -108,7 +108,10 @@ function Row({ name, deployment, address, isPrivate, jobs, move }: RowProps) {
         </p>
         {address && isPrivate ? <PrivateAddress url={address} /> : null}
         {address && !isPrivate ? (
-          <a href={address} className="truncate text-sm text-accent underline-offset-4 hover:underline">
+          <a
+            href={address}
+            className="min-w-0 max-w-full truncate text-sm text-accent underline-offset-4 hover:underline"
+          >
             {address.replace(/^https?:\/\//, "")} ↗
           </a>
         ) : null}

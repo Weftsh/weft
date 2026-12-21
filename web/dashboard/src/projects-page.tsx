@@ -71,7 +71,7 @@ function ProjectRow({ project }: { project: Project }) {
           ) : (
             <a
               href={project.url}
-              className="relative truncate text-sm text-accent underline-offset-4 hover:underline"
+              className="relative min-w-0 max-w-full truncate text-sm text-accent underline-offset-4 hover:underline"
               aria-label={`${project.name} in production: ${project.url}`}
             >
               {project.url.replace(/^https?:\/\//, "")} ↗
