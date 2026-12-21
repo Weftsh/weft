@@ -34,6 +34,28 @@ fn reads_command_enum_names_and_aliases() {
 }
 
 #[test]
+fn ignores_arg_attrs_inside_struct_variants() {
+    // Verbatim shape of a field alias leaking past Command (review #89): must not become a subcommand.
+    let source = r#"
+        pub enum Command {
+            Logs {
+                #[arg(long, alias = "tail")]
+                follow: bool,
+                #[arg(long = "dockerfile", name = "not-a-command")]
+                path: Option<String>,
+            },
+            #[command(name = "deploy")]
+            Deploy(DeployArgs),
+        }
+    "#;
+    let names = commands_from_args(source).unwrap();
+    assert!(names.contains("deploy"), "{names:?}");
+    assert!(names.contains("logs"), "{names:?}");
+    assert!(!names.contains("tail"), "{names:?}");
+    assert!(!names.contains("not-a-command"), "{names:?}");
+}
+
+#[test]
 fn accepts_weft_deploy_and_refuses_weft_up() {
     let commands: BTreeSet<String> = ["deploy", "projects", "mcp"].into_iter().map(str::to_owned).collect();
     assert!(problems_in("page.astro", "Then run `weft deploy shop --branch main`.", &commands).is_empty());
@@ -46,11 +68,34 @@ fn accepts_weft_deploy_and_refuses_weft_up() {
 }
 
 #[test]
+fn refuses_weft_up_in_ts_string_array_like_starter() {
+    // Verbatim PR #88 starter.ts Quick-start shape: commands held as double-quoted strings.
+    let commands: BTreeSet<String> = ["deploy", "login", "projects"].into_iter().map(str::to_owned).collect();
+    let starter = r#"
+  commands: [
+    "weft login",
+    "weft projects create shop --repo acme/shop",
+    "weft up",
+    "weft deploy shop --branch main",
+  ],
+"#;
+    let bad = problems_in("web/site/src/starter.ts", starter, &commands);
+    assert_eq!(bad.len(), 1, "{bad:?}");
+    assert!(bad[0].contains("`weft up` is not a top-level"), "{bad:?}");
+    // Single-quoted form too.
+    let single = problems_in("quick.ts", "  'weft up',", &commands);
+    assert_eq!(single.len(), 1, "{single:?}");
+    assert!(single[0].contains("`weft up` is not a top-level"), "{single:?}");
+}
+
+#[test]
 fn ignores_prose_flags_placeholders_and_bare_product_copy() {
     let commands: BTreeSet<String> = ["deploy"].into_iter().map(str::to_owned).collect();
     let text = r#"
         In weaving, the weft is the thread carried across the warp.
         Weft does not run your code; `Weft hosted` is product copy, not a CLI call.
+        "In weaving, the weft is the thread"
+        "Weft is $5/mo"
         .loom .weft path { stroke: currentColor; }
         Try `weft --help` or `weft --version`.
         Syntax: `weft <subcommand>` then args.

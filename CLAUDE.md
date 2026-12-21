@@ -164,6 +164,9 @@ down gets paid for again.
 - When bridging internal HTTP handlers into MCP/API wrappers, assert on parsed error codes (e.g.
   `(rate_limited)` / `(invalid_input)`) rather than disjunctive substring checks that match generic HTTP
   status fallbacks. (PR #78 follow-up.)
+- Every new static gate or Semgrep rule must include a verbatim negative regression test/fixture matching
+  the exact failing syntax from the triggering PR/incident (use synthetic non-sensitive values for leak
+  gates).
 
 ### Known fixes
 
