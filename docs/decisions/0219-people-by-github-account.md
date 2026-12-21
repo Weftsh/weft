@@ -20,8 +20,11 @@ compared with nothing. Who is a member, then, and what is a login for?
 - **Who someone signed in is, is asked with both.** `GitHubAccount { id, login }` is what the use cases and the store
   take for it, so asking with a login alone does not compile. A token is still kept under the login its member is listed
   by, and goes with it when the login changes.
-- **`team_gh_<login>` is not looked up by login.** Open sign-up makes a team in one step of the store's
-  (`AccountStore::found_team`), which gives an account that comes under a used login a team with an id of its own.
+- **A team is founded once.** Open sign-up makes someone on no team a team of their own in one step of the store's
+  (`AccountStore::found_team`, `specs/tla/SignUp.tla`): `team_gh_<login>` where nobody ever founded that one
+  (`teams_founded`), and otherwise a team with a new id. So an account that takes a used login does not get the team made
+  under it, and neither does its founder once somebody they added has removed them: it is the team of whoever is on it.
+  The last member of such a team cannot be removed, since nobody could act for it, or add anyone to it, again.
 - **Previews go by the number too.** A grant carries it (`github_id`), and a server's routing table says each member's
   (`member_ids`), beside the logins it had. A router compares numbers where both have one, and logins only where one of
   them does not: a member nobody has signed in as yet, a grant signed before the upgrade, a control plane a release behind.

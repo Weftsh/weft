@@ -26,7 +26,8 @@ pub enum AccountStoreError {
 ///   login is on none.
 /// - `found_team` makes `founder` the first member of a team of their own, unless they are on a team already, and
 ///   answers the team they are on: requests of one person at once answer the same one. The team is `TeamId::own`, or
-///   `fresh` when that one is somebody else's.
+///   `fresh` when that one was ever founded before: by an account that had the login, or by theirs, which somebody
+///   has removed from it since.
 /// - `start_session` keeps who signed in, and in the same step brings the members lists up to what GitHub said: the
 ///   account becomes the member added under its login who had not signed in, and one listed under a login it no
 ///   longer has is listed, with their tokens, under the one it has now.

@@ -88,8 +88,8 @@ pub(crate) async fn teams(tx: &mut PgConnection, account: &GitHubAccount) -> Res
         .collect()
 }
 
-/// Makes `founder` the first member of a team of their own, unless they are on one. `own` is taken only while nobody
-/// is on it: a founder under the same login at the same moment loses it to the row's key, and gets `fresh`.
+/// Makes `founder` the first member of a team of their own, unless they are on one. `own` is theirs only where nobody
+/// ever founded it: of two accounts under one login at once, one writes the row and has it, and the other gets `fresh`.
 pub(crate) async fn found(
     tx: &mut PgConnection,
     founder: &GitHubAccount,
@@ -101,29 +101,25 @@ pub(crate) async fn found(
         return Ok(first);
     }
     let own = TeamId::own(founder.login());
-    let taken = sqlx::query(
-        "INSERT INTO members (team, login, github_id, added_at) SELECT $1, $2, $3, $4 \
-         WHERE NOT EXISTS (SELECT 1 FROM members WHERE team = $1) ON CONFLICT DO NOTHING",
-    )
-    .bind(own.as_str())
-    .bind(founder.login().as_str())
-    .bind(id(founder)?)
-    .bind(millis(at))
-    .execute(&mut *tx)
-    .await
-    .map_err(unavailable)?;
-    if taken.rows_affected() > 0 {
-        return Ok(Membership { team: own, login: founder.login().clone() });
-    }
+    let new =
+        sqlx::query("INSERT INTO teams_founded (team, founded_at) VALUES ($1, $2) ON CONFLICT DO NOTHING")
+            .bind(own.as_str())
+            .bind(millis(at))
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+    // The release before founds a team without the row, so one with somebody on it was founded too.
+    let empty = new.rows_affected() > 0 && of(tx, &own).await?.is_empty();
+    let team = if empty { own } else { fresh };
     sqlx::query("INSERT INTO members (team, login, github_id, added_at) VALUES ($1, $2, $3, $4)")
-        .bind(fresh.as_str())
+        .bind(team.as_str())
         .bind(founder.login().as_str())
         .bind(id(founder)?)
         .bind(millis(at))
         .execute(tx)
         .await
         .map_err(unavailable)?;
-    Ok(Membership { team: fresh, login: founder.login().clone() })
+    Ok(Membership { team, login: founder.login().clone() })
 }
 
 /// Lists `account` under the login GitHub just said it has, wherever it is listed under one it had, with the tokens

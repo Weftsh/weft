@@ -207,7 +207,7 @@ fn open_to_sign_up_someone_on_no_team_gets_one_of_their_own_once_however_often_t
     assert_eq!(block_on(world.accounts().session_caller(&cookie)), Ok(member.clone()));
     assert_eq!(block_on(world.accounts().session_caller(&cookie)), Ok(member));
     assert_eq!(acts_for(&world, &octocat()), Ok(Some(own.clone())));
-    assert_eq!(teams(&world), [own.clone()]);
+    assert_eq!(teams(&world), std::slice::from_ref(&own));
     let members = block_on(world.accounts().members(&own)).unwrap();
     assert_eq!(members.iter().map(|m| m.login.as_str()).collect::<Vec<_>>(), ["octocat"]);
 }
@@ -219,6 +219,7 @@ fn open_to_sign_up_a_member_acts_for_their_team_and_gets_no_other() {
     assert_eq!(acts_for(&world, &octocat()), Ok(Some(team())));
     assert_eq!(teams(&world), [team()]);
     // Removed from every team, they get a team of their own on their next request, not the one they left.
+    block_on(world.accounts().add_member(&team(), "hubot")).unwrap();
     block_on(world.accounts().remove_member(&team(), "octocat")).unwrap();
     let own = TeamId::own(&octocat().login);
     assert_eq!(acts_for(&world, &octocat()), Ok(Some(own)));
@@ -316,4 +317,33 @@ fn a_token_is_kept_under_the_login_its_member_is_listed_by() {
     let token = block_on(world.accounts().issue_token(&team(), &octocat().account())).unwrap().token;
     let acts = block_on(world.accounts().caller_for(&token));
     assert_eq!(acts, Ok(Some((team(), Caller::Member(dev)))));
+}
+
+/// The attack: whoever founded a team, and was removed from it by the people who run it now, asks again.
+#[test]
+fn a_founder_a_co_member_removed_is_never_put_back_on_the_team_they_founded() {
+    let world = World::open_to_sign_up();
+    let cookie = block_on(world.accounts().sign_in(octocat())).unwrap();
+    let own = acts_for(&world, &octocat()).unwrap().unwrap();
+    let token = block_on(world.accounts().issue_token(&own, &octocat().account())).unwrap().token;
+    block_on(world.accounts().add_member(&own, "hubot")).unwrap();
+    block_on(world.accounts().remove_member(&own, "octocat")).unwrap();
+    let next = acts_for(&world, &octocat()).unwrap().unwrap();
+    assert_ne!(next, own);
+    let member = SessionCaller::Member(next.clone(), Caller::Member(octocat().login));
+    assert_eq!(block_on(world.accounts().session_caller(&cookie)), Ok(member), "their open browser as well");
+    assert_eq!(teams(&world), [next]);
+    assert_eq!(block_on(world.accounts().caller_for(&token)), Ok(None));
+}
+
+#[test]
+fn the_last_member_of_a_team_sign_up_made_stays_so_somebody_can_act_for_it() {
+    let world = World::open_to_sign_up();
+    let own = acts_for(&world, &octocat()).unwrap().unwrap();
+    let refused = block_on(world.accounts().remove_member(&own, "octocat"));
+    assert_eq!(refused, Err(AccountError::LastMember(octocat().login)));
+    assert!(!block_on(world.accounts().remove_member(&own, "hubot")).unwrap().1, "nobody's place");
+    // The operator's token acts for the first team, and can always add someone to it.
+    block_on(world.accounts().add_member(&TeamId::first(), "monalisa")).unwrap();
+    assert!(block_on(world.accounts().remove_member(&TeamId::first(), "monalisa")).unwrap().1);
 }

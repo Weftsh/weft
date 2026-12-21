@@ -152,7 +152,7 @@ pub async fn founds_one_team_for_one_account_however_often_it_asks(store: &impl 
     for on in answers {
         assert_eq!(on.unwrap(), own);
     }
-    assert_eq!(teams(store, &alice).await, [own.team.clone()]);
+    assert_eq!(teams(store, &alice).await, std::slice::from_ref(&own.team));
     assert_eq!(listed(store, own.team.as_str()).await, [("alice".to_owned(), Some(7))]);
     // On a team already, however they came to it, they found none.
     let bob = account(8, "bob");
@@ -167,7 +167,7 @@ pub async fn founds_a_team_of_another_id_where_the_logins_own_is_somebody_elses(
     let hers = store.found_team(&alice, team("team_1"), at).await.unwrap();
     let theirs = store.found_team(&taker, team("team_2"), at).await.unwrap();
     assert_eq!(theirs.team, team("team_2"), "never the team the login named first");
-    assert_eq!(teams(store, &alice).await, [hers.team.clone()]);
+    assert_eq!(teams(store, &alice).await, std::slice::from_ref(&hers.team));
     assert_eq!(teams(store, &taker).await, [team("team_2")]);
     // Asked at once by two accounts, each gets a team, and one of them the login's own.
     let (bob, other) = (account(11, "bob"), account(12, "bob"));
@@ -177,6 +177,24 @@ pub async fn founds_a_team_of_another_id_where_the_logins_own_is_somebody_elses(
     }
     let (bobs, others) = (teams(store, &bob).await, teams(store, &other).await);
     assert!(bobs.len() == 1 && others.len() == 1 && bobs != others, "{bobs:?} {others:?}");
+}
+
+/// A co-member removes the founder: the team is the co-member's now, and the founder's next request founds another.
+pub async fn founds_a_team_once_and_never_gives_it_back_to_a_founder_who_was_removed(
+    store: &impl AccountStore,
+) {
+    let (alice, at) = (account(7, "alice"), Timestamp::from_millis(5));
+    let own = store.found_team(&alice, team("team_1"), at).await.unwrap().team;
+    store.add_member(&own, member("bob", 6)).await.unwrap();
+    assert!(store.remove_member(&own, alice.login()).await.unwrap());
+    let next = store.found_team(&alice, team("team_2"), at).await.unwrap().team;
+    assert_eq!(next, team("team_2"));
+    assert_eq!(store.found_team(&alice, team("team_3"), at).await.unwrap().team, next, "and stays on it");
+    assert_eq!(listed(store, own.as_str()).await, [("bob".to_owned(), None)]);
+    // Nor once everybody has left it: what is in it is not hers either.
+    assert!(store.remove_member(&next, alice.login()).await.unwrap());
+    assert!(store.remove_member(&own, &login("bob")).await.unwrap());
+    assert_eq!(store.found_team(&alice, team("team_4"), at).await.unwrap().team, team("team_4"));
 }
 
 pub async fn a_login_a_policy_names_is_the_first_account_that_comes_under_it(store: &impl AccountStore) {

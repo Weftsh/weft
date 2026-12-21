@@ -206,6 +206,7 @@ macro_rules! account_store_contract {
                 a_member_listed_twice_is_listed_once_and_nobody_loses_their_place_to_a_new_login,
                 founds_one_team_for_one_account_however_often_it_asks,
                 founds_a_team_of_another_id_where_the_logins_own_is_somebody_elses,
+                founds_a_team_once_and_never_gives_it_back_to_a_founder_who_was_removed,
                 a_login_a_policy_names_is_the_first_account_that_comes_under_it);
         }
     };
@@ -231,6 +232,7 @@ macro_rules! account_store_contract {
                 a_member_listed_twice_is_listed_once_and_nobody_loses_their_place_to_a_new_login,
                 founds_one_team_for_one_account_however_often_it_asks,
                 founds_a_team_of_another_id_where_the_logins_own_is_somebody_elses,
+                founds_a_team_once_and_never_gives_it_back_to_a_founder_who_was_removed,
                 a_login_a_policy_names_is_the_first_account_that_comes_under_it);
         }
     };

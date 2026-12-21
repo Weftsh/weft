@@ -149,6 +149,7 @@ impl From<AccountError> for Failure {
         let code = match &error {
             AccountError::InvalidLogin(_) | AccountError::Token(_) => ErrorCode::InvalidInput,
             AccountError::NotAMember(_) => ErrorCode::Unauthorized,
+            AccountError::LastMember(_) => ErrorCode::Conflict,
             AccountError::AgentsCannotMakeTokens
             | AccountError::AppsCannotMakeTokens
             | AccountError::TooNew(_) => ErrorCode::Forbidden,

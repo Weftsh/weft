@@ -39,6 +39,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A member is their GitHub account, not the login they were added by. Whoever takes a login somebody gave up is no
   longer let in as them, and a member who renames their account stays on their teams, listed under the new login, with
   their tokens. `user:<login>` in a project's access policy is the first account that opens the project under it.
+- On a control plane open to sign-up, someone removed from a team they started no longer comes back onto it as they next
+  sign in: they start another. The last member of a team started that way cannot be removed.
 
 ### Marketplace
 

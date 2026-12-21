@@ -14,6 +14,9 @@ pub enum AccountError {
     InvalidLogin(#[from] LoginError),
     #[error("{0} is not a member of this team: a member can add them with `weft members add {0}`")]
     NotAMember(GitHubLogin),
+    /// Nobody could act for the team again, nor add anyone to it.
+    #[error("{0} is the only member of this team: add somebody else before removing them")]
+    LastMember(GitHubLogin),
     #[error("{0}")]
     Token(#[from] TokenError),
     #[error("an agent token cannot make tokens: a person's token or the operator's can")]
@@ -92,13 +95,20 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
         Ok((login, added))
     }
 
-    /// Removes a member; their sessions and tokens stop working on their next request.
+    /// Removes a member; their sessions and tokens stop working on their next request. Not the last of a team
+    /// sign-up made: only the first team has the operator's token to add someone with.
     pub async fn remove_member(
         &self,
         team: &TeamId,
         login: &str,
     ) -> Result<(GitHubLogin, bool), AccountError> {
         let login = GitHubLogin::parse(login)?;
+        if self.open_sign_up
+            && *team != TeamId::first()
+            && self.store.members(team).await?.iter().map(|m| &m.login).eq([&login])
+        {
+            return Err(AccountError::LastMember(login));
+        }
         let removed = self.store.remove_member(team, &login).await?;
         Ok((login, removed))
     }
@@ -114,8 +124,8 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
 
     /// The team someone signed in with GitHub acts for, and the login they are listed there by: the first they
     /// joined. Open to sign-up, someone on no team is made the first member of a team of their own, the same one
-    /// however many of their requests ask at once, and someone removed from every team gets theirs on their next
-    /// request (`specs/tla/SignUp.tla`). Closed, someone on no team acts for none. A team of one's own may need a
+    /// however many of their requests ask at once, and someone removed from every team gets a
+    /// new one on their next request, never one they were removed from (`specs/tla/SignUp.tla`). Closed, someone on no team acts for none. A team of one's own may need a
     /// GitHub account so many days old, made when GitHub said: someone younger is refused with how long to wait.
     pub async fn team_of(&self, user: &GitHubUser) -> Result<Option<Membership>, AccountError> {
         let account = user.account();

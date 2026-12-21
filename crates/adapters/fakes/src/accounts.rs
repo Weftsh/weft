@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 use weft_domain::{
@@ -17,6 +17,7 @@ pub struct MemoryAccounts {
     sessions: Mutex<BTreeMap<String, SignedIn>>,
     members: Mutex<Members>,
     tokens: Mutex<BTreeMap<String, ApiToken>>,
+    founded: Mutex<BTreeSet<TeamId>>,
     named: Mutex<BTreeMap<(ProjectId, GitHubLogin), u64>>,
 }
 
@@ -98,7 +99,7 @@ impl AccountStore for MemoryAccounts {
             return Ok(first);
         }
         let own = TeamId::own(founder.login());
-        let team = if members.keys().any(|(team, _)| *team == own) { fresh } else { own };
+        let team = if lock(&self.founded).insert(own.clone()) { own } else { fresh };
         let login = founder.login().clone();
         let member = Member { login: login.clone(), github_id: Some(founder.id()), added_at: at };
         members.insert((team.clone(), login.clone()), member);

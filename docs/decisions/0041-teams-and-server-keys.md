@@ -72,7 +72,9 @@ machine still billed, `must-fail-crossteam`). The fifth, open sign-up, is done t
 (`specs/features/sign-up.feature`, `specs/tla/SignUp.tla`), so every step of this decision has landed.
 
 Changed 21 December 2026 (decision 0219): a member is a GitHub account's number, and `team_gh_<login>` is the team of
-the first account to come under the login alone. Another that comes under it later gets a team with an id of its own.
+the first account to come under the login alone. It is founded once. Another account that comes under the login later,
+and someone a co-member has removed from it, gets a team with an id of its own instead. The last member of a team
+sign-up made is not removed, as nobody could act for it again.
 
 ## Consequences
 
