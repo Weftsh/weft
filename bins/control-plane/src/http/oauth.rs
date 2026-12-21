@@ -11,10 +11,11 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::json;
-use weft_application::{AccountError, Begun};
+use weft_application::AccountError;
 use weft_domain::oauth::{self, ClientRefused, IssuedCode, McpClient, TokenAsk, TokenRefused};
-use weft_domain::{GitHubAccount, GitHubLogin, IdempotencyScope, TeamId, base64url};
+use weft_domain::{GitHubAccount, GitHubLogin, TeamId};
 
+use super::codes;
 use super::pages::form_field;
 use super::personal_tokens;
 use crate::state::{AppState, Stores};
@@ -30,8 +31,6 @@ const REGISTER_PATH: &str = "/oauth/register";
 /// asks them says. Said beside the token and in the metadata, so a client that asked for less learns it holds more
 /// (RFC 6749, section 5.1).
 const GRANTED: &str = "team";
-/// What a code is sealed to: a code is opened for nothing else, and nothing else opens as one.
-pub(super) const CODE_CONTEXT: &str = "mcp-authorization-code";
 
 /// What a client reads and asks of the control plane to sign in, with no credential but what it carries.
 pub(super) fn routes<S: Stores>() -> Router<AppState<S>> {
@@ -212,18 +211,6 @@ async fn register<S: Stores>(State(state): State<AppState<S>>, body: String) -> 
     (StatusCode::CREATED, Json(answer)).into_response()
 }
 
-/// A code as the browser carries it: what it was issued for, sealed, in base64url.
-pub(super) fn sealed<S: Stores>(state: &AppState<S>, code: &IssuedCode) -> String {
-    let text = serde_json::to_string(code).unwrap_or_default();
-    base64url::encode(&state.sealer.seal(&text, CODE_CONTEXT))
-}
-
-/// What a code this control plane sealed was issued for; nothing for anything else.
-fn opened<S: Stores>(state: &AppState<S>, code: &str) -> Option<IssuedCode> {
-    let text = state.sealer.open(&base64url::decode(code)?, CODE_CONTEXT).ok()?;
-    serde_json::from_str(&text).ok()
-}
-
 fn refused(refused: &TokenRefused) -> Response {
     oauth_error(StatusCode::BAD_REQUEST, refused.error(), &refused.to_string())
 }
@@ -248,7 +235,8 @@ async fn token<S: Stores>(State(state): State<AppState<S>>, body: String) -> Res
     if let Err(why) = oauth::token_ask(&ask, &allowed_refs) {
         return refused(&why);
     }
-    let Some(issued) = opened(&state, code.as_deref().unwrap_or_default()) else {
+    let opened: Option<IssuedCode> = codes::MCP.open(&state, code.as_deref().unwrap_or_default());
+    let Some(issued) = opened else {
         return refused(&TokenRefused::InvalidGrant("the code is not one this control plane gave"));
     };
     let challenge = weft_adapter_crypto::pkce_challenge(code_verifier.as_deref().unwrap_or_default());
@@ -261,11 +249,9 @@ async fn token<S: Stores>(State(state): State<AppState<S>>, body: String) -> Res
 /// The token for `issued`, if its code has not been exchanged before: a second exchange, even a replay of the first
 /// answer, is refused, so a code seen by anyone else is worth nothing once its client has used it.
 async fn exchange_once<S: Stores>(state: &AppState<S>, issued: &IssuedCode) -> Response {
-    // A code's nonce is taken as an idempotency key is, once.
-    let (used, codes) = (state.idempotency(), IdempotencyScope::used_codes());
-    match used.begin(&codes, &issued.nonce, b"exchanged").await {
-        Ok(Begun::Run) => {}
-        Ok(_) => {
+    match codes::MCP.take(state, &issued.nonce).await {
+        Ok(true) => {}
+        Ok(false) => {
             return refused(&TokenRefused::InvalidGrant("the code was exchanged already: sign in again"));
         }
         Err(_) => {
@@ -301,11 +287,7 @@ async fn exchange_once<S: Stores>(state: &AppState<S>, issued: &IssuedCode) -> R
             (StatusCode::SERVICE_UNAVAILABLE, failed)
         }
     };
-    // Only that it was used is kept, never the token; a failure of ours gives the code back for a retry, as a token made
-    // before it failed was handed to nobody.
-    if let Err(error) = used.finish(&codes, &issued.nonce, status.as_u16(), "exchanged", false).await {
-        eprintln!("oauth: a code's use could not be kept: {error}");
-    }
+    codes::MCP.taken(state, &issued.nonce, status).await;
     answer
 }
 

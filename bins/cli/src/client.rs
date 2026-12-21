@@ -58,6 +58,15 @@ impl Client {
         self.send(Method::Post, path, body, None)
     }
 
+    /// A `POST` with no token, from someone who has none yet.
+    pub(crate) fn post_signed_out<B: Serialize, T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &B,
+    ) -> Result<T, ApiError> {
+        self.read(self.agent.post(&self.url(path)).send_json(body))
+    }
+
     /// A `PUT` of `archive` whole, a folder's (decision 0096), with no idempotency key: the control plane takes one
     /// archive once whatever is sent again.
     pub(crate) fn put_archive<T: DeserializeOwned>(&self, path: &str, archive: &[u8]) -> Result<T, ApiError> {

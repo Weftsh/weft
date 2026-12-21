@@ -12,7 +12,8 @@ use weft_domain::oauth::{self, Authorization, AuthorizationAsk, AuthorizeRefused
 use weft_domain::{PERSONAL_TOKEN_DAYS, SignedIn};
 
 use super::cli_login::session;
-use super::oauth::{AUTHORIZE_PATH, resource, sealed};
+use super::codes;
+use super::oauth::{AUTHORIZE_PATH, resource};
 use super::pages::{escape, form_field, page, query_value};
 use super::{join, page_policy};
 use crate::state::{AppState, Stores};
@@ -159,7 +160,7 @@ pub(super) async fn answer<S: Stores>(
     };
     let nonce = state.ids.next("code");
     let code = IssuedCode::new(&authorization, &user.account(), team.as_str(), state.clock.now(), nonce);
-    let mut answer = see_other(&authorization.code_back(&sealed(&state, &code)));
+    let mut answer = see_other(&authorization.code_back(&codes::MCP.seal(&state, &code)));
     answer.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     answer
 }
