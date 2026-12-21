@@ -1,5 +1,5 @@
 //! Static gates that keep weft.sh's PostHog pageviews from silently breaking again: the public key's shape,
-//! the marketing site's analytics bootstrap, deploy.yml's build-time checks, the live verifier, and the
+//! the marketing site's analytics bootstrap, deploy-build.yml's build-time checks, the live verifier, and the
 //! dashboard CSP's same-origin `connect-src` (so `/v1/client-errors` and `/v1/feedback` stay permitted).
 
 use std::path::Path;
@@ -30,7 +30,8 @@ pub(crate) fn key_problem(key: &str) -> Option<&'static str> {
 }
 
 const ANALYTICS: &str = "web/site/src/scripts/analytics.ts";
-const DEPLOY_YML: &str = ".github/workflows/deploy.yml";
+/// Where the site that is deployed is built.
+const DEPLOY_BUILD_YML: &str = ".github/workflows/deploy-build.yml";
 const VERIFY_LIVE: &str = ".github/deploy/verify-live.sh";
 const POSTHOG_KEY_SH: &str = ".github/deploy/posthog-key.sh";
 const PAGE_POLICY: &str = "bins/control-plane/src/http/page_policy.rs";
@@ -43,7 +44,7 @@ const ANALYTICS_NEEDLES: &[&str] = &[
     r#"/^phc_[A-Za-z0-9]{40,}$/"#,
 ];
 
-/// What deploy.yml must do with the PostHog secret and the built site bundle.
+/// What deploy-build.yml must do with the PostHog secret and the built site bundle.
 const DEPLOY_NEEDLES: &[&str] = &[
     "PUBLIC_POSTHOG_KEY: ${{ secrets.WEFT_POSTHOG_KEY }}",
     "posthog-key.sh validate",
@@ -74,7 +75,7 @@ pub(crate) fn shape(root: &Path) -> Vec<String> {
     let mut found = Vec::new();
     found.extend(validator_regression());
     found.extend(file_has(root, ANALYTICS, ANALYTICS_NEEDLES));
-    found.extend(file_has(root, DEPLOY_YML, DEPLOY_NEEDLES));
+    found.extend(file_has(root, DEPLOY_BUILD_YML, DEPLOY_NEEDLES));
     found.extend(file_has(root, VERIFY_LIVE, VERIFY_NEEDLES));
     found.extend(file_has(root, POSTHOG_KEY_SH, &["valid_posthog_key", r"^phc_[A-Za-z0-9]{40,}$"]));
     found.extend(csp_keeps_self(root));

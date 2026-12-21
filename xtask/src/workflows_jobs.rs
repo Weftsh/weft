@@ -6,6 +6,13 @@ use super::{indent, key_value, unquote};
 
 #[path = "workflows_npm.rs"]
 mod npm;
+#[path = "workflows_steps.rs"]
+mod steps;
+#[path = "workflows_supply.rs"]
+mod supply;
+
+/// What two workflows say that must agree.
+pub(super) use steps::deploys_what_ci_passes;
 
 /// Problems in one workflow file beyond the pnpm-outside-web rule.
 pub(crate) fn problems(name: &str, text: &str) -> Vec<(usize, String)> {
@@ -14,6 +21,7 @@ pub(crate) fn problems(name: &str, text: &str) -> Vec<(usize, String)> {
         found.extend(ci_gates_problems(text));
     }
     found.extend(npm::npm_oidc_problems(text));
+    found.extend(supply::problems(name, text));
     found
 }
 
