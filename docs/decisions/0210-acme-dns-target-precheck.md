@@ -118,3 +118,11 @@ hosts was parked for good, renewals too, so its certificate would have run out w
   of the team could say what it liked of any of the team's domains, `active` for all is well included.
 - **What is kept is plain text.** A host is a host's name or is left out, and a control character or one that turns text
   the other way is a space: the words are printed on terminals and drawn on pages.
+
+## Changed 21 December 2026: one name's lookup does not hold up the rest
+
+Hosts were looked up one after another with no limit of Weft's own, and every wait was counted from when the pass over
+them began. A name whose name servers do not answer kept each pass half a minute, and a slow authority made the waits of
+the hosts after it start in the past. Names are now looked up sixteen at a time, five seconds each at most, a name that
+takes longer being one with no record; orders still go one at a time; and each host's waits are counted from when it was
+looked at, or refused.

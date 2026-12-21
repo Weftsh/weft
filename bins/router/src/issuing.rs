@@ -36,7 +36,7 @@ impl RouterState {
         let agent = self.lifecycle.as_ref().map(|lifecycle| crate::dns01::ThroughAgent(lifecycle.agent()));
         let dns01 = agent.as_ref().map(|agent| agent as &dyn weft_ports::Dns01);
         let previews = wildcard.as_deref().and_then(|wildcard| wildcard.strip_prefix("*.")).zip(dns01);
-        for problem in certificates.issue_for(&hosts, previews, self.clock.now()).await {
+        for problem in certificates.issue_for(&hosts, previews, self.clock.as_ref()).await {
             eprintln!("certificate for {problem}");
         }
     }

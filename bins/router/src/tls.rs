@@ -24,7 +24,7 @@ use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
 use weft_domain::certificate_orders::{Leads, Reached, leads};
 use weft_domain::{Timestamp, can_have_public_certificate};
-use weft_ports::{CertError, CertificateAuthority, Dns01, Http01, IssuedCertificate};
+use weft_ports::{CertError, CertificateAuthority, Clock, Dns01, Http01, IssuedCertificate};
 
 #[path = "tls_dns.rs"]
 mod tls_dns;
@@ -36,6 +36,7 @@ mod tls_run_out;
 mod tls_status;
 
 pub use tls_dns::{AlwaysResolves, HostDns, SystemDns};
+use tls_dns::{LOOKED_UP_AT_ONCE, LOOKUP_LIMIT, look_up};
 use tls_keep::{Loaded, Unkept, wildcard_over};
 use tls_status::{Looked, Next, Pending, said};
 
@@ -100,7 +101,9 @@ struct ReachedAt {
 pub struct Certificates {
     dir: PathBuf,
     authority: Box<dyn IssueFrom>,
-    dns: Box<dyn HostDns>,
+    dns: Arc<dyn HostDns>,
+    /// How long one name may take to look up.
+    lookup_limit: Duration,
     loaded: RwLock<HashMap<String, Loaded>>,
     challenges: Mutex<HashMap<String, String>>,
     pending: Pending,
@@ -141,7 +144,8 @@ impl Certificates {
         Self {
             dir,
             authority: Box::new(authority),
-            dns: Box::new(SystemDns),
+            dns: Arc::new(SystemDns),
+            lookup_limit: LOOKUP_LIMIT,
             loaded: RwLock::new(loaded),
             challenges: Mutex::default(),
             pending: Pending::default(),
@@ -161,7 +165,15 @@ impl Certificates {
     /// Looks hosts up with `dns` before asking the authority (default: the system resolver).
     #[must_use]
     pub fn with_dns(mut self, dns: impl HostDns + 'static) -> Self {
-        self.dns = Box::new(dns);
+        self.dns = Arc::new(dns);
+        self
+    }
+
+    /// Waits no longer than `limit` for a name (tests give one they need not wait out).
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn with_lookup_limit(mut self, limit: Duration) -> Self {
+        self.lookup_limit = limit;
         self
     }
 
@@ -245,13 +257,15 @@ impl Certificates {
         self.runs_out(host).is_none_or(|until| until < now.plus(RENEW_BEFORE))
     }
 
-    /// Issues what `hosts` lack, one at a time, after the wildcard of `previews` when offered.
+    /// Issues what `hosts` lack, one order at a time, after the wildcard of `previews` when offered. An order can take
+    /// minutes, so each host's waits are counted by `clock` from when it was looked at, not from when the pass began.
     pub async fn issue_for(
         &self,
         hosts: &[String],
         previews: Option<(&str, &dyn Dns01)>,
-        now: Timestamp,
+        clock: &dyn Clock,
     ) -> Vec<String> {
+        let now = clock.now();
         let mut problems = self.keep_again(now);
         let wildcard = previews.map(|(domain, _)| format!("*.{domain}"));
         self.forget_hosts_gone(hosts, wildcard.as_deref());
@@ -260,7 +274,7 @@ impl Certificates {
             let wildcard = format!("*.{domain}");
             if self.wants(&wildcard, now) {
                 let issued = self.authority.issue_wildcard(domain, dns01).await;
-                problems.extend(self.issued(&wildcard, issued, Leads::Here, now));
+                problems.extend(self.issued(&wildcard, issued, Leads::Here, clock.now()));
             }
         }
         // Only one that serves its hosts for a while yet: a wildcard near its end has them asked for on their own again,
@@ -268,26 +282,33 @@ impl Certificates {
         for host in hosts.iter().filter(|host| self.covered(host, now)) {
             self.pending.clear(host);
         }
-        for host in hosts.iter().filter(|host| self.wants(host, now)) {
-            let looked = self.look(host, now).await;
-            match self.pending.judge(host, self.runs_out(host), &looked, now) {
-                Next::Wait(why) => problems.extend(why),
-                Next::Ask => {
-                    let issued = self.authority.issue(host, self).await;
-                    problems.extend(self.issued(host, issued, looked.leads, now));
+        let wanted: Vec<&String> = hosts.iter().filter(|host| self.wants(host, clock.now())).collect();
+        for some in wanted.chunks(LOOKED_UP_AT_ONCE) {
+            let unproved = some.iter().filter(|host| self.is_looked_up(host, clock.now()));
+            let mut resolved = look_up(&self.dns, unproved.copied().cloned(), self.lookup_limit).await;
+            for host in some.iter().copied() {
+                let looked =
+                    resolved.remove(host).map_or_else(Looked::here, |resolved| self.looked(host, resolved));
+                match self.pending.judge(host, self.runs_out(host), &looked, clock.now()) {
+                    Next::Wait(why) => problems.extend(why),
+                    Next::Ask => {
+                        let issued = self.authority.issue(host, self).await;
+                        problems.extend(self.issued(host, issued, looked.leads, clock.now()));
+                    }
                 }
             }
         }
         problems
     }
 
-    /// Where `host` leads, by DNS (decision 0210). It is not asked while a certificate of the host's own is in force:
-    /// that one was issued through whatever is in front of this server, which DNS here may not show.
-    async fn look(&self, host: &str, now: Timestamp) -> Looked {
-        if self.any_name || self.runs_out(host).is_some_and(|until| now < until) {
-            return Looked::here();
-        }
-        let resolved = self.dns.lookup(host).await;
+    /// Whether DNS has a say in when `host` is asked for (decision 0210). It has none while a certificate of the host's
+    /// own is in force: that one was issued through whatever is in front of this server, which DNS here may not show.
+    fn is_looked_up(&self, host: &str, now: Timestamp) -> bool {
+        !self.any_name && self.runs_out(host).is_none_or(|until| until <= now)
+    }
+
+    /// Where `host` leads, which DNS says is at `resolved`.
+    fn looked(&self, host: &str, resolved: Vec<IpAddr>) -> Looked {
         let reached = self.reached.read().unwrap_or_else(PoisonError::into_inner);
         let (own, forwarding, nobody) = (&reached.own, &reached.forwarding, BTreeSet::new());
         let passing = reached.passing.get(host).unwrap_or(&nobody);

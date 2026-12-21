@@ -322,13 +322,13 @@ async fn status_shows_active_once_a_wildcard_covers_a_waiting_host() {
     let certs = Certificates::load(dir.path().join("certs"), Arc::clone(&ca)).with_dns(Arc::clone(&dns));
     certs.set_reachable([here]);
     let host = "shop.example.com".to_owned();
-    certs.issue_for(std::slice::from_ref(&host), None, clock.now()).await;
+    certs.issue_for(std::slice::from_ref(&host), None, clock.as_ref()).await;
     assert_eq!(certs.status(std::slice::from_ref(&host), clock.now())[0].state, "waiting_dns");
     certs
         .issue_for(
             std::slice::from_ref(&host),
             Some(("example.com", dns01.as_ref() as &dyn Dns01)),
-            clock.now(),
+            clock.as_ref(),
         )
         .await;
     assert!(certs.has("*.example.com"), "wildcard issued after the host waited on DNS");
@@ -358,7 +358,7 @@ async fn renewing_a_loaded_cert_accepts_cloudflare_anycast_without_firewall() {
     let certs =
         Certificates::load(dir.path().join("certs"), Arc::clone(&renewing)).with_dns(Arc::clone(&dns));
     certs.set_reachable([here]);
-    certs.issue_for(&["shop.example.com".into()], None, clock.now()).await;
+    certs.issue_for(&["shop.example.com".into()], None, clock.as_ref()).await;
     assert_eq!(
         renewing.asked(),
         1,

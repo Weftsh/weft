@@ -283,7 +283,7 @@ async fn a_wildcard_about_to_run_out_does_not_clear_its_hosts_refusals() {
     let hosts = ["cart--shop.preview.example.com".to_owned()];
     for _ in 0..360 {
         let previews = Some(("preview.example.com", &NoDns01 as &dyn Dns01));
-        certificates.issue_for(&hosts, previews, clock.now()).await;
+        certificates.issue_for(&hosts, previews, clock.as_ref()).await;
         clock.advance(PASS);
     }
     // At 0, 30, 90, 210, 510 and 1410 seconds, as any refused host.
@@ -358,10 +358,12 @@ impl super::HostDns for Silent {
 async fn a_name_whose_lookup_never_ends_does_not_hold_up_the_others() {
     let dir = TempDir::new("router-silent-dns");
     let authority = SwitchableCa::new(true);
-    let certificates =
-        super::Certificates::load(dir.path().join("certs"), Arc::clone(&authority)).with_dns(Silent);
+    let certificates = super::Certificates::load(dir.path().join("certs"), Arc::clone(&authority))
+        .with_dns(Silent)
+        .with_lookup_limit(Duration::from_millis(20));
     let hosts = [HOST.to_owned(), "www.example.com".to_owned()];
-    let pass = certificates.issue_for(&hosts, None, weft_domain::Timestamp::from_millis(0));
+    let clock = ManualClock::at(0);
+    let pass = certificates.issue_for(&hosts, None, &clock);
     tokio::time::timeout(Duration::from_secs(1), pass).await.expect("the pass never ended");
     assert!(certificates.has("www.example.com"));
 }
