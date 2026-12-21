@@ -38,7 +38,7 @@ pub(super) async fn record<S: Stores>(
     body: Result<Json<AppsReport>, JsonRejection>,
 ) -> Result<Json<serde_json::Value>, Failure> {
     let Json(report) = body?;
-    let server = agent.as_server(&report.server)?;
+    let server = agent.speaking_for(&state, &report.server).await?;
     let mut by_project: BTreeMap<String, Vec<weft_contracts::ReportedApp>> = BTreeMap::new();
     for app in report.apps {
         by_project.entry(app.project.clone()).or_default().push(app);

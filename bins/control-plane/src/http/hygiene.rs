@@ -29,7 +29,7 @@ pub(super) async fn record<S: Stores>(
     body: Result<Json<HygieneReport>, JsonRejection>,
 ) -> Result<Json<serde_json::Value>, Failure> {
     let Json(report) = body?;
-    let server = agent.as_server(&report.server)?;
+    let server = agent.speaking_for(&state, &report.server).await?;
     let payload = report.hygiene;
     let unattended =
         UnattendedStanding::parse(&payload.unattended_upgrades).unwrap_or(UnattendedStanding::Unknown);
