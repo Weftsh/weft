@@ -33,6 +33,7 @@ fn build_lines(build: &weft_domain::ProjectBuild) -> String {
         ("output", BuildSetting::Output),
         ("dev", BuildSetting::Dev),
         ("dockerfile", BuildSetting::Dockerfile),
+        ("node", BuildSetting::Node),
     ]
     .into_iter()
     .map(|(label, setting)| format!("\n  {label:<8}{}", build.get(setting).unwrap_or(THEIRS)))

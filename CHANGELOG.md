@@ -5,6 +5,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Builds
+
+- Unpinned Node.js projects (no project override, `engines.node`, `.nvmrc` or `.node-version`) build and run on **Node 22 LTS**, not the newest LTS line. Active LTS past 22 removes APIs production apps still need (for example `SlowBuffer`). Precedence is project `node_version` → `engines.node` → `.nvmrc` → `.node-version` → Node 22 LTS. Domain and toolchain tests hold that a published Node 24 or 26 LTS never becomes the default.
+- Projects can set a Node version override (`weft projects create --node-version <ver>`, `weft projects update <name> --node-version <ver|auto>`, `POST`/`PUT /v1/projects`, or the dashboard's Settings tab under Runtime) that wins over repo pins. Empty or `auto` clears it back to auto-detect. Invalid values are refused. Domain, application, feature and dashboard browser tests (desktop and phone widths) hold create, update, clear and rejection.
+
 ### Projects and domains
 
 - A project whose production answers on a verified custom domain is shown, and linked, at that domain everywhere production's address appears: the projects list, the project's page header, the production deployment, deploy and redeploy answers, and the CLI and MCP, which read the same API. It showed `https://<project>.<platform domain>` even when the project had a verified custom domain. A domain counts as verified when it is live with a valid certificate, live over HTTP where no public authority issues one, or through Cloudflare while production serves a certificate for it; a domain still waiting for DNS, pointing elsewhere or without its certificate does not. Of several verified domains the shortest is shown, then the first by name, as `VERCEL_PROJECT_PRODUCTION_URL` is picked, so an apex wins over its `www`. A project with no verified custom domain keeps `<project>.<platform domain>`, and a private project `http://<project>.internal`. Domain, control plane and dashboard browser tests (desktop and phone widths) hold it.

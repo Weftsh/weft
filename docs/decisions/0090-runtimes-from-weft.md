@@ -36,10 +36,12 @@ runtime come from, and which version?
   build, dev and release commands, its processes and its command crons, each step's first program) is provided too,
   at the registry's latest; what the repository names always wins. A script in `package.json` that calls one is not
   read. (Added 8 December 2026, after the conformance corpus found four such folders failing with "pnpm: not found".)
-- **Which Node.** `engines.node` in `package.json` (what Vercel reads), else `.nvmrc`, else `.node-version`: an npm
-  version range (`20`, `20.x`, `^20.11`, `>=18 <23`, `18 || 20`), `lts/*`, `lts/<codename>`, or `node` for the newest.
-  The newest LTS release that satisfies it is chosen, else the newest release that does; with nothing asked, the newest
-  LTS release. A range no release satisfies fails the build, saying so: "No Node release matches 15.99 (engines.node)".
+- **Which Node.** A project's own `node_version` (API, CLI `--node-version`, dashboard Build settings) when set, else
+  `engines.node` in `package.json` (what Vercel reads), else `.nvmrc`, else `.node-version`: an npm version range
+  (`20`, `20.x`, `^20.11`, `>=18 <23`, `18 || 20`), `lts/*`, `lts/<codename>`, or `node` for the newest. The newest
+  LTS release that satisfies it is chosen, else the newest release that does; with nothing asked, **Node 22 LTS**
+  (not whatever the newest LTS line is — Active LTS past 22 has removed APIs production apps still need). A range no
+  release satisfies fails the build, saying so: "No Node release matches 15.99 (engines.node)".
 - **Which package manager.** Detection's choice (decision 0011): `packageManager`, else the lockfile, else npm. Its
   version is the one `packageManager` names (Corepack's `pnpm@9.15.0`), else the registry's `latest`.
 - **Which pnpm, by its lockfile.** A repository with a `pnpm-lock.yaml` and no `packageManager` builds on the newest

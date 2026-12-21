@@ -110,6 +110,7 @@ mod tests {
             root_directory: None,
             production_branch: None,
             dockerfile_path: None,
+            node_version: None,
         };
         block_on(projects.create(&team(), &new)).unwrap();
         let (project, changed) = block_on(projects.change_firewall(

@@ -230,7 +230,7 @@ fn fetches_after_the_build_only_the_bun_its_runtime_lacks() {
     assert_eq!(spec.bun_to_fetch(), None, "nothing asks for Bun until the output is settled");
     spec.settle_bun();
     let asked = spec.build.toolchain_ask.clone();
-    assert_eq!(spec.bun_to_fetch(), asked, "a build that ran on nothing: Node's newest LTS release, and Bun");
+    assert_eq!(spec.bun_to_fetch(), asked, "a build that ran on nothing: Node 22 LTS, and Bun");
 
     // npm, which comes with Node.
     let ran = Toolchain { node: Version::new(22, 11, 0), manager: None, bun: None, program: None };

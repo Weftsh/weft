@@ -261,7 +261,10 @@ pub use processes::{ProcessError, is_process_name};
 pub use project::{
     DEFAULT_PRODUCTION_BRANCH, Project, RepoError, RepoRef, RootDirectory, RootDirectoryError,
 };
-pub use project_build::{BuildSetting, MOST_COMMAND_CHARS, ProjectBuild, ProjectBuildError};
+pub use project_build::{
+    BuildSetting, DOCKERFILE_NONE, MOST_COMMAND_CHARS, MOST_DOCKERFILE_CHARS, MOST_NODE_VERSION_CHARS,
+    NODE_VERSION_AUTO, ProjectBuild, ProjectBuildError,
+};
 pub use rate_counts::RateCounts;
 pub use related_projects::{MOST_RELATED, Related, RelatedProject, related_projects};
 pub use remote_images::{RemotePattern, RemoteUrl};
@@ -293,8 +296,8 @@ pub use spreads::{LEAVE_WINDOW, NoSpread, Spread, SpreadEvent, SpreadPhase};
 pub use storage::{BucketArea, KeyError, ObjectKey};
 pub use time::Timestamp;
 pub use toolchain::{
-    ManagerAsk, ManagerTool, ManagerVersion, NodeAsk, NodeRelease, NodeWanted, Toolchain, ToolchainAsk,
-    choose_node, node_platform, pnpm_for_lockfile,
+    DEFAULT_NODE_MAJOR, ManagerAsk, ManagerTool, ManagerVersion, NodeAsk, NodeRelease, NodeWanted, Toolchain,
+    ToolchainAsk, choose_node, node_platform, pnpm_for_lockfile,
 };
 pub use transforms::{KeyTest, Transform, TransformKey, TransformOp, TransformScope};
 pub use upload::{Upload, UploadPlace, UploadRefused};

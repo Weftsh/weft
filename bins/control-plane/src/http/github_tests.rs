@@ -85,6 +85,7 @@ async fn state() -> AppState<InMemory> {
         root_directory: None,
         production_branch: None,
         dockerfile_path: None,
+        node_version: None,
     };
     state.projects().create(&weft_domain::TeamId::first(), &shop).await.unwrap();
     state

@@ -60,6 +60,8 @@ pub struct NewProject {
     pub production_branch: Option<String>,
     /// Custom relative Dockerfile path (such as `ci_cd/Dockerfile`) or `none` to skip root `Dockerfile` detection.
     pub dockerfile_path: Option<String>,
+    /// Node version override (`22`, `22.x`, …) or `auto` / empty to leave auto-detect (decision 0090).
+    pub node_version: Option<String>,
 }
 
 /// The ports project use cases need.
@@ -82,6 +84,9 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
         let mut build = weft_domain::ProjectBuild::default();
         if let Some(dockerfile) = &new.dockerfile_path {
             build.set(weft_domain::BuildSetting::Dockerfile, dockerfile)?;
+        }
+        if let Some(node) = &new.node_version {
+            build.set(weft_domain::BuildSetting::Node, node)?;
         }
         let id =
             ProjectId::parse(&self.ids.next("prj")).map_err(|e| ProjectError::Unavailable(e.to_string()))?;

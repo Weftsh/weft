@@ -61,6 +61,8 @@ export interface ProjectBuild {
   readonly output_directory?: string;
   readonly dev_command?: string;
   readonly dockerfile_path?: string;
+  /** Node version override (`20`, `22.x`, …); wins over repo pins. Absent: auto-detect (repo pin, else Node 22 LTS). */
+  readonly node_version?: string;
 }
 
 /** `TakedownView`: who took a project down (`operator`, or `check` for the reputation check), why and when. */

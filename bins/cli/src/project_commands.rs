@@ -11,8 +11,22 @@ use crate::{BypassCommand, DomainsCommand, Done, EnvCommand, ProjectsCommand, do
 
 pub(crate) fn projects(client: &Client, command: ProjectsCommand) -> Result<Done, ApiError> {
     match command {
-        ProjectsCommand::Create { name, repo, root_directory, production_branch, dockerfile_path } => {
-            let new = CreateProject { name, repo, root_directory, production_branch, dockerfile_path };
+        ProjectsCommand::Create {
+            name,
+            repo,
+            root_directory,
+            production_branch,
+            dockerfile_path,
+            node_version,
+        } => {
+            let new = CreateProject {
+                name,
+                repo,
+                root_directory,
+                production_branch,
+                dockerfile_path,
+                node_version,
+            };
             client.post("/v1/projects", &new).map(Done::Created)
         }
         ProjectsCommand::Update {
@@ -26,6 +40,7 @@ pub(crate) fn projects(client: &Client, command: ProjectsCommand) -> Result<Done
             output_directory,
             dev_command,
             dockerfile_path,
+            node_version,
         } => {
             let update = UpdateProject {
                 root_directory,
@@ -37,6 +52,7 @@ pub(crate) fn projects(client: &Client, command: ProjectsCommand) -> Result<Done
                 output_directory,
                 dev_command,
                 dockerfile_path,
+                node_version,
             };
             let changed = done::Changed {
                 next_deploy: update.root_directory.is_some()

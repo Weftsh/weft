@@ -132,3 +132,42 @@ fn refuses_invalid_or_traversing_dockerfile_paths() {
     assert!(build.set(BuildSetting::Dockerfile, &"a".repeat(MOST_DOCKERFILE_CHARS + 1)).is_err());
     assert!(build.is_empty());
 }
+
+#[test]
+fn sets_and_clears_node_version_including_auto() {
+    let mut build = settings(&[(BuildSetting::Node, " 22.x ")]);
+    assert_eq!(build.node_version.as_deref(), Some("22.x"));
+    assert_eq!(build.node_ask().map(|ask| ask.to_string()).as_deref(), Some("22.x (node_version)"));
+    assert!(!build.has_command_settings());
+
+    build.set(BuildSetting::Node, "AUTO").unwrap();
+    assert!(build.is_empty());
+
+    build.set(BuildSetting::Node, "20").unwrap();
+    assert_eq!(build.node_version.as_deref(), Some("20"));
+    build.set(BuildSetting::Node, "").unwrap();
+    assert!(build.is_empty());
+}
+
+#[test]
+fn refuses_invalid_or_empty_node_versions() {
+    let mut build = ProjectBuild::default();
+    for bad in ["", " ", "not-a-version", "15.99.x.y", "../22", "22\n20", "\0"] {
+        let trimmed = bad.trim();
+        if trimmed.is_empty() {
+            assert!(build.set(BuildSetting::Node, bad).is_ok(), "{bad:?}");
+            assert!(build.is_empty());
+            continue;
+        }
+        assert_eq!(
+            build.set(BuildSetting::Node, bad),
+            Err(ProjectBuildError::Node(trimmed.to_owned())),
+            "{bad:?}"
+        );
+    }
+    assert!(build.set(BuildSetting::Node, &"2".repeat(MOST_NODE_VERSION_CHARS + 1)).is_err());
+    for ok in ["20", "22", "24", "22.x", "22.14.0", ">=18 <23", "lts/*", "lts/jod", "node"] {
+        build.set(BuildSetting::Node, ok).unwrap_or_else(|e| panic!("{ok}: {e}"));
+        assert_eq!(build.node_version.as_deref(), Some(ok));
+    }
+}

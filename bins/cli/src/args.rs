@@ -325,6 +325,9 @@ pub enum ProjectsCommand {
         /// Dockerfile detection and use native framework detection
         #[arg(long = "dockerfile", alias = "dockerfile-path")]
         dockerfile_path: Option<String>,
+        /// Node version for builds; wins over repo pins
+        #[arg(long = "node-version")]
+        node_version: Option<String>,
     },
     /// Change a project's settings: where it lives, its production branch and its build settings apply from its next
     /// deploy, when it freezes at once
@@ -361,6 +364,9 @@ pub enum ProjectsCommand {
         /// Dockerfile detection and use native framework detection; "" clears it
         #[arg(long = "dockerfile", alias = "dockerfile-path")]
         dockerfile_path: Option<String>,
+        /// Node version for builds; `auto` or "" clears to auto-detect (repo pin, else Node 22 LTS)
+        #[arg(long = "node-version")]
+        node_version: Option<String>,
     },
     /// List the team's projects
     List,

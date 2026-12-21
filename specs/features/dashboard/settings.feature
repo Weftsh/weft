@@ -99,6 +99,20 @@ Feature: The dashboard: a project's settings
     Then I see "Saved: the next build of container-app runs what its repository or framework says."
     And the API says "container-app" sets no build settings of its own
 
+  Scenario: A member sets a Node version override, then returns to auto-detect
+    Given the team has a project "node-pin" from "acme/node-pin"
+    When I open the settings of "node-pin" signed in as "octocat"
+    And I set the Node version to "20.x"
+    Then I see "Saved: the next build of node-pin uses its own Node 20.x."
+    And the API says "node-pin" uses Node version "20.x"
+    And the line "Builds with" says "Node 20.x"
+    And the Node version override fits desktop and phone widths
+    When I switch the Node version to auto-detect
+    Then I see "Saved: the next build of node-pin runs what its repository or framework says."
+    And the API says "node-pin" sets no build settings of its own
+    And axe finds nothing wrong at desktop and phone widths
+    And nothing scrolls sideways on a phone
+
   Scenario: A member keeps previews on, then leaves them to Weft again
     Given the team has a project "idle" from "acme/idle"
     When I open the settings of "idle" signed in as "octocat"

@@ -1,15 +1,15 @@
 Feature: Runtimes come from Weft
-  A server needs no Node of its own (decision 0090). The agent fetches the Node a repository asks for (engines.node,
-  else .nvmrc, else .node-version; the newest LTS release when it asks for none) and its package manager, checks each
-  against what nodejs.org and the npm registry publish, keeps it on the server, and builds and runs the app on it. The
-  deployment says which versions it runs on.
+  A server needs no Node of its own (decision 0090). The agent fetches the Node a repository asks for (a project's
+  node_version override, else engines.node, else .nvmrc, else .node-version; Node 22 LTS when it asks for none) and
+  its package manager, checks each against what nodejs.org and the npm registry publish, keeps it on the server, and
+  builds and runs the app on it. The deployment says which versions it runs on.
 
   Background:
     Given the control plane is running
     And Node 20.18.1, 22.11.0 (LTS) and 23.3.0 are published
     And pnpm 9.15.0 is published, and is pnpm's latest
 
-  Scenario: A repository that asks for no version builds on the newest LTS Node
+  Scenario: A repository that asks for no version builds on Node 22 LTS
     Given I ran `weft projects create shop --repo acme/shop`
     And the repository acme/shop has a package.json that builds with "mkdir -p out && node --version > out/index.html" into "out"
     And a server that fetches each repository's runtime is connected
@@ -19,6 +19,14 @@ Feature: Runtimes come from Weft
     Then it prints "runs on Node 22.11.0 with npm"
     And the latest deployment's build log shows "Node 22.11.0, fetched from"
     And the router on that server answers "shop.weft.test" with "v22.11.0"
+
+  Scenario: A project's node_version wins over engines.node
+    Given I ran `weft projects create shop --repo acme/shop --node-version 22`
+    And the repository acme/shop has a package.json asking for Node "20.x" that builds with "mkdir -p out && node --version > out/index.html" into "out"
+    And a server that fetches each repository's runtime is connected
+    And I ran `weft deploy shop`
+    And the server took its next job
+    Then the router on that server answers "shop.weft.test" with "v22.11.0"
 
   Scenario: engines.node picks the newest release in its range
     Given I ran `weft projects create shop --repo acme/shop`

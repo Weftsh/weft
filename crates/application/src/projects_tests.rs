@@ -30,6 +30,7 @@ fn new(name: &str, repo: &str) -> NewProject {
         root_directory: None,
         production_branch: None,
         dockerfile_path: None,
+        node_version: None,
     }
 }
 
@@ -213,5 +214,32 @@ fn creates_and_updates_a_projects_dockerfile_path_and_refuses_traversal() {
     );
 
     let cleared = block_on(world.projects().set_build(&team(), "shop", &[(Dockerfile, "")])).unwrap();
+    assert!(cleared.build.is_empty());
+}
+
+#[test]
+fn creates_and_updates_a_projects_node_version_and_refuses_invalid() {
+    use weft_domain::BuildSetting::Node;
+
+    let world = World::new();
+    let bad = NewProject { node_version: Some("not-a-version".to_owned()), ..new("shop", "acme/shop") };
+    let refused = block_on(world.projects().create(&team(), &bad));
+    assert!(matches!(refused, Err(ProjectError::InvalidBuild(_))), "{refused:?}");
+
+    let pinned = NewProject { node_version: Some("20.x".to_owned()), ..new("shop", "acme/shop") };
+    let created = block_on(world.projects().create(&team(), &pinned)).unwrap();
+    assert_eq!(created.build.node_version.as_deref(), Some("20.x"));
+
+    let twenty_two = block_on(world.projects().set_build(&team(), "shop", &[(Node, "22")])).unwrap();
+    assert_eq!(twenty_two.build.node_version.as_deref(), Some("22"));
+
+    let refused = block_on(world.projects().set_build(&team(), "shop", &[(Node, "15.99.x.y")]));
+    assert!(matches!(refused, Err(ProjectError::InvalidBuild(_))), "{refused:?}");
+    assert_eq!(
+        block_on(world.projects().get(&team(), "shop")).unwrap().build.node_version.as_deref(),
+        Some("22")
+    );
+
+    let cleared = block_on(world.projects().set_build(&team(), "shop", &[(Node, "auto")])).unwrap();
     assert!(cleared.build.is_empty());
 }

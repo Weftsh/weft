@@ -1,7 +1,7 @@
 // A project's own build settings in the words its Settings tab and the import's report use (decision 0098), as the
 // CLI says them: each is used where the repository's vercel.json leaves the same setting unset, and the framework
 // Weft finds fills the rest. A custom `dockerfile_path` builds that relative Dockerfile with Buildah; `none` skips
-// root `Dockerfile` detection and uses native framework detection.
+// root `Dockerfile` detection and uses native framework detection. A `node_version` overrides repo Node pins.
 
 import type { ProjectBuild } from "@weft/sdk";
 
@@ -16,11 +16,18 @@ export const BUILD_SETTINGS = [
 /** The Dockerfile mode a project's `dockerfile_path` represents in the Build settings form. */
 export type DockerfileMode = "auto" | "custom" | "none";
 
+/** The Node version mode a project's `node_version` represents in the Build settings form. */
+export type NodeMode = "auto" | "override";
+
 export function dockerfileModeOf(build: ProjectBuild | undefined): DockerfileMode {
   const path = build?.dockerfile_path;
   if (!path) return "auto";
   if (path === "none") return "none";
   return "custom";
+}
+
+export function nodeModeOf(build: ProjectBuild | undefined): NodeMode {
+  return build?.node_version ? "override" : "auto";
 }
 
 function dockerfileWords(build: ProjectBuild | undefined): string | undefined {
@@ -30,11 +37,18 @@ function dockerfileWords(build: ProjectBuild | undefined): string | undefined {
   return `Dockerfile \`${path}\``;
 }
 
+function nodeWords(build: ProjectBuild | undefined): string | undefined {
+  const version = build?.node_version;
+  return version ? `Node \`${version}\`` : undefined;
+}
+
 /** "build command `npm run build:site`, output directory `public`": the ones it sets; empty when none. */
 export function setSettings(build: ProjectBuild | undefined): string {
   const parts = BUILD_SETTINGS.flatMap(({ key, words }) => (build?.[key] ? [`${words} \`${build[key]}\``] : []));
   const dockerfile = dockerfileWords(build);
   if (dockerfile) parts.push(dockerfile);
+  const node = nodeWords(build);
+  if (node) parts.push(node);
   return parts.join(", ");
 }
 
@@ -49,8 +63,10 @@ export function buildsWith(build: ProjectBuild | undefined): string {
     const commands = BUILD_SETTINGS.flatMap(({ key, words }) =>
       build?.[key] ? [`${words} \`${build[key]}\``] : [],
     ).join(", ");
-    return commands
-      ? `Native framework detection (root \`Dockerfile\` skipped), with its own ${commands}. Each deployment lists what it did not use.`
+    const node = nodeWords(build);
+    const extras = [commands, node].filter(Boolean).join(", ");
+    return extras
+      ? `Native framework detection (root \`Dockerfile\` skipped), with its own ${extras}. Each deployment lists what it did not use.`
       : "Native framework detection (root `Dockerfile` skipped), using `vercel.json`, a `Procfile`, or the framework Weft finds there.";
   }
   if (!own) {

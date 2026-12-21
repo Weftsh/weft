@@ -80,6 +80,14 @@ const DOCKERFILE_PATH: Input = Input {
     flag: false,
 };
 
+const NODE_VERSION: Input = Input {
+    name: "node_version",
+    summary: "Node version for builds (20, 22.x, 22.14.0, lts/*); wins over engines.node, .nvmrc and \
+              .node-version. Omit or \"\" / auto for auto-detect (repo pin, else Node 22 LTS)",
+    required: false,
+    flag: false,
+};
+
 pub(crate) const CREATE: Operation = Operation {
     id: "projects.create",
     guard: Guard::Team,
@@ -99,6 +107,7 @@ pub(crate) const CREATE: Operation = Operation {
         ROOT_DIRECTORY,
         PRODUCTION_BRANCH,
         DOCKERFILE_PATH,
+        NODE_VERSION,
     ],
 };
 
@@ -122,6 +131,7 @@ pub(crate) const UPDATE: Operation = Operation {
         OUTPUT_DIRECTORY,
         DEV_COMMAND,
         DOCKERFILE_PATH,
+        NODE_VERSION,
     ],
 };
 

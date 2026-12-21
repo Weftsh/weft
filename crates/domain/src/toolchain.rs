@@ -157,11 +157,17 @@ pub struct NodeRelease {
     pub lts: Option<String>,
 }
 
+/// The Node major Weft uses when a project sets no override and the repository asks for none (decision 0090): Node
+/// 22 LTS, not whatever the newest LTS line is. Bleeding-edge LTS lines (24+, then 26+) remove APIs production apps
+/// still need (`SlowBuffer`, and so on).
+pub const DEFAULT_NODE_MAJOR: u64 = 22;
+
 /// The release `ask` chooses among `releases`: the newest LTS release it allows, else the newest it allows; with nothing
-/// asked, the newest LTS release.
+/// asked, the newest release of Node 22 LTS (`DEFAULT_NODE_MAJOR`).
 pub fn choose_node(releases: &[NodeRelease], ask: Option<&NodeAsk>) -> Result<Version, String> {
     let allowed = |release: &&NodeRelease| match ask.map(|ask| &ask.wanted) {
-        None | Some(NodeWanted::Lts(None)) => release.lts.is_some(),
+        None => release.lts.is_some() && release.version.major == DEFAULT_NODE_MAJOR,
+        Some(NodeWanted::Lts(None)) => release.lts.is_some(),
         Some(NodeWanted::Lts(Some(codename))) => {
             release.lts.as_deref().is_some_and(|lts| lts.eq_ignore_ascii_case(codename))
         }
@@ -173,7 +179,7 @@ pub fn choose_node(releases: &[NodeRelease], ask: Option<&NodeAsk>) -> Result<Ve
     let newest = || candidates.iter().map(|r| r.version).max();
     newest_lts.or_else(newest).ok_or_else(|| match ask {
         Some(ask) => format!("No Node release matches {ask}"),
-        None => "No Node release is an LTS release".to_owned(),
+        None => format!("No Node {DEFAULT_NODE_MAJOR} LTS release is published"),
     })
 }
 
@@ -262,7 +268,7 @@ pub fn called_manager(command: &str) -> Option<ManagerTool> {
 /// What a repository asks of its runtime, as its build finds it: none for one with no `package.json`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ToolchainAsk {
-    /// None: the newest LTS release.
+    /// None: Node 22 LTS (`DEFAULT_NODE_MAJOR`), not the newest LTS line.
     pub node: Option<NodeAsk>,
     /// None: npm, which comes with Node.
     pub manager: Option<ManagerAsk>,
