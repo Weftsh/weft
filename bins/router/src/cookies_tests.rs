@@ -52,6 +52,7 @@ fn grant(signer: &impl Signer, verifier: &str) -> String {
         host: HOST.to_owned(),
         project: "prj_shop".to_owned(),
         login: "octocat".to_owned(),
+        github_id: None,
         orgs: Vec::new(),
         teams: Vec::new(),
         issued_at: NOW,

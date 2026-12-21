@@ -71,6 +71,9 @@ each team's pool on its own, weighing only that team's waiting apps and writing 
 machine still billed, `must-fail-crossteam`). The fifth, open sign-up, is done too
 (`specs/features/sign-up.feature`, `specs/tla/SignUp.tla`), so every step of this decision has landed.
 
+Changed 21 December 2026 (decision 0219): a member is a GitHub account's number, and `team_gh_<login>` is the team of
+the first account to come under the login alone. Another that comes under it later gets a team with an id of its own.
+
 ## Consequences
 
 - A key is not revoked on its own. A cloud server that is destroyed takes its key with it, and a retired

@@ -54,7 +54,7 @@ async fn member_token(state: &super::tests::State, login: &str) -> String {
     let team = TeamId::first();
     let login = GitHubLogin::parse(login).unwrap();
     state.accounts().add_member(&team, login.as_str()).await.unwrap();
-    state.accounts().issue_token(&team, &login).await.unwrap().token
+    state.accounts().issue_token(&team, &weft_testkit::github_account(&login)).await.unwrap().token
 }
 
 #[tokio::test]

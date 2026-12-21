@@ -39,6 +39,9 @@ preview, and what does the router check on each request without calling out?
 - **One key.** The signing key is derived from `WEFT_SECRET_KEY`, so grants survive a restart; without one, a
   fresh key lives as long as the control plane's memory, as sealed variables do.
 
+Changed 21 December 2026 (decision 0219): the grant and the routing table's members carry each
+GitHub account's number, and the router lets a member in by it, so somebody else who takes a member's login is not let in.
+
 ## Why
 
 - Asymmetric signatures: a router can check a grant but never make one, so one compromised server cannot

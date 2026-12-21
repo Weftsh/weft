@@ -93,10 +93,10 @@ pub(super) async fn grant<S: Stores>(
         )
             .into_response();
     };
-    let login = signed_in.user.login;
+    let login = &signed_in.user.login;
     // A person's token acts for the first team they joined (decision 0041), or a team of their own for an account old
     // enough (decision 0088): one too new is told how long to wait, on the CLI.
-    let team = match state.accounts().team_of(&login, signed_in.user.created_at).await {
+    let team = match state.accounts().team_of(&signed_in.user).await {
         Err(AccountError::TooNew(too_new)) => {
             let why = query_value(&too_new.to_string());
             return back_to_cli(
@@ -104,9 +104,9 @@ pub(super) async fn grant<S: Stores>(
                 &format!("state={cli_state}&login={login}&error=not_a_member&why={why}"),
             );
         }
-        found => found.ok().flatten().unwrap_or_else(TeamId::first),
+        found => found.ok().flatten().map_or_else(TeamId::first, |on| on.team),
     };
-    match personal_tokens::for_the_cli(&state, &team, &login).await {
+    match personal_tokens::for_the_cli(&state, &team, &signed_in.user.account()).await {
         // When it stops and for how many days goes too, for `weft login` to say (decision 0066) by this clock rather
         // than the laptop's; a CLI from before it ignores them.
         Ok(issued) => back_to_cli(

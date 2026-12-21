@@ -90,7 +90,8 @@ async fn only_the_operators_token_sees_where_a_change_of_the_secret_key_stands()
     let agent = made["token"].as_str().unwrap().to_owned();
     let team = TeamId::first();
     let (login, _) = state.accounts().add_member(&team, "octocat").await.unwrap();
-    let member = state.accounts().issue_token(&team, &login).await.unwrap().token;
+    let member =
+        state.accounts().issue_token(&team, &weft_testkit::github_account(&login)).await.unwrap().token;
     for (who, token) in [("a member", member.as_str()), ("an agent token", &agent)] {
         let (code, refused) = call(&app, Method::GET, "/v1/secret-key", None, Some(token)).await;
         assert_eq!(code, StatusCode::FORBIDDEN, "{who}: {refused}");

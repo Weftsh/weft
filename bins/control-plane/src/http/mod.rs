@@ -144,6 +144,9 @@ mod sign_in_tests;
 mod team_tests;
 
 #[cfg(test)]
+mod reused_login_tests;
+
+#[cfg(test)]
 mod referrals_tests;
 
 #[cfg(test)]

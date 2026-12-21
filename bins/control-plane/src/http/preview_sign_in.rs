@@ -10,8 +10,8 @@ use axum::response::{Html, IntoResponse, Response};
 use serde::Deserialize;
 use weft_contracts::{ACCESS_PROCESS, PREVIEW_AUTH_PATH, PreviewGrant, SIGN_IN_PATH};
 use weft_domain::{
-    AccessPolicy, Decision, Environment, PreviewLabel, ProductionLabel, Project, Visitor, decide,
-    production_host, project_scope,
+    AccessPolicy, Decision, Environment, GitHubAccount, PreviewLabel, ProductionLabel, Project, Visitor,
+    decide, production_host, project_scope,
 };
 
 use weft_ports::{DomainStore, NewLogLine};
@@ -82,7 +82,13 @@ async fn project_of<S: Stores>(state: &AppState<S>, host: &str) -> Option<(Proje
 
 /// What to tell someone the policy keeps out, and how they could be let in.
 fn not_allowed(login: &str, host: &str, project: &Project, environment: Environment) -> Response {
-    let how = if project.access == AccessPolicy::default() {
+    let how = if project.access.github_users.contains(login) {
+        format!(
+            "the {login} it is open to is another GitHub account, which had this login before you; someone on the \
+             team can let you in with `weft access deny {0} user:{login}`, then `weft access allow {0} user:{login}`",
+            project.name
+        )
+    } else if project.access == AccessPolicy::default() {
         format!("it is open to the team's members; a member can add you with `weft members add {login}`")
     } else {
         format!("someone on the team can let you in with `weft access allow {} user:{login}`", project.name)
@@ -93,6 +99,22 @@ fn not_allowed(login: &str, host: &str, project: &Project, environment: Environm
         "Not allowed",
         &format!("{login} is not allowed to open {what} ({host}): {how}."),
     )
+}
+
+/// `project`'s policy as it is for `account`: without the login they go by where the policy means somebody else by it,
+/// who had it before them (decision 0219).
+async fn policy_for<S: Stores>(
+    state: &AppState<S>,
+    project: &Project,
+    account: &GitHubAccount,
+) -> AccessPolicy {
+    let mut policy = project.access.clone();
+    if policy.github_users.contains(account.login().as_str())
+        && !state.accounts().is_named(&project.id, account).await.unwrap_or(false)
+    {
+        policy.github_users.remove(account.login().as_str());
+    }
+    policy
 }
 
 pub(super) async fn sign_in<S: Stores>(
@@ -146,15 +168,18 @@ pub(super) async fn sign_in<S: Stores>(
         let to = format!("/v1/auth/github?next={}", query_value(&here));
         return (StatusCode::SEE_OTHER, [(header::LOCATION, to)]).into_response();
     };
-    let login = session.user.login.clone();
-    let member = state.accounts().is_member(&project.team, &login).await.unwrap_or(false);
+    let account = session.user.account();
+    let login = account.login().clone();
+    let member = state.accounts().is_member(&project.team, &account).await.unwrap_or(false);
+    let policy = policy_for(&state, &project, &account).await;
     let visitor = Visitor::GitHub(session.user.identity(member));
-    match decide(&project.access, &project.id, environment, &visitor, now) {
+    match decide(&policy, &project.id, environment, &visitor, now) {
         Decision::Allow(_) => {
             let grant = PreviewGrant {
                 host,
                 project: project.id.to_string(),
                 login: login.to_string(),
+                github_id: Some(account.id()),
                 orgs: session.user.orgs.iter().cloned().collect(),
                 teams: session.user.teams.iter().cloned().collect(),
                 issued_at: now.as_millis(),

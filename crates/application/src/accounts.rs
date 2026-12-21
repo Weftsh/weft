@@ -3,8 +3,8 @@
 
 use weft_domain::oauth::McpClient;
 use weft_domain::{
-    ApiToken, Caller, GitHubLogin, GitHubUser, LoginError, Member, SESSION_LENGTH, SignedIn, TeamId,
-    Timestamp, TokenError, TooNew, old_enough, personal_token_expires,
+    ApiToken, Caller, GitHubAccount, GitHubLogin, GitHubUser, LoginError, Member, Membership, ProjectId,
+    SESSION_LENGTH, SignedIn, TeamId, Timestamp, TokenError, TooNew, old_enough, personal_token_expires,
 };
 use weft_ports::{AccountStore, AccountStoreError, Clock, Ids, Tokens};
 
@@ -86,8 +86,9 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
     /// Adds a member by GitHub login, and says whether they were new to the team.
     pub async fn add_member(&self, team: &TeamId, login: &str) -> Result<(GitHubLogin, bool), AccountError> {
         let login = GitHubLogin::parse(login)?;
-        let added =
-            self.store.add_member(team, Member { login: login.clone(), added_at: self.clock.now() }).await?;
+        // The store knows whose login it is where they are signed in now; otherwise their first sign-in says.
+        let member = Member { login: login.clone(), github_id: None, added_at: self.clock.now() };
+        let added = self.store.add_member(team, member).await?;
         Ok((login, added))
     }
 
@@ -106,35 +107,50 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
         Ok(self.store.members(team).await?)
     }
 
-    /// The teams `login` is a member of, the one they joined first first.
-    pub async fn teams_of(&self, login: &GitHubLogin) -> Result<Vec<TeamId>, AccountError> {
-        Ok(self.store.teams_of(login).await?)
+    /// The teams `account` is on, the one they joined first first.
+    pub async fn memberships(&self, account: &GitHubAccount) -> Result<Vec<Membership>, AccountError> {
+        Ok(self.store.memberships(account).await?)
     }
 
-    /// The team someone signed in with GitHub acts for: the first they joined. Open to sign-up, someone on no team
-    /// is made the first member of a team of their own, named for their login, so requests that ask at once add
-    /// them to the same team, and someone removed from every team gets theirs on their next request
-    /// (`specs/tla/SignUp.tla`). Closed, someone on no team acts for none. A team of one's own may need a GitHub
-    /// account so many days old, made at `made` as GitHub said: someone younger is refused with how long to wait.
-    pub async fn team_of(
-        &self,
-        login: &GitHubLogin,
-        made: Option<Timestamp>,
-    ) -> Result<Option<TeamId>, AccountError> {
-        if let Some(team) = self.store.teams_of(login).await?.into_iter().next() {
-            return Ok(Some(team));
+    /// The team someone signed in with GitHub acts for, and the login they are listed there by: the first they
+    /// joined. Open to sign-up, someone on no team is made the first member of a team of their own, the same one
+    /// however many of their requests ask at once, and someone removed from every team gets theirs on their next
+    /// request (`specs/tla/SignUp.tla`). Closed, someone on no team acts for none. A team of one's own may need a
+    /// GitHub account so many days old, made when GitHub said: someone younger is refused with how long to wait.
+    pub async fn team_of(&self, user: &GitHubUser) -> Result<Option<Membership>, AccountError> {
+        let account = user.account();
+        if let Some(first) = self.store.memberships(&account).await?.into_iter().next() {
+            return Ok(Some(first));
         }
         if !self.open_sign_up {
             return Ok(None);
         }
-        old_enough(login, made, self.min_account_days, self.clock.now())?;
-        let own = TeamId::own(login);
-        self.store.add_member(&own, Member { login: login.clone(), added_at: self.clock.now() }).await?;
-        Ok(Some(own))
+        let now = self.clock.now();
+        old_enough(&user.login, user.created_at, self.min_account_days, now)?;
+        let fresh =
+            TeamId::parse(&self.ids.next("team")).map_err(|e| AccountError::Unavailable(e.to_string()))?;
+        Ok(Some(self.store.found_team(&account, fresh, now).await?))
     }
 
-    pub async fn is_member(&self, team: &TeamId, login: &GitHubLogin) -> Result<bool, AccountError> {
+    /// Whether `account`, someone signed in with GitHub, is a member of `team`.
+    pub async fn is_member(&self, team: &TeamId, account: &GitHubAccount) -> Result<bool, AccountError> {
+        Ok(self.store.members(team).await?.iter().any(|m| m.is(account)))
+    }
+
+    /// Whether `team` lists `login`: whose a kept token is, as it is kept under the login its member is listed by.
+    /// Never who someone signed in is (`is_member`), so it stays in this crate.
+    pub(crate) async fn lists(&self, team: &TeamId, login: &GitHubLogin) -> Result<bool, AccountError> {
         Ok(self.store.members(team).await?.iter().any(|m| m.login == *login))
+    }
+
+    /// Whether `account` is who `project`'s policy means by the login it goes by: the first account to ask, until
+    /// the policy stops naming that login (`forget_named`).
+    pub async fn is_named(&self, project: &ProjectId, account: &GitHubAccount) -> Result<bool, AccountError> {
+        Ok(self.store.is_named(project, account).await?)
+    }
+
+    pub async fn forget_named(&self, project: &ProjectId, login: &GitHubLogin) -> Result<(), AccountError> {
+        Ok(self.store.forget_named(project, login).await?)
     }
 
     /// Starts a browser session for someone GitHub vouched for; the token goes in their cookie.
@@ -156,10 +172,9 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
     /// or the session is over).
     pub async fn session_caller(&self, token: &str) -> Result<SessionCaller, AccountError> {
         let Some(session) = self.signed_in(token).await? else { return Ok(SessionCaller::SignedOut) };
-        let login = session.user.login;
-        Ok(match self.team_of(&login, session.user.created_at).await {
-            Ok(Some(team)) => SessionCaller::Member(team, Caller::Member(login)),
-            Ok(None) => SessionCaller::OnNoTeam(login),
+        Ok(match self.team_of(&session.user).await {
+            Ok(Some(on)) => SessionCaller::Member(on.team, Caller::Member(on.login)),
+            Ok(None) => SessionCaller::OnNoTeam(session.user.login),
             Err(AccountError::TooNew(too_new)) => SessionCaller::TooNew(too_new),
             Err(error) => return Err(error),
         })
@@ -171,8 +186,8 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
     }
 
     /// A personal API token for a member, shown once, and the moment it stops (decision 0066).
-    pub async fn issue_token(&self, team: &TeamId, login: &GitHubLogin) -> Result<Issued, AccountError> {
-        self.issue(team, login, None).await
+    pub async fn issue_token(&self, team: &TeamId, account: &GitHubAccount) -> Result<Issued, AccountError> {
+        self.issue(team, account, None).await
     }
 
     /// The same for an MCP client a member let in (decision 0161): kept with what the client calls itself, so the list of
@@ -180,21 +195,22 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
     pub async fn issue_client_token(
         &self,
         team: &TeamId,
-        login: &GitHubLogin,
+        account: &GitHubAccount,
         client: &McpClient,
     ) -> Result<Issued, AccountError> {
-        self.issue(team, login, Some(client.name.clone())).await
+        self.issue(team, account, Some(client.name.clone())).await
     }
 
     async fn issue(
         &self,
         team: &TeamId,
-        login: &GitHubLogin,
+        account: &GitHubAccount,
         client: Option<String>,
     ) -> Result<Issued, AccountError> {
-        if !self.is_member(team, login).await? {
-            return Err(AccountError::NotAMember(login.clone()));
-        }
+        let members = self.store.members(team).await?;
+        let Some(member) = members.into_iter().find(|m| m.is(account)) else {
+            return Err(AccountError::NotAMember(account.login().clone()));
+        };
         let token = self.tokens.issue();
         let id = self.ids.next("tok");
         let now = self.clock.now();
@@ -203,7 +219,7 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
             id: id.clone(),
             team: team.clone(),
             digest: self.tokens.digest(&token),
-            login: Some(login.clone()),
+            login: Some(member.login),
             created_at: now,
             expires_at,
             agent: None,

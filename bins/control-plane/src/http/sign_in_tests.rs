@@ -15,7 +15,7 @@ use crate::config::Config;
 use crate::http::router;
 use crate::state::{AppState, InMemory};
 
-fn state() -> AppState<InMemory> {
+pub(super) fn state() -> AppState<InMemory> {
     let config = Config {
         listen: "127.0.0.1:0".parse().unwrap(),
         platform_domain: "weft.test".to_owned(),
@@ -81,7 +81,7 @@ fn state() -> AppState<InMemory> {
     AppState::new(stores, SequentialIds::default(), ManualClock::at(1), TestSealer::default(), &config)
 }
 
-async fn send(
+pub(super) async fn send(
     state: &AppState<InMemory>,
     request: Request<Body>,
 ) -> (StatusCode, Option<String>, Vec<String>, String) {
@@ -98,7 +98,7 @@ async fn send(
     (status, location, cookies, body)
 }
 
-fn get(path: &str) -> Request<Body> {
+pub(super) fn get(path: &str) -> Request<Body> {
     Request::builder().uri(path).body(Body::empty()).unwrap()
 }
 

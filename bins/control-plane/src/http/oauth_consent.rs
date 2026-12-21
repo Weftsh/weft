@@ -144,11 +144,11 @@ pub(super) async fn answer<S: Stores>(
     if form_field(&body, "decision").as_deref() != Some("allow") {
         return see_other(&authorization.error_back("access_denied", "the person did not let it in"));
     }
-    let login = signed_in.user.login;
-    let team = match state.accounts().team_of(&login, signed_in.user.created_at).await {
-        Ok(Some(team)) => team,
+    let user = signed_in.user;
+    let team = match state.accounts().team_of(&user).await {
+        Ok(Some(on)) => on.team,
         Ok(None) => {
-            let why = format!("{login} is not a member of a team on this control plane");
+            let why = format!("{} is not a member of a team on this control plane", user.login);
             return see_other(&authorization.error_back("access_denied", &why));
         }
         Err(AccountError::TooNew(too_new)) => {
@@ -160,7 +160,7 @@ pub(super) async fn answer<S: Stores>(
         }
     };
     let nonce = state.ids.next("code");
-    let code = IssuedCode::new(&authorization, login.as_str(), team.as_str(), state.clock.now(), nonce);
+    let code = IssuedCode::new(&authorization, &user.account(), team.as_str(), state.clock.now(), nonce);
     let mut answer = see_other(&authorization.code_back(&sealed(&state, &code)));
     answer.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     answer

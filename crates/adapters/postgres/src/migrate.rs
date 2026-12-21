@@ -3,8 +3,11 @@
 
 use sqlx::PgPool;
 
+/// Its number, its name and its SQL.
+type Migration = (i32, &'static str, &'static str);
+
 /// Every migration, in order. A new one is appended here; an applied one is never edited.
-const MIGRATIONS: &[(i32, &str, &str)] = &[
+const MIGRATIONS: &[Migration] = &[
     (1, "initial", include_str!("../migrations/0001_initial.sql")),
     (2, "env", include_str!("../migrations/0002_env.sql")),
     (3, "revision_warnings", include_str!("../migrations/0003_revision_warnings.sql")),
@@ -97,6 +100,7 @@ const MIGRATIONS: &[(i32, &str, &str)] = &[
     (90, "webhooks", include_str!("../migrations/0090_webhooks.sql")),
     (91, "words_of_removed_servers", include_str!("../migrations/0091_words_of_removed_servers.sql")),
     (92, "token_clients", include_str!("../migrations/0092_token_clients.sql")),
+    (93, "people_by_github_account", include_str!("../migrations/0093_people_by_github_account.sql")),
 ];
 
 /// An arbitrary, fixed key for `pg_advisory_xact_lock`: "weft" in ASCII.
@@ -106,6 +110,17 @@ const LOCK: i64 = 0x7765_6674;
 pub(crate) const COUNT: usize = MIGRATIONS.len();
 
 pub(crate) async fn migrate(pool: &PgPool) -> Result<(), sqlx::Error> {
+    apply(pool, MIGRATIONS).await
+}
+
+/// The schema of the release before the migration `name`, for a test of what that migration makes of rows from then.
+#[cfg(test)]
+pub(crate) async fn migrate_before(pool: &PgPool, name: &str) {
+    let at = MIGRATIONS.iter().position(|(_, named, _)| *named == name).unwrap();
+    apply(pool, &MIGRATIONS[..at]).await.unwrap();
+}
+
+async fn apply(pool: &PgPool, migrations: &[Migration]) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
     sqlx::query("SELECT pg_advisory_xact_lock($1)").bind(LOCK).execute(&mut *tx).await?;
     sqlx::query(
@@ -116,7 +131,7 @@ pub(crate) async fn migrate(pool: &PgPool) -> Result<(), sqlx::Error> {
     .await?;
     let (applied,): (i32,) =
         sqlx::query_as("SELECT COALESCE(MAX(version), 0) FROM weft_migrations").fetch_one(&mut *tx).await?;
-    for (version, name, sql) in MIGRATIONS.iter().filter(|(v, _, _)| *v > applied) {
+    for (version, name, sql) in migrations.iter().filter(|(v, _, _)| *v > applied) {
         // Our own migrations, compiled into the binary: nothing from outside reaches this string.
         // nosemgrep: sql-built-at-run-time
         sqlx::raw_sql(sqlx::AssertSqlSafe(*sql)).execute(&mut *tx).await?;

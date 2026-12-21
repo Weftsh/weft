@@ -40,7 +40,7 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
     ) -> Result<(String, ApiToken), AccountError> {
         let login = match by {
             Caller::Operator => None,
-            Caller::Member(login) if self.is_member(team, login).await? => Some(login.clone()),
+            Caller::Member(login) if self.lists(team, login).await? => Some(login.clone()),
             Caller::Member(login) => return Err(AccountError::NotAMember(login.clone())),
             Caller::Agent { .. } => return Err(AccountError::AgentsCannotMakeTokens),
             Caller::App(_) => return Err(AccountError::AppsCannotMakeTokens),
@@ -78,7 +78,7 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
             return Ok(None);
         }
         if let Some(login) = &found.login
-            && !self.is_member(&found.team, login).await?
+            && !self.lists(&found.team, login).await?
         {
             return Ok(None);
         }

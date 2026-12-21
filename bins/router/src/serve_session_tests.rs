@@ -42,12 +42,24 @@ fn data(signer: &Ed25519Signer, members: &[&str]) -> TempDir {
     dir
 }
 
-/// A session cookie for `host`, made the way the control plane makes one, with its verifier.
+/// A session cookie for `host`, made the way the release before made one, with its verifier.
 fn session(signer: &impl Signer, host: &str, login: &str, expires_at: u64, verifier: &str) -> String {
+    session_as(signer, host, (login, None), expires_at, verifier)
+}
+
+/// A session cookie for the GitHub account a login was when it signed in, by its number.
+fn session_as(
+    signer: &impl Signer,
+    host: &str,
+    (login, github_id): (&str, Option<u64>),
+    expires_at: u64,
+    verifier: &str,
+) -> String {
     let grant = PreviewGrant {
         host: host.to_owned(),
         project: "prj_shop".to_owned(),
         login: login.to_owned(),
+        github_id,
         orgs: Vec::new(),
         teams: Vec::new(),
         issued_at: NOW,
@@ -89,6 +101,26 @@ async fn opens_for_a_member_with_a_session_bound_to_this_browser() {
     let cookie = session(&signer, HOST, "octocat", NOW + 60_000, "wbt_verifier");
     let (status, _, body) = open(&dir, "/", &[("cookie", &cookie)]).await;
     assert_eq!((status, body.as_str()), (StatusCode::OK, "<h1>Preview</h1>"));
+}
+
+/// The team knows who `octocat` is, by GitHub's number for the account: whoever has the login next is not them, and
+/// they are still themselves under another.
+#[tokio::test]
+async fn opens_for_a_member_by_their_account_and_not_for_another_that_took_their_login() {
+    let signer = Ed25519Signer::ephemeral();
+    let dir = data(&signer, &["octocat"]);
+    let table = std::fs::read_to_string(dir.path().join("routes.json")).unwrap();
+    let mut table: serde_json::Value = serde_json::from_str(&table).unwrap();
+    table["sign_in"]["member_ids"] = json!({"octocat": 7});
+    std::fs::write(dir.path().join("routes.json"), table.to_string()).unwrap();
+    let opened = async |login: &str, id: Option<u64>| {
+        let cookie = session_as(&signer, HOST, (login, id), NOW + 60_000, "wbt_v");
+        open(&dir, "/", &[("cookie", &cookie)]).await.0
+    };
+    assert_eq!(opened("octocat", Some(7)).await, StatusCode::OK);
+    assert_eq!(opened("octocat", Some(9)).await, StatusCode::FORBIDDEN, "the login is somebody else's now");
+    assert_eq!(opened("octocat-dev", Some(7)).await, StatusCode::OK, "the member, renamed");
+    assert_eq!(opened("octocat", None).await, StatusCode::OK, "a grant from the release before");
 }
 
 #[tokio::test]

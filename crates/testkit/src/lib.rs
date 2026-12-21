@@ -79,6 +79,7 @@ pub mod uptime_store;
 pub mod url_reputation;
 pub mod webhook_store;
 
+pub use account_store::github_account;
 pub use local_ports::{free_port, free_ports};
 pub use run::{all_at_once, block_on};
 pub use temp_dir::TempDir;

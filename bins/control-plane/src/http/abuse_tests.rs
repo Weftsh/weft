@@ -70,7 +70,8 @@ async fn refuses_every_abuse_operation_to_a_member_an_agent_token_and_the_server
     let agent = made["token"].as_str().unwrap().to_owned();
     let team = TeamId::first();
     let (login, _) = state.accounts().add_member(&team, "octocat").await.unwrap();
-    let member = state.accounts().issue_token(&team, &login).await.unwrap().token;
+    let member =
+        state.accounts().issue_token(&team, &weft_testkit::github_account(&login)).await.unwrap().token;
     let operations = [
         (Method::GET, "/v1/abuse", None),
         (Method::POST, TAKEDOWN, Some(json!({"reason": "Phishing"}))),

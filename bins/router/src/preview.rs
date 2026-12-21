@@ -89,7 +89,7 @@ fn decision(
         login: grant.login.clone(),
         orgs: grant.orgs.iter().cloned().collect(),
         teams: grant.teams.iter().cloned().collect(),
-        team_member: sign_in.members.iter().any(|m| m.eq_ignore_ascii_case(&grant.login)),
+        team_member: sign_in.has_member(grant),
     };
     let environment = match route.environment {
         RouteEnvironment::Preview => Environment::Preview,

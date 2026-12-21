@@ -1,4 +1,5 @@
 use super::*;
+use crate::GitHubAccount;
 
 const RESOURCE: &str = "https://weft.example/v1/mcp";
 const REDIRECT: &str = "http://127.0.0.1:53682/callback";
@@ -30,7 +31,8 @@ fn sent(refused: Result<Authorization, AuthorizeRefused>) -> String {
 
 fn code(now: u64) -> IssuedCode {
     let authorization = authorize(&ask(&client().id()), &[RESOURCE]).unwrap();
-    IssuedCode::new(&authorization, "octocat", "team_1", Timestamp::from_millis(now), "n1".to_owned())
+    let octocat = GitHubAccount::new(1, crate::GitHubLogin::parse("octocat").unwrap());
+    IssuedCode::new(&authorization, &octocat, "team_1", Timestamp::from_millis(now), "n1".to_owned())
 }
 
 fn token<'a>(code: &'a IssuedCode, verifier: &'a str) -> TokenAsk<'a> {

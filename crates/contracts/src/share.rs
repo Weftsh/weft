@@ -119,6 +119,7 @@ mod tests {
             host: "h".to_owned(),
             project: "prj_1".to_owned(),
             login: "octocat".to_owned(),
+            github_id: None,
             orgs: Vec::new(),
             teams: Vec::new(),
             issued_at: 1,

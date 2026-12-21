@@ -97,14 +97,14 @@ pub(super) async fn installed<S: Stores>(
 /// may not be linked.
 pub(super) async fn link<S: Stores>(state: &AppState<S>, user: &GitHubUser, id: u64) -> Result<(), String> {
     let Some(app) = &state.weft_app else { return Err(NOT_SET_UP.to_owned()) };
-    let team = state.accounts().team_of(&user.login, user.created_at).await.map_err(|e| e.to_string())?;
-    let Some(team) = team else {
+    let on = state.accounts().team_of(user).await.map_err(|e| e.to_string())?;
+    let Some(on) = on else {
         return Err(format!(
             "{} is on no team here, so the App's installation was not connected: a member adds you first.",
             user.login.as_str()
         ));
     };
-    app.apps().link(user, &team, id).await.map(drop).map_err(|e| e.to_string())
+    app.apps().link(user, &on.team, id).await.map(drop).map_err(|e| e.to_string())
 }
 
 /// The team whose installation sent a delivery, when the delivery names one: `Ok(None)` for a repository's own

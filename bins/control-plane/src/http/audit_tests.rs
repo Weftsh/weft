@@ -88,7 +88,8 @@ async fn writes_down_each_caller_refused_apart_and_a_refused_read_too() {
     let claude = agent_token(&app).await;
     let team = TeamId::first();
     let (login, _) = state.accounts().add_member(&team, "octocat").await.unwrap();
-    let member = state.accounts().issue_token(&team, &login).await.unwrap().token;
+    let member =
+        state.accounts().issue_token(&team, &weft_testkit::github_account(&login)).await.unwrap().token;
     for token in [&member, &claude, &member] {
         assert_eq!(call(&app, Method::GET, "/v1/abuse", None, Some(token)).await.0, StatusCode::FORBIDDEN);
     }
@@ -229,7 +230,7 @@ async fn names_the_mcp_client_that_acted_beside_the_member_it_acted_for() {
     assert_eq!(made["result"]["isError"], false, "{made}");
     let team = TeamId::first();
     let (login, _) = state.accounts().add_member(&team, "octocat").await.unwrap();
-    let own = state.accounts().issue_token(&team, &login).await.unwrap().token;
+    let own = state.accounts().issue_token(&team, &weft_testkit::github_account(&login)).await.unwrap().token;
     let blog = json!({"name": "blog", "repo": "acme/blog"});
     assert_eq!(call(&app, Method::POST, "/v1/projects", Some(blog), Some(&own)).await.0, StatusCode::CREATED);
 

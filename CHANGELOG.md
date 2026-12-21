@@ -34,6 +34,12 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   stall (decision 0216; run 50930661479). The Apple Silicon (`aarch64-apple-darwin`) `weft` CLI attaches afterward
   with the same `SHA256SUMS` re-signed and every Linux digest unchanged; Intel Mac CLI builds are not shipped.
 
+### Teams and sign-in
+
+- A member is their GitHub account, not the login they were added by. Whoever takes a login somebody gave up is no
+  longer let in as them, and a member who renames their account stays on their teams, listed under the new login, with
+  their tokens. `user:<login>` in a project's access policy is the first account that opens the project under it.
+
 ### Marketplace
 
 - Browse the curated **Marketplace** catalog (Available and Coming Soon) in the dashboard, CLI, and MCP:

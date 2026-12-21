@@ -163,12 +163,11 @@ pub(super) async fn callback<S: Stores>(
             return refused(StatusCode::SERVICE_UNAVAILABLE, "GitHub is unreachable", &error.to_string());
         }
     };
-    let (login, made) = (user.login.clone(), user.created_at);
     let linked = match installation {
         Some(id) => super::github_app::link(&state, &user, id).await,
         None => Ok(()),
     };
-    let token = match state.accounts().sign_in(user).await {
+    let token = match state.accounts().sign_in(user.clone()).await {
         Ok(token) => token,
         Err(error) => return refused(StatusCode::SERVICE_UNAVAILABLE, "Sign-in failed", &error.to_string()),
     };
@@ -176,16 +175,16 @@ pub(super) async fn callback<S: Stores>(
     if let Some(old) = cookies::read(&headers, SESSION, &state.public_url)
         && let Err(error) = state.accounts().sign_out(old).await
     {
-        eprintln!("signing {login} in again: their previous session was not ended: {error}");
+        eprintln!("signing {} in again: their previous session was not ended: {error}", user.login);
     }
-    let had_team = state.accounts().teams_of(&login).await.ok().is_some_and(|teams| !teams.is_empty());
-    let team = super::team::team_of(&state, &login, made).await;
+    let had_team = state.accounts().memberships(&user.account()).await.is_ok_and(|on| !on.is_empty());
+    let team = super::team::team_of(&state, &user).await;
     // Mint a personal code on every sign-in that has a team; attribute a new open-signup team when `ref` names one
     // (decision 0197). Errors here never block sign-in.
     if let Err(error) =
-        attribute_signup(&state, &login, &team, !had_team, from.get("ref").map(String::as_str)).await
+        attribute_signup(&state, &user.login, &team, !had_team, from.get("ref").map(String::as_str)).await
     {
-        eprintln!("referral attribution for {login}: {error}");
+        eprintln!("referral attribution for {}: {error}", user.login);
     }
     signed_in_event(&state, &team, from);
     let session = cookies::set(SESSION, &token, SESSION_LENGTH.as_secs(), &state.public_url);
@@ -279,22 +278,21 @@ pub(super) async fn signed_in<S: Stores>(State(state): State<AppState<S>>, heade
         let body = "<p>You are not signed in.</p><p><a href=\"/v1/auth/github\">Sign in with GitHub</a></p>";
         return Html(page("Not signed in", body)).into_response();
     };
-    let login = session.user.login;
-    let status = match state.accounts().team_of(&login, session.user.created_at).await {
+    let status = match state.accounts().team_of(&session.user).await {
         Ok(Some(_)) => {
             "You are a member of a team: the CLI signs in with <code>weft login</code>.".to_owned()
         }
         Err(AccountError::TooNew(too_new)) => escape(&too_new.to_string()),
         Ok(None) | Err(_) => format!(
             "You are not a member of any team yet: a member can add you with <code>weft members add {}</code>.",
-            escape(login.as_str())
+            escape(session.user.login.as_str())
         ),
     };
     Html(page(
         "Signed in",
         &format!(
             "<p>Signed in with GitHub as <strong>{}</strong>.</p><p>{status}</p>",
-            escape(login.as_str())
+            escape(session.user.login.as_str())
         ),
     ))
     .into_response()

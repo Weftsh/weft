@@ -579,7 +579,8 @@ host a page loads from. Set `WEFT_ROUTER_SCHEME=https` on a router behind TLS.
 
 Each project says who else may open its previews (decision 0019): `weft access allow shop org:acme` (or
 `team:acme/design`, `user:octocat`), `weft access deny shop team-members`, and `weft access protect-production
-shop on` to ask for sign-in on production and its custom domains too. `weft access show shop` shows the policy;
+shop on` to ask for sign-in on production and its custom domains too. `user:octocat` is the GitHub account that first
+signs in under that login, so nobody who takes the login later is let in. `weft access show shop` shows the policy;
 routers check it on every request. For a reviewer without GitHub, `weft access allow shop share-links` and then
 `weft share shop --branch feature/login --days 3` prints a link to that preview that stops working when it runs
 out; denying `share-links` stops every link at once (decision 0020). `weft share` names the new link's id;

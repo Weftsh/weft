@@ -17,9 +17,10 @@ const HERE: &str = "http://cp.weft.test";
 
 /// A browser signed in with GitHub as `login`: its session cookie.
 async fn signed_in(state: &AppState<InMemory>, login: &str) -> String {
+    let login = GitHubLogin::parse(login).unwrap();
     let user = GitHubUser {
-        id: 7,
-        login: GitHubLogin::parse(login).unwrap(),
+        id: weft_testkit::github_account(&login).id(),
+        login,
         name: None,
         orgs: std::collections::BTreeSet::new(),
         teams: std::collections::BTreeSet::new(),
@@ -257,8 +258,8 @@ async fn a_browser_s_session_is_not_answered_a_project_s_variables() {
         assert_eq!(pulled.status, StatusCode::FORBIDDEN, "{}", pulled.json());
         assert!(pulled.json()["message"].as_str().unwrap().contains("run `weft env pull`"));
         assert!(!pulled.json().to_string().contains("super-secret"));
-        let token =
-            state.accounts().issue_token(&TeamId::first(), &GitHubLogin::parse("octocat").unwrap()).await;
+        let person = weft_testkit::github_account(&GitHubLogin::parse("octocat").unwrap());
+        let token = state.accounts().issue_token(&TeamId::first(), &person).await;
         let bearer = format!("Bearer {}", token.unwrap().token);
         let theirs = send(&app, Method::GET, &path, &[(header::AUTHORIZATION, &bearer)], None).await;
         assert_eq!(theirs.json()["values"]["API_KEY"], "super-secret", "the CLI's own token still pulls");

@@ -65,9 +65,10 @@ pub(in crate::http) async fn browser(state: &State, login: &str, member: bool) -
     if member {
         state.accounts().add_member(&TeamId::first(), login).await.unwrap();
     }
+    let login = GitHubLogin::parse(login).unwrap();
     let user = GitHubUser {
-        id: 7,
-        login: GitHubLogin::parse(login).unwrap(),
+        id: weft_testkit::github_account(&login).id(),
+        login,
         name: None,
         orgs: std::collections::BTreeSet::new(),
         teams: std::collections::BTreeSet::new(),

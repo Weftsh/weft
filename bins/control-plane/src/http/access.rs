@@ -14,7 +14,7 @@ use weft_contracts::{
     AccessView, ChangeAccess, CreateShareLink, ErrorCode, LONGEST_SHARE_DAYS, ProtectProduction, SHARE_PATH,
     SetPrivate, ShareLink, ShareLinkView,
 };
-use weft_domain::{BranchLabel, Caller, Grantee, Project, preview_host};
+use weft_domain::{BranchLabel, Caller, GitHubLogin, Grantee, Project, preview_host};
 
 use super::Team;
 use super::agent::unavailable;
@@ -56,6 +56,15 @@ async fn allow<S: Stores>(
 ) -> Result<Json<AccessView>, Failure> {
     let Json(input) = body?;
     let who = Grantee::parse(&input.who).map_err(weft_application::ProjectError::from)?;
+    // A login the policy starts to name means whoever has it now, not who it meant the last time it was named.
+    if let Grantee::User(login) = &who
+        && let Ok(login) = GitHubLogin::parse(login)
+    {
+        let project = state.projects().get(&team, &name).await?;
+        if !project.access.github_users.contains(login.as_str()) {
+            state.accounts().forget_named(&project.id, &login).await?;
+        }
+    }
     let project = state
         .projects()
         .change_access(&team, &name, |policy| {

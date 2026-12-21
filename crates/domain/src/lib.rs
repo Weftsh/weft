@@ -160,7 +160,7 @@ pub use access::{
     decide,
 };
 pub use account::{
-    AgentGrant, ApiToken, Caller, Member, PERSONAL_TOKEN_DAYS, REFRESH_WINDOW, SignedIn, Through,
+    AgentGrant, ApiToken, Caller, Member, Membership, PERSONAL_TOKEN_DAYS, REFRESH_WINDOW, SignedIn, Through,
     personal_token_expires,
 };
 pub use activity::Activity;
@@ -256,7 +256,7 @@ pub use firewall::{
 pub use freeze::{FreezeAfter, FreezeAfterError, FreezePolicy, MAX_IDLE_MINUTES};
 pub use gatsby::{GATSBY_ROUTING, GatsbyRedirect, GatsbyRouting};
 pub use git_ref::{RefError, check_branch, check_commit};
-pub use github::{GitHubLogin, GitHubUser, LoginError};
+pub use github::{GitHubAccount, GitHubLogin, GitHubUser, LoginError};
 pub use github_app::{AccountKind, Installation, InstallationAccount, LinkRefused, RepoToken, may_link};
 pub use github_ids::GitHubIds;
 pub use grantee::{Grantee, GranteeError};

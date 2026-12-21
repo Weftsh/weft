@@ -72,6 +72,7 @@ pub(super) fn session(signer: &Ed25519Signer, login: &str) -> String {
         host: PREVIEW.to_owned(),
         project: "prj_shop".to_owned(),
         login: login.to_owned(),
+        github_id: None,
         orgs: vec!["acme".to_owned()],
         teams: vec!["acme/admins".to_owned()],
         issued_at: NOW,

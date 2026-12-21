@@ -41,6 +41,7 @@ async fn fill(stores: &PgStores, project: &str, name: &str) {
         "INSERT INTO share_links (id, project, branch, made_by, made_at, expires_at) VALUES ('shl_' || $1, $1, 'main', 'octocat', 1, 2)",
         "INSERT INTO app_key_rotations (project, generation, rotated_by, rotated_at) VALUES ($1, 1, 'octocat', 1)",
         "INSERT INTO app_key_given (project, revision, generation) VALUES ($1, 'rev_' || $1, 1)",
+        "INSERT INTO named_accounts (project, login, github_id) VALUES ($1, 'octocat', 7)",
         "INSERT INTO abuse_reports (id, url, host, project, team, reason, details, reporter, times, first_at, last_at, \
          state) VALUES ('abr_' || $1, 'https://x', 'x', $1, 'team_default', 'spam', '', 'r', 1, 1, 1, 'open')",
         "INSERT INTO takedowns (project, down, cleared, taken_by, reason, taken_at) VALUES ($1, false, true, 'op', 'spam', 1)",
@@ -97,6 +98,7 @@ const COUNTS: &[(&str, &str)] = &[
     ("share_links", "SELECT count(*) FROM share_links WHERE project = $1"),
     ("app_key_rotations", "SELECT count(*) FROM app_key_rotations WHERE project = $1"),
     ("app_key_given", "SELECT count(*) FROM app_key_given WHERE project = $1"),
+    ("named_accounts", "SELECT count(*) FROM named_accounts WHERE project = $1"),
     ("abuse_reports", "SELECT count(*) FROM abuse_reports WHERE project = $1"),
     ("takedowns", "SELECT count(*) FROM takedowns WHERE project = $1"),
     ("marketplace_links", "SELECT count(*) FROM marketplace_links WHERE project = $1"),
@@ -136,6 +138,7 @@ const TABLES: &[&str] = &[
     "share_links",
     "app_key_rotations",
     "app_key_given",
+    "named_accounts",
     "abuse_reports",
     "takedowns",
     "marketplace_links",

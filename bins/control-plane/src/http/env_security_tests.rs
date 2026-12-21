@@ -16,7 +16,7 @@ use crate::state::{AppState, InMemory};
 async fn member_of(state: &AppState<InMemory>, team: &str, login: &str) -> String {
     let team = TeamId::parse(team).unwrap();
     let (login, _) = state.accounts().add_member(&team, login).await.unwrap();
-    state.accounts().issue_token(&team, &login).await.unwrap().token
+    state.accounts().issue_token(&team, &weft_testkit::github_account(&login)).await.unwrap().token
 }
 
 fn plaintext_in(value: &Value) -> bool {

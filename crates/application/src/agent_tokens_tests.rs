@@ -21,7 +21,7 @@ impl World {
             clock: ManualClock::at(1_000),
             ids: SequentialIds::default(),
         };
-        let alice = Member { login: alice(), added_at: Timestamp::from_millis(0) };
+        let alice = Member { login: alice(), github_id: None, added_at: Timestamp::from_millis(0) };
         block_on(world.store.add_member(&team(), alice)).unwrap();
         world
     }

@@ -1,14 +1,14 @@
 //! `github-app.feature`: Weft's GitHub App, in memory, against the real control plane, the CLI and a browser that
 //! signs in at a GitHub in memory; servers played through the agent API with their team's own key.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use cucumber::{given, then, when};
 use weft_adapter_fakes::FakeGitHubApp;
 use weft_application::ServerKeys;
 use weft_contracts::{AgentHello, AssignedJob, Claimed, Work};
-use weft_domain::{AccountKind, GitHubLogin, RepoRef, ServerId, TeamId};
+use weft_domain::{AccountKind, GitHubLogin, GitHubUser, RepoRef, ServerId, TeamId};
 
 use super::projects::{start_control_plane, weft};
 use super::push::deliver_event;
@@ -105,13 +105,21 @@ fn the_page_says(world: &mut Weft, text: String) {
     assert!(page.body.contains(&text), "{}: {}", page.status, page.body);
 }
 
-/// The team `login` acts for, and a token of theirs for the CLI.
+/// The team `login` acts for, their own when they were on none as they signed in, and a token of theirs for the CLI.
 async fn member(world: &Weft, login: &str) -> (TeamId, String) {
     let accounts = world.control_plane.as_ref().expect("the control plane is not running").accounts();
-    let login = GitHubLogin::parse(login).unwrap();
-    let team = accounts.team_of(&login, None).await.unwrap().expect("open sign-up gives everyone a team");
-    let token = accounts.issue_token(&team, &login).await.unwrap().token;
-    (team, token)
+    let person = GitHubUser {
+        id: github_id(login),
+        login: GitHubLogin::parse(login).unwrap(),
+        name: None,
+        orgs: BTreeSet::new(),
+        teams: BTreeSet::new(),
+        admin_of: BTreeSet::new(),
+        created_at: None,
+    };
+    let on = accounts.team_of(&person).await.unwrap().expect("open sign-up gives everyone a team");
+    let token = accounts.issue_token(&on.team, &person.account()).await.unwrap().token;
+    (on.team, token)
 }
 
 async fn repos_of(world: &mut Weft, login: &str) -> String {

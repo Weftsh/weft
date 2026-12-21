@@ -1,0 +1,54 @@
+# 0219: A person is their GitHub account, not their login
+
+Date: 2026-12-21. Status: accepted.
+
+## Question
+
+Decision 0013 lets in whoever signs in with GitHub under a login the team's members list has, and decision 0014 opens
+a team's previews to the same logins. A login is not a person: on GitHub one can change hands, and a member who renames
+their account has another. GitHub also sends each account's number, which stays with it; it was kept with the session and
+compared with nothing. Who is a member, then, and what is a login for?
+
+## Decision
+
+- **A member is a GitHub account's number, and a login is a name for it.** A member is added by login, as before. The
+  first account to sign in under it is that member from then on (`members.github_id`); one that is signed in as it is
+  added is bound there and then. Another account that comes under the login later is on no team.
+- **A member who changes their login stays the member.** Their next sign-in lists them under the new one, with the
+  tokens they made, in the same transaction as their session starts. Where somebody else's place on the team already has
+  that login (they lost it and have not signed in since), both places stay as they are listed.
+- **Who someone signed in is, is asked with both.** `GitHubAccount { id, login }` is what the use cases and the store
+  take for it, so asking with a login alone does not compile. A token is still kept under the login its member is listed
+  by, and goes with it when the login changes.
+- **`team_gh_<login>` is not looked up by login.** Open sign-up makes a team in one step of the store's
+  (`AccountStore::found_team`), which gives an account that comes under a used login a team with an id of its own.
+- **Previews go by the number too.** A grant carries it (`github_id`), and a server's routing table says each member's
+  (`member_ids`), beside the logins it had. A router compares numbers where both have one, and logins only where one of
+  them does not: a member nobody has signed in as yet, a grant signed before the upgrade, a control plane a release behind.
+- **`user:<login>` in a project's policy is the first account that comes under it** (`named_accounts`), from then on, and
+  until the policy names the login afresh (`weft access deny`, then `allow`). A policy names people outside the team, whom
+  Weft may never have seen, so there is nothing to compare before that.
+
+## The upgrade, and going back
+
+- The migration learns who a member is from the sessions still kept: every one there has been, on a control plane that
+  comes to this from v0.1.10 or before; those of the last 12 hours, where one that forgets ended sessions has run. A
+  member is taken to be the account that had the login as they were added (the last whose session had begun by then, else
+  the first after), and a policy's login the first account to sign in under it. Someone who had renamed their account,
+  and signed in again since, gets the team they had before back, and acts for it, as the first they joined.
+- A member no session is kept of is the first account to sign in under their login from then on, as one just added is.
+- The release before reads and writes members by login, and leaves `github_id` empty for those it adds. Nothing it reads
+  has changed, and what it leaves empty is filled at that person's next sign-in here.
+- An MCP client's code (a minute long) sealed by one release and exchanged at the other is refused, and the client signs in
+  again.
+
+## What this leaves
+
+- A login added, or named by a policy, that changes hands before its account has ever signed in here belongs to whoever
+  signs in first. Only a number would tell them apart, and the person who adds them knows a login.
+- `org:<name>` and `team:<org>/<team>` in a policy are names GitHub can give away as well. GitHub is asked which of them
+  someone is in within the hour (decision 0072), and says it by name.
+- Someone a policy names by `user:<login>` who changes their login has to be named again.
+- A new account under a login a member still has here cannot be added by it until that member is removed, or signs in
+  under their new one.
+- A referral code (decision 0198) is still kept by login.
