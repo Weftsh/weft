@@ -41,6 +41,8 @@ export interface Project {
   readonly root_directory?: string;
   /** The branch whose deploys go to production (decision 0065). */
   readonly production_branch: string;
+  /** Whether non-production branch pushes create preview deployments (default true). */
+  readonly branch_previews_enabled?: boolean;
   /** Production's address; for a private project, where its networks reach it, `http://<project>.internal`. */
   readonly url: string;
   /** No public address (decision 0167): only the projects in its networks reach it, at `url`. */

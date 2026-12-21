@@ -122,4 +122,6 @@ pub(crate) struct Changed {
     pub next_deploy: bool,
     /// When it freezes: at once.
     pub freeze: bool,
+    /// Whether branch previews deploy: at once.
+    pub branch_previews: bool,
 }

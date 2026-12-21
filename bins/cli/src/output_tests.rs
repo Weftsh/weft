@@ -10,6 +10,7 @@ fn project(name: &str) -> ProjectView {
         repo: format!("acme/{name}"),
         root_directory: None,
         production_branch: "main".to_owned(),
+        branch_previews_enabled: true,
         url: format!("https://{name}.weft.test"),
         private: false,
         freeze: Some(FreezeView {
@@ -32,8 +33,8 @@ fn prints_a_created_project_with_its_url() {
     assert_eq!(
         text(&Done::Created(project("shop"))),
         "Created shop\n  repo    acme/shop\n  root    (the repository's root)\n  branch  main\n  \
-         url     https://shop.weft.test\n  freeze  previews after 15 idle minutes (default); production stays on \
-         (default)\n  build   (the repository's or its framework's)"
+         url     https://shop.weft.test\n  previews  on\n  freeze  previews after 15 idle minutes (default); \
+         production stays on (default)\n  build   (the repository's or its framework's)"
     );
 }
 
@@ -47,14 +48,17 @@ fn says_when_a_projects_apps_freeze() {
         production_after_minutes: Some(1),
         default_previews_after_minutes: Some(15),
     });
-    let freeze = Changed { next_deploy: false, freeze: true };
+    let freeze = Changed { next_deploy: false, freeze: true, branch_previews: false };
     let printed = text(&Done::Updated(shop.clone(), freeze));
     assert!(printed.starts_with("Updated shop: from now\n"), "{printed}");
     assert!(
         printed.contains("freeze  previews stay on; production after 1 idle minute\n  build"),
         "{printed}"
     );
-    let both = text(&Done::Updated(shop.clone(), Changed { next_deploy: true, freeze: true }));
+    let both = text(&Done::Updated(
+        shop.clone(),
+        Changed { next_deploy: true, freeze: true, branch_previews: false },
+    ));
     assert!(both.starts_with("Updated shop: when it freezes from now, the rest from its next deploy\n"));
     shop.freeze = None;
     let mut older = serde_json::to_value(&shop).unwrap();

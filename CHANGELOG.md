@@ -5,6 +5,13 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Projects
+
+- A project can turn off branch preview deployments (`branch_previews_enabled`, default on):
+  `weft projects update <project> --branch-previews off` (or the Settings toggle). With it off, GitHub
+  pushes and pull-request events to non-production branches create no preview build and record a skip in
+  the activity log; pushes to the production branch still deploy as usual.
+
 ## 0.1.6 (2026-12-21)
 
 ### Errors
