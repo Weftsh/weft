@@ -58,6 +58,10 @@ security product (EDR, intrusion detection, or 0-day protection)?
     update of them all succeeds (`/var/lib/apt/periodic/update-success-stamp`). The counts' own file is written again
     after any package changes, from the same old lists, so its age says nothing. A mirror that serves old lists,
     signed and still in date, is not seen.
+- **Certificates are those visitors meet** (changed 21 December 2026). The router keeps a certificate's file when its
+  name is gone, so a preview closed long ago read as a certificate that ran out. `tls_cert_expires_in_days` is now the
+  fewest days left over the names this server's routing table serves, each by the later of its own certificate and the
+  wildcard over it, as the router picks between them. A name still without one is not counted.
 
 ## Why
 

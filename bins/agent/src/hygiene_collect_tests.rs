@@ -81,7 +81,7 @@ impl Ubuntu {
     }
 
     fn collect(&self) -> HygienePayload {
-        collect_from(self.root.path(), self.data.path(), self.now)
+        collect_from(self.root.path(), self.data.path(), &[], self.now)
     }
 
     fn upgrades(&self) -> String {
@@ -193,31 +193,67 @@ fn an_apt_config_it_cannot_read_leaves_upgrades_unknown() {
     assert_eq!(host.upgrades(), "unknown");
 }
 
+const DAY: u64 = 86_400_000;
+
+/// Certificates as the router keeps them, each named by its file with the days it has left.
+fn kept(name: &str, certs: &[(&str, u64)]) -> (TempDir, Timestamp) {
+    let (dir, now) = (TempDir::new(name), Timestamp::from_millis(1_000_000_000_000));
+    std::fs::create_dir_all(dir.path().join("certs")).unwrap();
+    for (host, days) in certs {
+        let not_after = now.as_millis() + days * DAY;
+        let kept = serde_json::json!({ "chain_pem": "", "key_pem": "", "not_after": not_after }).to_string();
+        std::fs::write(dir.path().join("certs").join(format!("{host}.json")), kept).unwrap();
+    }
+    (dir, now)
+}
+
+fn names(hosts: &[&str]) -> Vec<String> {
+    hosts.iter().map(|&host| host.to_owned()).collect()
+}
+
 #[test]
 fn tls_days_reads_router_cert_files() {
-    let dir = TempDir::new("hygiene-certs");
-    let certs = dir.path().join("certs");
-    std::fs::create_dir_all(&certs).unwrap();
-    let now = Timestamp::from_millis(1_000_000_000_000);
-    let soon = now.as_millis() + 3 * 86_400_000;
-    let later = now.as_millis() + 30 * 86_400_000;
-    std::fs::write(
-        certs.join("a.json"),
-        serde_json::json!({ "chain_pem": "", "key_pem": "", "not_after": soon }).to_string(),
-    )
-    .unwrap();
-    std::fs::write(
-        certs.join("b.json"),
-        serde_json::json!({ "chain_pem": "", "key_pem": "", "not_after": later }).to_string(),
-    )
-    .unwrap();
-    assert_eq!(tls_days(dir.path(), now), Some(3));
+    let (dir, now) = kept("hygiene-certs", &[("a", 3), ("b", 30)]);
+    assert_eq!(tls_days(dir.path(), &names(&["a", "b"]), now), Some(3));
+}
+
+/// The router keeps a certificate's file when its host is gone, and renews no host it does not answer for: a preview
+/// closed weeks ago read as a certificate running out, and then as one that had, for as long as the server lived.
+#[test]
+fn a_certificate_of_a_name_no_longer_served_is_not_the_servers() {
+    let (dir, now) = kept("hygiene-certs-gone", &[("old-branch.weft.run", 1), ("shop.example.com", 60)]);
+    assert_eq!(tls_days(dir.path(), &names(&["shop.example.com"]), now), Some(60));
+    assert_eq!(tls_days(dir.path(), &[], now), None, "nothing is served");
+}
+
+#[test]
+fn a_name_a_wildcard_covers_is_served_with_the_later_of_the_two() {
+    let served = names(&["shop-main.weft.run"]);
+    let (dir, now) = kept("hygiene-certs-wild", &[("shop-main.weft.run", 1), ("_.weft.run", 50)]);
+    assert_eq!(
+        tls_days(dir.path(), &served, now),
+        Some(50),
+        "it is not renewed while the wildcard covers it"
+    );
+    let (dir, now) = kept("hygiene-certs-wild-ending", &[("_.weft.run", 5)]);
+    assert_eq!(tls_days(dir.path(), &served, now), Some(5));
+}
+
+#[test]
+fn a_certificate_that_cannot_be_read_leaves_only_one_that_is_ending_to_say() {
+    let served = names(&["a.example.com", "b.example.com"]);
+    let (dir, now) = kept("hygiene-certs-shut", &[("a.example.com", 60), ("b.example.com", 60)]);
+    std::fs::write(dir.path().join("certs/b.example.com.json"), "{").unwrap();
+    assert_eq!(tls_days(dir.path(), &served, now), None, "the other may end sooner");
+    let (dir, now) = kept("hygiene-certs-shut-ending", &[("a.example.com", 3), ("b.example.com", 60)]);
+    std::fs::write(dir.path().join("certs/b.example.com.json"), "{").unwrap();
+    assert_eq!(tls_days(dir.path(), &served, now), Some(3));
 }
 
 #[test]
 fn collect_never_panics_without_host_tools() {
     let dir = TempDir::new("hygiene-collect");
-    let payload = collect(dir.path(), Timestamp::from_millis(1));
+    let payload = collect(dir.path(), &[], Timestamp::from_millis(1));
     assert_eq!(payload.agent_version.as_deref(), Some(VERSION));
     assert!(payload.cve_summary.is_some());
 }
@@ -226,7 +262,7 @@ fn collect_never_panics_without_host_tools() {
 fn collect_is_file_only_and_finishes_immediately() {
     let dir = TempDir::new("hygiene-fast");
     let started = std::time::Instant::now();
-    let _ = collect(dir.path(), Timestamp::from_millis(1));
+    let _ = collect(dir.path(), &[], Timestamp::from_millis(1));
     assert!(
         started.elapsed() < std::time::Duration::from_millis(200),
         "file-only collect must not stall house-keeping"
@@ -273,7 +309,7 @@ fn collect_from_prefers_weft_lockdown_over_provider_defaults() {
     let rules = lockdown_rules(LOCKDOWN_TABLE, "80", "443");
     std::fs::write(root.join("etc/weft/firewall.nft"), rules).unwrap();
 
-    let payload = collect_from(root, data.path(), Timestamp::from_millis(1));
+    let payload = collect_from(root, data.path(), &[], Timestamp::from_millis(1));
     assert_eq!(payload.ssh_password_auth, Some(false), "00-weft.conf must win over cloud-init");
     assert_eq!(payload.firewall_active, Some(true), "weft_lockdown nftables is active");
     assert_eq!(

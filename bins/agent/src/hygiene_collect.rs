@@ -22,19 +22,24 @@ const LISTS_LAST_MS: u64 = 3 * 24 * 60 * 60_000;
 /// apt's timer that installs what `unattended-upgrades` picks.
 const UPGRADE_TIMER: &str = "apt-daily-upgrade.timer";
 
-/// Gathers posture checks from the live host (`/`).
-pub(crate) fn collect(data_dir: &Path, now: Timestamp) -> HygienePayload {
-    collect_from(Path::new("/"), data_dir, now)
+/// Gathers posture checks from the live host (`/`), whose router answers for the names in `served`.
+pub(crate) fn collect(data_dir: &Path, served: &[String], now: Timestamp) -> HygienePayload {
+    collect_from(Path::new("/"), data_dir, served, now)
 }
 
 /// Gathers posture checks under `root` (production: `/`; tests: a temp tree of Weft lockdown files).
-pub(crate) fn collect_from(root: &Path, data_dir: &Path, now: Timestamp) -> HygienePayload {
+pub(crate) fn collect_from(
+    root: &Path,
+    data_dir: &Path,
+    served: &[String],
+    now: Timestamp,
+) -> HygienePayload {
     let (updates_pending, security_updates_pending) = pending_updates(root, now).unzip();
     let reboot = reboot_required(host_files::is_there(&root.join("var/run/reboot-required")) == Some(true));
     let unattended = unattended_upgrades(root);
     let ssh_password_auth = ssh_passwords(root);
     let firewall_active = firewall(root);
-    let tls_cert_expires_in_days = tls_days(data_dir, now);
+    let tls_cert_expires_in_days = tls_days(data_dir, served, now);
     let runtime_version = runtime_version(data_dir);
     HygienePayload {
         security_updates_pending,
@@ -144,27 +149,36 @@ fn ufw(root: &Path) -> Option<bool> {
     }
 }
 
-/// Fewest days left on any certificate the router keeps, if every one was read: one that was not may be the next to
-/// end, so without it only a certificate that is ending is worth saying.
-fn tls_days(data_dir: &Path, now: Timestamp) -> Option<i64> {
+/// Fewest days left on the certificate of any name in `served`. The router keeps a certificate's file when its name is
+/// gone, so what is in the folder alone says nothing of what visitors meet. One that is there and cannot be read may
+/// be the next to end, so beside it only a certificate that is ending is worth saying.
+fn tls_days(data_dir: &Path, served: &[String], now: Timestamp) -> Option<i64> {
     let dir = data_dir.join("certs");
     let mut all_read = true;
     let mut fewest: Option<i64> = None;
-    for name in host_files::names(&dir).ok()?.iter().filter(|name| name.ends_with(".json")) {
-        match not_after(&host_files::file(&dir.join(name))) {
-            Some(not_after) => {
-                let days = cert_days_left(not_after, now);
-                fewest = Some(fewest.map_or(days, |fewest| fewest.min(days)));
+    for host in served {
+        // As the router does, the later of its own and the wildcard over it.
+        let wildcard = host.split_once('.').map(|(_, domain)| format!("_.{domain}"));
+        let mut latest = None;
+        for name in [Some(host.clone()), wildcard].into_iter().flatten() {
+            match host_files::file(&dir.join(format!("{name}.json"))) {
+                HostFile::Absent => {}
+                HostFile::Unreadable => all_read = false,
+                HostFile::Said(text) => match not_after(&text) {
+                    Some(until) => latest = latest.max(Some(until)),
+                    None => all_read = false,
+                },
             }
-            None => all_read = false,
+        }
+        if let Some(days) = latest.map(|until| cert_days_left(until, now)) {
+            fewest = Some(fewest.map_or(days, |fewest| fewest.min(days)));
         }
     }
     fewest.filter(|days| all_read || *days < TLS_ATTENTION_DAYS)
 }
 
-fn not_after(certificate: &HostFile) -> Option<u64> {
-    let HostFile::Said(text) = certificate else { return None };
-    serde_json::from_str::<serde_json::Value>(text).ok()?.get("not_after")?.as_u64()
+fn not_after(certificate: &str) -> Option<u64> {
+    serde_json::from_str::<serde_json::Value>(certificate).ok()?.get("not_after")?.as_u64()
 }
 
 fn runtime_version(data_dir: &Path) -> Option<String> {
