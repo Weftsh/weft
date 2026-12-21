@@ -5,6 +5,16 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Builds
+
+- A Dockerfile build on a real Weft server (`User=weft`) no longer falls through to bare `nice` and starves the
+  agent's heartbeats: `buildah` is capped in a sibling cgroup of the agent's own delegated cgroup
+  (`DelegateSubgroup=agent`) with `cpu.max`, `cpu.weight=20` and `memory.high`, and the agent's subgroup
+  `cpu.weight` is raised to 500 even when the installed unit file predates those settings. `systemd-run --scope`
+  stays as a secondary path; `nice -n 10` is last resort only, and each build logs which mechanism applied so a
+  silent fallback cannot hide. Domain and buildah tests hold the preference order, the cgroup writes, cleanup, and
+  a CPU-burner proof with systemd-run forced off (decision 0194).
+
 ### Dashboard
 
 - The Live Run Timeline on a deployment row is a single flush hairline surface (no nested card), finished rows open with one disclosure straight into the four steps (no nested Details toggle), the timeline no longer repeats a `production` chip the row header already shows, Roll back / Promote sit top-aligned with the row header, and finished runs freeze elapsed at `finished_at` (or omit the timer when a historical deploy has no completion time) instead of counting up from `Date.now()`. Unit and browser tests hold it at phone and desktop widths in light and dark.

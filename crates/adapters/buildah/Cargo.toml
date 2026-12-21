@@ -1,6 +1,6 @@
 [package]
 name = "weft-adapter-buildah"
-description = "ImageBuilder over buildah: an image built from a Dockerfile on the server with no daemon, its build arguments handed over in a file of their own, its layers kept for the next build, its filesystem exported for runc and how it runs read from the image; each build under a low-priority CPU- and memory-capped scope so it cannot starve the agent's heartbeats"
+description = "ImageBuilder over buildah: an image built from a Dockerfile on the server with no daemon, its build arguments handed over in a file of their own, its layers kept for the next build, its filesystem exported for runc and how it runs read from the image; each build under a low-priority, CPU- and memory-capped place (the agent's delegated cgroup first) so it cannot starve the agent's heartbeats"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
