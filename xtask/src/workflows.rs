@@ -4,8 +4,14 @@
 //! So every step whose `run:` invokes pnpm sets `working-directory: web` (or a folder under it), or changes
 //! into `web/` itself before its first pnpm command. Also holds the CI `rust` job timeout above the gates-step
 //! budget so a full-workspace run that finishes every gate cannot still flake-timeout (run 50892613474).
+//!
+//! Job-level invariants (CI's required `gates` aggregator, npm Trusted Publishing OIDC) live in
+//! `workflows_jobs` (decisions 0208 and 0105).
 
 use std::path::Path;
+
+#[path = "workflows_jobs.rs"]
+mod jobs;
 
 /// Where the workflows are.
 pub(crate) const DIR: &str = ".github/workflows";
@@ -42,7 +48,10 @@ pub(crate) fn shape(root: &Path) -> Vec<String> {
     files.sort();
     for (name, text) in &files {
         found.extend(
-            problems(text).into_iter().map(|(line, problem)| format!("{DIR}/{name}:{line}: {problem}")),
+            problems(text)
+                .into_iter()
+                .chain(jobs::problems(name, text))
+                .map(|(line, problem)| format!("{DIR}/{name}:{line}: {problem}")),
         );
         if name == CI_YML {
             found.extend(rust_timeout_budget(text));
@@ -324,3 +333,7 @@ pub(crate) fn problems(text: &str) -> Vec<(usize, String)> {
 #[cfg(test)]
 #[path = "workflows_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "workflows_gates_tests.rs"]
+mod gates_tests;
