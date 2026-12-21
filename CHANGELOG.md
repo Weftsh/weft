@@ -5,6 +5,16 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Builds
+
+- A Dockerfile build on a real Weft server (`User=weft`) no longer falls through to bare `nice` and starves the
+  agent's heartbeats: `buildah` is capped in a sibling cgroup of the agent's own delegated cgroup
+  (`DelegateSubgroup=agent`) with `cpu.max`, `cpu.weight=20` and `memory.high`, and the agent's subgroup
+  `cpu.weight` is raised to 500 even when the installed unit file predates those settings. `systemd-run --scope`
+  stays as a secondary path; `nice -n 10` is last resort only, and each build logs which mechanism applied so a
+  silent fallback cannot hide. Domain and buildah tests hold the preference order, the cgroup writes, cleanup, and
+  a CPU-burner proof with systemd-run forced off (decision 0194).
+
 ### Projects and domains
 
 - Customer apps get free hosts on a domain of their own (`WEFT_PLATFORM_DOMAIN` / `WEFT_PREVIEWS_DOMAIN`, `weft.cx` and `preview.weft.cx` on the hosted control plane), never under `weft.sh`: production is `https://<project>-<scope>.<platform domain>` and a preview `https://<branch>--<project>-<scope>.<previews domain>`, with `<scope>` eight characters from the project id so two teams' projects of the same name never share a host (decision 0195). A project's name is unique in its team alone. Where the control plane publishes Weft's names, DigitalOcean Domains is a fourth place beside the built-in name server, Cloudflare and Route 53 (`WEFT_DIGITALOCEAN_DNS_TOKEN`, optional `WEFT_DIGITALOCEAN_DNS_API_URL`): A/AAAA records stay pointed at each app's server or the team's edge address, including when a project moves or edge mode toggles, and go when the project does, so ACME HTTPS works on first deploy. A verified custom domain still wins as the shown production URL and the uptime target. Domain, application, DNS adapter, feature and dashboard browser tests hold it.

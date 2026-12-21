@@ -1,47 +1,142 @@
-//! How buildah is wrapped so a heavy build leaves the agent room to call in (decision 0194).
+//! How buildah is wrapped so a heavy build leaves the agent room to call in (decision 0194): delegated cgroup
+//! first, then systemd-run, else nice — with the chosen path logged and held by these tests.
 
-use std::path::Path;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use super::{Caps, argv, command, use_systemd_run};
+use weft_testkit::TempDir;
+
+use super::cgroup::{AGENT_SUBGROUP, AGENT_WEIGHT, BUILD_WEIGHT, PERIOD_US, ROOT};
+use super::{Caps, Mechanism, argv, command, command_under, systemd_run_works, test_delegated_base};
 
 fn sample() -> Caps {
     Caps { cpu_quota_percent: 300, memory_high_bytes: 6 * 1024 * 1024 * 1024 }
 }
 
-#[test]
-fn wraps_buildah_in_a_systemd_scope_when_systemd_run_works() {
-    let words = argv(Path::new("buildah"), &sample());
-    if use_systemd_run() {
-        assert_eq!(words[0], "systemd-run");
-        assert!(words.contains(&"--scope".to_owned()), "{words:?}");
-        assert!(words.contains(&"--collect".to_owned()), "{words:?}");
-        assert!(words.iter().any(|w| w == "CPUQuota=300%"), "{words:?}");
-        assert!(words.iter().any(|w| w == "CPUWeight=20"), "{words:?}");
-        assert!(words.iter().any(|w| w == "Nice=10"), "{words:?}");
-        assert!(words.iter().any(|w| w == "IOWeight=20"), "{words:?}");
-        assert!(words.iter().any(|w| w == "MemoryHigh=6442450944"), "{words:?}");
-        assert!(words.windows(2).any(|w| w == ["--", "buildah"]), "{words:?}");
-    } else {
-        assert_eq!(words, ["nice", "-n", "10", "--", "buildah"]);
-    }
+fn uid() -> u32 {
+    std::fs::metadata("/proc/self").unwrap().uid()
+}
+
+/// A cgroup tree as plain files: enough for what `delegated_base` and `BuildCgroup::create` read and write.
+fn tree(base: &str, controllers: &str) -> TempDir {
+    let root = TempDir::new("buildah-capped");
+    std::fs::write(root.path().join("cgroup.controllers"), "cpuset cpu io memory pids\n").unwrap();
+    let dir = root.path().join(base.trim_start_matches('/'));
+    std::fs::create_dir_all(dir.join(AGENT_SUBGROUP)).unwrap();
+    std::fs::write(dir.join("cgroup.controllers"), controllers).unwrap();
+    std::fs::write(dir.join("cgroup.procs"), "").unwrap();
+    root
+}
+
+fn read(path: &Path) -> String {
+    std::fs::read_to_string(path).unwrap_or_default().trim().to_owned()
 }
 
 #[test]
-fn falls_back_to_nice_outside_systemd() {
-    // This cloud sandbox (and unit tests on a laptop without a usable systemd) take the nice path; the branch
-    // above holds the systemd-run argv when a probe succeeds.
-    if use_systemd_run() {
-        return;
+fn prefers_delegated_cgroup_over_systemd_run_and_nice() {
+    let base = "/system.slice/weft-agent.service";
+    let root = tree(base, "cpu memory pids\n");
+    let own = format!("0::{base}/{AGENT_SUBGROUP}\n");
+    let wrapped = command_under(root.path(), &own, uid(), Path::new("buildah"), &sample(), true);
+    assert_eq!(wrapped.mechanism, Mechanism::DelegatedCgroup);
+    let cgroup = wrapped.cgroup.as_ref().expect("delegated wrap keeps a build cgroup");
+    let words = argv(Path::new("buildah"), &sample(), &wrapped.mechanism, Some(&cgroup.procs()));
+    assert_eq!(words[0], "sh");
+    assert!(words[2].contains("cgroup.procs"), "{words:?}");
+    assert!(words[2].contains("nice -n 10"), "{words:?}");
+    assert_eq!((words[3].as_str(), words[4].as_str()), ("--", "buildah"));
+}
+
+#[test]
+fn delegated_cgroup_writes_cpu_max_weight_and_memory_high_then_cleans_up() {
+    let base = "/system.slice/weft-agent.service";
+    let root = tree(base, "cpu memory pids\n");
+    let own = format!("0::{base}/{AGENT_SUBGROUP}\n");
+    let caps = sample();
+    let mut wrapped = command_under(root.path(), &own, uid(), Path::new("/bin/true"), &caps, false);
+    assert_eq!(wrapped.mechanism, Mechanism::DelegatedCgroup);
+    let cgroup = wrapped.cgroup.take().expect("build cgroup");
+    let dir = cgroup.dir().to_path_buf();
+    let quota_us = u64::from(caps.cpu_quota_percent) * (PERIOD_US / 100);
+    assert_eq!(read(&dir.join("cpu.max")), format!("{quota_us} {PERIOD_US}"));
+    assert_eq!(read(&dir.join("cpu.weight")), BUILD_WEIGHT.to_string());
+    assert_eq!(read(&dir.join("memory.high")), caps.memory_high_bytes.to_string());
+    let unit = root.path().join(base.trim_start_matches('/'));
+    assert_eq!(read(&unit.join(AGENT_SUBGROUP).join("cpu.weight")), AGENT_WEIGHT.to_string());
+    assert_eq!(read(&unit.join("cgroup.subtree_control")), "+cpu +memory +pids");
+
+    let status = wrapped.command.status().expect("sh wrapper and true");
+    assert!(status.success(), "{status}");
+    drop(cgroup);
+    assert!(!dir.exists(), "build cgroup removed after the child exited: {}", dir.display());
+}
+
+#[test]
+fn delegated_cgroup_places_the_child_in_cgroup_procs() {
+    let base = "/system.slice/weft-agent.service";
+    let root = tree(base, "cpu memory pids\n");
+    let own = format!("0::{base}/{AGENT_SUBGROUP}\n");
+    let caps = Caps { cpu_quota_percent: 70, memory_high_bytes: 64 * 1024 * 1024 };
+    let mut wrapped = command_under(root.path(), &own, uid(), Path::new("sh"), &caps, false);
+    let cgroup = wrapped.cgroup.take().expect("build cgroup");
+    let procs = cgroup.procs();
+    let mut child = wrapped
+        .command
+        .args(["-c", "while true; do :; done"])
+        .spawn()
+        .expect("spawn sleeper in build cgroup");
+    let pid = child.id();
+    let seen = (0..50).find_map(|_| {
+        let text = read(&procs);
+        text.split_whitespace().any(|p| p == pid.to_string()).then_some(text).or_else(|| {
+            std::thread::sleep(Duration::from_millis(10));
+            None
+        })
+    });
+    assert!(seen.is_some(), "pid {pid} never appeared in {}: {:?}", procs.display(), read(&procs));
+    let _ = child.kill();
+    let _ = child.wait();
+    drop(cgroup);
+}
+
+#[test]
+fn falls_back_to_systemd_run_when_not_in_a_delegated_agent_cgroup() {
+    let root = TempDir::new("buildah-capped-no-agent");
+    std::fs::write(root.path().join("cgroup.controllers"), "cpu memory pids\n").unwrap();
+    let wrapped =
+        command_under(root.path(), "0::/user.slice/foo\n", uid(), Path::new("buildah"), &sample(), true);
+    assert_eq!(wrapped.mechanism, Mechanism::SystemdRun);
+    assert!(wrapped.cgroup.is_none());
+    let words = argv(Path::new("buildah"), &sample(), &wrapped.mechanism, None);
+    assert_eq!(words[0], "systemd-run");
+    assert!(words.iter().any(|w| w == "CPUQuota=300%"), "{words:?}");
+}
+
+#[test]
+fn falls_back_to_nice_when_delegated_and_systemd_run_are_unavailable() {
+    let root = TempDir::new("buildah-capped-nice");
+    std::fs::write(root.path().join("cgroup.controllers"), "cpu memory pids\n").unwrap();
+    let wrapped =
+        command_under(root.path(), "0::/user.slice/foo\n", uid(), Path::new("buildah"), &sample(), false);
+    match &wrapped.mechanism {
+        Mechanism::NiceFallback { why } => {
+            assert!(why.contains("delegated cgroup unavailable"), "{why}");
+            assert!(why.contains("systemd-run unavailable"), "{why}");
+        }
+        other => panic!("expected nice-fallback, got {other:?}"),
     }
-    let words = argv(Path::new("/usr/bin/buildah"), &sample());
-    assert_eq!(words, ["nice", "-n", "10", "--", "/usr/bin/buildah"]);
-    let mut cmd = command(Path::new("true"), &sample());
-    cmd.arg("ignored-by-true-but-proves-args-append");
-    // `nice -n 10 -- true …` still exits 0; the wrapper is what the OS runs.
-    let status = cmd.status().expect("nice and true are on every Linux CI image");
+    assert_eq!(
+        argv(Path::new("buildah"), &sample(), &wrapped.mechanism, None),
+        ["nice", "-n", "10", "--", "buildah"]
+    );
+    let status =
+        command_under(root.path(), "0::/user.slice/foo\n", uid(), Path::new("true"), &sample(), false)
+            .command
+            .status()
+            .expect("nice and true");
     assert!(status.success(), "{status}");
 }
 
@@ -55,17 +150,17 @@ fn host_caps_preserve_headroom() {
     assert!(headroom >= 25, "cpu headroom {headroom}% for {cpus} processors: {caps:?}");
 }
 
-/// A "heartbeat" on this thread keeps ticking while as many low-priority burners as processors run through the
-/// same wrapper buildah uses: the agent must still get CPU under a heavy Dockerfile build.
 #[test]
 fn heartbeat_keeps_ticking_while_wrapped_cpu_burners_run() {
     let caps = Caps { cpu_quota_percent: 70, memory_high_bytes: 256 * 1024 * 1024 };
     let burners = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).max(2);
     let mut children = Vec::with_capacity(burners);
+    let mut guards = Vec::with_capacity(burners);
     for _ in 0..burners {
-        let mut cmd = command(Path::new("sh"), &caps);
-        cmd.args(["-c", "while true; do :; done"]);
-        children.push(cmd.spawn().expect("spawn burner"));
+        let mut wrapped = command(Path::new("sh"), &caps);
+        wrapped.command.args(["-c", "while true; do :; done"]);
+        children.push(wrapped.command.spawn().expect("spawn burner"));
+        guards.push(wrapped.cgroup);
     }
     let ticks = AtomicU64::new(0);
     let started = Instant::now();
@@ -77,19 +172,94 @@ fn heartbeat_keeps_ticking_while_wrapped_cpu_burners_run() {
         let _ = child.kill();
         let _ = child.wait();
     }
+    drop(guards);
     let count = ticks.load(Ordering::Relaxed);
-    // ~400 one-millisecond sleeps; under mild scheduling noise still well above half.
     assert!(count >= 150, "only {count} heartbeat ticks in 400 ms beside {burners} wrapped burners");
 }
 
 #[test]
+fn delegated_base_finds_the_agents_unit_cgroup() {
+    let base = "/system.slice/weft-agent.service";
+    let root = tree(base, "cpu memory pids\n");
+    let own = format!("0::{base}/{AGENT_SUBGROUP}\n");
+    assert_eq!(test_delegated_base(root.path(), &own, uid()).unwrap(), base);
+    let why = test_delegated_base(root.path(), "0::/system.slice/weft-agent.service\n", uid()).unwrap_err();
+    assert!(why.contains("DelegateSubgroup=agent"), "{why}");
+}
+
+/// A real cgroup v2 parent this process can write: enough to prove delegated isolation caps CPU without
+/// systemd-run (the production `User=weft` case). Left out, loudly, where the host will not hand one.
+fn real_delegated_parent() -> Option<(PathBuf, String)> {
+    let own = std::fs::read_to_string("/proc/self/cgroup").ok()?;
+    let path = own.lines().find_map(|line| line.strip_prefix("0::"))?;
+    let parent = path.rsplit_once('/')?.0;
+    if parent.is_empty() {
+        return None;
+    }
+    let root = Path::new(ROOT);
+    let dir = root.join(parent.trim_start_matches('/'));
+    if dir.metadata().ok()?.uid() != uid() {
+        return None;
+    }
+    let base_name = format!("weft-buildah-capped-{}", std::process::id());
+    let base = format!("{parent}/{base_name}");
+    let base_dir = root.join(base.trim_start_matches('/'));
+    std::fs::create_dir_all(base_dir.join(AGENT_SUBGROUP)).ok()?;
+    std::fs::write(base_dir.join("cgroup.subtree_control"), "+cpu +memory +pids").ok()?;
+    let _ = std::fs::write(base_dir.join(AGENT_SUBGROUP).join("cpu.weight"), "100");
+    Some((root.to_path_buf(), base))
+}
+
+#[test]
+fn delegated_cgroup_caps_a_cpu_burner_without_systemd_run() {
+    let Some((root, base)) = real_delegated_parent() else {
+        eprintln!(
+            "buildah capped_tests: no writable cgroup v2 parent here; skipped real CPU-cap proof \
+             (CI with Delegate= and a user-owned unit cgroup holds it)"
+        );
+        return;
+    };
+    let own = format!("0::{base}/{AGENT_SUBGROUP}\n");
+    let caps = Caps { cpu_quota_percent: 20, memory_high_bytes: 64 * 1024 * 1024 };
+    let burners = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).max(2);
+    let mut children = Vec::with_capacity(burners);
+    let mut guards = Vec::with_capacity(burners);
+    for _ in 0..burners {
+        let mut wrapped = command_under(&root, &own, uid(), Path::new("sh"), &caps, false);
+        assert_eq!(wrapped.mechanism, Mechanism::DelegatedCgroup, "must not fall through to nice");
+        let dir = wrapped.cgroup.as_ref().unwrap().dir().to_path_buf();
+        assert_eq!(read(&dir.join("cpu.weight")), BUILD_WEIGHT.to_string());
+        wrapped.command.args(["-c", "while true; do :; done"]);
+        children.push(wrapped.command.spawn().expect("spawn capped burner"));
+        guards.push(wrapped.cgroup);
+    }
+    let ticks = AtomicU64::new(0);
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_millis(500) {
+        ticks.fetch_add(1, Ordering::Relaxed);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    for mut child in children {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    drop(guards);
+    let _ = std::fs::remove_dir_all(root.join(base.trim_start_matches('/')));
+    let count = ticks.load(Ordering::Relaxed);
+    assert!(
+        count >= 200,
+        "only {count} heartbeat ticks in 500 ms beside {burners} delegated-cgroup burners \
+         (systemd-run forced off)"
+    );
+}
+
+#[test]
 fn systemd_run_probe_matches_whether_a_scope_starts() {
-    // Holds the OnceLock probe to a real attempt: when it says yes, a scope with our properties must start.
-    if !use_systemd_run() {
+    if !systemd_run_works() {
         return;
     }
     let caps = sample();
-    let words = argv(Path::new("/bin/true"), &caps);
+    let words = argv(Path::new("/bin/true"), &caps, &Mechanism::SystemdRun, None);
     let status = Command::new(&words[0]).args(&words[1..]).status().expect("systemd-run");
     assert!(status.success(), "probe said systemd-run works, but {words:?} failed: {status}");
 }
