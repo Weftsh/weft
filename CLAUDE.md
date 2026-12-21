@@ -172,6 +172,11 @@ down gets paid for again.
   (type, required, property keys, bounds, enum, default, oneOf; prose description/examples ignored). Optional
   JSON fields must not use `Value::as_*` / `.as_*().unwrap_or` (ast-grep `json-as-unwrap-or`): that collapses
   omitted and wrong-type into the default and returns HTTP 200 (PR #79 / WEF-64).
+- Never assume `RoutingTable.addresses` or the router's `points_here()` always match a server's own direct
+  IP. Any routing, DNS, or TLS change must preserve and test both: (a) non-edge servers in an edge-enabled
+  team, whose public names resolve to the team's edge address rather than that server's IP (decision 0086);
+  and (b) Cloudflare-proxied custom domains, whose public DNS resolves to Cloudflare anycast IPs rather than
+  the origin (decision 0102). Parking those hosts in `waiting_dns` breaks issuance and renewals.
 
 ### Known fixes
 

@@ -24,7 +24,7 @@ import { launch } from "chrome-launcher";
 import lighthouse from "lighthouse";
 import { serve } from "./serve.mjs";
 
-const EVERY = ["/", "/pricing", "/move-from-vercel", "/docs", "/docs/guide", "/docs/self-hosting"];
+const EVERY = ["/", "/pricing", "/move-from-vercel", "/server-hygiene", "/docs", "/docs/guide", "/docs/self-hosting"];
 const asked = process.env.WEFT_LIGHTHOUSE_PAGES?.split(",").filter(Boolean);
 const unknown = (asked ?? []).filter((path) => !EVERY.includes(path));
 if (asked?.length === 0 || unknown.length > 0) {

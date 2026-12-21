@@ -35,6 +35,7 @@ Human-readable pricing: ${SITE.url}/pricing
 ## Optional
 
 - [Moving from Vercel](${SITE.url}/move-from-vercel): what carries over from a Vercel project, and what to do about what does not
+- [Server hygiene & patch status](${SITE.url}/server-hygiene): seven read-only host probes (updates, unattended-upgrades, reboot-required, SSH, firewall, TLS expiry, Weft version drift); visibility only — you own your server's security
 - [Pricing](${SITE.url}/pricing): self-hosting is free; what the hosted control plane costs
 - [Tools](${SITE.url}/tools): keyless calculators and JSON APIs for people and agents
 - [Deployed with Weft badge](${SITE.url}/badge.svg): static SVG for READMEs (\`${SITE.url}/tools/badge\`)

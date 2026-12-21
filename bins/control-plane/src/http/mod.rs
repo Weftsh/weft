@@ -40,6 +40,7 @@ mod feedback;
 mod firewall;
 mod github;
 mod github_app;
+mod hygiene;
 mod import;
 mod jobs;
 mod logs;
@@ -119,6 +120,7 @@ fn agent_routes<S: Stores>(state: &AppState<S>) -> Router<AppState<S>> {
         .route("/v1/agent/logs", post(logs::record::<S>))
         .route("/v1/agent/metrics", post(metrics::record::<S>))
         .route("/v1/agent/disk", post(disk::record::<S>))
+        .route(weft_contracts::HYGIENE_ROUTE.1, post(hygiene::record::<S>))
         .route(weft_contracts::APPS_ROUTE.1, post(app_states::record::<S>))
         .route("/v1/agent/smoke-tests", post(smoke::record::<S>))
         .route("/v1/agent/storage", get(storage::for_agent::<S>))
@@ -373,6 +375,8 @@ mod deployment_tests;
 mod diagnose_tests;
 #[cfg(test)]
 mod disk_tests;
+#[cfg(test)]
+mod hygiene_tests;
 #[cfg(test)]
 mod metrics_tests;
 #[cfg(test)]

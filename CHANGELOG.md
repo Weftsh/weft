@@ -5,6 +5,13 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Docs
+
+- weft.sh has a **Server Hygiene & Patch Status** page at `/server-hygiene`: the seven read-only, file-only
+  host probes (updates, unattended-upgrades, reboot-required, SSH, firewall, TLS expiry, Weft version drift),
+  where they surface (dashboard, CLI, MCP via `servers.list`), and a clear boundary that you own your
+  server's security — not 0-day protection, EDR, or managed security.
+
 ### Marketing site
 
 - VPS sizing calculator at `/tools/vps-size`: framework, productions, previews, bandwidth and managed DB →
@@ -20,6 +27,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Platform
 
+- Each server's **Server Hygiene & Patch Status** is reported by its agent (pending Ubuntu security updates,
+  `unattended-upgrades`, reboot-required, SSH password auth, firewall, TLS cert expiry, and agent/runtime
+  version drift) and shown on `weft servers list`, diagnose, MCP, and the dashboard server row. You own your
+  server's security — these checks are informational, not 0-day protection, EDR, or managed security
+  (decision 0212).
 - Custom domains no longer burn Let's Encrypt's failed-validation quota while DNS still points at another host
   (for example Coolify during a zero-downtime cutover). `weft-router` waits until the name resolves to this
   server or edge address before any HTTP-01 order, retries that check every 20 seconds with the observed vs
@@ -320,7 +332,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### HTTPS
 
-- A host the certificate authority refused is asked for again after 30 seconds, then after 1, 2, 5 and 15 minutes, then after an hour at most, instead of a flat hour. A custom domain added before its DNS was made was held without HTTPS for an hour even once its DNS pointed here minutes later (calculator.adminremix.com). The wait starts again from 30 seconds after a success, and when the host leaves the routing table and comes back. Router tests hold the schedule, the retry minutes after DNS is made, and both resets.
+- A host the certificate authority refused is asked for again after 30 seconds, then after 1, 2, 5 and 15 minutes, then after an hour at most, instead of a flat hour. A custom domain added before its DNS was made was held without HTTPS for an hour even once its DNS pointed here minutes later (calculator.example.com). The wait starts again from 30 seconds after a success, and when the host leaves the routing table and comes back. Router tests hold the schedule, the retry minutes after DNS is made, and both resets.
 
 ### Cloud accounts
 

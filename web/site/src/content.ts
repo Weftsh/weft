@@ -73,17 +73,25 @@ export const PAGES = {
       "Run Weft's control plane on a server of your own with one command, then add GitHub sign-in, DNS, email alerts and updates as you need them.",
   },
   ...TOOL_PAGES,
+  hygiene: {
+    path: "/server-hygiene",
+    title: "Server hygiene & patch status · Weft",
+    description:
+      "Seven read-only file probes on your Linux host: OS updates, unattended-upgrades, reboot-required, SSH, firewall, TLS expiry, and Weft version drift.",
+  },
 } satisfies Record<string, Page>;
 
 export const NAV = [
   { label: "Pricing", href: PAGES.pricing.path },
   { label: "Move from Vercel", href: PAGES.move.path },
+  { label: "Server hygiene", href: PAGES.hygiene.path },
   { label: "Tools", href: PAGES.tools.path },
   { label: "Docs", href: LINKS.docs },
   { label: "GitHub", href: LINKS.repo },
 ] as const;
 
 export { TOOLS } from "./content-tools";
+export { DOCS } from "./content-docs";
 
 export const HOME = {
   badge: "Open code · Runs on any cloud",
@@ -192,7 +200,7 @@ export const HOME = {
   faq: [
     {
       q: "Is it safe to give you SSH access?",
-      a: "We use SSH once to install. After that an agent on your server connects out to us, so no inbound ports stay open. Revoke our key any time.",
+      a: "We use SSH once to install. After that an agent on your server connects out to us, so no inbound ports stay open. Revoke our key any time. Server hygiene shows patch and host posture without Weft taking over security.",
     },
     {
       q: "What happens if Weft goes away?",
@@ -304,58 +312,6 @@ export const MOVE = {
   ],
   final: "Try it on one project today",
   finalNote: "Your Vercel project keeps running until you switch DNS",
-};
-
-/** The docs (PRD: "docs stay at /docs"): the guides for people, rendered from docs/, and the Markdown agents read. */
-export const DOCS = {
-  headline: "Docs",
-  lead: "How to deploy on your own servers with Weft, and how to run the whole platform yourself.",
-  start: {
-    title: "Quick start",
-    hosted: {
-      name: "Hosted",
-      body: "Weft runs the control plane and your apps run on your servers: sign in with GitHub, connect a server, pick a repository.",
-    },
-    selfHosted: {
-      name: "Self-hosted",
-      body: "Free. On a fresh Ubuntu 24.04+ or Debian 13+ server, this installs the control plane and lets the server run apps too:",
-      command: "curl -fsSL https://github.com/Weftsh/weft/releases/latest/download/self-host.sh | sudo bash",
-    },
-  },
-  forPeople: {
-    title: "Guides",
-    items: [
-      {
-        name: "The guide",
-        href: PAGES.guide.path,
-        body: "Everything Weft does, with the commands that do it: servers, deploys, previews, domains, scaling, logs, jobs and files.",
-      },
-      {
-        name: "Self-hosting",
-        href: PAGES.selfHosting.path,
-        body: "Run the whole platform yourself: one command, then GitHub sign-in, DNS, email alerts and updates.",
-      },
-    ],
-  },
-  forAgents: {
-    title: "For coding agents, as Markdown",
-    items: [
-      {
-        name: "Working on Weft as an agent",
-        href: "/docs/agents.md",
-        body: "The deploy, read, fix, redeploy and test loop.",
-      },
-      {
-        name: "Reference",
-        href: "/docs/reference.md",
-        body: "Every command and MCP tool, with its HTTP route, inputs and the token it needs.",
-      },
-      { name: "platform.json schema", href: "/schema/platform.json", body: "Every key Weft's own deploy file takes." },
-    ],
-  },
-  /** Above each guide's list of its sections. */
-  onThisPage: "On this page",
-  final: "Deploy your first app",
 };
 
 /** Social proof ships empty and fills only with real logos, quotes and counts: nothing invented (PRD). */

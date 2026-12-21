@@ -230,6 +230,7 @@ pub(crate) fn static_checks(root: &Path) -> Result {
     problems.extend(crate::posthog::shape(root));
     problems.extend(crate::site_cli::shape(root));
     problems.extend(crate::orphan_kills::shape(root, &files));
+    problems.extend(crate::public_leaks::shape(root, &files));
     problems.extend(changelog::shape(root));
     problems.extend(migrations::shape(root));
     problems.extend(packages.iter().filter(|p| p.description.is_none()).map(|p| {

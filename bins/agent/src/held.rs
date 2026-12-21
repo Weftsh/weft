@@ -123,15 +123,16 @@ impl Agent {
             Err(TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
             Err(TryLockError::WouldBlock) => None,
         };
-        if free.is_some() {
+        if let Some(_free) = free {
             self.prune_images_if_due();
-        }
-        if let Some(_free) = free
-            && let Some(table) = self.last_routes()
-        {
-            for problem in self.apps.reconcile(&table) {
-                eprintln!("{problem}");
+            if let Some(table) = self.last_routes() {
+                for problem in self.apps.reconcile(&table) {
+                    eprintln!("{problem}");
+                }
             }
+            // Server Hygiene & Patch Status: only when no job holds `working`, and never from sync — probes
+            // can take seconds and must not delay a deploy going live (decision 0212).
+            self.ship_hygiene();
         }
         self.ship_logs();
     }
