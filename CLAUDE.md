@@ -167,6 +167,10 @@ down gets paid for again.
 - Astro scoped `<style>` selectors never matched JS-built nodes on weft.sh tools (empty `<ul>` + `.side li`, then
   `.vj-note` / `li.empty`): Astro stamps `data-astro-cid-*` only on the file's static template. Wrap dynamic parts in
   `:global(...)`. `cargo xtask check` refuses scoped tag/class/id selectors absent from that template.
+- `https://weft.sh/r/<code>` returned 404 (then empty 200) in production while local site tests passed: weft.sh is
+  Caddy, not Netlify, so `web/site/public/_redirects` is never read, and a Caddy `redir /?ref=…` inside `handle`
+  is a path matcher (empty 200) — use `redir * /?ref={re.ref.1} 302` in `.github/deploy/Caddyfile`; local
+  `web/site/tests/serve.mjs` parses that file; deploy's `verify-live.sh` asserts HTTP 302 + Location.
 - `weft link` (no project name) failed in this cloud sandbox with "`https://x-access-token:…@github.com/…` is not a
   GitHub repository": git's `url.*.insteadOf` makes `git remote get-url` print a token URL, and `github_repo` only
   stripped the bare host. It reads `remote.origin.url` from config (the URL as stored), and still parses a userinfo

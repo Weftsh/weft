@@ -38,12 +38,18 @@ export interface Seen {
   elsewhere?: string[];
 }
 
-export const state: { seen: Seen[]; read: string; arrivedFrom: string } = { seen: [], read: "", arrivedFrom: "" };
+export const state: {
+  seen: Seen[];
+  read: string;
+  arrivedFrom: string;
+  redirect?: { status: number; location: string | null };
+} = { seen: [], read: "", arrivedFrom: "" };
 
 Before(() => {
   state.seen = [];
   state.read = "";
   state.arrivedFrom = "";
+  state.redirect = undefined;
 });
 
 /** What the When before gathered from every page, for a Then: a Then with nothing gathered fails, never passes. */

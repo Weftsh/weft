@@ -71,6 +71,12 @@ Feature: weft.sh: what every page of the marketing site promises
     When they go on to "/pricing"
     Then every sign-up link carries their source "x", campaign "launch" and where they came from
 
+  Scenario: A personal referral short link redirects to the landing page with the code
+    # Production owns this in `.github/deploy/Caddyfile` (`redir * /?ref=… 302`); the local serve parses that file.
+    # A bare `redir /?ref=…` returns empty 200 and must never pass as a redirect.
+    When a visitor asks for "/r/smoke-check" without following redirects
+    Then they are sent to "/?ref=smoke-check" with status 302
+
   Scenario: A flag's payload re-words the hero and every call to action
     Given the flags re-word the hero as "Your servers. Vercel's ease." and the call to action as "Start with GitHub"
     When a visitor opens "/"

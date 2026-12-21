@@ -5,6 +5,12 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Referrals
+
+- Personal referral short links (`https://weft.sh/r/<code>`) redirect through weft.sh's Caddyfile
+  (`redir * /?ref=<code> 302`), not a Netlify `_redirects` file that production never reads. A deploy smoke
+  check refuses a missing or non-302 `/r/` redirect.
+
 ### Platform
 
 - DigitalOcean droplets Weft makes carry a per-team tag `weft-team-<slug>` beside the existing `weft` tag, so
