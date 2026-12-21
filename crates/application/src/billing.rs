@@ -16,6 +16,8 @@ use weft_ports::{
     DeploymentStore, ProjectStore, ServerStore,
 };
 
+use crate::billing_stripe::Kept;
+
 /// Who a plan's entries in the activity log are from: Stripe said so.
 pub const STRIPE: &str = "stripe";
 
@@ -69,6 +71,8 @@ pub struct PlanShown {
     pub discounts: Vec<weft_domain::Discount>,
     /// Whether a new build goes ahead now, and why not.
     pub may_deploy: Result<(), NeedsPlan>,
+    /// What this reading found the plan had moved to, which no event had said.
+    pub moved: Option<PlanMoved>,
 }
 
 /// One team's plan, or every team's for the quantity pass, over the control plane's stores and Stripe.
@@ -157,7 +161,7 @@ where
     }
 
     pub async fn show(&self, team: &TeamId) -> Result<PlanShown, PlanError> {
-        let billing = self.synced(team).await?;
+        let Kept { billing, moved } = self.synced(team).await?;
         let servers = self.connected(team).await?;
         let discounts =
             if billing.standing.is_on() { running(&billing.discounts, self.now()) } else { Vec::new() };
@@ -167,45 +171,35 @@ where
         } else {
             may_build(billing.standing, self.first_app_live(team).await?)
         };
-        Ok(PlanShown { billing, servers, monthly, discounts, may_deploy })
+        Ok(PlanShown { billing, servers, monthly, discounts, may_deploy, moved })
     }
 
-    /// The team's billing as kept, with its subscription's discounts read again from Stripe as they are now and
-    /// kept, so a coupon applied or removed at Stripe (or one on a subscription from before discounts were kept)
-    /// shows without waiting for a webhook. When Stripe cannot be asked, what was kept stands.
-    async fn synced(&self, team: &TeamId) -> Result<TeamBilling, PlanError> {
+    /// The team's plan as Stripe says it now, kept whole while it is on, so a coupon applied or removed at Stripe, or
+    /// a plan ended there with its event lost, shows without waiting for a webhook. When Stripe cannot be asked, what
+    /// was kept stands.
+    async fn synced(&self, team: &TeamId) -> Result<Kept, PlanError> {
         let billing = self.billing(team).await?;
-        let Some(subscription) = billing.subscription.clone().filter(|_| billing.standing.is_on()) else {
-            return Ok(billing);
-        };
+        if !billing.standing.is_on() {
+            return Ok(Kept { billing, moved: None });
+        }
         let lock = self.store.lock_billing(team).await?;
-        let synced = self.synced_held(&lock, team, &subscription).await;
+        let synced = self.synced_held(&lock, team).await;
         self.store.unlock_billing(lock).await;
         match synced {
             // The store itself failed: say so, as every read of billing does.
             Err(error @ PlanError::Unavailable(_)) => Err(error),
             // Stripe could not be asked: what was kept stands.
-            Err(_) => Ok(billing),
-            Ok(billing) => Ok(billing),
+            Err(_) => Ok(Kept { billing, moved: None }),
+            Ok(kept) => Ok(kept),
         }
     }
 
-    async fn synced_held(
-        &self,
-        lock: &B::BillingLock,
-        team: &TeamId,
-        subscription: &str,
-    ) -> Result<TeamBilling, PlanError> {
-        let mut billing = self.billing(team).await?;
-        if billing.subscription.as_deref() != Some(subscription) || !billing.standing.is_on() {
-            return Ok(billing);
+    async fn synced_held(&self, lock: &B::BillingLock, team: &TeamId) -> Result<Kept, PlanError> {
+        let billing = self.billing(team).await?;
+        if !billing.standing.is_on() {
+            return Ok(Kept { billing, moved: None });
         }
-        let read = self.stripe.subscription(subscription).await?;
-        if read.discounts != billing.discounts {
-            billing.discounts = read.discounts;
-            self.store.save_billing(lock, &billing).await?;
-        }
-        Ok(billing)
+        self.reread(lock, billing).await
     }
 
     /// A link to Stripe's customer portal for the team, where a person changes the card, reads invoices and
@@ -232,6 +226,14 @@ pub enum PlanMoved {
 }
 
 impl PlanMoved {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Started => "started",
+            Self::Lapsed => "lapsed",
+            Self::Declined => "had a payment declined",
+        }
+    }
+
     /// What moved, from `before` to `after`, if anything a person is told of.
     pub const fn between(before: PlanStanding, after: PlanStanding) -> Option<Self> {
         match (before.is_on(), after) {

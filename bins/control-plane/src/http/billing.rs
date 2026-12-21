@@ -105,7 +105,9 @@ pub(super) async fn show<S: Stores>(
             why_not: None,
         }));
     };
-    Ok(Json(view(&plan.show(&team).await?)))
+    let shown = plan.show(&team).await?;
+    state.capture_plan(&team, shown.moved);
+    Ok(Json(view(&shown)))
 }
 
 fn off() -> Failure {

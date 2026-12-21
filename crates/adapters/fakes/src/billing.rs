@@ -115,6 +115,18 @@ impl FakeStripe {
         }
     }
 
+    /// Stripe knows no such subscription from now on, as with the key of another account.
+    pub fn forget(&self, subscription: &str) {
+        lock(&self.0).subscriptions.remove(subscription);
+    }
+
+    /// A subscription's period ends at `end` from now on.
+    pub fn set_period_end(&self, subscription: &str, end: weft_domain::Timestamp) {
+        if let Some(found) = lock(&self.0).subscriptions.get_mut(subscription) {
+            found.period_end = Some(end);
+        }
+    }
+
     /// Making a customer waits once before it answers from now on, as a call to Stripe does.
     pub fn takes_its_time(&self) {
         lock(&self.0).slow = true;

@@ -17,6 +17,13 @@
 (* Stripe without the lock. "early": answer 2xx as the delivery arrives,   *)
 (* before storing.                                                         *)
 (*                                                                         *)
+(* An event may also never arrive: an endpoint not sent that kind, a       *)
+(* secret changed on one side, an outage longer than Stripe's retries. So  *)
+(* a plane also looks with no event to answer (a person opens the plan,    *)
+(* the pass finds its period over, Stripe refuses it a quantity): the same *)
+(* lock, read and store. "events": no plane does, as it was until 21       *)
+(* December 2026.                                                          *)
+(*                                                                         *)
 (* A referral's reward writes the same row (decision 0198): it reads the   *)
 (* team's billing, has Stripe make the customer the credit goes to, and    *)
 (* stores the row again with it, all under the lock. "award": the same     *)
@@ -28,6 +35,7 @@ CONSTANTS
     Planes,     \* control planes taking Stripe's deliveries
     MaxChange,  \* how many times Stripe changes the subscription
     MaxStop,    \* how many times a control plane may stop part way
+    MaxLost,    \* how many events never arrive
     Mode
 
 None == "none"
@@ -37,17 +45,18 @@ VARIABLES
     stripe,     \* the subscription as Stripe holds it: how many changes it has had
     pending,    \* the events Stripe has had no 2xx for, by the state each carried
     pc,         \* pc[p]: "idle", "taken", "locked" or "read"
-    taken,      \* taken[p]: the event plane p is answering
+    taken,      \* taken[p]: the event plane p is answering, or 0 when it looks with none
     seen,       \* seen[p]: the state plane p read, or took from the event
     lock,       \* the plane holding the team's billing lock, or None
     stored,     \* the state the control plane stored
     high,       \* the newest state ever stored
     award,      \* the reward: "due", "locked", "read" or "done"
     row,        \* the stored state the reward read, and stores again with the customer
-    stops
+    stops,
+    lost        \* how many events were lost
 
-plan == <<stripe, pending, pc, taken, seen, stored, high, stops>>
-vars == <<stripe, pending, pc, taken, seen, lock, stored, high, award, row, stops>>
+plan == <<stripe, pending, pc, taken, seen, stored, high, stops, lost>>
+vars == <<stripe, pending, pc, taken, seen, lock, stored, high, award, row, stops, lost>>
 
 States == 0..MaxChange
 
@@ -63,6 +72,7 @@ TypeOK ==
     /\ award \in {"due", "locked", "read", "done"}
     /\ row \in States
     /\ stops \in 0..MaxStop
+    /\ lost \in 0..MaxLost
 
 Init ==
     /\ stripe = 0
@@ -76,13 +86,22 @@ Init ==
     /\ award = "due"
     /\ row = 0
     /\ stops = 0
+    /\ lost = 0
 
 \* The subscription changes in Stripe, which queues an event carrying its new state.
 Change ==
     /\ stripe < MaxChange
     /\ stripe' = stripe + 1
     /\ pending' = pending \cup {stripe + 1}
-    /\ UNCHANGED <<pc, taken, seen, lock, stored, high, stops, award, row>>
+    /\ UNCHANGED <<pc, taken, seen, lock, stored, high, stops, award, row, lost>>
+
+\* An event never arrives.
+Lose(e) ==
+    /\ lost < MaxLost
+    /\ e \in pending
+    /\ pending' = pending \ {e}
+    /\ lost' = lost + 1
+    /\ UNCHANGED <<stripe, pc, taken, seen, lock, stored, high, stops, award, row>>
 
 \* A plane is sent a delivery: any event not yet answered, as often as Stripe likes.
 Take(p, e) ==
@@ -91,7 +110,15 @@ Take(p, e) ==
     /\ taken' = [taken EXCEPT ![p] = e]
     /\ pending' = IF Mode = "early" THEN pending \ {e} ELSE pending
     /\ pc' = [pc EXCEPT ![p] = "taken"]
-    /\ UNCHANGED <<stripe, seen, lock, stored, high, stops, award, row>>
+    /\ UNCHANGED <<stripe, seen, lock, stored, high, stops, award, row, lost>>
+
+\* A plane looks with no event to answer.
+Look(p) ==
+    /\ Mode \in {"fetch", "unlocked", "award"}
+    /\ pc[p] = "idle"
+    /\ taken' = [taken EXCEPT ![p] = 0]
+    /\ pc' = [pc EXCEPT ![p] = "taken"]
+    /\ UNCHANGED <<stripe, pending, seen, lock, stored, high, stops, award, row, lost>>
 
 \* The team's billing lock, a Postgres advisory lock; "unlocked" goes on without it.
 Lock(p) ==
@@ -101,14 +128,14 @@ Lock(p) ==
          ELSE /\ lock = None
               /\ lock' = p
     /\ pc' = [pc EXCEPT ![p] = "locked"]
-    /\ UNCHANGED <<stripe, pending, taken, seen, stored, high, stops, award, row>>
+    /\ UNCHANGED <<stripe, pending, taken, seen, stored, high, stops, award, row, lost>>
 
 \* Reading the subscription from Stripe, or taking the event's own copy.
 Read(p) ==
     /\ pc[p] = "locked"
     /\ seen' = [seen EXCEPT ![p] = IF Mode = "payload" THEN taken[p] ELSE stripe]
     /\ pc' = [pc EXCEPT ![p] = "read"]
-    /\ UNCHANGED <<stripe, pending, taken, lock, stored, high, stops, award, row>>
+    /\ UNCHANGED <<stripe, pending, taken, lock, stored, high, stops, award, row, lost>>
 
 \* Storing what was read, then answering 2xx, which Stripe takes as the event delivered.
 Store(p) ==
@@ -118,7 +145,7 @@ Store(p) ==
     /\ pending' = pending \ {taken[p]}
     /\ lock' = IF lock = p THEN None ELSE lock
     /\ pc' = [pc EXCEPT ![p] = "idle"]
-    /\ UNCHANGED <<stripe, taken, seen, stops, award, row>>
+    /\ UNCHANGED <<stripe, taken, seen, stops, award, row, lost>>
 
 \* A plane stops part way: its transaction and lock go, and the event stays unanswered unless answered early.
 Stop(p) ==
@@ -127,7 +154,7 @@ Stop(p) ==
     /\ pc' = [pc EXCEPT ![p] = "idle"]
     /\ lock' = IF lock = p THEN None ELSE lock
     /\ stops' = stops + 1
-    /\ UNCHANGED <<stripe, pending, taken, seen, stored, high, award, row>>
+    /\ UNCHANGED <<stripe, pending, taken, seen, stored, high, award, row, lost>>
 
 \* A paid invoice of someone the team referred: the lock, the row as it is, then the row again with its customer.
 AwardLock ==
@@ -152,13 +179,15 @@ AwardStore ==
     /\ stored' = row
     /\ award' = "done"
     /\ lock' = IF lock = Award THEN None ELSE lock
-    /\ UNCHANGED <<stripe, pending, pc, taken, seen, high, row, stops>>
+    /\ UNCHANGED <<stripe, pending, pc, taken, seen, high, row, stops, lost>>
 
 Next ==
     \/ Change
+    \/ \E e \in pending : Lose(e)
     \/ AwardLock \/ AwardRead \/ AwardStore
     \/ \E p \in Planes :
         \/ \E e \in pending : Take(p, e)
+        \/ Look(p)
         \/ Lock(p)
         \/ Read(p)
         \/ Store(p)
@@ -167,6 +196,7 @@ Next ==
 Fairness ==
     /\ \A p \in Planes :
         /\ WF_vars(\E e \in pending : Take(p, e))
+        /\ WF_vars(Look(p))
         /\ SF_vars(Lock(p))
         /\ WF_vars(Read(p))
         /\ WF_vars(Store(p))

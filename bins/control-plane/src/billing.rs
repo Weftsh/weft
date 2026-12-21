@@ -8,7 +8,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use weft_adapter_crypto::HmacSha256;
-use weft_application::{Billing, PlanError, PlanMoved};
+use weft_application::{Billing, Passed, PlanError, PlanMoved, Rereads};
 use weft_domain::{Activity, NeedsPlan, PriceTiers, Project, ServerCap, TeamId};
 use weft_ports::{
     ActivityStore, BillingError, BillingProvider, CheckoutSession, Clock, MessageAuth, NewCheckout,
@@ -302,22 +302,33 @@ impl<S: Stores> AppState<S> {
     }
 }
 
-/// Brings every team's quantity to its connected servers every `EVERY` until the process stops, saying in its log
-/// what it set and what it could not.
+/// Brings every team's quantity to its connected servers every `EVERY` until the process stops, and reads again the
+/// plans past their period, saying in its log what it set, what a plan had moved to and what it could not do.
 pub async fn run<S: Stores>(state: AppState<S>) {
+    let mut reads = Rereads::default();
     loop {
         tokio::time::sleep(EVERY).await;
         let Some(plan) = state.plan() else { return };
-        match plan.pass().await {
-            Ok(set) => {
-                for (team, outcome) in set {
-                    match outcome {
-                        Ok(quantity) => eprintln!("billing: {team}: quantity set to {quantity}"),
-                        Err(error) => eprintln!("billing: {team}: {error}"),
-                    }
-                }
+        let passed = match plan.pass(&mut reads).await {
+            Ok(passed) => passed,
+            Err(error) => {
+                eprintln!("billing: {error}");
+                continue;
             }
-            Err(error) => eprintln!("billing: {error}"),
+        };
+        for (team, outcome) in passed {
+            match outcome {
+                Ok(Passed { quantity, moved }) => {
+                    if let Some(quantity) = quantity {
+                        eprintln!("billing: {team}: quantity set to {quantity}");
+                    }
+                    if let Some(moved) = moved {
+                        eprintln!("billing: {team}: read again, its plan had {}", moved.as_str());
+                    }
+                    state.capture_plan(&team, moved);
+                }
+                Err(error) => eprintln!("billing: {team}: {error}"),
+            }
         }
     }
 }

@@ -60,6 +60,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   (a push to a repository three projects build), the first to go live is the free one, and the others end saying they
   need a card, in `weft deployments` and the activity log. Deleting that app makes room for another, as before.
   Everything a team has live stays live, and a team on the plan notices nothing.
+- A plan that ended or changed at Stripe is found out even when Stripe's word of it never arrives: as someone opens the
+  plan, as the team asks to pay, and once its month is over. Before, such a team stayed on a plan that was no more, and
+  was told it had one when it wanted to pay again.
 
 ### Marketplace
 

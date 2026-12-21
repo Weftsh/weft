@@ -175,3 +175,21 @@ connected over SSH, reserved or made in a cloud, and called in, each counted onc
 has no cap and takes no lock. The check before stays, so that a refusal spends nothing of the daily allowance, and both
 say the same words with the same code. A team that already holds more than two keeps them all, as it does when a plan
 lapses.
+
+## Changed 21 December 2026: a plan that ended with its event lost is found
+
+Stripe's event was the only thing that moved a plan. One that never arrived (an endpoint not sent
+`customer.subscription.deleted`, a webhook secret changed on one side, an outage longer than Stripe's retries) left a
+cancelled plan on for good, and answered "Already on a plan" to a team that wanted to pay again. Opening the plan read
+the subscription from Stripe and kept only its discounts.
+
+- **Whatever reads a team's subscription keeps all of it**, under the team's billing lock, and logs what moved as the event
+  would have (`subscription-read-and-not-kept` in the rule pack). An event that arrives later finds nothing to say.
+- **It is read** when a person opens the plan (`weft billing`, the Plan tab), when a team Weft holds to be on asks for a
+  checkout, when Stripe refuses the plan a quantity, and by the half-minute pass once the period stored has ended with no
+  word of the next, at most once a day for a team and ten plans a pass. Until then nothing asks Stripe: a renewal's event
+  moves the period on, and the plan is not due.
+- **What Stripe cannot say changes nothing**: out of reach, a key of another account, which knows no such subscription, or
+  a status Weft does not know. What was stored stands.
+- `specs/tla/PlanStanding.tla` loses an event and still catches up; without these readings it does not
+  (`must-fail-lost`).

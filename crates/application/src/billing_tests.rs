@@ -10,6 +10,7 @@ use weft_ports::{ActivityStore, ProjectStore};
 use weft_testkit::block_on;
 
 use super::*;
+use crate::billing_pass::{Passed, Rereads};
 use crate::billing_stripe::{Checkout, Prompt};
 use crate::deployments::Deployments;
 use weft_domain::BuildEnd;
@@ -132,6 +133,11 @@ impl World {
         let subscription = self.subscription();
         self.stripe.set_status(&subscription, status);
         block_on(self.plan().prompt(&Prompt::Subscription(subscription))).unwrap()
+    }
+
+    /// The half-minute pass, by a control plane that has just started.
+    fn pass(&self) -> Vec<(TeamId, Result<Passed, PlanError>)> {
+        block_on(self.plan().pass(&mut Rereads::default())).unwrap()
     }
 
     fn standing(&self) -> PlanStanding {
@@ -324,15 +330,15 @@ fn the_quantity_follows_the_servers_and_stripe_prorates() {
     world.call_in("srv_a");
     world.checkout().unwrap();
     world.pay();
-    assert_eq!(block_on(world.plan().pass()).unwrap(), [], "1 server, quantity 1");
+    assert_eq!(world.pass(), [], "1 server, quantity 1");
     world.call_in("srv_b");
     world.call_in("srv_c");
-    let set = block_on(world.plan().pass()).unwrap();
-    assert_eq!(set, [(world.team.clone(), Ok(3))]);
+    let set = world.pass();
+    assert_eq!(set, [(world.team.clone(), Ok(Passed { quantity: Some(3), moved: None }))]);
     let at_stripe = world.stripe.subscriptions_for(&world.team);
     assert_eq!(at_stripe.iter().map(|s| s.quantity).collect::<Vec<_>>(), [3]);
     assert_eq!(block_on(world.plan().show(&world.team)).unwrap().monthly.words(), "$8.00");
-    assert_eq!(block_on(world.plan().pass()).unwrap(), [], "set once");
+    assert_eq!(world.pass(), [], "set once");
 }
 
 #[test]

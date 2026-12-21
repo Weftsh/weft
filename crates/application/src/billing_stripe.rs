@@ -1,7 +1,7 @@
 //! What changes a team's plan, each under the team's billing lock (decision 0087): a checkout, which gives the
 //! team one link and one subscription however often it is asked (`specs/tla/Checkout.tla`); a prompt from Stripe's
 //! webhook, which reads the subscription from Stripe as it is now and stores that, never the event's own copy
-//! (`specs/tla/PlanStanding.tla`); and the half-minute pass that keeps each plan's quantity to its servers.
+//! (`specs/tla/PlanStanding.tla`).
 
 use weft_domain::billing::{is_over, monthly, quantity};
 use weft_domain::discounted;
@@ -43,6 +43,16 @@ pub enum Checkout {
 pub enum Prompt {
     Session(String),
     Subscription(String),
+}
+
+/// The team subscription `id` was made for, or `None` for one this control plane did not make.
+pub(crate) async fn whose(stripe: &impl BillingProvider, id: &str) -> Result<Option<TeamId>, BillingError> {
+    // ast-grep-ignore: subscription-read-and-not-kept -- asked only whose it is, to know which team's lock to take.
+    match stripe.subscription(id).await {
+        Ok(read) => Ok(read.team),
+        Err(BillingError::NotFound(_) | BillingError::NotOurs(_)) => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 /// Where Stripe says `read` stands. A status Weft does not know is refused, so what was stored stands until Weft knows
@@ -96,7 +106,13 @@ where
         let promo_code = promo_code.map(str::trim).filter(|s| !s.is_empty());
         let mut billing = self.billing(team).await?;
         if billing.standing.is_on() {
-            return Err(PlanError::AlreadyOn);
+            // As Stripe says it now: a plan that ended with its event lost is one to pay for again, not one that is on.
+            billing = match self.reread(lock, billing).await {
+                Ok(kept) if !kept.billing.standing.is_on() => kept.billing,
+                Err(error @ PlanError::Unavailable(_)) => return Err(error),
+                // On, or Stripe could not be asked: what was kept stands.
+                Ok(_) | Err(_) => return Err(PlanError::AlreadyOn),
+            };
         }
         if let Some(id) = billing.checkout.clone() {
             let kept = match self.stripe.checkout(&id).await {
@@ -179,11 +195,7 @@ where
                 Err(BillingError::NotFound(_) | BillingError::NotOurs(_)) => None,
                 Err(error) => return Err(error.into()),
             },
-            Prompt::Subscription(id) => match self.stripe.subscription(id).await {
-                Ok(subscription) => subscription.team.map(|team| (team, id.clone())),
-                Err(BillingError::NotFound(_) | BillingError::NotOurs(_)) => None,
-                Err(error) => return Err(error.into()),
-            },
+            Prompt::Subscription(id) => whose(self.stripe, id).await?.map(|team| (team, id.clone())),
         };
         let Some((team, subscription)) = named else { return Ok(None) };
         let lock = self.store.lock_billing(&team).await?;
@@ -237,8 +249,22 @@ where
         self.activity.record(entry).await.map_err(unavailable)
     }
 
-    /// Stores what Stripe says of `read` as the team's plan, and logs what it moved to.
-    async fn keep(
+    /// The plan in `billing`, on as far as Weft knows, read from Stripe as it is now and kept.
+    pub(crate) async fn reread(
+        &self,
+        lock: &B::BillingLock,
+        billing: TeamBilling,
+    ) -> Result<Kept, PlanError> {
+        let Some(subscription) = billing.subscription.as_deref() else {
+            return Ok(Kept { billing, moved: None });
+        };
+        let read = self.stripe.subscription(subscription).await?;
+        self.keep(lock, billing, read).await
+    }
+
+    /// Stores all that Stripe says of `read` as the team's plan, when it is not what is stored, and logs what it moved
+    /// to.
+    pub(crate) async fn keep(
         &self,
         lock: &B::BillingLock,
         before: TeamBilling,
@@ -257,7 +283,9 @@ where
             checkout: before.checkout.clone(),
             discounts: read.discounts.clone(),
         };
-        self.store.save_billing(lock, &billing).await?;
+        if billing != before {
+            self.store.save_billing(lock, &billing).await?;
+        }
         let moved = PlanMoved::between(before.standing, standing);
         if let Some(moved) = moved {
             let what = match moved {
@@ -277,45 +305,5 @@ where
             self.activity.record(entry).await.map_err(unavailable)?;
         }
         Ok(Kept { billing, moved })
-    }
-
-    /// Every team whose plan is on, with its quantity brought to its connected servers under its lock, Stripe
-    /// prorating the change: what was set, or why not, team by team. One team that cannot be counted ends no other's.
-    pub async fn pass(&self) -> Result<Vec<(TeamId, Result<u64, PlanError>)>, PlanError> {
-        let mut set = Vec::new();
-        for billing in self.store.billings().await? {
-            let team = billing.team.clone();
-            if let Some(answer) = self.follow(&billing).await.transpose() {
-                set.push((team, answer));
-            }
-        }
-        Ok(set)
-    }
-
-    /// The quantity of `billing`'s team, set under its lock when it is not its count.
-    async fn follow(&self, billing: &TeamBilling) -> Result<Option<u64>, PlanError> {
-        let team = &billing.team;
-        if !billing.standing.is_on() || billing.quantity == quantity(self.connected(team).await?) {
-            return Ok(None);
-        }
-        let lock = self.store.lock_billing(team).await?;
-        let answer = self.follow_held(&lock, team).await;
-        self.store.unlock_billing(lock).await;
-        answer
-    }
-
-    /// The team's quantity, set to its count as read under its lock; `None` when it already was, or is off.
-    async fn follow_held(&self, lock: &B::BillingLock, team: &TeamId) -> Result<Option<u64>, PlanError> {
-        let billing = self.billing(team).await?;
-        let wanted = quantity(self.connected(team).await?);
-        let (Some(subscription), Some(item)) = (billing.subscription.clone(), billing.item.clone()) else {
-            return Ok(None);
-        };
-        if !billing.standing.is_on() || billing.quantity == wanted {
-            return Ok(None);
-        }
-        let read = self.stripe.set_quantity(&subscription, &item, wanted).await?;
-        self.keep(lock, billing, read).await?;
-        Ok(Some(wanted))
     }
 }
