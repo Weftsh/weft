@@ -40,7 +40,7 @@ pub(crate) const GET: Operation = Operation {
     path: "/v1/projects/{name}/runs/{id}",
     cli: &["runs", "get"],
     mcp_tool: "get_run",
-    effect: Effect::READS.outside(),
+    effect: Effect::READS.strangers(),
     summary: "Read a run: how far it has got, its exit code once it ends, and what it printed, with secrets \
               redacted",
     inputs: &[

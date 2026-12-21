@@ -13,7 +13,7 @@ pub(crate) const LIST: Operation = Operation {
     path: "/v1/abuse",
     cli: &["abuse"],
     mcp_tool: "list_abuse",
-    effect: Effect::READS.outside(),
+    effect: Effect::READS.strangers(),
     summary: "Show the reports of abuse waiting to be read, of every team, and the projects taken down, with why",
     inputs: &[],
 };

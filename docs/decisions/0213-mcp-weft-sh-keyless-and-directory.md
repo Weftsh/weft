@@ -53,6 +53,12 @@ duplicating the control plane or breaking OAuth 2.1 discovery?
   member or token does what it likes before it is taken out, and a secret once out stays out (`pull_env`, which also leaves
   `readOnlyHint` off, since a client may run what only reads without asking). `crates/contracts/mcp-tools.md` lists every tool's,
   held by a test, and `web/sdk` carries what each operation does, for the buttons the dashboard leaves to a person (0042).
+- **Text others wrote** (added 21 December 2026). An agent reads a tool's answer as it reads its user, and a line of a log, a
+  commit's message or a report of abuse is written by whoever sent it. An operation whose answer holds such text says so
+  (`Effect::strangers`, held to each answer's schema by a test); its answer then has a second part saying that it is data, after
+  the answer and never before it, so what parses the first part still does. `initialize` says it once for all the tools, with
+  the links whose answers Weft cannot put anything beside (`get_whole_log`, `get_full_metrics`), and the agent skill says it
+  before its first step. It lowers the odds and stops nothing: what an agent may do is its token's (decision 0030).
 - **Discovery.** `GET /.well-known/mcp.json` names the authenticated URL, `keyless_url`, Host-aware `health`,
   OAuth well-knowns, license (`FSL-1.1-ALv2`), and keyless tool names. Directory copy:
   `docs/mcp-directory-submissions.md`.

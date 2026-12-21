@@ -3,16 +3,17 @@
 //! in its name: a client may run a tool that only reads without asking, and ask before one that takes something away. The
 //! dashboard is told it too (`OPERATIONS` in `web/sdk`), for the buttons it leaves to a person (`data-agent-confirm`).
 
-/// What an operation does, whether asking again does it again, and whether it reaches outside Weft.
+/// What an operation does, whether asking again does it again, whether it reaches outside Weft, and whose words it answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Effect {
     pub does: Does,
     /// Asked the same again without an idempotency key, it happens again: another token, another build, another mail.
     pub every_time: bool,
-    /// It asks or changes something that is not Weft's own (GitHub, a cloud account, a server, Stripe, DNS, a mailbox), or
-    /// brings back words that somebody outside the team can write (a request in a log, a report of abuse), which an agent
-    /// must not take for its user's.
+    /// It asks or changes something that is not Weft's own (GitHub, a cloud account, a server, Stripe, DNS, a mailbox).
     pub outside: bool,
+    /// Its answer holds words that somebody outside the team can write: a line of a log, a build's output, a commit's
+    /// message, a file's name, a report of abuse. An agent must not take them for its user's, so `mcp` says so beside them.
+    pub strangers: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,7 +63,7 @@ impl Effect {
     pub const OVERWRITES: Self = Self::of(Does::Overwrites);
 
     const fn of(does: Does) -> Self {
-        Self { does, every_time: false, outside: false }
+        Self { does, every_time: false, outside: false, strangers: false }
     }
 
     /// It happens again each time it is asked.
@@ -70,8 +71,13 @@ impl Effect {
         Self { every_time: true, ..self }
     }
 
-    /// It reaches outside Weft, or brings back what somebody outside wrote.
+    /// It reaches outside Weft.
     pub const fn outside(self) -> Self {
         Self { outside: true, ..self }
+    }
+
+    /// Its answer holds words that somebody outside the team can write.
+    pub const fn strangers(self) -> Self {
+        Self { strangers: true, ..self }
     }
 }

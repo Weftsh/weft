@@ -14,7 +14,7 @@ pub(crate) const STREAM: Operation = Operation {
     path: "/v1/projects/{name}/logs",
     cli: &["logs"],
     mcp_tool: "get_logs",
-    effect: Effect::READS.outside(),
+    effect: Effect::READS.strangers(),
     summary: "Read what a project's processes printed, every process in one stream, with secrets redacted",
     inputs: &[
         PROJECT,
@@ -54,7 +54,7 @@ pub(crate) const BUILD: Operation = Operation {
     path: "/v1/projects/{name}/deployments/{id}/logs",
     cli: &["deployments", "logs"],
     mcp_tool: "get_build_log",
-    effect: Effect::READS.outside(),
+    effect: Effect::READS.strangers(),
     summary: "Read what a deployment's build printed, with secrets redacted: the newest 2,000 lines of each of a \
               project's 50 newest builds",
     inputs: &[

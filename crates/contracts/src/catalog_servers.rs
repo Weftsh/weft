@@ -51,7 +51,7 @@ pub(crate) const INSTALL: Operation = Operation {
     path: "/v1/servers/{id}/install",
     cli: &["servers", "install"],
     mcp_tool: "install_server",
-    effect: Effect::ADDS.every_time().outside(),
+    effect: Effect::ADDS.every_time().outside().strangers(),
     summary: "Install Weft on a connected server over SSH: check it first, then install the agent and router",
     inputs: &[
         Input {

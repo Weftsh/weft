@@ -47,7 +47,7 @@ pub const fn for_operation(op: &Operation) -> Annotations {
         read_only_hint: matches!(effect.does, Does::Reads),
         destructive_hint: effect.does.for_good(),
         idempotent_hint: !effect.every_time,
-        open_world_hint: effect.outside,
+        open_world_hint: effect.outside || effect.strangers,
     }
 }
 

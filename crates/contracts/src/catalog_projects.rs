@@ -147,7 +147,7 @@ pub(crate) const CREATE: Operation = Operation {
     path: "/v1/projects",
     cli: &["projects", "create"],
     mcp_tool: "create_project",
-    effect: Effect::ADDS,
+    effect: Effect::ADDS.strangers(),
     summary: "Create a project that deploys a GitHub repository",
     inputs: &[
         Input {
@@ -171,7 +171,7 @@ pub(crate) const UPDATE: Operation = Operation {
     path: "/v1/projects/{name}",
     cli: &["projects", "update"],
     mcp_tool: "update_project",
-    effect: Effect::OVERWRITES,
+    effect: Effect::OVERWRITES.strangers(),
     summary: "Change a project's settings: where it lives, its production branch and its build settings apply from \
               its next deploy, when it freezes at once, whether auto-deploy and branch previews run, whether a \
               Dockerfile runs as a worker only, and uptime alert prefs",

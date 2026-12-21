@@ -95,7 +95,31 @@ fn what_strangers_write_is_marked_as_the_open_world() {
     for tool in ["get_logs", "get_build_log", "get_run", "get_whole_log", "get_full_metrics", "list_abuse"] {
         assert!(hints(tool).open_world_hint, "{tool} brings back what somebody outside the team wrote");
     }
-    assert!(hints("deploy").open_world_hint && !hints("list_projects").open_world_hint);
+    assert!(hints("deploy").open_world_hint && !hints("list_members").open_world_hint);
+}
+
+/// The fields of an answer that hold words somebody outside the team can write: a line of a log or a command's output, a
+/// commit's message, the end of a failed build's output, a report of abuse, the name of a file an app's visitor gave it.
+const STRANGERS_WRITE: [&str; 8] =
+    ["text", "commit_title", "commit_body", "error", "log", "details", "contact", "BlobView.path"];
+
+/// Read from every answer's own schema, so an operation that comes to answer such a field, or a new one that does, is
+/// marked, and what is marked still holds one.
+#[test]
+fn an_operation_that_answers_a_strangers_words_says_so() {
+    for op in OPERATIONS {
+        let mut schemas = Schemas::new();
+        ANSWERS.iter().find(|answer| answer.id == op.id).unwrap().body.schema(&mut schemas);
+        let written = schemas.iter().find_map(|(name, schema)| {
+            let parts = schema["allOf"].as_array().into_iter().flatten().chain([schema]);
+            let mut fields =
+                parts.flat_map(|part| part["properties"].as_object().into_iter().flatten().map(|(f, _)| f));
+            fields
+                .find(|f| STRANGERS_WRITE.iter().any(|w| *w == f.as_str() || *w == format!("{name}.{f}")))
+                .map(|field| format!("{name}.{field}"))
+        });
+        assert_eq!(op.effect.strangers, written.is_some(), "{} answers {written:?}", op.id);
+    }
 }
 
 /// What HTTP says of a method holds for what an operation says of itself: a `GET` changes nothing, a `PUT` replaces

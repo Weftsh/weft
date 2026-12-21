@@ -54,7 +54,7 @@ pub(crate) const LIST: Operation = Operation {
     path: "/v1/projects/{name}/blobs",
     cli: &["blobs", "list"],
     mcp_tool: "list_blobs",
-    effect: Effect::READS.outside(),
+    effect: Effect::READS.outside().strangers(),
     summary: "A project's files, by path, with their sizes and when each was written: the first thousand",
     inputs: &[
         PROJECT,
