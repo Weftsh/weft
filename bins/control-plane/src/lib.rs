@@ -40,6 +40,7 @@ mod names_settings;
 pub mod offline;
 mod project_deletion;
 mod pull_requests;
+mod quotas;
 mod refusals;
 pub mod rekeying;
 mod release_key;
