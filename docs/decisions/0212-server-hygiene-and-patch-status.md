@@ -69,7 +69,7 @@ security product (EDR, intrusion detection, or 0-day protection)?
   wildcard over it, as the router picks between them. A name still without one is not counted. The router removes a
   certificate and its key from disk once it has run out and its name is no longer served.
 - **What a server said goes with it** (changed 21 December 2026). Removing a server deletes its report and its word on
-  its apps in the same transaction, migration 0114 deletes what earlier removals left, and a server shown as removed
+  its apps in the same transaction, migration 0090 deletes what earlier removals left, and a server shown as removed
   shows neither. A report is taken only for a server of the caller's team, the operator's agent token included.
 
 ## Why
