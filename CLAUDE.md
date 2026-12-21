@@ -624,6 +624,10 @@ down gets paid for again.
 - The control plane's feedback tests failed under load (`left: 429, right: 204`): `FEEDBACK_SEEN` is one process-wide
   minute counter, and the case that spends the quota raced the case that posts once. The feedback HTTP tests take turns
   on a mutex and clear the quota first (`clear_feedback_quota` in `feedback.rs`).
+- `weft-features` failed with leftover `/tmp/weft-weft-features-late-*` folders and `ended(120s)` naming them when
+  cargo-nextest was missing and xtask fell back to `cargo test`: the late-agent unit tests and the cucumber run share
+  one process and one `LATE` mutex, so a never-stopping late fixture outlived the suite. Install cargo-nextest
+  (`cargo install --locked cargo-nextest`) so each test gets its own process, as CI does.
 
 ## Map
 

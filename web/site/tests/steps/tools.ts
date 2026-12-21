@@ -77,6 +77,31 @@ Then("the comparison shows monthly savings", async ({ page }) => {
   await expect(page.locator("#weft-total")).not.toHaveText("$0");
 });
 
+Then("each breakdown line keeps at least 8px between its label and amount", async ({ page }) => {
+  const offenders = await page.evaluate(() => {
+    const bad: string[] = [];
+    const lists = document.querySelectorAll<HTMLUListElement>("#vercel-lines, #weft-lines");
+    for (const list of lists) {
+      for (const li of list.querySelectorAll<HTMLLIElement>(":scope > li")) {
+        const label = li.querySelector<HTMLElement>(":scope > span:first-child");
+        const amount = li.querySelector<HTMLElement>(":scope > span:last-child");
+        if (!label || !amount || label === amount) {
+          bad.push("line missing label or amount");
+          continue;
+        }
+        const labelBox = label.getBoundingClientRect();
+        const amountBox = amount.getBoundingClientRect();
+        const gap = amountBox.x - (labelBox.x + labelBox.width);
+        if (!(amountBox.x >= labelBox.x + labelBox.width + 8)) {
+          bad.push(`"${label.textContent}"→"${amount.textContent}" gap ${gap.toFixed(1)}px (need ≥8px)`);
+        }
+      }
+    }
+    return bad;
+  });
+  expect(offenders, offenders.join("; ")).toEqual([]);
+});
+
 Then("downloading the PNG receipt yields an image", async ({ page }) => {
   const downloadPromise = page.waitForEvent("download");
   await page.locator("#download-receipt").click();

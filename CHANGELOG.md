@@ -22,6 +22,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Marketing site
 
+- The Vercel → Weft calculator breakdown lines keep a clear gap between each label and its dollar amount on
+  desktop and phone (Astro scoped styles now reach the JS-built list items).
 - Vercel bill → Weft savings calculator at `/tools/vercel-calculator`: live side-by-side estimate, shareable URL
   state, and a downloadable PNG receipt. Action buttons use Weft's editorial styles (ink primary for the receipt,
   warm-border secondary for the share link) with intrinsic side-by-side sizing instead of browser-default gray.
