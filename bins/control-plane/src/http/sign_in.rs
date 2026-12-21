@@ -171,15 +171,16 @@ pub(super) async fn callback<S: Stores>(
         eprintln!("signing {} in again: their previous session was not ended: {error}", user.login);
     }
     let had_team = state.accounts().memberships(&user.account()).await.is_ok_and(|on| !on.is_empty());
-    let team = super::team::team_of(&state, &user).await;
-    // Mint a personal code on every sign-in that has a team; attribute a new open-signup team when `ref` names one
-    // (decision 0197). Errors here never block sign-in.
-    if let Err(error) =
-        attribute_signup(&state, &user.login, &team, !had_team, from.get("ref").map(String::as_str)).await
-    {
-        eprintln!("referral attribution for {}: {error}", user.login);
+    if let Some(team) = super::team::team_of(&state, &user).await {
+        // Mint a personal code on every sign-in that has a team; attribute a new open-signup team when `ref` names one
+        // (decision 0197). Errors here never block sign-in.
+        if let Err(error) =
+            attribute_signup(&state, &user.login, &team, !had_team, from.get("ref").map(String::as_str)).await
+        {
+            eprintln!("referral attribution for {}: {error}", user.login);
+        }
+        signed_in_event(&state, &team, from);
     }
-    signed_in_event(&state, &team, from);
     let session = cookies::set(SESSION, &token, SESSION_LENGTH.as_secs(), &state.public_url);
     let cleared = cookies::set(OAUTH, "", 0, &state.public_url);
     match linked {

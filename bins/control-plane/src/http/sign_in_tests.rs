@@ -11,7 +11,7 @@ use weft_adapter_fakes::{
     MemoryJobs, MemoryLogs, MemoryProjects, MemoryServers, SequentialIds, TestSealer,
 };
 
-use super::reused_login_tests::form;
+use super::reused_login_tests::{form, signing_in, signs_in_from};
 use crate::config::Config;
 use crate::http::router;
 use crate::state::{AppState, InMemory};
@@ -214,7 +214,8 @@ async fn signs_in_only_to_this_teams_own_hosts() {
 async fn keeps_where_someone_came_from_through_sign_in() {
     let github = Arc::new(FakeGitHub::default());
     let analytics = weft_adapter_fakes::RecordingAnalytics::default();
-    let state = state().with_github(Arc::clone(&github)).with_analytics(analytics.clone());
+    let mut state = state().with_github(Arc::clone(&github)).with_analytics(analytics.clone());
+    state.open_sign_up = true;
     let start = "/v1/auth/github?utm_source=x&utm_campaign=launch&ref=https%3A%2F%2Fnews.example&visitor=anon-1&evil=1";
     let (_, location, cookies, _) = send(&state, get(start)).await;
     let nonce = location.unwrap().split("state=").nth(1).unwrap().split('&').next().unwrap().to_owned();
@@ -234,6 +235,24 @@ async fn keeps_where_someone_came_from_through_sign_in() {
     let identify = events.iter().find(|e| e.event == "$identify").expect("$identify");
     assert_eq!(identify.properties["$anon_distinct_id"], "anon-1");
     assert_eq!(identify.distinct_id, signed.distinct_id);
+}
+
+/// The attack: a new account signs in by its own referral code where a team needs an older one. It is on no team, so it
+/// is not the operator's first team that was referred, whose next invoice would then pay the referrer.
+#[tokio::test]
+async fn a_sign_in_that_gets_no_team_is_nobodys() {
+    let (mut state, github) = signing_in(true);
+    state.abuse.min_account_days = Some(30);
+    let analytics = weft_adapter_fakes::RecordingAnalytics::default();
+    let state = state.with_analytics(analytics.clone());
+    let mallory = weft_domain::GitHubLogin::parse("mallory").unwrap();
+    let code = state.referrals().ensure_code(&mallory).await.unwrap().code;
+    signs_in_from(&state, &github, (66, "mallory-too"), &format!("/v1/auth/github?ref={code}")).await;
+    for _ in 0..50 {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(state.referrals().show(&mallory).await.unwrap().stats.signed_up, 0);
+    assert_eq!(analytics.captured(), [], "and no team's funnel counts it");
 }
 
 /// Goes through GitHub as `login` with the browser's `session` cookie, if it has one: the session cookie it is given.

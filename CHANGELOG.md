@@ -46,6 +46,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - Removing a member forgets the tokens they made, for good: adding the same login again brings none of them back.
 - Signing in, to the dashboard or to a preview, never leads on to another site, whatever a link holds as the page to go
   back to.
+- What someone on no team does is no longer counted, nor their referral credited, as the operator's own team's.
 
 ### Marketplace
 

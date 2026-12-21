@@ -8,7 +8,7 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use serde::Deserialize;
 use weft_application::AccountError;
-use weft_domain::{SignedIn, TeamId};
+use weft_domain::SignedIn;
 
 use super::cookies::{self, SESSION};
 use super::pages::{escape, form_field, page, query_value};
@@ -104,7 +104,11 @@ pub(super) async fn grant<S: Stores>(
                 &format!("state={cli_state}&login={login}&error=not_a_member&why={why}"),
             );
         }
-        found => found.ok().flatten().map_or_else(TeamId::first, |on| on.team),
+        Ok(None) => {
+            return back_to_cli(port, &format!("state={cli_state}&login={login}&error=not_a_member"));
+        }
+        Ok(Some(on)) => on.team,
+        Err(error) => return unavailable(&error),
     };
     match personal_tokens::for_the_cli(&state, &team, &signed_in.user.account()).await {
         // When it stops and for how many days goes too, for `weft login` to say (decision 0066) by this clock rather
@@ -121,11 +125,13 @@ pub(super) async fn grant<S: Stores>(
         Err(AccountError::NotAMember(_)) => {
             back_to_cli(port, &format!("state={cli_state}&login={login}&error=not_a_member"))
         }
-        Err(error) => {
-            (StatusCode::SERVICE_UNAVAILABLE, Html(page("Sign-in failed", &escape(&error.to_string()))))
-                .into_response()
-        }
+        Err(error) => unavailable(&error),
     }
+}
+
+fn unavailable(error: &AccountError) -> Response {
+    (StatusCode::SERVICE_UNAVAILABLE, Html(page("Sign-in failed", &escape(&error.to_string()))))
+        .into_response()
 }
 
 #[cfg(test)]

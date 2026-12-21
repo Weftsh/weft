@@ -26,9 +26,19 @@ pub(super) fn signing_in(open_sign_up: bool) -> (AppState<InMemory>, Arc<FakeGit
 pub(super) async fn signs_in(
     state: &AppState<InMemory>,
     github: &FakeGitHub,
-    (id, login): (u64, &str),
+    account: (u64, &str),
 ) -> (String, String) {
-    let (_, location, cookies, _) = send(state, get("/v1/auth/github")).await;
+    signs_in_from(state, github, account, "/v1/auth/github").await
+}
+
+/// The same, by the link `start`.
+pub(super) async fn signs_in_from(
+    state: &AppState<InMemory>,
+    github: &FakeGitHub,
+    (id, login): (u64, &str),
+    start: &str,
+) -> (String, String) {
+    let (_, location, cookies, _) = send(state, get(start)).await;
     let nonce = location.unwrap().split("state=").nth(1).unwrap().split('&').next().unwrap().to_owned();
     let code = github.sign_in_as(id, login, &[], &[]).unwrap();
     let kept = cookies.first().unwrap().split(';').next().unwrap();
