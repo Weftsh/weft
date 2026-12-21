@@ -6,6 +6,7 @@
 //! that is present but malformed stops the deploy with the key's path, as Vercel's validation would.
 
 mod build_output;
+mod compatibility;
 mod conditions;
 mod json;
 mod platform;
@@ -21,6 +22,7 @@ use weft_domain::{ConfigKind, DeploySpec, bun_major};
 use weft_ports::{ConfigError, ConfigSource, RepoFiles};
 
 pub use crate::build_output::{BuildOutputApi, FUNCTION_HOST, FUNCTION_LIMITS};
+pub use crate::compatibility::{CompatibilityGrade, CompatibilityReport, FeatureNote, analyze};
 use crate::json::{FILE, boolean, invalid, string};
 pub use crate::platform::PlatformJson;
 
@@ -51,7 +53,7 @@ impl ConfigSource for VercelJson {
     }
 }
 
-fn apply(spec: &mut DeploySpec, key: &str, value: &Value) -> Result<(), ConfigError> {
+pub(crate) fn apply(spec: &mut DeploySpec, key: &str, value: &Value) -> Result<(), ConfigError> {
     let build = &mut spec.build;
     match key {
         "buildCommand" => build.build_command = string(key, value)?,
@@ -118,3 +120,7 @@ fn bun_version(key: &str, value: &Value) -> Result<Option<u64>, ConfigError> {
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "catalog_tests.rs"]
+mod catalog_tests;
