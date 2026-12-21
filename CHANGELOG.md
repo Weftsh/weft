@@ -5,6 +5,16 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Site
+
+- Deploy and the gates refuse a malformed `WEFT_POSTHOG_KEY` before it can bake into weft.sh: the key must match `phc_` then at least 40 alphanumeric characters on one line (no whitespace, no shell noise). `cargo xtask check` holds the marketing site's PostHog bootstrap, `deploy.yml`'s validate-and-check-bundle steps, the live verifier's PostHog probes, and the dashboard CSP's `connect-src 'self'`. `.github/deploy/verify-live.sh` fails a deploy whose served `/_astro/*.js` has a bad key, lacks `product:"weft"` / `surface:"site"`, whose CSP blocks PostHog, or whose key gets HTTP 401 from PostHog `/flags/?v=2`.
+
+### CLI
+
+- `weft link` (no project name) recognises a GitHub `origin` remote even when git has rewritten it with a token in the URL (`https://x-access-token:…@github.com/…`), as CI and many agent environments do via `url.*.insteadOf`. It only matched bare `https://github.com/` and SSH forms, so linking from the checkout's remote failed with "is not a GitHub repository".
+
+## 0.1.3 (2026-12-20)
+
 ### Builds
 
 - Unpinned Node.js projects (no project override, `engines.node`, `.nvmrc` or `.node-version`) build and run on **Node 22 LTS**, not the newest LTS line. Active LTS past 22 removes APIs production apps still need (for example `SlowBuffer`). Precedence is project `node_version` → `engines.node` → `.nvmrc` → `.node-version` → Node 22 LTS. Domain and toolchain tests hold that a published Node 24 or 26 LTS never becomes the default.
