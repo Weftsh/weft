@@ -5,6 +5,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+## 0.1.4 (2026-12-20)
+
 ### Builds
 
 - A Dockerfile build no longer knocks its server offline: `buildah` runs in a low-priority, CPU- and memory-capped
