@@ -96,7 +96,8 @@ async fn writes_down_each_caller_refused_apart_and_a_refused_read_too() {
         entries.iter().filter(|e| e.what == "abuse.list /v1/abuse (refused)").map(|e| &*e.by).collect();
     assert_eq!(by.len(), 2, "the member and the agent token, once each: {entries:?}");
     assert!(by.contains(&"octocat"), "{by:?}");
-    assert!(entries.iter().all(|e| e.why.is_empty() || e.why.contains("operator")), "{entries:?}");
+    let refused = |e: &&Activity| e.what.ends_with("(refused)");
+    assert!(entries.iter().filter(refused).all(|e| e.why.contains("operator")), "{entries:?}");
 }
 
 #[tokio::test]

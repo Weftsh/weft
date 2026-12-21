@@ -45,22 +45,18 @@ fn routes_carry_only_what_a_request_needs() {
 }
 
 #[test]
-fn a_page_carries_no_route_only_the_operators_token_may_take() {
+fn a_page_carries_no_route_no_session_may_take() {
     let (ours, operators, mkt) =
         (typescript(), operator_routes_typescript(), marketplace_operations_typescript());
     let routes =
         ours.split("export const ROUTES:").nth(1).and_then(|t| t.split("};").next()).unwrap_or_default();
     for op in OPERATIONS {
         let line = format!("  {}: [", quoted(op.id));
-        if operator_only(op) {
-            assert!(
-                operators.contains(&line) && !routes.contains(&line),
-                "{} is the operator's alone",
-                op.id
-            );
+        if operator_only(op) || token_only(op) {
+            assert!(operators.contains(&line) && !routes.contains(&line), "{} is no session's", op.id);
         } else if marketplace(op) {
             assert!(
-                mkt.contains(&line) && routes.contains("...MARKETPLACE_ROUTES"),
+                mkt.contains(&line) && !operators.contains(&line) && routes.contains("...MARKETPLACE_ROUTES"),
                 "{} is marketplace's",
                 op.id
             );
