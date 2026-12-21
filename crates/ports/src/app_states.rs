@@ -15,7 +15,8 @@ pub enum AppStateStoreError {
 ///
 /// - `record` keeps `said` as everything its server serves, for `team`, in place of what that server said before,
 ///   unless what is kept was said later (`said.at`): an older word, from a retried request or another control plane,
-///   never comes back.
+///   never comes back. A server is the team's it first spoke for: a word that names it for another team is not kept, so
+///   none takes its row away.
 /// - `read` returns the last word of each of `team`'s servers said at or after `since`, in order of server id, each
 ///   server's apps in order of project then revision, an app named twice kept once; a server that said nothing since
 ///   is absent, and so is every server of another team.
