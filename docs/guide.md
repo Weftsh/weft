@@ -182,7 +182,8 @@ that server's address, which only you can point elsewhere; then it is kept, and 
 servers drain <server>` moves a server's apps off by hand (`weft servers undrain` stops it, letting the move under
 way finish), and `weft servers destroy` refuses a server that still runs any. Servers you connected yourself are never removed. A server whose agent has not called in 15 minutes after it was made
 is given up on and destroyed, and a server whose creation went unanswered keeps its place under the limit until
-the provider is asked what it holds, so nothing is billed unseen or made twice (decision 0038).
+the provider is asked what it holds, within ten minutes, so nothing is billed unseen or made twice (decision 0038);
+until then `weft servers destroy` says it cannot tell yet, and asks you to try again.
 
 ### A busy production on several servers
 

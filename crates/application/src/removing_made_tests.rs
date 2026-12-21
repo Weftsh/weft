@@ -1,0 +1,152 @@
+//! A person removing a server Weft made, whatever phase it is in (`specs/tla/ServerLifecycle.tla`, `RemoveByHand`).
+
+use super::*;
+
+/// Asks for a server in `kind`'s account whose answer the provider loses after it has made it.
+fn lost_answer(world: &World, kind: CloudKind) -> CloudServer {
+    world.cloud.lose_next_answer();
+    let autoscaling = world.autoscaling();
+    let asked = block_on(autoscaling.cloud().create_server(&world.cloud, kind, &test_release()));
+    assert!(matches!(asked, Err(CloudError::Unanswered { .. })), "{asked:?}");
+    let row = kept(world).pop().unwrap();
+    assert_eq!((row.machine.clone(), world.machines()), (None, 1), "a machine nobody has the id of");
+    row
+}
+
+fn kept(world: &World) -> Vec<CloudServer> {
+    block_on(world.clouds.servers(&world.team)).unwrap()
+}
+
+fn remove(world: &World, server: &CloudServer) -> Result<(), AutoscaleError> {
+    block_on(world.autoscaling().remove(&world.cloud, server))
+}
+
+#[test]
+fn removes_by_hand_only_a_server_on_which_no_app_is_placed() {
+    let world = World::new(4096, "2", ScalingMode::Off);
+    let busy = world.made_and_called_in(2048);
+    let placement = Placement {
+        project: ProjectId::parse("prj_1").unwrap(),
+        environment: EnvTarget::Preview,
+        server: busy.id.clone(),
+        memory_mb: 256,
+        placed_at: world.clock.now(),
+    };
+    block_on(world.servers.place(placement)).unwrap();
+    let refused = block_on(world.autoscaling().remove(&world.cloud, &busy));
+    assert_eq!(refused, Err(AutoscaleError::RunsApps { server: busy.id.to_string(), apps: 1 }));
+    assert_eq!(world.standing(&busy.id), Standing::Active, "it goes back to work");
+    let idle = world.made_and_called_in(2048);
+    block_on(world.autoscaling().remove(&world.cloud, &idle)).unwrap();
+    assert_eq!((world.machines(), world.standing(&idle.id)), (1, Standing::Retired));
+}
+
+/// `must-fail-byhand-forgets`: asked to delete a machine with no id, a provider says it has none, and Weft would have
+/// forgotten a machine that goes on being billed.
+#[test]
+fn never_forgets_a_machine_whose_id_it_was_not_told() {
+    for mode in [ScalingMode::Off, ScalingMode::On] {
+        let world = World::new(4096, "2", mode);
+        let row = lost_answer(&world, CloudKind::Hetzner);
+        let refused = remove(&world, &row).unwrap_err().to_string();
+        assert_eq!(
+            refused,
+            format!(
+                "hetzner has not said yet whether it made {}, so Weft cannot remove it: try again in 10 min, when \
+                 Weft asks hetzner what it holds",
+                row.id
+            )
+        );
+        assert_eq!(kept(&world), std::slice::from_ref(&row), "still counted, still known");
+        world.clock.advance(weft_domain::RESERVATION_SETTLES);
+        remove(&world, &row).unwrap();
+        assert_eq!((world.machines(), kept(&world).len()), (0, 0), "found, and destroyed ({mode:?})");
+        assert_eq!(world.standing(&row.id), Standing::Retired);
+    }
+}
+
+#[test]
+fn frees_a_place_whose_machine_was_never_made_when_it_is_removed() {
+    let world = World::new(4096, "2", ScalingMode::Off);
+    let row = CloudServer {
+        id: id("srv_half"),
+        team: world.team.clone(),
+        kind: CloudKind::Hetzner,
+        machine: None,
+        region: "fra1".to_owned(),
+        created_at: world.clock.now(),
+    };
+    assert!(block_on(world.clouds.reserve(row.clone())).unwrap());
+    world.clock.advance(weft_domain::RESERVATION_SETTLES);
+    remove(&world, &row).unwrap();
+    assert!(kept(&world).is_empty());
+}
+
+/// The lists leave its machine out, and its agent says it is there: once it has gone quiet too, nothing says so.
+#[test]
+fn never_forgets_a_server_that_calls_in_and_frees_one_that_is_gone() {
+    let world = World::new(4096, "2", ScalingMode::Off);
+    let row = lost_answer(&world, CloudKind::Hetzner);
+    world.cloud.leave_out_of_lists(&weft_domain::machine_name(&row.id), 4);
+    world.clock.advance(weft_domain::RESERVATION_SETTLES);
+    let report = AgentReport::new("0.1.0", Some(2048));
+    block_on(world.servers.seen(&row.id, &world.team, &report, world.clock.now())).unwrap();
+    assert!(remove(&world, &row).unwrap_err().to_string().contains("try again in 1 min"));
+    assert_eq!(kept(&world), std::slice::from_ref(&row));
+    world.clock.advance(weft_domain::OFFLINE_AFTER);
+    remove(&world, &row).unwrap();
+    assert!(kept(&world).is_empty(), "deleted at the provider, then removed here");
+}
+
+/// Its record is the tombstone an agent still booting meets: it is refused, never placed on.
+#[test]
+fn removes_a_server_still_booting_at_once_and_buries_it() {
+    let world = World::new(4096, "2", ScalingMode::Off);
+    let autoscaling = world.autoscaling();
+    let (made, _) =
+        block_on(autoscaling.cloud().create_server(&world.cloud, CloudKind::Hetzner, &test_release()))
+            .unwrap();
+    remove(&world, &made).unwrap();
+    assert_eq!((world.machines(), kept(&world).len()), (0, 0));
+    assert_eq!(world.standing(&made.id), Standing::Retired);
+}
+
+/// Scaling off means Weft adds and removes nothing by itself: it never meant forgetting what a person asked for there.
+#[test]
+fn asks_after_a_lost_answer_where_scaling_is_off_and_does_nothing_else_there() {
+    let world = World::new(4096, "2", ScalingMode::Off);
+    let row = lost_answer(&world, CloudKind::Hetzner);
+    assert_eq!(world.tick(), None, "its answer may still be on its way");
+    world.clock.advance(weft_domain::RESERVATION_SETTLES);
+    let found = world.tick().expect("it says so");
+    assert_eq!(found.what, format!("found {}: hetzner made it, though its answer was lost", row.id));
+    assert!(kept(&world)[0].machine.is_some());
+    world.clock.advance(weft_domain::BOOT_DEADLINE);
+    assert_eq!(world.tick(), None, "never given up on by itself: scaling is off");
+    assert_eq!(world.machines(), 1);
+}
+
+/// One account's trouble is not another's: the machine in the account it scales nothing in is found while the other's
+/// provider is away, whose trouble is still said once nothing else is.
+#[test]
+fn asks_after_a_lost_answer_beside_an_account_whose_provider_is_away() {
+    let world = World::new(4096, "2", ScalingMode::On);
+    let autoscaling = world.autoscaling();
+    let clouds = autoscaling.cloud();
+    block_on(clouds.connect(&world.cloud, CloudKind::Vultr, "fra1", "2", "provider-token")).unwrap();
+    lost_answer(&world, CloudKind::Vultr);
+    block_on(clouds.create_server(&world.cloud, CloudKind::Hetzner, &test_release())).unwrap();
+    world.clock.advance(weft_domain::RESERVATION_SETTLES);
+    let locked_out = FakeCloud::for_token("another-token");
+    let tick = || {
+        let provider = |kind| Some(if kind == CloudKind::Hetzner { &locked_out } else { &world.cloud });
+        block_on(autoscaling.tick(provider, &test_release()))
+    };
+    world.clock.advance(weft_domain::BOOT_DEADLINE);
+    let gave_up = tick().unwrap().expect("the account it scales comes first");
+    assert!(gave_up.what.starts_with("gave up on"), "{gave_up:?}");
+    let away = tick().unwrap().expect("it says what it could not destroy");
+    assert!(!away.done && away.what.contains("has not destroyed yet"), "{away:?}");
+    let found = tick().unwrap().expect("said once, so the other account is asked");
+    assert!(found.what.ends_with("vultr made it, though its answer was lost"), "{found:?}");
+}

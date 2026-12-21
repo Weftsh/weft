@@ -12,7 +12,7 @@ fn row(machine: &str, created_s: u64) -> CloudServer {
         id: ServerId::parse("srv_1").unwrap(),
         team: crate::ids::TeamId::first(),
         kind: CloudKind::Hetzner,
-        machine: machine.to_owned(),
+        machine: crate::machine_id::MachineId::parse(machine).ok(),
         region: "fra1".to_owned(),
         created_at: Timestamp::from_millis(created_s * 1_000),
     }

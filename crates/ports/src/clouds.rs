@@ -31,7 +31,7 @@ pub enum LimitSet {
 /// - `reserve` is a compare-and-set against the account's limit as the store holds it (`specs/tla/CloudLimit.tla`):
 ///   it keeps a server about to be made only while its team has an account of that kind and keeps fewer servers
 ///   there than its limit, and says whether it did, so two that create at once never pass the limit together,
-///   nor one a limit lowered meanwhile. Its `machine` may be empty until `created`.
+///   nor one a limit lowered meanwhile. Its `machine` is none until `created`.
 /// - `set_limit` changes an account's limit and its price in one step with the same check as `connect`, under the
 ///   lock `reserve` takes.
 /// - `created` keeps a server made in an account, or fills in the provider's id of one its team reserved;

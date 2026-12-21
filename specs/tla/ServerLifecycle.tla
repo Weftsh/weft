@@ -16,7 +16,9 @@
 (* gives up on a server whose agent has not called in by its boot deadline:*)
 (* a tombstone record, retired, is written only if no record exists, so an *)
 (* agent calling in at the same moment either wins (and the server stays)  *)
-(* or finds itself retired (and is never placed on).                       *)
+(* or finds itself retired (and is never placed on). A person removing a   *)
+(* server goes the same way: its reservation is settled first, and one     *)
+(* whose agent has not called in gets the same tombstone, at any time.     *)
 (*                                                                         *)
 (* Each team has an account of its own, with its own limit (decision      *)
 (* 0041), and the autoscaler's pass for a team lists that account's        *)
@@ -26,7 +28,10 @@
 (* lost. "nodeadline" never gives up on a server that does not call in.    *)
 (* "unfenced" gives up on one without the tombstone. "noreconcile" never   *)
 (* lists the provider's machines. "crossteam" settles and destroys every   *)
-(* team's servers against the one account its pass lists.                 *)
+(* team's servers against the one account its pass lists. "byhand" is a    *)
+(* person's removal as it was: from what it read, a server with no record  *)
+(* is destroyed with no tombstone, and a reservation with no machine id is *)
+(* asked away at the provider, which knows none by no name, and forgotten. *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
@@ -36,7 +41,7 @@ CONSTANTS
     Max,        \* the account's limit
     MaxCrashes, \* control-plane crashes in one behaviour, at most
     TeamOf,     \* TeamOf[s]: the team that reserves s, in whose account its machine is made
-    Variant     \* "safe", "forget", "nodeadline", "unfenced", "noreconcile" or "crossteam"
+    Variant     \* "safe", "forget", "nodeadline", "unfenced", "noreconcile", "crossteam" or "byhand"
 
 VARIABLES
     row,        \* row[s]: the control plane's record of s: "none", "reserved" (no machine id) or "made"
@@ -235,6 +240,20 @@ Lost(p, t, s) ==
               /\ UNCHANGED pc
     /\ UNCHANGED <<row, machine, boots, called, apps, late, crashes>>
 
+\* A person removes a server whose agent has not called in, however lately it was made: the tombstone first, as
+\* above, and `StartDestroy` after it. A reservation is settled first (`Found`, `NotFound`), and refused until it can
+\* be; one that called in is drained and retired. "byhand" went straight to destroying what it read: a reservation
+\* has no machine id to destroy, so nothing is destroyed and its row is forgotten all the same.
+RemoveByHand(p, s) ==
+    /\ pc[p] = Free /\ row[s] # "none" /\ record[s] = "none"
+    /\ IF Variant = "byhand"
+         THEN /\ pc' = [pc EXCEPT ![p] = At(IF row[s] = "made" THEN "destroy" ELSE "forget", s, TeamOf[s])]
+              /\ UNCHANGED record
+         ELSE /\ row[s] = "made"
+              /\ record' = [record EXCEPT ![s] = "retired"]
+              /\ UNCHANGED pc
+    /\ UNCHANGED <<row, machine, boots, called, apps, late, crashes>>
+
 \* A retired server Weft made is destroyed, with its team's token, then forgotten.
 StartDestroy(p, t, s) ==
     /\ pc[p] = Free /\ Mine(t, s) /\ row[s] = "made" /\ record[s] = "retired" /\ machine[s] = "running"
@@ -268,7 +287,7 @@ Next ==
     \/ \E p \in Planes :
         \/ Create(p) \/ Record(p) \/ Release(p) \/ Destroy(p) \/ Forget(p) \/ Crash(p)
         \/ \E s \in Ids :
-            \/ Reserve(p, s) \/ Drain(p, s) \/ Undrain(p, s) \/ Retire(p, s)
+            \/ Reserve(p, s) \/ Drain(p, s) \/ Undrain(p, s) \/ Retire(p, s) \/ RemoveByHand(p, s)
             \/ \E t \in Teams : Found(p, t, s) \/ NotFound(p, t, s) \/ Lost(p, t, s) \/ StartDestroy(p, t, s)
     \/ \E s \in Ids : CallIn(s) \/ Place(s) \/ Leave(s) \/ Late(s)
 

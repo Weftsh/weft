@@ -1,7 +1,7 @@
 //! The `CloudStore` contract: `weft_testkit::cloud_store_contract!((store, guard))`.
 
 use weft_domain::{
-    CloudAccount, CloudKind, CloudServer, MonthlyPrice, ScalingMode, ServerId, TeamId, Timestamp,
+    CloudAccount, CloudKind, CloudServer, MachineId, MonthlyPrice, ScalingMode, ServerId, TeamId, Timestamp,
 };
 use weft_ports::{CloudStore, LimitSet};
 
@@ -37,7 +37,7 @@ fn server(id: &str, kind: CloudKind) -> CloudServer {
         id: ServerId::parse(id).unwrap(),
         team: ours(),
         kind,
-        machine: format!("m-{id}"),
+        machine: MachineId::parse(&format!("m-{id}")).ok(),
         region: "fra1".to_owned(),
         created_at: Timestamp::from_millis(6),
     }
@@ -76,14 +76,14 @@ pub async fn reserves_a_server_only_while_under_the_accounts_limit(store: &impl 
     store.connect(allowing(CloudKind::Hetzner, 2)).await.unwrap();
     store.connect(allowing(CloudKind::Vultr, 2)).await.unwrap();
     let mut pending = server("srv_a", CloudKind::Hetzner);
-    pending.machine = String::new();
+    pending.machine = None;
     assert!(store.reserve(pending.clone()).await.unwrap());
     assert!(store.reserve(server("srv_b", CloudKind::Hetzner)).await.unwrap());
     assert!(!store.reserve(server("srv_c", CloudKind::Hetzner)).await.unwrap(), "at the limit");
     assert!(store.reserve(server("srv_d", CloudKind::Vultr)).await.unwrap(), "each account has its own");
     store.created(server("srv_a", CloudKind::Hetzner)).await.unwrap();
     let servers = store.servers(&ours()).await.unwrap();
-    let machines: Vec<&str> = servers.iter().map(|s| s.machine.as_str()).collect();
+    let machines: Vec<&str> = servers.iter().filter_map(|s| Some(s.machine.as_ref()?.as_str())).collect();
     assert_eq!(machines, ["m-srv_a", "m-srv_b", "m-srv_d"], "the reserved one got its provider's id");
 }
 
@@ -155,8 +155,8 @@ pub async fn keeps_each_teams_servers_apart(store: &impl CloudStore) {
     let their_server = CloudServer { team: theirs(), ..server("srv_b", CloudKind::Hetzner) };
     assert!(store.reserve(their_server.clone()).await.unwrap(), "ours is not under their limit");
     assert_eq!(store.servers(&theirs()).await.unwrap(), std::slice::from_ref(&their_server));
-    let taken =
-        CloudServer { team: theirs(), machine: "m-theirs".to_owned(), ..server("srv_a", CloudKind::Hetzner) };
+    let machine = MachineId::parse("m-theirs").ok();
+    let taken = CloudServer { team: theirs(), machine, ..server("srv_a", CloudKind::Hetzner) };
     store.created(taken).await.unwrap();
     assert_eq!(
         store.servers(&ours()).await.unwrap(),

@@ -1,6 +1,7 @@
 //! Cloud accounts a team connects so Weft can create servers in them (PRD, "Autoscaling"; decision 0021).
 
 use crate::ids::{ServerId, TeamId};
+use crate::machine_id::MachineId;
 use crate::price::MonthlyPrice;
 use crate::time::Timestamp;
 
@@ -254,8 +255,8 @@ pub struct CloudServer {
     /// The team in whose account it was made.
     pub team: TeamId,
     pub kind: CloudKind,
-    /// The provider's own id for it.
-    pub machine: String,
+    /// The provider's own id for it; none while it is a reservation, whose answer has not come or never will.
+    pub machine: Option<MachineId>,
     pub region: String,
     pub created_at: Timestamp,
 }

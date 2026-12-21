@@ -29,7 +29,6 @@ use crate::placing::app_of;
 use crate::pool::{Waiting, pool_of};
 use crate::pool_load::{Minutes, add_loads};
 use crate::server_install::Release;
-use crate::server_removal::{Kept, retire_empty};
 
 /// Who the autoscaler is in the activity log.
 pub const AUTOSCALER: &str = "autoscaler";
@@ -131,9 +130,27 @@ where
         if accounts.is_empty() {
             return self.tick_spreading().await;
         }
-        let Some(account) = accounts.into_iter().find(|a| a.scaling != ScalingMode::Off) else {
-            return Ok(None);
+        let scaled = accounts.iter().find(|a| a.scaling != ScalingMode::Off);
+        let looked = match scaled {
+            Some(account) => self.scale(account, &provider_for, release).await,
+            None => Ok(None),
         };
+        if matches!(looked, Ok(Some(_))) {
+            return looked;
+        }
+        // Whatever came of the account it scales, a machine another one may have made is asked about.
+        let rest = accounts.iter().filter(|a| scaled.is_none_or(|s| s.kind != a.kind));
+        let settled = self.settle_rest(rest.map(|a| a.kind), provider_for).await;
+        looked.and(settled)
+    }
+
+    /// One look at the pool of the account it scales.
+    async fn scale<'p, P: ComputeProvider + 'p>(
+        &self,
+        account: &CloudAccount,
+        provider_for: impl Fn(CloudKind) -> Option<&'p P>,
+        release: &Release<'_>,
+    ) -> Result<Option<Activity>, AutoscaleError> {
         let Some(provider) = provider_for(account.kind) else { return Ok(None) };
         let now = self.clock.now();
         let made: Vec<CloudServer> = self
@@ -168,7 +185,7 @@ where
         let decision = decide(&self.policy, &pool, last_action, now);
         let why = explain(&decision, &self.policy, &pool);
         let what = match account.scaling {
-            ScalingMode::On => self.act(&decision, &account, &pool, &made, provider, release).await?,
+            ScalingMode::On => self.act(&decision, account, &pool, &made, provider, release).await?,
             _ => Some((would(&decision, account.kind.as_str()), false)),
         };
         let Some((what, done)) =
@@ -339,27 +356,8 @@ where
         Ok(Some(entry))
     }
 
-    /// A person removing a server Weft made: only one on which no app is placed, through the same
-    /// compare-and-sets as the autoscaler (drained, then retired), so an app is never left on a server that is
-    /// gone. A server whose agent never called in has nothing placed on it.
-    pub async fn remove<P: ComputeProvider>(
-        &self,
-        provider: &P,
-        server: &CloudServer,
-    ) -> Result<(), AutoscaleError> {
-        let records = self.servers.list(self.team).await?;
-        if let Some(record) = records.iter().find(|r| r.id == server.id) {
-            retire_empty(self.servers, record).await.map_err(|kept| match kept {
-                Kept::RunsApps(apps) => AutoscaleError::RunsApps { server: server.id.to_string(), apps },
-                Kept::Store(error) => AutoscaleError::Servers(error),
-            })?;
-        }
-        self.destroy_server(provider, server).await?;
-        Ok(())
-    }
-
     /// Destroys `server`, but not while the team's edge names it or its address is routed to it (`guarded`).
-    async fn destroy_server<P: ComputeProvider>(
+    pub(crate) async fn destroy_server<P: ComputeProvider>(
         &self,
         provider: &P,
         server: &CloudServer,

@@ -200,7 +200,7 @@ fn settles_a_lost_answer_by_asking_the_provider_what_it_holds() {
     let machine = &block_on(world.cloud.list("provider-token", "weft")).unwrap()[0];
     assert_eq!(
         block_on(world.store.servers(&world.team)).unwrap()[0].machine,
-        machine.id,
+        Some(machine.id.clone()),
         "now it is the server it is"
     );
 }
@@ -214,7 +214,7 @@ fn frees_the_place_of_a_reservation_whose_machine_was_never_made() {
         id: ServerId::parse("srv_half").unwrap(),
         team: world.team.clone(),
         kind: CloudKind::Hetzner,
-        machine: String::new(),
+        machine: None,
         region: "fra1".to_owned(),
         created_at: world.clock.now(),
     };
@@ -250,7 +250,7 @@ fn never_settles_nor_destroys_another_teams_server() {
         id: ServerId::parse("srv_theirs").unwrap(),
         team: TeamId::parse("team_other").unwrap(),
         kind: CloudKind::Hetzner,
-        machine: String::new(),
+        machine: None,
         region: "fra1".to_owned(),
         created_at: world.clock.now(),
     };

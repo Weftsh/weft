@@ -46,6 +46,16 @@ planes at once. Against the code as it was, it found three faults:
   it, through the same path as any retired server. Destroying without the tombstone could remove a server that
   had just called in and taken an app (`must-fail-unfenced`).
 
+Changed 21 December 2026: a person's removal (`weft servers destroy`) skipped both of these. It destroyed a server that
+had not called in with no tombstone, so an agent calling in at that moment could be given an app on a machine about to
+go; and it asked the provider to delete a reservation's machine by an empty id, took "not found" for gone, and forgot a
+machine that went on being billed. Removal now follows the same life (`RemoveByHand` in the model, with
+`must-fail-byhand-loses` and `must-fail-byhand-forgets`): a server that never called in is buried first, and one whose
+provider never answered is settled first, so its removal is refused for the ten minutes an answer may still be on its
+way. A machine's id is a type that cannot be empty (`MachineId`), so no call to a provider can name nothing. Lost
+answers are now settled in every account, not only the one the autoscaler scales: with scaling off, a machine a person
+had asked for was never looked for. And Hetzner's listing is read page by page: its fifty a page left servers out.
+
 ## Why
 
 - These are the failures a customer pays for with no warning: machines they did not ask for, or a pool that

@@ -134,7 +134,7 @@ mod on_digitalocean {
             let (account, servers) = stand_in(make()).await;
             let left = account.create(1, "").await;
             let address = account.create_address().await;
-            account.provider.route_address(&account.token, &address.id, &left.id).await.unwrap();
+            account.provider.route_address(&account.token, &address.id, left.id.as_str()).await.unwrap();
             let untold = NewMachine {
                 name: "x",
                 region: "fra1",

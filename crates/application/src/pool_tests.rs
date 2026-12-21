@@ -98,7 +98,7 @@ fn counts_a_spread_as_one_of_its_servers_apps_holding_its_room() {
         id: ServerId::parse("srv_b").unwrap(),
         team: TeamId::first(),
         kind: CloudKind::Hetzner,
-        machine: "1".to_owned(),
+        machine: weft_domain::MachineId::parse("1").ok(),
         region: "fsn1".to_owned(),
         created_at: Timestamp::from_millis(0),
     }];

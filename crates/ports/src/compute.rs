@@ -6,7 +6,7 @@ use std::future::Future;
 // `core::net` holds addresses alone, no sockets.
 use core::net::IpAddr;
 
-use weft_domain::MonthlyPrice;
+use weft_domain::{MachineId, MonthlyPrice};
 
 /// A server to create: cloud-init runs `user_data` as root on its first boot, which installs Weft.
 #[derive(Clone, Copy)]
@@ -50,7 +50,7 @@ pub struct OfferedSize {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Machine {
     /// The provider's own id for it.
-    pub id: String,
+    pub id: MachineId,
     pub name: String,
     pub region: String,
     /// Its public IPv4 address, once it has one.
@@ -85,8 +85,8 @@ pub enum ProviderError {
 
 /// One cloud provider's servers, with a token the customer gave for their account.
 ///
-/// - `create` makes a server and returns it; `list` returns every server carrying `tag`, and only those;
-///   `destroy` removes one, and is `NotFound` for one that is not there.
+/// - `create` makes a server and returns it; `list` returns every server carrying `tag`, and only those; `destroy`
+///   removes one and no other, and is `NotFound` for one that is not there.
 /// - `monthly_price` says what one server of `size` costs a month in `region`, in the provider's currency
 ///   (decision 0073); `NotFound` for a size or region the provider does not offer.
 /// - `sizes` lists every size the provider offers for servers in `region` just now, smallest first (by memory, then
@@ -113,7 +113,7 @@ pub trait ComputeProvider: Send + Sync {
         tag: &str,
     ) -> impl Future<Output = Result<Vec<Machine>, ProviderError>> + Send;
 
-    fn destroy(&self, token: &str, id: &str) -> impl Future<Output = Result<(), ProviderError>> + Send;
+    fn destroy(&self, token: &str, id: &MachineId) -> impl Future<Output = Result<(), ProviderError>> + Send;
 
     fn monthly_price(
         &self,
@@ -176,7 +176,7 @@ impl<T: ComputeProvider + ?Sized> ComputeProvider for std::sync::Arc<T> {
         (**self).list(token, tag)
     }
 
-    fn destroy(&self, token: &str, id: &str) -> impl Future<Output = Result<(), ProviderError>> + Send {
+    fn destroy(&self, token: &str, id: &MachineId) -> impl Future<Output = Result<(), ProviderError>> + Send {
         (**self).destroy(token, id)
     }
 
