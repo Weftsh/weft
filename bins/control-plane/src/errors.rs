@@ -10,12 +10,14 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use axum::body::Bytes;
-use axum::extract::{Request, State};
+use axum::extract::{MatchedPath, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
-use weft_adapter_posthog::{BACKEND, EXCEPTION, EXCEPTION_LIST, FRONTEND, PostHog, exception_list};
+use weft_adapter_posthog::{
+    BACKEND, EXCEPTION, EXCEPTION_LIST, FRONTEND, LANG_JAVASCRIPT, LANG_RUST, PostHog, exception_list,
+};
 use weft_domain::{Captured, Timestamp};
 
 use crate::state::{AppState, Stores};
@@ -71,6 +73,8 @@ fn cut(text: &str, most: usize) -> String {
 /// What an `$exception` says beyond its type and message.
 struct Detail<'a> {
     handled: bool,
+    /// Cymbal `CustomFrame.lang`: `"rust"` for the control plane, `"javascript"` for the dashboard.
+    lang: &'a str,
     frames: &'a [(&'a str, String)],
     properties: &'a [(&'a str, String)],
 }
@@ -85,7 +89,7 @@ fn exception(
     at: Timestamp,
 ) -> Captured {
     let mut all = BTreeMap::from([
-        (EXCEPTION_LIST.to_owned(), exception_list(kind, value, detail.handled, detail.frames)),
+        (EXCEPTION_LIST.to_owned(), exception_list(kind, value, detail.handled, detail.lang, detail.frames)),
         ("$exception_type".to_owned(), kind.to_owned()),
         ("$exception_message".to_owned(), value.to_owned()),
         ("source".to_owned(), source.to_owned()),
@@ -138,12 +142,18 @@ fn panic_captured(message: &str, place: &str, thread: &str, at: Timestamp) -> Ca
         &cut(message, VALUE_MAX),
         &Detail {
             handled: false,
+            lang: LANG_RUST,
             frames: &[("panic", place.to_owned())],
             properties: &[("location", place.to_owned()), ("thread", thread.to_owned())],
         },
         at,
     )
 }
+
+/// Marks a 5xx that `report_server_errors` already sent, so an outer `.layer` and an inner `.route_layer`
+/// of the same middleware do not double-report (MatchedPath is only set for `route_layer`).
+#[derive(Clone, Copy)]
+struct ServerErrorReported;
 
 /// Wraps every route: an answer of 500 or more is an `$exception` labeled `source: weft-backend`, with the method,
 /// the route's pattern (never the path as asked, which can carry names) and the status. Sent on the side.
@@ -154,9 +164,14 @@ pub(crate) async fn report_server_errors<S: Stores>(
 ) -> Response {
     let method = request.method().as_str().to_owned();
     let path = request.uri().path().to_owned();
-    let response = next.run(request).await;
+    // Available when this middleware is a `route_layer` (after the router matched); absent for an outer `.layer`.
+    let matched = request.extensions().get::<MatchedPath>().map(|m| m.as_str().to_owned());
+    let mut response = next.run(request).await;
     let status = response.status();
     if !status.is_server_error() {
+        return response;
+    }
+    if response.extensions().get::<ServerErrorReported>().is_some() {
         return response;
     }
     let Some(analytics) = state.analytics.clone() else { return response };
@@ -164,8 +179,11 @@ pub(crate) async fn report_server_errors<S: Stores>(
     if !SERVER_ERRORS_SEEN.allow(SERVER_ERRORS_A_MINUTE, now) {
         return response;
     }
+    // Contract template first, then Axum's matched template (internal `/v1/...` agent routes), then a coarse kind.
     let route = weft_contracts::operations::operation_for(&method, &path)
-        .map_or_else(|| route_kind(&path), |op| op.path);
+        .map(|op| op.path.to_owned())
+        .or(matched)
+        .unwrap_or_else(|| route_kind(&path).to_owned());
     let code = status.as_u16();
     let event = exception(
         BACKEND,
@@ -174,16 +192,18 @@ pub(crate) async fn report_server_errors<S: Stores>(
         &format!("{method} {route} answered {code}"),
         &Detail {
             handled: true,
+            lang: LANG_RUST,
             frames: &[("route", format!("{method} {route}"))],
             properties: &[
                 ("method", method),
-                ("route", route.to_owned()),
+                ("route", route),
                 ("status", code.to_string()),
                 ("handled_by", "http".to_owned()),
             ],
         },
         now,
     );
+    response.extensions_mut().insert(ServerErrorReported);
     tokio::spawn(async move {
         if let Err(error) = analytics.capture_boxed(vec![event]).await {
             eprintln!("error tracking: {error}");
@@ -262,7 +282,8 @@ pub(crate) async fn client_error<S: Stores>(
             &message,
             &Detail {
                 handled: false,
-                frames: &[],
+                lang: LANG_JAVASCRIPT,
+                frames: &[("page", page.clone())],
                 properties: &[("surface", "dashboard".to_owned()), ("path", page), ("stack", stack)],
             },
             now,

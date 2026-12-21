@@ -5,6 +5,14 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Errors
+
+- PostHog Error Tracking accepts control-plane `$exception` events again: every `platform: "custom"` stack frame
+  now carries the required `lang` (`rust` for panics and 5xx, `javascript` for dashboard `/v1/client-errors`
+  reports), so Cymbal no longer rejects them with `missing field lang`. A 5xx on a matched internal `/v1/...`
+  route (for example `/v1/agent/routes` or `/v1/agent/jobs/{id}/renew`) keeps Axum's route template instead of
+  collapsing to `/v1/*`, still without path parameter values or query strings.
+
 ### Alerts
 
 - Alert emails are less noisy (decision 0196): a server offline is still marked in the activity log after a minute,

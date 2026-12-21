@@ -22,13 +22,33 @@ pub const FRONTEND: &str = "weft-frontend";
 pub const EXCEPTION: &str = "$exception";
 /// The property of an `$exception` holding its exceptions, as a JSON list.
 pub const EXCEPTION_LIST: &str = "$exception_list";
+/// `lang` on a Cymbal `CustomFrame` for Rust (control plane panics and 5xx).
+pub const LANG_RUST: &str = "rust";
+/// `lang` on a Cymbal `CustomFrame` for JavaScript (dashboard browser errors).
+pub const LANG_JAVASCRIPT: &str = "javascript";
 
 /// One exception as PostHog's error tracking reads it: its type, its message, and where it happened.
+///
+/// Every frame uses `"platform": "custom"` with a non-empty `lang` and `function`, as Cymbal's
+/// `CustomFrame` schema requires ([manual capture](https://posthog.com/docs/error-tracking/installation/manual)).
 #[must_use]
-pub fn exception_list(kind: &str, value: &str, handled: bool, context: &[(&str, String)]) -> String {
+pub fn exception_list(
+    kind: &str,
+    value: &str,
+    handled: bool,
+    lang: &str,
+    context: &[(&str, String)],
+) -> String {
     let frames: Vec<Value> = context
         .iter()
-        .map(|(name, text)| json!({ "platform": "custom", "function": name, "filename": text }))
+        .map(|(name, text)| {
+            json!({
+                "platform": "custom",
+                "lang": lang,
+                "function": name,
+                "filename": text,
+            })
+        })
         .collect();
     let mut exception = json!({
         "type": kind,
