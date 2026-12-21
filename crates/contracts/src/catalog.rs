@@ -4,16 +4,9 @@
 use crate::operations::{Guard, Input, Method, Operation};
 use crate::{
     catalog_abuse, catalog_access, catalog_agents, catalog_alerts, catalog_billing, catalog_blobs,
-    catalog_clouds, catalog_edge, catalog_firewall, catalog_github, catalog_jobs, catalog_logs,
+    catalog_clouds, catalog_edge, catalog_env, catalog_firewall, catalog_github, catalog_jobs, catalog_logs,
     catalog_members, catalog_networks, catalog_projects, catalog_referrals, catalog_runs, catalog_secret_key,
     catalog_servers, catalog_storage, catalog_tokens, catalog_uploads,
-};
-
-const ENV_KEY: Input = Input {
-    name: "key",
-    summary: "The variable's name: letters, digits and `_`, such as DATABASE_URL",
-    required: true,
-    flag: false,
 };
 
 const PROJECT: Input = Input { name: "name", summary: "The project's name", required: true, flag: false };
@@ -22,13 +15,6 @@ const PROJECT: Input = Input { name: "name", summary: "The project's name", requ
 const DRY_RUN: Input = Input {
     name: "dry_run",
     summary: "Say what would happen, and change nothing",
-    required: false,
-    flag: true,
-};
-
-const NO_REDEPLOY: Input = Input {
-    name: "no_redeploy",
-    summary: "Change the variable only: what runs keeps its values until its next deploy",
     required: false,
     flag: true,
 };
@@ -217,61 +203,12 @@ pub const OPERATIONS: &[Operation] = &[
         summary: "Move production back to the deployment it served before, without rebuilding; it stays there until a deployment is promoted",
         inputs: &[PROJECT],
     },
-    Operation {
-        id: "env.list",
-        guard: Guard::Read,
-        method: Method::Get,
-        path: "/v1/projects/{name}/env",
-        cli: &["env", "list"],
-        mcp_tool: "list_env",
-        summary: "List a project's environment variables and the environments each is set for, never their values",
-        inputs: &[PROJECT],
-    },
-    Operation {
-        id: "env.set",
-        guard: Guard::Environments,
-        method: Method::Put,
-        path: "/v1/projects/{name}/env/{key}",
-        cli: &["env", "set"],
-        mcp_tool: "set_env",
-        summary: "Set an environment variable for production, previews or both, and deploy again what each runs",
-        inputs: &[
-            PROJECT,
-            ENV_KEY,
-            Input { name: "value", summary: "The value, kept encrypted", required: true, flag: false },
-            Input {
-                name: "environments",
-                summary: "production, preview, or both comma-separated (default: both)",
-                required: false,
-                flag: false,
-            },
-            DRY_RUN,
-            NO_REDEPLOY,
-        ],
-    },
-    Operation {
-        id: "env.unset",
-        guard: Guard::Production,
-        method: Method::Delete,
-        path: "/v1/projects/{name}/env/{key}",
-        cli: &["env", "unset"],
-        mcp_tool: "unset_env",
-        summary: "Remove an environment variable from every environment, and deploy again what each runs",
-        inputs: &[PROJECT, ENV_KEY, DRY_RUN, NO_REDEPLOY],
-    },
-    Operation {
-        id: "env.pull",
-        guard: Guard::Environment,
-        method: Method::Get,
-        path: "/v1/projects/{name}/env/values/{environment}",
-        cli: &["env", "pull"],
-        mcp_tool: "pull_env",
-        summary: "Show every environment variable's value in one environment, as a .env file",
-        inputs: &[
-            PROJECT,
-            Input { name: "environment", summary: "production or preview", required: true, flag: false },
-        ],
-    },
+    catalog_env::LIST,
+    catalog_env::SET,
+    catalog_env::UNSET,
+    catalog_env::PULL,
+    catalog_env::COPY_FROM,
+    catalog_env::EXPORT,
     Operation {
         id: "domains.add",
         guard: Guard::Production,

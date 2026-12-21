@@ -104,8 +104,9 @@ and what makes it safe and easy for an agent in a browser to drive?
   that draws it loads with the tab.
 - **Removing something asks for its name to be typed** (`Confirm` in `web/ui`), and its button carries
   `data-agent-confirm`, so a browser agent leaves it to a person. A value typed in (a variable's) is marked
-  `data-agent-secret` and never shown again: the page lists names and where each applies, as `weft env list`
-  does.
+  `data-agent-secret`. Listings never carry values (as `weft env list`); Edit and Copy from project stay
+  name-only; Export encrypted `.env` emails ciphertext and shows the one-time key once (decision 0200).
+
 - **What the API writes between backticks is code on the page** (`Words` in `web/ui`): its messages name
   commands and values that way (`weft members add monalisa`, `9LIVES`), and every `Notice` reads them so.
 - **A team's servers have a page of their own** (`/servers/`), since they belong to the team, not to a project:

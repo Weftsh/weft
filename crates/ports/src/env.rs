@@ -10,6 +10,8 @@ pub struct StoredEnv {
     pub name: EnvName,
     pub target: EnvTarget,
     pub sealed: Vec<u8>,
+    /// When true, never opened for a person (decision 0200); builds still get the sealed value.
+    pub write_only: bool,
     pub updated_at: Timestamp,
 }
 

@@ -1,5 +1,6 @@
 //! A project's environment variables: set for production, previews or both; listed without their values;
-//! opened for one environment, which is what `env pull` shows and what that environment's builds get.
+//! opened for one environment, which is what `env pull` shows and what that environment's builds get;
+//! copied between projects on the same team (decision 0200).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -12,6 +13,8 @@ pub enum EnvVarError {
     Invalid(#[from] EnvError),
     #[error("{0} does not open: was WEFT_SECRET_KEY changed? Set it again with `weft env set`")]
     Unreadable(EnvName),
+    #[error("no variable `{0}` for {1}")]
+    Missing(EnvName, EnvTarget),
     #[error("variables are unavailable right now: {0}")]
     Unavailable(String),
 }
@@ -29,6 +32,7 @@ impl From<EnvStoreError> for EnvVarError {
 pub struct EnvListing {
     pub name: EnvName,
     pub targets: Vec<EnvTarget>,
+    pub write_only: bool,
     pub updated_at: Timestamp,
 }
 
@@ -38,6 +42,15 @@ pub struct EnvSet {
     pub name: EnvName,
     pub targets: BTreeSet<EnvTarget>,
     pub replaced: BTreeSet<EnvTarget>,
+    pub write_only: bool,
+}
+
+/// What a copy did, or would do: names only, never values.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EnvCopy {
+    pub copied: Vec<EnvName>,
+    pub overwritten: Vec<EnvName>,
+    pub skipped: Vec<EnvName>,
 }
 
 /// The ports variable use cases need.
@@ -56,20 +69,26 @@ pub(crate) fn context(project: &ProjectId, name: &EnvName) -> String {
 impl<S: EnvStore, X: Sealer + ?Sized, C: Clock + ?Sized> EnvVars<'_, S, X, C> {
     /// Sets `name` to `value` in the environments `targets` names (`production`, `preview`, both
     /// comma-separated, or empty for both): what was set, and which of those had a value already.
+    /// When `value` is empty and the name already exists, keeps the sealed plaintext and reseals it
+    /// for the named targets (so an edit can change scopes without retyping a secret).
     pub async fn set(
         &self,
         project: &ProjectId,
         name: &str,
         value: &str,
         targets: &str,
+        write_only: bool,
     ) -> Result<EnvSet, EnvVarError> {
-        let set = self.would_set(project, name, value, targets).await?;
-        let sealed = self.sealer.seal(value, &context(project, &set.name));
+        let set = self.would_set(project, name, value, targets, write_only).await?;
+        let plaintext =
+            if value.is_empty() { self.open_any(project, &set.name).await? } else { value.to_owned() };
+        let sealed = self.sealer.seal(&plaintext, &context(project, &set.name));
         for target in &set.targets {
             let stored = StoredEnv {
                 name: set.name.clone(),
                 target: *target,
                 sealed: sealed.clone(),
+                write_only: set.write_only,
                 updated_at: self.clock.now(),
             };
             self.store.set(project, stored).await?;
@@ -84,12 +103,19 @@ impl<S: EnvStore, X: Sealer + ?Sized, C: Clock + ?Sized> EnvVars<'_, S, X, C> {
         name: &str,
         value: &str,
         targets: &str,
+        write_only: bool,
     ) -> Result<EnvSet, EnvVarError> {
         let name = EnvName::parse(name)?;
-        check_env_value(value)?;
+        if value.is_empty() {
+            if self.targets_of(project, &name).await?.is_empty() {
+                return Err(EnvVarError::Invalid(EnvError::EmptyValue));
+            }
+        } else {
+            check_env_value(value)?;
+        }
         let targets = EnvTarget::parse_list(targets)?;
         let replaced = self.targets_of(project, &name).await?.intersection(&targets).copied().collect();
-        Ok(EnvSet { name, targets, replaced })
+        Ok(EnvSet { name, targets, replaced, write_only })
     }
 
     /// Removes `name` from every environment; whether it was set.
@@ -117,6 +143,19 @@ impl<S: EnvStore, X: Sealer + ?Sized, C: Clock + ?Sized> EnvVars<'_, S, X, C> {
             .collect())
     }
 
+    async fn open_any(&self, project: &ProjectId, name: &EnvName) -> Result<String, EnvVarError> {
+        let stored = self
+            .store
+            .list(project)
+            .await?
+            .into_iter()
+            .find(|s| &s.name == name)
+            .ok_or_else(|| EnvVarError::Missing(name.clone(), EnvTarget::Production))?;
+        self.sealer
+            .open(&stored.sealed, &context(project, name))
+            .map_err(|_| EnvVarError::Unreadable(name.clone()))
+    }
+
     /// Every variable and the environments it has a value for, sorted by name.
     pub async fn list(&self, project: &ProjectId) -> Result<Vec<EnvListing>, EnvVarError> {
         let mut listing: Vec<EnvListing> = Vec::new();
@@ -124,11 +163,13 @@ impl<S: EnvStore, X: Sealer + ?Sized, C: Clock + ?Sized> EnvVars<'_, S, X, C> {
             match listing.last_mut() {
                 Some(last) if last.name == stored.name => {
                     last.targets.push(stored.target);
+                    last.write_only = last.write_only || stored.write_only;
                     last.updated_at = last.updated_at.max(stored.updated_at);
                 }
                 _ => listing.push(EnvListing {
                     name: stored.name,
                     targets: vec![stored.target],
+                    write_only: stored.write_only,
                     updated_at: stored.updated_at,
                 }),
             }
@@ -136,8 +177,17 @@ impl<S: EnvStore, X: Sealer + ?Sized, C: Clock + ?Sized> EnvVars<'_, S, X, C> {
         Ok(listing)
     }
 
-    /// Every variable's value in one environment, opened.
+    /// Every variable's value in one environment, opened (what `env pull` and builds see).
     pub async fn values(
+        &self,
+        project: &ProjectId,
+        target: EnvTarget,
+    ) -> Result<BTreeMap<String, String>, EnvVarError> {
+        self.values_for_build(project, target).await
+    }
+
+    /// Every sealed value in one environment for builds.
+    pub async fn values_for_build(
         &self,
         project: &ProjectId,
         target: EnvTarget,
@@ -151,6 +201,65 @@ impl<S: EnvStore, X: Sealer + ?Sized, C: Clock + ?Sized> EnvVars<'_, S, X, C> {
             values.insert(stored.name.to_string(), value);
         }
         Ok(values)
+    }
+
+    /// Copies variables from `from` into `into`, resealing under the target project (decision 0200).
+    /// `keys` empty means every name in the source environment. When `overwrite` is false, existing
+    /// names in the target environment are skipped. Dry run changes nothing.
+    pub async fn copy_from(
+        &self,
+        from: &ProjectId,
+        into: &ProjectId,
+        target: EnvTarget,
+        keys: &[String],
+        overwrite: bool,
+        dry_run: bool,
+    ) -> Result<EnvCopy, EnvVarError> {
+        let source: Vec<StoredEnv> = self
+            .store
+            .list(from)
+            .await?
+            .into_iter()
+            .filter(|s| s.target == target)
+            .filter(|s| keys.is_empty() || keys.iter().any(|k| k == s.name.as_str()))
+            .collect();
+        let existing: BTreeSet<EnvName> =
+            self.store.list(into).await?.into_iter().filter(|s| s.target == target).map(|s| s.name).collect();
+        let mut copied = Vec::new();
+        let mut overwritten = Vec::new();
+        let mut skipped = Vec::new();
+        for stored in source {
+            let had = existing.contains(&stored.name);
+            if had && !overwrite {
+                skipped.push(stored.name);
+                continue;
+            }
+            if !dry_run {
+                let plaintext = self
+                    .sealer
+                    .open(&stored.sealed, &context(from, &stored.name))
+                    .map_err(|_| EnvVarError::Unreadable(stored.name.clone()))?;
+                let sealed = self.sealer.seal(&plaintext, &context(into, &stored.name));
+                self.store
+                    .set(
+                        into,
+                        StoredEnv {
+                            name: stored.name.clone(),
+                            target,
+                            sealed,
+                            write_only: stored.write_only,
+                            updated_at: self.clock.now(),
+                        },
+                    )
+                    .await?;
+            }
+            if had {
+                overwritten.push(stored.name);
+            } else {
+                copied.push(stored.name);
+            }
+        }
+        Ok(EnvCopy { copied, overwritten, skipped })
     }
 }
 

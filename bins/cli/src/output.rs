@@ -1,8 +1,6 @@
 //! What the CLI prints: short text for people, the API's own JSON for programs.
 
-use weft_contracts::{
-    ApiError, EnvList, EnvValues, LogLineView, MemberList, ServerConnected, ServerInstalled,
-};
+use weft_contracts::{ApiError, LogLineView, MemberList, ServerConnected, ServerInstalled};
 
 use crate::Done;
 use crate::tables::{deployments, servers, table};
@@ -161,12 +159,11 @@ pub(crate) fn text(done: &Done) -> String {
         | Done::CloudChanged(..)
         | Done::Activity(_)
         | Done::GitHubRepos(_) => access_and_clouds(done),
-        Done::EnvList(project, list) if list.variables.is_empty() => {
-            format!("{project} has no variables yet. Set one with `weft env set {project} <NAME> <value>`.")
-        }
-        Done::EnvList(_, list) => env_table(list),
-        Done::EnvChanged(project, changed) => crate::changes::env_changed(project, changed),
-        Done::EnvValues(project, values) => dotenv(project, values),
+        Done::EnvList(..)
+        | Done::EnvChanged(..)
+        | Done::EnvValues(..)
+        | Done::EnvCopied(..)
+        | Done::EnvExported(..) => crate::output_env::said(done),
         Done::Logs(..) | Done::BuildLog(..) | Done::Metrics(..) | Done::Uptime(..) => observed(done),
         Done::DomainAdded(..)
         | Done::Domains(..)
@@ -280,6 +277,8 @@ pub(crate) fn json(done: &Done) -> String {
         Done::EnvList(_, list) => serde_json::to_string_pretty(list),
         Done::EnvChanged(_, changed) => serde_json::to_string_pretty(changed),
         Done::EnvValues(_, values) => serde_json::to_string_pretty(values),
+        Done::EnvCopied(_, copied) => serde_json::to_string_pretty(copied),
+        Done::EnvExported(_, exported) => serde_json::to_string_pretty(exported),
         Done::Logs(_, view) | Done::BuildLog(_, view) => serde_json::to_string_pretty(view),
         Done::Metrics(_, _, view) => serde_json::to_string_pretty(view),
         Done::Uptime(_, _, view) => serde_json::to_string_pretty(view),
@@ -296,40 +295,6 @@ pub(crate) fn json(done: &Done) -> String {
         Done::Diagnosis(diagnosis) => serde_json::to_string_pretty(diagnosis),
     };
     value.unwrap_or_else(|error| format!("{{\"code\":\"internal\",\"message\":\"{error}\"}}"))
-}
-
-fn env_table(list: &EnvList) -> String {
-    let width = list.variables.iter().map(|v| v.name.len()).max().unwrap_or(0).max(4);
-    let mut lines = vec![format!("{:width$}  ENVIRONMENTS", "NAME")];
-    lines.extend(list.variables.iter().map(|v| format!("{:width$}  {}", v.name, v.environments.join(", "))));
-    lines.join("\n")
-}
-
-/// A .env file: `NAME=value`, quoted only when a value needs it, so most lines read as they were set.
-fn dotenv(project: &str, values: &EnvValues) -> String {
-    let mut lines = vec![format!("# weft env pull {project} --environment {}", values.environment)];
-    lines.extend(values.values.iter().map(|(name, value)| format!("{name}={}", dotenv_value(value))));
-    lines.join("\n")
-}
-
-fn dotenv_value(value: &str) -> String {
-    let plain = value.chars().all(|c| c.is_ascii_alphanumeric() || "_-./:@%+,=?&".contains(c));
-    if plain {
-        return value.to_owned();
-    }
-    let mut quoted = String::from("\"");
-    for c in value.chars() {
-        match c {
-            '"' => quoted.push_str("\\\""),
-            '\\' => quoted.push_str("\\\\"),
-            '\n' => quoted.push_str("\\n"),
-            '\r' => quoted.push_str("\\r"),
-            '$' => quoted.push_str("\\$"),
-            other => quoted.push(other),
-        }
-    }
-    quoted.push('"');
-    quoted
 }
 
 pub(crate) fn json_error(error: &ApiError) -> String {

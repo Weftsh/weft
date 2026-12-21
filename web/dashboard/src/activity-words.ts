@@ -59,6 +59,8 @@ const SAYS: Partial<Record<OperationId, (p: Named) => string>> = {
   "env.set": (p) => `set ${p.key} on ${p.name}`,
   "env.unset": (p) => `removed ${p.key} from ${p.name}`,
   "env.pull": (p) => `read ${p.name}'s ${p.environment} variables`,
+  "env.copy_from": (p) => `copied variables into ${p.name}`,
+  "env.export": (p) => `exported ${p.name}'s encrypted .env`,
   "domains.add": (p) => `added a domain to ${p.name}`,
   "domains.remove": (p) => `removed ${p.domain} from ${p.name}`,
   "bypass.create": (p) => `made a bypass token for ${p.name}`,

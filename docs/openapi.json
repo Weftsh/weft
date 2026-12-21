@@ -1389,6 +1389,92 @@
         ],
         "type": "object"
       },
+      "EnvCopied": {
+        "description": "What `env.copy_from` did, or would do: names only, never values.",
+        "properties": {
+          "copied": {
+            "description": "Names written that the target did not have.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "kept": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "overwritten": {
+            "description": "Names replaced because `overwrite` was true.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "redeploys": {
+            "items": {
+              "$ref": "#/components/schemas/RedeployView"
+            },
+            "type": "array"
+          },
+          "skipped": {
+            "description": "Names left alone because they already existed and `overwrite` was false.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "from",
+          "environment"
+        ],
+        "type": "object"
+      },
+      "EnvExported": {
+        "description": "What `env.export` answered: the one-time key and where the ciphertext was mailed — never the blob or values.",
+        "properties": {
+          "decrypt_command": {
+            "description": "Copy-pasteable OpenSSL decrypt one-liner.",
+            "type": "string"
+          },
+          "filename": {
+            "description": "Suggested filename for the emailed ciphertext (for the decrypt command).",
+            "type": "string"
+          },
+          "key": {
+            "description": "One-time passphrase: shown once, never stored or emailed.",
+            "type": "string"
+          },
+          "sent_to_masked_email": {
+            "description": "Confirmed alert address that received the ciphertext, with the local part masked.",
+            "type": "string"
+          },
+          "variable_count": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "decrypt_command",
+          "sent_to_masked_email",
+          "variable_count",
+          "filename"
+        ],
+        "type": "object"
+      },
       "EnvList": {
         "properties": {
           "variables": {
@@ -8301,6 +8387,175 @@
         "x-weft-token": "any that reaches the project, an agent token for its previews included"
       }
     },
+    "/v1/projects/{name}/env/copy-from": {
+      "post": {
+        "operationId": "env.copy_from",
+        "parameters": [
+          {
+            "description": "The project's name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The same key on a retry gets the first answer back, and the write happens once",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "dry_run": {
+                    "description": "Say what would happen, and change nothing",
+                    "type": "boolean"
+                  },
+                  "environment": {
+                    "description": "production or preview: which environment to copy",
+                    "type": "string"
+                  },
+                  "from": {
+                    "description": "The source project's name on this team",
+                    "type": "string"
+                  },
+                  "keys": {
+                    "description": "Names to copy, comma-separated; absent means every variable in that environment",
+                    "type": "string"
+                  },
+                  "no_redeploy": {
+                    "description": "Change the variable only: what runs keeps its values until its next deploy",
+                    "type": "boolean"
+                  },
+                  "overwrite": {
+                    "description": "Replace names the target already has (default: false)",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "from",
+                  "environment"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvCopied"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Copy variables from another project on the same team, resealing server-side (never returns values)",
+        "tags": [
+          "env"
+        ],
+        "x-weft-cli": "weft env copy-from",
+        "x-weft-mcp-tool": "copy_env_from",
+        "x-weft-token": "one that reaches the project; production's when it sets production"
+      }
+    },
+    "/v1/projects/{name}/env/export": {
+      "post": {
+        "operationId": "env.export",
+        "parameters": [
+          {
+            "description": "The project's name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The same key on a retry gets the first answer back, and the write happens once",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "environment": {
+                    "description": "production or preview",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "environment"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvExported"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Email an encrypted .env for one environment; the HTTP answer is only the one-time key (never values or the blob)",
+        "tags": [
+          "env"
+        ],
+        "x-weft-cli": "weft env export",
+        "x-weft-mcp-tool": "export_env",
+        "x-weft-token": "one that reaches the project; production's for production's values"
+      }
+    },
     "/v1/projects/{name}/env/values/{environment}": {
       "get": {
         "operationId": "env.pull",
@@ -8485,7 +8740,7 @@
                     "type": "boolean"
                   },
                   "value": {
-                    "description": "The value, kept encrypted",
+                    "description": "The value, kept encrypted; empty keeps the sealed value when editing scopes",
                     "type": "string"
                   }
                 },

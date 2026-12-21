@@ -1,4 +1,4 @@
-//! `env.feature`: variables set, listed, pulled and given to apps, through the real CLI and control plane.
+//! `env.feature`: variables set, listed, pulled and copied, through the real CLI and control plane.
 
 use cucumber::{given, then};
 use weft_ports::EnvStore;
@@ -18,6 +18,7 @@ async fn the_listing_shows(world: &mut Weft, command: String, name: String, envi
 async fn pull_prints(world: &mut Weft, command: String, line: String) {
     let line = super::hosts::scoped_text(world, &line).await;
     let outcome = weft(world, &command, TOKEN).await;
+    assert_eq!(outcome.code, 0, "{outcome:?}");
     assert!(outcome.stdout.lines().any(|l| l == line), "no line {line:?} in: {}", outcome.stdout);
 }
 
