@@ -2,7 +2,7 @@
 //! must not set `registry-url` / `cache` on setup-node, must not set `NODE_AUTH_TOKEN` /
 //! `NPM_TOKEN`, and must not soft-pass publish (decision 0105).
 
-use super::super::commands;
+use super::super::{commands, indent, key_value};
 use super::{Job, JobStep, jobs};
 
 fn is_setup_node(uses: &str) -> bool {
@@ -93,8 +93,12 @@ fn publish_soft_problems(job: &str, step: &JobStep) -> Vec<(usize, String)> {
     found
 }
 
+fn publishes_with_oidc(job: &Job) -> bool {
+    job.id_token_write && job.steps.iter().any(runs_npm_publish)
+}
+
 fn job_oidc_problems(job: &Job) -> Vec<(usize, String)> {
-    if !job.id_token_write || !job.steps.iter().any(runs_npm_publish) {
+    if !publishes_with_oidc(job) {
         return Vec::new();
     }
     let mut found = Vec::new();
@@ -117,7 +121,57 @@ fn job_oidc_problems(job: &Job) -> Vec<(usize, String)> {
     found
 }
 
+/// Indent-0 `env:` keys (before or after `jobs:`). Job/step `env:` is read elsewhere.
+fn workflow_env_keys(text: &str) -> Vec<(usize, String)> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(line) = lines.get(at) {
+        at += 1;
+        if line.trim() != "env:" || indent(line) != 0 {
+            continue;
+        }
+        while let Some(next) = lines.get(at) {
+            let trimmed = next.trim();
+            if !trimmed.is_empty() && indent(next) == 0 {
+                break;
+            }
+            at += 1;
+            if trimmed.is_empty() || trimmed.starts_with('#') {
+                continue;
+            }
+            if let Some((key, _)) = key_value(trimmed) {
+                out.push((at, key.to_owned()));
+            }
+        }
+    }
+    out
+}
+
+fn workflow_token_problems(text: &str, jobs: &[Job]) -> Vec<(usize, String)> {
+    if !jobs.iter().any(publishes_with_oidc) {
+        return Vec::new();
+    }
+    workflow_env_keys(text)
+        .into_iter()
+        .filter(|(_, key)| forbidden_token_env(key))
+        .map(|(line, key)| {
+            (
+                line,
+                format!(
+                    "workflow `env:` must not set `{key}` when a job publishes with npm over OIDC — \
+                     Trusted Publishing uses the Actions identity, not a long-lived token \
+                     (decision 0105)"
+                ),
+            )
+        })
+        .collect()
+}
+
 /// Jobs that publish with npm over OIDC must not set registry-url/cache/token footguns (decision 0105).
 pub(crate) fn npm_oidc_problems(text: &str) -> Vec<(usize, String)> {
-    jobs(text).iter().flat_map(job_oidc_problems).collect()
+    let jobs = jobs(text);
+    let mut found: Vec<_> = jobs.iter().flat_map(job_oidc_problems).collect();
+    found.extend(workflow_token_problems(text, &jobs));
+    found
 }

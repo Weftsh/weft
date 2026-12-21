@@ -241,7 +241,9 @@ fn fill_step(step: &mut JobStep, raw: &str, trimmed: &str, is_item: bool, body: 
 fn read_run_script(value: &str, is_item: bool, key_line_indent: usize, body: &mut Body<'_>) -> String {
     let block = value.starts_with('|') || value.starts_with('>');
     if !block {
-        return value.to_owned();
+        // Keep a matching outer YAML quote pair off so `commands` sees `npm publish …`, not one
+        // quoted word. Unlike `unquote` (trim_matches), leave `echo "hi"` alone.
+        return strip_outer_yaml_quotes(value).to_owned();
     }
     let key_indent = if is_item { key_line_indent + 2 } else { key_line_indent };
     let mut script = String::new();
@@ -254,6 +256,23 @@ fn read_run_script(value: &str, is_item: bool, key_line_indent: usize, body: &mu
         body.at += 1;
     }
     script
+}
+
+/// Drop one matching outer `"` or `'` pair. Does not unescape YAML (`\"`, `''`); the rest of this
+/// parser treats values the same way.
+fn strip_outer_yaml_quotes(value: &str) -> &str {
+    let value = value.trim();
+    let mut chars = value.chars();
+    let Some(first) = chars.next() else {
+        return value;
+    };
+    if first != '"' && first != '\'' {
+        return value;
+    }
+    let Some(last) = chars.next_back() else {
+        return value;
+    };
+    if last == first { chars.as_str() } else { value }
 }
 
 fn parse_needs(value: &str, at: &mut usize, lines: &[&str], key_indent: usize) -> Vec<String> {

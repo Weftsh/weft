@@ -1,6 +1,6 @@
 //! Fixtures for CI's required `gates` aggregator and npm Trusted Publishing OIDC (decisions 0208, 0105).
 
-use super::jobs::{ci_gates_problems, npm_oidc_problems, problems as job_problems};
+use super::jobs::{ci_gates_problems, jobs, npm_oidc_problems, problems as job_problems};
 use super::shape;
 use std::path::Path;
 
@@ -174,6 +174,99 @@ fn rejects_soft_pass_npm_publish() {
     );
     let found = npm_oidc_problems(&text);
     assert!(found.iter().any(|(_, p)| p.contains("|| true")), "{found:?}");
+}
+
+#[test]
+fn rejects_double_quoted_soft_pass_npm_publish() {
+    let text = GOOD_NPM.replace(
+        "- run: npm publish --provenance --access public",
+        r#"- run: "npm publish --access public || true""#,
+    );
+    let found = npm_oidc_problems(&text);
+    assert!(found.iter().any(|(_, p)| p.contains("|| true")), "{found:?}");
+}
+
+#[test]
+fn rejects_single_quoted_soft_pass_npm_publish() {
+    let text = GOOD_NPM.replace(
+        "- run: npm publish --provenance --access public",
+        "- run: 'npm publish --access public || true'",
+    );
+    let found = npm_oidc_problems(&text);
+    assert!(found.iter().any(|(_, p)| p.contains("|| true")), "{found:?}");
+}
+
+#[test]
+fn rejects_quoted_npm_publish_with_setup_node_registry_url() {
+    let text = GOOD_NPM
+        .replace(
+            "node-version-file: web/.node-version",
+            "node-version-file: web/.node-version\n          registry-url: https://registry.npmjs.org",
+        )
+        .replace(
+            "- run: npm publish --provenance --access public",
+            r#"- run: "npm publish --provenance --access public""#,
+        );
+    let found = npm_oidc_problems(&text);
+    assert!(found.iter().any(|(_, p)| p.contains("registry-url")), "{found:?}");
+}
+
+#[test]
+fn rejects_quoted_npm_publish_with_node_auth_token() {
+    let text = GOOD_NPM.replace(
+        "- run: npm publish --provenance --access public",
+        "- env:\n          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}\n        run: \"npm publish --access public\"",
+    );
+    let found = npm_oidc_problems(&text);
+    assert!(found.iter().any(|(_, p)| p.contains("NODE_AUTH_TOKEN")), "{found:?}");
+}
+
+#[test]
+fn keeps_unquoted_run_ending_with_a_quote() {
+    let text = r#"
+jobs:
+  echo:
+    steps:
+      - run: echo "hi"
+"#;
+    let parsed = jobs(text);
+    assert_eq!(parsed[0].steps[0].run.as_deref(), Some("echo \"hi\""));
+}
+
+#[test]
+fn rejects_workflow_env_node_auth_token_on_oidc_publish() {
+    let text = format!("env:\n  NODE_AUTH_TOKEN: ${{{{ secrets.NPM_TOKEN }}}}\n{GOOD_NPM}");
+    let found = npm_oidc_problems(&text);
+    assert!(
+        found.iter().any(|(_, p)| p.contains("workflow `env:`") && p.contains("NODE_AUTH_TOKEN")),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn rejects_workflow_env_npm_token_after_jobs_on_oidc_publish() {
+    let text = format!("{GOOD_NPM}\nenv:\n  NPM_TOKEN: ${{{{ secrets.NPM_TOKEN }}}}\n");
+    let found = npm_oidc_problems(&text);
+    assert!(found.iter().any(|(_, p)| p.contains("workflow `env:`") && p.contains("NPM_TOKEN")), "{found:?}");
+}
+
+#[test]
+fn ignores_workflow_env_tokens_without_oidc_npm_publish() {
+    let text = r#"
+env:
+  NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+  NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+jobs:
+  build:
+    permissions:
+      id-token: write
+    steps:
+      - run: echo no publish
+  publish:
+    steps:
+      - run: npm publish
+"#;
+    assert_eq!(npm_oidc_problems(text), Vec::new());
 }
 
 #[test]
