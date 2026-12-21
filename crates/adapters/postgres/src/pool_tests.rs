@@ -67,7 +67,7 @@ fn the_words_earlier_removals_left_are_forgotten_once() {
             "UPDATE servers SET standing = 'retired' WHERE id = 'srv_gone'",
             "UPDATE app_state_words SET team = 'team_other' WHERE server = 'srv_taken'",
             "UPDATE server_hygiene SET team = 'team_other' WHERE server = 'srv_taken'",
-            include_str!("../migrations/0114_words_of_removed_servers.sql"),
+            include_str!("../migrations/0090_words_of_removed_servers.sql"),
         ] {
             sqlx::raw_sql(left).execute(&stores.pool).await.unwrap();
         }
