@@ -41,6 +41,8 @@ StateDirectory=weft-runtime
 StateDirectoryMode=0700
 # Stopping or restarting the service leaves the apps it started serving, as the agent's restarts do (decision 0034).
 KillMode=process
+# Same open-file ceiling the agent and its build containers use (decision 0204).
+LimitNOFILE=65536
 Restart=always
 RestartSec=2
 

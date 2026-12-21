@@ -9,10 +9,12 @@
 //! (the project's build variables, secrets among them) go to it in a file only its user can read, never on its
 //! command line, and its environment is the agent's minus everything else (its token among it). Each build runs
 //! in a low-priority, CPU- and memory-capped place (the agent's delegated cgroup first, else a systemd scope, else
-//! nice) so it cannot starve the agent's heartbeats (decision 0194).
+//! nice) so it cannot starve the agent's heartbeats (decision 0194). Each build step is given a raised `nofile`
+//! ulimit (decision 0204), so a real `npm install` does not hit `EMFILE`.
 
 mod args;
 mod capped;
+mod nofile;
 mod prune;
 mod registries;
 mod run;
@@ -28,6 +30,8 @@ use std::process::Command;
 use serde::Deserialize;
 use weft_domain::ImageConfig;
 use weft_ports::{ImageBuild, ImageBuildError, ImageBuilder};
+
+pub use nofile::{OPEN_FILES, raise as raise_open_files};
 
 /// What buildah is given of the agent's environment: where its store and runtime files are, and how to reach a
 /// registry.
@@ -127,6 +131,8 @@ impl ImageBuilder for Buildah {
 
 impl Buildah {
     fn build_image(&self, build: &ImageBuild<'_>) -> Result<ImageConfig, ImageBuildError> {
+        // Soft limit raised here too so a build path that skipped agent startup (tests) still inherits it.
+        let _ = nofile::raise();
         // Export beside the context when the caller's rootfs would sit inside it (the revision's
         // `.weft-image/rootfs`): never create that folder in the context before `buildah build`.
         let staged = staged::StagedRootfs::prepare(build.context, build.rootfs)?;
@@ -147,8 +153,12 @@ impl Buildah {
             .map_err(|e| ImageBuildError::Unavailable(format!("build arguments: {e}")))?;
         registries::ensure_dockerhub_search();
         let capped::Wrapped { mut command, cgroup, .. } = self.build_command();
+        command.args(["build", "--layers", "--pull=false"]);
+        if let Some([flag, value]) = nofile::argv() {
+            command.args([&flag, &value]);
+        }
         command
-            .args(["build", "--layers", "--pull=false", "--file"])
+            .arg("--file")
             .arg(build.context.join(build.dockerfile))
             .args(["--tag", build.tag, "--build-arg-file"])
             .arg(args.path())
@@ -256,6 +266,10 @@ mod prune_tests;
 #[cfg(test)]
 #[path = "context_tests.rs"]
 mod context_tests;
+
+#[cfg(test)]
+#[path = "nofile_tests.rs"]
+mod nofile_tests;
 
 #[cfg(test)]
 mod tests {

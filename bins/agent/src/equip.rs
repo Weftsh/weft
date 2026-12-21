@@ -68,6 +68,11 @@ impl Agent {
     /// and the npm registry, and Hugo or Zola from GitHub's releases, unless `WEFT_NODE_DIST` is set empty (decisions
     /// 0090, 0157).
     pub fn standard(config: Config) -> std::io::Result<Self> {
+        // Before Host::probe / buildah: raise soft NOFILE so an upgraded agent (unit still without LimitNOFILE)
+        // can pass `--ulimit` and inherit a ceiling above 1,024 (decision 0204). As root, also write the
+        // LimitNOFILE drop-in so already-provisioned units pick up the hard limit on the next start.
+        crate::nofile_limit::raise_for_this_process();
+        crate::nofile_limit::reconcile_systemd_units();
         // Before anything that takes time: the agent before this one may have sent the router apps that went with it
         // (decision 0034), and until this one can ask its runtime what runs, the router holds their requests.
         if let Err(reason) = crate::apps::leave_out_the_unanswered(&config.data_dir) {

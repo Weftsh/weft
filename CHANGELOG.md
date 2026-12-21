@@ -13,6 +13,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Platform
 
+- Dockerfile builds no longer fail with `EMFILE: too many open files` during `npm install` (and similar): every
+  `buildah build` gets `--ulimit nofile` raised to 65,536 (or the agent's hard limit, if lower), new installs
+  set `LimitNOFILE=65536` on `weft-agent` and `weft-runtime`, and a normal agent/runtime release upgrade raises
+  the process soft limit with `setrlimit` and (as root) writes a systemd `LimitNOFILE` drop-in — no reinstall
+  required for already-provisioned servers (decision 0204).
 - Idle TCP connections from an app (Redis/Valkey with `keepAlive`, Node `setKeepAlive`, Postgres with
   `SO_KEEPALIVE`, and the like) no longer drop with `ETIMEDOUT` about ten seconds after the first keep-alive
   probe on Ubuntu 24.04. New installs and agent rollouts that restart `weft-runtime` install Ubuntu 26.04's

@@ -57,6 +57,10 @@ fn tells_the_agent_where_the_runtime_service_answers_and_starts_it_first() {
     assert!(agent.contains("\nCPUWeight=500\n"), "{agent}");
     assert!(agent.contains("\nNice=-5\n"), "{agent}");
     assert!(agent.contains("\nOOMScoreAdjust=-500\n"), "{agent}");
+    // Open-file ceiling for Dockerfile builds and the runtime that starts apps (decision 0204).
+    assert!(agent.contains("\nLimitNOFILE=65536\n"), "{agent}");
+    let runtime = unit(&script, "weft-runtime.service");
+    assert!(runtime.contains("\nLimitNOFILE=65536\n"), "{runtime}");
     assert!(script.contains("systemctl enable weft-firewall weft-runtime weft-agent weft-router "));
     assert!(script.contains("systemctl restart weft-firewall weft-runtime weft-agent "));
 }

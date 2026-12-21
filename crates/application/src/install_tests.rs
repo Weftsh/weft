@@ -75,6 +75,7 @@ fn installs_the_release_for_the_servers_processor_and_starts_both_services() {
     assert!(agent_unit.contains("KillMode=process"), "{agent_unit}");
     // Its cgroup is its own, started in a subgroup of it, so its containers are held to their limits beside it.
     assert!(agent_unit.contains("Delegate=cpu memory pids\nDelegateSubgroup=agent\n"), "{agent_unit}");
+    assert!(agent_unit.contains("LimitNOFILE=65536\n"), "builds and apps need a raised nofile: {agent_unit}");
     for placeholder in [
         "{releases}",
         "{version}",
