@@ -2,7 +2,7 @@
 //! 0030). The check on a token's scope and the handler behind it read the same request, so whatever one could take
 //! otherwise than the other is refused here, for every caller: a field or a query parameter the operation does not
 //! have, one sent where it is not read, one said twice, and a body that is no JSON object (serde fills a struct from a
-//! list as well, where no field can be found by its name). What is left has one reading, which the check is given.
+//! list as well, where no field can be found by its name), and a path whose escapes stand for nothing. What is left has one reading, which the check is given.
 
 use std::collections::BTreeMap;
 
@@ -68,9 +68,14 @@ pub(crate) async fn read_inputs(request: Request, next: Next) -> Response {
         .get::<MatchedPath>()
         .and_then(|path| operation_at(method.as_str(), path.as_str()));
     let (mut parts, body) = request.into_parts();
+    if !escapes_read(parts.uri.path()) {
+        return refused(
+            "the request's path cannot be read: a `%` in it is not two hex digits of UTF-8".to_owned(),
+        );
+    }
     let params = match RawPathParams::from_request_parts(&mut parts, &()).await {
         Ok(params) => params,
-        Err(rejection) => return rejection.into_response(),
+        Err(rejection) => return refused(rejection.body_text()),
     };
     let mut inputs: Inputs = params.iter().collect();
     let Some(op) = operation else {
@@ -105,6 +110,13 @@ fn projects_beside(op: &Operation, inputs: &Inputs) -> Option<AlsoNamed> {
         .filter_map(|input| Some(format!("{} {}", input.name, inputs.text(input.name)?)))
         .collect();
     (!named.is_empty()).then(|| AlsoNamed(named.join(", ")))
+}
+
+/// Whether every `%` in a path stands before two hex digits. One that does not is taken as it is written by what
+/// decodes the path's names here, and is an error to a browser that reads them in the activity log.
+fn escapes_read(path: &str) -> bool {
+    let is_hex = |two: &[u8]| two.iter().all(u8::is_ascii_hexdigit);
+    path.split('%').skip(1).all(|after| after.as_bytes().get(..2).is_some_and(is_hex))
 }
 
 fn refused(why: String) -> Response {
