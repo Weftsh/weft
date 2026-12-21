@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use weft_domain::{ApiToken, GitHubLogin, Member, SignedIn, TeamId};
+use weft_domain::{ApiToken, GitHubLogin, Member, SignedIn, TeamId, Timestamp};
 use weft_ports::{AccountStore, AccountStoreError};
 
 use crate::lock;
@@ -53,6 +53,13 @@ impl AccountStore for MemoryAccounts {
     async fn end_session(&self, digest: &str) -> Result<(), AccountStoreError> {
         lock(&self.sessions).remove(digest);
         Ok(())
+    }
+
+    async fn forget_ended_sessions(&self, now: Timestamp) -> Result<u64, AccountStoreError> {
+        let mut sessions = lock(&self.sessions);
+        let before = sessions.len();
+        sessions.retain(|_, session| session.until > now);
+        Ok(u64::try_from(before - sessions.len()).unwrap_or(u64::MAX))
     }
 
     async fn add_token(&self, token: ApiToken) -> Result<(), AccountStoreError> {

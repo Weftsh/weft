@@ -58,7 +58,8 @@ arrive at once?
   digest. A body may hold a variable's value or a password someone chose, and a digest of one is found by guessing by
   whoever has a copy of the database.
 - **A day is a day for everybody.** Keys past it were forgotten only when their own caller used another; one that never
-  came back left its answers, some with a token shown once, for good. A sweep every ten minutes takes them all.
+  came back left its answers, some with a token shown once, for good. A sweep every ten minutes takes them all, and the
+  sessions that are over, which a browser that never signs out left the same way.
 - **A failure gives the key back only when nothing was written.** Every 5xx did, where "such a request is taken to have
   changed nothing" was wrong of a write that was done and could not be read back for its answer: an agent that sent its
   rollback again, as the guide says it may, moved production back twice. Now:

@@ -127,6 +127,10 @@ pub(crate) async fn migrate(pool: &PgPool) -> Result<(), sqlx::Error> {
 }
 
 #[cfg(test)]
+#[path = "ends_tests.rs"]
+mod ends_tests;
+
+#[cfg(test)]
 mod tests {
     use super::MIGRATIONS;
 
