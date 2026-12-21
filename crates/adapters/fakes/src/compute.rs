@@ -254,6 +254,9 @@ impl ComputeProvider for FakeCloud {
 
     async fn address(&self, token: &str, id: &str) -> Result<FloatingAddress, ProviderError> {
         self.check(token)?;
+        if self.hangs_on(id) {
+            return std::future::pending().await;
+        }
         lock(&self.addresses).0.get(id).cloned().ok_or_else(|| ProviderError::NotFound(id.to_owned()))
     }
 

@@ -125,6 +125,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   is restored (decision 0089).
 - Making a busy production private, or having it taken down, frees the memory its other copies held on the team's
   servers, which kept new apps off them (decision 0178).
+- With edge mode on, a cloud whose API hangs no longer delays the failover of teams in other clouds, which had waited for
+  it. In its own cloud, each team's next edge server is chosen and announced at once, and gets the address when the API
+  answers (decision 0086).
 
 ## 0.1.9 (2026-12-21)
 

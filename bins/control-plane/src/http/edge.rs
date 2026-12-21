@@ -81,3 +81,7 @@ pub(super) async fn disable<S: Stores>(
 #[cfg(test)]
 #[path = "edge_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "edge_loop_tests.rs"]
+mod loop_tests;

@@ -81,8 +81,11 @@ impl World {
         block_on(self.edge().enable(&self.cloud, CloudKind::Hetzner))
     }
 
+    /// Both halves of a look, as the loop takes them.
     fn pass(&self) -> Vec<Activity> {
-        block_on(self.edge().pass(&self.cloud)).unwrap()
+        let told = block_on(self.edge().choose_servers()).unwrap();
+        block_on(self.edge().bring_provider(&self.cloud)).unwrap();
+        told
     }
 
     fn pair(&self) -> (Option<ServerId>, Option<ServerId>) {
@@ -180,7 +183,7 @@ fn a_pass_routes_the_address_again_where_the_provider_lost_it() {
     world.cloud.set_routing_down(true);
     world.enable().unwrap();
     assert_eq!(world.routed_to(), None, "the provider refused to route it");
-    assert!(block_on(world.edge().pass(&world.cloud)).is_err());
+    assert!(block_on(world.edge().bring_provider(&world.cloud)).is_err());
     world.cloud.set_routing_down(false);
     world.pass();
     assert_eq!(world.routed_to(), Some(world.id(0)));
