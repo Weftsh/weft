@@ -172,6 +172,9 @@ down gets paid for again.
   team, whose public names resolve to the team's edge address rather than that server's IP (decision 0086);
   and (b) Cloudflare-proxied custom domains, whose public DNS resolves to Cloudflare anycast IPs rather than
   the origin (decision 0102). Parking those hosts in `waiting_dns` breaks issuance and renewals.
+- Review invariants for in-flight feature work (host-file collectors, MCP `oneshot` hops, env scoping,
+  sealed-row metadata updates, webhook 2xx-before-body-limit): see `REVIEW.md`. Do not bloat this file with
+  them; encode as `xtask` gates or `weft-testkit` contracts when the surface lands on `main`.
 
 ### Known fixes
 

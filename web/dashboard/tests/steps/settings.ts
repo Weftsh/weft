@@ -3,11 +3,16 @@
 // tab first.
 
 import { mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
 import { asOperator, reveal, test } from "./fixtures.ts";
+
+/** Screenshots for visual checks: use tmpdir (Cursor VM artifact dirs fail with EACCES on CI). */
+const artifactsDir = () => process.env.WEFT_ARTIFACTS_DIR?.trim() || join(tmpdir(), "weft-dashboard-artifacts");
 
 const { Given, When, Then } = createBdd(test);
 
@@ -253,7 +258,7 @@ Then("the page offers {string}", async ({ page }, words: string) => {
 });
 
 Then("auto-deploy off fits desktop and phone widths", async ({ page }) => {
-  const dir = "/opt/cursor/artifacts";
+  const dir = artifactsDir();
   mkdirSync(dir, { recursive: true });
   for (const width of [1280, 375] as const) {
     await page.setViewportSize({ width, height: width === 1280 ? 800 : 844 });
@@ -290,7 +295,7 @@ Then("the API says {string} has worker-only off", async ({ request }, name: stri
 });
 
 Then("worker-only on fits desktop and phone widths", async ({ page }) => {
-  const dir = "/opt/cursor/artifacts";
+  const dir = artifactsDir();
   mkdirSync(dir, { recursive: true });
   for (const width of [1280, 375] as const) {
     await page.setViewportSize({ width, height: width === 1280 ? 800 : 844 });
