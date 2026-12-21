@@ -172,6 +172,7 @@ pub(crate) fn static_checks(root: &Path) -> Result {
     problems.extend(web_graph::violations(root, &files));
     problems.extend(crate::workflows::shape(root));
     problems.extend(crate::deploy_scripts::shape(root));
+    problems.extend(crate::upgrade_wiring::shape(root));
     problems.extend(crate::tools_proxy::shape(root));
     problems.extend(crate::tool_hosts::shape(root));
     problems.extend(crate::posthog::shape(root));

@@ -199,9 +199,12 @@ fn write_deploy_shims(shim_bin: &Path, caddy_log: &Path, systemctl_log: &Path, h
         ),
     );
     let systemctl_log = systemctl_log.display();
+    let heal_log_for_systemctl = heal_log.display();
     write_executable(
         &shim_bin.join("systemctl"),
-        &format!("#!/bin/sh\necho \"$*\" >> '{systemctl_log}'\nexit 0\n"),
+        &format!(
+            "#!/bin/sh\necho \"$*\" >> '{systemctl_log}'\nif [ \"$1\" = restart ]; then echo \"systemctl $*\" >> '{heal_log_for_systemctl}'; fi\nexit 0\n"
+        ),
     );
     write_executable(&shim_bin.join("journalctl"), "#!/bin/sh\nexit 0\n");
     write_executable(
@@ -317,6 +320,12 @@ fn install_heals_etc_weft_ownership_before_restarting_the_control_plane() {
     );
     let systemctl = std::fs::read_to_string(&box_env.systemctl_log).expect("systemctl log");
     assert!(systemctl.contains("restart weft-control-plane"), "restart missing: {systemctl}");
+    // Same log: chown/chmod must precede the restart the systemctl shim also records here.
+    let chown_at = heal.find("chown -R root:weft").expect("chown");
+    let chmod_at = heal.find("chmod 0750").expect("chmod");
+    let restart_at = heal.find("systemctl restart weft-control-plane").expect("restart in heal log");
+    assert!(chown_at < restart_at, "chown must precede restart:\n{heal}");
+    assert!(chmod_at < restart_at, "chmod must precede restart:\n{heal}");
     assert!(
         box_env.etc_weft.join("github-app.pem").is_file(),
         "control-plane secrets under /etc/weft must stay"
