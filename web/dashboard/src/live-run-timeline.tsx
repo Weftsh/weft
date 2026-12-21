@@ -139,11 +139,13 @@ export function LiveRunTimelineCard({
         <div
           id={panelId}
           role="region"
+          // `inert` when collapsed: descendants stay out of the a11y tree and are not focusable
+          // (axe `aria-hidden-focus` fails on a Raw logs button under `aria-hidden`).
+          inert={!open ? true : undefined}
           className={cx(
             "grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
             open ? "mt-3 grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
           )}
-          aria-hidden={!open}
         >
           <div className="min-h-0 overflow-hidden">
             <ol aria-label="Run steps" className="min-w-0">

@@ -40,7 +40,8 @@ Feature: The dashboard: live run timeline
     And I make a server in hetzner
     Then the new server is listed as "provisioning", made in hetzner
     And the live provision timeline is on the new server
-    And the live provision timeline on the new server says "Step 1 of 4"
+    # The cloud create returns a machine id at once, so create is done and install is active (Step 2 of 4).
+    And the live provision timeline on the new server says "Step 2 of 4"
     When I expand the live provision timeline on the new server
     Then the live provision timeline on the new server lists the steps "Create droplet", "Install runtime", "Connect edge", "Ready"
     Given the team has a project "steady" from "acme/steady"
