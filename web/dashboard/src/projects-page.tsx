@@ -41,7 +41,7 @@ function ProjectRow({ project }: { project: Project }) {
   // (its name's link stretches over it); production's address, once it serves, is a link of its own.
   const standing = standingOf(project);
   return (
-    <li className="relative flex gap-3 px-4 py-3 hover:bg-muted/60">
+    <li className="relative flex min-w-0 gap-3 overflow-hidden px-4 py-3 hover:bg-muted/60">
       <span aria-hidden="true" className={`mt-1.5 size-2.5 shrink-0 rounded-full ${DOT[standing.tone]}`} />
       <div className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
         <div className="min-w-0">
@@ -51,8 +51,8 @@ function ProjectRow({ project }: { project: Project }) {
           >
             {project.name}
           </a>
-          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-            <span>
+          <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+            <span className="min-w-0 break-words">
               <span className={`font-medium ${STATE[standing.tone]}`}>{standing.state}</span> ·{" "}
               <Words text={standing.detail} />
               {standing.tone === "waits" ? (
@@ -102,7 +102,10 @@ function ProjectList({ read }: { read: Read<readonly Project[]> }) {
     );
   }
   return (
-    <ul aria-label="Projects" className="divide-y divide-border rounded-lg border border-border bg-card">
+    <ul
+      aria-label="Projects"
+      className="min-w-0 divide-y divide-border overflow-hidden rounded-lg border border-border bg-card"
+    >
       {read.data.map((project) => (
         <ProjectRow key={project.id} project={project} />
       ))}
@@ -161,7 +164,9 @@ function Projects() {
     return () => clearTimeout(next);
   }, [building, data, reload]);
   return (
-    <div className="grid gap-6">
+    // `grid-cols-1` is minmax(0, 1fr): without it an auto column grows to a long free host
+    // (`<project>-<scope>.…`) and the page scrolls sideways on a phone (decision 0194).
+    <div className="grid grid-cols-1 gap-6">
       <JustDeleted />
       <Reveal
         heading={<h1 className="text-2xl font-semibold tracking-tight">Projects</h1>}
@@ -173,7 +178,7 @@ function Projects() {
       <ProjectList read={projects} />
       {/* A network needs two projects to mean anything. */}
       {data && data.length > 1 ? (
-        <p className="text-sm text-muted-foreground">
+        <p className="min-w-0 break-words text-sm text-muted-foreground">
           Which of them reach each other at http://&lt;project&gt;.internal:{" "}
           <a href={NETWORKS_HREF} className="font-medium text-accent underline-offset-4 hover:underline">
             Networks

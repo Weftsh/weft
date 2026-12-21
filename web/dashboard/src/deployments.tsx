@@ -92,7 +92,7 @@ interface RowProps {
 
 function Row({ name, deployment, address, isPrivate, jobs, move }: RowProps) {
   return (
-    <li className="grid gap-2 px-4 py-3 sm:grid-cols-[1fr_auto] sm:items-center sm:gap-4">
+    <li className="grid min-w-0 grid-cols-1 gap-2 overflow-hidden px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-4">
       <div className="grid min-w-0 gap-1">
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <Status deployment={deployment} />
