@@ -847,8 +847,10 @@ Coding agents get the same operations as MCP tools, two ways (decision 0161). Th
 any MCP client that speaks HTTP. The first time it connects, the client opens your browser on the control plane, you
 sign in with GitHub if you have not, and a page asks whether that program, by the name it gave and the port on your
 computer it listens on, may act as you. Allow it and the client is handed a token of its own for 90 days, listed with
-your other tokens, which stops working the moment you leave the team. A client that cannot sign in (CI, an agent given
-an agent token) sends `Authorization: Bearer <token>` instead. Or run `weft mcp` as a stdio MCP server, with
+your other tokens by the client's name, which stops working the moment you leave the team; `weft activity` says when you
+let it in, and names it beside you in every change it makes. It can do all that you can: for an agent that needs one
+project, make an agent token (`weft tokens create`) and have the client send it instead, as a client that cannot sign in
+does (CI, say): `Authorization: Bearer <token>`. Or run `weft mcp` as a stdio MCP server, with
 `WEFT_API_URL` and `WEFT_TOKEN` in its environment, for a client that starts commands. The agent skill in
 `skills/weft/SKILL.md` (copy the folder into `.claude/skills/` in a project, or `~/.claude/skills/`) teaches
 an agent the loop: deploy a branch, wait for it, read why it failed, fix, redeploy, and test the preview with

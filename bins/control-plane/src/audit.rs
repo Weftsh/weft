@@ -4,7 +4,7 @@
 //! a word that there were more, so a script that loops cannot bury the log. Never a body, so never a variable's value. A trail that cannot be written is logged: the
 //! request itself stands.
 
-use weft_domain::{Activity, Caller, RateLimit, TeamId};
+use weft_domain::{Activity, Caller, RateLimit, TeamId, Through};
 use weft_ports::ActivityStore;
 
 use crate::state::{AppState, Stores};
@@ -34,6 +34,8 @@ pub(crate) enum Done {
 pub(crate) struct Asked<'a> {
     pub(crate) team: &'a TeamId,
     pub(crate) caller: &'a Caller,
+    /// The MCP client that asked as `caller`, whose token it holds (decision 0161).
+    pub(crate) through: Option<&'a Through>,
     pub(crate) operation: &'a str,
     pub(crate) path: &'a str,
 }
@@ -48,7 +50,7 @@ const MORE_REFUSED: &str = "asked for more (refused)";
 /// Writes down what `asked` did, unless it is a refusal and this control plane wrote enough of them for the same caller
 /// within the minute.
 pub(crate) async fn write<S: Stores>(state: &AppState<S>, asked: &Asked<'_>, done: Done) {
-    let Asked { team, caller, operation, path } = asked;
+    let Asked { team, caller, through, operation, path } = asked;
     let (what, why, done) = match done {
         Done::Change { dry_run: true, also } => {
             (format!("{operation} {path} (dry run, not done)"), also, false)
@@ -74,8 +76,11 @@ pub(crate) async fn write<S: Stores>(state: &AppState<S>, asked: &Asked<'_>, don
             }
         }
     };
-    let entry =
-        Activity { team: (*team).clone(), at: state.clock.now(), by: caller.named(), what, why, done };
+    let by = match through {
+        Some(through) => format!("{}, through {through}", caller.named()),
+        None => caller.named(),
+    };
+    let entry = Activity { team: (*team).clone(), at: state.clock.now(), by, what, why, done };
     if let Err(error) = state.activity.record(entry).await {
         eprintln!("audit trail: {error}");
     }

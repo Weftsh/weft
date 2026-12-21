@@ -86,6 +86,14 @@ sign in?
     whose SHA-256 is the challenge.
     - It is a personal token, exactly what `weft login` gets (decision 0066): 90 days, listed with the person's other
       tokens, and revoked the same way. It is refused once they leave the team.
+    - *Added 21 December 2026:* it is kept with the name the client gave itself. A person with two clients and a CLI saw
+      three tokens alike and could not tell which to revoke, and the activity log wrote what a client did as the person's own.
+      The list now says `"Claude Code" (MCP client)`, and the log `octocat, through "Claude Code" (tok_12)`; the name is the
+      client's claim, so it is always quoted and escaped. Making a personal token, for a client or for `weft login`, is written
+      in the activity log with its id: neither is an operation, so nothing wrote it before (0190).
+    - *Added 21 December 2026:* the token's answer says its `scope`, `team`: all that the member can do. A client that asked for
+      less was not told that it held more (RFC 6749, section 5.1). Letting a person give a client less, one project's previews
+      say, stays open: an agent token does it today.
     - The answer is `no-store`.
     - There is no refresh token: a client signs in again when its token runs out.
 

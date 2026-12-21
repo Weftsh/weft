@@ -11,8 +11,8 @@ use weft_application::AccountError;
 use weft_domain::{SignedIn, TeamId};
 
 use super::cookies::{self, SESSION};
-use super::page_policy;
 use super::pages::{escape, form_field, page, query_value};
+use super::{page_policy, personal_tokens};
 use crate::state::{AppState, Stores};
 
 #[derive(Deserialize)]
@@ -106,7 +106,7 @@ pub(super) async fn grant<S: Stores>(
         }
         found => found.ok().flatten().unwrap_or_else(TeamId::first),
     };
-    match state.accounts().issue_token(&team, &login).await {
+    match personal_tokens::for_the_cli(&state, &team, &login).await {
         // When it stops and for how many days goes too, for `weft login` to say (decision 0066) by this clock rather
         // than the laptop's; a CLI from before it ignores them.
         Ok(issued) => back_to_cli(

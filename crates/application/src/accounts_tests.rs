@@ -104,6 +104,26 @@ fn a_personal_token_works_for_ninety_days_then_stops() {
     assert!(!works(), "and stops at the moment it runs out");
 }
 
+/// The client acts as its member, for as long as they are one, and whoever asks whose token it is learns which client.
+#[test]
+fn a_token_given_to_an_mcp_client_acts_as_its_member_and_is_kept_with_the_clients_name() {
+    let world = World::new();
+    let login = octocat().login;
+    let client = McpClient::register(Some("Claude Code"), &["http://127.0.0.1/callback"]).unwrap();
+    let refused = block_on(world.accounts().issue_client_token(&team(), &login, &client));
+    assert_eq!(refused, Err(AccountError::NotAMember(login.clone())));
+    block_on(world.accounts().add_member(&team(), "octocat")).unwrap();
+    let given = block_on(world.accounts().issue_client_token(&team(), &login, &client)).unwrap();
+    let held = block_on(world.accounts().holder_of(&given.token)).unwrap().unwrap();
+    assert_eq!(held.caller, Caller::Member(login.clone()));
+    let through = held.through.unwrap();
+    assert_eq!((through.client.as_str(), &through.token), ("Claude Code", &given.id));
+    let own = block_on(world.accounts().issue_token(&team(), &login)).unwrap();
+    assert_eq!(block_on(world.accounts().holder_of(&own.token)).unwrap().unwrap().through, None);
+    block_on(world.accounts().remove_member(&team(), "octocat")).unwrap();
+    assert_eq!(block_on(world.accounts().holder_of(&given.token)), Ok(None));
+}
+
 #[test]
 fn an_issued_token_never_shows_in_debug_output() {
     let world = World::new();

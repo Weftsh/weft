@@ -54,6 +54,7 @@ mod oauth_consent;
 mod openapi;
 mod page_policy;
 mod pages;
+mod personal_tokens;
 mod preview_sign_in;
 mod production_key;
 pub(crate) mod projects;

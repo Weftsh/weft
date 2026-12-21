@@ -82,20 +82,35 @@ pub async fn ends_one_session_and_keeps_the_others(store: &impl AccountStore) {
     assert_eq!(store.session("digest-2").await.unwrap(), Some(signed_in(2, "hubot")));
 }
 
-/// A personal token keeps the moment it stops (decision 0066), as an agent's does.
-pub async fn finds_a_token_by_its_digest(store: &impl AccountStore) {
-    let token = ApiToken {
+/// octocat's own token, as `weft login` has it kept: `tok_1`, found by `digest-1`.
+pub fn personal_token(made: Timestamp, stops: Timestamp) -> ApiToken {
+    ApiToken {
         id: "tok_1".to_owned(),
         team: team("team_a"),
         digest: "digest-1".to_owned(),
         login: Some(login("octocat")),
-        created_at: Timestamp::from_millis(5),
-        expires_at: Timestamp::from_millis(7_776_000_005),
+        created_at: made,
+        expires_at: stops,
         agent: None,
-    };
+        client: None,
+    }
+}
+
+/// A personal token keeps the moment it stops (decision 0066), as an agent's does.
+pub async fn finds_a_token_by_its_digest(store: &impl AccountStore) {
+    let token = personal_token(Timestamp::from_millis(5), Timestamp::from_millis(7_776_000_005));
     store.add_token(token.clone()).await.unwrap();
     assert_eq!(store.token("digest-1").await.unwrap(), Some(token));
     assert_eq!(store.token("digest-2").await.unwrap(), None);
+}
+
+/// One given to an MCP client keeps the client's name, letter for letter (decision 0161).
+pub async fn keeps_the_client_a_token_was_given_to(store: &impl AccountStore) {
+    let own = personal_token(Timestamp::from_millis(5), Timestamp::from_millis(7_776_000_005));
+    let given = ApiToken { client: Some("Claude \"Code\" ✳".to_owned()), ..own };
+    store.add_token(given.clone()).await.unwrap();
+    assert_eq!(store.token("digest-1").await.unwrap(), Some(given.clone()));
+    assert_eq!(store.tokens(&given.team).await.unwrap(), [given]);
 }
 
 fn agent_token(id: &str, digest: &str, login: Option<GitHubLogin>, reach: Reach) -> ApiToken {
@@ -110,6 +125,7 @@ fn agent_token(id: &str, digest: &str, login: Option<GitHubLogin>, reach: Reach)
             name: "claude".to_owned(),
             scope: AgentScope { project: ProjectSlug::parse("shop").unwrap(), reach },
         }),
+        client: None,
     }
 }
 
@@ -159,6 +175,7 @@ macro_rules! account_store_contract {
                 finds_a_session_by_its_digest,
                 ends_one_session_and_keeps_the_others,
                 finds_a_token_by_its_digest,
+                keeps_the_client_a_token_was_given_to,
                 keeps_an_agent_token_with_its_scope_and_last_day,
                 lists_tokens_by_id_and_revokes_one,
                 lists_the_teams_of_a_member_in_the_order_they_joined);
@@ -175,6 +192,7 @@ macro_rules! account_store_contract {
                 finds_a_session_by_its_digest,
                 ends_one_session_and_keeps_the_others,
                 finds_a_token_by_its_digest,
+                keeps_the_client_a_token_was_given_to,
                 keeps_an_agent_token_with_its_scope_and_last_day,
                 lists_tokens_by_id_and_revokes_one,
                 lists_the_teams_of_a_member_in_the_order_they_joined);

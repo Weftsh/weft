@@ -3,8 +3,8 @@
 //! one place a token becomes a caller.
 
 use weft_domain::{
-    AgentGrant, AgentScope, ApiToken, Caller, DEFAULT_DAYS, ProjectSlug, Reach, TeamId, check_token_name,
-    expires_at,
+    AgentGrant, AgentScope, ApiToken, Caller, DEFAULT_DAYS, ProjectSlug, Reach, TeamId, Through,
+    check_token_name, expires_at,
 };
 use weft_ports::{AccountStore, Clock, Ids, Tokens};
 
@@ -19,6 +19,15 @@ pub struct NewAgentToken {
     pub reach: Option<String>,
     /// How many days it works for; `DEFAULT_DAYS` when not said.
     pub days: Option<u64>,
+}
+
+/// Who holds a token that works.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Holder {
+    pub team: TeamId,
+    pub caller: Caller,
+    /// The MCP client that acts as `caller` with it, when it was given to one.
+    pub through: Option<Through>,
 }
 
 impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Accounts<'_, S, T, C, I> {
@@ -49,6 +58,7 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
             created_at: now,
             expires_at,
             agent: Some(AgentGrant { name: new.name, scope: AgentScope { project: new.project, reach } }),
+            client: None,
         };
         self.store.add_token(kept.clone()).await?;
         Ok((token, kept))
@@ -58,6 +68,11 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
     /// within its scope. `None` for a token never issued or revoked, one that has run out (decision 0066), or one
     /// whose person has left its team.
     pub async fn caller_for(&self, token: &str) -> Result<Option<(TeamId, Caller)>, AccountError> {
+        Ok(self.holder_of(token).await?.map(|held| (held.team, held.caller)))
+    }
+
+    /// The same, with the MCP client a member's token was given to.
+    pub async fn holder_of(&self, token: &str) -> Result<Option<Holder>, AccountError> {
         let Some(found) = self.store.token(&self.tokens.digest(token)).await? else { return Ok(None) };
         if !found.works_at(self.clock.now()) {
             return Ok(None);
@@ -67,13 +82,14 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
         {
             return Ok(None);
         }
+        let through = found.client.map(|client| Through { client, token: found.id.clone() });
         let caller = match (found.agent, found.login) {
             (None, login) => login.map(Caller::Member),
             (Some(grant), of) => {
                 Some(Caller::Agent { id: found.id, name: grant.name, of, scope: grant.scope })
             }
         };
-        Ok(caller.map(|caller| (found.team, caller)))
+        Ok(caller.map(|caller| Holder { team: found.team, caller, through }))
     }
 
     /// The team's tokens, by id: never the token itself.
