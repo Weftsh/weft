@@ -21,7 +21,9 @@ pub enum DnsError {
 
 /// Weft's records in DNS, by name (lowercase, with no final dot).
 ///
-/// - `published` lists the records Weft published, never one someone else put in the same zone.
+/// - `published` lists the records Weft published, never one someone else put in the same zone. A name a change was cut
+///   off at is listed with the addresses it has, or none, for as long as anything of Weft's is there: so the next pass
+///   finishes it, or removes it.
 /// - `publish` points `name` at exactly `addresses` (an A record for each IPv4 address, an AAAA record for
 ///   each IPv6 one, each kept by resolvers for `RECORD_TTL_SECONDS`), in place of what Weft had published for
 ///   it. With no addresses it removes Weft's records for the name. Publishing what is published changes

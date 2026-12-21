@@ -13,6 +13,16 @@ async fn contract() -> (weft_testkit::dns::Domain<Route53>, super::stand_in::Sha
 
 weft_testkit::dns_contract!(async contract(), run);
 
+#[test]
+fn a_pass_finishes_what_a_change_cut_off_left() {
+    run(async {
+        let (domain, account) = contract().await;
+        let writes_left = |left| account.lock().unwrap().writes_left = left;
+        let held = || account.lock().unwrap().sets.iter().filter(|r| r.name == "shop.weft.test.").count();
+        weft_testkit::dns::a_pass_finishes_what_a_change_cut_off_left(&domain, writes_left, held).await;
+    });
+}
+
 /// The contract under a domain of its own inside the zone, as a run against a real zone has it (decision 0125).
 mod under_a_domain_deep_in_its_zone {
     use super::*;

@@ -38,6 +38,8 @@ pub(crate) struct Account {
     pub(crate) lists_lag: bool,
     /// Another control plane removes each record just before a delete reaches it.
     pub(crate) removed_elsewhere: bool,
+    /// How many more records can be made or removed before the API is down; no end with none.
+    pub(crate) writes_left: Option<usize>,
 }
 
 pub(crate) type Shared = Arc<Mutex<Account>>;
@@ -74,6 +76,18 @@ fn known(account: &Account, zone: &str) -> Result<String, Answer> {
             &format!("Could not route to /zones/{zone}, perhaps your object identifier is invalid?"),
         )
     })
+}
+
+/// One of the writes the API has left before it is down.
+fn up(account: &mut Account) -> Result<(), Answer> {
+    match &mut account.writes_left {
+        Some(0) => Err(failed(StatusCode::SERVICE_UNAVAILABLE, 10013, "Server Error")),
+        Some(left) => {
+            *left -= 1;
+            Ok(())
+        }
+        None => Ok(()),
+    }
 }
 
 fn shown(r: &Stored) -> Value {
@@ -145,6 +159,9 @@ async fn create(
         Ok(name) => name,
         Err(unknown) => return unknown,
     };
+    if let Err(down) = up(&mut account) {
+        return down;
+    }
     let field = |key: &str| body[key].as_str().unwrap_or_default().to_owned();
     let (kind, name, content) = (field("type"), field("name"), field("content"));
     let content_fits = match kind.as_str() {
@@ -191,8 +208,8 @@ async fn remove(
         return refused;
     }
     let mut account = account.lock().unwrap();
-    if let Err(unknown) = known(&account, &zone) {
-        return unknown;
+    if let Err(refused) = known(&account, &zone).and_then(|_| up(&mut account)) {
+        return refused;
     }
     let before = account.records.len();
     account.records.retain(|r| !(r.zone == zone && r.id == id));

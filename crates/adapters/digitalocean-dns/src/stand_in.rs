@@ -33,6 +33,8 @@ pub(crate) struct Account {
     pub(crate) made: u64,
     /// The most records a page holds, whatever is asked for.
     pub(crate) page_size: usize,
+    /// How many more records can be made or removed before the API is down; no end with none.
+    pub(crate) writes_left: Option<usize>,
 }
 
 pub(crate) type Shared = Arc<Mutex<Account>>;
@@ -58,6 +60,18 @@ fn known(account: &Account, zone: &str) -> Result<(), Answer> {
     match account.domains.iter().any(|name| name == zone) {
         true => Ok(()),
         false => Err(failed(StatusCode::NOT_FOUND, &format!("Domain `{zone}` not found."))),
+    }
+}
+
+/// One of the writes the API has left before it is down.
+fn up(account: &mut Account) -> Result<(), Answer> {
+    match &mut account.writes_left {
+        Some(0) => Err(failed(StatusCode::SERVICE_UNAVAILABLE, "Server Error")),
+        Some(left) => {
+            *left -= 1;
+            Ok(())
+        }
+        None => Ok(()),
     }
 }
 
@@ -146,8 +160,8 @@ async fn create(
         return refused;
     }
     let mut account = account.lock().unwrap();
-    if let Err(unknown) = known(&account, &zone) {
-        return unknown;
+    if let Err(refused) = known(&account, &zone).and_then(|()| up(&mut account)) {
+        return refused;
     }
     let field = |key: &str| body[key].as_str().unwrap_or_default().to_owned();
     let (kind, relative, data) = (field("type"), field("name"), field("data"));
@@ -182,8 +196,8 @@ async fn remove(
         return refused;
     }
     let mut account = account.lock().unwrap();
-    if let Err(unknown) = known(&account, &zone) {
-        return unknown;
+    if let Err(refused) = known(&account, &zone).and_then(|()| up(&mut account)) {
+        return refused;
     }
     let before = account.records.len();
     account.records.retain(|r| !(r.zone == zone && r.id == id));

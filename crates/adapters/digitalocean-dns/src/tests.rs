@@ -13,6 +13,16 @@ async fn contract() -> (weft_testkit::dns::Domain<DigitalOcean>, super::stand_in
 
 weft_testkit::dns_contract!(async contract(), run);
 
+#[test]
+fn a_pass_finishes_what_a_change_cut_off_left() {
+    run(async {
+        let (domain, account) = contract().await;
+        let writes_left = |left| account.lock().unwrap().writes_left = left;
+        let held = || account.lock().unwrap().records.iter().filter(|r| r.name == "shop.weft.test").count();
+        weft_testkit::dns::a_pass_finishes_what_a_change_cut_off_left(&domain, writes_left, held).await;
+    });
+}
+
 /// The contract under a domain of its own inside the zone, as a run against a real zone has it (decision 0125).
 mod under_a_domain_deep_in_its_zone {
     use super::*;
@@ -159,7 +169,7 @@ fn says_the_token_was_refused_and_what_it_needs() {
         let (_, account) = make().await;
         let dns = DigitalOcean::at(&serve(account).await, "not-the-token", &["weft.test"]);
         let Err(DnsError::Refused(why)) = dns.published().await else { panic!("a wrong token is refused") };
-        assert!(why.contains("Unable to authenticate you.") && why.contains("domain:create"), "{why}");
+        assert!(why.contains("Unable to authenticate you.") && why.contains(SCOPES), "{why}");
     });
 }
 

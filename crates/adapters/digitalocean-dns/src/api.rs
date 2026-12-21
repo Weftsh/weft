@@ -84,7 +84,8 @@ impl Api {
             .unwrap_or("no message");
         Err(match status {
             401 | 403 => DnsError::Refused(format!(
-                "DigitalOcean refused the token ({said}). It needs domain:read and domain:create on the domains that hold Weft's names"
+                "DigitalOcean refused the token ({said}). It needs {} on the domains that hold Weft's names",
+                crate::SCOPES
             )),
             429 | 500..=599 => DnsError::Unavailable(format!("DigitalOcean: {said}")),
             _ => DnsError::Refused(format!("DigitalOcean: {said}")),
