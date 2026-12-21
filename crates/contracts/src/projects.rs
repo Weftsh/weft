@@ -62,7 +62,7 @@ pub struct UpdateProject {
     /// (default `on`). Production branch pushes always deploy.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch_previews_enabled: Option<String>,
-    /// Whether GitHub pushes create deployments: `on` or `off` (default `on`, decision 0200). Manual deploys
+    /// Whether GitHub pushes create deployments: `on` or `off` (default `on`, decision 0202). Manual deploys
     /// still build when off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_deploy: Option<String>,
@@ -113,7 +113,7 @@ pub struct ProjectView {
     /// not say.
     #[serde(default = "branch_previews_on")]
     pub branch_previews_enabled: bool,
-    /// Whether GitHub pushes create deployments; `true` from a control plane that does not say (decision 0200).
+    /// Whether GitHub pushes create deployments; `true` from a control plane that does not say (decision 0202).
     #[serde(default = "auto_deploy_on")]
     pub auto_deploy: bool,
     /// Whether production down/up is mailed; `true` from a control plane that does not say (decision 0197).

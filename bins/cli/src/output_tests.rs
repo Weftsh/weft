@@ -1,4 +1,4 @@
-use weft_contracts::{DeploymentStatus, DeploymentView, FreezeView, ProjectView};
+use weft_contracts::{DeploymentStatus, DeploymentView, EnvValues, FreezeView, ProjectView};
 
 use super::*;
 use crate::done::Changed;
@@ -241,7 +241,7 @@ fn writes_a_dotenv_file_quoting_only_what_needs_it() {
         .collect(),
     };
     assert_eq!(
-        dotenv("shop", &values),
+        crate::output_env::dotenv("shop", &values),
         "# weft env pull shop --environment production\n\
          DATABASE_URL=postgres://u:p@db:5432/shop?sslmode=require\n\
          GREETING=\"hello world\"\n\

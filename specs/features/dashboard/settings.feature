@@ -11,7 +11,7 @@ Feature: The dashboard: a project's settings
   opens them, and a member changes it for previews and for production apart, as `weft projects update
   --freeze-previews --freeze-production` does, at once (decision 0051). It says whether GitHub pushes deploy at all
   (auto-deploy), and a member turns that off or on as `weft projects update --auto-deploy` does, at once (decision
-  0200); when off, the header and Deployments tab say so, and Deploy a branch still works. It says whether branch
+  0202); when off, the header and Deployments tab say so, and Deploy a branch still works. It says whether branch
   previews deploy on push, and a member turns them off or on as `weft projects update --branch-previews` does, at
   once. Last, it says when production's own key (`WEFT_TOKEN`) was rotated and whether production's app holds the
   key now in use, as `weft app-key show` does; a member who thinks it leaked rotates it, after typing the project's

@@ -76,7 +76,14 @@ impl<P: ComputeProvider> Account<P> {
     }
 
     fn machine<'a>(&'a self, name: &'a str, user_data: &'a str) -> NewMachine<'a> {
-        NewMachine { name, region: &self.region, size: &self.size, user_data, tag: &self.tag }
+        NewMachine {
+            name,
+            region: &self.region,
+            size: &self.size,
+            user_data,
+            tag: &self.tag,
+            extra_tags: &[],
+        }
     }
 
     /// An address in the account's region, routed to nothing.

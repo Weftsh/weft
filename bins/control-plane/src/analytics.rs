@@ -101,10 +101,11 @@ pub(crate) async fn capture_operations<S: Stores>(
         properties.insert("dry_run".to_owned(), "true".to_owned());
     }
     state.capture(&team, operation.id, properties);
-    if operation.method != Method::Get {
-        audit::write(&state, &asked, Done::Change { dry_run }).await;
-    } else if SECRET_READS.contains(&operation.id) {
+    // Secret reads first: `env.export` is POST but still hands out a one-time key (decision 0200).
+    if SECRET_READS.contains(&operation.id) {
         audit::write(&state, &asked, Done::SecretRead).await;
+    } else if operation.method != Method::Get {
+        audit::write(&state, &asked, Done::Change { dry_run }).await;
     }
     response
 }

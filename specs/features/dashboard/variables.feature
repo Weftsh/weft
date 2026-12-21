@@ -1,11 +1,12 @@
 @browser
 Feature: The dashboard: a project's variables
   A member sets and removes a project's environment variables from its page, as `weft env set` and `weft env unset`
-  do, deploying again what each environment runs so the change takes effect (decision 0109). A value goes in and is
-  never shown again: the page lists names and where each applies, says what a change deployed again, and says when
-  production runs a deploy made before a variable was set, since a deploy keeps the variables it was built with.
-  Removing a variable cannot be undone, so it asks for the variable's name to be typed, and a browser agent leaves
-  it to a person (decision 0042).
+  do, deploying again what each environment runs so the change takes effect (decision 0109). Listings never carry
+  values: each row shows the name, environments, when it was set, and a stale badge when production has not taken
+  it yet. Edit pre-fills the name and scopes; an empty value keeps the sealed plaintext. Values stay encrypted and
+  are never revealed in the browser. Copy from another project on the same team previews names only. Export
+  encrypted .env emails the ciphertext and shows the one-time key once (decision 0200). Removing a variable cannot
+  be undone, so it asks for the variable's name to be typed, and a browser agent leaves it to a person (decision 0042).
 
   Background:
     Given octocat is a member of the team
@@ -17,6 +18,42 @@ Feature: The dashboard: a project's variables
     Then I see the variable "API_URL" set for "production" only
     And the page does not show "https://api.example.com"
     And the API has "API_URL" on "vars" for production only
+
+  Scenario: Edit pre-fills the name and scopes so a member updates without retyping the name
+    Given the team has a project "vars-edit" with a variable "API_URL" for production only
+    When I open the variables of "vars-edit" signed in as "octocat"
+    And I edit the variable "API_URL"
+    Then the edit form for "API_URL" is open with production only
+    When I save the edit of "API_URL" with value "https://api.example.com/v2" and both environments
+    Then I see the variable "API_URL" set for production and previews
+    And the page does not show "https://api.example.com/v2"
+
+  Scenario: Copy from another project previews overwrite flags and copies without showing values
+    Given the team has a project "vars-src" with a variable "SHARED" valued "from-source"
+    And the team has a project "vars-dst" with a variable "SHARED" valued "already-here"
+    When I open the variables of "vars-dst" signed in as "octocat"
+    And I open copy from project
+    And I preview copying variables from "vars-src" for production without overwrite
+    Then the copy preview lists "SHARED" as existing
+    And the page does not show "from-source"
+    And the page does not show "already-here"
+    When I preview copying variables from "vars-src" for production with overwrite
+    Then the copy preview lists "SHARED" as will overwrite
+    When I copy variables from "vars-src" for production with overwrite
+    Then I see "Copied 1 variable from vars-src"
+    And the API has "SHARED" on "vars-dst"
+    And the page does not show "from-source"
+
+  Scenario: Export encrypted .env shows the one-time key panel once
+    Given the team has a project "vars-export" with a variable "API_URL" valued "https://api.example.com"
+    And "export@example.test" is named for the team's alerts
+    When I open the link mailed to "export@example.test" and press Confirm
+    And I open the variables of "vars-export" signed in as "octocat"
+    And I export encrypted env for production
+    Then I see the one-time export key panel
+    And I see "Shown once — not stored or emailed"
+    And I see "vars-export-production.env.enc"
+    And the page does not show "https://api.example.com"
 
   Scenario: A variable set since production's deploy says production does not have it yet
     Given the team has a project "vars-late" from "acme/vars"
@@ -56,3 +93,19 @@ Feature: The dashboard: a project's variables
     When I open the variables of "vars-read" signed in as "octocat"
     Then axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
+    And nothing scrolls sideways at the variables widths
+
+  Scenario: Inline edit, copy preview and export key panels are captured at desktop and phone widths
+    Given the team has a project "vars-shots-src" with a variable "SHARED" valued "from-source"
+    And the team has a project "vars-shots" with a variable "SHARED" valued "already-here"
+    And "shots@example.test" is named for the team's alerts
+    When I open the link mailed to "shots@example.test" and press Confirm
+    And I open the variables of "vars-shots" signed in as "octocat"
+    And I edit the variable "SHARED"
+    And I capture the variables screen as "env-inline-edit"
+    And I open copy from project
+    And I preview copying variables from "vars-shots-src" for production with overwrite
+    And I capture the variables screen as "env-copy-preview"
+    And I export encrypted env for production
+    Then I see the one-time export key panel
+    And I capture the variables screen as "env-export-key"

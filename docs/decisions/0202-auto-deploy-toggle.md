@@ -1,4 +1,4 @@
-# 0200: A project can turn off automatic GitHub push deploys
+# 0202: A project can turn off automatic GitHub push deploys
 
 Date: 2026-12-21. Status: accepted.
 

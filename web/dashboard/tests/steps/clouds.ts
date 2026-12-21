@@ -18,6 +18,7 @@ interface Cloud {
   readonly max_servers: number;
   readonly servers: readonly string[];
   readonly scaling: string;
+  readonly firewall_tags?: readonly string[];
 }
 
 // A token the stand-in takes, fresh each run; one that starts with `bad` it refuses.
@@ -49,6 +50,17 @@ Given("the team has a Hetzner account in {string}", async ({ request }, region: 
 Given("the team has a Hetzner account in {string} with a server in it", async ({ request }, region: string) => {
   await connectAs(request, region);
   newServer = ((await asOperator(request, "POST", "/v1/clouds/hetzner/servers", {})) as { id: string }).id;
+});
+
+Given("the team has a DigitalOcean account in {string}", async ({ request }, region: string) => {
+  token = randomBytes(16).toString("hex");
+  await asOperator(request, "POST", "/v1/clouds", {
+    provider: "digitalocean",
+    region,
+    max_servers: "2",
+    token,
+  });
+  await asOperator(request, "PUT", "/v1/clouds/digitalocean/scaling", { mode: "off" });
 });
 
 const cloudForm = (page: Page) => page.getByRole("form", { name: "Connect a cloud account" });
@@ -247,3 +259,35 @@ Then("the token field is marked secret for a browser agent", async ({ page }) =>
   }
   await expect(page.getByRole("textbox", { name: "API token" })).toHaveAttribute("data-agent-secret", /.*/);
 });
+
+Then(
+  "digitalocean's account shows the firewall tags {string} and {string}",
+  async ({ page }, first: string, second: string) => {
+    const tags = account(page, "digitalocean").getByLabel("DigitalOcean firewall tags");
+    await expect(tags).toContainText(
+      "Add these tags to DigitalOcean Managed Postgres, Redis/Valkey, or Cloud Firewall trusted sources",
+    );
+    await expect(tags.getByText(first, { exact: true })).toBeVisible();
+    await expect(tags.getByText(second, { exact: true })).toBeVisible();
+    await expect(tags.getByRole("button", { name: `Copy DigitalOcean tag ${first}`, exact: true })).toBeVisible();
+    await expect(tags.getByRole("button", { name: `Copy DigitalOcean tag ${second}`, exact: true })).toBeVisible();
+  },
+);
+
+Then("copying each DigitalOcean firewall tag puts it on the clipboard", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const tags = account(page, "digitalocean").getByLabel("DigitalOcean firewall tags");
+  for (const tag of ["weft", "weft-team-team_default"]) {
+    await tags.getByRole("button", { name: `Copy DigitalOcean tag ${tag}`, exact: true }).click();
+    await expect(tags.getByText("Copied.", { exact: true }).first()).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(tag);
+  }
+});
+
+Then(
+  "the API lists digitalocean firewall tags {string} and {string}",
+  async ({ request }, first: string, second: string) => {
+    const cloud = (await clouds(request)).find((c) => c.provider === "digitalocean");
+    expect(cloud?.firewall_tags).toEqual([first, second]);
+  },
+);

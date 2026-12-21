@@ -4,7 +4,7 @@
 
 use weft_domain::{
     CloudAccount, CloudKind, CloudServer, LARGEST_LIMIT, MonthlyPrice, ScalingMode, ServerId, TeamId,
-    machine_name, unsettled,
+    machine_name, team_do_tag, unsettled,
 };
 use weft_ports::{
     Clock, CloudStore, ComputeProvider, Ids, LimitSet, Machine, NewMachine, ProviderError, Sealer,
@@ -13,9 +13,7 @@ use weft_ports::{
 use crate::server_install::Release;
 
 pub use crate::cloud_errors::CloudError;
-
-/// Every server Weft makes carries this tag, and it lists and removes only those.
-pub const CLOUD_TAG: &str = "weft";
+pub use weft_domain::CLOUD_TAG;
 
 /// What a sealed token is bound to: it opens for this team's account with this provider alone.
 pub(crate) fn token_context(team: &TeamId, kind: CloudKind) -> String {
@@ -196,12 +194,16 @@ impl<S: CloudStore, X: Sealer + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Clou
             ServerId::parse(&self.ids.next("srv")).map_err(|e| CloudError::Unavailable(e.to_string()))?;
         let script = release.cloud_script_for(&id)?;
         let name = machine_name(&id);
+        let team_tag = team_do_tag(self.team);
+        let extra = [team_tag.as_str()];
         let new = NewMachine {
             name: &name,
             region: &account.region,
             size: account.size(),
             user_data: &script,
             tag: CLOUD_TAG,
+            // DigitalOcean attaches these beside `tag`; other providers ignore them. Discovery still uses CLOUD_TAG.
+            extra_tags: &extra,
         };
         // Reserved before the provider is asked, with a compare-and-set against the limit the store holds, so a
         // person and the autoscaler (or two control planes) creating at once never pass it together

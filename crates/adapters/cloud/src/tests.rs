@@ -34,7 +34,8 @@ struct Stored {
     id: u64,
     name: String,
     region: String,
-    tag: String,
+    /// Every tag the create request carried; list matches when any equals the query.
+    tags: Vec<String>,
     user_data: String,
 }
 
@@ -48,20 +49,27 @@ fn field(body: &Value, name: &str) -> String {
     body.get(name).and_then(Value::as_str).unwrap_or_default().to_owned()
 }
 
+fn tags_of(body: &Value) -> Vec<String> {
+    body.get("tags")
+        .and_then(Value::as_array)
+        .map(|tags| tags.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+        .unwrap_or_default()
+}
+
 /// Keeps a new server if the region and size are the account's; its id, or why not.
 fn keep(
     servers: &Servers,
     name: String,
     region: String,
     size: &str,
-    tag: String,
+    tags: Vec<String>,
     user_data: String,
 ) -> Result<Stored, ()> {
     if region != "fra1" || size != "small" {
         return Err(());
     }
     let mut all = servers.lock().unwrap();
-    let stored = Stored { id: 100 + all.len() as u64, name, region, tag, user_data };
+    let stored = Stored { id: 100 + all.len() as u64, name, region, tags, user_data };
     all.push(stored.clone());
     Ok(stored)
 }
@@ -74,7 +82,7 @@ fn remove(servers: &Servers, id: &str) -> bool {
 }
 
 fn tagged(servers: &Servers, tag: &str) -> Vec<Stored> {
-    servers.lock().unwrap().iter().filter(|s| s.tag == tag).cloned().collect()
+    servers.lock().unwrap().iter().filter(|s| s.tags.iter().any(|t| t == tag)).cloned().collect()
 }
 
 // DigitalOcean: https://docs.digitalocean.com/reference/api/digitalocean/#tag/Droplets
@@ -124,8 +132,14 @@ mod on_digitalocean {
             let left = account.create(1, "").await;
             let address = account.create_address().await;
             account.provider.route_address(&account.token, &address.id, &left.id).await.unwrap();
-            let untold =
-                NewMachine { name: "x", region: "fra1", size: "small", user_data: "", tag: &account.tag };
+            let untold = NewMachine {
+                name: "x",
+                region: "fra1",
+                size: "small",
+                user_data: "",
+                tag: &account.tag,
+                extra_tags: &[],
+            };
             account.provider.create(&account.token, &untold).await.unwrap();
             let weft = NewMachine { name: "weft-srv-1", tag: "weft", ..untold };
             account.provider.create(&account.token, &weft).await.unwrap();
@@ -155,10 +169,20 @@ mod on_digitalocean {
                 size: "small",
                 user_data: "#!/bin/bash\n",
                 tag: "weft",
+                extra_tags: &["weft-team-team_default"],
             };
             let made = provider.create("provider-token", &new).await.unwrap();
             assert_eq!(made.ipv4.as_deref(), Some("203.0.113.7"), "the public address, not the private one");
-            assert_eq!(servers.lock().unwrap()[0].user_data, "#!/bin/bash\n");
+            let (user_data, tags) = {
+                let kept = &servers.lock().unwrap()[0];
+                (kept.user_data.clone(), kept.tags.clone())
+            };
+            assert_eq!(user_data, "#!/bin/bash\n");
+            assert_eq!(tags, ["weft", "weft-team-team_default"]);
+            let by_platform = provider.list("provider-token", "weft").await.unwrap();
+            assert_eq!(by_platform.len(), 1, "discovery still finds it by the platform tag alone");
+            let by_team = provider.list("provider-token", "weft-team-team_default").await.unwrap();
+            assert_eq!(by_team.len(), 1, "and by the team's tag");
         });
     }
 
@@ -229,6 +253,7 @@ mod on_vultr {
                 size: "small",
                 user_data: "#!/bin/bash\n",
                 tag: "weft",
+                extra_tags: &[],
             };
             let made = provider.create("provider-token", &new).await.unwrap();
             assert_eq!(made.ipv4, None, "0.0.0.0 is no address");

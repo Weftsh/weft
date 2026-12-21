@@ -9,7 +9,7 @@ import type { AppKeyAnswers } from "./app-key-types.ts";
 import type { BillingView, CheckoutLink, PortalLink } from "./billing-types.ts";
 import type { ReferralView } from "./referral-types.ts";
 import type { Domain, DomainTarget } from "./domain-types.ts";
-import type { EnvChanged, EnvVar } from "./env-types.ts";
+import type { EnvChanged, EnvCopied, EnvExported, EnvVar } from "./env-types.ts";
 import type { GitHubRepositories } from "./github-types.ts";
 import type { Job, JobList } from "./job-types.ts";
 import type { MetricsView, UptimeView } from "./metrics-types.ts";
@@ -305,6 +305,8 @@ interface Known extends AccessAnswers, AppKeyAnswers {
   "env.list": { readonly variables: readonly EnvVar[] };
   "env.set": EnvChanged;
   "env.unset": EnvChanged;
+  "env.copy_from": EnvCopied;
+  "env.export": EnvExported;
   "domains.list": { readonly domains: readonly Domain[]; readonly target?: DomainTarget };
   "domains.add": Domain;
   "domains.remove": { readonly domain: string; readonly removed: boolean };

@@ -1,55 +1,17 @@
 "use client";
 
-// A project's variables: their names and where each applies, never their values; set one, or remove one after
-// typing its name (decision 0042). A deploy keeps the variables it was built with, so a change deploys again what each
-// environment runs (decision 0109), and a variable set since production's deploy says production does not have it yet
-// until that deploy is live.
+// A project's variables: names and where each applies; inline edit; copy from another project on the same team;
+// split-channel encrypted export (decisions 0042, 0109, 0198). Values are never revealed in the browser.
 
-import { call, type EnvVar, type Project } from "@weft/sdk";
-import { Badge, Card, Confirm, Notice, Words } from "@weft/ui";
+import { type Project } from "@weft/sdk";
+import { Card, Notice, Words } from "@weft/ui";
 
+import { CopyVariables } from "./copy-variables.tsx";
+import { ExportEncryptedEnv } from "./export-variables.tsx";
 import { Reveal } from "./reveal.tsx";
-import { appliesIn, awaitsDeploy } from "./variable-words.ts";
 import { SetVariable } from "./set-variable.tsx";
 import { useOperation } from "./use-operation.ts";
-import { ago, at } from "./when.ts";
-
-function Row({
-  project,
-  variable,
-  stale,
-  onRemoved,
-}: {
-  project: string;
-  variable: EnvVar;
-  stale: boolean;
-  onRemoved: () => void;
-}) {
-  const remove = async () => {
-    await call("env.unset", { name: project, key: variable.name });
-    onRemoved();
-  };
-  return (
-    <li className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-      <div className="grid min-w-0 gap-1">
-        <p className="break-all font-mono text-sm font-medium">{variable.name}</p>
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-          <span>{appliesIn(variable.environments)}</span>
-          <span aria-hidden="true">·</span>
-          <time title={at(variable.updated_at)}>set {ago(variable.updated_at)}</time>
-          {stale ? <Badge tone="busy">Production does not have it yet</Badge> : null}
-        </p>
-      </div>
-      <Confirm
-        verb="Remove"
-        subject={variable.name}
-        title={`Remove ${variable.name}?`}
-        consequence={`Removes ${variable.name} from every environment of ${project}, and deploys again what runs so it goes without it. This cannot be undone.`}
-        action={remove}
-      />
-    </li>
-  );
-}
+import { VariableRow } from "./variable-row.tsx";
 
 export function Variables({ project }: { project: Project }) {
   const list = useOperation("env.list", { name: project.name });
@@ -69,6 +31,8 @@ export function Variables({ project }: { project: Project }) {
           <SetVariable name={project.name} onSet={list.reload} />
         </Card>
       </Reveal>
+      <CopyVariables project={project} onCopied={list.reload} />
+      <ExportEncryptedEnv project={project} />
       {list.error ? <Notice tone="error">{list.error.message}</Notice> : null}
       {!variables && !list.error ? (
         <p aria-busy="true" className="text-sm text-muted-foreground">
@@ -83,12 +47,12 @@ export function Variables({ project }: { project: Project }) {
       {variables?.length ? (
         <ul aria-label="Variables" className="divide-y divide-border rounded-lg border border-border bg-card">
           {variables.map((variable) => (
-            <Row
+            <VariableRow
               key={variable.name}
               project={project.name}
               variable={variable}
-              stale={awaitsDeploy(variable, project.production)}
-              onRemoved={list.reload}
+              production={project.production}
+              onChanged={list.reload}
             />
           ))}
         </ul>

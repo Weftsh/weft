@@ -146,9 +146,13 @@ async fn writes_down_a_read_that_hands_out_a_secret_and_no_other_read() {
 }
 
 #[test]
-fn every_secret_read_is_a_read_the_contract_offers() {
+fn every_secret_read_is_in_the_contract() {
     for id in SECRET_READS {
         let found = OPERATIONS.iter().find(|op| op.id == *id);
-        assert!(found.is_some_and(|op| op.method == Wire::Get), "{id} is not a read in the contract");
+        assert!(found.is_some(), "{id} is not in the contract");
+        // `env.export` is POST: ciphertext by email, one-time key in the HTTP answer (decision 0200).
+        if *id != "env.export" {
+            assert!(found.is_some_and(|op| op.method == Wire::Get), "{id} is not a GET in the contract");
+        }
     }
 }

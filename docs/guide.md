@@ -135,7 +135,10 @@ and a refused region is answered with the regions it does have. Give Weft the na
 - **DigitalOcean**: a personal access token with custom scopes `droplet:create`, `droplet:read`, `droplet:delete`,
   `image:read`, `tag:create`, `sizes:read` and `regions:read`, and for an [edge address](#one-address-for-every-app-edge-mode)
   `reserved_ip:create`, `reserved_ip:read`, `reserved_ip:update` and `reserved_ip:delete`. Give it an expiration,
-  and connect again with a new token before it runs out.
+  and connect again with a new token before it runs out. Every droplet Weft makes there carries the tags `weft` and
+  `weft-team-<slug>` (the team's id, sanitized). Add those tags once to a Managed Postgres, Redis/Valkey or Cloud
+  Firewall trusted-sources list so access keeps working as Weft scales servers up and down; the dashboard's Servers
+  page shows them with Copy buttons (decision 0201).
 - **Hetzner**: a Read & Write token of a project kept for Weft's servers alone. A Hetzner token opens its whole
   project, so a project of its own keeps Weft out of everything else.
 - **Vultr**: an API key of an organization user kept for Weft, whose policy allows `compute.instance.Create`,

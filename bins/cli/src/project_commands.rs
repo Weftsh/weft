@@ -4,7 +4,9 @@
 use std::io::BufRead;
 use std::path::Path;
 
-use weft_contracts::{AddDomain, ApiError, CreateBypass, CreateProject, SetEnv, UpdateProject};
+use weft_contracts::{
+    AddDomain, ApiError, CopyEnv, CreateBypass, CreateProject, ExportEnv, SetEnv, UpdateProject,
+};
 
 use crate::client::{Client, segment};
 use crate::{BypassCommand, DomainsCommand, Done, EnvCommand, ProjectsCommand, done, link, read_value};
@@ -127,6 +129,15 @@ pub(crate) fn env(
                 .get(&format!("/v1/projects/{}/env/values/{}", segment(&project), segment(&environment)))
                 .map(|v| Done::EnvValues(project, v))
         }
+        EnvCommand::CopyFrom { project, from, environment, keys, overwrite, dry_run, no_redeploy } => client
+            .post(
+                &format!("/v1/projects/{}/env/copy-from", segment(&project)),
+                &CopyEnv { from, environment, keys, overwrite, dry_run, no_redeploy },
+            )
+            .map(|c| Done::EnvCopied(project, c)),
+        EnvCommand::Export { project, environment } => client
+            .post(&format!("/v1/projects/{}/env/export", segment(&project)), &ExportEnv { environment })
+            .map(|exported| Done::EnvExported(project, exported)),
     }
 }
 

@@ -1,11 +1,14 @@
 Feature: Environment variables
   A project's configuration and secrets are environment variables, set with one command for production,
   previews or both. They are encrypted where the control plane keeps them, never shown in a listing, and
-  given to the builds and apps of the environment they are for. A deploy keeps the values it was built with, so a
-  change deploys again what each environment it touches runs, at the same commit, and takes effect once that is
-  built; `--no-redeploy` leaves it for the next deploy (decision 0109). Builds and apps also see the variables Vercel
-  gives a deployment, where it is reached and what its commit says among them, and the project's own win (decisions
-  0138, 0139, 0141, and 0142 for what GitHub says of a push); a framework's build sees them under the prefix its client code reads too (decision 0140).
+  given to the builds and apps of the environment they are for. Variables copy between projects on the same
+  team without returning plaintext; Export encrypted .env emails ciphertext and returns only the one-time key
+  (decision 0200). A deploy keeps the values it was built with, so a change deploys again what each environment
+  it touches runs, at the same commit, and takes effect once that is built; `--no-redeploy` leaves it for the
+  next deploy (decision 0109). Builds and apps also see the variables Vercel gives a deployment, where it is
+  reached and what its commit says among them, and the project's own win (decisions 0138, 0139, 0141, and 0142
+  for what GitHub says of a push); a framework's build sees them under the prefix its client code reads too
+  (decision 0140).
 
   Background:
     Given the control plane is running
@@ -16,6 +19,19 @@ Feature: Environment variables
     Then `weft env list shop` shows "DATABASE_URL" for "production, preview"
     And `weft env list shop` does not show "postgres://db.internal/shop"
     And `weft env pull shop` prints "DATABASE_URL=postgres://db.internal/shop"
+
+  Scenario: Copy from another project previews overwrite flags without values
+    Given I ran `weft projects create blog --repo acme/blog`
+    And I ran `weft env set shop SHARED from-shop --environment production --no-redeploy`
+    And I ran `weft env set blog SHARED blog-kept --environment production --no-redeploy`
+    When I run `weft env copy-from blog --from shop --environment production --dry-run`
+    Then it prints "Would copy from shop into blog (production)"
+    And it prints "skipped (already set): SHARED"
+    And it does not print "from-shop"
+    And it does not print "blog-kept"
+    When I run `weft env copy-from blog --from shop --environment production --overwrite --no-redeploy`
+    Then it prints "overwritten: SHARED"
+    And `weft env pull blog --environment production` prints "SHARED=from-shop"
 
   Scenario: Production and previews get their own values
     When I run `weft env set shop API_URL https://api.example.com --environment production`

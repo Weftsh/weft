@@ -1,5 +1,6 @@
 // A project's environment variables on the wire, typed by hand as `types.ts` is: names and where each applies, never
-// a value but in `env pull`; and what a set or unset did, with the deploys it started (decision 0109).
+// a value but in `env pull`; what a set, unset or copy did, with the deploys it started (decision 0109); and what
+// encrypted export answered — key and decrypt command only, never the blob (decision 0200).
 
 /** `EnvVarView`: a variable's name and where it applies, never its value. */
 export interface EnvVar {
@@ -28,4 +29,25 @@ export interface EnvChanged {
   readonly redeploys?: readonly Redeploy[];
   /** What still runs on the old values, each with why and what to do. */
   readonly kept?: readonly string[];
+}
+
+/** `EnvCopied`: names copied from another project; never values. */
+export interface EnvCopied {
+  readonly from: string;
+  readonly environment: string;
+  readonly copied?: readonly string[];
+  readonly overwritten?: readonly string[];
+  readonly skipped?: readonly string[];
+  readonly dry_run?: boolean;
+  readonly redeploys?: readonly Redeploy[];
+  readonly kept?: readonly string[];
+}
+
+/** `EnvExported`: one-time key and where the ciphertext was mailed — never values or the blob. */
+export interface EnvExported {
+  readonly key: string;
+  readonly decrypt_command: string;
+  readonly sent_to_masked_email: string;
+  readonly variable_count: number;
+  readonly filename: string;
 }
