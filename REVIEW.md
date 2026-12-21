@@ -33,3 +33,6 @@ Keep this file short.
 
 - No committed `/opt/cursor/` paths (`xtask` `cursor_paths`).
 - `UPDATE`/`DELETE` on team-column tables need a team predicate unless allowlisted (`xtask` `team_sql`).
+- Any new `xtask` static gate that parses code/SQL/config must ship adversarial parser-boundary unit tests:
+  comments with unmatched quotes, char literals `'"'` / `b'"'`, trailing clauses (`RETURNING` / `ORDER BY` /
+  `LIMIT`), earliest-match clause ordering, and optional SQL keywords (`IF NOT EXISTS` / `IF EXISTS`).

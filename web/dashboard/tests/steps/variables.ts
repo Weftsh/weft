@@ -13,7 +13,8 @@ import { asOperator, buildEverything, reveal, test } from "./fixtures.ts";
 const { Given, When, Then } = createBdd(test);
 
 /** Screenshots for visual checks: use tmpdir (Cursor VM artifact dirs fail with EACCES on CI). */
-const artifactsDir = () => process.env.WEFT_ARTIFACTS_DIR ?? join(tmpdir(), "weft-dashboard-artifacts");
+const artifactsDir = () =>
+  process.env.WEFT_ARTIFACTS_DIR?.trim() || join(tmpdir(), "weft-dashboard-artifacts");
 
 interface EnvList {
   readonly variables: readonly {

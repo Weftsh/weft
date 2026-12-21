@@ -11,6 +11,14 @@ use std::path::Path;
 
 use crate::migrations;
 
+#[path = "team_sql_parse.rs"]
+mod parse;
+#[path = "team_sql_rust.rs"]
+mod rust;
+
+use parse::{tables_with_team_column, take_sql_name, where_has_team};
+use rust::rust_string_literals;
+
 /// Team-column tables whose production mutations may omit `team` / `team_id` in WHERE today, each with why.
 /// Do not add a new multi-tenant table here: scope its UPDATE/DELETE by team instead.
 const ALLOWED_WITHOUT_TEAM: &[(&str, &str)] = &[
@@ -123,105 +131,6 @@ pub(crate) fn team_tables(root: &Path) -> BTreeSet<String> {
     tables
 }
 
-fn tables_with_team_column(sql: &str) -> Vec<String> {
-    let mut found = Vec::new();
-    let lower = sql.to_ascii_lowercase();
-    // CREATE TABLE name ( ... );
-    let mut search = lower.as_str();
-    while let Some(at) = search.find("create table") {
-        let after = &search[at + "create table".len()..];
-        let after = after.trim_start();
-        let Some(name_end) = after.find(|c: char| c.is_whitespace() || c == '(') else {
-            break;
-        };
-        let name = after[..name_end].trim();
-        let rest = after[name_end..].trim_start();
-        let Some(body) = paren_body(rest) else {
-            search = &after[1..];
-            continue;
-        };
-        if column_named_team(body) {
-            found.push(name.to_owned());
-        }
-        search = &after[1..];
-    }
-    // ALTER TABLE name ADD [COLUMN] team[_id]
-    let mut search = lower.as_str();
-    while let Some(at) = search.find("alter table") {
-        let after = &search[at + "alter table".len()..];
-        let after = after.trim_start();
-        let Some(name_end) = after.find(char::is_whitespace) else {
-            break;
-        };
-        let name = after[..name_end].trim();
-        let rest = &after[name_end..];
-        if rest.contains("add column team")
-            || rest.contains("add team")
-            || rest.contains("add column team_id")
-            || rest.contains("add team_id")
-        {
-            // Only count when the ADD is in this statement's vicinity (before next CREATE/ALTER).
-            let stmt = rest.split("create table").next().unwrap_or(rest);
-            let stmt = stmt.split("alter table").next().unwrap_or(stmt);
-            if stmt.contains("add column team")
-                || stmt.contains("add team")
-                || stmt.contains("add column team_id")
-                || stmt.contains("add team_id")
-            {
-                found.push(name.to_owned());
-            }
-        }
-        search = &after[1..];
-    }
-    found
-}
-
-fn paren_body(rest: &str) -> Option<&str> {
-    let start = rest.find('(')?;
-    let mut depth = 0usize;
-    for (i, c) in rest[start..].char_indices() {
-        match c {
-            '(' => depth += 1,
-            ')' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(&rest[start + 1..start + i]);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
-fn column_named_team(body: &str) -> bool {
-    for part in body.split(',') {
-        let col = part.split_whitespace().next().unwrap_or("");
-        if col == "team" || col == "team_id" {
-            return true;
-        }
-    }
-    false
-}
-
-fn where_has_team(sql: &str) -> bool {
-    let lower = sql.to_ascii_lowercase();
-    let Some(where_at) = lower.find(" where ") else {
-        // No WHERE at all (e.g. UPDATE t SET …) is unscoped.
-        return false;
-    };
-    let clause = &lower[where_at..];
-    // team as a column predicate: `team =`, `team=$`, `AND team`, `team_id`
-    clause.contains(" team ")
-        || clause.contains(" team=")
-        || clause.contains(".team ")
-        || clause.contains(".team=")
-        || clause.contains(" team_id ")
-        || clause.contains(" team_id=")
-        || clause.contains(".team_id ")
-        || clause.contains(".team_id=")
-}
-
 /// SQL string literals in `text` that are UPDATE/DELETE mutations, with kind and table.
 fn mutations(text: &str) -> Vec<(String, &'static str, String)> {
     let mut out = Vec::new();
@@ -231,32 +140,27 @@ fn mutations(text: &str) -> Vec<(String, &'static str, String)> {
         let mut from = 0usize;
         while from < lower.len() {
             let rest = &lower[from..];
-            let (kind, table_start, kind_len) = if let Some(at) = rest.find("update ") {
-                ("UPDATE", from + at + "update ".len(), at)
-            } else if let Some(at) = rest.find("delete from ") {
-                ("DELETE", from + at + "delete from ".len(), at)
-            } else {
-                break;
+            let upd = rest.find("update ");
+            let del = rest.find("delete from ");
+            let (kind, at, verb_len) = match (upd, del) {
+                (Some(u), Some(d)) if d < u => ("DELETE", d, "delete from ".len()),
+                (Some(u), _) => ("UPDATE", u, "update ".len()),
+                (None, Some(d)) => ("DELETE", d, "delete from ".len()),
+                (None, None) => break,
             };
-            // Advance past this occurrence's start so we do not re-find it.
-            let abs_kind = from + kind_len;
+            let abs_kind = from + at;
+            let table_start = abs_kind + verb_len;
             let table_slice = flat.get(table_start..).unwrap_or("");
-            let table = table_slice
-                .split(|c: char| c.is_whitespace() || c == '(')
-                .next()
-                .unwrap_or("")
-                .trim()
-                .to_ascii_lowercase();
-            if table.is_empty() || table == "as" {
+            let table = take_sql_name(&table_slice.to_ascii_lowercase())
+                .map(|(name, _)| name)
+                .unwrap_or_default();
+            if table.is_empty() || table == "as" || table == "only" {
                 from = abs_kind + 1;
                 continue;
             }
-            // Statement fragment from the verb through the rest of this string (or next mutation).
-            let stmt_start = abs_kind;
-            let stmt = flat.get(stmt_start..).unwrap_or("").to_owned();
-            let next = table_start + table.len();
+            let stmt = flat.get(abs_kind..).unwrap_or("").to_owned();
             out.push((stmt, kind, table));
-            from = next;
+            from = table_start + 1;
         }
     }
     out
@@ -266,130 +170,6 @@ fn flatten_sql(lit: &str) -> String {
     lit.replace("\\n", " ").replace('\n', " ").split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Adjacent Rust `"…"` literals joined (including `\` newline continuations between them).
-fn rust_string_literals(text: &str) -> Vec<String> {
-    let bytes = text.as_bytes();
-    let mut out = Vec::new();
-    let mut i = 0usize;
-    while i < bytes.len() {
-        let Some(&b'"') = bytes.get(i) else {
-            i += 1;
-            continue;
-        };
-        i += 1;
-        let mut buf = String::new();
-        loop {
-            while i < bytes.len() {
-                let Some(&c) = bytes.get(i) else {
-                    break;
-                };
-                if c == b'\\'
-                    && let Some(&next) = bytes.get(i + 1)
-                {
-                    buf.push(next as char);
-                    i += 2;
-                    continue;
-                }
-                if c == b'"' {
-                    i += 1;
-                    break;
-                }
-                buf.push(c as char);
-                i += 1;
-            }
-            // Skip whitespace / line continuations to a following string literal.
-            let mut j = i;
-            while let Some(&c) = bytes.get(j) {
-                match c {
-                    b' ' | b'\t' | b'\n' | b'\r' => j += 1,
-                    b'\\' if bytes.get(j + 1) == Some(&b'\n') => j += 2,
-                    _ => break,
-                }
-            }
-            if bytes.get(j) == Some(&b'"') {
-                i = j + 1;
-                continue;
-            }
-            out.push(buf);
-            break;
-        }
-    }
-    out
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::path::PathBuf;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    fn temp_dir(label: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "xtask-team-sql-{label}-{}-{}",
-            std::process::id(),
-            SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
-    fn write(root: &Path, rel: &str, text: &str) {
-        let path = root.join(rel);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
-    }
-
-    #[test]
-    fn unscoped_marketplace_backup_update_fails() {
-        let root = temp_dir("bad");
-        write(
-            &root,
-            "crates/adapters/postgres/migrations/0099_marketplace.sql",
-            "CREATE TABLE marketplace_backups (\n  id TEXT PRIMARY KEY,\n  team TEXT NOT NULL,\n  bytes BIGINT\n);\n",
-        );
-        write(
-            &root,
-            "crates/adapters/postgres/src/marketplace_backups.rs",
-            "fn complete() {\n    let _ = sqlx::query(\"UPDATE marketplace_backups SET bytes = $2 WHERE id = $1\");\n}\n",
-        );
-        let found = shape(&root);
-        assert_eq!(found.len(), 1, "{found:?}");
-        assert!(found[0].contains("marketplace_backups"), "{found:?}");
-        assert!(found[0].contains("team"), "{found:?}");
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn team_scoped_marketplace_backup_update_passes() {
-        let root = temp_dir("good");
-        write(
-            &root,
-            "crates/adapters/postgres/migrations/0099_marketplace.sql",
-            "CREATE TABLE marketplace_backups (\n  id TEXT PRIMARY KEY,\n  team TEXT NOT NULL,\n  bytes BIGINT\n);\n",
-        );
-        write(
-            &root,
-            "crates/adapters/postgres/src/marketplace_backups.rs",
-            "fn complete() {\n    let _ = sqlx::query(\n        \"UPDATE marketplace_backups SET bytes = $3 WHERE id = $1 AND team = $2\"\n    );\n}\n",
-        );
-        let found = shape(&root);
-        assert!(found.is_empty(), "{found:?}");
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn parses_team_column_from_create_table() {
-        let sql = "CREATE TABLE marketplace_backups (\n  id TEXT PRIMARY KEY,\n  team TEXT NOT NULL\n);\n\
-                   CREATE TABLE other (id TEXT);\n";
-        let tables = tables_with_team_column(sql);
-        assert_eq!(tables, vec!["marketplace_backups".to_owned()]);
-    }
-
-    #[test]
-    fn where_detects_team_predicate() {
-        assert!(where_has_team("UPDATE t SET x = 1 WHERE id = $1 AND team = $2"));
-        assert!(where_has_team("DELETE FROM t WHERE team_id = $1"));
-        assert!(!where_has_team("UPDATE marketplace_backups SET bytes = $2 WHERE id = $1"));
-        assert!(!where_has_team("UPDATE t SET x = 1"));
-    }
-}
+#[path = "team_sql_tests.rs"]
+mod tests;
