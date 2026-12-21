@@ -1,5 +1,5 @@
 //! Static gate: production code must never bare-kill pasta (or pasta.avx2) out from under live containers.
-//! That was the v0.1.8 outage: `pkill -x pasta` severed port forwarding and left apps unreachable (decision 0206).
+//! That was the v0.1.8 outage: `pkill -x pasta` severed port forwarding and left apps unreachable (decision 0207).
 
 use std::path::Path;
 
@@ -13,7 +13,7 @@ pub(crate) fn shape(root: &Path, files: &[String]) -> Vec<String> {
             let code_line = line.split("//").next().unwrap_or_default();
             if pasta_process_kill(file, code_line) {
                 problems.push(format!(
-                    "{file}:{}: bare kill of pasta under live containers is forbidden (decision 0206): restart \
+                    "{file}:{}: bare kill of pasta under live containers is forbidden (decision 0207): restart \
                      each affected container through the runtime instead of `pkill`/`killall` pasta",
                     number + 1
                 ));
@@ -89,7 +89,7 @@ mod tests {
         .unwrap();
         let found = shape(&root, &[file.to_owned()]);
         assert_eq!(found.len(), 1, "{found:?}");
-        assert!(found[0].contains("decision 0206"), "{found:?}");
+        assert!(found[0].contains("decision 0207"), "{found:?}");
         let _ = std::fs::remove_dir_all(&root);
     }
 }

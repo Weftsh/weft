@@ -14,7 +14,7 @@ use weft_domain::{AppLimits, RepoRef, RepoToken};
 use weft_ports::{Fetched, ProcessSpec, ProcessStatus, Runtime, RuntimeError, Source, SourceError, Usage};
 
 /// Features harness over `ProcessRuntime`. `FakeImageBuilder` exports a host-runnable rootfs (decision 0077);
-/// production `ProcessRuntime` refuses `ProcessSpec.image` (decision 0206), so this stand-in clears that marker
+/// production `ProcessRuntime` refuses `ProcessSpec.image` (decision 0207), so this stand-in clears that marker
 /// and runs the image command in the exported rootfs working directory — never in production agent code.
 struct FeaturesRuntime<R>(R);
 

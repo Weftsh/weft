@@ -18,7 +18,7 @@ use crate::config::{Config, RuntimeChoice};
 type Held = Box<dyn Runtime + Send + Sync>;
 
 /// How long the agent waits for a runtime service starting beside it (covers a pasta package upgrade on
-/// weft-runtime start, decision 0206).
+/// weft-runtime start, decision 0207).
 const SERVICE_WAIT: Duration = crate::runtimes::PASTA_WAIT;
 
 /// What apps run in: `own`, the runtime the agent picked, or the runtime service its unit names
@@ -44,7 +44,7 @@ pub(crate) fn split(config: &Config, own: Held) -> std::io::Result<Held> {
                     return Err(std::io::Error::other(format!(
                         "refusing to run without the runtime service at {}: this server already has containers \
                          there, and falling back would leave them orphaned or run Dockerfile images on the host \
-                         (decision 0206): {error}",
+                         (decision 0207): {error}",
                         socket.display()
                     )));
                 }

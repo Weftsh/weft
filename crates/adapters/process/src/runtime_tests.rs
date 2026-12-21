@@ -230,7 +230,7 @@ fn refuses_a_dockerfile_image_instead_of_running_its_entrypoint_on_the_host() {
     let err = runtime.start(&image).unwrap_err();
     let said = err.to_string();
     assert!(said.contains("Dockerfile image"), "{said}");
-    assert!(said.contains("decision 0206"), "{said}");
+    assert!(said.contains("decision 0207"), "{said}");
     assert!(!said.contains("not found"), "must refuse before spawning sh -c");
 }
 

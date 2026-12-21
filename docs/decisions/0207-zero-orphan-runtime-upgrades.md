@@ -1,4 +1,4 @@
-# 0206: Zero-orphan runtime upgrades (no silent ProcessRuntime fallback)
+# 0207: Zero-orphan runtime upgrades (no silent ProcessRuntime fallback)
 
 Date: 2026-12-21. Status: accepted.
 
@@ -25,7 +25,7 @@ and how does every future agent/runtime upgrade keep customer apps reachable?
   must wait for pasta / `weft-runtime` (up to ~90s) and then fail loud — not start apps as host processes.
   The same refusal applies when the runtime socket never answers but containers already live there.
 - **`ProcessRuntime` refuses `ProcessSpec.image`.** A Dockerfile/OCI app must never run as `sh -c` on the host.
-  Starting one returns a clear error naming decision 0206, so `docker-entrypoint.sh: not found` cannot recur
+  Starting one returns a clear error naming decision 0207, so `docker-entrypoint.sh: not found` cannot recur
   from a silent fallback. Cucumber features that need a Dockerfile end-to-end use a harness stand-in over
   `FakeImageBuilder`'s host-runnable rootfs; that stand-in is not production agent code.
 - **Pasta readiness failures are not cached.** A non-root agent may race `weft-runtime`'s package upgrade; a

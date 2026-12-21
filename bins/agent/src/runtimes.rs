@@ -9,7 +9,7 @@
 //! running is stopped, so no app runs twice.
 //!
 //! A server that already runs containers must never fall back to plain processes when pasta or weft-runtime is
-//! mid-upgrade: that ran Dockerfile ENTRYPOINTs on the host in v0.1.8 (decision 0206).
+//! mid-upgrade: that ran Dockerfile ENTRYPOINTs on the host in v0.1.8 (decision 0207).
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -21,7 +21,7 @@ use weft_ports::{CommandRunner, ImageBuilder, Runtime};
 
 use crate::config::{Config, RuntimeChoice};
 
-/// How long the agent waits for pasta / weft-runtime to finish an upgrade before giving up (decision 0206).
+/// How long the agent waits for pasta / weft-runtime to finish an upgrade before giving up (decision 0207).
 pub(crate) const PASTA_WAIT: Duration = Duration::from_secs(90);
 
 /// Where every container's cgroup is made, under each hierarchy.
@@ -216,7 +216,7 @@ fn pick(config: &Config) -> std::io::Result<Picked> {
 }
 
 /// `WEFT_RUNTIME` unset: plain processes only on a server that has never held containers. One that already has
-/// them must keep containers — falling back ran image ENTRYPOINTs on the host (decision 0206).
+/// them must keep containers — falling back ran image ENTRYPOINTs on the host (decision 0207).
 fn either_plain_or_refuse(
     processes: &Path,
     runc: &Path,
@@ -228,7 +228,7 @@ fn either_plain_or_refuse(
         return Err(std::io::Error::other(format!(
             "refusing to fall back to plain processes: this server already has containers, and running a \
              Dockerfile image as `sh -c` on the host would fail (docker-entrypoint.sh: not found). Fix pasta / \
-             weft-runtime first: {error} (decision 0206)"
+             weft-runtime first: {error} (decision 0207)"
         )));
     }
     eprintln!("apps run as plain processes of the agent's user, isolated from nothing: {error}");
@@ -257,7 +257,7 @@ fn runtime_home() -> std::path::PathBuf {
         .unwrap_or_else(|| std::path::PathBuf::from("/var/lib/weft-runtime"))
 }
 
-/// Errors that mean pasta or weft-runtime is still mid-upgrade: wait and try again (decision 0206).
+/// Errors that mean pasta or weft-runtime is still mid-upgrade: wait and try again (decision 0207).
 fn waiting_for_pasta(error: &std::io::Error) -> bool {
     let said = error.to_string();
     said.contains("SO_KEEPALIVE")
@@ -329,6 +329,6 @@ mod tests {
             panic!("must refuse plain fallback when containers exist");
         };
         assert!(err.to_string().contains("refusing to fall back"), "{err}");
-        assert!(err.to_string().contains("decision 0206"), "{err}");
+        assert!(err.to_string().contains("decision 0207"), "{err}");
     }
 }

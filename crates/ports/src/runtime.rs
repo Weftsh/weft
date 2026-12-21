@@ -29,7 +29,7 @@ pub struct ProcessSpec {
     pub limits: AppLimits,
     /// An app built from a Dockerfile (decision 0077). A runtime with containers runs the image itself: its own
     /// root, command and network. A plain-process runtime refuses to start it: an image's ENTRYPOINT must never run
-    /// as a host shell command (decision 0206).
+    /// as a host shell command (decision 0207).
     pub image: Option<ImageProcess>,
     /// The folders of the runtime its build ran on (decision 0090), each `bin` first on its `PATH`, in order: a
     /// runtime with containers shows them read-only, at the paths they have on the server.

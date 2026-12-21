@@ -23,7 +23,7 @@ mod version;
 
 /// Upgrades pasta when this process is root on Ubuntu 24.04, then refuses any pasta still too old for TCP
 /// keep-alives (decision 0202). Called when the runtime service starts and before each new network.
-/// Ok(true) when this call installed a newer package; live pasta processes are never killed (decision 0206).
+/// Ok(true) when this call installed a newer package; live pasta processes are never killed (decision 0207).
 pub(crate) fn ensure_keeps_tcp_alive() -> Result<bool, String> {
     version::keeps_tcp_alive()
 }

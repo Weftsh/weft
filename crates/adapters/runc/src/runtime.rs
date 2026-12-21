@@ -62,7 +62,7 @@ impl RuncRuntime {
         std::fs::create_dir_all(dir.join("bundles"))?;
         let host = Host::probe(&dir);
         // Root agent (no weft-runtime): upgrade pasta before taking apps over (decision 0202). Live pasta is left
-        // running; take_over restarts each container whose binary was replaced (decision 0206).
+        // running; take_over restarts each container whose binary was replaced (decision 0207).
         if host.root {
             let _upgraded = crate::network::ensure_keeps_tcp_alive().map_err(std::io::Error::other)?;
         }
@@ -133,14 +133,14 @@ impl RuncRuntime {
     /// Takes over what an earlier runtime here recorded, held to its limits and its network refusing what a network made
     /// now refuses (`network::refuse_again`); a container it did not record is removed. A container whose pasta still
     /// maps a replaced binary (package upgraded under it) is stopped cleanly so the agent starts it again with the new
-    /// pasta — never a bare `pkill` of every pasta at once (decision 0206).
+    /// pasta — never a bare `pkill` of every pasta at once (decision 0207).
     fn take_over(&self) {
         for id in self.list().unwrap_or_default().into_keys() {
             if self.record(&id).exists() && delegation::held(self, &id) {
                 if network::pasta_binary_replaced(&self.bundle(&id)) {
                     eprintln!(
                         "{id}: pasta was upgraded under it; stopping so it starts again with the new binary \
-                         (decision 0206)"
+                         (decision 0207)"
                     );
                     drop(self.halt(&id));
                     continue;

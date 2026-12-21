@@ -48,7 +48,7 @@ fn effective_uid() -> Option<u32> {
 }
 
 /// When pasta is already new enough, Ok(false). When it is old on Ubuntu 24.04 and this process is root, installs the
-/// pinned package and Ok(true). Live pasta processes are left alone: killing them orphans containers (decision 0206).
+/// pinned package and Ok(true). Live pasta processes are left alone: killing them orphans containers (decision 0207).
 /// The runtime then restarts each container whose pasta still maps the replaced binary. Otherwise Err with why.
 pub(crate) fn ensure(host: &Host) -> Result<bool, String> {
     let line = version_line(&host.path)?;
@@ -89,7 +89,7 @@ pub(crate) fn ensure(host: &Host) -> Result<bool, String> {
         return Err(format!("pasta is still too old after installing {deb} ({after})"));
     }
     // Do not pkill pasta: that severs port forwarding while leaving container processes unreachable. Each
-    // container whose pasta still maps the replaced binary is restarted by the runtime (decision 0206).
+    // container whose pasta still maps the replaced binary is restarted by the runtime (decision 0207).
     Ok(true)
 }
 
@@ -98,7 +98,7 @@ fn too_old(line: &str, why: &str) -> String {
         "pasta {line} drops idle TCP connections that use SO_KEEPALIVE (~10 s after the first probe): need \
          git{SINCE} or later (decision 0202). {why}. On Ubuntu 24.04 the weft-runtime service upgrades pasta when \
          the agent moves to a release that includes this check; or re-run `weft servers install`, then let the \
-         agent restart each app whose pasta still maps the old binary (decision 0206)"
+         agent restart each app whose pasta still maps the old binary (decision 0207)"
     )
 }
 
@@ -170,7 +170,7 @@ fn tempfile_dir() -> std::io::Result<PathBuf> {
 
 /// Whether this container's pasta still maps a binary the package manager has replaced: `/proc/<pid>/exe` then ends
 /// with ` (deleted)`. After a pasta package upgrade the runtime restarts those containers one by one so each gets the
-/// new binary, instead of a bare `pkill` that orphans every app at once (decision 0206).
+/// new binary, instead of a bare `pkill` that orphans every app at once (decision 0207).
 pub(crate) fn pasta_binary_replaced(bundle: &Path) -> bool {
     let Some(kept) = fs::read_to_string(bundle.join(PASTA)).ok() else {
         return false;
@@ -249,7 +249,7 @@ mod tests {
         for name in ["curl", "sha256sum"] {
             fs::set_permissions(root.join("bin").join(name), fs::Permissions::from_mode(0o755)).unwrap();
         }
-        // A trap: an upgrade must never call pkill (decision 0206). Writing here fails the regression.
+        // A trap: an upgrade must never call pkill (decision 0207). Writing here fails the regression.
         fs::write(
             root.join("bin/pkill"),
             format!("#!/bin/sh\necho \"$*\" >> '{}'\nexit 0\n", pkill_log.display()),
@@ -284,7 +284,7 @@ mod tests {
         assert_eq!(ensure(&host), Ok(true), "upgrade must succeed");
         let installed = fs::read_to_string(&noted).unwrap();
         assert!(installed.contains("passt_0.0~git20260120.386b5f5-1_amd64.deb"), "{installed}");
-        assert!(!pkill.exists(), "must not pkill pasta under live containers (decision 0206)");
+        assert!(!pkill.exists(), "must not pkill pasta under live containers (decision 0207)");
     }
 
     #[test]
@@ -311,7 +311,7 @@ mod tests {
     }
 
     /// A live pasta-shaped process must survive `ensure`: the v0.1.8 outage killed every pasta under running
-    /// containers with `pkill -x pasta`, leaving apps unreachable (decision 0206).
+    /// containers with `pkill -x pasta`, leaving apps unreachable (decision 0207).
     #[test]
     fn upgrading_pasta_leaves_a_live_pasta_process_running() {
         use std::process::{Command, Stdio};
