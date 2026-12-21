@@ -223,6 +223,26 @@ pub async fn an_alert_is_not_handed_out_before_it_was_raised(store: &(impl Activ
     assert_eq!(store.claim_alerts(at(10), LEASE, 10).await.unwrap().len(), 1);
 }
 
+pub async fn a_deferred_alert_is_due_at_its_time_and_withdrawn_while_unsent(
+    store: &(impl ActivityStore + AlertStore),
+) {
+    confirmed(store, &ours(), "ops@example.com").await;
+    store.enqueue_alert(entry(&ours(), 2, "srv_1 went offline"), at(5)).await.unwrap();
+    assert!(store.claim_alerts(at(4), LEASE, 10).await.unwrap().is_empty());
+    assert_eq!(store.recent(&ours(), 10).await.unwrap().len(), 0, "enqueue writes the outbox alone");
+    assert_eq!(store.withdraw_unsent(&ours(), "srv_1 went offline").await.unwrap(), 1);
+    assert!(store.claim_alerts(at(6), LEASE, 10).await.unwrap().is_empty());
+}
+
+pub async fn notes_when_a_connection_incident_was_mailed(store: &(impl ActivityStore + AlertStore)) {
+    assert_eq!(store.last_incident(&ours(), "server:srv_1").await.unwrap(), None);
+    store.note_incident(&ours(), "server:srv_1", at(3)).await.unwrap();
+    assert_eq!(store.last_incident(&ours(), "server:srv_1").await.unwrap(), Some(at(3)));
+    store.note_incident(&ours(), "server:srv_1", at(8)).await.unwrap();
+    assert_eq!(store.last_incident(&ours(), "server:srv_1").await.unwrap(), Some(at(8)));
+    assert_eq!(store.last_incident(&team("team_b"), "server:srv_1").await.unwrap(), None);
+}
+
 #[macro_export]
 macro_rules! alert_store_contract {
     (async $make:expr, $run:path) => {
@@ -259,6 +279,8 @@ macro_rules! __alert_store_cases {
             an_ended_alert_is_claimed_no_more,
             a_retry_waits_until_its_time,
             hands_out_the_oldest_alerts_first_up_to_its_limit,
-            an_alert_is_not_handed_out_before_it_was_raised);
+            an_alert_is_not_handed_out_before_it_was_raised,
+            a_deferred_alert_is_due_at_its_time_and_withdrawn_while_unsent,
+            notes_when_a_connection_incident_was_mailed);
     };
 }
