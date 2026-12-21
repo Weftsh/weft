@@ -5,6 +5,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+## 0.1.8 (2026-12-21)
+
 ### Referrals
 
 - Personal referral short links (`https://weft.sh/r/<code>`) redirect through weft.sh's Caddyfile
