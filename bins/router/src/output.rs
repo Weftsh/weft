@@ -4,14 +4,13 @@
 //! its say (`middleware`). The routes' transforms of headers are applied on the way (`transforms`, decision 0149), and
 //! their conditions read the request's host and headers (decision 0150).
 
-use axum::extract::Request;
-use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
+use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use weft_domain::{OutputOutcome, OutputResolution, OutputRoutes, OutputStep, Seen, Transform};
 
+use crate::admitted::Admitted;
 use crate::files;
 use crate::middleware::{self, Said};
-use crate::names::FUNCTION_HEADER;
 use crate::proxy::plain as text;
 use crate::serve::{Target, not_found, put_headers};
 use crate::transforms;
@@ -20,9 +19,8 @@ use crate::transforms;
 pub(crate) async fn answer(
     target: &Target<'_>,
     routes: &OutputRoutes,
-    mut request: Request,
+    mut request: Admitted,
 ) -> (Response, Vec<(String, String)>) {
-    request.headers_mut().remove(FUNCTION_HEADER);
     let site = target.site;
     // Only GET and HEAD are answered from a file; anything else goes on to the functions.
     let readable = matches!(*request.method(), Method::GET | Method::HEAD);
@@ -30,7 +28,7 @@ pub(crate) async fn answer(
     let method = request.method().as_str().to_owned();
     let asked =
         request.uri().path_and_query().map_or_else(|| request.uri().path().to_owned(), ToString::to_string);
-    let seen = Seen { host: target.host.to_ascii_lowercase(), headers: seen_headers(request.headers()) };
+    let seen = Seen { host: target.host.to_ascii_lowercase(), headers: request.readable() };
     let (mut step, mut added) = (routes.begin_seen(&method, &asked, seen, exists), Vec::new());
     let resolution = loop {
         let (function, mut walk) = match step {
@@ -45,7 +43,7 @@ pub(crate) async fn answer(
             Said::Answered(response) => return finished(response, added, &walk.response_transforms()),
             Said::GoOn { rewrite, headers } => {
                 added.extend(headers);
-                walk.seen_again(seen_headers(request.headers()));
+                walk.seen_again(request.readable());
                 step = routes.resume(walk, &method, rewrite.as_deref(), exists);
             }
         }
@@ -84,15 +82,6 @@ pub(crate) async fn answer(
         }
     };
     finished(response, added, &transforms)
-}
-
-/// What the routes' conditions read of the request's headers (decision 0150): all but those the router puts there.
-fn seen_headers(headers: &HeaderMap) -> Vec<(String, String)> {
-    let header = |(name, value): (&HeaderName, &HeaderValue)| {
-        let value = String::from_utf8_lossy(value.as_bytes()).into_owned();
-        Some((name.as_str().to_owned(), value)).filter(|(name, _)| !transforms::owned(name))
-    };
-    headers.iter().filter_map(header).collect()
 }
 
 /// `response` with the routes' headers on it, then their transforms of it.

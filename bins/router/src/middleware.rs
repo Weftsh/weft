@@ -5,18 +5,17 @@
 //! - `x-middleware-next: 1`: go on as the request was.
 //! - `x-middleware-rewrite: <url>`: go on at that path and query, on this site.
 //! - `x-middleware-override-headers: a,b` with `x-middleware-request-a: ...`: the request goes on with just
-//!   those headers (the host and what the router adds itself are kept).
+//!   those headers (the host is kept, and what the router says itself is said whatever they hold: `admitted`).
 //! - anything else: its answer is the visitor's (a redirect, a refusal, a page).
 //!
 //! Its other headers (`set-cookie`, its own) go on the final answer when it says to go on.
 
-use axum::body::Body;
-use axum::extract::Request;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::Response;
 
+use crate::admitted::Admitted;
 use crate::names::{
-    FUNCTION_HEADER, MIDDLEWARE, MIDDLEWARE_NEXT, MIDDLEWARE_OVERRIDE, MIDDLEWARE_REQUEST, MIDDLEWARE_REWRITE,
+    self, MIDDLEWARE, MIDDLEWARE_NEXT, MIDDLEWARE_OVERRIDE, MIDDLEWARE_REQUEST, MIDDLEWARE_REWRITE, Whose,
 };
 use crate::proxy::plain as text;
 use crate::serve::Target;
@@ -43,22 +42,15 @@ pub(crate) enum Said {
 
 /// Calls `function` with `request` as the visitor sent it, but with no body, which stays for where the request
 /// goes next; the request's headers are changed as the middleware asks.
-pub(crate) async fn call(target: &Target<'_>, function: &str, request: &mut Request) -> Said {
+pub(crate) async fn call(target: &Target<'_>, function: &str, request: &mut Admitted) -> Said {
     let Ok(name) = HeaderValue::try_from(function) else {
         return Said::Answered(text(
             StatusCode::BAD_GATEWAY,
             "This build names middleware the router cannot call.",
         ));
     };
-    let mut asked = Request::new(Body::empty());
-    *asked.method_mut() = request.method().clone();
-    *asked.uri_mut() = request.uri().clone();
-    *asked.headers_mut() = request.headers().clone();
-    asked.headers_mut().insert(FUNCTION_HEADER, name);
-    if let Some(visitor) = request.extensions().get::<crate::firewall::Visitor>() {
-        asked.extensions_mut().insert(*visitor);
-    }
     let uri = request.uri().clone();
+    let asked = request.head().request(request.method().clone(), uri.clone()).calling(name);
     let answer = target.to_app(uri.path(), uri.query(), asked).await;
     let headers = answer.headers();
     let rewrite = headers.get(MIDDLEWARE_REWRITE).and_then(|v| v.to_str().ok()).map(str::to_owned);
@@ -114,7 +106,8 @@ fn override_headers(said: &HeaderMap, request: &mut HeaderMap) {
         });
     if let Some(listed) = &listed {
         let kept = |name: &str| {
-            listed.iter().any(|l| l == name) || name == "host" || name.starts_with("x-forwarded-")
+            let said = matches!(names::whose(name), Some(Whose::Router | Whose::Proxy));
+            listed.iter().any(|l| l == name) || name == "host" || said
         };
         let gone: Vec<HeaderName> = request.keys().filter(|name| !kept(name.as_str())).cloned().collect();
         for name in gone {

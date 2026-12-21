@@ -19,7 +19,6 @@ use crate::forward::Sender;
 use crate::https::Secure;
 use crate::names::{HOP_CALLER, HOP_PROTO, HOP_VISITOR};
 use crate::peers;
-use crate::proxy::Via;
 use crate::state::RouterState;
 
 /// A connection to another of the team's routers, for visitors' requests.
@@ -64,7 +63,7 @@ pub(crate) async fn send_on(connected: Connected, host: &str, mut request: Reque
         let proto = HeaderValue::from_static(if secure { "https" } else { "http" });
         request.headers_mut().insert(HOP_PROTO, proto);
     }
-    crate::moving::send_on(Via::Router(connected.sender), host, request).await
+    crate::moving::send_on(connected.sender, host, request).await
 }
 
 /// A visitor's request another of the team's routers sent over the channel, as this router takes it.

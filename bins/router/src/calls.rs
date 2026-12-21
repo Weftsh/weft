@@ -11,7 +11,7 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 
 use axum::extract::Request;
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
 use weft_contracts::{
     CallerClaims, Calls, HostRoute, InternalApp, RouteEnvironment, RoutingTable, Upstreams,
@@ -45,16 +45,8 @@ pub(crate) struct Caller {
 #[derive(Debug, Clone)]
 pub(crate) struct Internal {
     pub(crate) label: String,
-    header: Option<HeaderValue>,
-}
-
-impl Internal {
-    /// Puts on the caller header the server signed, once whatever the caller sent is gone.
-    pub(crate) fn tell(self, headers: &mut HeaderMap) {
-        if let Some(value) = self.header {
-            headers.insert(weft_contracts::CALLER_HEADER, value);
-        }
-    }
+    /// The caller header the server signed; none while it cannot sign one.
+    pub(crate) header: Option<HeaderValue>,
 }
 
 /// Where a call goes: the deployment that called, which side of the target it reaches, and the host it is served at.

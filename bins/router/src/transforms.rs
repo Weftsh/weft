@@ -4,10 +4,9 @@
 //! connection are never reached: a transform cannot forge the one or split the other.
 
 use axum::http::{HeaderMap, HeaderName, HeaderValue};
-use weft_contracts::IDENTITY_HEADER;
 use weft_domain::{Transform, TransformOp, TransformScope};
 
-use crate::names::FUNCTION_HEADER;
+use crate::names::{self, Whose};
 
 /// Headers that say where one message ends and the next begins, or how the connection is used.
 const FRAMING: [&str; 8] = [
@@ -21,9 +20,9 @@ const FRAMING: [&str; 8] = [
     "proxy-connection",
 ];
 
-/// Whether the router itself puts header `name` on a request.
-pub(crate) fn owned(name: &str) -> bool {
-    [IDENTITY_HEADER, FUNCTION_HEADER].iter().any(|own| own.eq_ignore_ascii_case(name))
+/// Whether header `name` is Weft's own, which only the router puts on a request, once the routes have had their say.
+fn owned(name: &str) -> bool {
+    names::whose(name) == Some(Whose::Weft)
 }
 
 /// Applies the request's transforms among `transforms`, in order.

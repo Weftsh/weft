@@ -176,7 +176,7 @@ fn an_app_is_sent_weft_cookies_by_neither_name() {
     let sent = "theme=dark; __Host-weft_preview=g~v; weft_preview=x; __Host-weft_pending=v; __Host-weft_share=s; \
                 __Host-weft_bypass=t; weft_bypass=t; __Host-weft_previewer=kept; __Host-id=1";
     headers.insert("cookie", sent.parse().unwrap());
-    crate::preview::strip_credentials(&mut headers);
+    crate::admitted::strip_credentials(&mut headers);
     assert_eq!(headers["cookie"], "theme=dark; __Host-weft_previewer=kept; __Host-id=1");
 }
 
@@ -194,7 +194,7 @@ async fn a_cookie_that_is_not_ascii_takes_no_other_with_it() {
     let sent = b"name=J\xf6rg; __Host-weft_bypass=t; theme=dark; weft_smoke=g";
     let mut headers = HeaderMap::new();
     headers.insert("cookie", HeaderValue::from_bytes(sent).unwrap());
-    crate::preview::strip_credentials(&mut headers);
+    crate::admitted::strip_credentials(&mut headers);
     assert_eq!(headers["cookie"].as_bytes(), b"name=J\xf6rg; theme=dark", "the app's own, byte for byte");
     let pair = |name: &str, value: &str| (name.to_owned(), value.to_owned());
     let read = crate::cookies::readable(&headers);

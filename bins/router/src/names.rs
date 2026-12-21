@@ -134,3 +134,7 @@ pub(crate) fn whose(name: &str) -> Option<Whose> {
     let whole = NAMED.iter().find(|(named, _)| *named == name);
     whole.or_else(|| BEGINNING.iter().find(|(start, _)| name.starts_with(start))).map(|(_, whose)| *whose)
 }
+
+#[cfg(test)]
+#[path = "names_tests.rs"]
+mod tests;

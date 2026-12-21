@@ -354,9 +354,3 @@ fn take_grant(
     let cleared = set_cookie(state, PENDING_COOKIE, "", 0);
     Some((redirect(&path, &[session, cleared]), grant.login))
 }
-
-/// The request without what opens a preview, which is no business of the app's.
-pub(crate) fn strip_credentials(headers: &mut HeaderMap) {
-    crate::cookies::take_ours(headers);
-    headers.remove(BYPASS_HEADER);
-}

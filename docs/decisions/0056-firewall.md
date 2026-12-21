@@ -29,11 +29,15 @@ how? The router may sit behind a proxy (Cloudflare's, a load balancer), so whose
   in whole seconds. Both are counted in the app's metrics as 4xx (decision 0054). Weft's uptime check (decision
   0055) meets the same firewall, and any answer under 500 counts as up, so a firewall never makes production read
   as down.
+  Changed 21 December 2026: a WebSocket is the one switch of protocol the router makes, so nothing reaches an app in a
+  tunnel past these rules.
 - **The visitor's address is the connection's**, never a header a visitor can write. A server whose router sits
   behind a proxy says so with `WEFT_TRUSTED_PROXIES` (CIDR ranges, comma-separated): from a peer in one of them,
   the visitor is the rightmost `X-Forwarded-For` address that is not itself a trusted proxy. The router then
   forwards that address to the app as `X-Forwarded-For`, replacing whatever the visitor sent. An IPv4 visitor
   seen on a dual-stack socket (`::ffff:203.0.113.7`) is read as IPv4.
+  Changed 21 December 2026: the app is told it as `X-Real-IP` and `X-Vercel-Forwarded-For` too, which reached it as the
+  visitor wrote them, and is sent no other header an address is read from (decision DRAFT-what-an-app-is-told-of-a-request).
 - **The server's own requests pass**: the agent's crons go through the router (decision 0021) carrying a key
   the agent writes beside the builds, where no app can read it, and the router lets a request from the server
   itself with that key past the firewall, and past sign-in where production asks for it (decision 0059's access
