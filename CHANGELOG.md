@@ -5,6 +5,19 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Marketing site
+
+- VPS sizing calculator at `/tools/vps-size`: framework, productions, previews, bandwidth and managed DB →
+  recommended DigitalOcean droplet, Weft hosted cost, and a downloadable stack card. Keyless
+  `POST /api/tools/vps-size` (decision 0211).
+- Custom-domain / SSL / CAA readiness at `/tools/domain-check`: the DNS and CAA records Weft expects, as advice
+  only — never probes your host. Keyless `POST /api/tools/domain-check` (decision 0211).
+- Next.js standalone Dockerfile generator at `/tools/nextjs-dockerfile`: multi-stage Dockerfile plus
+  `next.config` snippet. Keyless `POST /api/tools/nextjs-dockerfile` (decision 0211).
+- Deployed with Weft badge at `/badge.svg` and `/tools/badge` (Markdown and HTML copy helpers).
+- `/llms.txt` documents every keyless tool API; PostHog events tag `source: agent-api | web-widget` and
+  `user_agent`.
+
 ### Platform
 
 - Custom domains no longer burn Let's Encrypt's failed-validation quota while DNS still points at another host

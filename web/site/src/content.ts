@@ -1,6 +1,8 @@
 // Every word the site says, in one place, from the PRD's "Marketing site" section and the mockups canvas
 // (Marketing site page). One call to action, the same words everywhere: change it here, nowhere else.
 
+import { TOOL_PAGES } from "./content-tools";
+
 /** The one primary call to action. */
 export const CTA_LABEL = "Deploy with GitHub";
 /** Beside every primary call to action. */
@@ -70,24 +72,7 @@ export const PAGES = {
     description:
       "Run Weft's control plane on a server of your own with one command, then add GitHub sign-in, DNS, email alerts and updates as you need them.",
   },
-  tools: {
-    path: "/tools",
-    title: "Tools: calculators and agent APIs · Weft",
-    description:
-      "Keyless micro-tools for Weft: compare a Vercel Pro bill to Weft on DigitalOcean, and check vercel.json compatibility.",
-  },
-  vercelCalculator: {
-    path: "/tools/vercel-calculator",
-    title: "Vercel bill → Weft savings calculator · Weft",
-    description:
-      "Compare Vercel Pro seats and overages to Weft at $5/mo plus DigitalOcean droplets at cost. Share a PNG receipt.",
-  },
-  vercelJsonCheck: {
-    path: "/tools/vercel-json-check",
-    title: "vercel.json compatibility checker · Weft",
-    description:
-      "Paste a vercel.json and see which keys Weft supports, maps, warns on, or still ignores — same map as the deploy parser.",
-  },
+  ...TOOL_PAGES,
 } satisfies Record<string, Page>;
 
 export const NAV = [

@@ -1,11 +1,18 @@
 //! Keyless marketing tools on weft.sh (`POST /api/tools/*`), served by this control plane and
 //! proxied from Caddy on the marketing host. No credential; CORS open; IP rate-limited.
 
+mod dockerfile_gen;
+mod domain_advice;
+mod domain_check;
+mod nextjs_dockerfile;
 mod rate_limit;
 mod savings_calc;
 mod savings_rates;
 mod vercel_json;
 mod vercel_savings;
+mod vps_calc;
+mod vps_rates;
+mod vps_size;
 
 use axum::Router;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
@@ -17,6 +24,9 @@ use crate::state::{AppState, Stores};
 
 pub(super) const VERCEL_JSON_CHECK: &str = "/api/tools/vercel-json-check";
 pub(super) const VERCEL_SAVINGS: &str = "/api/tools/vercel-savings";
+pub(super) const VPS_SIZE: &str = "/api/tools/vps-size";
+pub(super) const DOMAIN_CHECK: &str = "/api/tools/domain-check";
+pub(super) const NEXTJS_DOCKERFILE: &str = "/api/tools/nextjs-dockerfile";
 
 const ALLOW_HEADERS: &str = "content-type, x-weft-tool-source";
 
@@ -34,6 +44,24 @@ pub(super) fn routes<S: Stores>() -> Router<AppState<S>> {
             post(vercel_savings::calculate::<S>)
                 .options(preflight)
                 .layer(axum::extract::DefaultBodyLimit::max(vercel_savings::LARGEST_BODY)),
+        )
+        .route(
+            VPS_SIZE,
+            post(vps_size::size::<S>)
+                .options(preflight)
+                .layer(axum::extract::DefaultBodyLimit::max(vps_size::LARGEST_BODY)),
+        )
+        .route(
+            DOMAIN_CHECK,
+            post(domain_check::check::<S>)
+                .options(preflight)
+                .layer(axum::extract::DefaultBodyLimit::max(domain_check::LARGEST_BODY)),
+        )
+        .route(
+            NEXTJS_DOCKERFILE,
+            post(nextjs_dockerfile::generate_handler::<S>)
+                .options(preflight)
+                .layer(axum::extract::DefaultBodyLimit::max(nextjs_dockerfile::LARGEST_BODY)),
         )
 }
 
@@ -107,3 +135,15 @@ mod vercel_json_tests;
 #[cfg(test)]
 #[path = "vercel_savings_tests.rs"]
 mod vercel_savings_tests;
+
+#[cfg(test)]
+#[path = "vps_size_tests.rs"]
+mod vps_size_tests;
+
+#[cfg(test)]
+#[path = "domain_check_tests.rs"]
+mod domain_check_tests;
+
+#[cfg(test)]
+#[path = "nextjs_dockerfile_tests.rs"]
+mod nextjs_dockerfile_tests;

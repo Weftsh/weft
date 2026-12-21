@@ -32,6 +32,12 @@ When("a visitor opens each marketing and tools page under the guardrails", async
     if (path.startsWith("/tools/vercel-calculator")) {
       await expect(page.locator("#calc-compare")).toBeVisible({ timeout: 15_000 });
     }
+    if (path === "/tools/vps-size") {
+      await expect(page.locator("#vps-stack")).toBeVisible({ timeout: 15_000 });
+    }
+    if (path === "/tools/nextjs-dockerfile") {
+      await expect(page.locator("#df-out")).toBeVisible({ timeout: 15_000 });
+    }
     for (const finding of await uaStyledButtons(page)) {
       uaButtons.push(`${path}: ${finding.html} (bg=${finding.backgroundColor}, border=${finding.borderTopStyle})`);
     }

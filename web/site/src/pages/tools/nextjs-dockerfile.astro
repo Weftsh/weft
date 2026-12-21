@@ -1,0 +1,159 @@
+---
+import Base from "../../layouts/Base.astro";
+import FinalCta from "../../components/FinalCta.astro";
+import { NO_CARD, PAGES } from "../../content";
+---
+
+<Base page={PAGES.nextjsDockerfile}>
+  <section class="wrap page-head" aria-labelledby="df-title">
+    <p class="eyebrow">
+      <a href={PAGES.tools.path}>Tools</a> · Next.js
+    </p>
+    <h1 id="df-title">Next.js standalone Dockerfile</h1>
+    <p class="lead">
+      Generate a multi-stage Dockerfile that builds <code>output: 'standalone'</code> and listens on Weft's
+      <code>PORT</code>. A root Dockerfile makes the project an image app; without one, Weft already runs
+      <code>next build && next start</code>.
+    </p>
+  </section>
+
+  <section class="wrap df" aria-label="Dockerfile generator" data-nextjs-dockerfile>
+    <form class="df-form" id="df-form">
+      <div class="fields">
+        <label>
+          <span>Package manager</span>
+          <select name="package_manager">
+            <option value="npm" selected>
+              npm
+            </option>
+            <option value="pnpm">pnpm</option>
+            <option value="yarn">yarn</option>
+          </select>
+        </label>
+        <label>
+          <span>Node major</span>
+          <select name="node_major">
+            <option value="22" selected>
+              22
+            </option>
+            <option value="20">20</option>
+          </select>
+        </label>
+      </div>
+      <button type="submit" class="cta" id="df-run">
+        Generate
+      </button>
+      <p class="df-status" id="df-status" role="status" aria-live="polite">
+        Choose options and generate.
+      </p>
+    </form>
+
+    <div class="df-out" id="df-out" hidden>
+      <div class="df-block">
+        <div class="df-block-head">
+          <h2>Dockerfile</h2>
+          <button type="button" class="button-quiet" id="df-copy-docker">
+            Copy
+          </button>
+        </div>
+        <pre tabindex="0"><code id="df-dockerfile"></code></pre>
+      </div>
+      <div class="df-block">
+        <div class="df-block-head">
+          <h2>next.config</h2>
+          <button type="button" class="button-quiet" id="df-copy-config">
+            Copy
+          </button>
+        </div>
+        <pre tabindex="0"><code id="df-config"></code></pre>
+      </div>
+      <ul id="df-notes"></ul>
+    </div>
+  </section>
+
+  <FinalCta title="Ship on servers you own" note={NO_CARD} />
+</Base>
+
+<script>
+  import "../../scripts/nextjs-dockerfile.ts";
+</script>
+
+<style>
+  .eyebrow {
+    margin: 0 0 12px;
+    color: var(--muted);
+    font-size: 14px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .eyebrow a {
+    color: inherit;
+    text-decoration: none;
+  }
+  .df {
+    display: flex;
+    flex-direction: column;
+    gap: 32px;
+    padding-bottom: 88px;
+  }
+  .fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 16px 24px;
+    max-width: 28em;
+  }
+  .fields label {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 14px;
+    color: var(--muted);
+  }
+  .fields select {
+    font: 500 16px/1.3 var(--sans);
+    padding: 10px 12px;
+    border: 1px solid var(--rule);
+    border-radius: 6px;
+    background: var(--paper);
+    color: var(--ink);
+  }
+  .df-form .cta {
+    margin-top: 16px;
+  }
+  .df-status {
+    margin-top: 12px;
+    color: var(--muted);
+    font-size: 14px;
+  }
+  .df-status[data-tone="error"] {
+    color: var(--clay-ink);
+  }
+  .df-block {
+    margin-top: 8px;
+  }
+  .df-block-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .df-block h2 {
+    font: 500 18px/1.3 var(--sans);
+  }
+  .df-block pre {
+    margin-top: 8px;
+    padding: 16px;
+    overflow-x: auto;
+    background: var(--ink);
+    color: var(--paper);
+    border-radius: 8px;
+    font: 400 13px/1.45 var(--mono);
+  }
+  #df-notes {
+    margin: 20px 0 0;
+    padding-left: 1.2em;
+    color: var(--muted);
+    font-size: 14px;
+    max-width: 42em;
+  }
+</style>

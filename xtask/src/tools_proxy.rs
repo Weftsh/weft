@@ -7,6 +7,8 @@ use std::fs;
 use std::path::Path;
 
 const LLMS: &str = "web/site/src/pages/llms.txt.ts";
+/// Tool API sections live here so `llms.txt.ts` stays under the line limit (decision 0211).
+const LLMS_TOOLS: &str = "web/site/src/tools/llms-tools.ts";
 const CADDY: &str = ".github/deploy/Caddyfile";
 const TOOLS_MOD: &str = "bins/control-plane/src/http/tools/mod.rs";
 const SITE_SERVE: &str = "web/site/tests/serve.mjs";
@@ -33,10 +35,7 @@ const REFERRAL_NEEDLES: &[&str] =
 /// Local site tests must parse the Caddyfile rule, not invent a Netlify `_redirects` stand-in.
 const SERVE_NEEDLES: &[&str] = &[".github/deploy/Caddyfile", "referralFromCaddy", "redir *"];
 
-/// Every `/api/tools/<name>` path named in the llms.txt page source.
-fn paths_in_llms(root: &Path) -> Result<Vec<String>, String> {
-    let text = fs::read_to_string(root.join(LLMS)).map_err(|e| format!("{LLMS}: {e}"))?;
-    let mut paths = Vec::new();
+fn collect_tool_paths(text: &str, into: &mut Vec<String>) {
     for piece in text.split("/api/tools/") {
         if piece.as_ptr() == text.as_ptr() {
             continue;
@@ -47,12 +46,25 @@ fn paths_in_llms(root: &Path) -> Result<Vec<String>, String> {
             continue;
         }
         let path = format!("/api/tools/{name}");
-        if !paths.contains(&path) {
-            paths.push(path);
+        if !into.contains(&path) {
+            into.push(path);
         }
     }
+}
+
+/// Every `/api/tools/<name>` path named in the llms.txt page source (and its tools companion).
+fn paths_in_llms(root: &Path) -> Result<Vec<String>, String> {
+    let mut paths = Vec::new();
+    let llms = fs::read_to_string(root.join(LLMS)).map_err(|e| format!("{LLMS}: {e}"))?;
+    collect_tool_paths(&llms, &mut paths);
+    // Companion module holds the per-tool sections when llms.txt.ts would exceed the line limit.
+    match fs::read_to_string(root.join(LLMS_TOOLS)) {
+        Ok(extra) => collect_tool_paths(&extra, &mut paths),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("{LLMS_TOOLS}: {error}")),
+    }
     if paths.is_empty() {
-        return Err(format!("{LLMS} names no /api/tools/* routes"));
+        return Err(format!("{LLMS} / {LLMS_TOOLS} name no /api/tools/* routes"));
     }
     Ok(paths)
 }

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="148" height="28" role="img" aria-label="Deployed with Weft">
+  <title>Deployed with Weft</title>
+  <rect width="148" height="28" rx="4" fill="#1f1e1b"/>
+  <rect x="1" y="1" width="146" height="26" rx="3" fill="none" stroke="#c4a574" stroke-width="1"/>
+  <text x="74" y="18" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11" font-weight="600" fill="#f4f1ea">Deployed with Weft</text>
+</svg>
