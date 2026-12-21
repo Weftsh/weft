@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use weft_domain::{Awake, ProjectId, ServerApp, ServerApps, ServerId, TeamId, Timestamp};
+use weft_domain::{Awake, ProjectId, SaidTls, ServerApp, ServerApps, ServerId, ServerTls, TeamId, Timestamp};
 use weft_ports::AppStateStore;
 
 /// 6 December 2026, in milliseconds.
@@ -23,7 +23,7 @@ fn app(revision: &str, awake: Awake) -> ServerApp {
 }
 
 fn said(server: &str, at: Timestamp, apps: Vec<ServerApp>) -> ServerApps {
-    ServerApps { server: ServerId::parse(server).unwrap(), at, apps, tls: Vec::new() }
+    ServerApps { server: ServerId::parse(server).unwrap(), at, apps, tls: ServerTls::default() }
 }
 
 fn sorted(mut read: Vec<ServerApps>) -> Vec<ServerApps> {
@@ -43,6 +43,39 @@ pub async fn keeps_an_app_that_never_freezes_and_one_its_router_has_not_seen(sto
     let word = said("srv_a", NOW, vec![production, unseen]);
     store.record(&team("team_a"), word.clone()).await.unwrap();
     assert_eq!(store.read(&team("team_a"), NOW).await.unwrap(), [word]);
+}
+
+pub async fn keeps_what_a_server_says_of_its_certificates_whatever_it_serves(store: &impl AppStateStore) {
+    let a = team("team_a");
+    let active =
+        SaidTls { state: "active".to_owned(), not_after: Some(NOW.as_millis()), ..SaidTls::default() };
+    let waiting = SaidTls {
+        state: "waiting_dns".to_owned(),
+        detail: Some("it does not lead here".to_owned()),
+        retry_at: Some(NOW.as_millis()),
+        observed: vec!["198.51.100.10".to_owned()],
+        expected: vec!["203.0.113.50".to_owned(), "2001:db8::50".to_owned()],
+        ..SaidTls::default()
+    };
+    let refused = SaidTls { state: "refused".to_owned(), failures: Some(3), ..SaidTls::default() };
+    let tls = |said: [&SaidTls; 2]| {
+        let named = said.into_iter().zip(["api.example.com", "shop.example.com"]);
+        ServerTls::held(named.map(|(said, host)| SaidTls { host: host.to_owned(), ..said.clone() }))
+    };
+    let apps = vec![app("rev_1", Awake::Running), app("rev_2", Awake::Frozen), app("rev_3", Awake::Running)];
+    let serving = ServerApps { tls: tls([&active, &waiting]), ..said("srv_a", NOW, apps) };
+    let idle = ServerApps { tls: tls([&refused, &active]), ..said("srv_b", NOW, Vec::new()) };
+    store.record(&a, serving.clone()).await.unwrap();
+    store.record(&a, idle.clone()).await.unwrap();
+    assert_eq!(sorted(store.read(&a, NOW).await.unwrap()), [serving, idle]);
+
+    let later = said("srv_b", NOW.plus(Duration::from_secs(1)), Vec::new());
+    store.record(&a, later.clone()).await.unwrap();
+    assert_eq!(
+        store.read(&a, later.at).await.unwrap(),
+        [later],
+        "its last word replaces its certificates too"
+    );
 }
 
 pub async fn keeps_a_servers_last_word_in_place_of_all_it_said_before(store: &impl AppStateStore) {
@@ -100,6 +133,7 @@ macro_rules! app_state_store_contract {
             $crate::__contract_cases!(app_state_store; async $make, $run;
                 keeps_a_servers_word_and_reads_it_back,
                 keeps_an_app_that_never_freezes_and_one_its_router_has_not_seen,
+                keeps_what_a_server_says_of_its_certificates_whatever_it_serves,
                 keeps_a_servers_last_word_in_place_of_all_it_said_before, never_puts_an_older_word_back,
                 reads_only_the_words_said_since, keeps_each_server_apart, keeps_teams_apart);
         }
@@ -111,6 +145,7 @@ macro_rules! app_state_store_contract {
             $crate::__contract_cases!(app_state_store; sync $make;
                 keeps_a_servers_word_and_reads_it_back,
                 keeps_an_app_that_never_freezes_and_one_its_router_has_not_seen,
+                keeps_what_a_server_says_of_its_certificates_whatever_it_serves,
                 keeps_a_servers_last_word_in_place_of_all_it_said_before, never_puts_an_older_word_back,
                 reads_only_the_words_said_since, keeps_each_server_apart, keeps_teams_apart);
         }

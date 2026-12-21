@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use weft_domain::{Awake, HostTls, ProjectId, ServerApp, ServerApps, ServerId, TeamId, Timestamp};
+use weft_domain::{Awake, ProjectId, ServerApp, ServerApps, ServerId, ServerTls, TeamId, Timestamp};
 use weft_ports::{AppStateStore, AppStateStoreError};
 
 use crate::PgStores;
@@ -22,23 +22,39 @@ fn unsigned(value: i64) -> u64 {
     u64::try_from(value).unwrap_or(0)
 }
 
-fn tls_json(tls: &[HostTls]) -> Result<String, AppStateStoreError> {
-    serde_json::to_string(tls).map_err(unavailable)
-}
+/// A server's word and one of its apps, which a server that serves nothing has none of. What it says of its hosts'
+/// certificates is on one of its rows alone.
+type Row =
+    (String, i64, Option<String>, Option<String>, Option<String>, Option<String>, Option<i64>, Option<i64>);
 
-fn tls_from(json: &str) -> Result<Vec<HostTls>, AppStateStoreError> {
-    serde_json::from_str(json).map_err(unavailable)
+impl PgStores {
+    /// The rows of `team`'s words said since `since`, in one query, so each server's apps are those of the word it
+    /// read. A word's certificates may be as long as its server cares to make them and its apps thousands: they are
+    /// sent with the first of its apps, never again with each.
+    async fn word_rows(&self, team: &TeamId, since: Timestamp) -> Result<Vec<Row>, AppStateStoreError> {
+        sqlx::query_as(
+            "SELECT w.server, w.at, \
+                    CASE WHEN row_number() OVER (PARTITION BY w.server ORDER BY s.project, s.revision) = 1 \
+                         THEN w.tls END, \
+                    s.project, s.revision, s.awake, s.last_visit, s.freeze_after_seconds \
+             FROM app_state_words w LEFT JOIN app_states s ON s.server = w.server \
+             WHERE w.team = $1 AND w.at >= $2 \
+             ORDER BY w.server COLLATE \"C\", s.project COLLATE \"C\", s.revision COLLATE \"C\"",
+        )
+        .bind(team.as_str())
+        .bind(signed(since.as_millis()))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)
+    }
 }
-
-/// A server's word and one of its apps, which a server that serves nothing has none of.
-type Row = (String, i64, String, Option<String>, Option<String>, Option<String>, Option<i64>, Option<i64>);
 
 impl AppStateStore for PgStores {
     /// The server's row is written first, only when what it holds was said no later: that takes the row's lock, so a
     /// second word for the same server waits for this one and is then judged against it.
     async fn record(&self, team: &TeamId, said: ServerApps) -> Result<(), AppStateStoreError> {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        let tls = tls_json(&said.tls)?;
+        let tls = serde_json::to_string(&said.tls).map_err(unavailable)?;
         let kept: Option<(String,)> = sqlx::query_as(
             "INSERT INTO app_state_words (server, team, at, tls) VALUES ($1, $2, $3, $4) \
              ON CONFLICT (server) DO UPDATE SET team = EXCLUDED.team, at = EXCLUDED.at, tls = EXCLUDED.tls \
@@ -84,30 +100,24 @@ impl AppStateStore for PgStores {
         tx.commit().await.map_err(unavailable)
     }
 
-    /// One query, so each server's apps are those of the word it read.
     async fn read(&self, team: &TeamId, since: Timestamp) -> Result<Vec<ServerApps>, AppStateStoreError> {
-        let rows: Vec<Row> = sqlx::query_as(
-            "SELECT w.server, w.at, w.tls, s.project, s.revision, s.awake, s.last_visit, s.freeze_after_seconds \
-             FROM app_state_words w LEFT JOIN app_states s ON s.server = w.server \
-             WHERE w.team = $1 AND w.at >= $2 \
-             ORDER BY w.server COLLATE \"C\", s.project COLLATE \"C\", s.revision COLLATE \"C\"",
-        )
-        .bind(team.as_str())
-        .bind(signed(since.as_millis()))
-        .fetch_all(&self.pool)
-        .await
-        .map_err(unavailable)?;
         let mut read: BTreeMap<String, ServerApps> = BTreeMap::new();
-        for (server, at, tls, project, revision, awake, last_visit, freeze_after) in rows {
+        for (server, at, tls, project, revision, awake, last_visit, freeze_after) in
+            self.word_rows(team, since).await?
+        {
             let word = match read.entry(server) {
                 std::collections::btree_map::Entry::Occupied(found) => found.into_mut(),
                 std::collections::btree_map::Entry::Vacant(empty) => {
                     let id = ServerId::parse(empty.key()).map_err(unavailable)?;
                     let at = Timestamp::from_millis(unsigned(at));
-                    let tls = tls_from(&tls)?;
-                    empty.insert(ServerApps { server: id, at, apps: Vec::new(), tls })
+                    empty.insert(ServerApps { server: id, at, apps: Vec::new(), tls: ServerTls::default() })
                 }
             };
+            if let Some(tls) = tls {
+                // Advice for a person, not what an app's state rests on: a control plane of another release may have
+                // written what this one cannot read, and the team's servers are listed all the same.
+                word.tls = serde_json::from_str(&tls).unwrap_or_default();
+            }
             let (Some(project), Some(revision), Some(awake)) = (project, revision, awake) else { continue };
             word.apps.push(ServerApp {
                 project: ProjectId::parse(&project).map_err(unavailable)?,
@@ -121,3 +131,7 @@ impl AppStateStore for PgStores {
         Ok(read.into_values().collect())
     }
 }
+
+#[cfg(test)]
+#[path = "app_states_tests.rs"]
+mod tests;
