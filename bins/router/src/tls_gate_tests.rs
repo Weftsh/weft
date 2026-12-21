@@ -279,7 +279,8 @@ async fn a_wildcard_about_to_run_out_does_not_clear_its_hosts_refusals() {
     left_on_disk(&dir, "_.preview.example.com.json", "*.preview.example.com", DAY * 10).await;
     let (authority, clock) = (SwitchableCa::new(false), Arc::new(ManualClock::at(0)));
     let certificates = super::Certificates::load(dir.path().join("certs"), Arc::clone(&authority))
-        .with_dns(super::AlwaysResolves);
+        .with_dns(SwitchableDns::pointing_at(&[HERE]));
+    certificates.set_reachable([HERE]);
     let hosts = ["cart--shop.preview.example.com".to_owned()];
     for _ in 0..360 {
         let previews = Some(("preview.example.com", &NoDns01 as &dyn Dns01));
