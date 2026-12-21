@@ -2,9 +2,10 @@
 //! page with that port and a random `state`, and wait for the browser to come back with a token. Only an
 //! answer carrying the same `state` is taken.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use weft_contracts::{ApiError, ErrorCode};
@@ -13,8 +14,12 @@ use crate::done::LoggedIn;
 
 /// How long the browser has to come back.
 const WAIT: Duration = Duration::from_secs(600);
+/// How long a connection has to say its next line, and the most it may say. The browser says all of it at once, with
+/// every cookie any program served at 127.0.0.1 ever gave it.
+const PATIENCE: Duration = Duration::from_secs(10);
+const LARGEST_REQUEST: u64 = 256 * 1024;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 enum Answer {
     Token {
         login: String,
@@ -27,6 +32,23 @@ enum Answer {
         login: String,
         why: Option<String>,
     },
+}
+
+/// Everything but the token.
+impl std::fmt::Debug for Answer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Token { login, expires_at, days, .. } => f
+                .debug_struct("Token")
+                .field("login", login)
+                .field("expires_at", expires_at)
+                .field("days", days)
+                .finish_non_exhaustive(),
+            Self::NotAMember { login, why } => {
+                f.debug_struct("NotAMember").field("login", login).field("why", why).finish()
+            }
+        }
+    }
 }
 
 fn random_state() -> Result<String, ApiError> {
@@ -69,16 +91,7 @@ pub(crate) fn login(api: &str, open_browser: bool, out: &mut dyn Write) -> Resul
     if open_browser {
         open(&url);
     }
-    let (sender, receiver) = mpsc::channel();
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            if let Some(answer) = answer(stream, &state) {
-                let _ = sender.send(answer);
-                return;
-            }
-        }
-    });
-    match receiver.recv_timeout(WAIT) {
+    match listen(listener, state).recv_timeout(WAIT) {
         Ok(Answer::Token { login, token, expires_at, days }) => Ok(Signed { login, token, expires_at, days }),
         Ok(Answer::NotAMember { why: Some(why), .. }) => Err(ApiError::new(ErrorCode::Forbidden, why)),
         Ok(Answer::NotAMember { login, why: None }) => Err(ApiError::new(
@@ -94,9 +107,34 @@ pub(crate) fn login(api: &str, open_browser: bool, out: &mut dyn Write) -> Resul
     }
 }
 
+/// What the browser brings back to `listener`, once it carries `state`. Each connection is heard on a thread of its own:
+/// a browser may open one it never uses, and anyone on this machine may, and neither holds up the one that answers.
+fn listen(listener: TcpListener, state: String) -> mpsc::Receiver<Answer> {
+    let (sender, receiver) = mpsc::channel();
+    let (state, heard) = (Arc::<str>::from(state), Arc::new(AtomicBool::new(false)));
+    let at = listener.local_addr().ok();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            if heard.load(Ordering::SeqCst) {
+                return;
+            }
+            let (sender, state, heard) = (sender.clone(), Arc::clone(&state), Arc::clone(&heard));
+            std::thread::spawn(move || {
+                let Some(answer) = answer(stream, &state) else { return };
+                let _ = sender.send(answer);
+                heard.store(true, Ordering::SeqCst);
+                // One more connection, for the loop to see it is done and let its port go.
+                let _ = at.map(TcpStream::connect);
+            });
+        }
+    });
+    receiver
+}
+
 /// Reads one request; answers the browser, and returns what it carried if it is the callback for `state`.
 fn answer(stream: TcpStream, state: &str) -> Option<Answer> {
-    let mut reader = BufReader::new(stream.try_clone().ok()?);
+    stream.set_read_timeout(Some(PATIENCE)).ok()?;
+    let mut reader = BufReader::new(stream.try_clone().ok()?.take(LARGEST_REQUEST));
     let mut request_line = String::new();
     reader.read_line(&mut request_line).ok()?;
     let mut line = String::new();
@@ -220,6 +258,22 @@ mod tests {
         let (expires_at, days) = (Some(7_776_001_000), Some(90));
         let (login, token) = ("octocat".to_owned(), "wbt_abc+def".to_owned());
         assert_eq!(answer, Some(Answer::Token { login, token, expires_at, days }));
+    }
+
+    /// A browser may open a connection it sends nothing on, and so may anyone else on this machine.
+    #[test]
+    fn hears_the_browser_past_a_connection_that_says_nothing() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let answers = listen(listener, "the-state".to_owned());
+        let mut idle = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(idle, "GET /callback").unwrap();
+        let browser =
+            std::thread::spawn(move || send(port, "/callback?state=the-state&login=octocat&token=wbt_1"));
+        let answer = answers.recv_timeout(Duration::from_secs(5)).expect("the browser was heard");
+        assert!(matches!(answer, Answer::Token { login, .. } if login == "octocat"));
+        assert!(browser.join().unwrap().contains("Signed in as octocat"));
+        drop(idle);
     }
 
     #[test]

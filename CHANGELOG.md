@@ -115,6 +115,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - `/llms.txt` documents every keyless tool API; PostHog events tag `source: agent-api | web-widget` and
   `user_agent`.
 
+### CLI
+
+- `weft login` finishes when the browser comes back, though it, or another program on the machine, holds another
+  connection open to it.
+
 ### Platform
 
 - A cloud account with more servers than one page of its provider's list holds is read whole. A server on a

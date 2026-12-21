@@ -48,3 +48,9 @@ back. Where sign-up is open, a login that is added is asked first.
 - Preview sign-in at the router, which uses the same identity and members (its own decision).
 - Organisation and team membership re-read on a session refresh; today it is read at sign-in, and sessions
   last 12 hours. Done in decision 0072: what GitHub says counts for an hour, and a refresh signs in again.
+
+## Changed 21 December 2026: `weft login` hears the browser past a silent connection
+
+`weft login` hears each connection to its port on a thread of its own, and lets go of one that says nothing for ten
+seconds. It heard them one after the other, so a browser's spare connection, or any program on the machine, could keep
+the browser's answer waiting until the sign-in ran out.
