@@ -1,0 +1,126 @@
+// Copy for /starter (Weft Nx monorepo starter). Kept beside content.ts so that file stays under the line limit.
+// Facts match Weftsh/weft-starter#1. The starter is MIT; Weft Deploy itself stays open-code / FSL-1.1-ALv2.
+
+export const STARTER_REPO = "https://github.com/Weftsh/weft-starter";
+
+/** Page meta for /starter (kept here so content.ts stays under the line limit). */
+export const STARTER_PAGE = {
+  path: "/starter",
+  title: "Nx monorepo starter for Weft · Weft",
+  description:
+    "Clone an MIT Nx monorepo with Vite React UI, Hono API and BullMQ worker. Architecture gates and Marketplace env vars, ready for Weft.",
+} as const;
+
+/** Listed under Docs → Guides (kept here so content.ts stays under the line limit). */
+export const STARTER_DOCS = {
+  name: "Nx monorepo starter",
+  href: "/starter",
+  body: "MIT-licensed Vite + React, Hono API and BullMQ worker workspace, with architecture gates and Weft project wiring.",
+} as const;
+
+export const STARTER = {
+  eyebrow: "Nx monorepo starter",
+  headline: "Ship a web app, API and worker on Weft from day one.",
+  lead: "An MIT-licensed Nx workspace wired for Weft Deploy: Vite + React UI, a Hono API, and a BullMQ worker, with architecture gates and Marketplace env vars already named.",
+  cloneLabel: "Clone on GitHub",
+  licenceNote:
+    "The starter is MIT-licensed and ready to clone. Weft Deploy itself is open code (source-available under FSL-1.1-ALv2).",
+  appsTitle: "Three deployable apps",
+  appsLead: "Each app is its own deployable unit, with Dockerfiles and Weft project settings that match how it runs.",
+  apps: [
+    {
+      id: "web",
+      path: "apps/web",
+      title: "Web",
+      body: "Vite + React responsive UI. nginx Dockerfile listens on $PORT.",
+    },
+    {
+      id: "api",
+      path: "apps/api",
+      title: "API",
+      body: "Hono HTTP API with /healthz, a session boundary, and Postgres + Valkey + Lago + Svix integration wiring.",
+    },
+    {
+      id: "worker",
+      path: "apps/worker",
+      title: "Worker",
+      body: "BullMQ background worker with no HTTP PORT. Runs in Weft worker_only mode.",
+    },
+  ],
+  packagesTitle: "Seven bounded workspace packages",
+  packagesLead: "Strict module boundaries keep domain rules, config, data and integrations in libraries apps import.",
+  packages: ["domain", "config", "db", "billing", "webhooks", "queue", "ui"],
+  gatesTitle: "Architecture and quality gates",
+  gatesLead: "The same ergonomics Weft uses: declared boundaries, TypeScript strict, and CI that refuses a red build.",
+  gates: [
+    {
+      title: "architecture.json",
+      body: "Declared crate-style boundaries, checked with pnpm run arch:check.",
+    },
+    {
+      title: "Nx module boundaries",
+      body: "@nx/enforce-module-boundaries plus TypeScript strict across the workspace.",
+    },
+    {
+      title: "Local and CI gates",
+      body: "pnpm run typecheck, lint, test and build, with GitHub Actions CI on every push.",
+    },
+    {
+      title: "Weft MCP for agents",
+      body: ".cursor/mcp.json is pre-wired to https://mcp.weft.sh for AI coding agents.",
+    },
+  ],
+  deployTitle: "One-click and CLI deploy to Weft",
+  deployLead:
+    "weft/projects.json names each app's Dockerfile and marks the worker as worker_only, with Marketplace env vars ready to fill.",
+  deploy: [
+    {
+      title: "weft/projects.json",
+      body: "dockerfile_path per app, plus worker_only bootstrap commands for the BullMQ worker.",
+    },
+    {
+      title: "Marketplace env vars",
+      body: "DATABASE_URL, REDIS_URL, LAGO_* and SVIX_* match Weft's standard Marketplace names.",
+    },
+    {
+      title: "Local stand-ins",
+      body: "docker-compose.yml and .env.example for Postgres, Valkey and the rest on your laptop.",
+    },
+  ],
+  quickTitle: "Quick start",
+  quickLead: "Clone, install, check architecture, then bring it up on Weft.",
+  commands: [
+    "git clone https://github.com/Weftsh/weft-starter",
+    "cd weft-starter",
+    "pnpm install",
+    "pnpm run arch:check",
+    "weft up",
+  ],
+  relatedTitle: "Related",
+  related: [
+    { label: "Move from Vercel", href: "/move-from-vercel" },
+    { label: "Docs", href: "/docs" },
+    { label: "Pricing", href: "/pricing" },
+  ],
+  faqTitle: "Starter questions",
+  faq: [
+    {
+      q: "What licence is the starter under?",
+      a: "MIT. Clone it, change it, ship it. Weft Deploy remains open code under FSL-1.1-ALv2.",
+    },
+    {
+      q: "Why is the worker different from the web and API apps?",
+      a: "BullMQ workers do not listen on PORT. Weft's worker_only mode skips the port wait and uptime probes that a web process needs.",
+    },
+    {
+      q: "What do Lago and Svix do here?",
+      a: "Lago is the billing meter the packages/billing library talks to. Svix delivers webhooks from packages/webhooks. Both are wired through Marketplace env vars.",
+    },
+    {
+      q: "Can coding agents deploy this?",
+      a: "Yes. .cursor/mcp.json points at https://mcp.weft.sh, so an agent with a Weft token can deploy, read logs and fix previews through Weft's MCP tools.",
+    },
+  ],
+  final: "Clone the starter and deploy on Weft",
+  finalNote: "MIT starter · Weft Deploy is open code (FSL-1.1-ALv2)",
+} as const;

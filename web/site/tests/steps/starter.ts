@@ -1,0 +1,35 @@
+// /starter promises (specs/features/site/pages.feature): apps, packages, clone link, no sideways scroll.
+
+import { assertNoHorizontalOverflow, GUARDRAIL_VIEWPORTS } from "@weft/guardrails";
+import { expect } from "@playwright/test";
+
+import { STARTER, STARTER_REPO } from "../../src/content";
+import { DESKTOP, PHONE, Then } from "./common";
+
+Then("the page names the three starter apps and seven packages", async ({ page }) => {
+  for (const app of STARTER.apps) {
+    await expect(page.getByText(app.path, { exact: true })).toBeVisible();
+  }
+  for (const name of STARTER.packages) {
+    await expect(page.getByText(`packages/${name}`, { exact: true })).toBeVisible();
+  }
+});
+
+Then("it links to the MIT starter repository on GitHub", async ({ page }) => {
+  const clones = page.locator(`a[href="${STARTER_REPO}"]`);
+  expect(await clones.count()).toBeGreaterThan(0);
+  await expect(page.getByText(/MIT-licensed/i).first()).toBeVisible();
+  await expect(page.locator("body")).not.toContainText(/open[\s\u00a0-]+source/i);
+});
+
+Then("it fits a phone and a desktop without scrolling sideways", async ({ page }) => {
+  for (const size of [PHONE, DESKTOP]) {
+    await page.setViewportSize(size);
+    await page.goto("/starter");
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow, `at ${size.width}px`).toBeLessThanOrEqual(0);
+  }
+  await page.setViewportSize(DESKTOP);
+  await page.goto("/starter");
+  await assertNoHorizontalOverflow(page, GUARDRAIL_VIEWPORTS);
+});

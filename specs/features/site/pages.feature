@@ -56,6 +56,12 @@ Feature: weft.sh: what every page of the marketing site promises
     Then the page says "$5/month hosted"
     And its questions answer SSH, Weft going away, DigitalOcean, Next.js and what you pay in total
 
+  Scenario: The starter page names the apps, packages and clone path
+    When a visitor opens "/starter"
+    Then the page names the three starter apps and seven packages
+    And it links to the MIT starter repository on GitHub
+    And it fits a phone and a desktop without scrolling sideways
+
   Scenario: No page ships placeholder copy still in brackets
     # The Pricing page shipped the mockups' "[Team price]" until the Teams plan said "Email for pricing" instead.
     When a visitor opens each page and an agent reads the Markdown the site serves
