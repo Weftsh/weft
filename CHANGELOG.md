@@ -12,6 +12,13 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   retried that way. Browser errors that cannot reach `/v1/client-errors` while offline wait in a bounded in-memory
   queue and flush once a later API call succeeds or the browser comes online again, without re-queueing forever.
 
+### Projects
+
+- A project can turn off branch preview deployments (`branch_previews_enabled`, default on):
+  `weft projects update <project> --branch-previews off` (or the Settings toggle). With it off, GitHub
+  pushes and pull-request events to non-production branches create no preview build and record a skip in
+  the activity log; pushes to the production branch still deploy as usual.
+
 ## 0.1.6 (2026-12-21)
 
 ### Errors

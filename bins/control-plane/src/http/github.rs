@@ -13,6 +13,7 @@ use axum::http::{HeaderMap, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use weft_contracts::ErrorCode;
+use weft_ports::ActivityStore;
 
 use super::failure::Failure;
 use crate::state::{AppState, Stores};
@@ -117,7 +118,7 @@ async fn push<S: Stores>(state: &AppState<S>, body: &[u8]) -> Result<(StatusCode
     let Some(branch) = push.reference.strip_prefix("refs/heads/").filter(|_| !push.deleted) else {
         return Ok((StatusCode::ACCEPTED, Json(json!({ "deployments": [], "ignored": push.reference }))));
     };
-    let (mut started, mut held) = (Vec::new(), Vec::new());
+    let (mut started, mut held, mut skipped) = (Vec::new(), Vec::new(), Vec::new());
     let projects = reached(state, &push.repository.full_name, push.installation.as_ref()).await?;
     // What GitHub says of the push and git does not, for the deploy to be told (decision 0142).
     let login = push.head_commit.as_ref().and_then(|c| c.author.as_ref()).and_then(|a| a.username.as_deref());
@@ -127,6 +128,23 @@ async fn push<S: Stores>(state: &AppState<S>, body: &[u8]) -> Result<(StatusCode
         // A project taken down builds nothing (decision 0089).
         if let Some(why) = weft_application::takedown_refusal(&*state.reports, &project).await? {
             held.push(json!({ "project": project.name.to_string(), "waits": why }));
+            continue;
+        }
+        // Branch previews off: a non-production push builds nothing (no error; activity notes the skip).
+        if !project.deploys_push_of(branch) {
+            let why = "branch previews are disabled";
+            let entry = weft_domain::Activity {
+                team: project.team.clone(),
+                at: state.clock.now(),
+                by: "github".to_owned(),
+                what: format!("skipped a push to {branch} of {}", project.name),
+                why: why.to_owned(),
+                done: true,
+            };
+            state.activity.record(entry).await.map_err(|e| {
+                Failure::new(ErrorCode::Unavailable, format!("could not record the skipped push: {e}"))
+            })?;
+            skipped.push(json!({ "project": project.name.to_string(), "reason": why }));
             continue;
         }
         // A team whose first app is live builds a push only on the plan (decision 0087).
@@ -144,10 +162,15 @@ async fn push<S: Stores>(state: &AppState<S>, body: &[u8]) -> Result<(StatusCode
                 .push(json!({ "project": project.name.to_string(), "deployment": revision.id.to_string() }));
         }
     }
-    if held.is_empty() {
-        return Ok((StatusCode::ACCEPTED, Json(json!({ "deployments": started }))));
-    }
-    Ok((StatusCode::ACCEPTED, Json(json!({ "deployments": started, "held": held }))))
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(match (held.is_empty(), skipped.is_empty()) {
+            (true, true) => json!({ "deployments": started }),
+            (false, true) => json!({ "deployments": started, "held": held }),
+            (true, false) => json!({ "deployments": started, "skipped": skipped }),
+            (false, false) => json!({ "deployments": started, "held": held, "skipped": skipped }),
+        }),
+    ))
 }
 
 #[derive(Debug, Deserialize)]
@@ -189,11 +212,26 @@ async fn pull_request<S: Stores>(
     }
     let branch = &event.pull_request.head.branch;
     let mut told = Vec::new();
+    let mut skipped = Vec::new();
     for project in reached(state, repo, event.installation.as_ref()).await? {
+        if !project.deploys_push_of(branch) {
+            skipped.push(json!({
+                "project": project.name.to_string(),
+                "reason": "branch previews are disabled",
+            }));
+            continue;
+        }
         state.tell_pull_requests(&project.id, branch);
         told.push(project.name.to_string());
     }
-    Ok((StatusCode::ACCEPTED, Json(json!({ "commented": told }))))
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(if skipped.is_empty() {
+            json!({ "commented": told })
+        } else {
+            json!({ "commented": told, "skipped": skipped })
+        }),
+    ))
 }
 
 /// The App uninstalled on GitHub: its installation is no team's any more.

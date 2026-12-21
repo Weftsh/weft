@@ -142,6 +142,7 @@ async fn creates_a_project_and_serves_it_back() {
     shop["production_branch"] = json!("main");
     shop["url"] = json!("https://shop-1757ems0.weft.test");
     shop["freeze"] = super::freeze_tests::left_to_weft();
+    shop["branch_previews_enabled"] = json!(true);
     assert_eq!(created, shop);
     assert_eq!(authed(&app, Method::GET, "/v1/projects/shop", None).await, (StatusCode::OK, created.clone()));
     assert_eq!(authed(&app, Method::GET, "/v1/projects", None).await, (StatusCode::OK, json!([created])));

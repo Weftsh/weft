@@ -58,6 +58,10 @@ pub struct UpdateProject {
     /// it back to auto-detect (repo pin, else Node 22 LTS).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub node_version: Option<String>,
+    /// Whether pushes and pull requests to non-production branches create preview deployments: `on` or `off`
+    /// (default `on`). Production branch pushes always deploy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_previews_enabled: Option<String>,
 }
 
 impl UpdateProject {
@@ -89,6 +93,10 @@ pub struct ProjectView {
     /// The branch whose deploys go to production; `main` from a control plane older than decision 0065.
     #[serde(default = "main_branch")]
     pub production_branch: String,
+    /// Whether non-production branch pushes create preview deployments; `true` from a control plane that does
+    /// not say.
+    #[serde(default = "branch_previews_on")]
+    pub branch_previews_enabled: bool,
     /// Where production is served: its verified custom domain when it has one (the shortest, then the first by
     /// name), else `https://<project>.<platform domain>`; for a private project, where its networks reach it,
     /// `http://<project>.internal`.
@@ -140,6 +148,10 @@ fn main_branch() -> String {
     weft_domain::DEFAULT_PRODUCTION_BRANCH.to_owned()
 }
 
+fn branch_previews_on() -> bool {
+    true
+}
+
 impl ProjectView {
     /// `previews_default` is the platform's for previews, in idle seconds (`None`: previews stay on).
     pub fn of(project: &Project, platform_domain: &str, previews_default: Option<u64>) -> Self {
@@ -150,6 +162,7 @@ impl ProjectView {
             repo: project.repo.to_string(),
             root_directory: project.root.as_ref().map(ToString::to_string),
             production_branch: project.production_branch.clone(),
+            branch_previews_enabled: project.branch_previews_enabled,
             url: if project.access.private {
                 crate::internal_url(project)
             } else {

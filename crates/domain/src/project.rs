@@ -120,6 +120,9 @@ pub struct Project {
     /// The branch whose deploys go to production; any other branch's are previews (decision 0065). A branch
     /// name git allows (`check_branch`).
     pub production_branch: String,
+    /// Whether GitHub pushes and pull requests to non-production branches create preview deployments. Production
+    /// branch pushes always deploy. Defaults to `true`.
+    pub branch_previews_enabled: bool,
     /// Its own install command, build command, output directory and development command, used where the repository's
     /// configuration leaves the same setting unset (decision 0098).
     pub build: crate::project_build::ProjectBuild,
@@ -137,11 +140,50 @@ impl Project {
     pub fn environment_for(&self, branch: &str) -> crate::env::EnvTarget {
         crate::env::EnvTarget::for_branch(branch, &self.production_branch)
     }
+
+    /// Whether a push or pull-request event for `branch` should create a preview deployment. Production always
+    /// deploys; a preview branch is skipped when [`Self::branch_previews_enabled`] is off.
+    pub fn deploys_push_of(&self, branch: &str) -> bool {
+        self.branch_previews_enabled || self.environment_for(branch) == crate::env::EnvTarget::Production
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::env::EnvTarget;
+    use crate::time::Timestamp;
+
+    fn shop(enabled: bool) -> Project {
+        Project {
+            id: ProjectId::parse("prj_1").unwrap(),
+            team: TeamId::parse("team_a").unwrap(),
+            name: ProjectSlug::parse("shop").unwrap(),
+            repo: RepoRef::parse("acme/shop").unwrap(),
+            root: None,
+            access: crate::access::AccessPolicy::default(),
+            freeze: crate::freeze::FreezePolicy::default(),
+            firewall: crate::firewall::Firewall::default(),
+            production_branch: "main".to_owned(),
+            branch_previews_enabled: enabled,
+            build: Default::default(),
+            imported_from: None,
+            created_at: Timestamp::from_millis(0),
+        }
+    }
+
+    #[test]
+    fn branch_previews_default_to_on_and_skip_only_non_production() {
+        let on = shop(true);
+        assert!(on.branch_previews_enabled);
+        assert_eq!(on.environment_for("feature"), EnvTarget::Preview);
+        assert!(on.deploys_push_of("feature"));
+        assert!(on.deploys_push_of("main"));
+
+        let off = shop(false);
+        assert!(!off.deploys_push_of("feature"));
+        assert!(off.deploys_push_of("main"));
+    }
 
     #[test]
     fn reads_a_repository_as_github_writes_it() {

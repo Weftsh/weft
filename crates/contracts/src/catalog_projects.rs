@@ -88,6 +88,14 @@ const NODE_VERSION: Input = Input {
     flag: false,
 };
 
+const BRANCH_PREVIEWS: Input = Input {
+    name: "branch_previews_enabled",
+    summary: "Whether pushes and pull requests to non-production branches create preview deployments: on or off \
+              (default on). Production branch pushes always deploy",
+    required: false,
+    flag: false,
+};
+
 pub(crate) const CREATE: Operation = Operation {
     id: "projects.create",
     guard: Guard::Team,
@@ -119,7 +127,7 @@ pub(crate) const UPDATE: Operation = Operation {
     cli: &["projects", "update"],
     mcp_tool: "update_project",
     summary: "Change a project's settings: where it lives, its production branch and its build settings apply from \
-              its next deploy, when it freezes at once",
+              its next deploy, when it freezes at once, and whether branch previews deploy",
     inputs: &[
         PROJECT,
         ROOT_DIRECTORY,
@@ -132,6 +140,7 @@ pub(crate) const UPDATE: Operation = Operation {
         DEV_COMMAND,
         DOCKERFILE_PATH,
         NODE_VERSION,
+        BRANCH_PREVIEWS,
     ],
 };
 

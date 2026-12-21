@@ -7,9 +7,11 @@ use crate::done::Changed;
 
 /// A project's settings changed, when the change applies, and the project as it now stands (`details`).
 pub(crate) fn updated(project: &ProjectView, changed: &Changed, details: &str) -> String {
-    let when = match (changed.next_deploy, changed.freeze) {
-        (true, true) => "when it freezes from now, the rest from its next deploy",
-        (false, true) => "from now",
+    let at_once = changed.freeze || changed.branch_previews;
+    let when = match (changed.next_deploy, at_once, changed.freeze, changed.branch_previews) {
+        (true, true, true, false) => "when it freezes from now, the rest from its next deploy",
+        (true, true, _, _) => "some settings from now, the rest from its next deploy",
+        (false, true, _, _) => "from now",
         _ => "from its next deploy",
     };
     format!("Updated {}: {when}\n{details}", project.name)

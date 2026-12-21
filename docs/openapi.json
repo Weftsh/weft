@@ -2316,6 +2316,10 @@
       },
       "ProjectView": {
         "properties": {
+          "branch_previews_enabled": {
+            "description": "Whether non-production branch pushes create preview deployments; `true` from a control plane that does\nnot say.",
+            "type": "boolean"
+          },
           "build": {
             "$ref": "#/components/schemas/ProjectBuild",
             "description": "Its own build settings, each where it sets one (decision 0098): used where the repository's configuration\nleaves the same setting unset. Absent when it sets none."
@@ -6633,6 +6637,10 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "branch_previews_enabled": {
+                    "description": "Whether pushes and pull requests to non-production branches create preview deployments: on or off (default on). Production branch pushes always deploy",
+                    "type": "string"
+                  },
                   "build_command": {
                     "description": "The project's own build command, used where the repository's vercel.json sets none; \"\" clears it",
                     "type": "string"
@@ -6703,7 +6711,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Change a project's settings: where it lives, its production branch and its build settings apply from its next deploy, when it freezes at once",
+        "summary": "Change a project's settings: where it lives, its production branch and its build settings apply from its next deploy, when it freezes at once, and whether branch previews deploy",
         "tags": [
           "projects"
         ],
