@@ -38,9 +38,14 @@ pub(super) async fn signs_in_from(
     (id, login): (u64, &str),
     start: &str,
 ) -> (String, String) {
+    let code = github.sign_in_as(id, login, &[], &[]).unwrap();
+    signs_in_with(state, &code, start).await
+}
+
+/// The same, as whoever GitHub gave `code` for.
+pub(super) async fn signs_in_with(state: &AppState<InMemory>, code: &str, start: &str) -> (String, String) {
     let (_, location, cookies, _) = send(state, get(start)).await;
     let nonce = location.unwrap().split("state=").nth(1).unwrap().split('&').next().unwrap().to_owned();
-    let code = github.sign_in_as(id, login, &[], &[]).unwrap();
     let kept = cookies.first().unwrap().split(';').next().unwrap();
     let back = format!("/v1/auth/github/callback?code={code}&state={nonce}");
     let (_, location, cookies, _) = send(state, with_cookie(get(&back), kept)).await;

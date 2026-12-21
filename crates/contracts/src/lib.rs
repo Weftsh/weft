@@ -178,7 +178,7 @@ pub use moves::{MoveView, ServerDrained, ServerUndrained};
 pub use networks::{AddToNetwork, CreateNetwork, NetworkDeleted, NetworkView, PreviewsReachProduction};
 pub use operations::{Guard, Input, Method, Operation, operation_at};
 pub use preview::{
-    PENDING_COOKIE, PREVIEW_AUTH_PATH, PREVIEW_COOKIE, PreviewGrant, PreviewSignIn, SIGN_IN_PATH,
+    NamedGroups, PENDING_COOKIE, PREVIEW_AUTH_PATH, PREVIEW_COOKIE, PreviewGrant, PreviewSignIn, SIGN_IN_PATH,
 };
 pub use projects::{CreateProject, FreezeView, ProjectDeleted, ProjectView, UpdateProject};
 pub use referrals::ReferralView;

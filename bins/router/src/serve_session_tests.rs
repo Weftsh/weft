@@ -7,7 +7,7 @@ use serde_json::json;
 use tower::ServiceExt;
 use weft_adapter_crypto::{Ed25519Signer, RandomTokens};
 use weft_adapter_fakes::ManualClock;
-use weft_contracts::PreviewGrant;
+use weft_contracts::{NamedGroups, PreviewGrant};
 use weft_ports::{Signer, Tokens};
 use weft_testkit::TempDir;
 
@@ -60,8 +60,7 @@ fn session_as(
         project: "prj_shop".to_owned(),
         login: login.to_owned(),
         github_id,
-        orgs: Vec::new(),
-        teams: Vec::new(),
+        groups: NamedGroups::default(),
         issued_at: NOW,
         expires_at,
         challenge: RandomTokens.digest(verifier),
@@ -157,6 +156,44 @@ async fn refuses_someone_no_longer_on_the_team() {
     let (status, _, body) = open(&dir, "/", &[("cookie", &cookie)]).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert!(body.contains("octocat is not allowed"), "{body}");
+}
+
+/// A grant names the organisations a policy lets in and no others (decision 0014), so one signed before the policy let
+/// an organisation in cannot say whether its bearer is in it: their browser signs in again, which says.
+#[tokio::test]
+async fn sends_someone_back_to_sign_in_once_an_organisation_their_grant_says_nothing_of_is_let_in() {
+    let signer = Ed25519Signer::ephemeral();
+    let dir = data(&signer, &["hubot"]);
+    let table = std::fs::read_to_string(dir.path().join("routes.json")).unwrap();
+    let mut table: serde_json::Value = serde_json::from_str(&table).unwrap();
+    table["access"] = json!([{"project": "prj_shop", "allowed": ["org:acme"]}]);
+    std::fs::write(dir.path().join("routes.json"), table.to_string()).unwrap();
+    let grant = |ago: u64| {
+        let grant = PreviewGrant {
+            host: HOST.to_owned(),
+            project: "prj_shop".to_owned(),
+            login: "octocat".to_owned(),
+            github_id: None,
+            groups: NamedGroups::default(),
+            issued_at: NOW + 1 - ago,
+            expires_at: NOW + 60_000,
+            challenge: RandomTokens.digest("wbt_v"),
+        };
+        format!("weft_preview={}~wbt_v", grant.encode(|json| signer.sign(json)))
+    };
+    let older = grant(61_000);
+    let (status, headers, _) = open(&dir, "/docs", &[("cookie", &older), ("accept", "text/html")]).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let to = headers["location"].to_str().unwrap();
+    assert!(to.starts_with("http://cp.test/v1/auth/preview?") && to.contains("&path=%2Fdocs&"), "{to}");
+    // One just signed is refused here: sent back again, the browser could go round for ever.
+    let fresh = grant(59_000);
+    assert_eq!(
+        open(&dir, "/", &[("cookie", &fresh), ("accept", "text/html")]).await.0,
+        StatusCode::FORBIDDEN
+    );
+    // Nor is a script's request sent to a page.
+    assert_eq!(open(&dir, "/api", &[("cookie", &older)]).await.0, StatusCode::FORBIDDEN);
 }
 
 #[tokio::test]

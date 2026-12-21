@@ -25,6 +25,9 @@ use crate::state::RouterState;
 
 /// How long a browser has to sign in before its verifier is gone.
 const PENDING_SECONDS: u64 = 600;
+/// How old a grant the policy keeps out is before its bearer is asked to sign in again: one just signed is refused, so
+/// a router a moment behind the control plane never sends a browser round and round.
+const SETTLED_MS: u64 = 60_000;
 
 /// A parameter of a sign-in request (where to send someone back), a malformed escape kept as written.
 pub fn query(uri: &Uri, name: &str) -> Option<String> {
@@ -89,8 +92,8 @@ fn decision(
     };
     let identity = GitHubIdentity {
         login: grant.login.clone(),
-        orgs: grant.orgs.iter().cloned().collect(),
-        teams: grant.teams.iter().cloned().collect(),
+        orgs: grant.groups.orgs(),
+        teams: grant.groups.teams(),
         team_member: sign_in.has_member(grant),
     };
     let environment = match route.environment {
@@ -140,7 +143,7 @@ type Judged = (Option<Seen>, Result<Passed, Response>);
 
 /// What the gate decides about a request.
 fn judge(state: &RouterState, route: &HostRoute, asked: &Asked<'_>) -> Judged {
-    let Asked { method, uri, headers, this_server, internal } = *asked;
+    let Asked { headers, this_server, internal, .. } = *asked;
     // A call between the team's apps, which its networks decided: sign-in is for people.
     if let Some(caller) = internal {
         return (Some(Seen::Network(caller.to_owned())), Ok(Passed::default()));
@@ -167,17 +170,8 @@ fn judge(state: &RouterState, route: &HostRoute, asked: &Asked<'_>) -> Judged {
     if let Some(cookies) = bypass(state, route, headers, production) {
         return (Some(Seen::BypassToken), Ok(Passed { cookies, person: None }));
     }
-    let browser = matches!(*method, Method::GET | Method::HEAD)
-        && headers.get(header::ACCEPT).and_then(|a| a.to_str().ok()).is_some_and(|a| a.contains("text/html"));
     match sign_in {
-        Some(sign_in) if browser => {
-            let path = uri.path_and_query().map_or("/", |p| p.as_str());
-            // The port the browser asked on: a router whose ports 80 and 443 were taken answers on another
-            // (`router_port` in the install script), and sign-in must send the browser back there.
-            let port = crate::entry::asked_host(headers).and_then(|host| host.port());
-            let back = Back { route, port, path };
-            (Some(Seen::SentToSignIn), Err(send_to_sign_in(state, &sign_in, &back)))
-        }
+        Some(sign_in) if browser(asked) => send_to_sign_in(state, &sign_in, route, asked),
         _ => {
             let seen =
                 if headers.contains_key(BYPASS_HEADER) { Seen::BadBypassToken } else { Seen::NoCredential };
@@ -192,6 +186,12 @@ fn judge(state: &RouterState, route: &HostRoute, asked: &Asked<'_>) -> Judged {
             (Some(seen), Err(refused))
         }
     }
+}
+
+/// Whether a person's browser asks for a page, which can go and sign in.
+fn browser(asked: &Asked<'_>) -> bool {
+    let accept = asked.headers.get(header::ACCEPT).and_then(|a| a.to_str().ok());
+    matches!(*asked.method, Method::GET | Method::HEAD) && accept.is_some_and(|a| a.contains("text/html"))
 }
 
 /// A share link being taken, or one this browser keeps that still works.
@@ -249,6 +249,14 @@ fn by_session(
             Some(Seen::Person(grant.login.clone())),
             Ok(Passed { cookies: Vec::new(), person: Some(grant.login) }),
         ),
+        // The grant says who they were in of what the policy named then; it may name more now.
+        Decision::Deny(_) | Decision::SignIn
+            if !(policy.github_orgs.is_empty() && policy.github_teams.is_empty())
+                && state.clock.now().as_millis() >= grant.issued_at.saturating_add(SETTLED_MS)
+                && browser(asked) =>
+        {
+            send_to_sign_in(state, sign_in, route, asked)
+        }
         Decision::Deny(_) | Decision::SignIn => {
             let refused = text(
                 StatusCode::FORBIDDEN,
@@ -315,26 +323,28 @@ fn take_share(
     Some((redirect("/", &[set_cookie(state, SHARE_COOKIE, &text, seconds)]), link.id))
 }
 
-/// Where sign-in sends the browser back to: the host, on the port it came in on, and the path.
-struct Back<'a> {
-    route: &'a HostRoute,
-    port: Option<u16>,
-    path: &'a str,
-}
-
-/// Off to the control plane to sign in, keeping a fresh verifier in this browser.
-fn send_to_sign_in(state: &RouterState, sign_in: &PreviewSignIn, back: &Back<'_>) -> Response {
+/// Off to the control plane to sign in, keeping a fresh verifier in this browser, and back to where it is now.
+fn send_to_sign_in(
+    state: &RouterState,
+    sign_in: &PreviewSignIn,
+    route: &HostRoute,
+    asked: &Asked<'_>,
+) -> Judged {
     let verifier = RandomTokens.issue();
-    let port = back.port.map(|port| format!(":{port}")).unwrap_or_default();
+    // The port the browser asked on: a router whose ports 80 and 443 were taken answers on another (`router_port` in the
+    // install script), and sign-in must send the browser back there.
+    let port = crate::entry::asked_host(asked.headers).and_then(|host| host.port());
+    let port = port.map(|port| format!(":{port}")).unwrap_or_default();
     let to = format!(
         "{}{SIGN_IN_PATH}?host={}&path={}&challenge={}&origin={}",
         sign_in.url,
-        encode(&back.route.host),
-        encode(back.path),
+        encode(&route.host),
+        encode(asked.uri.path_and_query().map_or("/", |p| p.as_str())),
         encode(&RandomTokens.digest(&verifier)),
-        encode(&format!("{}://{}{port}", state.scheme, back.route.host))
+        encode(&format!("{}://{}{port}", state.scheme, route.host))
     );
-    redirect(&to, &[set_cookie(state, PENDING_COOKIE, &verifier, PENDING_SECONDS)])
+    let sent = redirect(&to, &[set_cookie(state, PENDING_COOKIE, &verifier, PENDING_SECONDS)]);
+    (Some(Seen::SentToSignIn), Err(sent))
 }
 
 /// `/.weft/auth`: keeps the grant for this browser and goes on to the path, if it is good, with whom it lets in.

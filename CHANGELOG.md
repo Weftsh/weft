@@ -51,6 +51,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   own, on a page that says who asked and who is on the team, as they sign in or at `/v1/auth/join`. `weft members add`
   prints where, `weft members list` says who has not answered, and `weft whoami` names the team you act for. Where only
   members let people in, someone added is on the team at once, as before.
+- A preview is told only the organisations and teams its project's access policy names, no longer every one its visitor is
+  in. When a policy comes to name another, whoever it keeps out is sent through sign-in once more, which finds out.
+- A control plane on HTTPS signs nobody in to a preview served over plain HTTP, except on `localhost`. Set
+  `WEFT_ROUTER_SCHEME=https` on a router behind something that does TLS for it; until then its visitors are asked to go on
+  over HTTPS as they sign in.
 
 ### Marketplace
 

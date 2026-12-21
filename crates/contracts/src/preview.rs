@@ -1,9 +1,10 @@
 //! Preview sign-in on the wire (decision 0014): the grant the control plane signs, how a router reaches
 //! sign-in, and the cookies and path both sides use.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
+use weft_domain::{AccessPolicy, GitHubIdentity};
 
 /// The router's session cookie on a preview host: `<grant>~<verifier>`.
 pub const PREVIEW_COOKIE: &str = "weft_preview";
@@ -20,18 +21,52 @@ pub const SIGN_IN_PATH: &str = "/v1/auth/preview";
 pub struct PreviewGrant {
     pub host: String,
     pub project: String,
-    /// The GitHub login, lowercase, with the organisations and teams GitHub listed at sign-in.
+    /// The GitHub login, lowercase.
     pub login: String,
     /// GitHub's number for the account, which stays its own when the login does not (decision
     /// 0219); none in a grant an older control plane signed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub github_id: Option<u64>,
-    pub orgs: Vec<String>,
-    pub teams: Vec<String>,
+    #[serde(flatten)]
+    pub groups: NamedGroups,
     /// Milliseconds since the Unix epoch.
     pub issued_at: u64,
     pub expires_at: u64,
     pub challenge: String,
+}
+
+/// The organisations and teams GitHub listed for someone as they signed in, those a project's policy names alone. A
+/// grant is read by whoever runs the server it is taken to, another customer's as often as not, and which others
+/// someone belongs to is none of their business: so nothing makes one but [`NamedGroups::by`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NamedGroups {
+    orgs: Vec<String>,
+    teams: Vec<String>,
+}
+
+impl NamedGroups {
+    /// Of the organisations and teams `person` is in, those `policy` lets in, lowercase as it names them.
+    pub fn by(policy: &AccessPolicy, person: &GitHubIdentity) -> Self {
+        let named = |theirs: &BTreeSet<String>, names: &BTreeSet<String>| {
+            theirs
+                .iter()
+                .map(|group| group.to_ascii_lowercase())
+                .filter(|group| names.contains(group))
+                .collect()
+        };
+        Self {
+            orgs: named(&person.orgs, &policy.github_orgs),
+            teams: named(&person.teams, &policy.github_teams),
+        }
+    }
+
+    pub fn orgs(&self) -> BTreeSet<String> {
+        self.orgs.iter().cloned().collect()
+    }
+
+    pub fn teams(&self) -> BTreeSet<String> {
+        self.teams.iter().cloned().collect()
+    }
 }
 
 pub(crate) fn hex(bytes: &[u8]) -> String {
@@ -104,8 +139,7 @@ mod tests {
             project: "prj_1".to_owned(),
             login: "octocat".to_owned(),
             github_id: Some(7),
-            orgs: vec!["acme".to_owned()],
-            teams: Vec::new(),
+            groups: NamedGroups { orgs: vec!["acme".to_owned()], teams: Vec::new() },
             issued_at: 1,
             expires_at: 2,
             challenge: "sha256:00".to_owned(),
@@ -135,6 +169,30 @@ mod tests {
             github_id: Some(1),
             ..grant()
         }));
+    }
+
+    /// Whoever runs the server a grant is taken to reads it, and may write any login into their own project's policy.
+    #[test]
+    fn a_grant_says_no_organisation_or_team_the_projects_policy_does_not_name() {
+        let set = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<BTreeSet<_>>();
+        let person = GitHubIdentity {
+            login: "octocat".to_owned(),
+            orgs: set(&["Acme", "secret-co"]),
+            teams: set(&["Acme/Design", "acme/layoffs"]),
+            team_member: false,
+        };
+        let mut policy = AccessPolicy::default();
+        assert_eq!(NamedGroups::by(&policy, &person), NamedGroups::default());
+        policy.github_orgs = set(&["acme", "globex"]);
+        policy.github_teams = set(&["acme/design"]);
+        let named = NamedGroups::by(&policy, &person);
+        assert_eq!((named.orgs(), named.teams()), (set(&["acme"]), set(&["acme/design"])));
+        let signed = serde_json::to_value(PreviewGrant { groups: named, ..grant() }).unwrap();
+        assert_eq!(
+            (&signed["orgs"], &signed["teams"]),
+            (&serde_json::json!(["acme"]), &serde_json::json!(["acme/design"])),
+            "where the router of a release before reads them"
+        );
     }
 
     #[test]
