@@ -203,6 +203,8 @@ impl Apps {
     /// `replicas` of its web process, each healthy before the build counts as ready: as many as the revision it
     /// replaces runs, so a rolling deploy meets the same load with the same capacity.
     /// `production` says whose limits they are held to until the routing table says; a spread runs its web alone.
+    /// `progress` is the build's log, when this launch is part of a build job: health and cutover markers go there
+    /// (decision 0194).
     pub(crate) fn launch(
         &self,
         (project, revision): (&str, &str),
@@ -210,6 +212,7 @@ impl Apps {
         replicas: u32,
         production: bool,
         spread: bool,
+        progress: Option<&std::path::Path>,
     ) -> Result<(), String> {
         let _turn = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
         if self.is_stopped(project, revision) {
@@ -223,12 +226,16 @@ impl Apps {
         let mut wanted = wanted_processes([(project, revision, spec)], |_, _| replicas.max(1));
         wanted.retain(|wanted| wanted.is_web() || !spread);
         for process in &wanted {
-            if let Err(reason) = self.start(process) {
+            if let Err(reason) = self.start_reporting(process, progress) {
                 for started in &wanted {
                     self.stop(&started.id);
                 }
                 return Err(reason);
             }
+        }
+        if let Some(log) = progress {
+            crate::work::say(log, "weft:progress step=health done");
+            crate::work::say(log, "weft:progress step=cutover");
         }
         self.write_upstreams().map(|_| ())
     }

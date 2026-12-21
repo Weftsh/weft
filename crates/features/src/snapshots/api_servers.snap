@@ -13,6 +13,36 @@ GET /v1/servers
     "last_seen": 0,
     "reserved_mb": 0,
     "ssh_key": "held",
-    "status": "not installed"
+    "status": "not installed",
+    "timeline": {
+      "current_index": 1,
+      "elapsed": "0s",
+      "kind": "provision",
+      "started_at": 1000,
+      "steps": [
+        {
+          "id": "create",
+          "name": "Create droplet",
+          "state": "complete"
+        },
+        {
+          "id": "install",
+          "name": "Install runtime",
+          "state": "active",
+          "sub_status": "Installing the agent"
+        },
+        {
+          "id": "edge",
+          "name": "Connect edge",
+          "state": "pending"
+        },
+        {
+          "id": "ready",
+          "name": "Ready",
+          "state": "pending"
+        }
+      ],
+      "title": "Server srv_10"
+    }
   }
 ]

@@ -25,6 +25,7 @@ fn shows_each_server_with_how_long_ago_it_called() {
         forwards: Vec::new(),
         states: None,
         room: None,
+        timeline: None,
     };
     let printed = servers(&[server("srv_1", "online", 95_000), server("srv_2", "offline", 40_000)], 100_000);
     assert_eq!(
@@ -69,6 +70,7 @@ fn says_under_each_server_what_moves_onto_or_off_it_and_what_it_still_forwards()
         forwards: Vec::new(),
         states: None,
         room: None,
+        timeline: None,
     };
     let moving = |phase: &str| MoveView {
         id: "mov_1".to_owned(),
@@ -136,6 +138,7 @@ fn shows_where_each_server_is_once_one_says() {
         forwards: Vec::new(),
         states: None,
         room: None,
+        timeline: None,
     };
     let printed = servers(&[server("srv_1", Some("203.0.113.7")), server("srv_2", None)], 100_000);
     assert_eq!(

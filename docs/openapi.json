@@ -1030,6 +1030,17 @@
           "status": {
             "$ref": "#/components/schemas/DeploymentStatus"
           },
+          "timeline": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TimelineView",
+                "description": "A live multi-step timeline of this deploy (decision 0194): coarse from status and waits; fine events later."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "url": {
             "description": "The branch's preview URL; production's URL when `production` is true: its verified custom domain when the\nproject has one, else `https://<project>.<platform domain>`.",
             "type": "string"
@@ -2527,6 +2538,24 @@
         ],
         "type": "object"
       },
+      "RetryBranchView": {
+        "description": "An active retry branch on a step.",
+        "properties": {
+          "attempt": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "attempt"
+        ],
+        "type": "object"
+      },
       "RolloutView": {
         "description": "`agents.rollout` and `agents.halt`: the release the control plane names, and its rollout once one started.",
         "properties": {
@@ -3258,6 +3287,17 @@
           "status": {
             "description": "`online`, `offline` when its agent has not called for a minute, `not installed` for a server\nconnected over SSH whose agent has never called, `draining` while it is being taken out, or `removed`.",
             "type": "string"
+          },
+          "timeline": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TimelineView",
+                "description": "A live multi-step timeline while the server is being made or installed (decision 0194)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -3817,6 +3857,104 @@
           "reason",
           "at",
           "said"
+        ],
+        "type": "object"
+      },
+      "TimelineStepView": {
+        "description": "One step on a timeline.",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "retry": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RetryBranchView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "retry_count": {
+            "description": "For the ↻ N pill after a self-heal; omitted when zero.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "state": {
+            "description": "`pending`, `active`, `complete`, or `failed`.",
+            "type": "string"
+          },
+          "sub_status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "state"
+        ],
+        "type": "object"
+      },
+      "TimelineView": {
+        "description": "A run's timeline as the API answers it.",
+        "properties": {
+          "chips": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "current_index": {
+            "description": "0-based index of the active step, or the last completed/failed one.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "elapsed": {
+            "description": "Elapsed words frozen once finished: `\"14s\"`, `\"1m 05s\"`, `\"2h 03m\"`.",
+            "type": "string"
+          },
+          "finished_at": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "kind": {
+            "description": "`deploy` or `provision`.",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineStepView"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "title",
+          "steps",
+          "started_at",
+          "elapsed",
+          "current_index"
         ],
         "type": "object"
       },

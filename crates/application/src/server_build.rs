@@ -138,10 +138,14 @@ impl std::fmt::Debug for BuildTools<'_> {
 }
 
 pub fn run_build(request: &BuildRequest<'_>, tools: &BuildTools<'_>) -> BuildOutcome {
+    // Live run timeline: clone covers git fetch and folder archive unpack alike (decision 0194).
+    (tools.say)("weft:progress step=clone");
     match tools.source.fetch(request.repo, request.branch, request.commit, request.token, request.workdir) {
         Ok(fetched) => {
             // A folder has no commit (`Source`), and the build reports none.
             let fetched = Some(fetched).filter(|fetched| !fetched.commit.is_empty());
+            (tools.say)("weft:progress step=clone done");
+            (tools.say)("weft:progress step=build");
             let outcome = build_fetched(request, tools, fetched.as_ref());
             let (commit, note) = fetched.map_or((None, None), |fetched| (Some(fetched.commit), fetched.note));
             BuildOutcome { commit, note, ..outcome }
@@ -200,7 +204,8 @@ fn build_fetched(
         return BuildOutcome { skipped: Some(reason), ..BuildOutcome::built(spec) };
     }
     if spec.build.dockerfile.is_some() {
-        return crate::image_build::build_image(request, tools.images, spec, &dir, &env);
+        let outcome = crate::image_build::build_image(request, tools.images, spec, &dir, &env);
+        return mark_build_done(tools, outcome);
     }
     let commands = commands_of(&spec, request.release);
     if let Err(reason) = crate::build_hook::put(tools, &spec, &dir) {
@@ -218,13 +223,26 @@ fn build_fetched(
     }
     crate::build_cache::keep(request, tools, &caches);
     // Read again: what the build wrote is there now.
-    match built_output(tools, &*(tools.open)(&dir), &spec) {
+    mark_build_done(tools, after_commands(tools, &dir, spec))
+}
+
+/// Emit `weft:progress step=build done` when the build succeeded (decision 0194).
+fn mark_build_done(tools: &BuildTools<'_>, outcome: BuildOutcome) -> BuildOutcome {
+    if outcome.result.is_ok() && outcome.skipped.is_none() {
+        (tools.say)("weft:progress step=build done");
+    }
+    outcome
+}
+
+fn after_commands(tools: &BuildTools<'_>, dir: &Path, mut spec: DeploySpec) -> BuildOutcome {
+    let failed = BuildOutcome::failed;
+    match built_output(tools, &*(tools.open)(dir), &spec) {
         Ok(Some(mut output)) => match bun_for_output(tools, &mut output) {
             Ok(()) => BuildOutcome::built(output),
             Err(reason) => failed(reason, Some(output)),
         },
         Ok(None) => {
-            settle_output(&*(tools.open)(&dir), &mut spec);
+            settle_output(&*(tools.open)(dir), &mut spec);
             if spec.output.is_none() && spec.api_functions().is_none() && !spec.functions.is_empty() {
                 let note = "applies to the functions a build leaves in .vercel/output; this app runs as a \
                             process, with no time limit per request";

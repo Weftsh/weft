@@ -76,6 +76,7 @@ pub mod secret_key;
 pub mod share;
 pub mod smoke;
 pub mod storage;
+pub mod timeline;
 pub mod tokens;
 pub mod typescript;
 pub mod uploads;
@@ -171,6 +172,7 @@ pub use smoke::{
 pub use storage::{
     AgentBucket, AgentStorage, BucketUnanswered, ConnectStorage, StoragePolicy, StorageStatus, StorageView,
 };
+pub use timeline::{RetryBranchView, TimelineStepView, TimelineView};
 pub use tokens::{CreateToken, TokenCreated, TokenRevoked, TokenView};
 pub use uploads::{CreateUpload, FolderArchive, UploadReceived, UploadView};
 pub use uptime::{CheckView, OutageView, UptimeView};
