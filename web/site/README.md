@@ -1,8 +1,9 @@
 # weft.sh
 
-The marketing site: three static pages (Home, Pricing, Move from Vercel) that say one thing, Vercel
-simplicity on your own servers, and push one action, Deploy with GitHub. The spec is the PRD's "Marketing
-site" section; the copy comes from the mockups canvas (Marketing site page), and lives in `src/content.ts`.
+The marketing site: Home, Pricing, Move from Vercel, and Tools (the Vercel → Weft savings calculator) that say
+one thing, Vercel simplicity on your own servers, and push one action, Deploy with GitHub. The spec is the PRD's
+"Marketing site" section; the copy comes from the mockups canvas (Marketing site page), and lives in
+`src/content.ts`. Keyless tool APIs under `/api/tools/*` share handlers with the local test server and Vercel Edge.
 
 The docs live at `/docs` (decision 0104): a quick start and a list of the guides, and each guide in the
 repository's `docs/` (`guide.md`, `self-hosting.md`) rendered as it is written there, beside the list of its
@@ -59,6 +60,7 @@ the steps are in `tests/steps`).
 | Every page its own title (65 characters at most) and description (70 to 160), as search results show them                                 | `specs/features/site/pages.feature`                             |
 | A shared link shows the share picture (`public/og.png`, drawn from the copy, never edited by hand)                                        | `specs/features/site/pages.feature`                             |
 | The docs at /docs: each guide rendered from `docs/`, every link in it leading somewhere real, its sections listed, and served as Markdown | `specs/features/site/docs.feature`                              |
+| Vercel → Weft calculator + `POST /api/tools/vercel-savings` + llms.txt tool docs; URL restore and PNG receipt at 1280 and 375 px          | `specs/features/site/tools.feature`                             |
 
 ## Since launch
 

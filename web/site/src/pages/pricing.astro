@@ -44,5 +44,22 @@ import { NO_CARD, PAGES, PRICING } from "../content";
     ))}
   </section>
 
+  <p class="wrap calc-link">
+    Moving off Vercel? Try the <a href="/tools/vercel-calculator">Vercel bill → Weft calculator</a>.
+  </p>
+
   <Faq title={PRICING.faqTitle} items={PRICING.faq} />
 </Base>
+
+<style>
+  .calc-link {
+    margin: 0 auto 8px;
+    padding-top: 8px;
+    color: var(--muted);
+    font-size: 16px;
+  }
+
+  .calc-link a {
+    color: var(--clay-ink);
+  }
+</style>

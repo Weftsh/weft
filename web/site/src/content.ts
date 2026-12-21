@@ -70,13 +70,37 @@ export const PAGES = {
     description:
       "Run Weft's control plane on a server of your own with one command, then add GitHub sign-in, DNS, email alerts and updates as you need them.",
   },
+  tools: {
+    path: "/tools",
+    title: "Tools: calculators and agent APIs · Weft",
+    description:
+      "Keyless micro-tools for Weft: compare a Vercel Pro bill to Weft on DigitalOcean, with a shareable savings receipt.",
+  },
+  vercelCalculator: {
+    path: "/tools/vercel-calculator",
+    title: "Vercel bill → Weft savings calculator · Weft",
+    description:
+      "Compare Vercel Pro seats and overages to Weft at $5/mo plus DigitalOcean droplets at cost. Share a PNG receipt.",
+  },
 } satisfies Record<string, Page>;
 
 export const NAV = [
   { label: "Pricing", href: PAGES.pricing.path },
   { label: "Move from Vercel", href: PAGES.move.path },
+  { label: "Tools", href: PAGES.tools.path },
   { label: "Docs", href: LINKS.docs },
   { label: "GitHub", href: LINKS.repo },
+] as const;
+
+/** Micro-tools listed at /tools (WEF-62+). */
+export const TOOLS = [
+  {
+    id: "vercel-calculator",
+    title: "Vercel bill → Weft",
+    body: "Compare Vercel Pro to Weft on DigitalOcean. Live estimate, shareable URL, PNG receipt.",
+    href: PAGES.vercelCalculator.path,
+    api: "POST /api/tools/vercel-savings",
+  },
 ] as const;
 
 export const HOME = {

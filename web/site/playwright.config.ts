@@ -22,7 +22,7 @@ export default defineConfig({
     launchOptions: { executablePath, args: ["--no-sandbox"] },
   },
   webServer: {
-    command: "node tests/serve.mjs",
+    command: "node --experimental-strip-types tests/serve.mjs",
     url: "http://127.0.0.1:4410/",
     reuseExistingServer: !process.env.CI,
     env: { PORT: "4410" },

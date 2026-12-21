@@ -5,6 +5,13 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Marketing site
+
+- Vercel bill → Weft savings calculator at `/tools/vercel-calculator`: live side-by-side estimate, shareable URL
+  state, and a downloadable PNG receipt. Linked from Tools in the nav/footer and quietly from Pricing.
+- Keyless JSON API `POST /api/tools/vercel-savings` on weft.sh: deterministic Vercel Pro vs Weft + DigitalOcean
+  breakdown, CORS-friendly, IP rate-limited, with schema hints on 400. Agents discover it from `/llms.txt`.
+
 ### Dashboard
 
 - Idempotent dashboard `GET` reads briefly retry (up to three tries over about a second) on a dropped connection or
