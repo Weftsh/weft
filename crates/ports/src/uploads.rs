@@ -13,7 +13,9 @@ pub enum UploadStoreError {
 
 /// Uploads, each one team's.
 ///
-/// - `create` keeps a new upload's record, as given.
+/// - `create` keeps a new upload's record, as given, and says whether it did: one the control plane is to keep is not
+///   kept when it does not fit beside its team's others (`Upload::fits_beside`), counted as it is written, so uploads
+///   made at once never pass the team's share together.
 /// - `get` returns the upload `id` if it is `team`'s; none for another team's, as for one that never was.
 /// - `hold` keeps `archive` as the whole archive of `team`'s upload `id` and marks it arrived, only if its record is
 ///   kept, is one the control plane keeps, has not arrived yet, and `archive` is exactly its `bytes` long; it says
@@ -27,7 +29,7 @@ pub enum UploadStoreError {
 /// - `made_before` returns at most `most` uploads of every team made before `before`, oldest first.
 /// - `list` returns `team`'s uploads, oldest first.
 pub trait UploadStore: Send + Sync {
-    fn create(&self, upload: &Upload) -> impl Future<Output = Result<(), UploadStoreError>> + Send;
+    fn create(&self, upload: &Upload) -> impl Future<Output = Result<bool, UploadStoreError>> + Send;
 
     fn get(
         &self,

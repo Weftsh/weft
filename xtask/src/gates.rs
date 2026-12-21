@@ -91,6 +91,7 @@ pub(crate) fn static_checks(root: &Path) -> Result {
         &|| crate::public_leaks::shape(root, &files),
         &|| crate::deploy_scripts::shape(root),
         &|| crate::orphan_kills::shape(root, &files),
+        &|| crate::security::shape(root, &files),
     ]));
     problems.extend(web_rules::violations(root, &files));
     problems.extend(astro_css::violations(root, &files));

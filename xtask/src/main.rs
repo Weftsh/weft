@@ -29,6 +29,7 @@ mod rule_pack;
 mod rust_tests;
 mod scan;
 mod secret_shapes;
+mod security;
 mod semgrep;
 mod site;
 mod site_cli;

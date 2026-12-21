@@ -64,6 +64,8 @@ pub struct AppState<S: Stores> {
     pub referrals: Arc<S::Referrals>,
     /// Server Hygiene & Patch Status (decision 0212).
     pub hygiene: Arc<S::Hygiene>,
+    /// The archives of folders in this control plane's memory now, and what they may take of it together.
+    pub(crate) archives: Arc<crate::archives::Archives>,
     /// What a hosted control plane holds back (decision 0088): nothing, self-hosted.
     pub abuse: crate::config::AbuseSettings,
     /// When each caller, team and server may next call the API (decision 0184): this control plane's own count.
@@ -194,6 +196,7 @@ impl<S: Stores> AppState<S> {
             production_keys: Arc::new(stores.25),
             referrals: Arc::new(stores.26),
             hygiene: Arc::new(stores.27),
+            archives: Arc::default(),
             abuse: config.abuse,
             api_counts: Arc::default(),
             quotas: Arc::default(),
@@ -279,6 +282,7 @@ impl<S: Stores> Clone for AppState<S> {
             production_keys: Arc::clone(&self.production_keys),
             referrals: Arc::clone(&self.referrals),
             hygiene: Arc::clone(&self.hygiene),
+            archives: Arc::clone(&self.archives),
             abuse: self.abuse,
             api_counts: Arc::clone(&self.api_counts),
             quotas: Arc::clone(&self.quotas),

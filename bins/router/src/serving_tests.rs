@@ -135,3 +135,15 @@ async fn answers_a_slow_visitor_whose_head_ends_in_time() {
     let read = visitor.read(&mut answer).await.unwrap();
     assert!(answer[..read].starts_with(b"HTTP/1.1 200"), "{:?}", String::from_utf8_lossy(&answer[..read]));
 }
+
+#[test]
+fn raises_how_many_connections_it_may_have_open_to_what_the_server_allows() {
+    use rustix::process::{Resource, getrlimit, setrlimit};
+    let mut limit = getrlimit(Resource::Nofile);
+    let most = limit.maximum.map_or(OPEN_FILES, |hard| hard.min(OPEN_FILES));
+    // As systemd starts a service whose unit does not say.
+    limit.current = Some(most.min(1_024));
+    setrlimit(Resource::Nofile, limit).unwrap();
+    raise_open_files();
+    assert_eq!(getrlimit(Resource::Nofile).current, Some(most));
+}

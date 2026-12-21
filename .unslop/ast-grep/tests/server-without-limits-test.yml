@@ -1,0 +1,7 @@
+id: server-without-limits
+valid:
+  - 'async fn f() { weft_control_plane::serving::serve(listener, router(state), stopping).await; }'
+  - 'fn f() { let connection = http1::Builder::new().timer(TokioTimer::new()).header_read_timeout(HEAD).serve_connection(io, service); }'
+invalid:
+  - 'async fn f() { axum::serve(listener, router(state)).with_graceful_shutdown(stopping).await?; }'
+  - 'fn f() { let connection = hyper::server::conn::http1::Builder::new().serve_connection(TokioIo::new(io), service); }'
