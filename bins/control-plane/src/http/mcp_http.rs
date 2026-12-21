@@ -22,7 +22,7 @@ use weft_contracts::{ApiError, ErrorCode, IDEMPOTENCY_KEY_HEADER, Method, Operat
 use super::Failure;
 use super::auth::{bearer, by_token, from_here, unauthorized};
 use super::oauth::{MCP_KEYLESS_PATH, MCP_PATH, resource_metadata_for};
-use super::tools::{AddressRate, LARGEST_BODY};
+use super::tools::{AddressRate, LARGEST_BODY, largest_body};
 use crate::state::{AppState, Stores};
 
 /// The largest answer of the API a tool call reads: a project's whole log page is the longest.
@@ -260,6 +260,10 @@ async fn read_tool_answer(tool: &KeylessTool, response: Response) -> Result<Valu
     if status == StatusCode::TOO_MANY_REQUESTS {
         let wait = seconds(wait.unwrap_or(1));
         return refused(ErrorCode::RateLimited, format!("`{name}` is called too often: try again in {wait}"));
+    }
+    if status == StatusCode::PAYLOAD_TOO_LARGE {
+        let most = largest_body(tool.path) / 1024;
+        return refused(ErrorCode::InvalidInput, format!("`{name}` takes {most} KB at most: send it less"));
     }
     let code = if status.is_client_error() { ErrorCode::InvalidInput } else { ErrorCode::Internal };
     match serde_json::from_slice::<ToolRefused>(&bytes) {

@@ -34,7 +34,8 @@ duplicating the control plane or breaking OAuth 2.1 discovery?
   (`bins/control-plane/src/http/open_bodies_tests.rs`).
   *Changed 21 December 2026:* what a tool answers is passed on up to 1 MB and past that said to be too large. A tool's
   refusal is passed on in its own words, field by field, as `(invalid_input)`, and its rate limit as `(rate_limited)` with
-  the seconds to wait; both came as one line saying the tool answered 400, or as `(internal)`.
+  the seconds to wait; both came as one line saying the tool answered 400, or as `(internal)`. More than a tool takes is
+  `(invalid_input)` too, with how much that is.
 - **Keyless calls POST `/api/tools/*` in process**, with `X-Weft-Tool-Source: mcp-keyless` so PostHog tags
   `source: "mcp-keyless"`, and forward `x-forwarded-for`, `x-real-ip`, and `user-agent` so each caller keeps its
   own IP rate-limit bucket. New keyless routes: `/api/tools/vps-size`, `/api/tools/nextjs-dockerfile`,

@@ -229,6 +229,21 @@ async fn every_keyless_tool_says_what_was_wrong_with_what_it_was_sent() {
     }
 }
 
+/// "The control plane answered 413 (internal)" once, which invites sending again what can never pass.
+#[tokio::test]
+async fn a_keyless_tool_sent_more_than_it_takes_says_how_much_that_is() {
+    let app = router(state());
+    for (tool, most, arguments) in [
+        ("vercel_json_check", 64, json!({"vercel_json": {"framework": "a".repeat(65_536)}})),
+        ("domain_check", 4, json!({"domain": "a".repeat(4_096)})),
+    ] {
+        let asked = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": arguments}});
+        let (said, failed) = said(&mcp_keyless(&app, &[], &asked).await);
+        let wanted = format!("`{tool}` takes {most} KB at most: send it less (invalid_input)");
+        assert!(failed && said == wanted, "{said}");
+    }
+}
+
 #[tokio::test]
 async fn a_keyless_answer_larger_than_a_client_reads_is_never_parsed() {
     let tool = weft_contracts::keyless_mcp::find("vercel_json_check").unwrap();

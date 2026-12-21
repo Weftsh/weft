@@ -38,6 +38,17 @@ const _: () = assert!(
         && nextjs_dockerfile::LARGEST_BODY <= LARGEST_BODY
 );
 
+/// The largest body the tool at `path` takes.
+pub(super) fn largest_body(path: &str) -> usize {
+    match path {
+        VERCEL_SAVINGS => vercel_savings::LARGEST_BODY,
+        VPS_SIZE => vps_size::LARGEST_BODY,
+        DOMAIN_CHECK => domain_check::LARGEST_BODY,
+        NEXTJS_DOCKERFILE => nextjs_dockerfile::LARGEST_BODY,
+        _ => LARGEST_BODY,
+    }
+}
+
 const ALLOW_HEADERS: &str = "content-type, x-weft-tool-source";
 
 /// Routes for keyless weft.sh / mcp.weft.sh tools (no token).
