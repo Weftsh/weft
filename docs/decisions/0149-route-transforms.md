@@ -61,7 +61,7 @@ The router applies them, as follows.
   `proxy-connection`. A deploy's own config cannot forge who signed in, nor split one message into two on the
   router's connection to the app.
   Changed 21 December 2026: the first are all of Weft's own names, from the router's one table of them
-  (decision DRAFT-what-an-app-is-told-of-a-request).
+  (decision 0216).
 - **What is not read.** A transform whose `args` name environment variables (`env`) is left out and named on the
   deploy. The router does not hold a project's variables, and filling them in belongs with a route's own `env`. So
   are a key tested by `re`, a test Vercel does not name, an unknown type or op, a path transform other than `set`,

@@ -37,7 +37,7 @@ how? The router may sit behind a proxy (Cloudflare's, a load balancer), so whose
   forwards that address to the app as `X-Forwarded-For`, replacing whatever the visitor sent. An IPv4 visitor
   seen on a dual-stack socket (`::ffff:203.0.113.7`) is read as IPv4.
   Changed 21 December 2026: the app is told it as `X-Real-IP` and `X-Vercel-Forwarded-For` too, which reached it as the
-  visitor wrote them, and is sent no other header an address is read from (decision DRAFT-what-an-app-is-told-of-a-request).
+  visitor wrote them, and is sent no other header an address is read from (decision 0216).
 - **The server's own requests pass**: the agent's crons go through the router (decision 0021) carrying a key
   the agent writes beside the builds, where no app can read it, and the router lets a request from the server
   itself with that key past the firewall, and past sign-in where production asks for it (decision 0059's access

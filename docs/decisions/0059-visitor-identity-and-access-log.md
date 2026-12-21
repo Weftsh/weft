@@ -67,7 +67,7 @@ and when is it sent? What is an allow or a deny, where is the access log kept, a
 - The header is per request and lasts a minute; an app that wants its own session makes one from it.
 - Changed 21 December 2026: a visitor's `Connection` header can no longer have it taken off, nor can the build's
   middleware or transforms change it. The build's routes and middleware read a request without it
-  (decision DRAFT-what-an-app-is-told-of-a-request).
+  (decision 0216).
 - Identity for production's own users (its sign-in, not Weft's) stays the app's: Weft names only the people its
   policy let in.
 - The access log is as close to real time as the app's logs, a minute behind at most.
