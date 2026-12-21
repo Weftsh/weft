@@ -1,16 +1,19 @@
 // Serves the built site (`dist/`) as Caddy does on weft.sh: static files, with `/api/tools/*`
-// proxied to weft-control-plane (the same Rust handlers production uses).
+// proxied to weft-control-plane (the same Rust handlers production uses), and the referral short-link
+// redirect taken from `.github/deploy/Caddyfile` (never from a Netlify `_redirects` file).
 //
 // `WEFT_TOOLS_ORIGIN` (default `http://127.0.0.1:4790`) is the control plane Playwright starts.
 //
 // `serve(port, { split: true })` sends each page in two pieces for Lighthouse first-paint checks.
 
 import { createServer } from "node:http";
+import { readFileSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../dist/", import.meta.url));
+const CADDYFILE = fileURLToPath(new URL("../../../.github/deploy/Caddyfile", import.meta.url));
 const TOOLS_ORIGIN = (process.env.WEFT_TOOLS_ORIGIN ?? "http://127.0.0.1:4790").replace(/\/$/, "");
 const TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -23,6 +26,26 @@ const TYPES = {
   ".md": "text/markdown; charset=utf-8",
   ".json": "application/json; charset=utf-8",
 };
+
+/**
+ * The weft.sh `@referral` rule from the production Caddyfile: path regex, Location template, status.
+ * Production must use `redir * /?ref=…` (a bare `redir /?ref=…` is a path matcher and returns empty 200).
+ */
+export function referralFromCaddy(text = readFileSync(CADDYFILE, "utf8")) {
+  const pathMatch = text.match(/@referral\s+path_regexp\s+ref\s+(\S+)/);
+  // Require `redir *` so local tests cannot mask the production footgun.
+  const redirMatch = text.match(/handle\s+@referral\s*\{[^}]*?\bredir\s+\*\s+(\S+)\s+(\d+)\b/s);
+  if (!pathMatch || !redirMatch) {
+    throw new Error(`${CADDYFILE}: missing @referral path_regexp and \`redir * <to> <status>\` (decision 0198)`);
+  }
+  return {
+    pattern: new RegExp(pathMatch[1]),
+    location: redirMatch[1],
+    status: Number(redirMatch[2]),
+  };
+}
+
+const REFERRAL = referralFromCaddy();
 
 async function resolve(urlPath) {
   const path = normalize(join(ROOT, decodeURIComponent(urlPath)));
@@ -62,13 +85,16 @@ async function proxyTools(request, response, pathname) {
   response.end(answer);
 }
 
+function referralLocation(matched) {
+  return REFERRAL.location.replaceAll("{re.ref.1}", matched[1] ?? "");
+}
+
 export function serve(port, { split = false } = {}) {
   const server = createServer(async (request, response) => {
     const url = new URL(request.url ?? "/", "http://site");
-    // Referral short links (decision 0198): `/r/<code>` → `/?ref=<code>`, as `public/_redirects` does in production.
-    const referral = url.pathname.match(/^\/r\/([a-z0-9]{8,12})\/?$/);
+    const referral = REFERRAL.pattern.exec(url.pathname);
     if (referral) {
-      response.writeHead(302, { location: `/?ref=${referral[1]}` });
+      response.writeHead(REFERRAL.status, { location: referralLocation(referral) });
       response.end();
       return;
     }

@@ -167,7 +167,8 @@ jobs:
           ssh "${opts[@]}" "root@$DEPLOY_HOST" "bash '$dir/install.sh' '$dir' '$DEPLOY_SHA'"
 
       # The full live check (.github/deploy/verify-live.sh): health, the dashboard and its OpenAPI, the marketing
-      # pages, every referenced asset, signed-out writes refused, and the commit recorded on weft-sh.
+      # pages, every referenced asset, signed-out writes refused, the referral short-link redirect
+      # (GET https://weft.sh/r/smoke-check → 302 Location: /?ref=smoke-check), and the commit recorded on weft-sh.
       - name: Health checks
         id: health
         env:

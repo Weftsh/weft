@@ -195,6 +195,32 @@ check_tools_api "/api/tools/vercel-savings" '{"team_seats":2,"monthly_bandwidth_
 check_tools_api "/api/tools/vercel-json-check" \
   '{"vercel_json":{"rewrites":[{"source":"/(.*)","destination":"/"}]}}'
 
+# Personal referral short links (decision 0198): Caddy must 302 `/r/<code>` → `/?ref=<code>`.
+# A bare `redir /?ref=…` (no `*`) returns empty 200 and must never ship.
+check_referral_redirect() {
+  local code=smoke-check
+  local url="${SITE_URL}/r/${code}"
+  local headers status location
+  headers=$(curl -sS --max-time 10 -D - -o /dev/null --max-redirs 0 "$url" || true)
+  status=$(printf '%s' "$headers" | tr -d '\r' | awk 'BEGIN{IGNORECASE=1} NR==1{print $2; exit}')
+  location=$(printf '%s' "$headers" | tr -d '\r' | awk 'BEGIN{IGNORECASE=1} /^location:/{sub(/^[^:]*:[[:space:]]*/,""); print; exit}')
+  if [ "$status" != "302" ]; then
+    echo "FAIL: GET $url returned HTTP $status (expected 302 Location: /?ref=${code})" >&2
+    printf '%s\n' "$headers" | head -n 20 >&2 || true
+    return 1
+  fi
+  case "$location" in
+    "/?ref=${code}"|"${SITE_URL}/?ref=${code}"|"http://weft.sh/?ref=${code}"|"https://weft.sh/?ref=${code}")
+      echo "ok: GET $url -> 302 Location: $location"
+      ;;
+    *)
+      echo "FAIL: GET $url -> 302 but Location was '$location' (expected /?ref=${code})" >&2
+      return 1
+      ;;
+  esac
+}
+check_referral_redirect
+
 if [ -n "$EXPECTED_SHA" ]; then
   if [ ! -f "$DEPLOYED_FILE" ]; then
     echo "FAIL: $DEPLOYED_FILE does not exist" >&2

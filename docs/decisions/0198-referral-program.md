@@ -18,3 +18,4 @@ How does a Weft user share a personal referral link, how is a signup attributed 
 
 - Migration `0082_referrals.sql` adds `referral_codes` and `referrals`; `BillingProvider` gains customer creation and balance credits; `BillingStore` can find a team by Stripe customer id.
 - Self-hosted control planes that do not bill still issue codes and attribute signups, but never award Stripe credits (no webhook, no customer).
+- The `/r/<code>` → `/?ref=<code>` redirect lives in `.github/deploy/Caddyfile` (`redir * /?ref={re.ref.1} 302` inside `@referral`; a bare `redir /?ref=…` is a path matcher and returns empty 200). weft.sh is served by Caddy, not Netlify, so `web/site/public/_redirects` must not exist; the local site serve parses the Caddyfile rule, and deploy's live check asserts HTTP 302 with `Location: /?ref=…`.
