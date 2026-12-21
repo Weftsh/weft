@@ -28,6 +28,9 @@ pub(super) async fn claim<S: Stores>(
 ) -> Result<Json<Claimed>, Failure> {
     let Json(hello) = body?;
     let server = agent.as_server(&hello.server)?;
+    if let Some(why) = &hello.routes_unread {
+        return only_a_release(&state, &agent.team, &server, &hello, why).await.map(Json);
+    }
     let mut changes = state.changes.subscribe(&agent.team);
     heartbeat(&state, &agent.team, &server, &hello).await?;
     take_moves(&state, &agent.team, &server, &hello).await?;
@@ -61,6 +64,24 @@ pub(super) async fn claim<S: Stores>(
             Ok(Err(_)) | Err(_) => return answer(None, false),
         }
     }
+}
+
+/// What an agent that cannot take its routing table is told, for `why`: to take a release, or go back from one, and
+/// nothing else. It could put no build live, so it is given none; and its call is no heartbeat, so its server goes on
+/// reading offline, as one whose agent claimed nothing did: its team is told, its apps serve on by the last table, and
+/// nothing new is placed there. Only an agent past its trial says this, so none is taken for healthy by it.
+async fn only_a_release<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    server: &ServerId,
+    hello: &AgentHello,
+    why: &str,
+) -> Result<Claimed, Failure> {
+    tracing::warn!(%server, %team, version = hello.version.as_deref(), %why, "an agent did not take its routing table");
+    // A server is the team's whose agent first called for it, which a heartbeat checks.
+    let ours = state.servers.list(team).await.map_err(unavailable)?.iter().any(|record| &record.id == server);
+    let update = if ours { super::agent_updates::update_for(state, server, hello).await } else { None };
+    Ok(Claimed { job: None, changed: false, update })
 }
 
 /// One of the team's builds for `server`, with its variables and those Weft gives every app, if there is one to

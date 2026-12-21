@@ -97,6 +97,10 @@ impl Releases {
                 self.take(version, releases).map(|()| Moved::Took(version.clone()))
             }
             Update::GoBack => self.go_back(None).map(|()| Moved::WentBack),
+            Update::Unknown => Err(format!(
+                "the control plane told this agent, Weft {}, to do something it does not know: install it again",
+                weft_contracts::VERSION
+            )),
         }
     }
 

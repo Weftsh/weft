@@ -204,3 +204,20 @@ fn never_tells_a_server_to_take_a_release_another_control_plane_halted_in_the_me
     assert!(stored.halted);
     assert!(stored.taken().is_empty(), "the server is not recorded as having taken it, and was not told to");
 }
+
+/// An agent that cannot read its routing table asks for a release alone, which is no heartbeat, for as long as it takes:
+/// its server left the fleet ten minutes in, and as the only one it is the first the release reaches.
+#[test]
+fn a_server_gone_quiet_that_asks_for_a_release_alone_is_told_of_it() {
+    let world = world();
+    world.called_in(&[server(1)], "1.3.0");
+    world.clock.advance(Duration::from_secs(TAKE_WITHIN_SECONDS + 1));
+    let calling = Calling { server: &server(1), runs: "1.3.0", updates_itself: true, went_back: None };
+    assert_eq!(block_on(world.updates().heard(calling)).unwrap(), Some(Instruction::Take));
+    let other = Calling { server: &server(2), updates_itself: false, ..calling };
+    assert_eq!(
+        block_on(world.updates().heard(other)).unwrap(),
+        None,
+        "one that cannot take it is told nothing"
+    );
+}

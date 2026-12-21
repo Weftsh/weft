@@ -49,7 +49,10 @@ impl Agent {
     /// its end.
     pub(crate) fn run_command(&self, job: &AssignedJob, worked: &mut Worked) -> Result<(), String> {
         let Work::Run { project, revision, command } = &job.work else {
-            return Err("not a run".to_owned());
+            return Err(format!(
+                "this server's agent is Weft {}, which does not know this kind of job: update it, then try again",
+                weft_contracts::VERSION
+            ));
         };
         let one_off = self.one_off();
         let env = one_off.env(project, revision);

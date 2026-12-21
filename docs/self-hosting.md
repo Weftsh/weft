@@ -380,7 +380,9 @@ by the failed server's address starts elsewhere too, and its entry says which re
 server has room for waits, counted by the autoscaler as one waiting for a server. The entry that says the server went
 offline says which of these became of its apps. `weft servers diagnose <id>` bundles what Weft knows of it.
 
-On the server, `systemctl status weft-agent weft-router` and their journals say what stopped. A server that restarts
+On the server, `systemctl status weft-agent weft-router` and their journals say what stopped. An agent that says it
+`cannot read its routing table` is older than its control plane: its apps serve on as they were, and it takes the release
+the control plane runs by itself, or by the install command run again where it cannot. A server that restarts
 starts both again and serves its apps as before. To move its apps to the team's other servers while it still serves,
 `weft servers drain <id>` moves them one at a time with no request failing; `weft servers undrain <id>` stops it. A
 drain needs the server's agent to take part; a server that never comes back has failed, and its apps have started

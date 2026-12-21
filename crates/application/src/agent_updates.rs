@@ -64,7 +64,7 @@ impl<R: RolloutStore + ?Sized, S: ServerStore + ?Sized, C: Clock + ?Sized> Agent
             let before = rollout.clone();
             rollout.heard(calling.server, calling.runs, calling.went_back);
             rollout.overdue(now);
-            let moved = self.moved(&rollout, calling.server).await?;
+            let moved = self.moved(&rollout, &calling).await?;
             while rollout.advance(&moved).is_ok() {}
             let instruction = if calling.updates_itself {
                 rollout.instruction(calling.server, calling.runs, &moved)
@@ -127,15 +127,24 @@ impl<R: RolloutStore + ?Sized, S: ServerStore + ?Sized, C: Clock + ?Sized> Agent
     /// The servers the rollout moves, in the order the stages reach them, as far as `calling`'s claim needs
     /// them. Only a rollout still in its first stages reads every server: a halted one reaches nobody, and the
     /// last stage reaches every server it moves, `calling` among them, and has no stage after it to wait for.
-    async fn moved(&self, rollout: &Rollout, calling: &ServerId) -> Result<Vec<ServerId>, AgentUpdateError> {
+    ///
+    /// `calling` is among them though the fleet may not hold it: an agent that cannot read its routing table asks for a
+    /// release alone, which is no heartbeat, and a control plane's only server would otherwise never be told of one.
+    async fn moved(
+        &self,
+        rollout: &Rollout,
+        calling: &Calling<'_>,
+    ) -> Result<Vec<ServerId>, AgentUpdateError> {
         if rollout.halted {
             return Ok(Vec::new());
         }
         if rollout.stage == Stage::All {
-            return Ok(vec![calling.clone()]);
+            return Ok(vec![calling.server.clone()]);
         }
         let fleet = self.servers.fleet(self.since()).await?;
-        Ok(rollout.moves(movable(&fleet, rollout)))
+        let quiet = calling.updates_itself && fleet.iter().all(|record| &record.id != calling.server);
+        let asking = quiet.then_some((calling.server, calling.runs));
+        Ok(rollout.moves(movable(&fleet, rollout).chain(asking)))
     }
 
     fn seconds(&self) -> u64 {

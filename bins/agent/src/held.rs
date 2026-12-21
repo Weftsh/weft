@@ -84,6 +84,9 @@ impl Agent {
                 Ok(Turn::Update(update)) => {
                     if self.move_agent(&update) {
                         stop.store(true, Ordering::SeqCst);
+                    } else {
+                        // It is told again at once with every claim, for as long as it cannot do it.
+                        pause(self.config.poll, stop);
                     }
                 }
                 Err(error) => {

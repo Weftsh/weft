@@ -81,6 +81,10 @@ pub enum Work {
     /// build, with the variables the server kept for it when it was built. Handed only to an agent that says it
     /// takes runs.
     Run { project: String, revision: String, command: String },
+    /// Work of a kind this release does not know, from a newer control plane: reported failed at once, saying so, where
+    /// an answer nobody could read would leave the job waiting out its lease each time it is handed out.
+    #[serde(other)]
+    Unknown,
 }
 
 /// A job handed to an agent. Renew well inside `lease_seconds`, or another server may take it over.

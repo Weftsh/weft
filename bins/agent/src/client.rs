@@ -148,6 +148,7 @@ impl Client {
             plain_processes: self.plain_processes,
             router_key: self.router_key.clone(),
             bucket_away: self.bucket.away().map(Into::into),
+            routes_unread: None,
         }
     }
 
@@ -165,6 +166,13 @@ impl Client {
     ) -> Result<Claimed, ApiError> {
         let (wait_seconds, routes) = hold.map_or((None, None), |(seconds, etag)| (Some(seconds), Some(etag)));
         let hello = AgentHello { missing, wait_seconds, routes, went_back, moves, ..self.hello() };
+        self.post("/v1/agent/claim", &hello)
+    }
+
+    /// A claim for word of a release alone, answered at once, from an agent that could not take its routing table,
+    /// for `why`.
+    pub(crate) fn claim_unread(&self, why: &str, went_back: Option<WentBack>) -> Result<Claimed, ApiError> {
+        let hello = AgentHello { routes_unread: Some(why.into()), went_back, ..self.hello() };
         self.post("/v1/agent/claim", &hello)
     }
 
@@ -339,30 +347,6 @@ impl Client {
             }),
         )
     }
-
-    fn read<T: DeserializeOwned>(
-        &self,
-        response: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
-    ) -> Result<T, ApiError> {
-        let mut response = response.map_err(|e| {
-            ApiError::new(
-                ErrorCode::Unavailable,
-                format!("cannot reach the control plane at {}: {e}", self.base),
-            )
-        })?;
-        self.heard(response.headers());
-        let status = response.status().as_u16();
-        let text = response
-            .body_mut()
-            .read_to_string()
-            .map_err(|e| ApiError::new(ErrorCode::Unavailable, e.to_string()))?;
-        if (200..300).contains(&status) {
-            return serde_json::from_str(&text)
-                .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()));
-        }
-        Err(serde_json::from_str(&text)
-            .unwrap_or_else(|_| ApiError::new(ErrorCode::Internal, format!("{status}: {text}"))))
-    }
 }
 
 /// What a JSON body is sent as.
@@ -381,6 +365,9 @@ fn now_ms() -> u64 {
 
 #[path = "client_again.rs"]
 mod again;
+
+#[path = "client_answers.rs"]
+mod answers;
 
 #[path = "client_challenges.rs"]
 mod challenges;

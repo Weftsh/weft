@@ -10,6 +10,9 @@ pub enum Update {
     Take { version: String, releases: String },
     /// Go back to the version it ran before.
     GoBack,
+    /// Something this release does not know, from a newer control plane: said in the agent's log, and not done.
+    #[serde(other)]
+    Unknown,
 }
 
 /// `agents.rollout` and `agents.halt`: the release the control plane names, and its rollout once one started.
