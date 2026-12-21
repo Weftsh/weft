@@ -318,12 +318,7 @@ fn execute(
             ErrorCode::Internal,
             "`weft mcp`, `weft reference` and `weft dev` are answered by run",
         )),
-        Command::Rollback { project } => {
-            let project = named(project)?;
-            client
-                .post(&format!("/v1/projects/{}/rollback", segment(&project)), &serde_json::json!({}))
-                .map(|d| Done::Live(project, d))
-        }
+        Command::Rollback { project } => project_commands::rollback(&client, named(project)?),
     }
 }
 

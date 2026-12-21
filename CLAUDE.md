@@ -187,7 +187,10 @@ down gets paid for again.
 - Optional JSON request fields that used `.and_then(Value::as_str).unwrap_or("…")` (vps-size `database`,
   nextjs-dockerfile `package_manager`) accepted `123`/`null` as the default: match `object.get(...)`
   directly (`None` / `Some(Value::String)` / `_`), held by unit tests and `json-as-unwrap-or`.
-
+- `weft-adapter-buildah` prune tests pull Alpine: unauthenticated `docker.io` hits Hub rate limits here —
+  use `public.ecr.aws/docker/library/alpine:3.20` (ECR's Hub mirror) as the base.
+- CRIU `check` succeeds in this sandbox but `runc checkpoint` fails (`netlink: Invalid argument` dumping
+  namespaces): hide `/usr/sbin/criu` so `cargo xtask` skips `snapshot::with_criu::` locally; CI still runs them.
 - Semgrep `astro-set-html` / `astro-jsonld-stringify` also match comment text that quotes `set:html=…`: keep
   those literals out of comments; put `nosemgrep` on the tag line alone (JsonLd.astro).
 - The site CLI subcommand gate only reads backtick / `$ weft` / `> weft` invocations with lowercase `weft`;

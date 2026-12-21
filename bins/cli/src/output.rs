@@ -39,6 +39,8 @@ fn access_and_clouds(done: &Done) -> String {
         Done::Firewall(view, said) => crate::firewall::shown(view, said.as_deref()),
         Done::Networks(done) => crate::networks::text(done),
         Done::Marketplace(done) => crate::marketplace::text(done),
+        Done::Webhooks(done) => crate::webhooks::text(done),
+        Done::Alerts(done) => crate::alerts::text(done),
         Done::Jobs(done, now) => crate::jobs::text(done, *now),
         Done::Blobs(done, now) => crate::blobs::text(done, *now),
         Done::Shared(project, link) => crate::access::shared(project, link, crate::now_millis()),
@@ -139,13 +141,21 @@ pub(crate) fn text(done: &Done) -> String {
         | Done::MemberRemoved(_) => people(done),
         Done::Imported(report) => crate::import_words::imported(report),
         Done::ServerConnected(server) => connected(server),
-        // Only the script, so it can be piped into a shell on the server.
         Done::InstallScript(install) => install.script.trim_end().to_owned(),
         Done::Installed(installed) => installed_on(installed),
+        Done::Edge(_)
+        | Done::Abuse(_)
+        | Done::Billing(_)
+        | Done::Referrals(_)
+        | Done::ShareLinks(_)
+        | Done::AppKey(_)
+        | Done::Diagnosis(_) => platform(done),
         Done::Access(_)
         | Done::Firewall(..)
         | Done::Networks(_)
         | Done::Marketplace(_)
+        | Done::Webhooks(_)
+        | Done::Alerts(_)
         | Done::Jobs(..)
         | Done::Blobs(..)
         | Done::Shared(..)
@@ -174,19 +184,30 @@ pub(crate) fn text(done: &Done) -> String {
         | Done::BypassCreated(..)
         | Done::BypassList(..)
         | Done::BypassRevoked(..) => domains_and_bypass(done),
+        Done::Storage(..) | Done::StoragePolicy(_) | Done::Rollout(..) | Done::SecretKey(_) => kept(done),
+    }
+}
+
+fn kept(done: &Done) -> String {
+    match done {
         Done::Storage(said, status) => crate::storage::text(*said, status),
         Done::StoragePolicy(policy) => crate::storage::policy_text(policy),
         Done::Rollout(view, now) => crate::agents::text(view, *now),
         Done::SecretKey(view) => crate::secret_key::text(view),
+        _ => unreachable!("kept arms only"),
+    }
+}
+
+fn platform(done: &Done) -> String {
+    match done {
         Done::Edge(done) => crate::edge::text(done),
         Done::Abuse(done) => crate::abuse::text(done),
         Done::Billing(done) => crate::billing::text(done),
         Done::Referrals(done) => crate::referrals::text(done),
-        Done::Alerts(done) => crate::alerts::text(done),
-        Done::Webhooks(done) => crate::webhooks::text(done),
         Done::ShareLinks(done) => crate::share_links::text(done, crate::now_millis()),
         Done::AppKey(done) => crate::app_key::text(done, crate::now_millis()),
         Done::Diagnosis(diagnosis) => crate::diagnose::text(diagnosis),
+        _ => unreachable!("platform arms only"),
     }
 }
 

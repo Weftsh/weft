@@ -222,11 +222,7 @@ impl<S: Stores> AppState<S> {
             mailer: None,
             analytics: None,
             ssh_keys: Arc::new(Ed25519SshKeys),
-            shell: Shell(Arc::new(if config.private_ssh {
-                SshShell::default()
-            } else {
-                SshShell::default().only_to(weft_domain::is_public)
-            })),
+            shell: shell_of(config),
             releases_url: config.releases_url.clone(),
             release_version: config.release_version.clone(),
             freeze_previews_after: config.freeze_previews_after,
@@ -252,6 +248,14 @@ impl<S: Stores> AppState<S> {
             stranded: Arc::default(),
         }
     }
+}
+
+fn shell_of(config: &Config) -> Shell {
+    Shell(Arc::new(if config.private_ssh {
+        SshShell::default()
+    } else {
+        SshShell::default().only_to(weft_domain::is_public)
+    }))
 }
 
 impl<S: Stores> Clone for AppState<S> {
