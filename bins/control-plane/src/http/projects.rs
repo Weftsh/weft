@@ -110,6 +110,7 @@ pub(super) async fn update<S: Stores>(
     }
     let branch_previews =
         on_or_off_field(input.branch_previews_enabled.as_deref(), "branch_previews_enabled")?;
+    let auto_deploy = on_or_off_field(input.auto_deploy.as_deref(), "auto_deploy")?;
     let uptime = uptime_prefs(&input)?;
     let build = input.build_changes();
     let mut checked = weft_domain::ProjectBuild::default();
@@ -131,6 +132,9 @@ pub(super) async fn update<S: Stores>(
     }
     if let Some(enabled) = branch_previews {
         project = projects.set_branch_previews_enabled(&team, &name, enabled).await?;
+    }
+    if let Some(enabled) = auto_deploy {
+        project = projects.set_auto_deploy(&team, &name, enabled).await?;
     }
     project = apply_uptime_prefs(&projects, &team, &name, project, uptime).await?;
     Ok(Json(one(&state, project).await?))

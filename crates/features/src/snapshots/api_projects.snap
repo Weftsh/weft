@@ -5,6 +5,7 @@ GET /v1/projects
 200
 [
   {
+    "auto_deploy": true,
     "branch_previews_enabled": true,
     "created_at": 1000,
     "freeze": {
@@ -20,6 +21,7 @@ GET /v1/projects
     "url": "https://blog-26usdws0.weft.test"
   },
   {
+    "auto_deploy": true,
     "branch_previews_enabled": true,
     "created_at": 1000,
     "freeze": {

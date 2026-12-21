@@ -68,6 +68,7 @@ fn project() -> Project {
         firewall: weft_domain::Firewall::default(),
         production_branch: "main".to_owned(),
         branch_previews_enabled: true,
+        auto_deploy: true,
         uptime_alerts_enabled: true,
         uptime_recovery_alerts: true,
         downtime_alert_delay_seconds: None,

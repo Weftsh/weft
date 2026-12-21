@@ -5,14 +5,16 @@
 // `--production-branch` set them, both from the project's next deploy, changed in place. What a build runs comes from
 // vercel.json in that folder, or the framework Weft finds there, and the project's own build settings fill what
 // vercel.json leaves unset (decision 0098, build-settings.tsx); each deploy lists what it did not apply. Then when the
-// project's apps freeze once nobody opens them, changed at once (freeze.tsx), whether branch previews deploy on push
-// (branch-previews.tsx), uptime mail mute / recovery / delay / deploy-pause (decision 0197, uptime-alerts.tsx), and
-// production's own key, rotated when it leaked (decision 0187, production-key.tsx). Under that, the project is deleted,
-// after typing its name, as `weft projects delete` does (decision 0193, delete-project.tsx).
+// project's apps freeze once nobody opens them, changed at once (freeze.tsx), whether GitHub pushes deploy at all
+// (auto-deploy.tsx, decision 0200), whether branch previews deploy on push (branch-previews.tsx), uptime mail mute /
+// recovery / delay / deploy-pause (decision 0197, uptime-alerts.tsx), and production's own key, rotated when it leaked
+// (decision 0187, production-key.tsx). Under that, the project is deleted, after typing its name, as
+// `weft projects delete` does (decision 0193, delete-project.tsx).
 
 import { call, type Project } from "@weft/sdk";
 import { Words } from "@weft/ui";
 
+import { AutoDeploy } from "./auto-deploy.tsx";
 import { BranchPreviews } from "./branch-previews.tsx";
 import { BuildSettings } from "./build-settings.tsx";
 import { buildsWith } from "./build-words.ts";
@@ -72,6 +74,7 @@ function ProductionBranch({ project, onSaved }: { project: Project; onSaved: () 
 export function Settings({ project, onChanged }: { project: Project; onChanged: () => void }) {
   const root = project.root_directory;
   const branchPreviews = project.branch_previews_enabled !== false;
+  const autoDeploy = project.auto_deploy !== false;
   return (
     <ul aria-label="Settings" className="divide-y divide-border rounded-lg border border-border bg-card">
       <Setting
@@ -81,6 +84,19 @@ export function Settings({ project, onChanged }: { project: Project; onChanged: 
       >
         <ProductionBranch project={project} onSaved={onChanged} />
       </Setting>
+      <Setting
+        label="Auto-deploy"
+        state={
+          <Words
+            text={
+              autoDeploy
+                ? "On: GitHub pushes deploy automatically."
+                : "Off: pushes do nothing; deploy a branch or commit by hand."
+            }
+          />
+        }
+        action={<AutoDeploy project={project} onChanged={onChanged} />}
+      />
       <Setting
         label="Branch previews"
         state={

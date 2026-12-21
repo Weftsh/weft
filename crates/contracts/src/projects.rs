@@ -62,6 +62,10 @@ pub struct UpdateProject {
     /// (default `on`). Production branch pushes always deploy.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch_previews_enabled: Option<String>,
+    /// Whether GitHub pushes create deployments: `on` or `off` (default `on`, decision 0200). Manual deploys
+    /// still build when off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_deploy: Option<String>,
     /// Whether production down/up is mailed: `on` or `off` (default `on`, decision 0197).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub uptime_alerts_enabled: Option<String>,
@@ -109,6 +113,9 @@ pub struct ProjectView {
     /// not say.
     #[serde(default = "branch_previews_on")]
     pub branch_previews_enabled: bool,
+    /// Whether GitHub pushes create deployments; `true` from a control plane that does not say (decision 0200).
+    #[serde(default = "auto_deploy_on")]
+    pub auto_deploy: bool,
     /// Whether production down/up is mailed; `true` from a control plane that does not say (decision 0197).
     #[serde(default = "alerts_on", skip_serializing_if = "Clone::clone")]
     pub uptime_alerts_enabled: bool,
@@ -176,6 +183,10 @@ fn branch_previews_on() -> bool {
     true
 }
 
+fn auto_deploy_on() -> bool {
+    true
+}
+
 fn alerts_on() -> bool {
     true
 }
@@ -191,6 +202,7 @@ impl ProjectView {
             root_directory: project.root.as_ref().map(ToString::to_string),
             production_branch: project.production_branch.clone(),
             branch_previews_enabled: project.branch_previews_enabled,
+            auto_deploy: project.auto_deploy,
             uptime_alerts_enabled: project.uptime_alerts_enabled,
             uptime_recovery_alerts: project.uptime_recovery_alerts,
             downtime_alert_delay_seconds: project.downtime_alert_delay_seconds,

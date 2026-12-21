@@ -46,6 +46,8 @@ export interface Project {
   readonly production_branch: string;
   /** Whether non-production branch pushes create preview deployments (default true). */
   readonly branch_previews_enabled?: boolean;
+  /** Whether GitHub pushes create deployments (default true, decision 0200). */
+  readonly auto_deploy?: boolean;
   /** Production down/up mailed (default true, decision 0197). */
   readonly uptime_alerts_enabled?: boolean;
   /** Recovery mail after a mailed down (default true). */

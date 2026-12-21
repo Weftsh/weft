@@ -103,6 +103,13 @@ pub trait ProjectStore: Send + Sync {
         enabled: bool,
     ) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
 
+    /// Whether GitHub pushes create deployments (decision 0200); false for a project it does not have.
+    fn set_auto_deploy(
+        &self,
+        project: &ProjectId,
+        enabled: bool,
+    ) -> impl Future<Output = Result<bool, ProjectStoreError>> + Send;
+
     /// Whether production down/up is mailed (decision 0197); false for a project it does not have.
     fn set_uptime_alerts_enabled(
         &self,

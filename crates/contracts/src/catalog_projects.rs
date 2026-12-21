@@ -96,6 +96,13 @@ const BRANCH_PREVIEWS: Input = Input {
     flag: false,
 };
 
+const AUTO_DEPLOY: Input = Input {
+    name: "auto_deploy",
+    summary: "Whether GitHub pushes create deployments: on or off (default on). Manual deploys still build when off",
+    required: false,
+    flag: false,
+};
+
 const UPTIME_ALERTS: Input = Input {
     name: "uptime_alerts_enabled",
     summary: "Whether production down/up is mailed for this project: on or off (default on)",
@@ -155,7 +162,8 @@ pub(crate) const UPDATE: Operation = Operation {
     cli: &["projects", "update"],
     mcp_tool: "update_project",
     summary: "Change a project's settings: where it lives, its production branch and its build settings apply from \
-              its next deploy, when it freezes at once, whether branch previews deploy, and uptime alert prefs",
+              its next deploy, when it freezes at once, whether auto-deploy and branch previews run, and uptime \
+              alert prefs",
     inputs: &[
         PROJECT,
         ROOT_DIRECTORY,
@@ -169,6 +177,7 @@ pub(crate) const UPDATE: Operation = Operation {
         DOCKERFILE_PATH,
         NODE_VERSION,
         BRANCH_PREVIEWS,
+        AUTO_DEPLOY,
         UPTIME_ALERTS,
         UPTIME_RECOVERY,
         DOWNTIME_DELAY,

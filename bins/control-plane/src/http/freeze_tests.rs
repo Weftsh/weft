@@ -71,6 +71,39 @@ async fn turns_branch_previews_off_and_on_again() {
 }
 
 #[tokio::test]
+async fn turns_auto_deploy_off_and_on_again() {
+    let (app, _) = project_with_builds(&[("main", true)]).await;
+    let (_, shop) = authed(&app, Method::GET, "/v1/projects/shop", None).await;
+    assert_eq!(shop["auto_deploy"], true);
+
+    let (status, shop) =
+        authed(&app, Method::PUT, "/v1/projects/shop", Some(json!({"auto_deploy": "off"}))).await;
+    assert_eq!(status, StatusCode::OK, "{shop}");
+    assert_eq!(shop["auto_deploy"], false);
+
+    let (status, refused) =
+        authed(&app, Method::PUT, "/v1/projects/shop", Some(json!({"auto_deploy": "maybe"}))).await;
+    assert_eq!(
+        (status, refused["code"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("invalid_input")),
+        "{refused}"
+    );
+    let (_, shop) = authed(&app, Method::GET, "/v1/projects/shop", None).await;
+    assert_eq!(shop["auto_deploy"], false, "a bad value leaves it as it was");
+
+    // A deploy someone asks for still starts when auto-deploy is off.
+    let (status, started) =
+        authed(&app, Method::POST, "/v1/projects/shop/deployments", Some(json!({"branch": "main"}))).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{started}");
+    assert_eq!(started["branch"], "main");
+
+    let (status, shop) =
+        authed(&app, Method::PUT, "/v1/projects/shop", Some(json!({"auto_deploy": "on"}))).await;
+    assert_eq!(status, StatusCode::OK, "{shop}");
+    assert_eq!(shop["auto_deploy"], true);
+}
+
+#[tokio::test]
 async fn refuses_a_freeze_it_cannot_read_and_moves_nothing() {
     let (app, _) = project_with_builds(&[("main", true)]).await;
     let change = json!({"root_directory": "web", "freeze_previews": "0"});

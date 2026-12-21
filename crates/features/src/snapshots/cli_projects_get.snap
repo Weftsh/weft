@@ -10,6 +10,7 @@ shop
   branch  main
   url     https://shop-1757ems0.weft.test
   previews  on
+  auto-deploy  on
   freeze  previews after 15 idle minutes (default); production stays on (default)
   build   (the repository's or its framework's)
 --- stderr

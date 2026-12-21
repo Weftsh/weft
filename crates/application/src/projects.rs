@@ -101,6 +101,7 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
             firewall: weft_domain::Firewall::default(),
             production_branch,
             branch_previews_enabled: true,
+            auto_deploy: true,
             uptime_alerts_enabled: true,
             uptime_recovery_alerts: true,
             downtime_alert_delay_seconds: None,
@@ -257,6 +258,21 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
             return Err(ProjectError::NotFound(name.to_owned()));
         }
         project.branch_previews_enabled = enabled;
+        Ok(project)
+    }
+
+    /// Turns automatic GitHub push deploys on or off (decision 0200). Manual deploys still build when off.
+    pub async fn set_auto_deploy(
+        &self,
+        team: &TeamId,
+        name: &str,
+        enabled: bool,
+    ) -> Result<Project, ProjectError> {
+        let mut project = self.get(team, name).await?;
+        if !self.store.set_auto_deploy(&project.id, enabled).await? {
+            return Err(ProjectError::NotFound(name.to_owned()));
+        }
+        project.auto_deploy = enabled;
         Ok(project)
     }
 

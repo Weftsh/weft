@@ -5,6 +5,14 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Platform
+
+- Projects can turn **auto-deploy** off: GitHub pushes no longer create deployments (including production), while
+  Deploy a branch / `weft deploy` / a specific commit still build. Default stays on for new and existing projects.
+  Toggle it in Project Settings, with `weft projects update --auto-deploy on|off`, or `projects.update`. When off,
+  the project header shows "Auto-deploy off" and the Deployments tab shows "Manual deploys" beside the Deploy
+  action. (decision 0200)
+
 ## 0.1.7 (2026-12-21)
 
 ### Referrals

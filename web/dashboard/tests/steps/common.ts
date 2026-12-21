@@ -27,9 +27,16 @@ When(
   "I open the {word} of {string} signed in as {string}",
   async ({ page }, tab: string, name: string, login: string) => {
     await page.goto(`/project/?name=${encodeURIComponent(name)}&tab=${tab}`);
-    await page.getByRole("link", { name: "Continue with GitHub" }).click();
-    await page.getByLabel("GitHub login").fill(login);
-    await page.getByRole("button", { name: "Sign in" }).click();
+    // A later step that re-opens a tab (auto-deploy off, then Settings again) still says "signed in as":
+    // the session is already there, so there is no GitHub link — only Sign out.
+    const github = page.getByRole("link", { name: "Continue with GitHub" });
+    const signedOut = page.getByRole("button", { name: "Sign out" });
+    await expect(github.or(signedOut).first()).toBeVisible();
+    if (await github.isVisible()) {
+      await github.click();
+      await page.getByLabel("GitHub login").fill(login);
+      await page.getByRole("button", { name: "Sign in" }).click();
+    }
     const label = tab.charAt(0).toUpperCase() + tab.slice(1);
     await expect(page.getByRole("link", { name: label, exact: true })).toHaveAttribute("aria-current", "page");
     await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);

@@ -4,6 +4,7 @@ source: crates/features/src/snapshots.rs
 GET /v1/projects/shop
 200
 {
+  "auto_deploy": true,
   "branch_previews_enabled": true,
   "created_at": 1000,
   "freeze": {
