@@ -132,11 +132,11 @@ pub(crate) fn not_started(host: &str, route: &HostRoute, browser: bool) -> Respo
     }
 }
 
-/// An authority's HTTP-01 challenge for the app on `host`, which moved to `to`: sent on there, over plain HTTP as the
-/// authority sends it, so the router there gets its certificates while the names still point here.
-pub(crate) async fn challenge(state: &RouterState, to: IpAddr, host: &str, request: Request) -> Response {
-    match state.forwarder.connect(to, host, true).await {
-        Ok(sender) => send_on(Via::Router(sender), host, request).await,
+/// An authority's HTTP-01 challenge for the app on `host`, which moved to `to`: asked there in turn, so the router there
+/// gets its certificates while the names still point here.
+pub(crate) async fn challenge(state: &RouterState, to: IpAddr, host: &str, path: &str) -> Response {
+    match crate::challenges::asked_there(state, to, host, path, false).await {
+        Ok(answer) => answer,
         Err(why) => {
             eprintln!("{host}: cannot pass a challenge on to the server it moved to: {why}");
             text(StatusCode::BAD_GATEWAY, "The server this app moved to is not answering.")

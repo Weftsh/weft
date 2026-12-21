@@ -4,12 +4,17 @@
 //! and plain HTTP sent to HTTPS for every host with a certificate, but for the server's own requests (its crons,
 //! background jobs and smoke tests), which follow no redirect and never leave the server.
 
+use std::net::IpAddr;
+
+use axum::body::Body;
 use axum::extract::Request;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 
 use crate::https::Secure;
 use crate::moving;
+use crate::proxy::Via;
+use crate::spread_on::CHALLENGE_SENT_ON;
 use crate::state::RouterState;
 
 /// Where an ACME authority asks for its HTTP-01 answers.
@@ -23,6 +28,26 @@ pub(crate) enum First {
     Carry(Request),
 }
 
+/// The answer of the router at `to` to the challenge at `path` for `host`, asked over plain HTTP, as the authority asks
+/// and as a server with no certificate yet can answer. That way is in the clear, so it carries the question alone: never
+/// a header, a cookie or a body of whoever asked here, who may be anyone signed in to `host` opening the path. `once`
+/// marks it, so that the router there sends it on no further.
+pub(crate) async fn asked_there(
+    state: &RouterState,
+    to: IpAddr,
+    host: &str,
+    path: &str,
+    once: bool,
+) -> Result<Response, String> {
+    let sender = state.forwarder.connect(to, host, true).await?;
+    let mut asked = Request::get(path).header(header::HOST, host);
+    if once {
+        asked = asked.header(CHALLENGE_SENT_ON, "1");
+    }
+    let asked = asked.body(Body::empty()).map_err(|error| error.to_string())?;
+    Ok(moving::send_on(Via::Router(sender), host, asked).await)
+}
+
 /// The answer, when the request is a challenge or plain HTTP for a host with a certificate; else the request back.
 pub(crate) async fn first(state: &RouterState, request: Request, host: &str) -> First {
     let Some(certificates) = state.certificates.as_ref() else { return First::Carry(request) };
@@ -31,7 +56,7 @@ pub(crate) async fn first(state: &RouterState, request: Request, host: &str) -> 
             return First::Answered(key_authorization.into_response());
         }
         return First::Answered(match moving::forwarding_to(state, host) {
-            Some(to) => moving::challenge(state, to, host, request).await,
+            Some(to) => moving::challenge(state, to, host, request.uri().path()).await,
             None => crate::spread_on::challenge(state, host, request).await,
         });
     }

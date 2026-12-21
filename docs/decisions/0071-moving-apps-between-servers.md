@@ -78,6 +78,8 @@ while the app's names still point at the server it is leaving?
   way until the app has arrived, then served: the leaving router forwards from the switch, a claim before the
   target's own table says the app arrived, and a 404 then failed requests in the moves features. An app arriving asks
   for no certificate there: its names point elsewhere, and a refused request would hold up the next for an hour.
+  Changed 21 December 2026: a challenge is passed on as a request of the router's own, with its path and host alone. It
+  crosses in plain HTTP, and carried the visitor's cookies when a browser asked for one.
 - **A frozen app moves frozen.** It has no process to stop, so it is handed over at once, and the next request wakes
   it on the target. Its snapshot stays behind and is removed by the leaving agent's reconcile loop.
 - **One move per app, and per server at a time.** A server moves one app off it and takes one app moving onto it at
