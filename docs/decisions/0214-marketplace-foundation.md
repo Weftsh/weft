@@ -25,9 +25,7 @@ managed SaaS for those services?
 - **Self-Hosted Neon** is the first Available template: Postgres 16 on the team's server, full backup contract,
   recommended for databases. Roadmap slots (Coming Soon) cover Logto/Authentik, Valkey, Garage/SeaweedFS, Lago,
   **Svix** (recommended for webhooks), Umami/Plausible CE, GlitchTip/Uptime Kuma, Meilisearch/Typesense,
-  n8n/Inngest/Trigger.dev, Soketi/Listmonk/Gotenberg, and self-hosted GitHub Actions runners. Svix is
-  recommended on product grounds only; never mention personal or investor relationships in code, docs, UI, or
-  comments.
+  n8n/Inngest/Trigger.dev, Soketi/Listmonk/Gotenberg, and self-hosted GitHub Actions runners.
 - **Surfaces**: `marketplace.*` operations on the API, CLI, and MCP; a Marketplace page in the dashboard.
 - Weft remains **open-code / source-available (`FSL-1.1-ALv2`)**.
 
