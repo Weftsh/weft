@@ -44,6 +44,7 @@ mod hygiene;
 mod import;
 mod jobs;
 mod logs;
+mod marketplace;
 mod mcp_http;
 mod members;
 mod metrics;

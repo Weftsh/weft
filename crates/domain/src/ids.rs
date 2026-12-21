@@ -62,6 +62,14 @@ id!(
     /// A folder packed and uploaded to deploy (decision 0096).
     UploadId
 );
+id!(
+    /// A marketplace service instance the team provisioned (decision 0214).
+    ServiceId
+);
+id!(
+    /// One BYO-S3 backup of a marketplace service (decision 0214).
+    BackupId
+);
 
 impl TeamId {
     /// The team a fresh install starts with, before GitHub sign-in creates teams of their own.

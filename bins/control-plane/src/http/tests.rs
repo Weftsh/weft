@@ -74,6 +74,7 @@ pub(crate) fn state() -> State {
         weft_adapter_fakes::MemoryUploads::default(),
         weft_adapter_fakes::MemoryAppStates::default(),
         weft_adapter_fakes::MemoryNetworks::default(),
+        weft_adapter_fakes::MemoryMarketplace::default(),
         weft_adapter_fakes::MemoryShareLinks::default(),
         weft_adapter_fakes::MemoryAppKeys::default(),
         weft_adapter_fakes::MemoryReferrals::default(),

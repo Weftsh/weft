@@ -6,7 +6,8 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use weft_application::{
     AccountError, BuildError, BypassError, CloudError, ConnectError, DeployError, DomainsError, EnvVarError,
-    InstallError, JobsError, LogsError, MetricsError, NetworksError, ProjectError, StorageError,
+    InstallError, JobsError, LogsError, MarketplaceError, MetricsError, NetworksError, ProjectError,
+    StorageError,
 };
 use weft_contracts::{ApiError, ErrorCode};
 use weft_domain::AliasError;
@@ -242,6 +243,30 @@ impl From<NetworksError> for Failure {
             NetworksError::NameTaken(_) => ErrorCode::Conflict,
             NetworksError::NoNetwork(_) | NetworksError::NoProject(_) => ErrorCode::NotFound,
             NetworksError::Unavailable(_) => ErrorCode::Unavailable,
+        };
+        Self::new(code, error.to_string())
+    }
+}
+
+impl From<MarketplaceError> for Failure {
+    fn from(error: MarketplaceError) -> Self {
+        let code = match &error {
+            MarketplaceError::BadName(_)
+            | MarketplaceError::BadTemplate(_)
+            | MarketplaceError::Bucket(_)
+            | MarketplaceError::ComingSoon(_)
+            | MarketplaceError::TooMany
+            | MarketplaceError::BadTarget(_)
+            | MarketplaceError::NoBackup(_)
+            | MarketplaceError::BackupNotConfigured(_)
+            | MarketplaceError::BackupNotReady(_)
+            | MarketplaceError::Env(_) => ErrorCode::InvalidInput,
+            MarketplaceError::UnknownTemplate(_)
+            | MarketplaceError::NoService(_)
+            | MarketplaceError::NoProject(_)
+            | MarketplaceError::NoBackupRecord(_) => ErrorCode::NotFound,
+            MarketplaceError::NameTaken(_) => ErrorCode::Conflict,
+            MarketplaceError::Sealed | MarketplaceError::Unavailable(_) => ErrorCode::Unavailable,
         };
         Self::new(code, error.to_string())
     }

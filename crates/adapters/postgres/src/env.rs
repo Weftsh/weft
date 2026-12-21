@@ -37,7 +37,7 @@ impl EnvStore for PgStores {
         Ok(done.rows_affected() > 0)
     }
 
-    async fn unset_in(
+    async fn unset_target(
         &self,
         project: &ProjectId,
         name: &EnvName,

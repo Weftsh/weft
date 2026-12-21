@@ -11,9 +11,9 @@ use weft_ports::{
     AbuseStore, AccountStore, ActivityStore, AlertStore, AllowanceStore, AppStateStore, BackgroundJobStore,
     BillingStore, BypassStore, ChallengeStore, Clock, CloudStore, DeploymentStore, DiskWriteStore,
     DomainStore, EdgeStore, EnvStore, HygieneStore, IdempotencyStore, Ids, InstallKeyStore, JobQueue,
-    KeyedRevisions, KeyedServers, LogStore, MetricStore, MoveStore, NetworkStore, ProjectStore,
-    ReferralStore, RolloutStore, SealedValues, Sealer, ServerStore, ShareLinkStore, SpreadStore,
-    StorageStore, UploadStore, UptimeStore,
+    KeyedRevisions, KeyedServers, LogStore, MarketplaceStore, MetricStore, MoveStore, NetworkStore,
+    ProjectStore, ReferralStore, RolloutStore, SealedValues, Sealer, ServerStore, ShareLinkStore,
+    SpreadStore, StorageStore, UploadStore, UptimeStore,
 };
 
 pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::DeleteProject {
@@ -61,6 +61,8 @@ pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::Delet
     type AppStates: AppStateStore + 'static;
     /// Each team's private networks (decision 0167).
     type Networks: NetworkStore + 'static;
+    /// Marketplace services and BYO-S3 backups (decision 0214).
+    type Marketplace: MarketplaceStore + 'static;
     /// A record of each share link made, and who revoked one (decision 0186).
     type ShareLinks: ShareLinkStore + 'static;
     /// How many times each project's production key was rotated, and what each revision was given (decision 0187).
@@ -100,6 +102,7 @@ impl Stores for InMemory {
     type Uploads = weft_adapter_fakes::MemoryUploads;
     type AppStates = weft_adapter_fakes::MemoryAppStates;
     type Networks = weft_adapter_fakes::MemoryNetworks;
+    type Marketplace = weft_adapter_fakes::MemoryMarketplace;
     type ShareLinks = weft_adapter_fakes::MemoryShareLinks;
     type AppKeys = weft_adapter_fakes::MemoryAppKeys;
     type Referrals = weft_adapter_fakes::MemoryReferrals;
@@ -136,6 +139,7 @@ impl Stores for Postgres {
     type Uploads = PgStores;
     type AppStates = PgStores;
     type Networks = PgStores;
+    type Marketplace = PgStores;
     type ShareLinks = PgStores;
     type AppKeys = PgStores;
     type Referrals = PgStores;
@@ -206,6 +210,7 @@ pub type StoreSet<S> = (
     <S as Stores>::Uploads,
     <S as Stores>::AppStates,
     <S as Stores>::Networks,
+    <S as Stores>::Marketplace,
     <S as Stores>::ShareLinks,
     <S as Stores>::AppKeys,
     <S as Stores>::Referrals,

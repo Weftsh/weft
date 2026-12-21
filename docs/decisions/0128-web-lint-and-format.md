@@ -19,8 +19,8 @@ what, and how does a first run land on a tree that was never held to them?
   time beside each package's own `tsc`, for rules the recommended set does not need.
 - **Prettier**: its defaults but for a line of 120 characters, the width the code was already written to (100 would
   have rewritten 190 files, 120 rewrote 114, most of them a few lines each), with Astro's plugin for `.astro`.
-  The files the contract writes (`web/sdk/src/operations.ts`, `operator-routes.ts`) are left alone: a test holds
-  them word for word to what the contract writes, and Prettier would rewrite them.
+  The files the contract writes (`web/sdk/src/operations.ts`, `marketplace-operations.ts`, `operator-routes.ts`) are
+  left alone: a test holds them word for word to what the contract writes, and Prettier would rewrite them.
 - **What a build or a tool writes is left out** of both, as each package's `.gitignore` leaves it out of git.
 - **`pnpm --dir web run lint`** runs both (`eslint . && prettier --check .`, and Unslop's checks after them since
   decision 0129); `pnpm --dir web run format` writes Prettier's layout and ESLint's fixes.

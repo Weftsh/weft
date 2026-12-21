@@ -2,7 +2,7 @@
 
 Ready-to-paste materials for listing Weft’s Streamable HTTP MCP server. Architecture: [decision 0213](decisions/0213-mcp-weft-sh-keyless-and-directory.md). Auth model: [decision 0161](decisions/0161-mcp-over-http.md).
 
-**License language (required everywhere):** Weft Deploy is **open-code / source-available under [FSL-1.1-ALv2](https://fsl.software/)**. Do **not** claim an OSI licence for it.
+**License language (required everywhere):** Weft Deploy is **open-code / source-available under [FSL-1.1-ALv2](https://fsl.software/)**. Do **not** apply the OSI label; say open code.
 
 | Field | Value |
 | --- | --- |
@@ -31,7 +31,7 @@ Weft is a Vercel-simple app platform on servers you bring (any Linux box over SS
 1. **Keyless tools** at `/v1/mcp/keyless` (no account): Vercel cost comparison, `vercel.json` compatibility, VPS sizing, Next.js Dockerfile generation, and custom-domain readiness. Rate-limited per client IP; analytics tagged `source: mcp-keyless`.
 2. **Authenticated tools** at `/v1/mcp` (OAuth 2.1 + PKCE, or a scoped API / agent token; **401 on connect** for OAuth discovery): every Weft API operation—deploy, logs, environment variables, domains, server/app status, rollback, and the rest of the contract—with MCP tool annotations so clients can tell read from write.
 
-Code is source-available under FSL-1.1-ALv2 (not an OSI licence). The hosted control plane is at `app.weft.sh`; `mcp.weft.sh` is the same process behind a dedicated hostname.
+Code is source-available under FSL-1.1-ALv2 (open code, not the OSI label). The hosted control plane is at `app.weft.sh`; `mcp.weft.sh` is the same process behind a dedicated hostname.
 
 ## Categories / tags
 
@@ -79,7 +79,7 @@ Submit at [https://grok.com/marketplace/submit-a-plugin](https://grok.com/market
 - [ ] Keyless tools work without credentials on `/v1/mcp/keyless`
 - [ ] Authenticated `/v1/mcp` refuses without bearer / complete OAuth (`initialize` included)
 - [ ] Tool annotations present on every tool (`readOnlyHint`, etc.)
-- [ ] License stated as FSL-1.1-ALv2 / source-available (never as an OSI licence)
+- [ ] License stated as FSL-1.1-ALv2 / source-available (open code; not the OSI label)
 - [ ] Privacy / data-processing questionnaire completed (below)
 - [ ] Persona business verification documents prepared (legal name, domain `weft.sh`, contact)
 
@@ -156,8 +156,11 @@ Include homepage `https://weft.sh`, license `FSL-1.1-ALv2`, and OAuth instructio
 
 ## Smithery
 
-- Server URL: `https://mcp.weft.sh/v1/mcp`
-- Config: empty for keyless; for authenticated use the client’s OAuth or a `headers.Authorization` bearer.
+- Server URL (keyless scan / empty config): `https://mcp.weft.sh/v1/mcp/keyless`
+- Authenticated URL: `https://mcp.weft.sh/v1/mcp` requires OAuth or `headers.Authorization` (unauthenticated
+  `initialize` returns `401`).
+- Config: empty for keyless on `/v1/mcp/keyless`; for authenticated use the client’s OAuth or a
+  `headers.Authorization` bearer against `/v1/mcp`.
 - README blurb: long description above; stress FSL / source-available.
 
 ## Glama

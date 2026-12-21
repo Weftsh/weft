@@ -56,6 +56,8 @@ pub struct AppState<S: Stores> {
     /// What each server last said of the apps it serves (decision 0097).
     pub app_states: Arc<S::AppStates>,
     pub networks: Arc<S::Networks>,
+    /// Marketplace services and BYO-S3 backups (decision 0214).
+    pub marketplace: Arc<S::Marketplace>,
     /// A record of each share link made (decision 0186).
     pub share_links: Arc<S::ShareLinks>,
     /// How many times each project's production key was rotated, and what each revision was given (decision 0187).
@@ -192,10 +194,11 @@ impl<S: Stores> AppState<S> {
             uploads: Arc::new(stores.21),
             app_states: Arc::new(stores.22),
             networks: Arc::new(stores.23),
-            share_links: Arc::new(stores.24),
-            production_keys: Arc::new(stores.25),
-            referrals: Arc::new(stores.26),
-            hygiene: Arc::new(stores.27),
+            marketplace: Arc::new(stores.24),
+            share_links: Arc::new(stores.25),
+            production_keys: Arc::new(stores.26),
+            referrals: Arc::new(stores.27),
+            hygiene: Arc::new(stores.28),
             archives: Arc::default(),
             abuse: config.abuse,
             api_counts: Arc::default(),
@@ -278,6 +281,7 @@ impl<S: Stores> Clone for AppState<S> {
             uploads: Arc::clone(&self.uploads),
             app_states: Arc::clone(&self.app_states),
             networks: Arc::clone(&self.networks),
+            marketplace: Arc::clone(&self.marketplace),
             share_links: Arc::clone(&self.share_links),
             production_keys: Arc::clone(&self.production_keys),
             referrals: Arc::clone(&self.referrals),

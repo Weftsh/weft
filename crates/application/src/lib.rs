@@ -58,6 +58,7 @@ pub mod key_ring;
 pub mod lingering;
 mod lockdown;
 pub mod logs;
+pub mod marketplace;
 pub mod metrics;
 pub mod moving;
 mod moving_relief;
@@ -135,6 +136,9 @@ pub use import_plan::{ImportPlan, PlannedVariable, plan_import};
 pub use install::{InstallSettings, UnsafeSetting, install_script};
 pub use lingering::Lingering;
 pub use logs::{Logs, LogsError, redact, secrets};
+pub use marketplace::{
+    CatalogItem, ConfigureBackup, Marketplace, MarketplaceError, ShownService, TeamMarketplace,
+};
 pub use metrics::{DEFAULT_MINUTES, MAX_ROWS_PER_BATCH, Metrics, MetricsError, Minute};
 pub use moving::{Drained, MoveError, MoveStep, Moving};
 pub use moving_undrain::Undrained;

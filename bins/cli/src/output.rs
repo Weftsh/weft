@@ -38,6 +38,7 @@ fn access_and_clouds(done: &Done) -> String {
         Done::Access(view) => crate::access::shown(view),
         Done::Firewall(view, said) => crate::firewall::shown(view, said.as_deref()),
         Done::Networks(done) => crate::networks::text(done),
+        Done::Marketplace(done) => crate::marketplace::text(done),
         Done::Jobs(done, now) => crate::jobs::text(done, *now),
         Done::Blobs(done, now) => crate::blobs::text(done, *now),
         Done::Shared(project, link) => crate::access::shared(project, link, crate::now_millis()),
@@ -144,6 +145,7 @@ pub(crate) fn text(done: &Done) -> String {
         Done::Access(_)
         | Done::Firewall(..)
         | Done::Networks(_)
+        | Done::Marketplace(_)
         | Done::Jobs(..)
         | Done::Blobs(..)
         | Done::Shared(..)
@@ -252,6 +254,7 @@ pub(crate) fn json(done: &Done) -> String {
         Done::Access(view) => serde_json::to_string_pretty(view),
         Done::Firewall(view, _) => serde_json::to_string_pretty(view),
         Done::Networks(done) => crate::networks::json(done),
+        Done::Marketplace(done) => crate::marketplace::json(done),
         Done::Jobs(done, _) => crate::jobs::json(done),
         Done::Blobs(done, _) => crate::blobs::json(done),
         Done::Shared(_, link) => serde_json::to_string_pretty(link),

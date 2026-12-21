@@ -45,6 +45,7 @@ pub mod keyed;
 mod local_ports;
 pub mod log_store;
 pub mod mailer;
+pub mod marketplace_store;
 pub mod message_auth;
 pub mod metric_store;
 pub mod move_store;

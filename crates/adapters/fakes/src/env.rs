@@ -24,7 +24,7 @@ impl EnvStore for MemoryEnv {
         Ok(values.len() != before)
     }
 
-    async fn unset_in(
+    async fn unset_target(
         &self,
         project: &ProjectId,
         name: &EnvName,

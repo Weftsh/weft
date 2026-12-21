@@ -103,6 +103,8 @@ export function tabsOf(url: URL): void {
     Settings.preload();
   } else if (url.pathname === "/networks/") {
     NetworkCard.preload();
+  } else if (url.pathname === "/marketplace/") {
+    // Marketplace page is a single chunk; catalog and services preload with the page reads.
   } else if (url.pathname === "/team/") {
     Members.preload();
     Tokens.preload();
@@ -130,6 +132,11 @@ export function preloadFor(url: URL): void {
       preload("networks.list", {});
       preload("projects.list", {});
       NetworkCard.preload();
+      break;
+    case "/marketplace/":
+      preload("marketplace.catalog", {});
+      preload("marketplace.list", {});
+      preload("projects.list", {});
       break;
     case "/team/":
       team(query.get("tab"));
