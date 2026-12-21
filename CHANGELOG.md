@@ -44,6 +44,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - The page that signs the CLI in, and every other that acts for a signed-in browser, takes only what this control plane's
   own pages send.
 - Removing a member forgets the tokens they made, for good: adding the same login again brings none of them back.
+- Signing in, to the dashboard or to a preview, never leads on to another site, whatever a link holds as the page to go
+  back to.
 
 ### Marketplace
 

@@ -85,6 +85,7 @@ pub mod ip_net;
 pub mod job;
 pub mod lifecycle;
 pub mod limits;
+pub mod local_path;
 pub mod marketplace;
 pub mod metric_route;
 pub mod metrics;
@@ -291,6 +292,7 @@ pub use job::{
 };
 pub use lifecycle::{AppState, IllegalTransition, LifecycleEvent, RequestHandling};
 pub use limits::AppLimits;
+pub use local_path::LocalPath;
 pub use lockdown::{KERNEL_SETTINGS, LOCKDOWN_TABLE, SECURITY_UPDATES, SSH_BY_KEY, lockdown_rules};
 pub use metric_route::{OTHER_ROUTES, metric_route, shortened};
 pub use metrics::{Latencies, MinuteTotals};

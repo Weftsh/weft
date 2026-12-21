@@ -7,7 +7,7 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use serde::Deserialize;
 use weft_application::AccountError;
-use weft_domain::SESSION_LENGTH;
+use weft_domain::{LocalPath, SESSION_LENGTH};
 use weft_ports::GitHubError;
 
 use super::cookies::{self, OAUTH, SESSION};
@@ -16,10 +16,6 @@ use crate::state::{AppState, Stores};
 
 /// The page that says who is signed in, which `weft login` and the features read.
 pub(super) const SIGNED_IN: &str = "/v1/auth/signed-in";
-/// Where a sign-in lands when it was not asked to go anywhere (or was asked to leave this control plane): the
-/// dashboard, as the dashboard's own sign-in asks (`signInUrl`). It used to be the plain "Signed in" page, a dead
-/// end for someone who clicked Sign in on weft.sh.
-const DASHBOARD: &str = "/";
 const CALLBACK: &str = "/v1/auth/github/callback";
 /// How long GitHub may keep the browser before the sign-in has to start again.
 const OAUTH_SECONDS: u64 = 600;
@@ -44,14 +40,11 @@ fn attribution_of(kept: &str) -> std::collections::BTreeMap<String, String> {
         .collect()
 }
 
-/// Only a path on this control plane: never another host, whatever `next` says.
-fn local(next: Option<&str>) -> String {
-    match next {
-        Some(path) if path.starts_with('/') && !path.starts_with("//") && !path.contains('\\') => {
-            path.to_owned()
-        }
-        _ => DASHBOARD.to_owned(),
-    }
+/// Only a path on this control plane: never another host, whatever `next` says. Without one, or with one that is
+/// not, the dashboard, as the dashboard's own sign-in asks (`signInUrl`): the plain "Signed in" page is a dead end for
+/// someone who clicked Sign in on weft.sh.
+fn local(next: Option<&str>) -> LocalPath {
+    next.and_then(LocalPath::parse).unwrap_or_else(LocalPath::root)
 }
 
 /// `text` as the sign-in cookie keeps it: base64url, which holds no `.`, `&` or `=` to split on, and grows a third
@@ -106,10 +99,10 @@ pub(super) async fn start<S: Stores>(
     // would send it back and forth.
     let signed_in = super::cli_login::session(&state, &headers).await;
     if installation.is_empty() && signed_in.is_some_and(|session| session.fresh(state.clock.now())) {
-        return redirect(&next, &[]);
+        return redirect(next.as_str(), &[]);
     }
     let nonce = state.tokens.issue();
-    let kept = format!("{nonce}.{}.{}.{installation}", packed(&next), packed(&attribution(&start)));
+    let kept = format!("{nonce}.{}.{}.{installation}", packed(next.as_str()), packed(&attribution(&start)));
     let cookie = cookies::set(OAUTH, &kept, OAUTH_SECONDS, &state.public_url);
     let url = github.authorize_url(&nonce, &format!("{}{CALLBACK}", state.public_url));
     redirect(&url, &[cookie])
@@ -190,11 +183,14 @@ pub(super) async fn callback<S: Stores>(
     let session = cookies::set(SESSION, &token, SESSION_LENGTH.as_secs(), &state.public_url);
     let cleared = cookies::set(OAUTH, "", 0, &state.public_url);
     match linked {
-        Ok(()) => redirect(&next, &[session, cleared]),
+        Ok(()) => redirect(next.as_str(), &[session, cleared]),
         // Signed in all the same: the page says why the installation is not the team's, and leads on.
         Err(why) => {
-            let body =
-                format!("<p>{}</p><p><a href=\"{}\">Carry on to Weft</a></p>", escape(&why), escape(&next));
+            let body = format!(
+                "<p>{}</p><p><a href=\"{}\">Carry on to Weft</a></p>",
+                escape(&why),
+                escape(next.as_str())
+            );
             let mut response =
                 (StatusCode::FORBIDDEN, Html(page("The App was not connected", &body))).into_response();
             for cookie in [session, cleared] {

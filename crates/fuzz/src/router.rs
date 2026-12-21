@@ -6,7 +6,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::OnceLock;
 
 use axum::http::Uri;
-use weft_domain::{ApiRuntime, never_served, platform_file};
+use weft_domain::{ApiRuntime, LocalPath, never_served, platform_file};
 use weft_router::parsers::{
     BuildRoot, Served, decode_segment, file_for, image_parameter, preview_query, proxy_extension, proxy_said,
     read_proxy_header, write_proxy_header,
@@ -123,6 +123,12 @@ pub fn query(data: &[u8]) {
         assert_eq!(image_parameter(&uri, name), utf8, "image route, {name} in {query:?}");
         if expected.is_some() {
             assert_eq!(preview_query(&uri, name), utf8, "preview route, {name} in {query:?}");
+        }
+        // Where a sign-in goes on to, as the query decodes to it, is never another site's as a browser reads it: tabs
+        // and line breaks gone, `\` the same as `/`.
+        if let Some(path) = utf8.as_deref().and_then(LocalPath::parse) {
+            let read = path.as_str().replace(['\t', '\r', '\n'], "").replace('\\', "/");
+            assert!(read.starts_with('/') && !read.starts_with("//"), "{name} in {query:?} leaves the site");
         }
     }
 }

@@ -10,8 +10,8 @@ use axum::response::{Html, IntoResponse, Response};
 use serde::Deserialize;
 use weft_contracts::{ACCESS_PROCESS, PREVIEW_AUTH_PATH, PreviewGrant, SIGN_IN_PATH};
 use weft_domain::{
-    AccessPolicy, Decision, Environment, GitHubAccount, PreviewLabel, ProductionLabel, Project, Visitor,
-    decide, production_host, project_scope,
+    AccessPolicy, Decision, Environment, GitHubAccount, LocalPath, PreviewLabel, ProductionLabel, Project,
+    Visitor, decide, production_host, project_scope,
 };
 
 use weft_ports::{DomainStore, NewLogLine};
@@ -34,14 +34,14 @@ fn refused(status: StatusCode, title: &str, message: &str) -> Response {
 
 /// The host, the path to go back to, the router's challenge and the host's origin, if they are a host, a path
 /// on it, a digest and that host's own origin.
-fn checked(ask: &Ask) -> Option<(String, String, String, String)> {
+fn checked(ask: &Ask) -> Option<(String, LocalPath, String, String)> {
     let host = ask.host.as_deref()?.to_ascii_lowercase();
-    let path = ask.path.as_deref().filter(|p| p.starts_with('/') && !p.starts_with("//")).unwrap_or("/");
+    let path = ask.path.as_deref().and_then(LocalPath::parse).unwrap_or_else(LocalPath::root);
     let challenge = ask.challenge.as_deref().filter(|c| {
         (8..=100).contains(&c.len()) && c.bytes().all(|b| b.is_ascii_alphanumeric() || b == b':' || b == b'_')
     })?;
     let origin = ask.origin.as_deref().filter(|o| is_origin_of(o, &host))?;
-    Some((host.clone(), path.to_owned(), challenge.to_owned(), origin.to_owned()))
+    Some((host.clone(), path, challenge.to_owned(), origin.to_owned()))
 }
 
 /// Whether `origin` is `host`'s own, over HTTP or HTTPS, on its default port or the one its router answers on.
@@ -161,7 +161,7 @@ pub(super) async fn sign_in<S: Stores>(
         let here = format!(
             "{SIGN_IN_PATH}?host={}&path={}&challenge={}&origin={}",
             query_value(&host),
-            query_value(&path),
+            query_value(path.as_str()),
             query_value(&challenge),
             query_value(&origin)
         );
@@ -190,7 +190,7 @@ pub(super) async fn sign_in<S: Stores>(
             let to = format!(
                 "{origin}{PREVIEW_AUTH_PATH}?grant={}&path={}",
                 query_value(&token),
-                query_value(&path)
+                query_value(path.as_str())
             );
             (StatusCode::SEE_OTHER, [(header::LOCATION, to)]).into_response()
         }
@@ -241,12 +241,11 @@ mod tests {
         assert!(checked(&fine).is_some());
         let other_origin = ask("main--shop-1757ems0.preview.test", "https://evil.test", "/");
         assert!(checked(&other_origin).is_none(), "the grant would go to another host");
-        let off_site = ask(
-            "main--shop-1757ems0.preview.test",
-            "https://main--shop-1757ems0.preview.test",
-            "//evil.test/x",
-        );
-        assert_eq!(checked(&off_site).map(|c| c.1), Some("/".to_owned()));
+        for off_site in ["//evil.test/x", "/\\evil.test/x", "/\t/evil.test/x"] {
+            let host = "main--shop-1757ems0.preview.test";
+            let asked = ask(host, &format!("https://{host}"), off_site);
+            assert_eq!(checked(&asked).map(|c| c.1), Some(LocalPath::root()), "{off_site:?}");
+        }
     }
 
     #[test]

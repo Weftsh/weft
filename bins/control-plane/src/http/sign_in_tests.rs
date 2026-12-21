@@ -307,16 +307,19 @@ async fn over_https_a_session_planted_under_the_plain_name_signs_nobody_in() {
 async fn a_sign_in_that_names_nowhere_lands_on_the_dashboard() {
     let github = Arc::new(FakeGitHub::default());
     let state = state().with_github(Arc::clone(&github));
-    let (status, location, cookies, _) = send(&state, get("/v1/auth/github")).await;
-    assert_eq!(status, StatusCode::SEE_OTHER);
-    let nonce = location.unwrap().split("state=").nth(1).unwrap().split('&').next().unwrap().to_owned();
-    let code = github.sign_in_as(1, "octocat", &["acme"], &[]).unwrap();
-    let mut back = get(&format!("/v1/auth/github/callback?code={code}&state={nonce}"));
-    let cookie = cookies.first().unwrap().split(';').next().unwrap().to_owned();
-    back.headers_mut().insert(header::COOKIE, cookie.parse().unwrap());
-    let (status, location, _, _) = send(&state, back).await;
-    assert_eq!(status, StatusCode::SEE_OTHER);
-    assert_eq!(location.as_deref(), Some("/"), "the dashboard, not the plain Signed in page");
+    // And one that names another site, however it is written: browsers drop a tab before they read a URL.
+    for asked in ["/v1/auth/github", "/v1/auth/github?next=/%09/evil.example/sign-in"] {
+        let (status, location, cookies, _) = send(&state, get(asked)).await;
+        assert_eq!(status, StatusCode::SEE_OTHER);
+        let nonce = location.unwrap().split("state=").nth(1).unwrap().split('&').next().unwrap().to_owned();
+        let code = github.sign_in_as(1, "octocat", &["acme"], &[]).unwrap();
+        let mut back = get(&format!("/v1/auth/github/callback?code={code}&state={nonce}"));
+        let cookie = cookies.first().unwrap().split(';').next().unwrap().to_owned();
+        back.headers_mut().insert(header::COOKIE, cookie.parse().unwrap());
+        let (status, location, _, _) = send(&state, back).await;
+        assert_eq!(status, StatusCode::SEE_OTHER);
+        assert_eq!(location.as_deref(), Some("/"), "the dashboard, not the plain Signed in page: {asked}");
+    }
 }
 
 /// Someone already signed in who clicks Sign in on weft.sh goes straight to the dashboard, not through GitHub and
@@ -337,9 +340,12 @@ async fn a_browser_already_signed_in_goes_straight_to_the_dashboard() {
     assert_eq!((status, location.as_deref()), (StatusCode::SEE_OTHER, Some("/")));
     let (_, location, _, _) = send(&state, with_session("/v1/auth/github?next=/servers")).await;
     assert_eq!(location.as_deref(), Some("/servers"));
-    let (_, location, _, _) =
-        send(&state, with_session("/v1/auth/github?next=https://evil.example/steal")).await;
-    assert_eq!(location.as_deref(), Some("/"), "never off this control plane");
+    for next in
+        ["https://evil.example/steal", "//evil.example", "/%09/evil.example", "/%5Cevil.example", "/%0A/x"]
+    {
+        let (_, location, _, _) = send(&state, with_session(&format!("/v1/auth/github?next={next}"))).await;
+        assert_eq!(location.as_deref(), Some("/"), "never off this control plane: {next}");
+    }
     // Not signed in, or with a session it never issued: off to GitHub, as before.
     for cookie in [None, Some("__Host-weft_session=wbt_test_token_000099")] {
         let mut request = get("/v1/auth/github");

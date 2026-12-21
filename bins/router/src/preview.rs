@@ -12,7 +12,9 @@ use weft_contracts::{
     PreviewSignIn, RouteEnvironment, SET_BYPASS_COOKIE_HEADER, SHARE_COOKIE, SHARE_PATH, SIGN_IN_PATH,
     ShareLink,
 };
-use weft_domain::{AccessPolicy, Decision, Environment, GitHubIdentity, ProjectId, Visitor, decide};
+use weft_domain::{
+    AccessPolicy, Decision, Environment, GitHubIdentity, LocalPath, ProjectId, Visitor, decide,
+};
 use weft_ports::{SignatureCheck, Tokens};
 
 use crate::access::{At, Seen};
@@ -346,11 +348,9 @@ fn take_grant(
     let verifier = cookie(headers, &own(state, PENDING_COOKIE))?;
     let grant_text = query(uri, "grant")?;
     let grant = valid(state, sign_in, route, &grant_text, verifier)?;
-    let path = query(uri, "path")
-        .filter(|p| p.starts_with('/') && !p.starts_with("//"))
-        .unwrap_or_else(|| "/".to_owned());
+    let path = query(uri, "path").and_then(|path| LocalPath::parse(&path)).unwrap_or_else(LocalPath::root);
     let seconds = grant.expires_at.saturating_sub(state.clock.now().as_millis()) / 1_000;
     let session = set_cookie(state, PREVIEW_COOKIE, &format!("{grant_text}~{verifier}"), seconds);
     let cleared = set_cookie(state, PENDING_COOKIE, "", 0);
-    Some((redirect(&path, &[session, cleared]), grant.login))
+    Some((redirect(path.as_str(), &[session, cleared]), grant.login))
 }

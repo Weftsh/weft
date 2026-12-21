@@ -1,9 +1,15 @@
 // Signing a browser in and out (decision 0042). These are the control plane's own pages, not operations of the
 // contract: a person does them in a browser, and the CLI has `weft login` instead.
 
+/**
+ * A path a browser cannot read as another site's, as `weft_domain::LocalPath`: it reads a backslash as a slash, and
+ * drops tabs and line breaks before it reads a URL at all.
+ */
+const LOCAL_PATH = /^\/(?!\/)[\x21-\x5b\x5d-\x7e]*$/;
+
 /** Where a browser goes to sign in with GitHub; it comes back to `next`, a path on this control plane. */
 export function signInUrl(next = "/"): string {
-  const back = next.startsWith("/") && !next.startsWith("//") ? next : "/";
+  const back = LOCAL_PATH.test(next) ? next : "/";
   return `/v1/auth/github?next=${encodeURIComponent(back)}`;
 }
 
