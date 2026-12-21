@@ -91,8 +91,8 @@ pub(crate) async fn answer(
 /// What the routes' conditions read of the request's headers (decision 0150): all but those the router puts there.
 fn seen_headers(headers: &HeaderMap) -> Vec<(String, String)> {
     let header = |(name, value): (&HeaderName, &HeaderValue)| {
-        Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned()))
-            .filter(|(name, _)| !transforms::owned(name))
+        let value = String::from_utf8_lossy(value.as_bytes()).into_owned();
+        Some((name.as_str().to_owned(), value)).filter(|(name, _)| !transforms::owned(name))
     };
     headers.iter().filter_map(header).collect()
 }
