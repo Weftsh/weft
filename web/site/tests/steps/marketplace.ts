@@ -56,13 +56,16 @@ Then("each listed app shows its category badge and availability status", async (
   }
 });
 
-Then("Self-Hosted Neon is Available with a provision command and BYO-S3 backup highlight", async ({ page }) => {
-  const neon = page.locator("#neon");
-  await expect(neon).toContainText("Available");
-  await expect(neon).toContainText("weft marketplace provision neon <name>");
-  await expect(neon).toContainText("BYO-S3 backup & one-click restore");
-  await expect(neon).toContainText("DATABASE_URL");
-});
+Then(
+  "Self-Hosted Neon is Coming soon with BYO-S3 backup highlight and no provision command",
+  async ({ page }) => {
+    const neon = page.locator("#neon");
+    await expect(neon).toContainText("Coming soon");
+    await expect(neon).not.toContainText("weft marketplace provision");
+    await expect(neon).toContainText("BYO-S3 backup & one-click restore");
+    await expect(neon).toContainText("DATABASE_URL");
+  },
+);
 
 Then("only apps matching {string} stay visible", async ({ page }, query: string) => {
   const q = query.toLowerCase();

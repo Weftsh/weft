@@ -29,10 +29,10 @@
       ],
       "id": "neon",
       "name": "Self-Hosted Neon",
-      "provision": "weft marketplace provision neon <name>",
+      "provision": "",
       "recommended": true,
-      "status": "available",
-      "status_label": "Available",
+      "status": "coming_soon",
+      "status_label": "Coming soon",
       "summary": "Postgres on your server with auto-wired DATABASE_URL and BYO-S3 backup & one-click restore"
     },
     {

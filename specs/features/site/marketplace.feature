@@ -7,7 +7,7 @@ Feature: weft.sh Marketplace landing page
     When a visitor opens "/marketplace"
     Then the marketplace shows every catalog app from the held JSON
     And each listed app shows its category badge and availability status
-    And Self-Hosted Neon is Available with a provision command and BYO-S3 backup highlight
+    And Self-Hosted Neon is Coming soon with BYO-S3 backup highlight and no provision command
 
   Scenario: Search and category filter narrow the catalog without sideways scroll
     When a visitor opens the marketplace catalog on a desktop
