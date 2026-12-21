@@ -213,6 +213,51 @@ When("they open the same vercel.json checker URL on a phone", async ({ page }) =
   await expect(page.locator("#vj-card")).toBeVisible({ timeout: 15_000 });
 });
 
+Then("each result note stacks its key above its explanation with a clear gap", async ({ page }) => {
+  const offenders = await page.evaluate(() => {
+    const bad: string[] = [];
+    for (const note of document.querySelectorAll<HTMLElement>(".vj-note")) {
+      const path = note.querySelector<HTMLElement>(".vj-note-path");
+      const msg = note.querySelector<HTMLElement>(".vj-note-msg");
+      if (!path || !msg) {
+        bad.push("note missing path or message");
+        continue;
+      }
+      const pathBox = path.getBoundingClientRect();
+      const msgBox = msg.getBoundingClientRect();
+      const gap = msgBox.top - pathBox.bottom;
+      if (gap < 3) {
+        bad.push(`"${path.textContent}" gap ${gap.toFixed(1)}px (need ≥3px stacked)`);
+      }
+      // Inline jam would put them on one line with overlapping or equal tops.
+      if (Math.abs(pathBox.top - msgBox.top) < 1 && pathBox.right > msgBox.left - 1) {
+        bad.push(`"${path.textContent}" key and message share a line`);
+      }
+    }
+    return bad;
+  });
+  expect(offenders, offenders.join("; ")).toEqual([]);
+});
+
+Then("no result note text extends past its list's right edge", async ({ page }) => {
+  const offenders = await page.evaluate(() => {
+    const bad: string[] = [];
+    for (const note of document.querySelectorAll<HTMLElement>(".vj-note")) {
+      const list = note.closest("ul");
+      if (!list) continue;
+      const listRight = list.getBoundingClientRect().right;
+      for (const el of note.querySelectorAll<HTMLElement>(".vj-note-path, .vj-note-msg")) {
+        const right = el.getBoundingClientRect().right;
+        if (right > listRight + 1) {
+          bad.push(`"${el.textContent?.slice(0, 48)}" extends ${(right - listRight).toFixed(1)}px past list`);
+        }
+      }
+    }
+    return bad;
+  });
+  expect(offenders, offenders.join("; ")).toEqual([]);
+});
+
 Then("it mentions {string} anonymized demand tracking", async ({}, snippet: string) => {
   expect(state.read).toContain(snippet);
 });

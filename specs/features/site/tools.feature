@@ -67,6 +67,8 @@ Feature: weft.sh tools: savings calculator, vercel.json checker, and keyless JSO
     When they open the same vercel.json checker URL on a phone
     Then the compatibility card shows grade "C" or "D"
     And every visible button uses Weft's button styles, not the browser default
+    And each result note stacks its key above its explanation with a clear gap
+    And no result note text extends past its list's right edge
     And the page fits without scrolling sideways
 
   Scenario: llms.txt documents the vercel-savings tool for agents

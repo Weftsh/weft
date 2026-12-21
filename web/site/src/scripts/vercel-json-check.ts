@@ -69,9 +69,12 @@ function listNotes(ul: HTMLUListElement, notes: FeatureNote[], empty: string): v
   ul.replaceChildren(
     ...notes.map((note) => {
       const li = document.createElement("li");
+      li.className = "vj-note";
       const path = document.createElement("code");
+      path.className = "vj-note-path";
       path.textContent = note.path;
       const msg = document.createElement("span");
+      msg.className = "vj-note-msg";
       msg.textContent = note.weft ? `${note.message} · Weft: ${note.weft}` : note.message;
       li.append(path, msg);
       return li;

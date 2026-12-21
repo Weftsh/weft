@@ -104,7 +104,6 @@ import { NO_CARD, PAGES } from "../../content";
   .vj {
     padding-bottom: 72px;
     min-width: 0;
-    overflow-x: clip;
   }
 
   .vj-presets {
@@ -256,20 +255,33 @@ import { NO_CARD, PAGES } from "../../content";
     flex-direction: column;
     gap: 10px;
     min-width: 0;
+    max-width: 100%;
   }
 
-  .vj-columns li {
+  /* Notes are built in the client script, so styles must be :global or they never apply. */
+  :global(.vj-note) {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    align-items: flex-start;
+    gap: 4px;
     font: 400 14px/1.4 var(--sans);
     color: var(--muted);
     min-width: 0;
+    max-width: 100%;
   }
 
-  .vj-columns li code {
+  :global(.vj-note-path) {
+    display: block;
+    max-width: 100%;
     font: 500 13px/1.35 var(--mono);
     color: var(--ink);
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  :global(.vj-note-msg) {
+    display: block;
+    max-width: 100%;
     overflow-wrap: anywhere;
     word-break: break-word;
   }
