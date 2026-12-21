@@ -41,7 +41,9 @@ and what makes it safe and easy for an agent in a browser to drive?
   holds both lines.
 - **Rules for browser agents** (PRD, "Dashboard rules for browser agents"): every control has a visible name
   or an `aria-label` (the types in `web/ui` require one where a control has no text); view state lives in the
-  URL; nothing happens only on hover or only by dragging; a destructive dialog says exactly what goes and
+  URL, which whoever sends a link writes: it is read in one place (`src/asked.ts`), which gives back a tab, a period
+  or a name it knows, never words to draw (changed 21 December 2026: `/?deleted=…` drew any text as Weft's own
+  notice, which now comes from the tab's own storage); nothing happens only on hover or only by dragging; a destructive dialog says exactly what goes and
   stays, and opens its button only once the resource's name is typed. Such a button carries
   `data-agent-confirm`, so the UI SDK's agent bridge leaves it to a person.
 - **WebMCP: yes.** The PRD asked whether the dashboard's actions could be WebMCP tools. The UI SDK's agent
