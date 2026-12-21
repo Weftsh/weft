@@ -21,6 +21,9 @@ use crate::state::{AppState, Stores};
 pub(super) struct EdgeParts {
     /// The edge address, while the edge names the asking server.
     address: Option<IpAddr>,
+    /// The team's edge address whenever edge mode is on (decision 0086 / 0210): every server's ACME
+    /// `addresses` must include it, even when this server is neither holder nor standby.
+    pub(super) team_address: Option<IpAddr>,
     /// The team's servers, for the address of each that runs an app passed on.
     pub(super) records: Vec<ServerRecord>,
     /// The edge servers other than the asking one.
@@ -52,13 +55,14 @@ impl EdgeParts {
             .filter(|s| *s != asking)
             .filter_map(address)
             .collect();
+        let team_address = Some(edge.address);
         let address = edge.names(asking).then_some(edge.address);
         let serving = match address {
             Some(_) => Serving::of(asking, &records, placements, spreads, state.clock.now()),
             None => Serving::default(),
         };
         let asking = address.map(|_| asking.clone());
-        Ok(Self { address, records, forwarders, asking, serving })
+        Ok(Self { address, team_address, records, forwarders, asking, serving })
     }
 
     /// Whether the asking server is one of its team's edge servers.

@@ -150,7 +150,12 @@ async fn a_held_claim_is_answered_at_once_when_a_spread_starts_serving() {
     let plane = plane().await;
     plane.spread().await;
     let (_, etag) = plane.table("srv_1").await;
-    let (app, hello) = (plane.app.clone(), json!({"server": "srv_1", "wait_seconds": 20, "routes": etag}));
+    // Keep the server's public address: a held claim that omits it clears the record, which would change
+    // `addresses` in the routing table (decision 0210) and answer `changed` at once instead of holding.
+    let (app, hello) = (
+        plane.app.clone(),
+        json!({"server": "srv_1", "address": "203.0.113.1", "wait_seconds": 20, "routes": etag}),
+    );
     let held = tokio::spawn(async move {
         let started = Instant::now();
         let (_, answer) = call(&app, Method::POST, "/v1/agent/claim", Some(hello), Some(AGENT_TOKEN)).await;

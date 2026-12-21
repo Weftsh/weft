@@ -7,6 +7,13 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Platform
 
+- Custom domains no longer burn Let's Encrypt's failed-validation quota while DNS still points at another host
+  (for example Coolify during a zero-downtime cutover). `weft-router` waits until the name resolves to this
+  server or edge address before any HTTP-01 order, retries that check every 20 seconds with the observed vs
+  expected addresses recorded, and as soon as DNS flips fires the first ACME order cleanly.
+  `weft servers diagnose` (and `--json`) and project domain status show each host's TLS/ACME standing —
+  waiting on DNS, refused with the last ACME error, or active — so a `rateLimited` or "pointing elsewhere"
+  failure is visible without reading the router's stderr (decision 0210).
 - CI's rust leg no longer flake-timeouts a full-workspace run that already finished every gate: the gates-step
   budget is eighteen minutes when crate tests run (fourteen otherwise), the `rust` job has twenty-five minutes so
   checkout/toolchain/caches keep headroom, and `cargo xtask check` holds both floors (decision 0208; run

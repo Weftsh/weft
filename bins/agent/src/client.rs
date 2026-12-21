@@ -246,9 +246,13 @@ impl Client {
         Ok(())
     }
 
-    /// Says what each app this server serves is doing (decision 0097).
-    pub(crate) fn app_states(&self, apps: &[weft_contracts::ReportedApp]) -> Result<(), ApiError> {
-        let report = weft_contracts::AppsReport { server: self.server.clone(), apps: apps.to_vec() };
+    /// Says what each app this server serves is doing, and each host's TLS/ACME standing (decisions 0097 and 0210).
+    pub(crate) fn app_states(
+        &self,
+        apps: Vec<weft_contracts::ReportedApp>,
+        tls: Vec<weft_contracts::TlsHostStatus>,
+    ) -> Result<(), ApiError> {
+        let report = weft_contracts::AppsReport { server: self.server.clone(), apps, tls };
         let _: serde_json::Value = self.post(weft_contracts::APPS_ROUTE.1, &report)?;
         Ok(())
     }

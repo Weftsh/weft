@@ -28,6 +28,9 @@ pub struct ServerDiagnosis {
     /// The latest activity that names it, newest first, at most `DIAGNOSIS_ACTIVITY` entries.
     #[serde(default)]
     pub activity: Vec<ActivityView>,
+    /// Each host's TLS/ACME standing as its router last said (decision 0210); empty when its agent has not said.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tls: Vec<crate::TlsHostStatus>,
 }
 
 /// How a server's agent is, as its calls left it.

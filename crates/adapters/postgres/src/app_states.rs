@@ -1,10 +1,11 @@
 //! Each server's last word on the apps it serves (decision 0097): a row per server with when it said it, and a row per
-//! app, replaced whole in one transaction, and only by a word said later.
+//! app, replaced whole in one transaction, and only by a word said later. TLS/ACME standing rides on the word
+//! (decision 0210).
 
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use weft_domain::{Awake, ProjectId, ServerApp, ServerApps, ServerId, TeamId, Timestamp};
+use weft_domain::{Awake, HostTls, ProjectId, ServerApp, ServerApps, ServerId, TeamId, Timestamp};
 use weft_ports::{AppStateStore, AppStateStoreError};
 
 use crate::PgStores;
@@ -21,22 +22,32 @@ fn unsigned(value: i64) -> u64 {
     u64::try_from(value).unwrap_or(0)
 }
 
+fn tls_json(tls: &[HostTls]) -> Result<String, AppStateStoreError> {
+    serde_json::to_string(tls).map_err(unavailable)
+}
+
+fn tls_from(json: &str) -> Result<Vec<HostTls>, AppStateStoreError> {
+    serde_json::from_str(json).map_err(unavailable)
+}
+
 /// A server's word and one of its apps, which a server that serves nothing has none of.
-type Row = (String, i64, Option<String>, Option<String>, Option<String>, Option<i64>, Option<i64>);
+type Row = (String, i64, String, Option<String>, Option<String>, Option<String>, Option<i64>, Option<i64>);
 
 impl AppStateStore for PgStores {
     /// The server's row is written first, only when what it holds was said no later: that takes the row's lock, so a
     /// second word for the same server waits for this one and is then judged against it.
     async fn record(&self, team: &TeamId, said: ServerApps) -> Result<(), AppStateStoreError> {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let tls = tls_json(&said.tls)?;
         let kept: Option<(String,)> = sqlx::query_as(
-            "INSERT INTO app_state_words (server, team, at) VALUES ($1, $2, $3) \
-             ON CONFLICT (server) DO UPDATE SET team = EXCLUDED.team, at = EXCLUDED.at \
+            "INSERT INTO app_state_words (server, team, at, tls) VALUES ($1, $2, $3, $4) \
+             ON CONFLICT (server) DO UPDATE SET team = EXCLUDED.team, at = EXCLUDED.at, tls = EXCLUDED.tls \
              WHERE app_state_words.at <= EXCLUDED.at RETURNING server",
         )
         .bind(said.server.as_str())
         .bind(team.as_str())
         .bind(signed(said.at.as_millis()))
+        .bind(tls)
         .fetch_optional(&mut *tx)
         .await
         .map_err(unavailable)?;
@@ -76,7 +87,7 @@ impl AppStateStore for PgStores {
     /// One query, so each server's apps are those of the word it read.
     async fn read(&self, team: &TeamId, since: Timestamp) -> Result<Vec<ServerApps>, AppStateStoreError> {
         let rows: Vec<Row> = sqlx::query_as(
-            "SELECT w.server, w.at, s.project, s.revision, s.awake, s.last_visit, s.freeze_after_seconds \
+            "SELECT w.server, w.at, w.tls, s.project, s.revision, s.awake, s.last_visit, s.freeze_after_seconds \
              FROM app_state_words w LEFT JOIN app_states s ON s.server = w.server \
              WHERE w.team = $1 AND w.at >= $2 \
              ORDER BY w.server COLLATE \"C\", s.project COLLATE \"C\", s.revision COLLATE \"C\"",
@@ -87,13 +98,14 @@ impl AppStateStore for PgStores {
         .await
         .map_err(unavailable)?;
         let mut read: BTreeMap<String, ServerApps> = BTreeMap::new();
-        for (server, at, project, revision, awake, last_visit, freeze_after) in rows {
+        for (server, at, tls, project, revision, awake, last_visit, freeze_after) in rows {
             let word = match read.entry(server) {
                 std::collections::btree_map::Entry::Occupied(found) => found.into_mut(),
                 std::collections::btree_map::Entry::Vacant(empty) => {
                     let id = ServerId::parse(empty.key()).map_err(unavailable)?;
                     let at = Timestamp::from_millis(unsigned(at));
-                    empty.insert(ServerApps { server: id, at, apps: Vec::new() })
+                    let tls = tls_from(&tls)?;
+                    empty.insert(ServerApps { server: id, at, apps: Vec::new(), tls })
                 }
             };
             let (Some(project), Some(revision), Some(awake)) = (project, revision, awake) else { continue };

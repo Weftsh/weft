@@ -9,7 +9,7 @@ use axum::extract::{Extension, State};
 use weft_application::SpreadsServed;
 use weft_contracts::{AppView, AppsReport, ErrorCode, StatesView};
 use weft_domain::{
-    Awake, ProjectId, ServerApp, ServerApps, ServerId, TeamId, Timestamp, failover, most_awake,
+    Awake, HostTls, ProjectId, ServerApp, ServerApps, ServerId, TeamId, Timestamp, failover, most_awake,
 };
 use weft_ports::{AppStateStore, AppStateStoreError, Clock};
 
@@ -62,7 +62,8 @@ pub(super) async fn record<S: Stores>(
         }
     }
     let kept = apps.len();
-    let said = ServerApps { server, at: state.clock.now(), apps };
+    let tls: Vec<HostTls> = report.tls.into_iter().map(HostTls::from).collect();
+    let said = ServerApps { server, at: state.clock.now(), apps, tls };
     state.app_states.record(&agent.team, said.clone()).await?;
     // A spread starting here serves once its production's current revision runs here (decision 0178): the names and
     // the app's other routers then send to it, so every server of the team reads its table again.

@@ -314,22 +314,25 @@ impl RouterState {
         // Minutes over are kept on the server before the report lets go of them (decision 0099).
         let now = self.clock.now().as_millis();
         self.meter.keep_ended(&self.data_dir, now)?;
-        let report = {
+        let (mut report, tls_hosts) = {
             let table = self.routes.current(&self.data_dir.join("routes.json"));
-            // An app moving through this server and not served here is sent nothing from here (decision 0071).
+            // TLS hosts from this table, outside choosing (decision 0210); served apps only (decision 0071).
+            let tls_hosts = Self::tls_hosts_from(&table);
             let served = table.every_route().filter(|r| crate::moving::served_here(r));
             let routed = served.map(|r| Upstreams::key(&r.project, &r.revision)).collect();
             self.upstreams.current(&self.data_dir.join("upstreams.json"));
             let _choosing = self.choosing.lock().unwrap_or_else(PoisonError::into_inner);
             let generation = self.upstreams.held().generation;
             let mut report = self.load.report(generation, at_ms, routed);
-            // By the clock that put each answer in its minute.
             report.minutes = self.meter.report(self.clock.now().as_millis());
             if let Some(lifecycle) = &self.lifecycle {
                 report.apps = lifecycle.seen();
             }
-            report
+            (report, tls_hosts)
         };
+        if let Some(certificates) = &self.certificates {
+            report.tls = certificates.status(&tls_hosts, self.clock.now());
+        }
         crate::load::write(&self.data_dir, &report)?;
         for (minute, lines) in self.access.closed(self.clock.now().as_millis()) {
             crate::access::write(&self.data_dir, minute, &lines)?;

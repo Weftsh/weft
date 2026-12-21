@@ -252,6 +252,11 @@ pub struct RoutingTable {
     /// certificate of its own by HTTP-01.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wildcard: Option<String>,
+    /// Addresses ACME HTTP-01 and visitors reach this router's hosts at (decision 0210): this server's public
+    /// address and the team's edge address whenever edge mode is on (every server, not only holder/standby). Empty
+    /// when the control plane does not know either yet; the router then only waits for any A/AAAA.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub addresses: Vec<core::net::IpAddr>,
     /// The routes of private projects (decision 0167): their apps run as any other, but answer only calls from the
     /// projects in their networks, never a visitor; kept apart from `routes`, which a router matches visitors on, so
     /// a router from before them never serves one.
@@ -319,6 +324,9 @@ pub struct RouterLoad {
     /// many answers, how long the middle one took to start, and the busiest one replica was (decision 0170).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub answers: std::collections::BTreeMap<String, weft_domain::Answers>,
+    /// Each host's TLS/ACME standing (decision 0210): active, waiting on DNS, or refused, with the last error.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tls: Vec<crate::TlsHostStatus>,
 }
 
 /// Reads each app's addresses as a list, or as one address.

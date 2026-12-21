@@ -69,6 +69,7 @@ fn counts_a_servers_apps_by_their_state_now() {
             app(Awake::Frozen, 60, Some(15)),
             app(Awake::Stopped, 60, Some(15)),
         ],
+        tls: Vec::new(),
     };
     assert_eq!(said.counts(NOW), StateCounts { running: 1, idle: 1, frozen: 2, waking: 0, stopped: 1 });
 }

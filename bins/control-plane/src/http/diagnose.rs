@@ -7,7 +7,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use weft_contracts::{
     ActivityView, AgentHealth, BucketNamed, BucketUnanswered, DIAGNOSIS_ACTIVITY, ErrorCode, PlacedApp,
-    ServerDiagnosis, StorageKept, TookView, VERSION,
+    ServerDiagnosis, StorageKept, TlsHostStatus, TookView, VERSION,
 };
 use weft_domain::{Health, ServerRecord, TeamId, Timestamp};
 use weft_ports::{ActivityStore, ProjectStore, RolloutStore, ServerStore};
@@ -37,6 +37,7 @@ pub(super) async fn diagnose<S: Stores>(
         Some(record) if !record.agent_version.is_empty() => Some(health(&state, &record, now).await?),
         _ => None,
     };
+    let tls = tls_of(&state, &team, &id).await?;
     Ok(Json(ServerDiagnosis {
         made_at: now.as_millis(),
         control_plane: VERSION.to_owned(),
@@ -45,7 +46,22 @@ pub(super) async fn diagnose<S: Stores>(
         apps: placed(&state, &team, &id).await?,
         storage: storage(&state, &team, unanswered).await?,
         activity: activity(&state, &team, &id).await?,
+        tls,
     }))
+}
+
+/// Each host's TLS/ACME standing as this server's router last said in a fresh word (decision 0210).
+async fn tls_of<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    id: &str,
+) -> Result<Vec<TlsHostStatus>, Failure> {
+    let words = super::app_states::fresh(state, team).await?;
+    Ok(words
+        .into_iter()
+        .find(|word| word.server.as_str() == id)
+        .map(|word| word.tls.into_iter().map(TlsHostStatus::from).collect())
+        .unwrap_or_default())
 }
 
 /// How `record`'s agent is: what it last said, when, and what the rollout of the release says of it.

@@ -38,6 +38,9 @@ pub struct ReportedApp {
 pub struct AppsReport {
     pub server: String,
     pub apps: Vec<ReportedApp>,
+    /// Each host's TLS/ACME standing from the router beside it (decision 0210).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tls: Vec<crate::TlsHostStatus>,
 }
 
 /// What a deployment's app is doing, as the server serving it last said (decision 0097).

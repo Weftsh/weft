@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use serde_json::json;
 use weft_adapter_fakes::{ManualClock, MemoryRuntime};
-use weft_contracts::SeenApp;
+use weft_contracts::{SeenApp, TlsHostStatus};
 use weft_domain::{ConfigKind, DeploySpec, Service, ServiceKind};
 use weft_testkit::TempDir;
 
@@ -153,18 +153,30 @@ fn sends_again_when_anything_it_says_changes_or_a_minute_has_passed() {
     };
     let sent = StatesSent::default();
     let at = |millis: u64| Timestamp::from_millis(millis);
-    assert!(sent.due(&report("running"), at(NOW)), "nothing was sent yet");
-    sent.took(&report("running"), at(NOW));
-    assert!(!sent.due(&report("running"), at(NOW + MINUTE - 1)));
-    assert!(sent.due(&report("idle"), at(NOW + 1)), "it turned idle");
+    let none: &[TlsHostStatus] = &[];
+    assert!(sent.due(&report("running"), none, at(NOW)), "nothing was sent yet");
+    sent.took(&report("running"), none, at(NOW));
+    assert!(!sent.due(&report("running"), none, at(NOW + MINUTE - 1)));
+    assert!(sent.due(&report("idle"), none, at(NOW + 1)), "it turned idle");
     let mut unseen = report("running");
     unseen[0].last_visit = None;
-    assert!(sent.due(&unseen, at(NOW + 1)), "its router has not seen it");
+    assert!(sent.due(&unseen, none, at(NOW + 1)), "its router has not seen it");
     let mut longer = report("running");
     longer[0].freeze_after_seconds = Some(3_600);
-    assert!(sent.due(&longer, at(NOW + 1)), "it may go unvisited longer");
-    assert!(sent.due(&[], at(NOW + 1)), "it is served here no more");
-    assert!(sent.due(&report("running"), at(NOW + MINUTE)), "a minute has passed");
+    assert!(sent.due(&longer, none, at(NOW + 1)), "it may go unvisited longer");
+    assert!(sent.due(&[], none, at(NOW + 1)), "it is served here no more");
+    assert!(sent.due(&report("running"), none, at(NOW + MINUTE)), "a minute has passed");
+    let waiting = vec![TlsHostStatus {
+        host: "shop.example.com".to_owned(),
+        state: "waiting_dns".to_owned(),
+        detail: Some("pointing elsewhere".to_owned()),
+        not_after: None,
+        failures: None,
+        retry_at: Some(NOW + 20_000),
+        observed: vec!["1.2.3.4".to_owned()],
+        expected: vec!["5.6.7.8".to_owned()],
+    }];
+    assert!(sent.due(&report("running"), &waiting, at(NOW + 1)), "TLS standing changed");
 }
 
 /// A private project's app is run and said as any other (decision 0167): only visitors are kept from it.

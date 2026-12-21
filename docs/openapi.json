@@ -3228,6 +3228,13 @@
           "storage": {
             "$ref": "#/components/schemas/StorageKept",
             "description": "Where the team's builds are kept."
+          },
+          "tls": {
+            "description": "Each host's TLS/ACME standing as its router last said (decision 0210); empty when its agent has not said.",
+            "items": {
+              "$ref": "#/components/schemas/TlsHostStatus"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -4166,6 +4173,71 @@
           "steps",
           "started_at",
           "current_index"
+        ],
+        "type": "object"
+      },
+      "TlsHostStatus": {
+        "description": "One host's TLS/ACME standing, as the router last said.",
+        "properties": {
+          "detail": {
+            "description": "Why it waits or was refused: observed vs expected addresses, or the ACME error text.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expected": {
+            "description": "Addresses this router answers at, while `waiting_dns`.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "failures": {
+            "description": "How many ACME refusals in a row, for `refused`.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "host": {
+            "type": "string"
+          },
+          "not_after": {
+            "description": "When an active certificate ends, in milliseconds since the epoch.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "observed": {
+            "description": "Addresses DNS currently resolves the host to, while `waiting_dns`.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "retry_at": {
+            "description": "When the router will try again, in milliseconds since the epoch.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "state": {
+            "description": "`active`, `waiting_dns`, or `refused`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "state"
         ],
         "type": "object"
       },

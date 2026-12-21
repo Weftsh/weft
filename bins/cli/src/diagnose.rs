@@ -1,7 +1,7 @@
 //! `weft servers diagnose` (decision 0081): what Weft knows of a server, in words to read; `--json` prints the bundle
 //! itself, to save and send to support.
 
-use weft_contracts::{AgentHealth, ServerDiagnosis};
+use weft_contracts::{AgentHealth, ServerDiagnosis, TlsHostStatus};
 
 use crate::agents::ago;
 
@@ -58,6 +58,7 @@ pub(crate) fn text(d: &ServerDiagnosis) -> String {
             away.why
         ));
     }
+    lines.extend(tls_lines(&d.tls));
     if d.activity.is_empty() {
         lines.push("No recent activity names it.".to_owned());
     } else {
@@ -87,6 +88,34 @@ fn agent_line(agent: &AgentHealth) -> String {
         }
     };
     format!("Its agent runs {}{release}, and last called {}.", agent.version, ago(agent.quiet_seconds))
+}
+
+/// Each host's TLS/ACME standing the router last said (decision 0210).
+fn tls_lines(tls: &[TlsHostStatus]) -> Vec<String> {
+    if tls.is_empty() {
+        return Vec::new();
+    }
+    let mut lines = vec!["TLS/ACME by host:".to_owned()];
+    for host in tls {
+        lines.push(match host.state.as_str() {
+            "active" => match host.not_after {
+                Some(ms) => format!("  {}: active (certificate until {ms})", host.host),
+                None => format!("  {}: active", host.host),
+            },
+            "waiting_dns" => format!(
+                "  {}: waiting on DNS{}",
+                host.host,
+                host.detail.as_ref().map(|d| format!(" — {d}")).unwrap_or_default()
+            ),
+            "refused" => format!(
+                "  {}: refused{}",
+                host.host,
+                host.detail.as_ref().map(|d| format!(" — {d}")).unwrap_or_default()
+            ),
+            other => format!("  {}: {other}", host.host),
+        });
+    }
+    lines
 }
 
 /// What a server takes in the order a person says it: prod, preview, build.

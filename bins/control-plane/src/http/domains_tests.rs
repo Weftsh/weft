@@ -62,3 +62,45 @@ async fn says_where_each_domain_stands_once_domains_are_checked_and_nothing_of_i
         [(&json!("shop.com"), &json!("waiting")), (&json!("www.shop.com"), &json!("certificate"))]
     );
 }
+
+#[tokio::test]
+async fn domain_status_detail_names_a_routers_dns_mismatch_or_acme_refusal() {
+    use weft_application::ServerKeys;
+    use weft_domain::{ServerId, TeamId};
+
+    use super::tests::{TOKEN, call};
+
+    let state = state();
+    let app = router(state.clone());
+    authed(&app, Method::POST, "/v1/projects", Some(json!({"name": "shop", "repo": "acme/shop"}))).await;
+    authed(&app, Method::POST, "/v1/projects/shop/domains", Some(json!({"domain": "api.example.com"}))).await;
+    let keys = ServerKeys { auth: state.server_keys.as_ref() };
+    let key = keys.issue(&TeamId::parse("team_default").unwrap(), &ServerId::parse("srv_1").unwrap());
+    call(
+        &app,
+        Method::POST,
+        "/v1/agent/claim",
+        Some(json!({"server": "srv_1", "version": "0.1.0", "memory_mb": 2048})),
+        Some(&key),
+    )
+    .await;
+    let detail = "api.example.com: waiting for DNS to point here before asking the authority \
+                  (resolves to 198.51.100.10; expected 203.0.113.50); trying again in 20 seconds";
+    let report = json!({
+        "server": "srv_1",
+        "apps": [],
+        "tls": [{
+            "host": "api.example.com",
+            "state": "waiting_dns",
+            "detail": detail,
+            "observed": ["198.51.100.10"],
+            "expected": ["203.0.113.50"]
+        }]
+    });
+    assert_eq!(call(&app, Method::POST, "/v1/agent/apps", Some(report), Some(&key)).await.0, StatusCode::OK);
+
+    let (_, listed) = call(&app, Method::GET, "/v1/projects/shop/domains", None, Some(TOKEN)).await;
+    let domain = listed["domains"].as_array().unwrap().iter().find(|d| d["domain"] == "api.example.com");
+    let domain = domain.expect("domain listed");
+    assert!(domain["status_detail"].as_str().unwrap().contains("198.51.100.10"), "{listed}");
+}

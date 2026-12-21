@@ -103,8 +103,10 @@ pub(super) async fn table_for<S: Stores>(
         .into_iter()
         .find(|records| !records.is_empty())
         .unwrap_or_default();
+    let team_edge = edge.team_address;
     let (edge, forwarders) = edge.role(&routes, &elsewhere, &placements, parts.forwarders);
     let wildcard = state.wildcard().offered_to(team, &state.domains.previews);
+    let addresses = reachable(state, team, asking, &records, &servers, team_edge).await?;
     let mut table = RoutingTable {
         routes,
         bypass,
@@ -116,12 +118,52 @@ pub(super) async fn table_for<S: Stores>(
         forwarders,
         edge,
         wildcard,
+        addresses,
         private,
         calls,
         routers: Vec::new(),
     };
     table.routers = routers(&table, &records);
     Ok(table)
+}
+
+/// Addresses ACME HTTP-01 must hit this router at (decision 0210): the asking server's public address and the
+/// team's edge address whenever edge mode is on (decision 0086), so every server's `points_here` can match hosts
+/// that resolve to the edge. `servers` is the list already fetched for networks; a second list call runs only when
+/// neither `records` nor that list named the asking server.
+async fn reachable<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    asking: Option<&ServerId>,
+    records: &[weft_domain::ServerRecord],
+    servers: &[weft_domain::ServerRecord],
+    team_edge: Option<core::net::IpAddr>,
+) -> Result<Vec<core::net::IpAddr>, Failure> {
+    let mut addresses = Vec::new();
+    if let Some(asking) = asking {
+        let known = records.iter().chain(servers.iter()).find(|r| &r.id == asking).and_then(|r| r.address);
+        let address = match known {
+            Some(address) => Some(address),
+            None if records.is_empty() && servers.is_empty() => state
+                .servers
+                .list(team)
+                .await
+                .map_err(unavailable)?
+                .into_iter()
+                .find(|r| &r.id == asking)
+                .and_then(|r| r.address),
+            None => None,
+        };
+        if let Some(address) = address {
+            addresses.push(address);
+        }
+    }
+    if let Some(edge) = team_edge
+        && !addresses.contains(&edge)
+    {
+        addresses.push(edge);
+    }
+    Ok(addresses)
 }
 
 /// The routes of a team's projects as they are sorted: visitors' and private projects', the hosts the asking server

@@ -1,5 +1,8 @@
 //! `domains.add`, `domains.list`, `domains.remove`.
 
+#[path = "domains_tls.rs"]
+mod domains_tls;
+
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
@@ -51,7 +54,9 @@ pub(super) async fn with_records<S: Stores>(
         _ => vec![None; domains.len()],
     };
     let found = records.of(project, domains, now).await?;
-    Ok(found.into_iter().zip(statuses).map(|(found, status)| with_status(view(found), status)).collect())
+    let views =
+        found.into_iter().zip(statuses).map(|(found, status)| with_status(view(found), status)).collect();
+    domains_tls::enrich_tls(state, project, views).await
 }
 
 fn with_status(view: DomainView, status: Option<DomainStatus>) -> DomainView {

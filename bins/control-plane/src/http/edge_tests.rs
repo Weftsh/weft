@@ -83,3 +83,41 @@ async fn turns_edge_mode_off_and_says_when_the_address_is_given_back() {
     assert_eq!(status, StatusCode::CONFLICT, "{again}");
     assert!(again["message"].as_str().unwrap().starts_with("edge mode is turning off"), "{again}");
 }
+
+#[tokio::test]
+async fn a_non_edge_server_gets_the_team_edge_ip_in_routing_table_addresses() {
+    use super::super::tests::{AGENT_TOKEN, call};
+
+    // Three servers: roomiest is holder, next standby, smallest is neither (decision 0086 / 0210).
+    let cloud = weft_adapter_fakes::FakeCloud::for_token("provider-token");
+    let app = router(state().with_cloud(weft_domain::CloudKind::Hetzner, cloud));
+    let connect =
+        json!({"provider": "hetzner", "region": "fra1", "max_servers": "3", "token": "provider-token"});
+    assert_eq!(authed(&app, Method::POST, "/v1/clouds", Some(connect)).await.0, StatusCode::CREATED);
+    let mut ids = Vec::new();
+    for (i, memory_mb) in [1024u64, 2048, 4096].into_iter().enumerate() {
+        let (_, made) = authed(&app, Method::POST, "/v1/clouds/hetzner/servers", None).await;
+        let id = made["id"].as_str().unwrap().to_owned();
+        let address = format!("203.0.113.{}", i + 1);
+        let hello = json!({"server": id, "memory_mb": memory_mb, "edge_ready": true, "address": address});
+        assert_eq!(agent(&app, "/v1/agent/claim", hello).await.0, StatusCode::OK);
+        ids.push(id);
+    }
+    let (status, edge) = enable(&app, "hetzner").await;
+    assert_eq!(status, StatusCode::CREATED, "{edge}");
+    assert_eq!(edge["holder"].as_str(), Some(ids[2].as_str()));
+    assert_eq!(edge["standby"].as_str(), Some(ids[1].as_str()));
+    let path = format!("/v1/agent/routes?server={}", ids[0]);
+    let (status, table) = call(&app, Method::GET, &path, None, Some(AGENT_TOKEN)).await;
+    assert_eq!(status, StatusCode::OK, "{table}");
+    let addresses: Vec<&str> =
+        table["addresses"].as_array().unwrap().iter().filter_map(|a| a.as_str()).collect();
+    assert!(
+        addresses.contains(&"95.217.0.50"),
+        "non-edge server must receive the team edge IP for ACME points_here: {table}"
+    );
+    assert!(
+        addresses.contains(&"203.0.113.1"),
+        "non-edge server still carries its own public address: {table}"
+    );
+}
