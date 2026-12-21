@@ -48,18 +48,17 @@ pub(crate) fn execute(client: &Client, command: MarketplaceCommand) -> Result<Do
             }
             MarketplaceDone::Unlinked(client.delete(&url)?)
         }
-        MarketplaceCommand::BackupConfig {
-            service,
-            endpoint,
-            region,
-            bucket,
-            access_key,
-            secret,
-            prefix,
-            schedule,
-        } => MarketplaceDone::BackupConfigured(client.put(
-            &path(&service, "/backup"),
-            &MarketplaceBackupConfigBody { endpoint, region, bucket, access_key, secret, prefix, schedule },
+        MarketplaceCommand::BackupConfig(args) => MarketplaceDone::BackupConfigured(client.put(
+            &path(&args.service, "/backup"),
+            &MarketplaceBackupConfigBody {
+                endpoint: args.endpoint,
+                region: args.region,
+                bucket: args.bucket,
+                access_key: args.access_key,
+                secret: args.secret,
+                prefix: args.prefix,
+                schedule: args.schedule,
+            },
         )?),
         MarketplaceCommand::Backup { service } => {
             MarketplaceDone::BackupStarted(client.post(&path(&service, "/backups"), &serde_json::json!({}))?)

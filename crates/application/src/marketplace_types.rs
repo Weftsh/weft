@@ -1,10 +1,13 @@
 //! View types for marketplace use cases.
 
+use std::fmt;
+
 use weft_domain::ProjectSlug;
 use weft_domain::marketplace::{BackupCapability, MarketplaceService, ServiceTemplate};
 
 /// BYO-S3 backup credentials and options for [`super::marketplace::Marketplace::configure_backup`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Debug omits `access_key` and `secret` so a log or failed assertion never prints them.
+#[derive(Clone, PartialEq, Eq)]
 pub struct ConfigureBackup {
     pub endpoint: String,
     pub region: String,
@@ -13,6 +16,18 @@ pub struct ConfigureBackup {
     pub access_key: String,
     pub secret: String,
     pub schedule: Option<String>,
+}
+
+impl fmt::Debug for ConfigureBackup {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ConfigureBackup")
+            .field("endpoint", &self.endpoint)
+            .field("region", &self.region)
+            .field("bucket", &self.bucket)
+            .field("prefix", &self.prefix)
+            .field("schedule", &self.schedule)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Catalog row for the API.

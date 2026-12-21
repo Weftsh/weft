@@ -1,7 +1,9 @@
 //! `weft marketplace` (decision 0214): browse curated templates, provision Self-Hosted Neon, link
 //! projects (auto-wired env vars), and BYO-S3 backup & one-click restore.
 
-use clap::Subcommand;
+use std::fmt;
+
+use clap::{Args, Subcommand};
 
 #[derive(Debug, Subcommand)]
 pub enum MarketplaceCommand {
@@ -47,26 +49,7 @@ pub enum MarketplaceCommand {
         environment: Option<String>,
     },
     /// Configure BYO-S3 backup credentials for a stateful marketplace service
-    BackupConfig {
-        /// The marketplace service's name
-        service: String,
-        /// S3 endpoint URL
-        endpoint: String,
-        /// S3 region
-        region: String,
-        /// Bucket name
-        bucket: String,
-        /// Access key id
-        access_key: String,
-        /// Secret access key
-        secret: String,
-        /// Optional object prefix
-        #[arg(long)]
-        prefix: Option<String>,
-        /// Optional cron for scheduled backups
-        #[arg(long)]
-        schedule: Option<String>,
-    },
+    BackupConfig(BackupConfigArgs),
     /// Start an on-demand backup to the service's BYO-S3 bucket
     Backup {
         /// The marketplace service's name
@@ -84,4 +67,40 @@ pub enum MarketplaceCommand {
         /// Backup id (bak_…)
         backup: String,
     },
+}
+
+/// BYO-S3 backup credentials on the CLI. Debug omits `access_key` and `secret`.
+#[derive(Clone, PartialEq, Eq, Args)]
+pub struct BackupConfigArgs {
+    /// The marketplace service's name
+    pub service: String,
+    /// S3 endpoint URL
+    pub endpoint: String,
+    /// S3 region
+    pub region: String,
+    /// Bucket name
+    pub bucket: String,
+    /// Access key id
+    pub access_key: String,
+    /// Secret access key
+    pub secret: String,
+    /// Optional object prefix
+    #[arg(long)]
+    pub prefix: Option<String>,
+    /// Optional cron for scheduled backups
+    #[arg(long)]
+    pub schedule: Option<String>,
+}
+
+impl fmt::Debug for BackupConfigArgs {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BackupConfigArgs")
+            .field("service", &self.service)
+            .field("endpoint", &self.endpoint)
+            .field("region", &self.region)
+            .field("bucket", &self.bucket)
+            .field("prefix", &self.prefix)
+            .field("schedule", &self.schedule)
+            .finish_non_exhaustive()
+    }
 }

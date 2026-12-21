@@ -1,5 +1,7 @@
 //! Marketplace wire types (decision 0214).
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 
 /// One catalog template as listed.
@@ -48,8 +50,8 @@ pub struct LinkMarketplaceService {
     pub environment: Option<String>,
 }
 
-/// BYO-S3 backup credentials.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+/// BYO-S3 backup credentials. Debug omits `access_key` and `secret`.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct MarketplaceBackupConfigBody {
     pub endpoint: String,
     pub region: String,
@@ -60,6 +62,18 @@ pub struct MarketplaceBackupConfigBody {
     pub prefix: Option<String>,
     #[serde(default)]
     pub schedule: Option<String>,
+}
+
+impl fmt::Debug for MarketplaceBackupConfigBody {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MarketplaceBackupConfigBody")
+            .field("endpoint", &self.endpoint)
+            .field("region", &self.region)
+            .field("bucket", &self.bucket)
+            .field("prefix", &self.prefix)
+            .field("schedule", &self.schedule)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Restore from a backup.

@@ -87,20 +87,19 @@ fn provisions_neon_links_database_url_and_starts_backup() {
     let values = block_on(vars.values(&project.id, weft_domain::EnvTarget::Production)).unwrap();
     assert!(values.get("DATABASE_URL").unwrap().starts_with("postgres://weft:"));
 
-    block_on(m.configure_backup(
-        &team(),
-        "shop-db",
-        crate::ConfigureBackup {
-            endpoint: "https://s3.example.com".into(),
-            region: "auto".into(),
-            bucket: "backups".into(),
-            prefix: Some("weft".into()),
-            access_key: "AKIAEXAMPLE".into(),
-            secret: "secret-key-value".into(),
-            schedule: None,
-        },
-    ))
-    .unwrap();
+    let backup = crate::ConfigureBackup {
+        endpoint: "https://s3.example.com".into(),
+        region: "auto".into(),
+        bucket: "backups".into(),
+        prefix: Some("weft".into()),
+        access_key: "AKIAEXAMPLE".into(),
+        secret: "secret-key-value".into(),
+        schedule: None,
+    };
+    let debug = format!("{backup:?}");
+    assert!(!debug.contains("secret-key-value"), "{debug}");
+    assert!(!debug.contains("AKIAEXAMPLE"), "{debug}");
+    block_on(m.configure_backup(&team(), "shop-db", backup)).unwrap();
     let pending = block_on(m.backup(&team(), "shop-db")).unwrap();
     assert_eq!(pending.status.as_str(), "pending");
     let done = block_on(m.complete_backup(&team(), "shop-db", &pending.id, 42)).unwrap();

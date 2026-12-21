@@ -76,7 +76,6 @@ impl fmt::Debug for MarketplaceBackupConfig {
             .field("service", &self.service)
             .field("team", &self.team)
             .field("place", &self.place)
-            .field("access_key", &self.access_key)
             .field("schedule", &self.schedule)
             .field("connected_at", &self.connected_at)
             .finish_non_exhaustive()
