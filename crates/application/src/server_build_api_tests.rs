@@ -1,5 +1,5 @@
 //! A project's functions in `api/` (decision 0135): found before it builds, run by the function host as its web
-//! process on the Node it asks for, or the newest LTS release where it asks for none.
+//! process on the Node it asks for, or Node 22 LTS where it asks for none.
 
 use weft_domain::API_HOST_COMMAND;
 

@@ -17,6 +17,9 @@ pub struct CreateProject {
     /// Custom relative Dockerfile path (such as `ci_cd/Dockerfile`), or `none` to skip root `Dockerfile` detection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dockerfile_path: Option<String>,
+    /// Node version for builds (`20`, `22.x`, `22.14.0`, `lts/*`); wins over repo pins. Omit for auto-detect.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_version: Option<String>,
 }
 
 /// A change to a project's settings: each field given is changed, the root directory and production branch from
@@ -51,18 +54,23 @@ pub struct UpdateProject {
     /// auto-detection; empty clears it back to auto-detection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dockerfile_path: Option<String>,
+    /// Node version for builds (`20`, `22.x`, `22.14.0`, `lts/*`); wins over repo pins. Empty or `auto` clears
+    /// it back to auto-detect (repo pin, else Node 22 LTS).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_version: Option<String>,
 }
 
 impl UpdateProject {
     /// The build settings it changes, with what each becomes.
     pub fn build_changes(&self) -> Vec<(weft_domain::BuildSetting, &str)> {
-        use weft_domain::BuildSetting::{Build, Dev, Dockerfile, Install, Output};
+        use weft_domain::BuildSetting::{Build, Dev, Dockerfile, Install, Node, Output};
         [
             (Install, &self.install_command),
             (Build, &self.build_command),
             (Output, &self.output_directory),
             (Dev, &self.dev_command),
             (Dockerfile, &self.dockerfile_path),
+            (Node, &self.node_version),
         ]
         .into_iter()
         .filter_map(|(setting, value)| value.as_deref().map(|value| (setting, value)))

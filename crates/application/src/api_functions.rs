@@ -85,7 +85,7 @@ fn place(files: &dyn RepoFiles, spec: &mut DeploySpec) -> Result<(), String> {
             command: API_HOST_COMMAND.to_owned(),
             kind: ServiceKind::Web,
         });
-        // The function host runs on Node, which a project with no package.json asks nothing of: the newest LTS release;
+        // The function host runs on Node, which a project with no package.json asks nothing of: Node 22 LTS;
         // or on Bun beside it, where the project asks (`settle_bun`).
         spec.build.toolchain_ask.get_or_insert_with(ToolchainAsk::default);
     }

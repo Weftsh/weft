@@ -2260,6 +2260,12 @@
               "null"
             ]
           },
+          "node_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "output_directory": {
             "type": [
               "string",
@@ -6301,6 +6307,10 @@
                     "description": "The project's name: lowercase letters, digits, single hyphens",
                     "type": "string"
                   },
+                  "node_version": {
+                    "description": "Node version for builds (20, 22.x, 22.14.0, lts/*); wins over engines.node, .nvmrc and .node-version. Omit or \"\" / auto for auto-detect (repo pin, else Node 22 LTS)",
+                    "type": "string"
+                  },
                   "production_branch": {
                     "description": "The branch whose deploys go to production; every other branch deploys a preview [default: the repository's default branch, when Weft's GitHub App reads it, else main]",
                     "type": "string"
@@ -6501,6 +6511,10 @@
                   },
                   "install_command": {
                     "description": "The project's own install command, used where the repository's vercel.json sets none; \"\" clears it",
+                    "type": "string"
+                  },
+                  "node_version": {
+                    "description": "Node version for builds (20, 22.x, 22.14.0, lts/*); wins over engines.node, .nvmrc and .node-version. Omit or \"\" / auto for auto-detect (repo pin, else Node 22 LTS)",
                     "type": "string"
                   },
                   "output_directory": {

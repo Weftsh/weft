@@ -57,6 +57,7 @@ pub(super) async fn vercel<S: Stores>(
                 root_directory: plan.root_directory.clone(),
                 production_branch: None,
                 dockerfile_path: None,
+                node_version: None,
             };
             let projects = state.projects();
             (

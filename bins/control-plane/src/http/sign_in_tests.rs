@@ -162,6 +162,7 @@ async fn signs_in_only_to_this_teams_own_hosts() {
                 root_directory: None,
                 production_branch: None,
                 dockerfile_path: None,
+                node_version: None,
             },
         )
         .await

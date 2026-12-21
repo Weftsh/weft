@@ -4,7 +4,8 @@
 //! The project's own build settings fill in what a config file leaves out (decision 0098), and framework detection
 //! fills in the rest, as Vercel's framework presets do: a `vercel.json` with only rewrites still installs, builds
 //! and serves its framework. A Dockerfile is filled in by nothing: it says how its app is built and run (decision
-//! 0077).
+//! 0077). A project's `node_version` overrides `engines.node`, `.nvmrc` and `.node-version` on the toolchain ask
+//! after detection (decision 0090).
 
 use weft_domain::{ConfigKind, DeploySpec, ProjectBuild, RouteTable};
 use weft_ports::{ConfigError, ConfigSource, FrameworkDetector, RepoFiles};
@@ -64,7 +65,7 @@ pub fn resolve_deploy(
     }
     let named = chosen.as_ref().and_then(|spec| spec.build.framework.clone());
     let preset = detector.detect(files, named.as_deref())?;
-    Ok(match (chosen, preset) {
+    let mut resolved = match (chosen, preset) {
         (Some(mut spec), Some(preset)) => {
             spec.fill_from(preset);
             Some(spec)
@@ -72,7 +73,27 @@ pub fn resolve_deploy(
         (Some(spec), None) => Some(spec),
         (None, Some(preset)) => Some(DeploySpec::from_preset(preset)),
         (None, None) => None,
-    })
+    };
+    if let Some(spec) = resolved.as_mut() {
+        apply_node_version(spec, project);
+    }
+    Ok(resolved)
+}
+
+/// Puts the project's `node_version` on the toolchain ask when the deploy already asks for a Node runtime:
+/// project override wins over `engines.node`, `.nvmrc` and `.node-version`. A deploy that fetches no Node (no
+/// `package.json`, a Dockerfile image, a Ruby site) is left alone.
+fn apply_node_version(spec: &mut DeploySpec, project: &ProjectBuild) {
+    let Some(override_ask) = project.node_ask() else { return };
+    let Some(ask) = spec.build.toolchain_ask.as_mut() else { return };
+    if let Some(previous) = ask.node.replace(override_ask) {
+        let theirs = project.node_version.as_deref().unwrap_or_default();
+        spec.warn(
+            "project settings",
+            "nodeVersion",
+            &format!("set on the project as `{theirs}`, so {previous} is not used"),
+        );
+    }
 }
 
 /// The spec from the highest-precedence config file found, or `None` when there is none (framework
@@ -121,6 +142,7 @@ mod tests {
         output_directory: None,
         dev_command: None,
         dockerfile_path: None,
+        node_version: None,
     };
 
     const SOURCES: [&dyn ConfigSource; 2] = [&Procfile, &VercelJson];
@@ -331,5 +353,39 @@ mod tests {
         assert_eq!(spec.source, ConfigKind::Detected);
         assert_eq!(spec.build.dockerfile, None);
         assert_eq!(spec.build.build_command.as_deref(), Some("npm run build"));
+    }
+
+    #[test]
+    fn projects_node_version_wins_over_engines_node_and_names_what_it_replaced() {
+        let files = MemoryFiles::new(&[(
+            "package.json",
+            r#"{"engines":{"node":"20.x"},"scripts":{"build":"mkdir -p out","start":"node server.js"}}"#,
+        )]);
+        let settings = project(&[(weft_domain::BuildSetting::Node, "22")]);
+        let spec = resolve_deploy(&SOURCES, &PackageJson, &files, &settings).unwrap().unwrap();
+        let ask = spec.build.toolchain_ask.as_ref().and_then(|ask| ask.node.as_ref()).expect("node ask");
+        assert_eq!(ask.to_string(), "22 (node_version)");
+        assert!(
+            spec.warnings.iter().any(|w| {
+                w.key == "nodeVersion"
+                    && w.message.contains("20.x (engines.node)")
+                    && w.message.contains("`22`")
+            }),
+            "{:?}",
+            spec.warnings
+        );
+    }
+
+    #[test]
+    fn projects_node_version_pins_an_unpinned_package_json() {
+        let files = MemoryFiles::new(&[(
+            "package.json",
+            r#"{"scripts":{"build":"mkdir -p out","start":"node server.js"}}"#,
+        )]);
+        let settings = project(&[(weft_domain::BuildSetting::Node, "20.x")]);
+        let spec = resolve_deploy(&SOURCES, &PackageJson, &files, &settings).unwrap().unwrap();
+        let ask = spec.build.toolchain_ask.as_ref().and_then(|ask| ask.node.as_ref()).expect("node ask");
+        assert_eq!(ask.to_string(), "20.x (node_version)");
+        assert!(spec.warnings.is_empty(), "{:?}", spec.warnings);
     }
 }

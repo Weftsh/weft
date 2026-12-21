@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { buildsWith, carriedBuild, dockerfileModeOf, savedBuild, setSettings } from "./build-words.ts";
+import { buildsWith, carriedBuild, dockerfileModeOf, nodeModeOf, savedBuild, setSettings } from "./build-words.ts";
 
 test("lists only the settings a project sets, in the API's order, as the CLI words them", () => {
   assert.equal(setSettings(undefined), "");
@@ -51,4 +51,13 @@ test("describes custom Dockerfile paths and native-builder opt-out", () => {
     savedBuild("lander", { dockerfile_path: "ci_cd/Dockerfile" }),
     "Saved: the next build of lander uses its own Dockerfile `ci_cd/Dockerfile`.",
   );
+});
+
+test("describes a Node version override and auto-detect", () => {
+  assert.equal(nodeModeOf(undefined), "auto");
+  assert.equal(nodeModeOf({}), "auto");
+  assert.equal(nodeModeOf({ node_version: "20.x" }), "override");
+  assert.equal(setSettings({ node_version: "22" }), "Node `22`");
+  assert.equal(savedBuild("nuxt", { node_version: "22.x" }), "Saved: the next build of nuxt uses its own Node `22.x`.");
+  assert.match(buildsWith({ node_version: "20", dockerfile_path: "none" }), /Node `20`/);
 });
