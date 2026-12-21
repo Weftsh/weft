@@ -1,0 +1,7 @@
+---
+const payload = { name: "shop" };
+---
+<!-- ruleid: astro-jsonld-stringify -->
+<script type="application/ld+json" set:html={JSON.stringify(payload)} />
+<!-- ok: astro-jsonld-stringify -->
+<script type="application/ld+json" set:html={JSON.stringify(payload).replace(/</g, "\\u003c")} />

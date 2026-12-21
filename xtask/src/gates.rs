@@ -227,6 +227,7 @@ pub(crate) fn static_checks(root: &Path) -> Result {
     problems.extend(crate::tools_proxy::shape(root));
     problems.extend(crate::tool_hosts::shape(root));
     problems.extend(crate::posthog::shape(root));
+    problems.extend(crate::site_cli::shape(root));
     problems.extend(crate::orphan_kills::shape(root, &files));
     problems.extend(changelog::shape(root));
     problems.extend(migrations::shape(root));

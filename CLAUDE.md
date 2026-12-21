@@ -161,9 +161,16 @@ down gets paid for again.
     buttons, unexpected XHR/fetch 4xx/5xx, `console.error` / `pageerror`, horizontal overflow at 375 / 390 /
     414 / 768 / 1280, and centre-aligned list/picker rows. Negative-path tests that expect a status pass
     `allowStatuses` into `watchPage`.
+- When bridging internal HTTP handlers into MCP/API wrappers, assert on parsed error codes (e.g.
+  `(rate_limited)` / `(invalid_input)`) rather than disjunctive substring checks that match generic HTTP
+  status fallbacks. (PR #78 follow-up.)
 
 ### Known fixes
 
+- Semgrep `astro-set-html` / `astro-jsonld-stringify` also match comment text that quotes `set:html=…`: keep
+  those literals out of comments; put `nosemgrep` on the tag line alone (JsonLd.astro).
+- The site CLI subcommand gate only reads backtick / `$ weft` / `> weft` invocations with lowercase `weft`;
+  capitalized product copy (`Weft hosted`) is ignored so marketing prose does not false-positive.
 - v0.1.8 pasta upgrade orphaned live apps (`pkill -x pasta` under containers, then `Either` fell back to
   `ProcessRuntime` and ran `docker-entrypoint.sh` on the host): never bare-kill pasta; restart each container
   whose `/proc/<pid>/exe` is `(deleted)`; refuse image specs under `ProcessRuntime`; wait for weft-runtime
