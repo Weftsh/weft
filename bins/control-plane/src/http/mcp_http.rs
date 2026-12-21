@@ -204,8 +204,38 @@ async fn read_api_answer(response: Response) -> Result<Value, ApiError> {
                 .map_err(|error| unexpected(format!("the answer is not JSON: {error}")))
         };
     }
-    Err(serde_json::from_slice(&bytes)
-        .unwrap_or_else(|_| unexpected(format!("the control plane answered {status}"))))
+    // API routes answer `{ code, message }`; keyless `/api/tools/*` answer `{ error, fields? }` (and
+    // `{ error, code: "rate_limited" }` on 429). Prefer ApiError, then the tools envelope, else internal.
+    if let Ok(error) = serde_json::from_slice::<ApiError>(&bytes) {
+        return Err(error);
+    }
+    Err(tools_error(status, &bytes)
+        .unwrap_or_else(|| unexpected(format!("the control plane answered {status}"))))
+}
+
+/// `/api/tools/*` error body → ApiError: 400 is invalid_input, 429 is rate_limited, with field details kept.
+fn tools_error(status: StatusCode, bytes: &[u8]) -> Option<ApiError> {
+    let value: Value = serde_json::from_slice(bytes).ok()?;
+    let error = value.get("error")?.as_str()?;
+    let code = match status {
+        StatusCode::BAD_REQUEST => ErrorCode::InvalidInput,
+        StatusCode::TOO_MANY_REQUESTS => ErrorCode::RateLimited,
+        _ => return None,
+    };
+    let message = match value.get("fields").and_then(Value::as_object) {
+        Some(fields) if !fields.is_empty() => {
+            let details: Vec<String> = fields
+                .iter()
+                .map(|(name, why)| match why.as_str() {
+                    Some(text) => format!("{name}: {text}"),
+                    None => format!("{name}: {why}"),
+                })
+                .collect();
+            format!("{error} ({})", details.join("; "))
+        }
+        _ => error.to_owned(),
+    };
+    Some(ApiError::new(code, message))
 }
 
 #[cfg(test)]

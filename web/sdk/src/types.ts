@@ -13,6 +13,7 @@ import type { EnvChanged, EnvCopied, EnvExported, EnvVar } from "./env-types.ts"
 import type { GitHubRepositories } from "./github-types.ts";
 import type { Job, JobList } from "./job-types.ts";
 import type { MetricsView, UptimeView } from "./metrics-types.ts";
+import type { MarketplaceAnswers } from "./marketplace-types.ts";
 import type { Network, NetworkDeleted, ProjectDeleted } from "./network-types.ts";
 import type { Freeze, ProjectBuild, Takedown } from "./project-types.ts";
 import type { RouterLink } from "./router-link.ts";
@@ -294,7 +295,7 @@ export interface StoragePolicy {
   readonly elsewhere: readonly string[];
 }
 
-interface Known extends AccessAnswers, AppKeyAnswers {
+interface Known extends AccessAnswers, AppKeyAnswers, MarketplaceAnswers {
   "projects.list": readonly Project[];
   "projects.get": Project;
   "projects.create": Project;

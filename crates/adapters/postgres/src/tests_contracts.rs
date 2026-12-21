@@ -30,6 +30,7 @@ weft_testkit::bypass_store_contract!(async fresh(), run);
 weft_testkit::share_link_store_contract!(async fresh(), run);
 weft_testkit::app_key_store_contract!(async fresh(), run);
 weft_testkit::network_store_contract!(async fresh(), run);
+weft_testkit::marketplace_store_contract!(async fresh(), run);
 weft_testkit::cloud_store_contract!(async fresh(), run);
 weft_testkit::activity_store_contract!(async fresh(), run);
 weft_testkit::alert_store_contract!(async fresh(), run);

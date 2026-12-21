@@ -37,6 +37,22 @@ impl EnvStore for PgStores {
         Ok(done.rows_affected() > 0)
     }
 
+    async fn unset_target(
+        &self,
+        project: &ProjectId,
+        name: &EnvName,
+        target: EnvTarget,
+    ) -> Result<bool, EnvStoreError> {
+        let done = sqlx::query("DELETE FROM env_vars WHERE project = $1 AND name = $2 AND target = $3")
+            .bind(project.as_str())
+            .bind(name.as_str())
+            .bind(target.as_str())
+            .execute(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        Ok(done.rows_affected() > 0)
+    }
+
     async fn list(&self, project: &ProjectId) -> Result<Vec<StoredEnv>, EnvStoreError> {
         let rows: Vec<(String, String, Vec<u8>, bool, i64)> = sqlx::query_as(
             "SELECT name, target, sealed, write_only, updated_at FROM env_vars WHERE project = $1 \

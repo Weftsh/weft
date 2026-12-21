@@ -11,7 +11,7 @@ import { useEffect, useState } from "react";
 
 import { FirstRunCard, WorthNextCard } from "./first-run-card.tsx";
 import { browserStorage, firstRunOf, showFirstRun, showWorthNext } from "./first-run.ts";
-import { NETWORKS_HREF, projectHref } from "./links.ts";
+import { MARKETPLACE_HREF, NETWORKS_HREF, projectHref } from "./links.ts";
 import { later } from "./later.tsx";
 import { Reveal } from "./reveal.tsx";
 import { Shell } from "./session.tsx";
@@ -218,6 +218,12 @@ function Projects({ me }: { me: WhoAmI }) {
           </a>
         </p>
       ) : null}
+      <p className="min-w-0 break-words text-sm text-muted-foreground">
+        Databases and other curated services on your servers:{" "}
+        <a href={MARKETPLACE_HREF} className="font-medium text-accent underline-offset-4 hover:underline">
+          Marketplace
+        </a>
+      </p>
     </div>
   );
 }

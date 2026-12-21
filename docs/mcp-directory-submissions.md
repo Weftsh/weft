@@ -156,8 +156,11 @@ Include homepage `https://weft.sh`, license `FSL-1.1-ALv2`, and OAuth instructio
 
 ## Smithery
 
-- Server URL: `https://mcp.weft.sh/v1/mcp`
-- Config: empty for keyless; for authenticated use the client’s OAuth or a `headers.Authorization` bearer.
+- Server URL (keyless scan / empty config): `https://mcp.weft.sh/v1/mcp/keyless`
+- Authenticated URL: `https://mcp.weft.sh/v1/mcp` requires OAuth or `headers.Authorization` (unauthenticated
+  `initialize` returns `401`).
+- Config: empty for keyless on `/v1/mcp/keyless`; for authenticated use the client’s OAuth or a
+  `headers.Authorization` bearer against `/v1/mcp`.
 - README blurb: long description above; stress FSL / source-available.
 
 ## Glama

@@ -44,6 +44,9 @@ async fn fill(stores: &PgStores, project: &str, name: &str) {
         "INSERT INTO abuse_reports (id, url, host, project, team, reason, details, reporter, times, first_at, last_at, \
          state) VALUES ('abr_' || $1, 'https://x', 'x', $1, 'team_default', 'spam', '', 'r', 1, 1, 1, 'open')",
         "INSERT INTO takedowns (project, down, cleared, taken_by, reason, taken_at) VALUES ($1, false, true, 'op', 'spam', 1)",
+        "INSERT INTO marketplace_services (id, team, name, template, status, sealed_password, created_at) \
+         VALUES ('svc_' || $1, 'team_default', 'db-' || $2, 'neon', 'running', '\\x00', 1)",
+        "INSERT INTO marketplace_links (service, project, target) VALUES ('svc_' || $1, $1, 'production')",
     ];
     for statement in statements {
         let query = sqlx::query(statement).bind(project);
@@ -96,6 +99,7 @@ const COUNTS: &[(&str, &str)] = &[
     ("app_key_given", "SELECT count(*) FROM app_key_given WHERE project = $1"),
     ("abuse_reports", "SELECT count(*) FROM abuse_reports WHERE project = $1"),
     ("takedowns", "SELECT count(*) FROM takedowns WHERE project = $1"),
+    ("marketplace_links", "SELECT count(*) FROM marketplace_links WHERE project = $1"),
     ("api_tokens", "SELECT count(*) FROM api_tokens WHERE agent_project = $1"),
 ];
 
@@ -134,6 +138,7 @@ const TABLES: &[&str] = &[
     "app_key_given",
     "abuse_reports",
     "takedowns",
+    "marketplace_links",
     "api_tokens",
 ];
 

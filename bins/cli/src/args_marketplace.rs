@@ -1,0 +1,109 @@
+//! `weft marketplace` (decision 0214): browse curated templates, provision Available ones when the
+//! catalog flips them, link projects (auto-wired env vars), and BYO-S3 backup & one-click restore.
+
+use std::fmt;
+
+use clap::{Args, Subcommand};
+
+#[derive(Debug, Subcommand)]
+pub enum MarketplaceCommand {
+    /// Browse curated marketplace templates (Available and Coming Soon)
+    Catalog,
+    /// List the team's provisioned marketplace services
+    List,
+    /// Show one marketplace service, its links, and whether BYO-S3 backup is configured
+    Show {
+        /// The marketplace service's name
+        service: String,
+    },
+    /// Provision an Available marketplace template on the team
+    Provision {
+        /// Catalog id, such as neon once Phase 2 marks it Available
+        template: String,
+        /// Lowercase letters, digits and hyphens, up to 30
+        name: String,
+    },
+    /// Delete a marketplace service and its backup config records
+    Delete {
+        /// The marketplace service's name
+        service: String,
+    },
+    /// Link a service to a project and auto-wire its exported env vars (e.g. DATABASE_URL)
+    Link {
+        /// The marketplace service's name
+        service: String,
+        /// A project's name
+        project: String,
+        /// production, preview, or both (default both)
+        #[arg(long)]
+        environment: Option<String>,
+    },
+    /// Unlink a project and remove the env vars this service injected
+    Unlink {
+        /// The marketplace service's name
+        service: String,
+        /// A project's name
+        project: String,
+        /// production, preview, or both (default both)
+        #[arg(long)]
+        environment: Option<String>,
+    },
+    /// Configure BYO-S3 backup credentials for a stateful marketplace service
+    BackupConfig(BackupConfigArgs),
+    /// Start an on-demand backup to the service's BYO-S3 bucket
+    Backup {
+        /// The marketplace service's name
+        service: String,
+    },
+    /// List backups for a marketplace service (newest first)
+    Backups {
+        /// The marketplace service's name
+        service: String,
+    },
+    /// One-click restore a marketplace service from a completed BYO-S3 backup
+    Restore {
+        /// The marketplace service's name
+        service: String,
+        /// Backup id (bak_…)
+        backup: String,
+    },
+}
+
+/// BYO-S3 backup credentials on the CLI. The secret is never an argv: set `WEFT_BACKUP_SECRET` or
+/// pipe one line (`--secret-stdin`). Debug omits `access_key`.
+#[derive(Clone, PartialEq, Eq, Args)]
+pub struct BackupConfigArgs {
+    /// The marketplace service's name
+    pub service: String,
+    /// S3 endpoint URL
+    pub endpoint: String,
+    /// S3 region
+    pub region: String,
+    /// Bucket name
+    pub bucket: String,
+    /// Access key id
+    pub access_key: String,
+    /// Read the secret from WEFT_BACKUP_SECRET or one piped line (never an argument)
+    #[arg(long)]
+    pub secret_stdin: bool,
+    /// Optional object prefix
+    #[arg(long)]
+    pub prefix: Option<String>,
+    /// Optional cron for scheduled backups
+    #[arg(long)]
+    pub schedule: Option<String>,
+}
+
+impl fmt::Debug for BackupConfigArgs {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BackupConfigArgs")
+            .field("service", &self.service)
+            .field("endpoint", &self.endpoint)
+            .field("region", &self.region)
+            .field("bucket", &self.bucket)
+            .field("prefix", &self.prefix)
+            .field("schedule", &self.schedule)
+            .field("secret_stdin", &self.secret_stdin)
+            .finish_non_exhaustive()
+    }
+}

@@ -37,6 +37,9 @@ export const SERVERS_HREF = "/servers/";
 /** The team's private networks (decision 0167), led to from the list of projects and each project's Access tab. */
 export const NETWORKS_HREF = "/networks/";
 
+/** The marketplace (decision 0214): curated services, Self-Hosted Neon, BYO-S3 backup. */
+export const MARKETPLACE_HREF = "/marketplace/";
+
 export const TEAM_TABS = [
   { id: "members", label: "Members" },
   { id: "tokens", label: "Tokens" },
@@ -63,5 +66,12 @@ export function teamHref(tab?: TeamTab): string {
 
 /** Whether `path` is one of the dashboard's own pages, which it opens without loading the page again. */
 export function isDashboardPage(path: string): boolean {
-  return path === "/" || path === "/project/" || path === SERVERS_HREF || path === NETWORKS_HREF || path === teamHref();
+  return (
+    path === "/" ||
+    path === "/project/" ||
+    path === SERVERS_HREF ||
+    path === NETWORKS_HREF ||
+    path === MARKETPLACE_HREF ||
+    path === teamHref()
+  );
 }
