@@ -108,8 +108,8 @@ pub enum Caller {
 }
 
 impl Caller {
-    /// Whose idempotency keys a request's are: the operator's, a member's, one agent token's, or one environment's
-    /// app's.
+    /// Who it is, across every team they act for: the operator, a member, one agent token, or one environment's app.
+    /// What is one team's is kept by the team too (`IdempotencyScope`).
     pub fn identity(&self) -> String {
         match self {
             Self::Operator => "operator".to_owned(),

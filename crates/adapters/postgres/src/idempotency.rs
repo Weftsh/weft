@@ -86,4 +86,13 @@ impl IdempotencyStore for PgStores {
             .map_err(unavailable)?;
         Ok(())
     }
+
+    async fn forget_before(&self, at: Timestamp) -> Result<u64, IdempotencyStoreError> {
+        let forgotten = sqlx::query("DELETE FROM idempotency_keys WHERE taken_at < $1")
+            .bind(millis(at))
+            .execute(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        Ok(forgotten.rows_affected())
+    }
 }
