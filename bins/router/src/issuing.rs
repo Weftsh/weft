@@ -1,6 +1,9 @@
 //! The certificates the router asks its authority for (decisions 0018, 0101 and 0210): each host it serves, and the
 //! previews wildcard where the routing table offers it.
 
+use std::collections::{BTreeSet, HashMap};
+use std::net::IpAddr;
+
 use weft_contracts::{HostRoute, RouteMove, RoutingTable};
 
 use super::RouterState;
@@ -15,15 +18,17 @@ impl RouterState {
             return;
         }
         // The newest table, waiting for another caller reading a change to it: the table before the change lacks the
-        // hosts it adds, which would wait for the next pass. Addresses ACME must hit this router at, and Cloudflare
-        // hosts, come with it (decision 0210).
-        let (routes, wildcard, addresses, cloudflare) = self.fresh_table(|table| {
-            let cloudflare: Vec<String> =
-                table.firewalls.iter().flat_map(|firewall| firewall.cloudflare.iter().cloned()).collect();
-            (table.routes.clone(), table.wildcard.clone(), table.addresses.clone(), cloudflare)
+        // hosts it adds, which would wait for the next pass. Where ACME's challenges reach this router comes with it
+        // (decision 0210): at its own addresses, at the servers that pass them on, and through Cloudflare.
+        let (routes, wildcard) = self.fresh_table(|table| {
+            certificates.set_cloudflare(table.firewalls.iter().flat_map(|firewall| &firewall.cloudflare));
+            certificates.set_passing(passing(table), table.forwarders.iter().copied());
+            // An operator who named the proxies in front of this server (decision 0056) has said that DNS leads to
+            // them, not to the address its agent calls from.
+            let own = self.trusted_proxies.is_empty().then_some(&table.addresses);
+            certificates.set_reachable(own.into_iter().flatten().copied());
+            (table.routes.clone(), table.wildcard.clone())
         });
-        certificates.set_reachable(addresses);
-        certificates.set_cloudflare(cloudflare);
         // The hosts it serves, and those it forwards on, which may reach it by this server's address for as long as it
         // is the team's (decision 0071), whatever build they run now. An app arriving is not reached here yet.
         let hosts = tls_hosts_of(routes.iter());
@@ -40,6 +45,15 @@ impl RouterState {
     pub(crate) fn tls_hosts_from(table: &RoutingTable) -> Vec<String> {
         tls_hosts_of(table.every_route())
     }
+}
+
+/// By host, the servers that pass an authority's challenge for it on to this one.
+fn passing(table: &RoutingTable) -> HashMap<String, BTreeSet<IpAddr>> {
+    let mut passing: HashMap<String, BTreeSet<IpAddr>> = HashMap::new();
+    for route in &table.routes {
+        passing.entry(route.host.to_ascii_lowercase()).or_default().extend(table.challenges_passed_by(route));
+    }
+    passing
 }
 
 fn tls_hosts_of<'a>(routes: impl Iterator<Item = &'a HostRoute>) -> Vec<String> {

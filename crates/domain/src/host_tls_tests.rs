@@ -44,6 +44,23 @@ fn reads_each_standing_and_says_it_back_as_it_was_said() {
 }
 
 #[test]
+fn a_certificate_is_active_only_until_it_runs_out_whatever_is_said_beside_it() {
+    let renewal =
+        SaidTls { failures: Some(3), detail: Some("rateLimited".to_owned()), ..active("a.example.com") };
+    let unproved =
+        SaidTls { state: "active".to_owned(), not_after: Some(90_000), ..waiting("b.example.com") };
+    for (said, then) in
+        [(active("c.example.com"), "expired"), (renewal, "refused"), (unproved, "waiting_dns")]
+    {
+        let host = HostTls::held(said.clone()).unwrap();
+        assert_eq!(SaidTls::from(host.clone()), said, "kept as it was said");
+        let (just_before, after) = (Timestamp::from_millis(89_999), Timestamp::from_millis(90_000));
+        assert_eq!(host.clone().said_at(just_before), said);
+        assert_eq!(host.said_at(after), SaidTls { state: then.to_owned(), ..said });
+    }
+}
+
+#[test]
 fn leaves_out_a_state_that_is_not_one_and_a_host_no_name_can_be() {
     let asleep = SaidTls { state: "asleep".to_owned(), ..waiting("a.example.com") };
     let endless = active(&"a".repeat(254));

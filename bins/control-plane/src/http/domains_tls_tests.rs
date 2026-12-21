@@ -5,6 +5,8 @@ use weft_domain::{SaidTls, ServerApps, ServerId, ServerTls, Timestamp};
 
 use super::{apply_problems, problems_for};
 
+const NOW: Timestamp = Timestamp::from_millis(9_000_000_000);
+
 fn word(server: &str, tls: Vec<SaidTls>) -> ServerApps {
     ServerApps {
         server: ServerId::parse(server).unwrap(),
@@ -41,14 +43,30 @@ fn problems_for_ignores_waiting_dns_when_another_word_reports_active() {
         word("srv_1", vec![wait("api.example.com", "api.example.com: waiting for DNS")]),
         word("srv_2", vec![active("api.example.com")]),
     ];
-    assert!(problems_for(&words).is_empty(), "active on one server drops the other's wait");
+    assert!(problems_for(&words, NOW).is_empty(), "active on one server drops the other's wait");
 }
 
 #[test]
 fn problems_for_keeps_a_wait_when_no_server_reports_active() {
     let words = vec![word("srv_1", vec![wait("api.example.com", "still pointing elsewhere")])];
-    let problems = problems_for(&words);
+    let problems = problems_for(&words, NOW);
     assert_eq!(problems.get("api.example.com").map(String::as_str), Some("still pointing elsewhere"));
+}
+
+#[test]
+fn a_certificate_that_ran_out_says_nothing_is_well() {
+    let ran_out = SaidTls { not_after: Some(NOW.as_millis()), ..active("api.example.com") };
+    let words = vec![
+        word("srv_1", vec![ran_out.clone()]),
+        word("srv_2", vec![wait("api.example.com", "still pointing elsewhere")]),
+    ];
+    let why = |words: &[ServerApps]| problems_for(words, NOW).remove("api.example.com");
+    assert_eq!(
+        why(&words).as_deref(),
+        Some("api.example.com: its certificate ran out on 1970-04-15T04:00:00.000Z")
+    );
+    let refused = SaidTls { failures: Some(2), detail: Some("rateLimited".into()), ..ran_out };
+    assert_eq!(why(&[word("srv_1", vec![refused])]).as_deref(), Some("rateLimited"));
 }
 
 #[test]

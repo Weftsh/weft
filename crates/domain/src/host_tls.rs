@@ -44,7 +44,7 @@ pub struct SaidTls {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostTls {
     host: String,
-    /// When the certificate serving it runs out; `None` while none serves it.
+    /// When the certificate it was last served with runs out; `None` for a host that has had none.
     until: Option<Timestamp>,
     trouble: Option<TlsTrouble>,
 }
@@ -76,15 +76,17 @@ impl HostTls {
         let addresses = |said: &[String]| -> Vec<IpAddr> {
             said.iter().filter_map(|address| address.parse().ok()).take(MAX_TLS_ADDRESSES).collect()
         };
-        let waiting = || TlsWhy::WaitingDns {
-            observed: addresses(&said.observed),
-            expected: addresses(&said.expected),
-        };
-        let refused = || TlsWhy::Refused { failures: said.failures.unwrap_or(1) };
+        let (observed, expected) = (addresses(&said.observed), addresses(&said.expected));
+        let by_dns = !observed.is_empty() || !expected.is_empty();
+        let waiting = TlsWhy::WaitingDns { observed, expected };
+        let refused = TlsWhy::Refused { failures: said.failures.unwrap_or(1) };
         let (until, why) = match said.state.as_str() {
+            // An active certificate says why the next one is not here in the fields that wait or refusal has.
+            "active" if said.failures.is_some() => (Some(said.not_after?), Some(refused)),
+            "active" if by_dns => (Some(said.not_after?), Some(waiting)),
             "active" => (Some(said.not_after?), None),
-            "waiting_dns" => (None, Some(waiting())),
-            "refused" => (None, Some(refused())),
+            "waiting_dns" => (None, Some(waiting)),
+            "refused" => (None, Some(refused)),
             _ => return None,
         };
         let trouble = why.map(|why| TlsTrouble {
@@ -99,14 +101,38 @@ impl HostTls {
         &self.host
     }
 
-    /// When the certificate serving it runs out; `None` while none serves it.
+    /// Whether a certificate in force serves it at `now`: one that has run out does not, whatever its router last said.
+    pub fn serves(&self, now: Timestamp) -> bool {
+        self.until.is_some_and(|until| now < until)
+    }
+
+    /// When the certificate it was last served with runs out; `None` for a host that has had none.
     pub const fn until(&self) -> Option<Timestamp> {
         self.until
+    }
+
+    /// What is said of it at `now`, for a person: `active` only while a certificate in force serves it.
+    pub fn said_at(self, now: Timestamp) -> SaidTls {
+        let state = match &self.trouble {
+            _ if self.serves(now) => "active",
+            Some(trouble) => trouble.why.as_str(),
+            None => "expired",
+        };
+        SaidTls { state: state.to_owned(), ..SaidTls::from(self) }
     }
 
     /// What stands between it and its next certificate, for diagnose and domain status.
     pub const fn trouble(&self) -> Option<&TlsTrouble> {
         self.trouble.as_ref()
+    }
+}
+
+impl TlsWhy {
+    const fn as_str(&self) -> &'static str {
+        match self {
+            Self::WaitingDns { .. } => "waiting_dns",
+            Self::Refused { .. } => "refused",
+        }
     }
 }
 
@@ -117,16 +143,13 @@ impl From<HostTls> for SaidTls {
             said.detail = Some(trouble.detail).filter(|detail| !detail.is_empty());
             said.retry_at = trouble.retry_at.map(Timestamp::as_millis);
             let words = |addresses: Vec<IpAddr>| addresses.iter().map(ToString::to_string).collect();
+            trouble.why.as_str().clone_into(&mut said.state);
             match trouble.why {
                 TlsWhy::WaitingDns { observed, expected } => {
-                    "waiting_dns".clone_into(&mut said.state);
                     said.observed = words(observed);
                     said.expected = words(expected);
                 }
-                TlsWhy::Refused { failures } => {
-                    "refused".clone_into(&mut said.state);
-                    said.failures = Some(failures);
-                }
+                TlsWhy::Refused { failures } => said.failures = Some(failures),
             }
         }
         if let Some(until) = host.until {

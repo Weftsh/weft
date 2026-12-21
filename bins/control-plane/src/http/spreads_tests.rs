@@ -15,6 +15,7 @@ use weft_domain::{ProjectId, ServerId, Spread, SpreadEvent, SpreadPhase, TeamId,
 use weft_ports::{Clock, SpreadStore};
 
 use super::router;
+use super::routing_table::challenges_passed_tests::passed_among;
 use super::tests::{AGENT_TOKEN, State, agent, authed, call, state};
 
 const NOW: u64 = 1_000_000;
@@ -125,6 +126,8 @@ async fn a_spread_runs_its_production_from_its_home_and_is_named_by_the_home_onc
     assert_eq!(domain["spread_from"], "srv_1");
     let home = plane.route("srv_1", "shop-1757ems0.weft.test").await.unwrap();
     assert!(home.get("spread_from").is_none(), "{home}");
+    let servers = [("srv_1", "203.0.113.1"), ("srv_2", "203.0.113.2")];
+    assert!(passed_among(&plane.app, &servers).await >= 4, "each knows the other, from the start");
     let starting = json!([{"id": "srv_2", "address": "203.0.113.2"}]);
     assert_eq!(home["servers"], starting, "running nothing while it starts: believed, never sent to");
 

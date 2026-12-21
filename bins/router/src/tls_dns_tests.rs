@@ -1,4 +1,4 @@
-//! DNS pre-flight before ACME: an unresolvable public name never reaches the authority; once DNS appears it
+//! DNS pre-flight before ACME: an unresolvable public name does not reach the authority yet; once DNS appears it
 //! is asked on the next poll; a real ACME refusal after that still uses RETRY_AFTER.
 
 use std::sync::Arc;
@@ -8,22 +8,24 @@ use std::time::Duration;
 use weft_adapter_fakes::{ManualClock, TestCa};
 use weft_ports::{CertError, CertificateAuthority, Clock, Dns01, Http01, IssuedCertificate};
 
+use weft_domain::certificate_orders::{Leads, Reached, leads};
+
 use super::tls_dns::SwitchableDns;
 use crate::serve::tls_tests::site;
 use crate::{Certificates, RouterState};
 
 /// An authority that counts every `issue` call and otherwise issues from a test CA.
-struct Counting {
+pub(super) struct Counting {
     asked: AtomicUsize,
-    ca: TestCa,
+    pub(super) ca: TestCa,
 }
 
 impl Counting {
-    fn new() -> Arc<Self> {
+    pub(super) fn new() -> Arc<Self> {
         Arc::new(Self { asked: AtomicUsize::default(), ca: TestCa::new().unwrap() })
     }
 
-    fn asked(&self) -> usize {
+    pub(super) fn asked(&self) -> usize {
         self.asked.load(Ordering::SeqCst)
     }
 }
@@ -40,14 +42,14 @@ impl CertificateAuthority for Counting {
 }
 
 /// Like `Counting`, but refuses until `allow` is set: for ACME backoff after DNS is ready.
-struct SwitchableCa {
-    allow: std::sync::atomic::AtomicBool,
+pub(super) struct SwitchableCa {
+    pub(super) allow: std::sync::atomic::AtomicBool,
     asked: AtomicUsize,
-    ca: TestCa,
+    pub(super) ca: TestCa,
 }
 
 impl SwitchableCa {
-    fn new(allow: bool) -> Arc<Self> {
+    pub(super) fn new(allow: bool) -> Arc<Self> {
         Arc::new(Self {
             allow: std::sync::atomic::AtomicBool::new(allow),
             asked: AtomicUsize::default(),
@@ -55,7 +57,7 @@ impl SwitchableCa {
         })
     }
 
-    fn asked(&self) -> usize {
+    pub(super) fn asked(&self) -> usize {
         self.asked.load(Ordering::SeqCst)
     }
 }
@@ -73,11 +75,14 @@ impl CertificateAuthority for SwitchableCa {
     }
 
     async fn issue_wildcard(&self, domain: &str, dns01: &dyn Dns01) -> Result<IssuedCertificate, CertError> {
+        if !self.allow.load(Ordering::SeqCst) {
+            return Err(CertError::Refused { host: format!("*.{domain}"), detail: "not today".to_owned() });
+        }
         self.ca.issue_wildcard(domain, dns01).await
     }
 }
 
-fn with_dns(
+pub(super) fn with_dns(
     dir: &weft_testkit::TempDir,
     authority: impl CertificateAuthority + 'static,
     dns: impl super::HostDns + 'static,
@@ -88,7 +93,7 @@ fn with_dns(
 }
 
 #[tokio::test]
-async fn an_unresolvable_public_domain_never_asks_the_authority() {
+async fn an_unresolvable_public_domain_does_not_ask_the_authority_yet() {
     let dir = site();
     let authority = Counting::new();
     let dns = SwitchableDns::new(false);
@@ -133,7 +138,7 @@ async fn once_dns_resolves_the_next_poll_asks_the_authority_at_once() {
 async fn an_acme_refusal_after_dns_resolves_still_uses_retry_after() {
     let dir = site();
     let authority = SwitchableCa::new(false);
-    let dns = SwitchableDns::new(true);
+    let dns = SwitchableDns::pointing_at(&[std::net::IpAddr::from([95, 217, 0, 50])]);
     let clock = Arc::new(ManualClock::at(0));
     let state = with_dns(&dir, Arc::clone(&authority), Arc::clone(&dns), &clock);
     state.issue_certificates().await;
@@ -164,7 +169,7 @@ async fn any_name_mode_skips_the_dns_preflight() {
 }
 
 /// Puts this router's reachable addresses into `routes.json` so `issue_certificates` applies them (decision 0210).
-fn with_reachable(dir: &weft_testkit::TempDir, addresses: &[&str]) {
+pub(super) fn with_reachable(dir: &weft_testkit::TempDir, addresses: &[&str]) {
     let path = dir.path().join("routes.json");
     let mut table: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     table["addresses"] = serde_json::json!(addresses);
@@ -182,10 +187,10 @@ fn with_cloudflare(dir: &weft_testkit::TempDir, hosts: &[&str]) {
 }
 
 #[tokio::test]
-async fn a_host_pointing_only_elsewhere_never_asks_the_authority() {
-    let elsewhere = std::net::IpAddr::from([198, 51, 100, 10]);
+async fn a_host_pointing_only_elsewhere_does_not_ask_the_authority_yet() {
+    let elsewhere = std::net::IpAddr::from([93, 184, 216, 34]);
     let dir = site();
-    with_reachable(&dir, &["203.0.113.50"]);
+    with_reachable(&dir, &["95.217.0.50"]);
     let authority = Counting::new();
     let dns = SwitchableDns::pointing_at(&[elsewhere]);
     let clock = Arc::new(ManualClock::at(0));
@@ -204,20 +209,20 @@ async fn a_host_pointing_only_elsewhere_never_asks_the_authority() {
     let status = state.certificates.as_ref().unwrap().status(&["shop.example.com".into()], clock.now());
     assert_eq!(status.len(), 1);
     assert_eq!(status[0].state, "waiting_dns");
-    assert!(status[0].observed.iter().any(|a| a == "198.51.100.10"), "{status:?}");
-    assert!(status[0].expected.iter().any(|a| a == "203.0.113.50"), "{status:?}");
+    assert!(status[0].observed.iter().any(|a| a == "93.184.216.34"), "{status:?}");
+    assert!(status[0].expected.iter().any(|a| a == "95.217.0.50"), "{status:?}");
     assert!(
-        status[0].detail.as_ref().is_some_and(|d| d.contains("198.51.100.10") && d.contains("203.0.113.50")),
+        status[0].detail.as_ref().is_some_and(|d| d.contains("93.184.216.34") && d.contains("95.217.0.50")),
         "{status:?}"
     );
 }
 
 #[tokio::test]
 async fn once_dns_flips_to_this_router_the_next_poll_asks_at_once() {
-    let here = std::net::IpAddr::from([203, 0, 113, 50]);
-    let elsewhere = std::net::IpAddr::from([198, 51, 100, 10]);
+    let here = std::net::IpAddr::from([95, 217, 0, 50]);
+    let elsewhere = std::net::IpAddr::from([93, 184, 216, 34]);
     let dir = site();
-    with_reachable(&dir, &["203.0.113.50"]);
+    with_reachable(&dir, &["95.217.0.50"]);
     let authority = Counting::new();
     let dns = SwitchableDns::pointing_at(&[elsewhere]);
     let clock = Arc::new(ManualClock::at(0));
@@ -235,7 +240,7 @@ async fn once_dns_flips_to_this_router_the_next_poll_asks_at_once() {
 async fn cloudflare_proxied_hosts_pass_the_dns_gate_when_the_firewall_says_so() {
     let cloudflare = std::net::IpAddr::from([104, 16, 0, 5]);
     let dir = site();
-    with_reachable(&dir, &["203.0.113.50"]);
+    with_reachable(&dir, &["95.217.0.50"]);
     with_cloudflare(&dir, &["shop.example.com"]);
     let authority = Counting::new();
     let dns = SwitchableDns::pointing_at(&[cloudflare]);
@@ -247,36 +252,31 @@ async fn cloudflare_proxied_hosts_pass_the_dns_gate_when_the_firewall_says_so() 
 }
 
 #[tokio::test]
-async fn cloudflare_anycast_alone_still_parks_without_firewall_or_existing_cert() {
+async fn cloudflare_anycast_alone_is_asked_for_without_firewall_or_existing_cert() {
     let cloudflare = std::net::IpAddr::from([104, 16, 0, 5]);
     let dir = site();
-    with_reachable(&dir, &["203.0.113.50"]);
+    with_reachable(&dir, &["95.217.0.50"]);
     let authority = Counting::new();
     let dns = SwitchableDns::pointing_at(&[cloudflare]);
     let clock = Arc::new(ManualClock::at(0));
     let state = with_dns(&dir, Arc::clone(&authority), Arc::clone(&dns), &clock);
     state.issue_certificates().await;
-    assert_eq!(authority.asked(), 0, "Cloudflare without firewall or cert still waits");
+    assert_eq!(authority.asked(), 1, "Cloudflare may lead here: only the authority can tell");
     let status = state.certificates.as_ref().unwrap().status(&["shop.example.com".into()], clock.now());
-    assert_eq!(status[0].state, "waiting_dns");
+    assert_eq!(status[0].state, "active");
 }
 
 #[tokio::test]
 async fn unrelated_non_cloudflare_ips_still_park_in_waiting_dns() {
-    assert!(!super::tls_dns::dns_ready(
-        &[std::net::IpAddr::from([198, 51, 100, 10])],
-        &std::collections::BTreeSet::from([std::net::IpAddr::from([203, 0, 113, 50])]),
-        true,
-    ));
-    assert!(super::tls_dns::dns_ready(
-        &[std::net::IpAddr::from([104, 16, 0, 5])],
-        &std::collections::BTreeSet::from([std::net::IpAddr::from([203, 0, 113, 50])]),
-        true,
-    ));
-    assert!(super::tls_dns::points_here(
-        &[std::net::IpAddr::from([203, 0, 113, 50])],
-        &std::collections::BTreeSet::from([std::net::IpAddr::from([203, 0, 113, 50])]),
-    ));
+    let own = std::collections::BTreeSet::from([std::net::IpAddr::from([95, 217, 0, 50])]);
+    let passing = std::collections::BTreeSet::new();
+    let led = |address: [u8; 4]| {
+        let reached = Reached { own: &own, passing: &passing, behind_cloudflare: true };
+        leads(&[std::net::IpAddr::from(address)], reached)
+    };
+    assert_eq!(led([93, 184, 216, 34]), Leads::Elsewhere);
+    assert_eq!(led([104, 16, 0, 5]), Leads::Here);
+    assert_eq!(led([95, 217, 0, 50]), Leads::Here);
 }
 
 #[tokio::test]
@@ -305,8 +305,8 @@ async fn status_shows_active_once_a_wildcard_covers_a_waiting_host() {
         }
     }
 
-    let elsewhere = std::net::IpAddr::from([198, 51, 100, 10]);
-    let here = std::net::IpAddr::from([203, 0, 113, 50]);
+    let elsewhere = std::net::IpAddr::from([93, 184, 216, 34]);
+    let here = std::net::IpAddr::from([95, 217, 0, 50]);
     let dir = site();
     let dns01 = Arc::new(MemoryDns01(Mutex::default()));
     let lookup = {
@@ -338,10 +338,10 @@ async fn status_shows_active_once_a_wildcard_covers_a_waiting_host() {
 
 #[tokio::test]
 async fn renewing_a_loaded_cert_accepts_cloudflare_anycast_without_firewall() {
-    let here = std::net::IpAddr::from([203, 0, 113, 50]);
+    let here = std::net::IpAddr::from([95, 217, 0, 50]);
     let cloudflare = std::net::IpAddr::from([104, 16, 0, 5]);
     let dir = site();
-    with_reachable(&dir, &["203.0.113.50"]);
+    with_reachable(&dir, &["95.217.0.50"]);
     let authority = Counting::new();
     let dns = SwitchableDns::pointing_at(&[here]);
     let clock = Arc::new(ManualClock::at(0));

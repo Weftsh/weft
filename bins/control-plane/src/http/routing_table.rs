@@ -127,9 +127,10 @@ pub(super) async fn table_for<S: Stores>(
     Ok(table)
 }
 
-/// Addresses ACME HTTP-01 must hit this router at (decision 0210): the asking server's public address and the
-/// team's edge address whenever edge mode is on (decision 0086), so every server's `points_here` can match hosts
-/// that resolve to the edge. `servers` is the list already fetched for networks; a second list call runs only when
+/// Addresses ACME HTTP-01 hits this router at (decision 0210): the asking server's public address and the team's edge
+/// address whenever edge mode is on (decision 0086), so every server's router knows a host that resolves to the edge
+/// as its own. An address no visitor could use, as a server behind NAT says of itself, is left out: public DNS never
+/// names it, so a router told only that would hold every name against it. `servers` is the list already fetched for networks; a second list call runs only when
 /// neither `records` nor that list named the asking server.
 async fn reachable<S: Stores>(
     state: &AppState<S>,
@@ -163,6 +164,7 @@ async fn reachable<S: Stores>(
     {
         addresses.push(edge);
     }
+    addresses.retain(|address| weft_domain::is_public(*address));
     Ok(addresses)
 }
 
@@ -351,3 +353,7 @@ async fn openers<S: Stores>(
     };
     Ok((bypass, sign_in))
 }
+
+#[cfg(test)]
+#[path = "challenges_passed_tests.rs"]
+pub(super) mod challenges_passed_tests;

@@ -542,7 +542,9 @@ domain again: it moves to your project, and the team it left reads in its activi
 
 An installed server's router serves HTTPS on port 443 (`WEFT_ROUTER_TLS_LISTEN`) with certificates it gets
 itself from Let's Encrypt, answering the HTTP-01 challenge on port 80, for every host whose build it has; it
-renews them 30 days before they run out, and sends plain HTTP to HTTPS once a host has one (decision 0018). Every
+renews them 30 days before they run out, and sends plain HTTP to HTTPS once a host has one (decision 0018). A domain
+whose DNS still leads to another server is asked for within half a minute of it leading here, and once an hour until then
+(decision 0210); `weft servers diagnose` says what each host waits for. Every
 answer over HTTPS tells the browser to come back to that name over HTTPS alone for two years,
 `Strict-Transport-Security: max-age=63072000`, as Vercel does, unless the deploy's `headers` or the app set the header
 themselves: that is how a project adds `includeSubDomains; preload`, or `max-age=0` to have browsers forget it

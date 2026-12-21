@@ -2,6 +2,7 @@
 //! itself, to save and send to support.
 
 use weft_contracts::{AgentHealth, ServerDiagnosis, TlsHostStatus};
+use weft_domain::Timestamp;
 
 use crate::agents::ago;
 
@@ -100,23 +101,15 @@ fn tls_lines(tls: &[TlsHostStatus]) -> Vec<String> {
     }
     let mut lines = vec!["TLS/ACME by host:".to_owned()];
     for host in tls {
-        lines.push(match host.state.as_str() {
-            "active" => match host.not_after {
-                Some(ms) => format!("  {}: active (certificate until {ms})", host.host),
-                None => format!("  {}: active", host.host),
-            },
-            "waiting_dns" => format!(
-                "  {}: waiting on DNS{}",
-                host.host,
-                host.detail.as_ref().map(|d| format!(" — {d}")).unwrap_or_default()
-            ),
-            "refused" => format!(
-                "  {}: refused{}",
-                host.host,
-                host.detail.as_ref().map(|d| format!(" — {d}")).unwrap_or_default()
-            ),
-            other => format!("  {}: {other}", host.host),
-        });
+        let until = host.not_after.map(|at| Timestamp::from_millis(at).iso8601());
+        let why = host.detail.as_ref().map(|d| format!(" — {d}")).unwrap_or_default();
+        let standing = match (host.state.as_str(), until) {
+            ("active", Some(until)) => format!("active (certificate until {until}){why}"),
+            ("expired", Some(until)) => format!("its certificate ran out on {until}{why}"),
+            ("waiting_dns", _) => format!("waiting on DNS{why}"),
+            (state, _) => format!("{state}{why}"),
+        };
+        lines.push(format!("  {}: {standing}", host.host));
     }
     lines
 }
@@ -141,7 +134,39 @@ fn spoken(parts: &[String]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{said_order, spoken};
+    use weft_contracts::TlsHostStatus;
+
+    use super::{said_order, spoken, tls_lines};
+
+    #[test]
+    fn says_when_a_certificate_runs_out_as_a_date_and_what_keeps_its_next_one() {
+        let host = |state: &str, detail: Option<&str>, not_after| TlsHostStatus {
+            host: "shop.example.com".to_owned(),
+            state: state.to_owned(),
+            detail: detail.map(str::to_owned),
+            not_after,
+            ..TlsHostStatus::default()
+        };
+        let said = |host: TlsHostStatus| tls_lines(&[host]).pop().unwrap();
+        let until = Some(1_796_220_185_123);
+        assert_eq!(
+            said(host("active", None, until)),
+            "  shop.example.com: active (certificate until 2026-12-02T14:03:05.123Z)"
+        );
+        assert_eq!(
+            said(host("active", Some("rateLimited"), until)),
+            "  shop.example.com: active (certificate until 2026-12-02T14:03:05.123Z) — rateLimited"
+        );
+        assert_eq!(
+            said(host("expired", None, until)),
+            "  shop.example.com: its certificate ran out on 2026-12-02T14:03:05.123Z"
+        );
+        assert_eq!(
+            said(host("refused", Some("rateLimited"), until)),
+            "  shop.example.com: refused — rateLimited"
+        );
+        assert_eq!(said(host("waiting_dns", None, None)), "  shop.example.com: waiting on DNS");
+    }
 
     #[test]
     fn joins_a_list_as_a_person_says_it() {

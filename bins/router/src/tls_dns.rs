@@ -1,14 +1,12 @@
-//! DNS pre-flight before an ACME HTTP-01 order (decisions 0018 and 0210): a public name must not burn Let's
+//! Looking a host up before an ACME HTTP-01 order (decisions 0018 and 0210): a public name must not burn Let's
 //! Encrypt's failed-validation budget while the operator is still pasting the DNS record, or while the name still
-//! points at another host (for example Coolify during a zero-downtime cutover). Cloudflare anycast is allowed when
-//! the host is behind Cloudflare (decision 0102) or already has a certificate being renewed.
+//! points at another host (for example Coolify during a zero-downtime cutover). What the addresses say of where a host
+//! leads is judged in the domain (`weft_domain::certificate_orders`), which lets DNS delay an order and never forbid it.
 
 use std::collections::BTreeSet;
 use std::future::Future;
 use std::net::IpAddr;
 use std::pin::Pin;
-
-use weft_domain::cloudflare;
 
 /// Looks up the addresses a host resolves to, for the ACME pre-flight.
 pub trait HostDns: Send + Sync {
@@ -104,52 +102,4 @@ impl HostDns for std::sync::Arc<SwitchableDns> {
     fn lookup<'a>(&'a self, host: &'a str) -> Pin<Box<dyn Future<Output = Vec<IpAddr>> + Send + 'a>> {
         HostDns::lookup(self.as_ref(), host)
     }
-}
-
-/// Whether any of `resolved` is among `reachable` (this router's public addresses).
-pub(crate) fn points_here(resolved: &[IpAddr], reachable: &BTreeSet<IpAddr>) -> bool {
-    !reachable.is_empty() && resolved.iter().any(|address| reachable.contains(address))
-}
-
-/// Whether every resolved address is a Cloudflare anycast IP (decision 0102).
-pub(crate) fn only_cloudflare(resolved: &[IpAddr]) -> bool {
-    !resolved.is_empty() && resolved.iter().all(|address| cloudflare::is_cloudflare(*address))
-}
-
-/// Whether DNS is ready for an ACME HTTP-01 order: the name points here, or exclusively at Cloudflare when
-/// that is allowed for this host (firewall or renewal of an already-loaded certificate).
-pub(crate) fn dns_ready(resolved: &[IpAddr], reachable: &BTreeSet<IpAddr>, cloudflare_ok: bool) -> bool {
-    if reachable.is_empty() {
-        return !resolved.is_empty();
-    }
-    points_here(resolved, reachable) || (cloudflare_ok && only_cloudflare(resolved))
-}
-
-/// Words for a DNS wait: no record yet, or still pointing elsewhere.
-pub(crate) fn waiting_reason(
-    host: &str,
-    resolved: &[IpAddr],
-    reachable: &BTreeSet<IpAddr>,
-    wait: &str,
-) -> String {
-    if resolved.is_empty() {
-        return format!(
-            "{host}: waiting for DNS to resolve before asking the authority; trying again in {wait}"
-        );
-    }
-    if reachable.is_empty() {
-        return format!(
-            "{host}: waiting for DNS to resolve before asking the authority; trying again in {wait}"
-        );
-    }
-    format!(
-        "{host}: waiting for DNS to point here before asking the authority (resolves to {}; expected {}); \
-         trying again in {wait}",
-        joined(resolved.iter().copied()),
-        joined(reachable.iter().copied())
-    )
-}
-
-fn joined(addresses: impl IntoIterator<Item = IpAddr>) -> String {
-    addresses.into_iter().map(|a| a.to_string()).collect::<Vec<_>>().join(", ")
 }

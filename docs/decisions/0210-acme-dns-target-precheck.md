@@ -1,6 +1,6 @@
 # 0210: ACME HTTP-01 waits until DNS points at this router
 
-Date: 2026-12-21. Status: accepted.
+Date: 2026-12-21. Status: accepted; changed the same day, below: DNS delays an order and never forbids it.
 
 ## Question
 
@@ -67,3 +67,36 @@ shares, read again with each list of servers, deployments and domains.
   A host longer than a name can be and a state that is not one are left out. Its fields are read only through it, so
   no other path brings more.
 - **Postgres answers a server's word once**, with the first of its apps' rows, still in one query.
+
+## Changed 21 December 2026: a pre-flight may delay an order, never forbid it
+
+The same review found that the pre-check above failed closed on a guess. What a server knows of its own addresses is
+what its agent said and what the team's edge is: a server behind NAT says a private address public DNS never names; one
+behind a load balancer, an outbound address, or Cloudflare is reached at addresses nobody told it; one with IPv4 and
+IPv6 says one of them; and an app that moved or spread here is reached through the server DNS still names, which passes
+the authority's challenges on (decisions 0071 and 0178, which this decision broke and did not mention). Each of those
+hosts was parked for good, renewals too, so its certificate would have run out with `active` still shown. Now:
+
+- **When the authority is asked is one pure function** (`weft_domain::certificate_orders::due`) of the certificate, the
+  last refusal, since when DNS has held the host back, and where the name leads. Whatever DNS and the address list say,
+  a host that lacks a certificate reaches the authority within the hour; it is never asked for sooner than its refusals
+  allow; and a name that leads elsewhere is never asked for at once. Property tests hold all three over any answers.
+- **A certificate in force is renewed whatever DNS says**, on the ladder of decision 0018. It was issued through whatever
+  is in front of the server.
+- **Where a name leads has three answers, not two** (`leads`). *Here*: at the server's own address, the edge's, that of
+  the server its app is moving here from or of another server running the app (`RoutingTable::challenges_passed_by`), or
+  at Cloudflare where the project says Cloudflare is in front (decision 0102). It is asked for at once, then as its
+  refusals allow. *Elsewhere*: no record, or public addresses that are none of those, in a family every one of those
+  servers said its address in. It is looked up again every 20 s, asked for at once when that changes, and once an hour
+  until then: one of the five failed validations Let's Encrypt forgives a host in an hour, so the cutover above still
+  has the rest. *Unsure*: everything else. The server knows no public address of its own, or its operator named the
+  proxies in front of it (`WEFT_TRUSTED_PROXIES`, decision 0056); the name is at Cloudflare with no word of it, at a
+  server that forwards other apps here, as one an app moved off long ago does for a domain left on its address, or at
+  an address only this server's own resolver would give (a hosts file); or it has an AAAA record this server does not
+  know, which the authority asks at before any A record. It is asked for at once, then at most four times an hour, where
+  the ladder of decision 0018 alone asks six times in the first half hour.
+- **The control plane sends only public addresses** in `addresses`. An older router told none keeps to its older rule,
+  any A or AAAA; a newer router told a private one by an older control plane counts it as none.
+- **`active` means a certificate in force serves the host.** One that ran out is `expired`, or said as what keeps its next
+  one; one whose renewal is refused or waits is `active` with `detail`, `failures` and `retry_at` beside it. Domain
+  status takes no server's word for `active` past the certificate's end.

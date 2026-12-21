@@ -408,7 +408,9 @@ the disk crosses the floor runs on to its time limit.
 
 `weft domains list <project>` says where each custom domain stands: still waiting for its record, pointing somewhere
 else, or pointing here with no certificate served yet. The router asks Let's Encrypt for one by HTTP-01, so the name
-must resolve to the server and port 80 must reach it; `journalctl -u weft-router` says what the authority answered.
+must resolve to the server and port 80 must reach it; `weft servers diagnose <server>` and `journalctl -u weft-router`
+say what it waits for or what the authority answered. A name that leads to another server is asked for once an hour, and
+within half a minute of leading here.
 Let's Encrypt issues five certificates a week for the same names, and a preview whose wildcard was refused gets one of
 its own and the wildcard is asked for again an hour later ([the guide](guide.md#domains-and-https)).
 
