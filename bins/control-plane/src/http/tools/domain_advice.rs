@@ -77,7 +77,7 @@ pub(super) fn advise(raw: &str) -> Result<DomainAdvice, String> {
                 CaaHint { tag: "issuewild", value: "letsencrypt.org" },
             ],
         },
-        https: "Weft issues certificates with Let's Encrypt over HTTP-01 once DNS points at the server. This tool never connects to your host (decision 0111 / 0208).",
+        https: "Weft issues certificates with Let's Encrypt over HTTP-01 once DNS points at the server. This tool never connects to your host (decision 0111 / 0211).",
         looked_up: false,
     })
 }

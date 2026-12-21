@@ -7,7 +7,7 @@ use std::fs;
 use std::path::Path;
 
 const LLMS: &str = "web/site/src/pages/llms.txt.ts";
-/// Tool API sections live here so `llms.txt.ts` stays under the line limit (decision 0208).
+/// Tool API sections live here so `llms.txt.ts` stays under the line limit (decision 0211).
 const LLMS_TOOLS: &str = "web/site/src/tools/llms-tools.ts";
 const CADDY: &str = ".github/deploy/Caddyfile";
 const TOOLS_MOD: &str = "bins/control-plane/src/http/tools/mod.rs";
