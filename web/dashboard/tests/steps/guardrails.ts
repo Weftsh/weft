@@ -51,6 +51,7 @@ When("I open each dashboard surface under the guardrails signed in as {string}",
     "/servers/",
     "/networks/",
     "/marketplace/",
+    // Plan and Alerts are absent on this control plane. Webhooks is always on the Team page, so it stays in the tour.
     ...TEAM_TABS.filter((tab) => tab.id !== "plan" && tab.id !== "alerts").map((tab) => `/team/?tab=${tab.id}`),
     ...TABS.map((tab) => `/project/?name=guard&tab=${tab.id}`),
   ];

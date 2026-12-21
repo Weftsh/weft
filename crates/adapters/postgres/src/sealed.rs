@@ -193,6 +193,10 @@ impl SealedValues for PgStores {
                 answers(pool, Some((scope, key)), n).await
             }
             (SealedKind::Answers, _) => answers(pool, None, n).await,
+            (SealedKind::WebhookSecrets, Some(SealedAt::WebhookSecret { team, endpoint })) => {
+                crate::webhooks::sealed_secrets(pool, Some((team.as_str(), endpoint)), n).await
+            }
+            (SealedKind::WebhookSecrets, _) => crate::webhooks::sealed_secrets(pool, None, n).await,
         }
     }
 
@@ -242,6 +246,9 @@ impl SealedValues for PgStores {
                     .bind(now)
                     .execute(pool)
                     .await
+            }
+            SealedAt::WebhookSecret { team, endpoint } => {
+                return crate::webhooks::reseal_secret(pool, team.as_str(), endpoint, was, now).await;
             }
         };
         Ok(done.map_err(unavailable)?.rows_affected() == 1)

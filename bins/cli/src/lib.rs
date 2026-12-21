@@ -57,6 +57,7 @@ mod storage;
 mod tables;
 mod tokens;
 mod uptime;
+mod webhooks;
 
 use std::io::{BufRead, Write};
 
@@ -270,6 +271,7 @@ fn execute(
         Command::Billing(args) => billing::execute(&client, args.command),
         Command::Referrals(args) => referrals::execute(&client, args.command.as_ref()),
         Command::Alerts(args) => alerts::execute(&client, args.command),
+        Command::Webhooks(args) => webhooks::execute(&client, args.command),
         Command::Activity => client.get("/v1/activity").map(Done::Activity),
         Command::Github(GithubCommand::Repos) => client.get("/v1/github/repositories").map(Done::GitHubRepos),
         Command::Servers(command) => servers::execute(&client, command, env, input),
