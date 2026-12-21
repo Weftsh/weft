@@ -33,9 +33,11 @@ fn a_request_let_go_as_the_app_wakes_finds_the_replica_another_is_reading() {
         let route = route();
         let key = Upstreams::key(&route.project, &route.revision);
         let upstreams = dir.path().join("upstreams.json");
+        // As the agent does: beside the path, then renamed in. An in-place overwrite of the same length can keep
+        // the old mtime on some filesystems, so the watcher would never see the wake's new replica.
         let write = |replicas: &str, generation: u64| {
             let json = format!(r#"{{"upstreams": {{"{key}": [{replicas}]}}, "generation": {generation}}}"#);
-            std::fs::write(&upstreams, json).unwrap();
+            crate::whole::write(&upstreams, json.as_bytes()).unwrap();
         };
         write(before, 1);
         let matched = state.load.matching(&key);

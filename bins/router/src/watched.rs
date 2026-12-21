@@ -20,9 +20,35 @@ pub(crate) struct Watched<T> {
     reading: Mutex<()>,
 }
 
+/// How a file looked when we last read it: its mtime, length, and inode. The agent puts
+/// `upstreams.json` and `routes.json` in place by rename; on some filesystems a same-length
+/// rewrite keeps the old mtime, so the inode alone says the file is new.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Stamp {
+    modified: SystemTime,
+    len: u64,
+    inode: u64,
+}
+
+fn stamp(path: &Path) -> Option<Stamp> {
+    let meta = std::fs::metadata(path).ok()?;
+    Some(Stamp { modified: meta.modified().ok()?, len: meta.len(), inode: inode(&meta) })
+}
+
+#[cfg(unix)]
+fn inode(meta: &std::fs::Metadata) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    meta.ino()
+}
+
+#[cfg(not(unix))]
+fn inode(_meta: &std::fs::Metadata) -> u64 {
+    0
+}
+
 #[derive(Debug, Default)]
 struct Held<T> {
-    seen: Option<(SystemTime, u64)>,
+    seen: Option<Stamp>,
     value: Arc<T>,
 }
 
@@ -40,7 +66,7 @@ impl<T: DeserializeOwned> Watched<T> {
     }
 
     fn look(&self, path: &Path, wait: bool) -> Arc<T> {
-        let seen = std::fs::metadata(path).ok().and_then(|m| Some((m.modified().ok()?, m.len())));
+        let seen = stamp(path);
         let (held_seen, held) = self.held_with_stamp();
         if seen.is_none() || seen == held_seen {
             return held;
@@ -79,7 +105,7 @@ impl<T: DeserializeOwned> Watched<T> {
         self.held_with_stamp().1
     }
 
-    fn held_with_stamp(&self) -> (Option<(SystemTime, u64)>, Arc<T>) {
+    fn held_with_stamp(&self) -> (Option<Stamp>, Arc<T>) {
         let held = self.held.read().unwrap_or_else(PoisonError::into_inner);
         (held.seen, Arc::clone(&held.value))
     }
@@ -138,5 +164,17 @@ mod tests {
             drop(reading);
             assert_eq!(*answer.recv().unwrap(), [1, 2, 3], "then it has the change");
         });
+    }
+
+    #[test]
+    fn a_same_length_rename_is_seen_even_when_mtime_does_not_move() {
+        let dir = weft_testkit::TempDir::new("router-watched-inode");
+        let path = dir.path().join("upstreams.json");
+        let watched = Watched::<Vec<u32>>::default();
+        // Same digit count so length stays put; the agent renames the new file in.
+        crate::whole::write(&path, b"[1]").unwrap();
+        assert_eq!(*watched.current(&path), [1]);
+        crate::whole::write(&path, b"[2]").unwrap();
+        assert_eq!(*watched.current(&path), [2], "rename gives a new inode even if mtime matches");
     }
 }
