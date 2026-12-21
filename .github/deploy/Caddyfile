@@ -52,10 +52,10 @@ https://app.weft.sh {
 	reverse_proxy 127.0.0.1:4700
 }
 
-# Public MCP host (decision 0208): same control plane as app.weft.sh; set WEFT_MCP_URL=https://mcp.weft.sh.
+# Public MCP host (decision 0213): same control plane as app.weft.sh; set WEFT_MCP_URL=https://mcp.weft.sh.
 https://mcp.weft.sh {
 	bind 127.0.0.1
 	header Strict-Transport-Security "max-age=63072000"
-	# Health and discovery are answered by the control plane; MCP is POST /v1/mcp only.
+	# Health and discovery are answered by the control plane; MCP is POST /v1/mcp and /v1/mcp/keyless.
 	reverse_proxy 127.0.0.1:4700
 }
