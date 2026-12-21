@@ -1,0 +1,24 @@
+id: request-host-read-apart
+language: Rust
+severity: error
+message: The router reads a request's `Host` outside `entry`, where it is read by one rule
+note: |
+  What chooses an app by the host and what the app is told of it must be one reading: `shop.com:x@evil.com` once chose
+  shop's app and named another site in the links it wrote. A request comes past `entry::enter` first, which refuses
+  what is no host and writes back what it read; read it again with `entry::asked_host`.
+files:
+  - bins/router/src/**/*.rs
+ignores:
+  - bins/router/src/**/*_tests.rs
+  - bins/router/src/entry.rs
+rule:
+  any:
+    - pattern: $HEADERS.get($NAME)
+    - pattern: $HEADERS.get_all($NAME)
+    - pattern: $HEADERS.$URI().authority()
+    - pattern: $HEADERS.$URI().host()
+constraints:
+  NAME:
+    regex: ^((http::)?header::)?HOST$|^(?i:"host")$
+  URI:
+    regex: ^uri$

@@ -107,6 +107,7 @@ pub mod related_projects;
 pub mod remote_images;
 pub mod replicas;
 pub mod reputation;
+mod request_host;
 pub mod revision;
 pub mod rollout;
 pub mod route_env;
@@ -313,6 +314,7 @@ pub use replicas::{
     Answers, Learnt, MIN_ANSWERED, MOST_REPLICAS, ReplicaDecision, SCALE_IN_AFTER, SLOWER_FLOOR,
     TARGET_IN_FLIGHT, fewer_would_do, replicas_for,
 };
+pub use request_host::RequestHost;
 pub use revision::{BuildEnd, Revision, StatusChangeRefused};
 pub use rollout::{Health, Instruction, Rollout, RolloutError, Stage, TAKE_WITHIN_SECONDS, Taken, cohort};
 pub use route_pattern::{Captures, PathPattern, PatternError, fill};

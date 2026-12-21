@@ -33,6 +33,9 @@ are one `curl --resolve` away from being walked around. What does the one click 
   never read, and for Weft's own names (`<project>.<domain>`, previews), which no customer's Cloudflare zone serves, it
   is never read at all: a Cloudflare account other than the domain owner's reaches a domain only through the zone that
   serves it, so whoever writes `CF-Connecting-IP` for these hosts is the owner's Cloudflare.
+  Changed 21 December 2026: an app is sent `CF-Connecting-IP`, `CF-IPCountry` and Cloudflare's other words about the
+  visitor only on a request that reached Weft from Cloudflare or a proxy the server trusts; from anyone else they are
+  taken off, on every host (decision DRAFT-what-an-app-is-told-of-a-request).
 - **Cloudflare's addresses are Weft's to keep current.** Its published ranges (cloudflare.com/ips, 15 IPv4 and 7 IPv6
   ranges today) are a list in `weft-domain` (`cloudflare::RANGES`), with a test that each reads; Cloudflare announces a
   change ahead of making it, and a release of the router carries it. Nothing fetches them at run time: the router dials

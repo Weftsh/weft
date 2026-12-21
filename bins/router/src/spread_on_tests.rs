@@ -18,9 +18,8 @@ use weft_adapter_fakes::TestCa;
 use weft_ports::Http01;
 use weft_testkit::TempDir;
 
-use super::CHALLENGE_SENT_ON;
 use crate::crossing::tests::{HERE, THERE, key};
-use crate::hop::{HOP_PROTO, HOP_VISITOR};
+use crate::names::{CHALLENGE_SENT_ON, HOP_PROTO, HOP_VISITOR};
 use crate::{Certificates, Forwarder, RouterState, router};
 
 const HOST: &str = "shop.example.com";
