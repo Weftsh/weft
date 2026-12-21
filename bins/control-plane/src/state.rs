@@ -4,7 +4,6 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use weft_adapter_crypto::{Ed25519Signer, Ed25519SshKeys, HmacSha256, RandomTokens};
-use weft_adapter_ssh::SshShell;
 use weft_application::BuildPolicy;
 use weft_contracts::Domains;
 use weft_domain::CloudKind;
@@ -216,11 +215,7 @@ impl<S: Stores> AppState<S> {
             mailer: None,
             analytics: None,
             ssh_keys: Arc::new(Ed25519SshKeys),
-            shell: Shell(Arc::new(if config.private_ssh {
-                SshShell::default()
-            } else {
-                SshShell::default().only_to(weft_domain::is_public)
-            })),
+            shell: Shell::over_ssh(config.private_ssh),
             releases_url: config.releases_url.clone(),
             release_version: config.release_version.clone(),
             freeze_previews_after: config.freeze_previews_after,
