@@ -39,6 +39,7 @@ impl From<BillingError> for PlanError {
     fn from(error: BillingError) -> Self {
         match error {
             BillingError::NotFound(what) => Self::Refused(format!("Stripe has no {what}")),
+            BillingError::NotOurs(what) => Self::Refused(format!("Stripe's {what} is not one Weft made")),
             BillingError::Refused(why) => Self::Refused(why),
             BillingError::Unreachable(why) => Self::Unreachable(why),
         }

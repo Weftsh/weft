@@ -23,7 +23,7 @@ pub(super) const PLAN: &str = "price_plan";
 #[derive(Debug, Default)]
 pub(super) struct Account {
     pub(super) sessions: BTreeMap<String, Value>,
-    subscriptions: BTreeMap<String, Value>,
+    pub(super) subscriptions: BTreeMap<String, Value>,
     customers: Vec<String>,
     /// Balance transaction ids by Idempotency-Key (decision 0197).
     balance_credits: BTreeMap<String, String>,
@@ -111,7 +111,7 @@ async fn price(State(_): State<Shared>, headers: HeaderMap, Path(id): Path<Strin
     }
     ok(
         json!({ "id": PLAN, "object": "price", "currency": "usd", "billing_scheme": "tiered", "tiers_mode": "graduated",
-        "recurring": { "interval": "month", "usage_type": "licensed" },
+        "recurring": { "interval": "month", "interval_count": 1, "usage_type": "licensed" },
         "tiers": [{ "up_to": 2, "flat_amount": 500, "unit_amount": 0 }, { "up_to": null, "flat_amount": null, "unit_amount": 300 }] }),
     )
 }
@@ -216,16 +216,16 @@ async fn update_subscription(
     if found["status"] == "canceled" {
         return refused("A canceled subscription can only update its cancellation_details and metadata.");
     }
-    if asked.get("proration_behavior").map(String::as_str) != Some("create_prorations")
-        || asked.get("items[0][id]")
-            != found.pointer("/items/data/0/id").and_then(Value::as_str).map(str::to_owned).as_ref()
-    {
-        return refused("not the item, or not prorated");
+    let item = asked.get("items[0][id]").map(String::as_str);
+    let mut items = found["items"]["data"].as_array_mut().unwrap().iter_mut();
+    let Some(item) = items.find(|i| i["id"].as_str() == item) else { return refused("No such item") };
+    if asked.get("proration_behavior").map(String::as_str) != Some("create_prorations") {
+        return refused("not prorated");
     }
     let Some(quantity) = asked.get("items[0][quantity]").and_then(|q| q.parse::<u64>().ok()) else {
         return refused("Invalid integer");
     };
-    found["items"]["data"][0]["quantity"] = json!(quantity);
+    item["quantity"] = json!(quantity);
     ok(found.clone())
 }
 
@@ -366,7 +366,7 @@ pub(super) async fn serve(account: Shared) -> String {
 pub(super) async fn make() -> (Hosted, ()) {
     let account = Shared::default();
     let base = serve(Arc::clone(&account)).await;
-    (Hosted { stripe: Stripe::at(&base, KEY), account }, ())
+    (Hosted { stripe: Stripe::at(&base, KEY, PLAN), account }, ())
 }
 
 pub(super) fn run<F: std::future::Future>(future: F) -> F::Output {

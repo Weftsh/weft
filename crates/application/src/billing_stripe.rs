@@ -3,7 +3,7 @@
 //! webhook, which reads the subscription from Stripe as it is now and stores that, never the event's own copy
 //! (`specs/tla/PlanStanding.tla`); and the half-minute pass that keeps each plan's quantity to its servers.
 
-use weft_domain::billing::{comes_back_when_paid, monthly, quantity};
+use weft_domain::billing::{is_over, monthly, quantity};
 use weft_domain::discounted;
 use weft_domain::{Activity, PlanStanding, TeamBilling, TeamId};
 use weft_ports::{
@@ -43,6 +43,17 @@ pub enum Checkout {
 pub enum Prompt {
     Session(String),
     Subscription(String),
+}
+
+/// Where Stripe says `read` stands. A status Weft does not know is refused, so what was stored stands until Weft knows
+/// it: read as lapsed it would stop a team that pays, and let it pay for a second plan.
+fn standing_of(read: &Subscription) -> Result<PlanStanding, PlanError> {
+    PlanStanding::from_stripe(&read.status).ok_or_else(|| {
+        PlanError::Refused(format!(
+            "Stripe says subscription {} is {:?}, a standing Weft does not know: what it knew before stands",
+            read.id, read.status
+        ))
+    })
 }
 
 /// A team's plan as a prompt or a pass left it, and what it moved to, if anything a person is told of.
@@ -123,12 +134,12 @@ where
         }
         if let Some(subscription) = billing.subscription.clone() {
             let read = self.stripe.subscription(&subscription).await?;
-            if PlanStanding::from_stripe(&read.status).is_on() {
+            if standing_of(&read)?.is_on() {
                 self.keep(lock, billing, read).await?;
                 return Err(PlanError::AlreadyOn);
             }
             // Paying would bring it back beside the new one, so it goes first.
-            if comes_back_when_paid(&read.status) {
+            if !is_over(&read.status) {
                 self.stripe.cancel(&subscription).await?;
             }
         }
@@ -165,12 +176,12 @@ where
         let named = match prompt {
             Prompt::Session(id) => match self.stripe.checkout(id).await {
                 Ok(session) => session.team.zip(session.subscription),
-                Err(BillingError::NotFound(_)) => None,
+                Err(BillingError::NotFound(_) | BillingError::NotOurs(_)) => None,
                 Err(error) => return Err(error.into()),
             },
             Prompt::Subscription(id) => match self.stripe.subscription(id).await {
                 Ok(subscription) => subscription.team.map(|team| (team, id.clone())),
-                Err(BillingError::NotFound(_)) => None,
+                Err(BillingError::NotFound(_) | BillingError::NotOurs(_)) => None,
                 Err(error) => return Err(error.into()),
             },
         };
@@ -190,20 +201,22 @@ where
         let billing = self.billing(team).await?;
         let read = match self.stripe.subscription(subscription).await {
             Ok(read) => read,
-            Err(BillingError::NotFound(_)) => return Ok(None),
+            Err(BillingError::NotFound(_) | BillingError::NotOurs(_)) => return Ok(None),
             Err(error) => return Err(error.into()),
         };
-        let theirs = read.team.as_ref() == Some(team);
+        if read.team.as_ref() != Some(team) {
+            return Ok(None);
+        }
         let current = billing.subscription.as_deref() == Some(subscription);
         // A new subscription becomes the team's only while it has none on: a late word of an old one, ended
         // since, never replaces the plan that followed it.
-        let standing = PlanStanding::from_stripe(&read.status);
+        let standing = standing_of(&read)?;
         let new = !billing.standing.is_on()
             && matches!(standing, PlanStanding::Active | PlanStanding::PastDue | PlanStanding::Incomplete);
-        if theirs && !current && !new && standing.is_on() {
+        if !current && !new && standing.is_on() {
             self.says_paid_twice(&billing, &read).await?;
         }
-        if !theirs || !(current || new) {
+        if !(current || new) {
             return Ok(None);
         }
         self.keep(lock, billing, read).await.map(Some)
@@ -231,7 +244,7 @@ where
         before: TeamBilling,
         read: Subscription,
     ) -> Result<Kept, PlanError> {
-        let standing = PlanStanding::from_stripe(&read.status);
+        let standing = standing_of(&read)?;
         let billing = TeamBilling {
             team: before.team.clone(),
             customer: Some(read.customer.clone()).filter(|c| !c.is_empty()).or(before.customer.clone()),

@@ -305,15 +305,17 @@ fn a_declined_card_keeps_the_plan_on_and_a_lapsed_one_refuses_new_builds() {
 
 #[test]
 fn an_unpaid_plan_is_cancelled_before_a_new_checkout_so_a_team_never_pays_twice() {
-    let world = World::new();
-    world.checkout().unwrap();
-    world.pay();
-    let unpaid = world.subscription();
-    world.stripe_moves("unpaid");
-    world.checkout().unwrap();
-    let statuses: Vec<(String, String)> =
-        world.stripe.subscriptions_for(&world.team).into_iter().map(|s| (s.id, s.status)).collect();
-    assert_eq!(statuses, [(unpaid, "canceled".to_owned())]);
+    for may_be_paid_yet in ["unpaid", "paused"] {
+        let world = World::new();
+        world.checkout().unwrap();
+        world.pay();
+        let unpaid = world.subscription();
+        world.stripe_moves(may_be_paid_yet);
+        world.checkout().unwrap();
+        let statuses: Vec<(String, String)> =
+            world.stripe.subscriptions_for(&world.team).into_iter().map(|s| (s.id, s.status)).collect();
+        assert_eq!(statuses, [(unpaid, "canceled".to_owned())], "{may_be_paid_yet}");
+    }
 }
 
 #[test]
@@ -346,10 +348,9 @@ fn the_portal_is_for_a_team_with_a_plan() {
 fn a_checkout_is_refused_when_the_price_is_not_the_plan() {
     let world = World::new();
     world.stripe.price_is(PriceTiers {
-        currency: "usd".to_owned(),
-        interval: "month".to_owned(),
         graduated: false,
         tiers: vec![Tier { up_to: None, flat_cents: 0, unit_cents: 500 }],
+        ..PriceTiers::plan()
     });
     assert!(matches!(world.checkout(), Err(PlanError::Refused(why)) if why.contains("is not the plan")));
     assert_eq!(world.stripe.sessions_for(&world.team), []);
@@ -364,3 +365,5 @@ fn says_what_a_month_costs_in_words() {
 
 #[path = "billing_discount_tests.rs"]
 mod discounts;
+#[path = "billing_standing_tests.rs"]
+mod standing;

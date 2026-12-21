@@ -27,7 +27,7 @@ const PROMOS = [
 ];
 const PRICE = {
   id: "price_weft_plan", object: "price", currency: "usd", billing_scheme: "tiered", tiers_mode: "graduated",
-  recurring: { interval: "month", usage_type: "licensed" },
+  recurring: { interval: "month", interval_count: 1, usage_type: "licensed" },
   tiers: [{ up_to: 2, flat_amount: 500, unit_amount: 0 }, { up_to: null, flat_amount: null, unit_amount: 300 }],
 };
 const SECRET = process.env.STRIPE_WEBHOOK_SECRET ?? "";

@@ -218,7 +218,8 @@ async fn bill<S: Stores>(state: AppState<S>, config: &Config) -> anyhow::Result<
         eprintln!("billing is off: nothing is charged, asked for or refused (set WEFT_STRIPE_* to bill)");
         return Ok(state);
     };
-    let client = std::sync::Arc::new(weft_adapter_stripe::Stripe::at(&stripe.api, &stripe.secret_key));
+    let client = weft_adapter_stripe::Stripe::at(&stripe.api, &stripe.secret_key, &stripe.price);
+    let client = std::sync::Arc::new(client);
     let state = state.with_stripe(client, &stripe.webhook_secret, &stripe.price);
     let checked = match state.plan() {
         Some(plan) => plan.price_is_the_plan().await,
@@ -231,8 +232,8 @@ async fn bill<S: Stores>(state: AppState<S>, config: &Config) -> anyhow::Result<
             stripe.price, config.public_url
         ),
         Ok(false) => anyhow::bail!(
-            "WEFT_STRIPE_PRICE {} is not the plan: make it monthly and graduated, the first 2 units for a flat $5.00 \
-             and each after for $3.00 (decision 0087)",
+            "WEFT_STRIPE_PRICE {} is not the plan: make it a licensed price charged every month, graduated, the first 2 \
+             units for a flat $5.00 and each after for $3.00 (decision 0087)",
             stripe.price
         ),
         Err(weft_application::PlanError::Unreachable(why)) => {

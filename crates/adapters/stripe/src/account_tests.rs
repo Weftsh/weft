@@ -106,7 +106,7 @@ struct Account {
 
 async fn account() -> (Account, Made) {
     let key = key();
-    let api = Api::at(API, &key);
+    let api = Api::at(API, &key, "");
     let name = format!("Weft contract {}", random_hex(6));
     let product = text(&object(&api, Call::Post(&[("name", &name)]), "/v1/products"), "id");
     let tiers = [
@@ -122,8 +122,8 @@ async fn account() -> (Account, Made) {
         ("tiers[1][unit_amount]", "300"),
     ];
     let price = text(&object(&api, Call::Post(&tiers), "/v1/prices"), "id");
-    let made = Made { api: Api::at(API, &key), product, price: price.clone() };
-    (Account { stripe: Stripe::new(&key), api, price }, made)
+    let made = Made { api: Api::at(API, &key, ""), product, price: price.clone() };
+    (Account { stripe: Stripe::new(&key, &price), api, price }, made)
 }
 
 impl BillingProvider for Account {

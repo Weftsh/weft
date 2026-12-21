@@ -41,6 +41,10 @@ pub struct PriceTiers {
     pub currency: String,
     /// `month`, `year`.
     pub interval: String,
+    /// How many of `interval` each payment covers: $5.00 every 3 months is not the plan.
+    pub interval_count: u64,
+    /// Whether the quantity Weft sets is what is charged (`licensed`), rather than usage reported (`metered`).
+    pub licensed: bool,
     /// Whether each tier's units are charged at that tier's amounts (`graduated`) rather than all at one.
     pub graduated: bool,
     pub tiers: Vec<Tier>,
@@ -52,6 +56,8 @@ impl PriceTiers {
         Self {
             currency: CURRENCY.to_ascii_lowercase(),
             interval: "month".to_owned(),
+            interval_count: 1,
+            licensed: true,
             graduated: true,
             tiers: vec![
                 Tier { up_to: Some(INCLUDED_SERVERS), flat_cents: BASE_CENTS, unit_cents: 0 },
@@ -83,14 +89,15 @@ pub enum PlanStanding {
 }
 
 impl PlanStanding {
-    /// What a subscription's `status` means (decision 0087). A status Stripe adds later reads as lapsed until
-    /// Weft knows it, so nothing is built on a plan Weft cannot tell is paid.
-    pub fn from_stripe(status: &str) -> Self {
+    /// What a subscription's `status` means (decision 0087). `None` for a status Stripe adds later: Weft cannot tell
+    /// whether it is paid, so what it knew before stands, and no team that pays is refused by a word nobody read.
+    pub fn from_stripe(status: &str) -> Option<Self> {
         match status {
-            "active" | "trialing" => Self::Active,
-            "past_due" => Self::PastDue,
-            "incomplete" => Self::Incomplete,
-            _ => Self::Lapsed,
+            "active" | "trialing" => Some(Self::Active),
+            "past_due" => Some(Self::PastDue),
+            "incomplete" => Some(Self::Incomplete),
+            "unpaid" | "paused" | "canceled" | "incomplete_expired" => Some(Self::Lapsed),
+            _ => None,
         }
     }
 
@@ -116,10 +123,10 @@ impl PlanStanding {
     }
 }
 
-/// A plan lapsed `unpaid` or `paused` comes back when it is paid, so a new checkout cancels it first: a team never
-/// pays for two (`specs/tla/Checkout.tla`).
-pub fn comes_back_when_paid(status: &str) -> bool {
-    matches!(status, "unpaid" | "paused")
+/// Whether a subscription at `status` has ended at Stripe for good. Any other may still be paid (`unpaid`, `paused`), so
+/// a new checkout cancels it first: a team never pays for two (`specs/tla/Checkout.tla`).
+pub fn is_over(status: &str) -> bool {
+    matches!(status, "canceled" | "incomplete_expired")
 }
 
 /// A team's billing as the control plane keeps it: Stripe's ids, the standing it last read, and the checkout

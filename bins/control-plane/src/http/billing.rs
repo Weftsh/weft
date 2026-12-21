@@ -205,7 +205,11 @@ pub(super) async fn deliver<S: Stores>(
         _ => return Ok((StatusCode::OK, Json(json!({ "ignored": event.kind })))),
     };
     // Stripe sends it again on anything but a 2xx, so a failure here is never the delivery's.
-    let kept = plan.prompt(&prompt).await.map_err(|e| Failure::new(ErrorCode::Unavailable, e.to_string()))?;
+    let kept = plan.prompt(&prompt).await.map_err(|e| {
+        // Said here as well: what is wrong may be Stripe's answer, which only the operator can look into.
+        eprintln!("Stripe's {} was not taken, and what was stored of the plan stands: {e}", event.kind);
+        Failure::new(ErrorCode::Unavailable, e.to_string())
+    })?;
     let Some(kept) = kept else {
         return Ok((StatusCode::OK, Json(json!({ "ignored": event.kind }))));
     };

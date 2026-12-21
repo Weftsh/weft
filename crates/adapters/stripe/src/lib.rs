@@ -24,14 +24,14 @@ pub struct Stripe {
 }
 
 impl Stripe {
-    /// Stripe, called with the operator's secret key.
-    pub fn new(key: &str) -> Self {
-        Self::at(API, key)
+    /// Stripe, called with the operator's secret key; `plan_price` is the price its teams' plans are at.
+    pub fn new(key: &str, plan_price: &str) -> Self {
+        Self::at(API, key, plan_price)
     }
 
     /// The same, at the API at `base` (a stand-in, in tests and hand runs).
-    pub fn at(base: &str, key: &str) -> Self {
-        Self { api: Arc::new(Api::at(base, key)) }
+    pub fn at(base: &str, key: &str, plan_price: &str) -> Self {
+        Self { api: Arc::new(Api::at(base, key, plan_price)) }
     }
 
     async fn call<T: Send + 'static>(
@@ -56,10 +56,7 @@ impl BillingProvider for Stripe {
     async fn price(&self, id: &str) -> Result<PriceTiers, BillingError> {
         let path = format!("/v1/prices/{}", segment(id)?);
         let what = format!("price {id}");
-        self.call(move |api| {
-            api.call(Call::Get(&[("expand[]", "tiers")]), &path, &what).map(|p| read::price(&p))
-        })
-        .await
+        self.call(move |api| read::price(&api.call(Call::Get(&[("expand[]", "tiers")]), &path, &what)?)).await
     }
 
     async fn start_checkout(&self, checkout: &NewCheckout) -> Result<CheckoutSession, BillingError> {
@@ -133,7 +130,10 @@ impl BillingProvider for Stripe {
     async fn subscription(&self, id: &str) -> Result<Subscription, BillingError> {
         let path = format!("/v1/subscriptions/{}", segment(id)?);
         let what = format!("subscription {id}");
-        self.call(move |api| read::subscription(&api.call(Call::Get(&EXPAND_DISCOUNTS), &path, &what)?)).await
+        self.call(move |api| {
+            read::subscription(&api.call(Call::Get(&EXPAND_DISCOUNTS), &path, &what)?, &api.plan_price)
+        })
+        .await
     }
 
     async fn set_quantity(
@@ -154,7 +154,7 @@ impl BillingProvider for Stripe {
                 EXPAND_DISCOUNTS[0],
                 EXPAND_DISCOUNTS[1],
             ];
-            read::subscription(&api.call(Call::Post(&form), &path, &what)?)
+            read::subscription(&api.call(Call::Post(&form), &path, &what)?, &api.plan_price)
         })
         .await
     }
@@ -165,7 +165,8 @@ impl BillingProvider for Stripe {
             segment(subscription)?
         );
         let what = format!("subscription {subscription}");
-        self.call(move |api| read::subscription(&api.call(Call::Delete, &path, &what)?)).await
+        self.call(move |api| read::subscription(&api.call(Call::Delete, &path, &what)?, &api.plan_price))
+            .await
     }
 
     async fn portal(&self, customer: &str, return_url: &str) -> Result<String, BillingError> {

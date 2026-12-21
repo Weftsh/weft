@@ -140,3 +140,25 @@ of which Weft followed, showed and could cancel one.
 - A subscription of a team's that is paid for beside the plan it is on is said in the team's activity log each time
   Stripe speaks of it. Weft ends none by itself: money was taken for it, and a person decides on the refund.
 - `BillingStore::save_billing` takes the team's billing lock, so nothing writes a plan without holding it.
+
+## Changed 21 December 2026: nothing Stripe left out is made up
+
+What Weft read of a price, a checkout session or a subscription had a default for each field that was missing, and some
+of those defaults decide money.
+
+- **The price** is the plan only when it is charged every month (`recurring.interval_count` 1, not every 3) for the
+  quantity Weft sets (`usage_type=licensed`, not `metered`), in whole cents. An amount in fractions of a cent is refused
+  by name. Each used to pass as the plan as the control plane started.
+- **The item whose quantity follows the servers** is the only one a subscription has, whatever its price, as an operator
+  who moves `WEFT_STRIPE_PRICE` leaves teams on the price before. Beside others the operator added in Stripe, it is the
+  one at `WEFT_STRIPE_PRICE`. It was whichever came first.
+- **A team's subscription or session that comes without what Weft acts on** (its status, customer, item, quantity or
+  whether it ends) is refused by the field's name, and so is a status Weft does not know. What was stored stands, the
+  control plane's log says why, and the webhook answers `503`, so Stripe sends it again. A status Stripe adds later was
+  read as lapsed, which stopped a team that pays and let it pay for a second plan.
+- **Whose it is comes first.** What the operator sells besides Weft in the same account has no `weft_team`, and is still
+  answered `200` whatever it looks like: Stripe turns off an endpoint that keeps failing.
+- **Before another checkout**, whatever has not ended for good (`canceled`, `incomplete_expired`) is cancelled first; only
+  `unpaid` and `paused` were.
+- **An answer that did not arrive whole** is Stripe not reached, so the control plane still starts, as it does when Stripe
+  is down. It read as a price that is not the plan, which it refuses to start with.

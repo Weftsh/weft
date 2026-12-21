@@ -11,6 +11,10 @@ pub enum BillingError {
     /// Stripe has nothing by that id.
     #[error("Stripe has no {0}")]
     NotFound(String),
+    /// Stripe has it, but made for something else the operator sells in the same account: nothing of it is Weft's to
+    /// follow or to judge.
+    #[error("Stripe's {0} is not one Weft made")]
+    NotOurs(String),
     /// Stripe answered with a refusal, in its own words.
     #[error("Stripe refused: {0}")]
     Refused(String),
@@ -61,7 +65,7 @@ pub struct Subscription {
     pub customer: String,
     /// Stripe's own word: `active`, `past_due`, `canceled`, ...
     pub status: String,
-    /// Its one item: the plan's price, whose quantity follows the team's servers.
+    /// The plan's item, whose quantity follows the team's servers; none only once the subscription is over.
     pub item: Option<String>,
     pub quantity: u64,
     pub period_end: Option<Timestamp>,
@@ -74,11 +78,13 @@ pub struct Subscription {
 
 /// Stripe, as hosted billing needs it.
 ///
+/// - Each answer holds what Stripe said, never a stand-in for what it left out: one that lacks what Weft acts on is
+///   `Refused` by the name of what was missing, so what was stored before stands.
 /// - `price` reads a price's tiers, to check it is the plan.
 /// - `start_checkout` makes a checkout session in subscription mode; `checkout` reads one; `expire_checkout` ends one
 ///   nobody has paid at, so that nobody can, and answers it as it then is: `Complete` when it was paid first.
-/// - `subscription` reads a subscription as it is now; `set_quantity` sets its item's quantity, prorated, and
-///   answers the subscription as it then is; `cancel` ends it at once.
+/// - `subscription` reads a subscription as it is now, `NotOurs` for one made for something else; `set_quantity` sets
+///   its item's quantity, prorated, and answers the subscription as it then is; `cancel` ends it at once.
 /// - `portal` makes a link to Stripe's customer portal for `customer`, coming back to `return_url`.
 pub trait BillingProvider: Send + Sync {
     fn price(&self, id: &str) -> impl Future<Output = Result<PriceTiers, BillingError>> + Send;
