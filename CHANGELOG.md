@@ -5,6 +5,13 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Platform
+
+- `weft-uninstall` on a host that also runs the control plane no longer removes the `weft` user/group or
+  runs `chgrp root /etc/weft`. It leaves control-plane secrets in place and keeps `/etc/weft` as `root:weft`
+  `0750`, so a later control-plane restart (or deploy rollback) can still read `WEFT_GITHUB_APP_KEY` and the
+  rest. Deploy heals that ownership before restarting `weft-control-plane` as a backstop (decision 0205).
+
 ## 0.1.8 (2026-12-21)
 
 ### Referrals
