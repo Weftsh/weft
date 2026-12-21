@@ -12,13 +12,13 @@ security product (EDR, intrusion detection, or 0-day protection)?
 - **Frame the feature as "Server Hygiene & Patch Status" only.** Copy in the API docs, CLI, MCP, dashboard, and
   this decision says the team owns the server's security. Weft never promises 0-day protection, EDR, intrusion
   detection, or managed security guarantees.
-- **Read-only agent collection.** `weft-agent` periodically gathers structured posture checks on the host
-  (pending Ubuntu security updates via update-notifier / apt-check only — never `apt-get -s`,
-  `unattended-upgrades` health, `/var/run/reboot-required`, SSH password authentication, firewall active, TLS
-  certificate expiry from the router's cert files, and agent / runtime version vs the control plane's target
-  release). Checks never block deploys, never write package state, and degrade to "unknown" when a command or
-  file is missing. Collection runs from house-keeping when no job is in progress, not from sync / claim /
-  post-build route refresh, so slow probes cannot delay a deploy going live.
+- **Read-only agent collection.** `weft-agent` periodically gathers structured posture checks from **host files
+  only** (no subprocesses): Ubuntu's update-notifier `updates-available`, unattended-upgrades apt config,
+  `/var/run/reboot-required`, `sshd_config`, `ufw.conf`, TLS certificate expiry from the router's cert files, and
+  agent / runtime version from the release symlink vs the control plane's target. Checks never block deploys,
+  never write package state, and degrade to "unknown" when a file is missing. Collection runs from house-keeping
+  when no job is in progress, not from sync / claim / post-build route refresh — and never shells out to
+  apt-check, apt-get, systemctl, sshd, or ufw, which stalled the features suite's 3 s waiting-agent deploy on CI.
 - **Separate agent route and store.** `POST /v1/agent/hygiene` carries a `HygieneReport`; Postgres keeps one row
   per server (`server_hygiene`). Freshness is two hours. Heartbeat / claim paths stay unchanged.
 - **Surface on `servers.list`.** Each `ServerView` may include `hygiene` when a fresh report exists. Diagnose,

@@ -17,32 +17,50 @@ const AT_LEAST_EVERY: Duration = Duration::from_secs(30 * 60);
 pub(crate) struct HygieneSent(Mutex<Option<(HygienePayload, Timestamp)>>);
 
 impl HygieneSent {
-    fn due(&self, now: Timestamp) -> bool {
-        let sent = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        match sent.as_ref() {
-            None => true,
-            Some((_, at)) => now.since(*at) >= AT_LEAST_EVERY,
-        }
-    }
-
     fn took(&self, payload: HygienePayload, now: Timestamp) {
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some((payload, now));
+    }
+
+    /// Stamps an attempt so overlapping house-keeping ticks do not stack probes / POSTs.
+    fn begin(&self, now: Timestamp) -> bool {
+        let mut sent = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        match sent.as_ref() {
+            Some((_, at)) if now.since(*at) < AT_LEAST_EVERY => false,
+            _ => {
+                let keep = sent.as_ref().map(|(p, _)| p.clone()).unwrap_or_else(empty_payload);
+                *sent = Some((keep, now));
+                true
+            }
+        }
+    }
+}
+
+fn empty_payload() -> HygienePayload {
+    HygienePayload {
+        security_updates_pending: None,
+        updates_pending: None,
+        reboot_required: false,
+        unattended_upgrades: weft_domain::UnattendedStanding::Unknown.as_str().to_owned(),
+        ssh_password_auth: None,
+        firewall_active: None,
+        tls_cert_expires_in_days: None,
+        agent_version: None,
+        runtime_version: None,
+        cve_summary: None,
     }
 }
 
 impl Agent {
-    /// Probes the host at most twice an hour and ships the report. Called from house-keeping, not from sync,
-    /// so apt / sshd probes never delay a claim or a build going live.
+    /// File-only host probes at most twice an hour; ships from house-keeping when idle, never from sync.
     pub(crate) fn ship_hygiene(&self) {
         let now = self.apps.now();
-        if !self.hygiene.due(now) {
+        if !self.hygiene.begin(now) {
             return;
         }
         let payload = hygiene_collect::collect(&self.config.data_dir, now);
         match self.client.hygiene(&payload) {
             Ok(()) => self.hygiene.took(payload, now),
             Err(error) => {
-                // Remember the attempt so a missing control plane does not re-run apt every claim.
                 self.hygiene.took(payload, now);
                 eprintln!("server hygiene was not sent, trying again later: {}", error.message);
             }

@@ -1,17 +1,15 @@
-//! Read-only host probes for Server Hygiene & Patch Status (decision 0208). Safe when commands or files are missing.
+//! Read-only host probes for Server Hygiene & Patch Status (decision 0208). Safe when files are missing.
+//!
+//! Probes are **file reads only** — never subprocesses. Spawning apt-check / systemctl / sshd / ufw on the
+//! agent's house-keeping thread contended with the shared features runtime on CI and blew the 3 s
+//! "waiting agent starts a deploy" window. Unknown is correct when a file is absent.
 
 use std::path::Path;
-use std::process::Command;
-use std::time::Duration;
 
 use weft_contracts::{CveSummaryView, HygienePayload, VERSION};
 use weft_domain::{
-    LOCKDOWN_TABLE, Timestamp, apt_check, cert_days_left, nft_has_table, reboot_required, sshd_password_auth,
-    ufw_active, unattended_standing, updates_available,
+    Timestamp, cert_days_left, reboot_required, sshd_password_auth, ufw_active, updates_available,
 };
-
-/// How long a probe may run before it is abandoned.
-const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Gathers posture checks from the host. Never blocks deploys; every probe degrades to unknown / absent.
 pub(crate) fn collect(data_dir: &Path, now: Timestamp) -> HygienePayload {
@@ -42,13 +40,7 @@ pub(crate) fn collect(data_dir: &Path, now: Timestamp) -> HygienePayload {
 }
 
 fn pending_updates() -> (Option<u32>, Option<u32>) {
-    // Prefer Ubuntu's notifier (files and apt-check). Never run `apt-get -s upgrade` here: it is slow, can
-    // contend with the package manager, and must not sit on the agent's deploy path (decision 0208).
-    if let Some(text) = run_capture(&["/usr/lib/update-notifier/apt-check"])
-        && let Some((updates, security)) = apt_check(&text)
-    {
-        return (Some(updates), Some(security));
-    }
+    // Ubuntu's update-notifier file only — never apt-check or apt-get (decision 0208).
     if let Some(text) = read_file(Path::new("/var/lib/update-notifier/updates-available"))
         && let Some((updates, security)) = updates_available(&text)
     {
@@ -58,28 +50,17 @@ fn pending_updates() -> (Option<u32>, Option<u32>) {
 }
 
 fn unattended_upgrades() -> weft_domain::UnattendedStanding {
-    if let Some(text) = run_capture(&["systemctl", "is-active", "unattended-upgrades"]) {
-        let standing = unattended_standing(&text);
-        if standing != weft_domain::UnattendedStanding::Unknown {
-            return standing;
-        }
-    }
-    if let Some(text) = run_capture(&["systemctl", "is-enabled", "unattended-upgrades"]) {
-        return unattended_standing(&text);
-    }
-    // Config present without systemd is still a positive signal on Ubuntu installs Weft locked down.
+    // Config present is the signal Weft's lockdown leaves; no systemctl (avoids dbus stalls in containers).
     if Path::new("/etc/apt/apt.conf.d/50unattended-upgrades").exists() {
+        return weft_domain::UnattendedStanding::Active;
+    }
+    if Path::new("/etc/apt/apt.conf.d/20auto-upgrades").exists() {
         return weft_domain::UnattendedStanding::Active;
     }
     weft_domain::UnattendedStanding::Unknown
 }
 
 fn ssh_passwords() -> Option<bool> {
-    if let Some(text) = run_capture(&["sshd", "-T"])
-        && let Some(v) = sshd_password_auth(&text)
-    {
-        return Some(v);
-    }
     for path in ["/etc/ssh/sshd_config", "/etc/ssh/sshd_config.d"] {
         let path = Path::new(path);
         if path.is_file() {
@@ -104,18 +85,25 @@ fn ssh_passwords() -> Option<bool> {
 }
 
 fn firewall() -> Option<bool> {
-    if let Some(text) = run_capture(&["ufw", "status"])
-        && let Some(v) = ufw_active(&text)
-    {
-        return Some(v);
-    }
-    if let Some(text) = run_capture(&["nft", "list", "tables"]) {
-        if nft_has_table(&text, LOCKDOWN_TABLE) || nft_has_table(&text, "filter") {
+    // ufw.conf is enough without invoking `ufw` (which can wait on locks).
+    if let Some(text) = read_file(Path::new("/etc/ufw/ufw.conf")) {
+        let enabled = text.lines().any(|l| {
+            let t = l.trim();
+            t.eq_ignore_ascii_case("ENABLED=yes") || t.eq_ignore_ascii_case("ENABLED=true")
+        });
+        let disabled = text.lines().any(|l| {
+            let t = l.trim();
+            t.eq_ignore_ascii_case("ENABLED=no") || t.eq_ignore_ascii_case("ENABLED=false")
+        });
+        if enabled {
             return Some(true);
         }
-        // nft answered but no filter-like table: treat as inactive only when clearly empty of inet/ip tables.
-        if text.trim().is_empty() {
+        if disabled {
             return Some(false);
+        }
+        // Fall through to status-shaped text if present.
+        if let Some(v) = ufw_active(&text) {
+            return Some(v);
         }
     }
     None
@@ -140,7 +128,6 @@ fn tls_days(data_dir: &Path, now: Timestamp) -> Option<i64> {
 }
 
 fn runtime_version(data_dir: &Path) -> Option<String> {
-    // Same release tree the agent / weft-runtime share when installed from Weft.
     let current = data_dir.join("releases").join("current");
     if let Ok(target) = std::fs::read_link(&current)
         && let Some(name) = target.file_name().and_then(|n| n.to_str())
@@ -148,49 +135,11 @@ fn runtime_version(data_dir: &Path) -> Option<String> {
     {
         return Some(name.to_owned());
     }
-    if let Some(text) = run_capture(&["weft-runtime", "--version"]) {
-        let word = text.split_whitespace().last()?.trim();
-        if !word.is_empty() {
-            return Some(word.trim_start_matches('v').to_owned());
-        }
-    }
     None
 }
 
 fn read_file(path: &Path) -> Option<String> {
     std::fs::read_to_string(path).ok()
-}
-
-fn run_capture(argv: &[&str]) -> Option<String> {
-    let (program, args) = argv.split_first()?;
-    let mut child = Command::new(program);
-    child.args(args);
-    // Merge stderr: apt-check prints there.
-    child.stdout(std::process::Stdio::piped());
-    child.stderr(std::process::Stdio::piped());
-    let mut child = child.spawn().ok()?;
-    let started = std::time::Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if started.elapsed() > PROBE_TIMEOUT => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
-            Err(_) => return None,
-        }
-    }
-    let output = child.wait_with_output().ok()?;
-    let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
-    if !output.stderr.is_empty() {
-        if !text.is_empty() {
-            text.push('\n');
-        }
-        text.push_str(&String::from_utf8_lossy(&output.stderr));
-    }
-    Some(text)
 }
 
 #[cfg(test)]
@@ -225,5 +174,16 @@ mod tests {
         let payload = collect(dir.path(), Timestamp::from_millis(1));
         assert_eq!(payload.agent_version.as_deref(), Some(VERSION));
         assert!(payload.cve_summary.is_some());
+    }
+
+    #[test]
+    fn collect_is_file_only_and_finishes_immediately() {
+        let dir = TempDir::new("hygiene-fast");
+        let started = std::time::Instant::now();
+        let _ = collect(dir.path(), Timestamp::from_millis(1));
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(200),
+            "file-only collect must not stall house-keeping"
+        );
     }
 }
