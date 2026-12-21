@@ -10,7 +10,13 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - DigitalOcean droplets Weft makes carry a per-team tag `weft-team-<slug>` beside the existing `weft` tag, so
   Managed Postgres, Redis/Valkey and Cloud Firewall trusted sources can trust the team's servers as Weft scales
   them up and down. The Servers page and `clouds.list` show both tags for a connected DigitalOcean account, with
-  Copy buttons on the dashboard (decision 0200).
+  Copy buttons on the dashboard (decision 0201).
+
+### Dashboard
+
+- Project Variables: Edit pre-fills name and scopes (empty value keeps the sealed secret); Copy from project
+  previews names only on the same team; Export encrypted `.env` emails ciphertext and shows the one-time key
+  once in the browser. Values are never revealed or copied as plaintext in the dashboard (decision 0200).
 
 ## 0.1.7 (2026-12-21)
 

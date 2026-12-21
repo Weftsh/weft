@@ -1,4 +1,4 @@
-# 0200: DigitalOcean per-team firewall tags
+# 0201: DigitalOcean per-team firewall tags
 
 Date: 2026-12-21. Status: accepted. Closes the open follow-up in decision 0038 ("tags that name the installation") for DigitalOcean trusted sources (WEF-93).
 

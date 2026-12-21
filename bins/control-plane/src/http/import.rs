@@ -6,7 +6,7 @@
 use axum::Json;
 use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use weft_application::{NewProject, ProjectError, plan_import};
+use weft_application::{NewProject, PlannedVariable, ProjectError, plan_import};
 use weft_contracts::{ErrorCode, ImportReport, ImportVercel, ProjectView};
 use weft_domain::allowance::Added;
 use weft_domain::{BuildSetting, Project, ProjectBuild, TeamId};
@@ -70,13 +70,7 @@ pub(super) async fn vercel<S: Stores>(
     let mut warnings = plan.warnings;
     let project = keep_imported_from(&state, &team, project, &plan.imported_from, &mut warnings).await;
     let (project, build) = carry_build(&state, &team, project, plan.build, &mut warnings).await;
-    let mut variables = Vec::new();
-    for variable in plan.variables {
-        match state.env_vars().set(&project.id, &variable.name, &variable.value, &variable.targets).await {
-            Ok(_) => variables.push(variable.name),
-            Err(error) => warnings.push(format!("{}: not set: {error}", variable.name)),
-        }
-    }
+    let variables = set_imported_variables(&state, &project, plan.variables, &mut warnings).await;
     let mut added = Vec::new();
     for domain in plan.domains {
         match state.custom_domains().add(&project, &domain).await {
@@ -115,6 +109,26 @@ async fn keep_imported_from<S: Stores>(
             project
         }
     }
+}
+
+async fn set_imported_variables<S: Stores>(
+    state: &AppState<S>,
+    project: &Project,
+    variables: Vec<PlannedVariable>,
+    warnings: &mut Vec<String>,
+) -> Vec<String> {
+    let mut set = Vec::new();
+    for variable in variables {
+        match state
+            .env_vars()
+            .set(&project.id, &variable.name, &variable.value, &variable.targets, false)
+            .await
+        {
+            Ok(_) => set.push(variable.name),
+            Err(error) => warnings.push(format!("{}: not set: {error}", variable.name)),
+        }
+    }
+    set
 }
 
 /// Makes the build settings made on Vercel's dashboard the project's own (decision 0098): the project as it is

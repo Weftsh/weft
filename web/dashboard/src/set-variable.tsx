@@ -1,8 +1,8 @@
 "use client";
 
 // Setting a variable: `env.set`, as `weft env set` calls it, which deploys again what each environment it touches runs
-// (decision 0109). The value field is marked secret for browser agents, and the value is never shown again: the API
-// keeps it sealed, and lists only names.
+// (decision 0109). Values stay encrypted and are never revealed in the browser (decision 0200). Edit keeps the sealed
+// value when the value field is left empty.
 
 import { call } from "@weft/sdk";
 import { Button, CheckboxField, Notice, TextField } from "@weft/ui";
@@ -11,16 +11,34 @@ import { useState, type FormEvent } from "react";
 import { asApiError } from "./use-operation.ts";
 import { afterSet } from "./variable-words.ts";
 
-export function SetVariable({ name, onSet }: { name: string; onSet: () => void }) {
+export type VariableDraft = {
+  readonly key: string;
+  readonly environments: readonly string[];
+  /** When editing, empty value keeps the sealed plaintext (scopes only). */
+  readonly editing?: boolean;
+};
+
+export function SetVariable({
+  name,
+  onSet,
+  draft,
+  onCancel,
+}: {
+  name: string;
+  onSet: () => void;
+  draft?: VariableDraft;
+  onCancel?: () => void;
+}) {
   const [error, setError] = useState<string>();
   const [done, setDone] = useState<string>();
   const [pending, setPending] = useState(false);
+  const editing = draft?.editing === true;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const values = new FormData(form);
-    const key = String(values.get("key") ?? "").trim();
+    const nextKey = editing ? (draft?.key ?? "") : String(values.get("key") ?? "").trim();
     const environments = values.getAll("environments").map(String);
     setError(undefined);
     setDone(undefined);
@@ -28,13 +46,23 @@ export function SetVariable({ name, onSet }: { name: string; onSet: () => void }
       setError("Choose where it applies: production, previews or both.");
       return;
     }
+    const value = String(values.get("value") ?? "");
+    if (!editing && value.length === 0) {
+      setError("Give it a value.");
+      return;
+    }
     setPending(true);
     try {
-      const value = String(values.get("value") ?? "");
-      const changed = await call("env.set", { name, key, value, environments: environments.join(",") });
-      form.reset();
+      const changed = await call("env.set", {
+        name,
+        key: nextKey,
+        value,
+        environments: environments.join(","),
+      });
+      if (!editing) form.reset();
       setDone(afterSet(changed));
       onSet();
+      onCancel?.();
     } catch (thrown) {
       setError(asApiError(thrown).message);
     } finally {
@@ -43,37 +71,68 @@ export function SetVariable({ name, onSet }: { name: string; onSet: () => void }
   }
 
   return (
-    <form onSubmit={submit} aria-label="Set a variable" className="grid gap-4 sm:grid-cols-2">
-      <TextField
-        name="key"
-        label="Name"
-        required
-        autoComplete="off"
-        placeholder="DATABASE_URL"
-        hint="Name the variable."
-      />
+    <form
+      onSubmit={submit}
+      aria-label={editing ? `Edit ${draft?.key ?? "variable"}` : "Set a variable"}
+      className="grid gap-4 sm:grid-cols-2"
+    >
+      {editing ? (
+        <div className="grid gap-1">
+          <p className="text-sm font-medium">Name</p>
+          <p className="font-mono text-sm">{draft?.key}</p>
+          <p className="text-xs text-muted-foreground">Name stays the same when you edit.</p>
+        </div>
+      ) : (
+        <TextField
+          name="key"
+          label="Name"
+          required
+          autoComplete="off"
+          placeholder="DATABASE_URL"
+          hint="Name the variable."
+        />
+      )}
       <TextField
         name="value"
         label="Value"
-        required
+        required={!editing}
         secret
-        description="Kept encrypted; never shown again, here or anywhere."
-        hint="Give it a value."
+        description={
+          editing
+            ? "Leave blank to keep the sealed value. Values stay encrypted and are never revealed in the browser."
+            : "Kept encrypted; never revealed in the browser."
+        }
+        hint={editing ? "New value, or leave blank to keep it." : "Give it a value."}
       />
       <fieldset className="grid gap-2 sm:col-span-2">
         <legend className="mb-1 text-sm font-medium">Where it applies</legend>
         <div className="flex flex-wrap gap-x-6 gap-y-2">
-          <CheckboxField name="environments" value="production" label="Production" defaultChecked />
-          <CheckboxField name="environments" value="preview" label="Previews" defaultChecked />
+          <CheckboxField
+            name="environments"
+            value="production"
+            label="Production"
+            defaultChecked={draft ? draft.environments.includes("production") : true}
+          />
+          <CheckboxField
+            name="environments"
+            value="preview"
+            label="Previews"
+            defaultChecked={draft ? draft.environments.includes("preview") : true}
+          />
         </div>
       </fieldset>
       <div className="grid gap-3 sm:col-span-2">
         {error ? <Notice tone="error">{error}</Notice> : null}
         {done ? <Notice>{done}</Notice> : null}
-        <div>
+        <div className="flex flex-wrap gap-2">
           <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled>
-            {pending ? "Saving…" : "Save variable"}
+            {pending ? "Saving…" : editing ? "Save changes" : "Save variable"}
           </Button>
+          {onCancel ? (
+            <Button type="button" variant="secondary" onClick={onCancel}>
+              Cancel
+            </Button>
+          ) : null}
         </div>
       </div>
     </form>

@@ -1,4 +1,6 @@
-//! `env.list`, `env.set`, `env.unset`, `env.pull`. Values come in on `set` and go out on `pull` only.
+//! `env.list`, `env.set`, `env.unset`, `env.pull`, `env.copy_from`. Export lives in `env_export`
+//! (decision 0200). Values come in on `set` and go out on `pull` only (CLI). Listings and copy
+//! preview never carry plaintext.
 
 use std::collections::BTreeSet;
 
@@ -8,7 +10,8 @@ use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use weft_application::PlanError;
 use weft_contracts::{
-    EnvChanged, EnvList, EnvValues, EnvVarView, ErrorCode, RedeployView, SetEnv, UnsetEnv, url_of,
+    CopyEnv, EnvChanged, EnvCopied, EnvList, EnvValues, EnvVarView, ErrorCode, RedeployView, SetEnv,
+    UnsetEnv, url_of,
 };
 use weft_domain::{EnvTarget, Project, TeamId};
 
@@ -47,10 +50,11 @@ pub(super) async fn set<S: Stores>(
     let project = state.projects().get(&team, &name).await?;
     let targets = input.environments.unwrap_or_default();
     let vars = state.env_vars();
+    // Write-only is not on the wire anymore (decision 0200): sets are always readable for pull/export.
     let set = if input.dry_run {
-        vars.would_set(&project.id, &key, &input.value, &targets).await?
+        vars.would_set(&project.id, &key, &input.value, &targets, false).await?
     } else {
-        vars.set(&project.id, &key, &input.value, &targets).await?
+        vars.set(&project.id, &key, &input.value, &targets, false).await?
     };
     let again = if input.no_redeploy {
         Again::default()
@@ -78,7 +82,6 @@ pub(super) async fn unset<S: Stores>(
     let Query(query) = query?;
     let project = state.projects().get(&team, &name).await?;
     let vars = state.env_vars();
-    // The environments it was set for are the ones its removal touches.
     let targets: BTreeSet<EnvTarget> = vars
         .list(&project.id)
         .await?
@@ -196,6 +199,56 @@ pub(super) async fn pull<S: Stores>(
     let target =
         EnvTarget::parse(&environment).map_err(|e| Failure::new(ErrorCode::InvalidInput, e.to_string()))?;
     let project = state.projects().get(&team, &name).await?;
-    let values = state.env_vars().values(&project.id, target).await?;
+    let values = state.env_vars().values_for_build(&project.id, target).await?;
     Ok(Json(EnvValues { environment: target.to_string(), values }))
+}
+
+pub(super) async fn copy_from<S: Stores>(
+    State(state): State<AppState<S>>,
+    Team(team): Team,
+    Path(name): Path<String>,
+    body: Result<Json<CopyEnv>, JsonRejection>,
+) -> Result<Response, Failure> {
+    let Json(input) = body?;
+    let target = EnvTarget::parse(&input.environment)
+        .map_err(|e| Failure::new(ErrorCode::InvalidInput, e.to_string()))?;
+    let project = state.projects().get(&team, &name).await?;
+    // Same team only: another team's project is not found for this caller (decision 0041 / 0198).
+    let source = state.projects().get(&team, &input.from).await?;
+    let keys: Vec<String> = input
+        .keys
+        .as_deref()
+        .unwrap_or("")
+        .split(',')
+        .map(str::trim)
+        .filter(|k| !k.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let vars = state.env_vars();
+    let done = vars.copy_from(&source.id, &project.id, target, &keys, input.overwrite, input.dry_run).await?;
+    let touched: BTreeSet<EnvTarget> = if done.copied.is_empty() && done.overwritten.is_empty() {
+        BTreeSet::new()
+    } else {
+        BTreeSet::from([target])
+    };
+    let again = if input.no_redeploy || touched.is_empty() {
+        Again::default()
+    } else {
+        redeploy(&state, &team, &project, &touched, input.dry_run).await?
+    };
+    let copied = EnvCopied {
+        from: input.from,
+        environment: target.to_string(),
+        copied: done.copied.iter().map(ToString::to_string).collect(),
+        overwritten: done.overwritten.iter().map(ToString::to_string).collect(),
+        skipped: done.skipped.iter().map(ToString::to_string).collect(),
+        dry_run: input.dry_run,
+        redeploys: again.redeploys,
+        kept: again.kept,
+    };
+    if copied.dry_run {
+        Ok((Extension(DryRun), Json(copied)).into_response())
+    } else {
+        Ok(Json(copied).into_response())
+    }
 }

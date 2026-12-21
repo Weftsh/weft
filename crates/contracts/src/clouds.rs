@@ -54,7 +54,7 @@ pub struct CloudView {
     #[serde(default)]
     pub size: String,
     /// Tags every DigitalOcean droplet Weft makes for this team carries (`weft` and `weft-team-<slug>`), for Managed
-    /// Postgres, Redis/Valkey and Cloud Firewall trusted sources; absent for other providers (decision 0200).
+    /// Postgres, Redis/Valkey and Cloud Firewall trusted sources; absent for other providers (decision 0201).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub firewall_tags: Option<Vec<String>>,
 }
