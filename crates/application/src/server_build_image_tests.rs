@@ -129,3 +129,21 @@ fn says_why_an_image_did_not_build() {
     let (outcome, _, _) = build_image(&[("Dockerfile", NODE_APP)], &BTreeMap::new(), Some(&Refusing));
     assert_eq!(outcome.result, Err("the image did not build: RUN npm ci: exit status 1".to_owned()));
 }
+
+/// A Dockerfile that `COPY . .` then checks the tree must not see Weft's `.weft-image` (git clone and
+/// folder-upload builds share this path). The fake builder fails COPY when that folder is in the context.
+#[test]
+fn keeps_weft_image_out_of_the_build_context_for_copy_dot() {
+    let dockerfile = "FROM scratch\nWORKDIR /app\nCOPY . .\nCMD [\"node\", \"server.js\"]\n";
+    let files = [("Dockerfile", dockerfile), ("server.js", "// the app")];
+    let (outcome, _, dir) = build_image(&files, &BTreeMap::new(), Some(&FakeImageBuilder));
+    assert_eq!(outcome.result, Ok(()), "{:?}", outcome.result);
+    assert!(
+        dir.path().join(ImageConfig::ROOTFS).join("app/server.js").is_file(),
+        "the image filesystem still lands in the revision for the app to run"
+    );
+    assert!(
+        !dir.path().join(ImageConfig::ROOTFS).join("app/.weft-image").exists(),
+        "COPY . . must not have packed Weft's own .weft-image into the image"
+    );
+}

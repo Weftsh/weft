@@ -83,7 +83,8 @@ pub fn says_why_a_dockerfile_did_not_build(builder: &impl ImageBuilder) {
 
 /// The filesystem goes in a folder of the revision that may not be there yet (`.weft-image/rootfs`), and the
 /// app's user, never the agent's, must pass through every folder above it to start from it: the builder makes
-/// them as every folder of a build is made, not for its own user alone.
+/// them as every folder of a build is made, not for its own user alone. When that path sits inside the build
+/// context, the builder stages the export outside first so `COPY . .` never sees `.weft-image`.
 pub fn makes_the_folders_above_the_filesystem_open_to_pass_through(builder: &impl ImageBuilder) {
     use std::os::unix::fs::PermissionsExt;
     let (context, outer) = context(&[("Dockerfile", DOCKERFILE), ("hello.txt", "hi\n")]);
