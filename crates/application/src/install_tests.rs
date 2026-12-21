@@ -329,7 +329,7 @@ fn starts_both_services_from_the_release_the_agent_moves_checking_each_agent_sta
         agent_unit.contains("StartLimitIntervalSec=0"),
         "systemd never gives up on the agent: {agent_unit}"
     );
-    assert!(script.contains("ExecStart=/var/lib/weft/releases/current/weft-router\n"));
+    assert!(script.contains("ExecStart=/var/lib/weft/releases/current/weft-router\nLimitNOFILE=65536\n"));
     assert!(!script.contains("ExecStart=/usr/local/bin/"), "the agent cannot move what it does not own");
     let body = script.split("<<'WEFT_TRIAL'\n").nth(1).and_then(|rest| rest.split("WEFT_TRIAL\n").next());
     assert_eq!(body, Some(AGENT_TRIAL), "written as it is");

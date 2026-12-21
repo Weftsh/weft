@@ -1,0 +1,21 @@
+id: server-without-limits
+language: Rust
+severity: error
+message: A server that waits for ever on a caller that sends nothing
+note: |
+  `axum::serve` has no limit on a request's head, and hyper has one only when `header_read_timeout` sets it: a caller
+  that opens connections and says nothing holds them all, until the process has no file descriptor left for anyone
+  else. The control plane serves through `weft_control_plane::serving::serve` and the router through
+  `serving::connection`, which limit each thing a caller can make them wait for.
+files:
+  - bins/**/*.rs
+ignores:
+  - bins/**/*_tests.rs
+  - bins/**/tests.rs
+  - bins/*/tests/**
+rule:
+  any:
+    - pattern: axum::serve($$$ARGS)
+    - all:
+        - pattern: $BUILDER.serve_connection($$$ARGS)
+        - not: { has: { field: function, has: { stopBy: end, kind: field_identifier, regex: ^header_read_timeout$ } } }
