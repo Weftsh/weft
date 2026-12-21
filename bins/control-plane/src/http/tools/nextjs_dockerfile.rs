@@ -114,10 +114,17 @@ fn validate(body: &Value) -> Result<NormalizedInput, Value> {
         }));
     };
     let mut fields = serde_json::Map::new();
-    let package_manager = match object.get("package_manager").and_then(Value::as_str).unwrap_or("npm") {
-        "npm" => PackageManager::Npm,
-        "pnpm" => PackageManager::Pnpm,
-        "yarn" => PackageManager::Yarn,
+    let package_manager = match object.get("package_manager") {
+        None => PackageManager::Npm,
+        Some(Value::String(s)) => match s.as_str() {
+            "npm" => PackageManager::Npm,
+            "pnpm" => PackageManager::Pnpm,
+            "yarn" => PackageManager::Yarn,
+            _ => {
+                fields.insert("package_manager".into(), json!("must be npm, pnpm, or yarn"));
+                PackageManager::Npm
+            }
+        },
         _ => {
             fields.insert("package_manager".into(), json!("must be npm, pnpm, or yarn"));
             PackageManager::Npm

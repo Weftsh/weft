@@ -208,6 +208,7 @@ pub(crate) fn shares_of(report: &Value, root: &Path, crates: &[&Gated]) -> Vec<S
                 })
                 .map(|file| field(field(file, "summary"), "lines"))
                 .fold((0, 0), |(lines, covered), counted| {
+                    // ast-grep-ignore: json-as-unwrap-or — llvm-cov summary counts default to 0 when a key is absent
                     let count = |key| field(counted, key).as_u64().unwrap_or(0);
                     (lines + count("count"), covered + count("covered"))
                 });

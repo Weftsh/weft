@@ -31,7 +31,7 @@ const SCHEMA_HINT: &str = r#"{
     "framework": { "enum": ["next", "node", "static", "dockerfile", "other"] },
     "productions": { "type": "integer", "minimum": 1, "maximum": 100 },
     "previews": { "type": "integer", "minimum": 0, "maximum": 500 },
-    "monthly_bandwidth_gb": { "type": "number", "minimum": 0 },
+    "monthly_bandwidth_gb": { "type": "number", "minimum": 0, "maximum": 10000000 },
     "database": { "enum": ["none", "managed-postgres"] }
   }
 }"#;
@@ -139,11 +139,18 @@ fn validate(body: &Value) -> Result<NormalizedInput, Value> {
         _ => None,
     };
     if object.get("monthly_bandwidth_gb").is_some() && monthly_bandwidth_gb.is_none() {
-        fields.insert("monthly_bandwidth_gb".into(), json!("must be a number ≥ 0"));
+        fields.insert("monthly_bandwidth_gb".into(), json!("must be a number from 0 to 10000000"));
     }
-    let database = match object.get("database").and_then(Value::as_str).unwrap_or("none") {
-        "none" => Database::None,
-        "managed-postgres" => Database::ManagedPostgres,
+    let database = match object.get("database") {
+        None => Database::None,
+        Some(Value::String(s)) => match s.as_str() {
+            "none" => Database::None,
+            "managed-postgres" => Database::ManagedPostgres,
+            _ => {
+                fields.insert("database".into(), json!("must be none or managed-postgres"));
+                Database::None
+            }
+        },
         _ => {
             fields.insert("database".into(), json!("must be none or managed-postgres"));
             Database::None

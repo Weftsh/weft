@@ -72,6 +72,7 @@ impl Api {
         let succeeded =
             body.get("success").and_then(Value::as_bool) == Some(true) && (200..300).contains(&status);
         if succeeded || (!errors.is_empty() && errors.iter().all(|(code, _)| allow.contains(code))) {
+            // ast-grep-ignore: json-as-unwrap-or — Cloudflare list replies omit total_pages on single-page results
             let pages = body.pointer("/result_info/total_pages").and_then(Value::as_u64).unwrap_or(1);
             let result = body.get("result").cloned().unwrap_or(Value::Null);
             return Ok(Answer { result, pages });
@@ -100,7 +101,9 @@ fn errors(body: &Value) -> Vec<(i64, String)> {
     errors
         .iter()
         .map(|e| {
+            // ast-grep-ignore: json-as-unwrap-or — Cloudflare error objects may omit code/message; keep a pair anyway
             let code = e.get("code").and_then(Value::as_i64).unwrap_or_default();
+            // ast-grep-ignore: json-as-unwrap-or — Cloudflare error objects may omit code/message; keep a pair anyway
             let message = e.get("message").and_then(Value::as_str).unwrap_or("no message");
             (code, message.to_owned())
         })

@@ -132,6 +132,7 @@ pub(crate) fn outcomes(json: &Value) -> std::result::Result<Outcomes, String> {
     let list = json.get("outcomes").and_then(Value::as_array).ok_or("it lists no outcomes")?;
     let mut found = Outcomes::default();
     for outcome in list {
+        // ast-grep-ignore: json-as-unwrap-or — cargo-mutants outcomes.json may omit summary on odd rows
         let summary = outcome.get("summary").and_then(Value::as_str).unwrap_or_default();
         let Some(mutant) = outcome.pointer("/scenario/Mutant") else {
             // The baseline: the tests as they are, which must pass before any mutant means anything.
@@ -140,6 +141,7 @@ pub(crate) fn outcomes(json: &Value) -> std::result::Result<Outcomes, String> {
             }
             continue;
         };
+        // ast-grep-ignore: json-as-unwrap-or — cargo-mutants may omit a mutant name; label the row anyway
         let name = mutant.get("name").and_then(Value::as_str).unwrap_or("a mutant with no name");
         match summary {
             "CaughtMutant" => found.caught += 1,

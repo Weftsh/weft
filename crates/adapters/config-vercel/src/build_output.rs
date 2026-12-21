@@ -105,6 +105,7 @@ fn route(spec: &mut DeploySpec, at: &str, value: &Value) -> Result<Option<Output
         headers,
         status: entry.get("status").and_then(Value::as_u64).and_then(|s| u16::try_from(s).ok()),
         methods,
+        // ast-grep-ignore: json-as-unwrap-or — Build Output route continue defaults false when omitted or wrong
         continue_after: entry.get("continue").and_then(Value::as_bool).unwrap_or(false),
         middleware,
         transforms: entry
@@ -158,6 +159,7 @@ fn functions(spec: &mut DeploySpec, files: &dyn RepoFiles, dir: &str, prefix: &s
         if let Some(seconds) = config.get("maxDuration").and_then(Value::as_u64).filter(|s| *s > 0) {
             found.limits.insert(function.clone(), seconds);
         }
+        // ast-grep-ignore: json-as-unwrap-or — .vc-config.json runtime defaults empty (Node) when omitted or wrong
         let runtime = config.get("runtime").and_then(Value::as_str).unwrap_or_default();
         if runtime.starts_with("edge") {
             let at = format!("functions/{function}.func");

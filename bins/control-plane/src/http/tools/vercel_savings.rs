@@ -28,13 +28,13 @@ const SCHEMA_HINT: &str = r#"{
   "type": "object",
   "required": ["team_seats", "monthly_bandwidth_gb"],
   "properties": {
-    "team_seats": { "type": "integer", "minimum": 1 },
-    "monthly_bandwidth_gb": { "type": "number", "minimum": 0 },
-    "function_gb_hours": { "type": "number", "minimum": 0 },
-    "function_invocations": { "type": "number", "minimum": 0 },
-    "image_optimizations": { "type": "number", "minimum": 0 },
-    "build_minutes": { "type": "number", "minimum": 0 },
-    "server_count": { "type": "integer", "minimum": 1 }
+    "team_seats": { "type": "integer", "minimum": 1, "maximum": 10000 },
+    "monthly_bandwidth_gb": { "type": "number", "minimum": 0, "maximum": 10000000 },
+    "function_gb_hours": { "type": "number", "minimum": 0, "maximum": 10000000 },
+    "function_invocations": { "type": "integer", "minimum": 0, "maximum": 1000000000000 },
+    "image_optimizations": { "type": "integer", "minimum": 0, "maximum": 1000000000 },
+    "build_minutes": { "type": "number", "minimum": 0, "maximum": 1000000 },
+    "server_count": { "type": "integer", "minimum": 1, "maximum": 10000 }
   }
 }"#;
 
@@ -109,19 +109,45 @@ fn validate(body: &Value) -> Result<NormalizedInput, Value> {
         }));
     };
     let mut fields = serde_json::Map::new();
-    let team_seats = match positive_u32(object.get("team_seats")) {
-        Some(n) if n >= 1 => n,
-        _ => {
-            fields.insert("team_seats".into(), json!("must be an integer ≥ 1"));
+    let team_seats = match ranged_u32(object.get("team_seats"), 1, 10_000) {
+        Some(n) => n,
+        None => {
+            fields.insert("team_seats".into(), json!("must be an integer from 1 to 10000"));
             0
         }
     };
-    let monthly_bandwidth_gb = match non_neg_f64(object.get("monthly_bandwidth_gb")) {
+    let monthly_bandwidth_gb = match ranged_f64(object.get("monthly_bandwidth_gb"), 0.0, 10_000_000.0) {
         Some(n) => n,
         None => {
-            fields.insert("monthly_bandwidth_gb".into(), json!("must be a number ≥ 0"));
+            fields.insert("monthly_bandwidth_gb".into(), json!("must be a number from 0 to 10000000"));
             0.0
         }
+    };
+    let function_gb_hours = optional_ranged_f64(object.get("function_gb_hours"), 0.0, 10_000_000.0);
+    if object.get("function_gb_hours").is_some() && function_gb_hours.is_none() {
+        fields.insert("function_gb_hours".into(), json!("must be a number from 0 to 10000000"));
+    }
+    let function_invocations = optional_ranged_u64(object.get("function_invocations"), 0, 1_000_000_000_000);
+    if object.get("function_invocations").is_some() && function_invocations.is_none() {
+        fields.insert("function_invocations".into(), json!("must be an integer from 0 to 1000000000000"));
+    }
+    let image_optimizations = optional_ranged_u64(object.get("image_optimizations"), 0, 1_000_000_000);
+    if object.get("image_optimizations").is_some() && image_optimizations.is_none() {
+        fields.insert("image_optimizations".into(), json!("must be an integer from 0 to 1000000000"));
+    }
+    let build_minutes = optional_ranged_f64(object.get("build_minutes"), 0.0, 1_000_000.0);
+    if object.get("build_minutes").is_some() && build_minutes.is_none() {
+        fields.insert("build_minutes".into(), json!("must be a number from 0 to 1000000"));
+    }
+    let server_count = match object.get("server_count") {
+        None => Some(None),
+        Some(_) => match ranged_u32(object.get("server_count"), 1, 10_000) {
+            Some(n) => Some(Some(n)),
+            None => {
+                fields.insert("server_count".into(), json!("must be an integer from 1 to 10000"));
+                None
+            }
+        },
     };
     if !fields.is_empty() {
         return Err(json!({
@@ -133,25 +159,43 @@ fn validate(body: &Value) -> Result<NormalizedInput, Value> {
     Ok(NormalizedInput {
         team_seats,
         monthly_bandwidth_gb,
-        function_gb_hours: non_neg_f64(object.get("function_gb_hours")).unwrap_or(0.0),
-        function_invocations: non_neg_f64(object.get("function_invocations")).unwrap_or(0.0),
-        image_optimizations: non_neg_f64(object.get("image_optimizations")).unwrap_or(0.0),
-        build_minutes: non_neg_f64(object.get("build_minutes")).unwrap_or(0.0),
-        server_count: positive_u32(object.get("server_count")).filter(|n| *n >= 1),
+        function_gb_hours: function_gb_hours.unwrap_or(0.0),
+        function_invocations: function_invocations.unwrap_or(0) as f64,
+        image_optimizations: image_optimizations.unwrap_or(0) as f64,
+        build_minutes: build_minutes.unwrap_or(0.0),
+        server_count: server_count.unwrap_or(None),
     })
 }
 
-fn positive_u32(value: Option<&Value>) -> Option<u32> {
+fn ranged_u32(value: Option<&Value>, min: u32, max: u32) -> Option<u32> {
     match value? {
-        Value::Number(n) => n.as_u64().and_then(|n| u32::try_from(n).ok()),
+        Value::Number(n) => {
+            n.as_u64().and_then(|n| u32::try_from(n).ok()).filter(|n| (min..=max).contains(n))
+        }
         _ => None,
     }
 }
 
-fn non_neg_f64(value: Option<&Value>) -> Option<f64> {
+fn optional_ranged_u64(value: Option<&Value>, min: u64, max: u64) -> Option<u64> {
+    match value {
+        None => Some(min),
+        Some(Value::Number(n)) => n.as_u64().filter(|n| (min..=max).contains(n)),
+        Some(_) => None,
+    }
+}
+
+fn ranged_f64(value: Option<&Value>, min: f64, max: f64) -> Option<f64> {
     match value? {
-        Value::Number(n) => n.as_f64().filter(|n| n.is_finite() && *n >= 0.0),
+        Value::Number(n) => n.as_f64().filter(|n| n.is_finite() && *n >= min && *n <= max),
         _ => None,
+    }
+}
+
+fn optional_ranged_f64(value: Option<&Value>, min: f64, max: f64) -> Option<f64> {
+    match value {
+        None => Some(min),
+        Some(Value::Number(n)) => n.as_f64().filter(|n| n.is_finite() && *n >= min && *n <= max),
+        Some(_) => None,
     }
 }
 

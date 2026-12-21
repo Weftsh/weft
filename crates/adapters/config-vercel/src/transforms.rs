@@ -52,6 +52,7 @@ fn transform(item: &Value) -> Result<Transform, String> {
     if op != TransformOp::Delete && args.is_empty() {
         return Err("it sets or appends with no args".into());
     }
+    // ast-grep-ignore: json-as-unwrap-or — vercel.json transform fallback defaults false when omitted or wrong
     let fallback = item.get("fallback").and_then(Value::as_bool).unwrap_or(false);
     if scope == TransformScope::RequestPath {
         if op != TransformOp::Set {

@@ -38,7 +38,9 @@ pub(crate) fn price(value: &Value) -> PriceTiers {
                 .iter()
                 .map(|tier| Tier {
                     up_to: tier.get("up_to").and_then(Value::as_u64),
+                    // ast-grep-ignore: json-as-unwrap-or — Stripe tier fields are optional; 0 means unused
                     flat_cents: tier.get("flat_amount").and_then(Value::as_u64).unwrap_or(0),
+                    // ast-grep-ignore: json-as-unwrap-or — Stripe tier fields are optional; 0 means unused
                     unit_cents: tier.get("unit_amount").and_then(Value::as_u64).unwrap_or(0),
                 })
                 .collect()
@@ -46,6 +48,7 @@ pub(crate) fn price(value: &Value) -> PriceTiers {
         .unwrap_or_default();
     PriceTiers {
         currency: text(value, "currency").unwrap_or_default(),
+        // ast-grep-ignore: json-as-unwrap-or — Stripe one-off prices have no recurring.interval
         interval: value.pointer("/recurring/interval").and_then(Value::as_str).unwrap_or_default().to_owned(),
         graduated: text(value, "billing_scheme").as_deref() == Some("tiered")
             && text(value, "tiers_mode").as_deref() == Some("graduated"),
@@ -82,8 +85,10 @@ pub(crate) fn subscription(value: &Value) -> Result<Subscription, BillingError> 
         customer: id_of(value, "customer").unwrap_or_default(),
         status: text(value, "status").unwrap_or_default(),
         item: item.and_then(|i| text(i, "id")),
+        // ast-grep-ignore: json-as-unwrap-or — Stripe subscription quantity defaults to 0 when absent
         quantity: item.and_then(|i| i.get("quantity")).and_then(Value::as_u64).unwrap_or(0),
         period_end,
+        // ast-grep-ignore: json-as-unwrap-or — Stripe cancel_at_period_end defaults false when absent
         ends_at_period_end: value.get("cancel_at_period_end").and_then(Value::as_bool).unwrap_or(false),
         team: team(value.pointer(&format!("/metadata/{TEAM_KEY}"))),
         discounts: discounts(value),

@@ -37,6 +37,7 @@ impl Package {
                 None | Some(Value::Null) => Ok(BTreeMap::new()),
                 Some(Value::Object(map)) => Ok(map
                     .iter()
+                    // ast-grep-ignore: json-as-unwrap-or — package.json dependency values may be objects; empty means "any"
                     .map(|(name, version)| (name.clone(), version.as_str().unwrap_or_default().to_owned()))
                     .collect()),
                 Some(_) => Err(invalid(&format!("`{field}` is not an object"))),
