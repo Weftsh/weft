@@ -34,6 +34,13 @@ security product (EDR, intrusion detection, or 0-day protection)?
   diagnose` and the dashboard. `reboot_required` stays a plain bool on the wire: false means no file asks for a
   restart. A server with none of Ubuntu's update-notifier therefore stays `unknown` however well it is kept, since
   nobody counted its updates.
+- **What a file says, and no more** (changed 21 December 2026). Ubuntu's `updates-available` lists what this server
+  would install, a line for each place security updates come from, and beside them what Ubuntu Pro would add for a
+  subscription. The lines are added up and the offers left out: read before as the count itself, "1 additional
+  security update can be applied with ESM Apps" hid the twelve waiting above it. `firewall_active` keeps its name on
+  the wire and means that a firewall is configured (Weft's own table, or ufw enabled): the rules the kernel has loaded
+  take root to read, which the agent is not, so the CLI and the dashboard say "no firewall configured", never that
+  one is off. A comment that names Weft's table is not a table.
 
 ## Why
 

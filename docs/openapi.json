@@ -1729,6 +1729,7 @@
             ]
           },
           "firewall_active": {
+            "description": "Whether a firewall is configured on the server (Weft's own table, or ufw enabled), read from its files: the\nagent is not root, so it cannot see whether the rules are loaded.",
             "type": [
               "boolean",
               "null"
