@@ -5,6 +5,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+## 0.1.6 (2026-12-21)
+
 ### Errors
 
 - PostHog Error Tracking accepts control-plane `$exception` events again: every `platform: "custom"` stack frame
