@@ -46,6 +46,7 @@ cargo xtask <command>
   gates        every gate on every crate (skips tools this machine lacks, and says so)
   affected     the gates on what changed since --base (default origin/main): the quick loop
   ci           what CI runs: `affected` against --base, or everything without one; missing tools fail
+               `--leg rust|site|dashboard` runs one CI leg (decision 0208); default all
   check        the static checks only, no compiling: architecture, file sizes, crate map, secrets, the Rust rule pack
   pre-commit   formatting, the static checks, clippy, and the web lint when a web file is staged: what the git hook runs
   map          print the crate map; `map --write` rewrites it in CLAUDE.md
@@ -56,10 +57,12 @@ cargo xtask <command>
   fuzz         every fuzz target under cargo-fuzz, five minutes each (`--time s`, or name targets; needs the pinned nightly)
   build-time   this tree and --base built clean, one after the other: more than a tenth slower needs a sign-off
   needs-node   prints whether `ci --base` would run a web gate (true or false): CI sets up Node only then
+  needs-site   prints whether `ci --base` would run the marketing site gate
+  needs-dashboard  prints whether `ci --base` would run the dashboard gate
   needs-criu   prints whether `ci --base` would run the container tests: CI installs CRIU only then
   needs-buildah  prints whether `ci --base` would run the image builder's tests: CI sees to buildah only then
   needs-semgrep  prints whether `ci --base` would run Semgrep: CI installs it only then
-  gate-minutes   prints how many minutes CI gives `ci --base`: 19 with Rust tests and a browser gate, else 9
+  gate-minutes   prints how many minutes a rust CI leg may take for `ci --base` (browser legs have their own)
 ";
 
 pub(crate) type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -69,13 +72,19 @@ fn main() -> ExitCode {
     let root = workspace_root();
     let outcome = match args.first().map(String::as_str) {
         Some("gates") => gates::all(&root, gates::Mode::Local),
-        Some("affected") => {
-            let base = flag(&args, "--base").unwrap_or("origin/main");
-            gates::affected(&root, gates::Mode::Local, Some(base))
-        }
-        Some("ci") => {
-            gates::affected(&root, gates::Mode::Ci, flag(&args, "--base").filter(|b| !b.is_empty()))
-        }
+        Some("affected") => match leg_flag(&args) {
+            Ok(leg) => {
+                let base = flag(&args, "--base").unwrap_or("origin/main");
+                gates::affected(&root, gates::Mode::Local, Some(base), leg)
+            }
+            Err(error) => Err(error),
+        },
+        Some("ci") => match leg_flag(&args) {
+            Ok(leg) => {
+                gates::affected(&root, gates::Mode::Ci, flag(&args, "--base").filter(|b| !b.is_empty()), leg)
+            }
+            Err(error) => Err(error),
+        },
         Some("check") => {
             gates::static_checks(&root).and_then(|()| rule_pack::check(&root, gates::Mode::Local))
         }
@@ -89,6 +98,12 @@ fn main() -> ExitCode {
         Some("semgrep") => semgrep::standalone(&root),
         Some("needs-node") => affected::needs_node(&root, flag(&args, "--base").filter(|b| !b.is_empty()))
             .map(|yes| println!("{yes}")),
+        Some("needs-site") => affected::needs_site(&root, flag(&args, "--base").filter(|b| !b.is_empty()))
+            .map(|yes| println!("{yes}")),
+        Some("needs-dashboard") => {
+            affected::needs_dashboard(&root, flag(&args, "--base").filter(|b| !b.is_empty()))
+                .map(|yes| println!("{yes}"))
+        }
         Some("needs-criu") => affected::needs_criu(&root, flag(&args, "--base").filter(|b| !b.is_empty()))
             .map(|yes| println!("{yes}")),
         Some("needs-buildah") => {
@@ -120,6 +135,13 @@ fn main() -> ExitCode {
 /// The value after `name` on the command line.
 fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
     args.iter().position(|arg| arg == name).and_then(|i| args.get(i + 1)).map(String::as_str)
+}
+
+fn leg_flag(args: &[String]) -> Result<gates::Leg> {
+    match flag(args, "--leg") {
+        Some(name) => gates::Leg::parse(name),
+        None => Ok(gates::Leg::All),
+    }
 }
 
 fn workspace_root() -> PathBuf {

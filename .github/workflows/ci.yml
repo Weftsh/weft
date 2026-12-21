@@ -1,7 +1,8 @@
 name: CI
 
-# CI confirms what the local gates already proved, as cheaply as it can (CLAUDE.md, "CI budget"):
-# - one job on one runner, stopping at the first red gate;
+# CI confirms what the local gates already proved, as cheaply as it can (CLAUDE.md, "CI budget"; decision 0208):
+# - three legs side by side (rust, marketing site, dashboard), then a required `gates` aggregator so rulesets that
+#   name the `gates` check keep working; each leg still runs every gate it owns with the same rigor;
 # - docs-only changes do not start it at all, but for the two guides weft.sh renders at /docs (decision 0104),
 #   CLAUDE.md (its crate map) and CHANGELOG.md (its shape, decision 0110);
 # - it runs only what changed since the last commit CI passed on (a pull request's base): clippy and tests on
@@ -10,9 +11,9 @@ name: CI
 #   lockfile, workspace config, this workflow, xtask) or an unknown base runs everything;
 # - the pinned toolchain, dependencies, tools and the TLC jar come from caches saved by main;
 # - the Postgres adapter's tests get a throwaway Postgres from the runner's own binaries (decision 0004);
-# - the web gates (the marketing site, the dashboard) set up Node and pnpm only when a change can reach them,
-#   and use the runner's Google Chrome for their browser tests and Lighthouse;
-# - CRIU is installed only when the container tests run, and Semgrep only when a change has code it reads.
+# - the web legs set up Node and pnpm only when a change can reach them;
+# - CRIU is installed only when the container tests run, and Semgrep only when a change has code it reads;
+# - Linux jobs use `vars.WEFT_LINUX_RUNNER` when set (e.g. a Blacksmith label), else `ubuntu-latest`.
 
 on:
   push:
@@ -30,8 +31,7 @@ on:
       - "docs/self-hosting.md"
       - "docs/openapi.json"
   # By hand, when GitHub started no run for a push to main (see CLAUDE.md, "Known fixes"): with no base
-  # commit, every gate runs, coverage of every gated crate included, so such a run has twenty minutes where a push
-  # or a pull request has ten. Never scheduled.
+  # commit, every gate runs, coverage of every gated crate included. Never scheduled.
   workflow_dispatch:
   pull_request:
     paths:
@@ -64,21 +64,29 @@ env:
   RUST_BACKTRACE: short
   CHROME_PATH: /usr/bin/google-chrome
   COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+  # Larger / Blacksmith runners: set the repository or org variable WEFT_LINUX_RUNNER (e.g. blacksmith-4vcpu-ubuntu-2404).
+  LINUX_RUNNER: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
   # The commit this change is compared against: the pull request's base, or main before this push until the step
   # below finds the last commit a run passed on.
   BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
 
 jobs:
-  gates:
-    runs-on: ubuntu-latest
-    # Twenty minutes for the whole job; the gates step's own limit (below) is what xtask says the plan needs.
-    timeout-minutes: 20
+  plan:
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    outputs:
+      site: ${{ steps.want.outputs.site }}
+      dashboard: ${{ steps.want.outputs.dashboard }}
+      node: ${{ steps.want.outputs.node }}
+      criu: ${{ steps.want.outputs.criu }}
+      buildah: ${{ steps.want.outputs.buildah }}
+      semgrep: ${{ steps.want.outputs.semgrep }}
+      rust_minutes: ${{ steps.want.outputs.rust_minutes }}
+      base: ${{ steps.base.outputs.base }}
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 1
-      # On main, the base is the newest commit a run passed on, not the one before this push: the changes of a run
-      # cancelled by the next push, or of a red one, are then checked by the next run instead of never.
       - name: Find the last commit CI passed on main
         if: github.event_name == 'push'
         env:
@@ -87,14 +95,13 @@ jobs:
           passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&status=success&per_page=1" \
             --jq '.workflow_runs[0].head_sha // empty' || true)
           if [ -n "$passed" ]; then echo "BASE=$passed" >> "$GITHUB_ENV"; else echo "no passing run found; base stays $BASE"; fi
-      # Only the base commit's tree is needed to diff against: one shallow fetch, not the history.
       - name: Fetch the base commit
-        run: git fetch --no-tags --depth=1 origin "$BASE" || echo "base $BASE not fetched; every gate will run"
-      # The toolchain pinned in rust-toolchain.toml, from the cache instead of a download per run. The
-      # runner's own stable changes when GitHub rolls out an image, which would miss every cache below.
+        id: base
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE" || echo "base $BASE not fetched; every gate will run"
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
       - name: Read the pinned toolchain
         run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
-      # With LLVM's tools, which the coverage gate reads its counts with (decision 0113).
       - uses: actions/cache@v4
         with:
           path: |
@@ -103,54 +110,67 @@ jobs:
           key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
       - name: LLVM's tools for the pinned toolchain
         run: cargo --version && rustup component add llvm-tools
-      # Only main writes the cache; pull requests restore it and never pay for an upload.
       - uses: Swatinem/rust-cache@v2
         with:
+          shared-key: ci-plan
+          save-if: false
+          cache-targets: "false"
+      - name: What each leg needs
+        id: want
+        run: |
+          echo "site=$(cargo xtask needs-site --base "$BASE")" >> "$GITHUB_OUTPUT"
+          echo "dashboard=$(cargo xtask needs-dashboard --base "$BASE")" >> "$GITHUB_OUTPUT"
+          echo "node=$(cargo xtask needs-node --base "$BASE")" >> "$GITHUB_OUTPUT"
+          echo "criu=$(cargo xtask needs-criu --base "$BASE")" >> "$GITHUB_OUTPUT"
+          echo "buildah=$(cargo xtask needs-buildah --base "$BASE")" >> "$GITHUB_OUTPUT"
+          echo "semgrep=$(cargo xtask needs-semgrep --base "$BASE")" >> "$GITHUB_OUTPUT"
+          echo "rust_minutes=$(cargo xtask gate-minutes --base "$BASE")" >> "$GITHUB_OUTPUT"
+
+  rust:
+    needs: plan
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    env:
+      BASE: ${{ needs.plan.outputs.base }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+      - name: Fetch the base commit
+        run: git fetch --no-tags --depth=1 origin "$BASE" || echo "base $BASE not fetched; every gate will run"
+      - name: Read the pinned toolchain
+        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      - name: LLVM's tools for the pinned toolchain
+        run: cargo --version && rustup component add llvm-tools
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ci-rust
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-directories: ~/.cache/weft
-      # Prebuilt binaries: seconds, where `cargo install` would take minutes.
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest,cargo-deny,cargo-llvm-cov,cargo-machete
-      # The web gates (the marketing site, the dashboard) need Node (web/.node-version) and pnpm (the version
-      # web/package.json pins, from corepack): set up only when the plan runs one of them, as xtask decides
-      # from the same lists it plans with, or the base is unknown.
-      - name: Does this change reach a web gate?
-        id: site
-        run: echo "runs=$(cargo xtask needs-node --base "$BASE")" >> "$GITHUB_OUTPUT"
-      # Nine minutes for the gates, or nineteen when the plan has both Rust tests and a browser gate, as a run started
-      # by hand has: either half fits in ten minutes with this setup, and together they no longer do (CLAUDE.md,
-      # "CI budget").
-      - name: How long the gates may take
-        id: limit
-        run: |
-          minutes=$(cargo xtask gate-minutes --base "$BASE")
-          echo "minutes=$minutes" >> "$GITHUB_OUTPUT"
-      - if: steps.site.outputs.runs == 'true'
+      # The app SDK gate needs Node; site/dashboard legs install their own.
+      - if: needs.plan.outputs.node == 'true'
         uses: actions/setup-node@v4
         with:
           node-version-file: web/.node-version
-      - if: steps.site.outputs.runs == 'true'
+      - if: needs.plan.outputs.node == 'true'
         name: pnpm, at the pinned version
         run: corepack enable && echo "PNPM_STORE=$(cd web && pnpm store path)" >> "$GITHUB_ENV"
-      - if: steps.site.outputs.runs == 'true'
+      - if: needs.plan.outputs.node == 'true'
         id: pnpm-cache
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.PNPM_STORE }}
           key: pnpm-${{ hashFiles('web/pnpm-lock.yaml') }}
-      # The container tests snapshot apps with CRIU (decision 0052), from Ubuntu's own archive on the runner's 26.04
-      # (24.04 has it only from CRIU's PPA, which has answered 503), close an app's port with nftables as every
-      # install does (decision 0076), join an image app's network to the server's with pasta (decision 0077), and
-      # run apps under gVisor's runsc (decision 0107), and read the SSH settings a server Weft made is locked down
-      # with through sshd (decision 0108): installed only when the plan runs those tests, as xtask decides from the
-      # same lists it plans with. The runner's package lists are read again only if stale. runsc is gVisor's own
-      # release, pinned and checked against the sum gVisor's apt index gives for it: Ubuntu 26.04's package
-      # (20240729) panics as a shell waits for a command it started.
-      - name: Does this change reach the container tests?
-        id: containers
-        run: echo "runs=$(cargo xtask needs-criu --base "$BASE")" >> "$GITHUB_OUTPUT"
-      - if: steps.containers.outputs.runs == 'true'
+      - if: needs.plan.outputs.criu == 'true'
         name: CRIU, nftables, pasta, runsc and sshd
         env:
           RUNSC: 20261207.2
@@ -167,49 +187,34 @@ jobs:
           command -v pasta
           runsc --version
           command -v sshd
-      # The image builder's tests build images with buildah (decision 0077), as the runner's own user, rootless as
-      # an agent that is not root runs it: installed only when the plan runs them and the runner's image lacks it.
-      - name: Does this change reach the image builder's tests?
-        id: images
-        run: echo "runs=$(cargo xtask needs-buildah --base "$BASE")" >> "$GITHUB_OUTPUT"
-      - if: steps.images.outputs.runs == 'true'
+      - if: needs.plan.outputs.buildah == 'true'
         name: buildah
         run: |
           command -v buildah || sudo apt-get install -y -qq buildah ||
             { sudo apt-get update -qq && sudo apt-get install -y -qq buildah; }
           buildah --version
-      # Semgrep with Weft's own rules (decision 0119), on the files a change touches. The gates install it, every package
-      # at the version .semgrep/requirements.txt pins, in ~/.cache/weft-semgrep beside clippy and the tests, where it
-      # costs no time; that virtualenv is cached by the file and the runner's Python, restored only when the plan runs
-      # Semgrep, as xtask decides from the same lists it plans with.
-      - name: Does this change reach Semgrep?
-        id: semgrep
-        run: |
-          echo "runs=$(cargo xtask needs-semgrep --base "$BASE")" >> "$GITHUB_OUTPUT"
-          echo "PYTHON=$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')" >> "$GITHUB_ENV"
-      - if: steps.semgrep.outputs.runs == 'true'
+      - name: Python version for Semgrep and ast-grep caches
+        run: echo "PYTHON=$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')" >> "$GITHUB_ENV"
+      - if: needs.plan.outputs.semgrep == 'true'
         id: semgrep-cache
         uses: actions/cache/restore@v4
         with:
           path: ~/.cache/weft-semgrep
           key: semgrep-py${{ env.PYTHON }}-${{ hashFiles('.semgrep/requirements.txt') }}
-      # ast-grep for Weft's Rust rule pack (decision 0130), with the static checks on every run: the gates install it, at
-      # the release .unslop/requirements.txt pins, in ~/.cache/weft-ast-grep (2 s), which is cached by that file.
       - id: ast-grep-cache
         uses: actions/cache/restore@v4
         with:
           path: ~/.cache/weft-ast-grep
           key: ast-grep-py${{ env.PYTHON }}-${{ hashFiles('.unslop/requirements.txt') }}
-      - name: The gates, on what changed
-        timeout-minutes: ${{ fromJSON(steps.limit.outputs.minutes) }}
-        run: cargo xtask ci --base "$BASE"
-      # Like the Rust cache: only main writes it.
-      - if: steps.site.outputs.runs == 'true' && github.ref == 'refs/heads/main' && steps.pnpm-cache.outputs.cache-hit != 'true'
+      - name: The rust gates, on what changed
+        timeout-minutes: ${{ fromJSON(needs.plan.outputs.rust_minutes) }}
+        run: cargo xtask ci --base "$BASE" --leg rust
+      - if: needs.plan.outputs.node == 'true' && github.ref == 'refs/heads/main' && steps.pnpm-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ${{ env.PNPM_STORE }}
           key: pnpm-${{ hashFiles('web/pnpm-lock.yaml') }}
-      - if: steps.semgrep.outputs.runs == 'true' && github.ref == 'refs/heads/main' && steps.semgrep-cache.outputs.cache-hit != 'true'
+      - if: needs.plan.outputs.semgrep == 'true' && github.ref == 'refs/heads/main' && steps.semgrep-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ~/.cache/weft-semgrep
@@ -219,3 +224,100 @@ jobs:
         with:
           path: ~/.cache/weft-ast-grep
           key: ast-grep-py${{ env.PYTHON }}-${{ hashFiles('.unslop/requirements.txt') }}
+
+  site:
+    needs: plan
+    if: needs.plan.outputs.site == 'true'
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    env:
+      BASE: ${{ needs.plan.outputs.base }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+      - name: Fetch the base commit
+        run: git fetch --no-tags --depth=1 origin "$BASE" || echo "base $BASE not fetched; every gate will run"
+      - name: Read the pinned toolchain
+        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      - run: cargo --version
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ci-site
+          save-if: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: web/.node-version
+      - name: pnpm, at the pinned version
+        run: corepack enable && echo "PNPM_STORE=$(cd web && pnpm store path)" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.PNPM_STORE }}
+          key: pnpm-${{ hashFiles('web/pnpm-lock.yaml') }}
+      - name: The marketing site gate
+        run: cargo xtask ci --base "$BASE" --leg site
+
+  dashboard:
+    needs: plan
+    if: needs.plan.outputs.dashboard == 'true'
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    env:
+      BASE: ${{ needs.plan.outputs.base }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+      - name: Fetch the base commit
+        run: git fetch --no-tags --depth=1 origin "$BASE" || echo "base $BASE not fetched; every gate will run"
+      - name: Read the pinned toolchain
+        run: echo "TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.TOOLCHAIN }}
+          key: rustup-${{ env.TOOLCHAIN }}-llvm-tools
+      - run: cargo --version
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ci-dashboard
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: web/.node-version
+      - name: pnpm, at the pinned version
+        run: corepack enable && echo "PNPM_STORE=$(cd web && pnpm store path)" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.PNPM_STORE }}
+          key: pnpm-${{ hashFiles('web/pnpm-lock.yaml') }}
+      - name: The dashboard gate
+        run: cargo xtask ci --base "$BASE" --leg dashboard
+
+  # Required check name for ruleset 30008776 (`gates` + `signed`). Always runs; fails the run when any leg failed.
+  gates:
+    if: always() && !cancelled()
+    needs: [plan, rust, site, dashboard]
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 2
+    steps:
+      - name: Every CI leg green
+        env:
+          PLAN: ${{ needs.plan.result }}
+          RUST: ${{ needs.rust.result }}
+          SITE: ${{ needs.site.result }}
+          DASHBOARD: ${{ needs.dashboard.result }}
+        run: |
+          echo "plan=$PLAN rust=$RUST site=$SITE dashboard=$DASHBOARD"
+          [ "$PLAN" = success ] || { echo "::error::plan leg $PLAN"; exit 1; }
+          [ "$RUST" = success ] || { echo "::error::rust leg $RUST"; exit 1; }
+          [ "$SITE" = success ] || [ "$SITE" = skipped ] || { echo "::error::site leg $SITE"; exit 1; }
+          [ "$DASHBOARD" = success ] || [ "$DASHBOARD" = skipped ] || { echo "::error::dashboard leg $DASHBOARD"; exit 1; }
+          echo "all CI legs green"

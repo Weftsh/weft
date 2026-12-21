@@ -921,17 +921,17 @@ that the run removes; OpenSSH needs no secret.
 
 CI minutes are a cost we keep as low as possible without lowering the bar. CI confirms; it does not discover.
 
-- One job, one runner, nine minutes for the gates (twenty for the job), nineteen when a run has both Rust tests and a
-  browser gate (the site's or the dashboard's), as a run started by hand has, which has no base and measures every
-  gated crate's coverage besides every other gate (decision 0113): either half fits in ten minutes with the runner's
-  setup, and together they no longer do (`cargo xtask gate-minutes`). Beside it on a pull request only `cla.yml`, a
+- Three legs side by side (rust, marketing site, dashboard), then a required aggregator still named `gates` so the
+  ruleset that requires `gates` and `signed` keeps working (decision 0208). The rust leg has twelve minutes when it
+  runs crate tests (`cargo xtask gate-minutes`), nine otherwise; browser legs have their own timeouts. A laptop still
+  runs every gate in one process (`cargo xtask gates` / `affected`). Beside CI on a pull request only `cla.yml`, a
   two-minute job that reads no code: whether the author signed `CLA.md` (decision 0110), and, for a change to what the
   build compiles with (a manifest, `Cargo.lock`, the toolchain, `.cargo/`), `build-time.yml`: two clean builds, about
-  eight minutes (decision 0163). The gates run in order and the first red one stops the run. Nothing
-  runs beside TLC: beside the dashboard's browser features it slowed them 2.3 times on the runner. Semgrep runs beside clippy and
-  the tests, where installing it on a cold cache costs no time (decision 0119). The browser
-  features run in three shards side by side, split scenario by scenario, each with its own control planes and stand-ins
-  (`web/dashboard/tests/shards.mjs`), and the web lint runs beside clippy and the tests as Semgrep does.
+  eight minutes (decision 0163). Nothing runs beside TLC inside the rust leg: beside the dashboard's browser features
+  it slowed them 2.3 times on the runner. Semgrep runs beside clippy and the tests, where installing it on a cold
+  cache costs no time (decision 0119). The dashboard's browser features run in three shards side by side, split
+  scenario by scenario (`web/dashboard/tests/shards.mjs`), and the web lint runs beside clippy and the tests as
+  Semgrep does. Linux jobs take `vars.WEFT_LINUX_RUNNER` when set, else `ubuntu-latest`.
 - Coverage measures only the gated crates a change has files of, last, in place of their plain test run; a change
   to `xtask/` or `.github/` measures none, so it lands apart from a change to a gated crate, which would otherwise
   be measured on top of a full run.

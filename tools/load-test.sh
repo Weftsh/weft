@@ -52,9 +52,9 @@ stop() { # <pid>...: asked to stop, then waited for (a zombie counts as gone), a
   done
 }
 
-say "building this tree as a release"
-(cd "$ROOT" && cargo build --release --locked -q -p weft-control-plane -p weft-agent -p weft-router -p weft-cli -p weft-load)
-B=$CARGO_TARGET_DIR/release
+# shellcheck source=tools/lib/prebuilt-bins.sh
+. "$ROOT/tools/lib/prebuilt-bins.sh"
+B=$(weft_release_bins --also weft-load -- weft-control-plane weft-agent weft-router weft)
 
 # The run's own folder, short enough for the agent's sockets, which apps in containers (another user) can reach.
 R=$(mktemp -d /tmp/weft-load.XXXXXX) && chmod 0755 "$R"

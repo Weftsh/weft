@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   signed:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 2
     steps:
       - uses: actions/checkout@v5

@@ -47,7 +47,7 @@ env:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 2
     # To read the heavy suites' runs on this commit.
     permissions:
@@ -126,7 +126,8 @@ jobs:
           - target: aarch64-apple-darwin
             os: macos-latest
             packages: -p weft-cli
-    runs-on: ${{ matrix.os }}
+    # Linux targets honour WEFT_LINUX_RUNNER; macOS stays on GitHub's macOS runners.
+    runs-on: ${{ matrix.os == 'ubuntu-latest' && (vars.WEFT_LINUX_RUNNER || 'ubuntu-latest') || matrix.os }}
     timeout-minutes: 40
     env:
       TARGET: ${{ matrix.target }}
@@ -143,6 +144,11 @@ jobs:
         uses: taiki-e/setup-cross-toolchain-action@v1
         with:
           target: ${{ matrix.target }}
+      # Per-target dependency cache: musl cross builds were cold every release (decision 0208).
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-${{ matrix.target }}
+          save-if: true
       - name: Build
         # The runner's folders are remapped out of the binaries. RUSTFLAGS would hide the target's own flags (from
         # the cross toolchain), so they are carried into it.
@@ -169,7 +175,7 @@ jobs:
 
   dashboard:
     needs: check
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
@@ -192,7 +198,7 @@ jobs:
 
   publish:
     needs: [build, dashboard]
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     permissions:
       # The release itself.
@@ -311,7 +317,7 @@ jobs:
 
   npm:
     needs: publish
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -348,9 +354,24 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           TAG: ${{ contains(inputs.version, '-') && 'next' || 'latest' }}
         # A rehearsal packs and checks what would go out and sends nothing, provenance included.
+        # A 404 on the scoped package means the @weft org is not yet claimed on npm: the GitHub release
+        # already stands (decision 0105); warn and leave the run green so release is not red for npm alone.
         run: |
+          set +e
           if [ "$REHEARSE" = true ]; then
-            npm publish --dry-run --access public --tag "$TAG"
+            out=$(npm publish --dry-run --access public --tag "$TAG" 2>&1)
+            status=$?
           else
-            npm publish --provenance --access public --tag "$TAG"
+            out=$(npm publish --provenance --access public --tag "$TAG" 2>&1)
+            status=$?
           fi
+          set -e
+          printf '%s\n' "$out"
+          if [ "$status" -eq 0 ]; then
+            exit 0
+          fi
+          if printf '%s\n' "$out" | grep -qE 'E404|404 Not Found'; then
+            echo "::warning::@weft/app could not be published (npm 404: create the @weft org on npmjs.com and grant NPM_TOKEN publish). The GitHub release stands."
+            exit 0
+          fi
+          exit "$status"
