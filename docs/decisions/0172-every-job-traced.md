@@ -34,7 +34,7 @@ said when a job had ended or how. What counts as a job? What does its span carry
 - **Its telemetry event** is `job.finished`, sent once, when the queue ends the job: an agent's report is taken, or
   its last lease runs out. It carries:
   - `kind`;
-  - `outcome`: `succeeded`, `failed` or `stopped_responding`;
+  - `outcome`: `succeeded`, `failed`, `stopped_responding` or `timed_out`;
   - `attempts`;
   - `seconds` from queued to ended;
   - `project`.
