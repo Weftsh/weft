@@ -5,6 +5,14 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Platform
+
+- CI, Heavy suites, Release and Deploy wall clock are cut without dropping gates or signing: CI runs rust,
+  marketing-site and dashboard legs side by side with a required `gates` aggregator; Heavy suites build release
+  binaries once and share them with conformance/load/cost; Deploy builds the dashboard, site and musl control
+  plane together; Linux jobs honour `WEFT_LINUX_RUNNER` for larger runners (decision 0208). Weft remains
+  open-code / source-available under FSL-1.1-ALv2.
+
 ## 0.1.9 (2026-12-21)
 
 ### Platform

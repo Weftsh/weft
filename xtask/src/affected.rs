@@ -174,12 +174,12 @@ impl Plan {
         semgrep: Lint::Everything,
     };
 
-    /// How many minutes CI's gates step may take: nineteen for a plan with both halves of a full run, Rust tests and a
-    /// browser gate (the site's or the dashboard's), as for a run started by hand; nine for any other. Either half fits
-    /// in ten minutes with the runner's setup, and together they no longer do (CLAUDE.md, "CI budget").
+    /// How many minutes the rust CI leg may take (decision 0208): twelve when it runs crate tests (coverage may follow),
+    /// nine otherwise. Browser legs run on their own runners with fixed timeouts, so a plan with both halves no longer
+    /// needs nineteen minutes on one machine (CLAUDE.md, "CI budget").
     pub(crate) fn gate_minutes(&self) -> u8 {
         let tests = !matches!(&self.rust, Scope::Packages(names) if names.is_empty());
-        if tests && (self.site.is_some() || self.dashboard) { 19 } else { 9 }
+        if tests { 12 } else { 9 }
     }
 }
 
@@ -220,6 +220,16 @@ pub(crate) fn needs_node(root: &Path, base: Option<&str>) -> Result<bool> {
         let plan = plan_for(&files, &[]);
         plan.site.is_some() || plan.dashboard || plan.app_sdk
     }))
+}
+
+/// Whether the plan for what changed since `base` runs the marketing site gate (a CI site leg).
+pub(crate) fn needs_site(root: &Path, base: Option<&str>) -> Result<bool> {
+    Ok(plan_since(root, base)?.site.is_some())
+}
+
+/// Whether the plan for what changed since `base` runs the dashboard gate (a CI dashboard leg).
+pub(crate) fn needs_dashboard(root: &Path, base: Option<&str>) -> Result<bool> {
+    Ok(plan_since(root, base)?.dashboard)
 }
 
 /// Whether the plan for what changed since `base` runs Semgrep, so CI installs it only then.

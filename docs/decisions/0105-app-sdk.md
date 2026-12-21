@@ -43,9 +43,11 @@ Weft's. What does an app import, what does it hold, and how does it reach people
   seconds, not the dashboard's browser suite. `specs/features/app-sdk.feature` runs an app built on it, as a real
   agent runs it, against the real control plane.
 - **Published by the release workflow, under FSL like the rest.** Each release publishes `@weft/app` at the release's
-  version, with npm's provenance, from `NPM_TOKEN`; a release without that secret fails that job and says so, and the
-  rest of the release stands. The `@weft` scope must be the maintainer's on npm before the first publish. The licence
-  is the repository's (FSL-1.1-ALv2): using it in an app is permitted use.
+  version, with npm's provenance, via **npm Trusted Publishing** (GitHub OIDC on `release.yml`, `id-token: write`,
+  npm CLI ≥ 11.5.1). No long-lived `NPM_TOKEN`. Bootstrap once: claim the `@weft` org / first-publish `@weft/app`,
+  then on npmjs.com link a Trusted Publisher to repo `Weftsh/weft`, workflow `release.yml` (package Settings →
+  Trusted Publisher, or `npm trust`). A misconfigured publisher or any other npm failure fails that job red; the
+  GitHub release already stands. The licence is the repository's (FSL-1.1-ALv2): using it in an app is permitted use.
 
 ## Consequences
 

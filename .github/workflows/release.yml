@@ -7,8 +7,10 @@
 # publishes them with the two install scripts (the CLI's, and self-hosting's) as the release v<version>. It needs the
 # WEFT_RELEASE_SIGNING_KEY secret (an Ed25519 private key, PEM) and the WEFT_RELEASE_PUBLIC_KEY variable (its raw
 # public key, hex), and refuses to start without them. Once the release is out, it publishes the app SDK, @weft/app,
-# to npm at the same version with npm's provenance (decision 0105), from the NPM_TOKEN secret: without it that job
-# fails, saying so, and the release stands. A version needs its own section in CHANGELOG.md, which becomes the
+# to npm at the same version with npm's provenance via Trusted Publishing / GitHub OIDC (decision 0105): no
+# long-lived NPM_TOKEN. Bootstrap once (claim `@weft` / first publish, then on npmjs.com link a Trusted Publisher to
+# repo Weftsh/weft, workflow release.yml). A misconfigured publisher fails that job red; the GitHub release stands.
+# A version needs its own section in CHANGELOG.md, which becomes the
 # release's notes (decision 0110): rename `## Unreleased` to `## <version> (<date>)` in a commit before starting.
 # And the commit must have passed the heavy suites a release waits on (decision 0174): run Heavy suites on it first
 # with `-f 'inputs[suites]=conformance upgrade load'`.
@@ -47,7 +49,7 @@ env:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 2
     # To read the heavy suites' runs on this commit.
     permissions:
@@ -126,7 +128,8 @@ jobs:
           - target: aarch64-apple-darwin
             os: macos-latest
             packages: -p weft-cli
-    runs-on: ${{ matrix.os }}
+    # Linux targets honour WEFT_LINUX_RUNNER; macOS stays on GitHub's macOS runners.
+    runs-on: ${{ matrix.os == 'ubuntu-latest' && (vars.WEFT_LINUX_RUNNER || 'ubuntu-latest') || matrix.os }}
     timeout-minutes: 40
     env:
       TARGET: ${{ matrix.target }}
@@ -143,6 +146,11 @@ jobs:
         uses: taiki-e/setup-cross-toolchain-action@v1
         with:
           target: ${{ matrix.target }}
+      # Per-target dependency cache: musl cross builds were cold every release (decision 0208).
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-${{ matrix.target }}
+          save-if: true
       - name: Build
         # The runner's folders are remapped out of the binaries. RUSTFLAGS would hide the target's own flags (from
         # the cross toolchain), so they are carried into it.
@@ -169,7 +177,7 @@ jobs:
 
   dashboard:
     needs: check
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
@@ -192,7 +200,7 @@ jobs:
 
   publish:
     needs: [build, dashboard]
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     permissions:
       # The release itself.
@@ -311,27 +319,37 @@ jobs:
 
   npm:
     needs: publish
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     permissions:
       contents: read
-      # npm's provenance names this workflow, signed with its identity.
+      # OIDC for npm Trusted Publishing and provenance (decision 0105). No long-lived NPM_TOKEN.
       id-token: write
     steps:
-      - name: npm's token is here
-        if: ${{ !inputs.rehearse }}
-        env:
-          NPM_TOKEN_SET: ${{ secrets.NPM_TOKEN != '' }}
-        run: |
-          [ "$NPM_TOKEN_SET" = true ] || {
-            echo "::error::the NPM_TOKEN secret is not set (an npm automation token that may publish @weft/app)"
-            exit 1
-          }
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v4
         with:
           node-version-file: web/.node-version
-          registry-url: https://registry.npmjs.org
+          # Do not set registry-url: setup-node would write
+          # //registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}, and with no token that empty
+          # auth line blocks npm's OIDC Trusted Publishing (ENEEDAUTH / E404).
+          # Do not set cache: — a poisonable npm cache must not sit on a publish job.
+      - name: npm 11.5+ for Trusted Publishing (OIDC)
+        run: |
+          npm install -g npm@11
+          v=$(npm --version)
+          echo "npm $v"
+          # Trusted Publishing needs npm >= 11.5.1.
+          lowest=$(printf '%s\n' "$v" "11.5.1" | sort -V | head -n1)
+          [ "$lowest" = "11.5.1" ] || {
+            echo "::error::npm $v is below 11.5.1 (needed for Trusted Publishing OIDC)"
+            exit 1
+          }
+          # Belt: drop any leftover _authToken so OIDC is not shadowed.
+          npmrc="${NPM_CONFIG_USERCONFIG:-$HOME/.npmrc}"
+          if [ -f "$npmrc" ]; then
+            sed -i '/_authToken/d' "$npmrc"
+          fi
       - name: pnpm, at the pinned version
         run: corepack enable
       - run: pnpm install --frozen-lockfile
@@ -345,9 +363,12 @@ jobs:
       - name: Publish @weft/app (its types made and the licence copied as it is packed)
         working-directory: web/app-sdk
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           TAG: ${{ contains(inputs.version, '-') && 'next' || 'latest' }}
-        # A rehearsal packs and checks what would go out and sends nothing, provenance included.
+        # Trusted Publishing (GitHub OIDC): npm 11.5+ exchanges the Actions identity for a short-lived
+        # publish grant. Bootstrap once on npmjs.com — claim @weft / first-publish @weft/app, then
+        # package Settings → Trusted Publisher linked to Weftsh/weft, workflow release.yml (or
+        # `npm trust`). Rehearse uses --dry-run (no publish). Any real failure (including E404) fails
+        # this job; the GitHub release already stands.
         run: |
           if [ "$REHEARSE" = true ]; then
             npm publish --dry-run --access public --tag "$TAG"

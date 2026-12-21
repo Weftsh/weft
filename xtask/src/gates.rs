@@ -1,6 +1,7 @@
 //! The gates, in the order CI runs them. The first red gate stops the run: a failure costs no more minutes
 //! than it has to. Each gate has the machine to itself (`tlc.rs` says why), but for Semgrep and the web lint, each a
-//! few seconds of one processor, which run beside clippy and the tests.
+//! few seconds of one processor, which run beside clippy and the tests. CI splits independent legs across runners
+//! (`--leg rust|site|dashboard`); a required `gates` job aggregates them (decision 0208).
 
 use std::path::Path;
 use std::process::Command;
@@ -23,13 +24,38 @@ pub(crate) enum Mode {
     Ci,
 }
 
+/// Which gates a `ci` / `affected` / `gates` run carries out. CI runs legs side by side; a laptop runs `All`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Leg {
+    /// Every gate, in order (local `gates` / `affected`, and CI without `--leg`).
+    All,
+    /// Format, static checks, clippy, tests, Semgrep, web lint, deny, TLC, app SDK, coverage.
+    Rust,
+    /// The marketing site's Playwright and Lighthouse gate alone.
+    Site,
+    /// The dashboard's Playwright gate alone.
+    Dashboard,
+}
+
+impl Leg {
+    pub(crate) fn parse(name: &str) -> Result<Self> {
+        match name {
+            "all" => Ok(Self::All),
+            "rust" => Ok(Self::Rust),
+            "site" => Ok(Self::Site),
+            "dashboard" => Ok(Self::Dashboard),
+            other => Err(format!("unknown --leg {other:?}: want all, rust, site or dashboard").into()),
+        }
+    }
+}
+
 /// Every gate on everything.
 pub(crate) fn all(root: &Path, mode: Mode) -> Result {
-    run_plan(root, mode, &Plan::EVERYTHING)
+    run_plan(root, mode, &Plan::EVERYTHING, Leg::All)
 }
 
 /// The gates on what changed since `base`. An unknown base, or a change to a global input, means everything.
-pub(crate) fn affected(root: &Path, mode: Mode, base: Option<&str>) -> Result {
+pub(crate) fn affected(root: &Path, mode: Mode, base: Option<&str>, leg: Leg) -> Result {
     let changed = match base {
         Some(base) => affected::changed_files(root, base)?,
         None => None,
@@ -38,7 +64,8 @@ pub(crate) fn affected(root: &Path, mode: Mode, base: Option<&str>) -> Result {
         Some(files) => affected::plan_for(files, &metadata::workspace_packages(root)?),
         None => Plan::EVERYTHING,
     };
-    describe(changed.as_deref(), &plan);
+    describe(changed.as_deref(), &plan, leg);
+    // Changelog and migration edits are plan-wide: every CI leg checks them so a skipped browser leg cannot hide one.
     if let Some(why) = changed.as_deref().and_then(changelog::missing) {
         return Err(why.into());
     }
@@ -48,72 +75,96 @@ pub(crate) fn affected(root: &Path, mode: Mode, base: Option<&str>) -> Result {
             return Err(edits.join("\n").into());
         }
     }
-    run_plan(root, mode, &plan)
+    run_plan(root, mode, &plan, leg)
 }
 
-fn run_plan(root: &Path, mode: Mode, plan: &Plan) -> Result {
+fn run_plan(root: &Path, mode: Mode, plan: &Plan, leg: Leg) -> Result {
     let started = Instant::now();
-    step("format", || run(root, &cargo(), &["fmt", "--all", "--check"]))?;
-    step("static checks", || static_checks(root))?;
-    step("Rust rule pack", || rule_pack::check(root, mode))?;
-    // Beside clippy and the tests, and waited for after them: seconds of one processor, and in CI the time it takes
-    // to install itself, which on its own would cost a run that much (decision 0119).
-    let semgrep = if plan.semgrep.runs() {
-        step("Semgrep, started", || semgrep::start(root, mode, &plan.semgrep))?
-    } else {
-        None
-    };
-    // The same for ESLint and Prettier, whose rule broken or file out of layout then fails before the browsers start.
-    let web_lint =
-        if plan.web_lint { step("web lint, started", || web_lint::start(root, mode))? } else { None };
-    step("clippy", || clippy(root, &plan.rust))?;
-    // On every run: a dependency goes unused when code stops using it as often as when a manifest changes.
-    step("unused dependencies", || machete(root, mode))?;
-    // The crates held to a coverage floor run their tests once, measured, in the last gate (decision 0113).
-    let measured = coverage::chosen(root, mode, &plan.measure)?;
-    let names = measured.iter().map(|c| c.name.clone()).collect();
-    let tests_started = SystemTime::now();
-    step("tests", || rust_tests::tests(root, &plan.rust.without_all(&names), mode))?;
-    if semgrep.is_some() {
-        step("Semgrep", || semgrep::finish(semgrep))?;
+    let rust = matches!(leg, Leg::All | Leg::Rust);
+    let site_leg = matches!(leg, Leg::All | Leg::Site);
+    let dashboard_leg = matches!(leg, Leg::All | Leg::Dashboard);
+    // When the rust tests just built the control plane, the dashboard reuses it (decision's CI budget). A dashboard
+    // leg alone has no such clock: `now` forces its own build.
+    let mut tests_started = SystemTime::now();
+
+    if rust {
+        step("format", || run(root, &cargo(), &["fmt", "--all", "--check"]))?;
+        step("static checks", || static_checks(root))?;
+        step("Rust rule pack", || rule_pack::check(root, mode))?;
+        // Beside clippy and the tests, and waited for after them: seconds of one processor, and in CI the time it takes
+        // to install itself, which on its own would cost a run that much (decision 0119).
+        let semgrep = if plan.semgrep.runs() {
+            step("Semgrep, started", || semgrep::start(root, mode, &plan.semgrep))?
+        } else {
+            None
+        };
+        // The same for ESLint and Prettier, whose rule broken or file out of layout then fails before the browsers start.
+        let web_lint =
+            if plan.web_lint { step("web lint, started", || web_lint::start(root, mode))? } else { None };
+        step("clippy", || clippy(root, &plan.rust))?;
+        // On every run: a dependency goes unused when code stops using it as often as when a manifest changes.
+        step("unused dependencies", || machete(root, mode))?;
+        // The crates held to a coverage floor run their tests once, measured, in the last gate (decision 0113).
+        let measured = coverage::chosen(root, mode, &plan.measure)?;
+        let names = measured.iter().map(|c| c.name.clone()).collect();
+        tests_started = SystemTime::now();
+        step("tests", || rust_tests::tests(root, &plan.rust.without_all(&names), mode))?;
+        if semgrep.is_some() {
+            step("Semgrep", || semgrep::finish(semgrep))?;
+        }
+        if web_lint.is_some() {
+            step("web lint", || web_lint::finish(web_lint))?;
+        }
+        if plan.deny {
+            step("licences, advisories, bans", || deny(root, mode))?;
+        }
+        // On a machine of its own: beside the browser features, TLC slowed them 2.3 times on CI's runner.
+        if plan.specs.runs() {
+            step("TLA+ specs", || tlc::check(root, mode, &plan.specs))?;
+        }
+        if plan.app_sdk {
+            step("app SDK", || app_sdk::gate(root, mode))?;
+        }
+        // Last on the rust leg: in CI it builds the workspace's crates again, instrumented.
+        if !measured.is_empty() {
+            step("coverage", || coverage::gate(root, mode, &measured))?;
+        }
     }
-    if web_lint.is_some() {
-        step("web lint", || web_lint::finish(web_lint))?;
+
+    if site_leg {
+        if let Some(pages) = &plan.site {
+            step("marketing site", || site::gate(root, mode, pages))?;
+        } else if leg == Leg::Site {
+            println!("  skipped: marketing site inputs unchanged");
+        }
     }
-    if plan.deny {
-        step("licences, advisories, bans", || deny(root, mode))?;
-    }
-    // On a machine of its own: beside the browser features, TLC slowed them 2.3 times on CI's runner.
-    if plan.specs.runs() {
-        step("TLA+ specs", || tlc::check(root, mode, &plan.specs))?;
-    }
-    if plan.app_sdk {
-        step("app SDK", || app_sdk::gate(root, mode))?;
-    }
-    if let Some(pages) = &plan.site {
-        step("marketing site", || site::gate(root, mode, pages))?;
-    }
-    if plan.dashboard {
-        step("dashboard", || dashboard::gate(root, mode, tests_started))?;
-    }
-    // Last: in CI it builds the workspace's crates again, instrumented, in the run's own target directory.
-    if !measured.is_empty() {
-        step("coverage", || coverage::gate(root, mode, &measured))?;
+    if dashboard_leg {
+        if plan.dashboard {
+            step("dashboard", || dashboard::gate(root, mode, tests_started))?;
+        } else if leg == Leg::Dashboard {
+            println!("  skipped: dashboard inputs unchanged");
+        }
     }
     println!("\nall gates green in {:.1}s", started.elapsed().as_secs_f64());
     Ok(())
 }
 
-fn describe(changed: Option<&[String]>, plan: &Plan) {
+fn describe(changed: Option<&[String]>, plan: &Plan, leg: Leg) {
+    let leg_name = match leg {
+        Leg::All => "all",
+        Leg::Rust => "rust",
+        Leg::Site => "site",
+        Leg::Dashboard => "dashboard",
+    };
     match changed {
-        None => println!("plan: everything (no base commit to compare against)"),
+        None => println!("plan: everything (no base commit to compare against); leg {leg_name}"),
         Some(files) => {
             let rust = match &plan.rust {
                 Scope::Everything | Scope::AllBut(_) => "every crate (a global input changed)".to_owned(),
                 Scope::Packages(names) if names.is_empty() => "no crate".to_owned(),
                 Scope::Packages(names) => names.iter().cloned().collect::<Vec<_>>().join(", "),
             };
-            println!("plan: {} changed file(s); clippy and tests on {rust}", files.len());
+            println!("plan: {} changed file(s); clippy and tests on {rust}; leg {leg_name}", files.len());
             println!(
                 "      Semgrep: {}; cargo-deny: {}; TLA+: {}; web lint: {}; app SDK: {}; marketing site: {}; \
                  dashboard: {}",

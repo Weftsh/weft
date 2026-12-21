@@ -45,7 +45,7 @@ jobs:
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.head_branch == 'main' &&
        (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch'))
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.WEFT_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
@@ -57,7 +57,8 @@ jobs:
         run: git log -1 --format='%H %s'
 
       # Started by hand, a deploy is not tied to a CI run that passed (a workflow_run deploy is), so the commit
-      # being deployed must have a completed CI run on main that succeeded.
+      # being deployed must have a completed CI run on main that succeeded. The gates aggregator job is still named
+      # `gates` after the parallel-leg split (decision 0208).
       - name: Started by hand, only a commit CI passed on main
         id: ci_gate
         if: github.event_name == 'workflow_dispatch'
@@ -90,28 +91,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
         working-directory: web
 
-      - name: The dashboard (web/dashboard, a static export the control plane serves)
-        run: pnpm --dir dashboard run build
-        working-directory: web
-
-      - name: The marketing site (web/site), pointed at app.weft.sh
-        env:
-          PUBLIC_SIGN_IN_URL: https://app.weft.sh/v1/auth/github
-          PUBLIC_REPORT_URL: https://app.weft.sh/report
-          PUBLIC_POSTHOG_KEY: ${{ secrets.WEFT_POSTHOG_KEY }}
-          PUBLIC_POSTHOG_HOST: https://us.i.posthog.com
-        # pnpm runs from web/, whose package.json pins its version (as release.yml's dashboard job does): from the
-        # repo's root, `pnpm --dir site` looked for ./site, which does not exist (Deploy run 50524990188 failed here).
-        working-directory: web
-        run: |
-          [ -n "$PUBLIC_POSTHOG_KEY" ] || { echo "::error::the WEFT_POSTHOG_KEY secret is not set"; exit 1; }
-          # Refuse a malformed WEFT_POSTHOG_KEY before it can bake into site/dist/_astro/*.js (401 too_long).
-          bash ../.github/deploy/posthog-key.sh validate "$PUBLIC_POSTHOG_KEY"
-          pnpm --dir site run build
-          grep -q 'https://app.weft.sh/v1/auth/github' site/dist/index.html
-          grep -q 'https://app.weft.sh/report' site/dist/index.html
-          bash ../.github/deploy/posthog-key.sh check-bundle site/dist/_astro
-
       - name: The toolchain pinned in rust-toolchain.toml, for the target
         run: rustup show active-toolchain && rustup target add "$TARGET"
       - uses: taiki-e/setup-cross-toolchain-action@v1
@@ -119,14 +98,61 @@ jobs:
           target: x86_64-unknown-linux-musl
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: deploy
+          shared-key: deploy-musl
           cache-targets: "false"
-      - name: The control plane, as Release builds it
+
+      # Dashboard, marketing site and musl control plane side by side (decision 0208): each was serial before.
+      - name: Dashboard, site and control plane, side by side
+        env:
+          PUBLIC_SIGN_IN_URL: https://app.weft.sh/v1/auth/github
+          PUBLIC_REPORT_URL: https://app.weft.sh/report
+          PUBLIC_POSTHOG_KEY: ${{ secrets.WEFT_POSTHOG_KEY }}
+          PUBLIC_POSTHOG_HOST: https://us.i.posthog.com
         run: |
-          target_flags="CARGO_TARGET_$(echo "$TARGET" | tr 'a-z-' 'A-Z_')_RUSTFLAGS"
-          export RUSTFLAGS="${!target_flags:-} --remap-path-prefix=$GITHUB_WORKSPACE=/weft --remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$HOME/.rustup=/rustup"
-          cargo build --release --locked --target "$TARGET" -p weft-control-plane
-          file "target/$TARGET/release/weft-control-plane"
+          set -euo pipefail
+          [ -n "$PUBLIC_POSTHOG_KEY" ] || { echo "::error::the WEFT_POSTHOG_KEY secret is not set"; exit 1; }
+          bash .github/deploy/posthog-key.sh validate "$PUBLIC_POSTHOG_KEY"
+
+          log=$RUNNER_TEMP/deploy-build
+          mkdir -p "$log"
+
+          (
+            cd web
+            pnpm --dir dashboard run build
+          ) >"$log/dashboard.log" 2>&1 &
+          dash=$!
+
+          (
+            cd web
+            pnpm --dir site run build
+            grep -q 'https://app.weft.sh/v1/auth/github' site/dist/index.html
+            grep -q 'https://app.weft.sh/report' site/dist/index.html
+            bash ../.github/deploy/posthog-key.sh check-bundle site/dist/_astro
+          ) >"$log/site.log" 2>&1 &
+          site=$!
+
+          (
+            target_flags="CARGO_TARGET_$(echo "$TARGET" | tr 'a-z-' 'A-Z_')_RUSTFLAGS"
+            export RUSTFLAGS="${!target_flags:-} --remap-path-prefix=$GITHUB_WORKSPACE=/weft --remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$HOME/.rustup=/rustup"
+            cargo build --release --locked --target "$TARGET" -p weft-control-plane
+            file "target/$TARGET/release/weft-control-plane"
+          ) >"$log/rust.log" 2>&1 &
+          rust=$!
+
+          status=0
+          for name_pid in "dashboard:$dash" "site:$site" "rust:$rust"; do
+            name=${name_pid%%:*}
+            pid=${name_pid##*:}
+            if ! wait "$pid"; then
+              echo "::error::$name build failed"
+              cat "$log/$name.log" || true
+              status=1
+            else
+              echo "$name build ok"
+              tail -n 20 "$log/$name.log" || true
+            fi
+          done
+          exit "$status"
 
       - name: Pack what is deployed
         run: |
