@@ -17,7 +17,7 @@ use weft_contracts::{CallServer, Calls};
 use crate::calls::{Caller, Decided};
 use crate::hop::peer_key;
 use crate::names::{HOP_CALLER, HOP_PROTO, HOP_VISITOR};
-use crate::proxy::{self, Via, plain as text};
+use crate::proxy::{self, plain as text};
 use crate::state::RouterState;
 
 /// The server whose router brought a call over the channel, as the key it proved itself with names it.
@@ -62,7 +62,7 @@ pub(crate) async fn send(
     let path = request.uri().path_and_query().map_or("/", |path| path.as_str()).to_owned();
     let asked = crate::entry::asked_host(request.headers());
     let asked = asked.map_or_else(|| target.to_owned(), |host| host.to_string());
-    proxy::forward(Via::Crossing(sender), &path, (&asked, true), None, request, ()).await
+    proxy::crossing(sender, &path, &asked, request).await
 }
 
 /// The server running the app served at `host`, and the key its router must prove itself with.

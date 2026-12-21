@@ -586,6 +586,15 @@ was not is in the project's logs from the process `access`, a line a minute for 
 (`allowed octocat (GitHub) from 203.0.113.9 at feature-login--shop.preview.weft.sh: 14 requests`), and never a path:
 `weft logs shop`, its MCP tool and the dashboard show them with the app's own lines.
 
+What else a request says of its visitor is the router's word too. The address that asked is in `x-forwarded-for`,
+`x-real-ip` and `x-vercel-forwarded-for`, the host, scheme and port in `x-forwarded-host`, `x-forwarded-proto` and
+`x-forwarded-port`, each in place of whatever the visitor wrote there. Headers only a platform or a proxy would say
+reach your app from nobody else: Vercel's (`x-vercel-ip-country` and the rest, which Weft does not set, as it does not
+know where an address is), Next.js's own `x-middleware-*`, `forwarded`, any other `x-forwarded-*` unless a proxy the
+server trusts sent it (`WEFT_TRUSTED_PROXIES`), and Cloudflare's `cf-*` unless Cloudflare did. Nor does a build's route
+or middleware ever see a bypass token, a share link or a visitor's sign-in. A connection switches to a WebSocket and to
+no other protocol, and a request that names no host, or two, is refused with a 400.
+
 ## Freezing idle apps
 
 A preview nobody has opened for 15 minutes is frozen, so one small server holds many; production stays on

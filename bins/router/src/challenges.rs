@@ -14,7 +14,6 @@ use axum::response::{IntoResponse, Response};
 use crate::https::Secure;
 use crate::moving;
 use crate::names::CHALLENGE_SENT_ON;
-use crate::proxy::Via;
 use crate::state::RouterState;
 
 /// Where an ACME authority asks for its HTTP-01 answers.
@@ -45,7 +44,7 @@ pub(crate) async fn asked_there(
         asked = asked.header(CHALLENGE_SENT_ON, "1");
     }
     let asked = asked.body(Body::empty()).map_err(|error| error.to_string())?;
-    Ok(moving::send_on(Via::Router(sender), host, asked).await)
+    Ok(moving::send_on(sender, host, asked).await)
 }
 
 /// The answer, when the request is a challenge or plain HTTP for a host with a certificate; else the request back.

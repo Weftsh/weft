@@ -180,7 +180,7 @@ fn keeps_weft_cookies_and_the_bypass_header_from_the_app() {
         "theme=dark; weft_preview=g~v; weft_pending=v; weft_bypass=t; id=1".parse().unwrap(),
     );
     headers.insert("x-weft-protection-bypass", "wbt_x".parse().unwrap());
-    crate::preview::strip_credentials(&mut headers);
+    crate::admitted::strip_credentials(&mut headers);
     assert_eq!(headers["cookie"], "theme=dark; id=1");
     assert!(headers.get("x-weft-protection-bypass").is_none());
 }

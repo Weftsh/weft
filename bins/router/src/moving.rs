@@ -16,9 +16,10 @@ use axum::response::Response;
 use weft_contracts::{HostRoute, RouteMove};
 
 use crate::firewall::Visitor;
+use crate::forward::Sender;
 use crate::https::Secure;
 use crate::load::{InFlight, Matched};
-use crate::proxy::{self, Via, plain as text};
+use crate::proxy::{self, plain as text};
 use crate::serve;
 use crate::state::RouterState;
 use crate::waking;
@@ -144,12 +145,12 @@ pub(crate) async fn challenge(state: &RouterState, to: IpAddr, host: &str, path:
     }
 }
 
-/// `request` sent on `via` whole, with who sent it.
-pub(crate) async fn send_on(via: Via<'_>, host: &str, request: Request) -> Response {
+/// `request` sent on `sender` whole, with who sent it.
+pub(crate) async fn send_on(sender: Sender, host: &str, request: Request) -> Response {
     let visitor = request.extensions().get::<Visitor>().map(|visitor| visitor.0);
     let secure = request.extensions().get::<Secure>().is_some();
     let path = request.uri().path_and_query().map_or_else(|| "/".to_owned(), ToString::to_string);
-    proxy::forward(via, &path, (host, secure), visitor, request, ()).await
+    proxy::to_router(sender, &path, (host, secure), visitor, request).await
 }
 
 fn not_here(host: &str) -> Response {

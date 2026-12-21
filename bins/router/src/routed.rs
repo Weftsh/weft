@@ -1,12 +1,11 @@
 //! A build routed by its `vercel.json` (or `platform.json`): its redirects, then its files, then its rewrites, and
 //! its functions in `api/` where it has any (decision 0135), in the order Vercel tries them (`RouteTable`).
 
-use axum::extract::Request;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use weft_domain::{RouteOutcome, RouteRequest, merge_query};
 
-use crate::names::FUNCTION_HEADER;
+use crate::admitted::Admitted;
 use crate::proxy::plain as text;
 use crate::serve::Target;
 use crate::state::Compiled;
@@ -15,16 +14,10 @@ use crate::state::Compiled;
 pub(crate) async fn answer(
     target: &Target<'_>,
     compiled: &Compiled,
-    mut request: Request,
+    request: Admitted,
 ) -> (Response, Vec<(String, String)>) {
-    // Only the router names a function to the host: a visitor's own is always taken off first.
-    request.headers_mut().remove(FUNCTION_HEADER);
-    let (uri, headers) = (request.uri().clone(), request.headers().clone());
-    let request_headers: Vec<(String, String)> = headers
-        .iter()
-        .map(|(k, v)| (k.as_str().to_owned(), String::from_utf8_lossy(v.as_bytes()).into_owned()))
-        .collect();
-    let cookies = crate::cookies::readable(&headers);
+    let uri = request.uri().clone();
+    let (request_headers, cookies) = (request.readable(), crate::cookies::readable(request.headers()));
     let query = parse_query(uri.query().unwrap_or(""));
     let route_request = RouteRequest {
         path: uri.path(),

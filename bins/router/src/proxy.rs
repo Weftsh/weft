@@ -6,7 +6,7 @@ use std::net::IpAddr;
 
 use axum::body::Body;
 use axum::extract::Request;
-use axum::http::header::{self, HeaderMap, HeaderName, HeaderValue};
+use axum::http::header::{self, HeaderMap, HeaderValue};
 use axum::http::{StatusCode, Uri, Version};
 use axum::response::{IntoResponse, Response};
 use http_body_util::BodyExt;
@@ -15,7 +15,10 @@ use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::{TokioExecutor, TokioIo};
 
+use crate::admitted::Admitted;
 use crate::entry::{self, WebSocket, off_the_connection};
+use crate::forward::Sender;
+use crate::names::{FORWARDED_FOR, FORWARDED_HOST, FORWARDED_PROTO};
 use crate::opening::Paced;
 
 /// One connection pool for every app on the server.
@@ -31,15 +34,15 @@ pub(crate) fn client() -> AppClient {
 }
 
 /// Where a request goes on to.
-pub(crate) enum Via<'a> {
+enum Via<'a> {
     /// The app on this server at `127.0.0.1:<port>`.
     App(&'a AppClient, &'a str),
     /// Another of the team's routers, the one the app moved to (decision 0071), connected. It is sent the
     /// request whole, sign-in cookies and all: who may open the app is for that router to decide.
-    Router(crate::forward::Sender),
+    Router(Sender),
     /// The router of another of the team's servers, over the channel between them, for a call to an app it runs
     /// (decision 0167), connected.
-    Crossing(crate::forward::Sender),
+    Crossing(Sender),
 }
 
 /// What `forward` holds while an answer is on its way, told when the answer has started to come back.
@@ -57,18 +60,67 @@ impl<Awake: Send + 'static> Held for (Option<Awake>, crate::load::InFlight) {
     }
 }
 
-/// Sends `request` on `via` for `path_and_query`, keeping the visitor's `Host` and saying who asked, and whether
-/// over HTTPS, in the `X-Forwarded-*` headers. `held` is kept until the answer has gone back, or, for a WebSocket,
-/// until the socket closes: the replica counts as busy and the app is not frozen while it is in use.
-pub(crate) async fn forward<H: Held>(
-    via: Via<'_>,
+/// Sends `request`, let in, to its app at `upstream`, for `path_and_query`: the one way a request reaches an app, so
+/// none does with what is Weft's or a visitor's to keep on it (`admitted`). `held` is kept until the answer has gone
+/// back, or, for a WebSocket, until the socket closes: the replica counts as busy and the app is not frozen while it is
+/// in use.
+pub(crate) async fn to_app<H: Held>(
+    (client, upstream): (&AppClient, &str),
+    path_and_query: &str,
+    host: &str,
+    request: Admitted,
+    held: H,
+) -> Response {
+    forward(Via::App(client, upstream), path_and_query, host, request.into_request(), held).await
+}
+
+/// Sends a visitor's `request` on whole to the router its app moved to, saying who asked, and whether over HTTPS, in
+/// the `X-Forwarded-*` headers.
+pub(crate) async fn to_router(
+    sender: Sender,
     path_and_query: &str,
     (host, secure): (&str, bool),
     visitor: Option<IpAddr>,
+    mut request: Request,
+) -> Response {
+    say_forwarded(request.headers_mut(), (host, secure), visitor);
+    forward(Via::Router(sender), path_and_query, host, request, ()).await
+}
+
+/// Sends an app's call, `request`, to the router of the server the app it calls runs on.
+pub(crate) async fn crossing(
+    sender: Sender,
+    path_and_query: &str,
+    host: &str,
+    mut request: Request,
+) -> Response {
+    say_forwarded(request.headers_mut(), (host, true), None);
+    forward(Via::Crossing(sender), path_and_query, host, request, ()).await
+}
+
+/// Says in `headers` what was asked and how, and by whom: only the address the router decided on, whatever the visitor
+/// wrote there (decision 0056).
+fn say_forwarded(headers: &mut HeaderMap, (host, secure): (&str, bool), visitor: Option<IpAddr>) {
+    let forwarded = [
+        (FORWARDED_HOST, Some(host.to_owned())),
+        (FORWARDED_PROTO, Some(if secure { "https" } else { "http" }.to_owned())),
+        (FORWARDED_FOR, visitor.map(|address| address.to_string())),
+    ];
+    for (name, value) in forwarded {
+        if let Some(value) = value.and_then(|value| HeaderValue::try_from(value).ok()) {
+            headers.insert(name, value);
+        }
+    }
+}
+
+/// Sends `request` on `via` for `path_and_query`, keeping the visitor's `Host`, and brings its answer back.
+async fn forward<H: Held>(
+    via: Via<'_>,
+    path_and_query: &str,
+    host: &str,
     request: Request,
     held: H,
 ) -> Response {
-    let to_app = matches!(via, Via::App(..));
     let (whom, said) = match &via {
         Via::App(..) => ("its app", "This app is not answering. It may be restarting: try again."),
         Via::Router(_) => (
@@ -97,24 +149,10 @@ pub(crate) async fn forward<H: Held>(
     parts.uri = uri;
     // What the visitor's connection asked for is off already (`entry`); nothing the build put there is the router's.
     off_the_connection(&mut parts.headers, |_| true);
-    if to_app {
-        crate::preview::strip_credentials(&mut parts.headers);
-    }
     // A request a visitor made names its host already; HTTP/1.1 needs it in one of the router's own too.
     parts.headers.entry(header::HOST).or_insert(host_header);
     if websocket {
         switch_to_a_websocket(&mut parts.headers);
-    }
-    let forwarded = [
-        ("x-forwarded-host", Some(host.to_owned())),
-        ("x-forwarded-proto", Some(if secure { "https" } else { "http" }.to_owned())),
-        // Only the address the router decided on: whatever the visitor wrote here is replaced (decision 0056).
-        ("x-forwarded-for", visitor.map(|address| address.to_string())),
-    ];
-    for (name, value) in forwarded {
-        if let Some(value) = value.and_then(|v| HeaderValue::from_str(&v).ok()) {
-            parts.headers.insert(HeaderName::from_static(name), value);
-        }
     }
     let request = Request::from_parts(parts, body);
     let answered = match via {
