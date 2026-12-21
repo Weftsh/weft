@@ -2,14 +2,24 @@
 //! version and holds the `site` and `dashboard` packages. From the repo's root, corepack takes its own default
 //! pnpm, and `pnpm --dir site` looks for `./site`, which is not there: Deploy run 50524990188 failed that way.
 //! So every step whose `run:` invokes pnpm sets `working-directory: web` (or a folder under it), or changes
-//! into `web/` itself before its first pnpm command.
+//! into `web/` itself before its first pnpm command. Also holds the CI `rust` job timeout above the gates-step
+//! budget so a full-workspace run that finishes every gate cannot still flake-timeout (run 50892613474).
 
 use std::path::Path;
 
 /// Where the workflows are.
 pub(crate) const DIR: &str = ".github/workflows";
 
+const CI_YML: &str = "ci.yml";
+
 const WHY: &str = "runs pnpm outside web/: set `working-directory: web` on the step (or a folder under web/), or `cd web` before pnpm, so pnpm is the version web/package.json pins and `--dir site`/`--dir dashboard` resolve under web/";
+
+/// Floor for `Plan::EVERYTHING.gate_minutes()` on `ubuntu-latest` (and `WEFT_LINUX_RUNNER`): a ~12-minute
+/// full-workspace rust leg must not sit against a 12-minute step cap.
+pub(crate) const RUST_STEP_MINUTES_FLOOR: u8 = 18;
+
+/// Minutes the `rust` job must keep beyond the gates-step budget for checkout, toolchain and cache setup/save.
+pub(crate) const RUST_JOB_HEADROOM_MINUTES: u8 = 5;
 
 /// What is wrong with the workflows in `DIR`.
 pub(crate) fn shape(root: &Path) -> Vec<String> {
@@ -34,8 +44,71 @@ pub(crate) fn shape(root: &Path) -> Vec<String> {
         found.extend(
             problems(text).into_iter().map(|(line, problem)| format!("{DIR}/{name}:{line}: {problem}")),
         );
+        if name == CI_YML {
+            found.extend(rust_timeout_budget(text));
+        }
+    }
+    if files.iter().all(|(name, _)| name != CI_YML) {
+        found.push(format!("{DIR}/{CI_YML} is missing: the rust job timeout budget cannot be checked"));
     }
     found
+}
+
+/// Whether `ci.yml`'s `rust` job timeout stays above the gates-step budget with setup headroom, and the default
+/// step budget itself stays high enough that a ~12-minute full-workspace run cannot flake-timeout.
+pub(crate) fn rust_timeout_budget(ci_yml: &str) -> Vec<String> {
+    let step = crate::affected::Plan::EVERYTHING.gate_minutes();
+    let mut found = Vec::new();
+    if step < RUST_STEP_MINUTES_FLOOR {
+        found.push(format!(
+            "{DIR}/{CI_YML}: Plan::EVERYTHING.gate_minutes() is {step}; need at least {RUST_STEP_MINUTES_FLOOR} so a ~12-minute full-workspace rust leg cannot flake-timeout on ubuntu-latest (run 50892613474)"
+        ));
+    }
+    let Some(job) = rust_job_timeout_minutes(ci_yml) else {
+        found.push(format!(
+            "{DIR}/{CI_YML}: the rust job has no numeric timeout-minutes; need at least {} (step budget {step} + {RUST_JOB_HEADROOM_MINUTES} for checkout/toolchain/caches)",
+            step.saturating_add(RUST_JOB_HEADROOM_MINUTES)
+        ));
+        return found;
+    };
+    let need = step.saturating_add(RUST_JOB_HEADROOM_MINUTES);
+    if job < need {
+        found.push(format!(
+            "{DIR}/{CI_YML}: the rust job timeout-minutes is {job}; need at least {need} (gates step {step} + {RUST_JOB_HEADROOM_MINUTES} for checkout/toolchain/caches; run 50892613474)"
+        ));
+    }
+    found
+}
+
+/// The `rust` job's own `timeout-minutes` in `ci.yml` (not a step's), when it is a plain number.
+pub(crate) fn rust_job_timeout_minutes(text: &str) -> Option<u8> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut at = 0;
+    while let Some(line) = lines.get(at) {
+        at += 1;
+        if *line != "  rust:" {
+            continue;
+        }
+        while let Some(next) = lines.get(at) {
+            let trimmed = next.trim();
+            if !trimmed.is_empty() && indent(next) <= 2 && *next != "  rust:" {
+                break;
+            }
+            at += 1;
+            if trimmed.is_empty() || trimmed.starts_with('#') {
+                continue;
+            }
+            if indent(next) == 4 && trimmed.starts_with("timeout-minutes:") {
+                let value = trimmed.split_once(':')?.1.trim();
+                return value.parse().ok();
+            }
+            if indent(next) == 4 && trimmed == "steps:" {
+                break;
+            }
+        }
+        return None;
+    }
+    None
 }
 
 /// A workflow step: the line it starts on, its `working-directory`, and its `run:` script.
