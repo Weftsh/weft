@@ -123,6 +123,16 @@ impl<S: EnvStore, X: Sealer + ?Sized, C: Clock + ?Sized> EnvVars<'_, S, X, C> {
         Ok(self.store.unset(project, &EnvName::parse(name)?).await?)
     }
 
+    /// Removes `name` from one environment only; whether that environment had it.
+    pub async fn unset_target(
+        &self,
+        project: &ProjectId,
+        name: &str,
+        target: EnvTarget,
+    ) -> Result<bool, EnvVarError> {
+        Ok(self.store.unset_target(project, &EnvName::parse(name)?, target).await?)
+    }
+
     /// Whether `unset` would remove anything, refused for whatever `unset` would be, and nothing removed.
     pub async fn would_unset(&self, project: &ProjectId, name: &str) -> Result<bool, EnvVarError> {
         Ok(!self.targets_of(project, &EnvName::parse(name)?).await?.is_empty())

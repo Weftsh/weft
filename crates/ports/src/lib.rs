@@ -46,6 +46,7 @@ pub mod jobs;
 pub mod keyed;
 pub mod logs;
 pub mod mailer;
+pub mod marketplace;
 pub mod metrics;
 pub mod moves;
 pub mod networks;
@@ -116,6 +117,7 @@ pub use logs::{
     NewLogLine,
 };
 pub use mailer::{Mailer, MailerError};
+pub use marketplace::{MarketplaceStore, MarketplaceStoreError};
 pub use metrics::{KEPT_METRIC_MINUTES, MINUTE_MS, MetricRow, MetricStore, MetricStoreError};
 pub use moves::MoveStore;
 pub use networks::{NetworkStore, NetworkStoreError};

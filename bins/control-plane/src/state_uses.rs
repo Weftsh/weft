@@ -138,6 +138,18 @@ impl<S: Stores> AppState<S> {
         weft_application::Networks { networks: &self.networks, projects: &self.projects }
     }
 
+    /// Marketplace services (decision 0214).
+    pub fn marketplace(&self) -> weft_application::TeamMarketplace<'_, S::Marketplace, S::Projects, S::Env> {
+        weft_application::Marketplace {
+            services: &self.marketplace,
+            projects: &self.projects,
+            env: &self.env,
+            sealer: &*self.sealer,
+            clock: &*self.clock,
+            ids: &*self.ids,
+        }
+    }
+
     pub fn bypass(&self) -> Bypass<'_, S::Bypass, dyn Tokens, dyn Ids, dyn Clock> {
         Bypass { store: &self.bypass_tokens, tokens: &*self.tokens, ids: &*self.ids, clock: &*self.clock }
     }

@@ -1,6 +1,12 @@
 // Generated from weft_contracts::OPERATIONS: do not edit. After changing an operation, run
 // `WEFT_WRITE=1 cargo nextest run -p weft-contracts typescript` (a test fails until you do).
 
+import {
+  MARKETPLACE_OPERATIONS,
+  MARKETPLACE_ROUTES,
+  type MarketplaceInputs,
+} from "./marketplace-operations.ts";
+
 export type Method = "GET" | "POST" | "PUT" | "DELETE";
 
 export interface InputSpec {
@@ -19,7 +25,7 @@ export interface OperationSpec {
 }
 
 /** What each operation takes: a path placeholder, a body field, or a query parameter. */
-export interface Inputs {
+export interface Inputs extends MarketplaceInputs {
   "abuse.list": Record<string, never>;
   "abuse.takedown": { project: string; reason: string };
   "abuse.restore": { project: string };
@@ -253,6 +259,7 @@ export const ROUTES: { readonly [Id in SessionOperationId]: readonly [Method, st
   "alerts.remove": ["DELETE", "/v1/alerts/{address}"],
   "alerts.settings.get": ["GET", "/v1/alerts/settings"],
   "alerts.settings.update": ["PUT", "/v1/alerts/settings", "downtime_alert_delay_seconds?", "pause_alerts_during_deploy?"],
+  ...MARKETPLACE_ROUTES,
 };
 
 export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
@@ -370,4 +377,5 @@ export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
   "alerts.remove": { id: "alerts.remove", method: "DELETE", path: "/v1/alerts/{address}", summary: "Stop mailing the team's alerts to an address, at once", inputs: [{ name: "address", summary: "The email address, from `weft alerts`", required: true, flag: false }] },
   "alerts.settings.get": { id: "alerts.settings.get", method: "GET", path: "/v1/alerts/settings", summary: "Show the team's defaults for production uptime mail: how long downtime waits before a mail, and whether deploys pause those mails", inputs: [] },
   "alerts.settings.update": { id: "alerts.settings.update", method: "PUT", path: "/v1/alerts/settings", summary: "Change the team's defaults for production uptime mail (projects may override each)", inputs: [{ name: "downtime_alert_delay_seconds", summary: "Continuous downtime before a production-down mail, in seconds (60–3600; default 300)", required: false, flag: false }, { name: "pause_alerts_during_deploy", summary: "Whether deploys and promotions pause uptime mail: on or off (default on)", required: false, flag: false }] },
+  ...MARKETPLACE_OPERATIONS,
 };

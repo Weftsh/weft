@@ -33,6 +33,7 @@ mod catalog_firewall;
 mod catalog_github;
 mod catalog_jobs;
 mod catalog_logs;
+mod catalog_marketplace;
 mod catalog_members;
 mod catalog_networks;
 mod catalog_projects;
@@ -64,6 +65,7 @@ pub mod jobs;
 mod jwt;
 pub mod keyless_mcp;
 pub mod logs;
+pub mod marketplace;
 pub mod mcp;
 pub mod mcp_annotations;
 pub mod members;
@@ -160,6 +162,11 @@ pub use identity::{
 pub use import::{ImportReport, ImportVercel};
 pub use jobs::{EnqueueJob, JobList, JobView, LastDeliveryView};
 pub use logs::{ACCESS_LOG_DIR, ACCESS_PROCESS, AgentLogLine, LogBatch, LogLineView, LogView};
+pub use marketplace::{
+    LinkMarketplaceService, MarketplaceBackupConfigBody, MarketplaceBackupView, MarketplaceCatalogItem,
+    MarketplaceServiceDeleted, MarketplaceServiceView, ProvisionMarketplaceService,
+    RestoreMarketplaceService,
+};
 pub use members::{AddMember, MemberAdded, MemberList, MemberRemoved, MemberView, WhoAmI};
 pub use metrics::{AgentMinute, MetricBatch, MetricsView, MinuteView, RouterMinute};
 pub use moves::{MoveView, ServerDrained, ServerUndrained};
