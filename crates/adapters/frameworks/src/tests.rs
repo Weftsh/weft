@@ -244,7 +244,7 @@ fn warns_of_a_node_version_nobody_can_read_and_asks_for_none() {
     let preset = detect(&[("package.json", r#"{"engines":{"node":"banana"}}"#)]);
     assert_eq!(preset.build.toolchain_ask.and_then(|ask| ask.node), None);
     let warning = preset.warnings.iter().find(|w| w.key == "engines.node").expect("a warning");
-    assert!(warning.message.contains("so the newest LTS release of Node is used"), "{}", warning.message);
+    assert!(warning.message.contains("so Node 22 LTS is used"), "{}", warning.message);
 }
 
 #[test]

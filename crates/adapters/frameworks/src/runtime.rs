@@ -10,8 +10,9 @@ use weft_ports::RepoFiles;
 use crate::manager::{Found, Manager};
 use crate::package::Package;
 
-/// The ask, and a warning for a version nobody could read (the newest LTS release is used then). `manager` is what
-/// detection found.
+/// The ask, and a warning for a version nobody could read (Node 22 LTS is used then). `manager` is what detection
+/// found. Precedence when a project sets no override: `engines.node`, else `.nvmrc`, else `.node-version`, else
+/// Node 22 LTS.
 pub(crate) fn ask(
     package: &Package,
     manager: &Found,
@@ -29,7 +30,7 @@ pub(crate) fn ask(
         Ok(ask) => Some(ask),
         Err(error) => {
             let file = if from == "engines.node" { ConfigKind::Detected.file() } else { from };
-            let message = format!("{error}, so the newest LTS release of Node is used");
+            let message = format!("{error}, so Node 22 LTS is used");
             warning = Some(ConfigWarning { file: file.to_owned(), key: from.to_owned(), message });
             None
         }

@@ -119,6 +119,7 @@ pub(crate) fn names(provided: &Provided) -> Vec<&str> {
 }
 
 pub fn provides_the_newest_lts_node_with_npm_when_nothing_is_asked(toolchains: &impl Toolchains) {
+    // Unpinned asks resolve to Node 22 LTS (`DEFAULT_NODE_MAJOR`), not a newer LTS line.
     let provided = toolchains.provide(&nothing()).unwrap();
     assert_eq!(
         provided.toolchain,

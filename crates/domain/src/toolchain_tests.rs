@@ -12,6 +12,9 @@ fn published() -> Vec<NodeRelease> {
         release("21.7.3", None),
         release("22.11.0", Some("Jod")),
         release("23.3.0", None),
+        // Newer LTS lines than the default: an unpinned project must stay on Node 22, never these.
+        release("24.11.1", Some("Krypton")),
+        release("26.15.1", Some("Neón")),
     ]
 }
 
@@ -21,27 +24,36 @@ fn chosen(ask: &str, from: &'static str) -> Result<String, String> {
 }
 
 #[test]
-fn chooses_the_newest_lts_release_when_nothing_is_asked() {
+fn chooses_node_22_lts_when_nothing_is_asked_even_when_newer_lts_lines_exist() {
     assert_eq!(choose_node(&published(), None), Ok(Version::new(22, 11, 0)));
+    assert_ne!(choose_node(&published(), None).unwrap().major, 26);
+    assert_ne!(choose_node(&published(), None).unwrap().major, 24);
 }
 
 #[test]
 fn prefers_an_lts_release_within_the_range_to_a_newer_one_that_is_not() {
-    assert_eq!(chosen(">=18", "engines.node"), Ok("22.11.0".to_owned()));
+    assert_eq!(chosen(">=18", "engines.node"), Ok("26.15.1".to_owned()));
     assert_eq!(chosen("20.x", "engines.node"), Ok("20.18.1".to_owned()));
+    assert_eq!(chosen("22", "engines.node"), Ok("22.11.0".to_owned()));
 }
 
 #[test]
 fn takes_the_newest_release_in_a_range_with_no_lts_release() {
     assert_eq!(chosen("23", ".nvmrc"), Ok("23.3.0".to_owned()));
-    assert_eq!(chosen("node", ".nvmrc"), Ok("22.11.0".to_owned()));
+    assert_eq!(chosen("node", ".nvmrc"), Ok("26.15.1".to_owned()));
 }
 
 #[test]
 fn reads_lts_codenames_as_nvm_does() {
-    assert_eq!(chosen("lts/*", ".nvmrc"), Ok("22.11.0".to_owned()));
+    assert_eq!(chosen("lts/*", ".nvmrc"), Ok("26.15.1".to_owned()));
     assert_eq!(chosen("lts/iron", ".nvmrc"), Ok("20.18.1".to_owned()));
     assert_eq!(chosen("LTS/Hydrogen", ".nvmrc"), Ok("18.20.5".to_owned()));
+}
+
+#[test]
+fn says_when_no_node_22_lts_release_is_published() {
+    let only_newer = vec![release("24.11.1", Some("Krypton")), release("26.15.1", Some("Neón"))];
+    assert_eq!(choose_node(&only_newer, None), Err("No Node 22 LTS release is published".to_owned()));
 }
 
 #[test]
