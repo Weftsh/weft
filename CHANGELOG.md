@@ -66,6 +66,12 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   `weft servers diagnose` (and `--json`) and project domain status show each host's TLS/ACME standing —
   waiting on DNS, refused with the last ACME error, or active — so a `rateLimited` or "pointing elsewhere"
   failure is visible without reading the router's stderr (decision 0210).
+- The certificate of a custom domain or preview that is gone, and its private key, leave the server once the
+  certificate has run out; until then a domain brought back is served at once (decision 0212).
+- An agent on the operator's `WEFT_AGENT_TOKEN` that names another team's server is refused what it reports for it, as
+  its claims already were (decision 0212).
+- What a server said of itself goes with it when it is removed: no patch status or certificate standing is shown for a
+  removed server, and what earlier removals left is deleted (decision 0212).
 - CI's rust leg no longer flake-timeouts a full-workspace run that already finished every gate: the gates-step
   budget is eighteen minutes when crate tests run (fourteen otherwise), the `rust` job has twenty-five minutes so
   checkout/toolchain/caches keep headroom, and `cargo xtask check` holds both floors (decision 0208; run
