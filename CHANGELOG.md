@@ -5,6 +5,13 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Docs
+
+- weft.sh has a **Server Hygiene & Patch Status** page at `/server-hygiene`: the seven read-only, file-only
+  host probes (updates, unattended-upgrades, reboot-required, SSH, firewall, TLS expiry, Weft version drift),
+  where they surface (dashboard, CLI, MCP via `servers.list`), and a clear boundary that you own your
+  server's security — not 0-day protection, EDR, or managed security.
+
 ### Marketing site
 
 - VPS sizing calculator at `/tools/vps-size`: framework, productions, previews, bandwidth and managed DB →

@@ -90,3 +90,11 @@ Feature: weft.sh: what every page of the marketing site promises
     Then nothing weft.sh says, in its pages, its meta tags or the Markdown it serves, calls Weft open source
     And no copy in the repository that weft.sh or its readers see calls Weft open source
     And the home page's description and badge, and llms.txt, call Weft open code
+
+  Scenario: Server hygiene names the seven probes and the security boundary
+    When a visitor opens "/server-hygiene"
+    Then the page says "Seven read-only host probes"
+    And the page says "You keep root"
+    And the page says "What Weft does not claim"
+    And the page says "0-day protection"
+    And the page says "POST /v1/agent/hygiene"
