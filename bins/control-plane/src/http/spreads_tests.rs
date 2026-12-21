@@ -13,8 +13,10 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use weft_adapter_fakes::ManualClock;
-use weft_domain::{AgentReport, ProjectId, ServerId, Spread, SpreadEvent, SpreadPhase, TeamId, failover};
-use weft_ports::{Clock, MoveStore, ServerStore, SpreadStore};
+use weft_domain::{
+    AccessPolicy, AgentReport, ProjectId, ServerId, Spread, SpreadEvent, SpreadPhase, TeamId, failover,
+};
+use weft_ports::{Clock, MoveStore, ProjectStore, ServerStore, SpreadStore};
 
 use super::router;
 use super::tests::{AGENT_TOKEN, State, agent, authed, call, state};
@@ -267,4 +269,42 @@ async fn a_table_read_as_a_failover_lands_names_the_app_on_the_server_left_runni
     let route = plane.route("srv_2", "shop-1757ems0.weft.test").await.expect("srv_2 still runs shop");
     assert_eq!((route.get("spread_from"), route.get("servers")), (None, None), "as its home, alone");
     assert_eq!(plane.phase().await, None, "its spread went with the failover");
+}
+
+/// A private production runs on its home alone, and nothing of one taken down runs: its spread goes with it, rather than
+/// hold memory on srv_2 until both servers are quiet.
+#[tokio::test]
+async fn a_production_made_private_or_taken_down_gives_back_the_room_its_spread_held() {
+    let plane = plane().await;
+    plane.spread().await;
+    plane.says("srv_2", "running").await;
+    crate::moving::step_every_team(&plane.state).await;
+    assert_eq!(plane.phase().await, Some(SpreadPhase::Serving), "an open production keeps its spread");
+    authed(&plane.app, Method::DELETE, "/v1/projects/shop/domains/shop.example.com", None).await;
+    let access = "/v1/projects/shop/access/private";
+    let (status, shown) = authed(&plane.app, Method::PUT, access, Some(json!({"private": "on"}))).await;
+    assert_eq!(status, StatusCode::OK, "{shown}");
+    assert_eq!(plane.phase().await, Some(SpreadPhase::Leaving), "ended with the change");
+
+    let plane = self::plane().await;
+    plane.spread().await;
+    plane.says("srv_2", "running").await;
+    let takedown = Some(json!({"reason": "a report"}));
+    let (status, down) = authed(&plane.app, Method::POST, "/v1/abuse/takedowns/shop", takedown).await;
+    assert_eq!(status, StatusCode::OK, "{down}");
+    crate::moving::step_every_team(&plane.state).await;
+    assert_eq!(plane.phase().await, Some(SpreadPhase::Leaving), "ended by the loop's next turn");
+}
+
+/// A spread the autoscaler makes as the policy changes is missed by the change itself.
+#[tokio::test]
+async fn the_loop_ends_a_spread_made_as_its_production_became_private() {
+    let plane = plane().await;
+    let project = ProjectId::parse(&plane.project).unwrap();
+    let private = AccessPolicy { private: true, ..AccessPolicy::default() };
+    assert!(plane.state.projects.set_access(&project, &private).await.unwrap());
+    plane.spread().await;
+    let turns = crate::moving::step_every_team(&plane.state).await;
+    assert_eq!(turns, [(TeamId::first(), Ok(true))]);
+    assert_eq!(plane.phase().await, None, "one still starting goes at once");
 }

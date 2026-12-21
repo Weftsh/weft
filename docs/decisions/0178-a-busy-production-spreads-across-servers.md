@@ -34,6 +34,10 @@ several servers running one app?
   builds it again from the same commit as a server that lacks a build does (decisions 0036 and 0039), and does not run
   the release command again. Previews do not spread. A preview is one person's to look at, and a busy server's preview
   moves (decision 0093). A private project does not spread either: its callers reach it at one server (decision 0167).
+  Changed 21 December 2026: a production made private has its spreads ended with the change, and the moves loop ends
+  within half a minute any left over of a project that is private or taken down. They were left standing, routed
+  nowhere: the memory of each stayed taken on its server until every server of the production was quiet, which a busy
+  one never is, and a failover chose that server as the copy already serving, and said so, where nothing ran.
 - **A spread starts, serves, leaves and is gone** (`crates/domain/src/spreads.rs`, the `SpreadStore` port):
   - **Starting**: its own server's routing table names it the app's, so its agent takes the build and starts the app.
     The tables of the app's other servers name it running nothing: no router sends to it, but each believes the

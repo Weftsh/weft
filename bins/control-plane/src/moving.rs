@@ -1,6 +1,6 @@
 //! The loop over apps moving between servers (decision 0071, `specs/tla/Moves.tla`): every half minute, on every
-//! control plane that runs, each team with a move under way, a server draining or a spread leaving (decision 0178)
-//! takes one turn of `Moving::step`, and of `Moving::carry_unrouted` before it.
+//! control plane that runs, each team with a move under way, a server draining or a spread (decision 0178) takes one
+//! turn of `Moving::step`, and before it of `Moving::end_unrouted_spreads` and `Moving::carry_unrouted`.
 //! Two control planes taking a turn at once never take a step twice: each is a compare-and-set in the store.
 
 use std::collections::BTreeSet;
@@ -8,7 +8,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use weft_application::Unrouted;
-use weft_domain::{Move, ServerRecord, Spread, SpreadPhase, Standing, TeamId, Timestamp};
+use weft_domain::{Move, ServerRecord, Spread, Standing, TeamId, Timestamp};
 use weft_ports::{MoveStore, ServerStore, SpreadStore};
 
 use crate::state::{AppState, Stores};
@@ -16,7 +16,7 @@ use crate::state::{AppState, Stores};
 /// How often moves are looked at: a step waits on agents, which call in about this often.
 pub const EVERY: Duration = Duration::from_secs(30);
 
-/// One turn for every team with a move in flight, a server draining or a spread leaving: the teams whose turn changed
+/// One turn for every team with a move in flight, a server draining or a spread: the teams whose turn changed
 /// where an app runs or is going, or why one could not take its turn. One team's failure never keeps the others from theirs. A
 /// move booked, cancelled or ended changes routing tables: that team's held claims look again at once.
 pub async fn step_every_team<S: Stores>(state: &AppState<S>) -> Vec<(TeamId, Result<bool, String>)> {
@@ -36,7 +36,8 @@ pub async fn step_every_team<S: Stores>(state: &AppState<S>) -> Vec<(TeamId, Res
     done
 }
 
-/// One team's turn. The moves no agent sees go first, so a server they leave free books its next app in the same turn.
+/// One team's turn. The spreads and moves no agent sees go first, so a server they leave free books its next app in the
+/// same turn.
 async fn step_team<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
@@ -46,11 +47,13 @@ async fn step_team<S: Stores>(
     let bucket = state.storage(team).connection().await.is_ok_and(|connected| connected.is_some());
     let unrouted = Unrouted { deployments: &*state.deployments, abuse: &*state.reports, bucket };
     let moving = state.moving(team);
+    let ended = moving.end_unrouted_spreads(&*state.reports).await.map_err(|e| e.to_string())?;
     let carried = moving.carry_unrouted(unrouted).await.map_err(|e| e.to_string())?;
-    Ok(moving.step(names_published).await.map_err(|e| e.to_string())? || carried)
+    Ok(moving.step(names_published).await.map_err(|e| e.to_string())? || carried || ended)
 }
 
-/// The teams with a move in flight, a server draining or a spread leaving (decision 0178).
+/// The teams with a move in flight, a server draining or a spread (decision 0178): one leaving is taken on, and one of a
+/// project that spreads no more is ended.
 async fn teams_moving<S: Stores>(state: &AppState<S>) -> Result<BTreeSet<TeamId>, String> {
     let moving = state.servers.moving().await.map_err(|e| e.to_string())?;
     let fleet = state.servers.fleet(Timestamp::from_millis(0)).await.map_err(|e| e.to_string())?;
@@ -61,8 +64,7 @@ async fn teams_moving<S: Stores>(state: &AppState<S>) -> Result<BTreeSet<TeamId>
 fn moving_teams(moving: &[Move], fleet: &[ServerRecord], spreads: &[Spread]) -> BTreeSet<TeamId> {
     let moves = moving.iter().filter(|m| m.phase.in_flight()).map(|m| &m.team);
     let drains = fleet.iter().filter(|s| s.standing == Standing::Draining).map(|s| &s.team);
-    let leaving = spreads.iter().filter(|s| s.phase == SpreadPhase::Leaving).map(|s| &s.team);
-    moves.chain(drains).chain(leaving).cloned().collect()
+    moves.chain(drains).chain(spreads.iter().map(|s| &s.team)).cloned().collect()
 }
 
 /// Takes a turn for every team every `EVERY` until the process stops, saying in its log what failed.

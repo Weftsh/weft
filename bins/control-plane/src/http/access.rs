@@ -106,8 +106,8 @@ async fn protect_production<S: Stores>(
 }
 
 /// `access.private` (decision 0167): no public address, so no visitor reaches the project, only the projects in a
-/// network with it; or its address back. Refused while it has custom domains, which a private project cannot keep;
-/// a domain added as it is made private is never routed, as routers leave a private project's domains out.
+/// network with it, and it spreads no more; or its address back. Refused while it has custom domains, which a private
+/// project cannot keep; a domain added as it is made private is never routed, as routers leave its domains out.
 async fn private<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
@@ -136,6 +136,11 @@ async fn private<S: Stores>(
             policy.private = private;
         })
         .await?;
+    if private {
+        // It runs on its home alone from here on, so its spreads give their servers' memory back. One this misses (made as
+        // the policy changed, or in a store that does not answer now) the moves loop ends.
+        let _ = state.moving(&team).end_unrouted_spreads(&*state.reports).await;
+    }
     Ok(Json(view(&project)))
 }
 

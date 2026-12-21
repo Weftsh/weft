@@ -123,6 +123,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   just as that server asks for its routes (decision 0178).
 - A project taken down by mistake keeps its background jobs: they wait, with no attempt spent, and are delivered once it
   is restored (decision 0089).
+- Making a busy production private, or having it taken down, frees the memory its other copies held on the team's
+  servers, which kept new apps off them (decision 0178).
 
 ## 0.1.9 (2026-12-21)
 
