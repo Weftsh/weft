@@ -3,7 +3,7 @@
 //! its status; a host another fresh word reports as `active` is not overwritten by a stale wait or refusal.
 
 use weft_contracts::DomainView;
-use weft_domain::{Project, ServerApps};
+use weft_domain::{HostTls, Project, ServerApps};
 
 use super::super::app_states;
 use super::super::failure::Failure;
@@ -42,17 +42,14 @@ fn problems_for(words: &[ServerApps]) -> std::collections::BTreeMap<String, Stri
     let active: std::collections::HashSet<&str> = words
         .iter()
         .flat_map(|word| word.tls.iter())
-        .filter(|host| host.state == "active")
-        .map(|host| host.host.as_str())
+        .filter(|host| host.until().is_some())
+        .map(HostTls::host)
         .collect();
     let mut problems = std::collections::BTreeMap::new();
     for word in words {
-        for host in &word.tls {
-            if active.contains(host.host.as_str()) {
-                continue;
-            }
-            if let Some(detail) = host.problem() {
-                problems.entry(host.host.clone()).or_insert_with(|| detail.to_owned());
+        for host in word.tls.iter().filter(|host| !active.contains(host.host())) {
+            if let Some(trouble) = host.trouble() {
+                problems.entry(host.host().to_owned()).or_insert_with(|| trouble.detail.clone());
             }
         }
     }
