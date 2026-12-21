@@ -28,6 +28,7 @@ pub mod bypass;
 pub mod challenges;
 pub mod cloud_errors;
 pub mod cloud_sizes;
+pub mod cloud_tokens;
 pub mod clouds;
 pub mod connect;
 mod connection_alerts;
@@ -120,6 +121,7 @@ pub use builds::{BuildError, BuildPolicy, Builds, Claim, DeployPlan};
 pub use bypass::{Bypass, BypassError};
 pub use challenges::{CHALLENGE_LEASE, ChallengeError, ChallengeRequests, ChallengesPass, Wildcard};
 pub use cloud_sizes::SizesOffered;
+pub use cloud_tokens::AccountAsked;
 pub use clouds::{CLOUD_TAG, CloudError, Clouds};
 pub use connect::{Connect, ConnectError, ssh_key_context};
 pub use crons::{

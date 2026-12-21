@@ -20,7 +20,7 @@ pub(crate) fn execute(
     input: &mut dyn BufRead,
 ) -> Result<Done, ApiError> {
     match command {
-        CloudsCommand::Connect { provider, region, max_servers, size } => {
+        CloudsCommand::Connect { provider, region, max_servers, size, leave_servers } => {
             let variable = token_variable(&provider).ok_or_else(|| {
                 ApiError::new(
                     ErrorCode::InvalidInput,
@@ -30,7 +30,7 @@ pub(crate) fn execute(
                 )
             })?;
             let token = crate::secret::read(env, variable, input, &format!("{provider} token"))?;
-            let request = ConnectCloud { provider, region, max_servers, token, size };
+            let request = ConnectCloud { provider, region, max_servers, token, size, leave_servers };
             client.post("/v1/clouds", &request).map(Done::CloudConnected)
         }
         CloudsCommand::List => client.get("/v1/clouds").map(Done::Clouds),

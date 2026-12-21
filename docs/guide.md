@@ -114,7 +114,10 @@ To let Weft create servers in your own cloud account instead (decision 0021):
 `DIGITALOCEAN_TOKEN`, `vultr` with `VULTR_API_KEY`; the token can also be piped in), then
 `weft servers create hetzner`. The server installs Weft on its first boot with cloud-init, no SSH, and shows as
 `provisioning` until its agent calls; `weft servers destroy <id>` removes it. Weft never runs more than the
-account's limit, and lists and removes only servers it made. Unless you pick another, Weft makes servers of 2 vCPUs and about 4 GB (`cx22` on Hetzner,
+account's limit, and lists and removes only servers it made. When the token is about to run out, connect again with a
+new one of the same account (on Hetzner, the same project): one that does not see the servers Weft made there is
+refused, as Weft would take them for gone while you are billed for them. If they are gone, or you will remove them
+yourself, add `--leave-servers`. Unless you pick another, Weft makes servers of 2 vCPUs and about 4 GB (`cx22` on Hetzner,
 `s-2vcpu-4gb` on DigitalOcean, `vc2-2c-4gb` on Vultr). To pick another size, see what the provider offers in the
 region with `weft clouds sizes-for hetzner --region fsn1` (with the token, before connecting) or
 `weft clouds sizes hetzner` (once connected), and connect with `--size <size>`, or change a connected account's with

@@ -5936,6 +5936,10 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "leave_servers": {
+                    "description": "Connect again with a token that does not see the servers Weft made: they are gone, or yours to remove at the provider",
+                    "type": "boolean"
+                  },
                   "max_servers": {
                     "description": "The most servers Weft may run in the account",
                     "type": "string"

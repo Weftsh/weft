@@ -278,3 +278,6 @@ fn sorts_servers_by_room_after_what_their_apps_set_aside() {
     assert_eq!(sorted.fit, [world.id(1), world.id(2), world.id(0)]);
     assert!(sorted.unfit.is_empty());
 }
+
+#[path = "cloud_tokens_tests.rs"]
+mod cloud_tokens;

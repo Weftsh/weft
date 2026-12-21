@@ -21,6 +21,15 @@ pub enum CloudError {
     /// calls need. Says what to make in its place (decision 0171).
     #[error("{kind} refused the token: {said}. {needs}")]
     TokenRefused { kind: &'static str, said: String, needs: &'static str },
+    /// The token opens another account, or another Hetzner project, than the one Weft's servers stand in: kept, it
+    /// would have each of them called gone and billed on.
+    #[error(
+        "this token does not see {}, which Weft made in {kind} with the token before it: it opens another account or \
+         project. Connect with a token of that one. Where they are gone from it, or yours to remove there, connect with \
+         `--leave-servers`: Weft cannot remove them then, and any that still runs is billed until you do",
+        listed(.unseen)
+    )]
+    AnotherAccount { kind: &'static str, unseen: Vec<String> },
     #[error("max servers must be a number from 1 to {LARGEST_LIMIT}, not `{0}`")]
     InvalidLimit(String),
     #[error(
@@ -66,6 +75,15 @@ impl From<CloudStoreError> for CloudError {
         match error {
             CloudStoreError::Unavailable(detail) => Self::Unavailable(detail),
         }
+    }
+}
+
+/// Names in a row: `srv_a, srv_b and the edge address 192.0.2.9`.
+pub(crate) fn listed(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
     }
 }
 

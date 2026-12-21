@@ -256,6 +256,7 @@ Connect a DigitalOcean, Hetzner or Vultr account so Weft can create servers in i
 | `max_servers` | required | The most servers Weft may run in the account |
 | `token` | required | An API token for the account, allowed to create and delete servers |
 | `size` | optional | The size of the servers Weft makes there, as the provider names it [default: 2 vCPUs and about 4 GB] |
+| `leave_servers` | flag | Connect again with a token that does not see the servers Weft made: they are gone, or yours to remove at the provider |
 
 ## `weft clouds list`
 

@@ -129,10 +129,6 @@ impl FakeCloud {
     pub fn tags_of(&self, name: &str) -> Option<Vec<String>> {
         lock(&self.machines).values().find(|k| k.machine.name == name).map(|k| k.tags.clone())
     }
-
-    fn check(&self, token: &str) -> Result<(), ProviderError> {
-        if token == self.token { Ok(()) } else { Err(ProviderError::Refused("unauthorized".to_owned())) }
-    }
 }
 
 impl ComputeProvider for FakeCloud {

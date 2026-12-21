@@ -94,7 +94,7 @@ where
     I: Ids + ?Sized,
     C: Clock + ?Sized,
 {
-    fn cloud(&self) -> Clouds<'_, Cl, X, I, C> {
+    pub(crate) fn cloud(&self) -> Clouds<'_, Cl, X, I, C> {
         Clouds { team: self.team, store: self.clouds, sealer: self.sealer, ids: self.ids, clock: self.clock }
     }
 
