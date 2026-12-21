@@ -1,0 +1,26 @@
+# Production reverse proxy for weft.sh on weft-sh.
+# Static marketing site from /var/www/weft-site; keyless /api/tools/* to weft-control-plane.
+#
+# Install: copy to /etc/caddy/Caddyfile (or import) and `systemctl reload caddy`.
+# Held by `cargo xtask check` (tools_proxy gate): every /api/tools/* path in llms.txt must
+# appear in weft-control-plane and in this file's /api/tools/* reverse_proxy.
+
+weft.sh {
+	encode gzip
+
+	# Keyless marketing tools: served by weft-control-plane (Rust/Axum), not by static files.
+	handle /api/tools/* {
+		reverse_proxy 127.0.0.1:4700
+	}
+
+	handle {
+		root * /var/www/weft-site
+		try_files {path} {path}/ /index.html
+		file_server
+	}
+}
+
+app.weft.sh {
+	encode gzip
+	reverse_proxy 127.0.0.1:4700
+}

@@ -9,7 +9,8 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::Result;
-use crate::gates::{Mode, has_tool, missing};
+use crate::gates::{self, Mode, has_tool, missing};
+use crate::metadata::cargo;
 
 const CHROME: &str = "/usr/bin/google-chrome";
 
@@ -53,6 +54,12 @@ pub(crate) fn gate(root: &Path, mode: Mode, pages: &Pages) -> Result {
     let web = root.join("web");
     let site = web.join("site");
     let env = [("CHROME_PATH", chrome.as_str())];
+    // Site Playwright proxies /api/tools/* to weft-control-plane (same as Caddy on weft.sh).
+    let control_plane = root.join("target/debug/weft-control-plane");
+    if !control_plane.exists() {
+        println!("  building weft-control-plane for site tools API");
+        gates::run(root, &cargo(), &["build", "--locked", "-p", "weft-control-plane"])?;
+    }
     pnpm(&web, &["install", "--frozen-lockfile", "--prefer-offline"], &env)?;
     pnpm(&site, &["run", "build"], &env)?;
     pnpm(&site, &["run", "test"], &env)?;

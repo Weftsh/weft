@@ -83,11 +83,12 @@ const DASHBOARD_INPUTS: [&str; 11] = [
 ];
 
 /// Directories some crate reads (at compile time or when it runs) without them being inside the crate.
-const READ_BY: [(&str, &str); 11] = [
+const READ_BY: [(&str, &str); 12] = [
     ("specs/tla/", "weft-domain"),
     ("specs/features/", "weft-features"),
     ("skills/", "weft-cli"),
     ("skills/weft/platform.schema.json", "weft-adapter-config-vercel"),
+    ("skills/weft/vercel-json-keys.json", "weft-adapter-config-vercel"),
     ("install/", "weft-cli"),
     ("web/sdk/src/operations.ts", "weft-contracts"),
     ("docs/openapi.json", "weft-contracts"),

@@ -9,8 +9,15 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 - Vercel bill → Weft savings calculator at `/tools/vercel-calculator`: live side-by-side estimate, shareable URL
   state, and a downloadable PNG receipt. Linked from Tools in the nav/footer and quietly from Pricing.
-- Keyless JSON API `POST /api/tools/vercel-savings` on weft.sh: deterministic Vercel Pro vs Weft + DigitalOcean
-  breakdown, CORS-friendly, IP rate-limited, with schema hints on 400. Agents discover it from `/llms.txt`.
+- Keyless JSON API `POST /api/tools/vercel-savings` on weft.sh (Caddy → weft-control-plane): deterministic Vercel
+  Pro vs Weft + DigitalOcean breakdown, CORS-friendly, IP rate-limited, with schema hints on 400. Agents discover
+  it from `/llms.txt`.
+- vercel.json compatibility checker at `/tools/vercel-json-check`: paste or load sample presets, see supported /
+  mapped / warned / unsupported keys with a shareable grade, linked from the Tools index.
+- Keyless JSON API `POST /api/tools/vercel-json-check` on weft.sh (Caddy → weft-control-plane): classifies a
+  `vercel.json` with Weft's real Rust parser (`weft-adapter-config-vercel`), CORS-friendly and IP rate-limited;
+  anonymized PostHog demand events record only unsupported key paths. Documented in `/llms.txt` beside
+  vercel-savings.
 
 ### Dashboard
 
