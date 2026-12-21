@@ -2151,6 +2151,184 @@
         ],
         "type": "object"
       },
+      "MarketplaceBackupView": {
+        "description": "One backup record.",
+        "properties": {
+          "bytes": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "created_at": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "finished_at": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "object_key": {
+            "type": "string"
+          },
+          "service": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "service",
+          "object_key",
+          "status",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "MarketplaceCatalogItem": {
+        "description": "One catalog template as listed.",
+        "properties": {
+          "backup_byo_s3": {
+            "type": "boolean"
+          },
+          "backup_restore": {
+            "type": "boolean"
+          },
+          "backup_scheduled": {
+            "type": "boolean"
+          },
+          "category": {
+            "type": "string"
+          },
+          "category_label": {
+            "type": "string"
+          },
+          "exports": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "recommended": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "summary",
+          "category",
+          "category_label",
+          "status",
+          "exports",
+          "backup_byo_s3",
+          "backup_scheduled",
+          "backup_restore",
+          "recommended"
+        ],
+        "type": "object"
+      },
+      "MarketplaceServiceDeleted": {
+        "description": "What `marketplace.delete` did.",
+        "properties": {
+          "deleted": {
+            "type": "boolean"
+          },
+          "service": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "service",
+          "deleted"
+        ],
+        "type": "object"
+      },
+      "MarketplaceServiceView": {
+        "description": "A provisioned service as shown.",
+        "properties": {
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "has_backup_config": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "port": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "projects": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "server": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "template": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "template",
+          "status",
+          "projects",
+          "has_backup_config"
+        ],
+        "type": "object"
+      },
       "MemberAdded": {
         "properties": {
           "added": {
@@ -6285,6 +6463,673 @@
         ],
         "x-weft-cli": "weft import vercel",
         "x-weft-mcp-tool": "import_from_vercel",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      }
+    },
+    "/v1/marketplace/catalog": {
+      "get": {
+        "operationId": "marketplace.catalog",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MarketplaceCatalogItem"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Browse curated marketplace templates (Available and Coming Soon)",
+        "tags": [
+          "marketplace"
+        ],
+        "x-weft-cli": "weft marketplace catalog",
+        "x-weft-mcp-tool": "list_marketplace_catalog",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      }
+    },
+    "/v1/marketplace/services": {
+      "get": {
+        "operationId": "marketplace.list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MarketplaceServiceView"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "List the team's provisioned marketplace services",
+        "tags": [
+          "marketplace"
+        ],
+        "x-weft-cli": "weft marketplace list",
+        "x-weft-mcp-tool": "list_marketplace_services",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      },
+      "post": {
+        "operationId": "marketplace.provision",
+        "parameters": [
+          {
+            "description": "The same key on a retry gets the first answer back, and the write happens once",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "description": "Lowercase letters, digits and hyphens, up to 30",
+                    "type": "string"
+                  },
+                  "template": {
+                    "description": "Catalog id, such as neon",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "template",
+                  "name"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketplaceServiceView"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Provision an Available marketplace template (Self-Hosted Neon) on the team",
+        "tags": [
+          "marketplace"
+        ],
+        "x-weft-cli": "weft marketplace provision",
+        "x-weft-mcp-tool": "provision_marketplace_service",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      }
+    },
+    "/v1/marketplace/services/{service}": {
+      "delete": {
+        "operationId": "marketplace.delete",
+        "parameters": [
+          {
+            "description": "The marketplace service's name",
+            "in": "path",
+            "name": "service",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The same key on a retry gets the first answer back, and the write happens once",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketplaceServiceDeleted"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Delete a marketplace service and its backup config records",
+        "tags": [
+          "marketplace"
+        ],
+        "x-weft-cli": "weft marketplace delete",
+        "x-weft-mcp-tool": "delete_marketplace_service",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      },
+      "get": {
+        "operationId": "marketplace.show",
+        "parameters": [
+          {
+            "description": "The marketplace service's name",
+            "in": "path",
+            "name": "service",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketplaceServiceView"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Show one marketplace service, its links, and whether BYO-S3 backup is configured",
+        "tags": [
+          "marketplace"
+        ],
+        "x-weft-cli": "weft marketplace show",
+        "x-weft-mcp-tool": "get_marketplace_service",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      }
+    },
+    "/v1/marketplace/services/{service}/backup": {
+      "put": {
+        "operationId": "marketplace.backup_config",
+        "parameters": [
+          {
+            "description": "The marketplace service's name",
+            "in": "path",
+            "name": "service",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The same key on a retry gets the first answer back, and the write happens once",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "access_key": {
+                    "description": "Access key id",
+                    "type": "string"
+                  },
+                  "bucket": {
+                    "description": "Bucket name",
+                    "type": "string"
+                  },
+                  "endpoint": {
+                    "description": "S3 endpoint URL",
+                    "type": "string"
+                  },
+                  "prefix": {
+                    "description": "Optional object prefix",
+                    "type": "string"
+                  },
+                  "region": {
+                    "description": "S3 region",
+                    "type": "string"
+                  },
+                  "schedule": {
+                    "description": "Optional cron for scheduled backups",
+                    "type": "string"
+                  },
+                  "secret": {
+                    "description": "Secret access key",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "endpoint",
+                  "region",
+                  "bucket",
+                  "access_key",
+                  "secret"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketplaceServiceView"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Configure BYO-S3 backup credentials for a stateful marketplace service",
+        "tags": [
+          "marketplace"
+        ],
+        "x-weft-cli": "weft marketplace backup-config",
+        "x-weft-mcp-tool": "configure_marketplace_backup",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      }
+    },
+    "/v1/marketplace/services/{service}/backups": {
+      "get": {
+        "operationId": "marketplace.backups",
+        "parameters": [
+          {
+            "description": "The marketplace service's name",
+            "in": "path",
+            "name": "service",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MarketplaceBackupView"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "List backups for a marketplace service (newest first)",
+        "tags": [
+          "marketplace"
+        ],
+        "x-weft-cli": "weft marketplace backups",
+        "x-weft-mcp-tool": "list_marketplace_backups",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      },
+      "post": {
+        "operationId": "marketplace.backup",
+        "parameters": [
+          {
+            "description": "The marketplace service's name",
+            "in": "path",
+            "name": "service",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The same key on a retry gets the first answer back, and the write happens once",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketplaceBackupView"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Start an on-demand backup to the service's BYO-S3 bucket",
+        "tags": [
+          "marketplace"
+        ],
+        "x-weft-cli": "weft marketplace backup",
+        "x-weft-mcp-tool": "backup_marketplace_service",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      }
+    },
+    "/v1/marketplace/services/{service}/links": {
+      "post": {
+        "operationId": "marketplace.link",
+        "parameters": [
+          {
+            "description": "The marketplace service's name",
+            "in": "path",
+            "name": "service",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The same key on a retry gets the first answer back, and the write happens once",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "environment": {
+                    "description": "production, preview, or both (default both)",
+                    "type": "string"
+                  },
+                  "project": {
+                    "description": "A project's name",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketplaceServiceView"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Link a service to a project and auto-wire its exported env vars (e.g. DATABASE_URL)",
+        "tags": [
+          "marketplace"
+        ],
+        "x-weft-cli": "weft marketplace link",
+        "x-weft-mcp-tool": "link_marketplace_service",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      }
+    },
+    "/v1/marketplace/services/{service}/links/{project}": {
+      "delete": {
+        "operationId": "marketplace.unlink",
+        "parameters": [
+          {
+            "description": "The marketplace service's name",
+            "in": "path",
+            "name": "service",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "A project's name",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "production, preview, or both (default both)",
+            "in": "query",
+            "name": "environment",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The same key on a retry gets the first answer back, and the write happens once",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketplaceServiceView"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Unlink a project and remove the env vars this service injected",
+        "tags": [
+          "marketplace"
+        ],
+        "x-weft-cli": "weft marketplace unlink",
+        "x-weft-mcp-tool": "unlink_marketplace_service",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      }
+    },
+    "/v1/marketplace/services/{service}/restore": {
+      "post": {
+        "operationId": "marketplace.restore",
+        "parameters": [
+          {
+            "description": "The marketplace service's name",
+            "in": "path",
+            "name": "service",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The same key on a retry gets the first answer back, and the write happens once",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "backup": {
+                    "description": "Backup id (bak_…)",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "backup"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketplaceBackupView"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "One-click restore a marketplace service from a completed BYO-S3 backup",
+        "tags": [
+          "marketplace"
+        ],
+        "x-weft-cli": "weft marketplace restore",
+        "x-weft-mcp-tool": "restore_marketplace_service",
         "x-weft-token": "a person's or the operator's; never an agent token"
       }
     },

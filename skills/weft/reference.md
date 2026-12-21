@@ -537,6 +537,143 @@ Put Cloudflare in front of a project's custom domains (served to Cloudflare alon
 | `name` | required | The project's name |
 | `state` | required | on or off |
 
+## `weft marketplace catalog`
+
+Browse curated marketplace templates (Available and Coming Soon).
+
+- HTTP: `GET /v1/marketplace/catalog`
+- MCP tool: `list_marketplace_catalog`
+- Token: a person's or the operator's; never an agent token
+
+## `weft marketplace list`
+
+List the team's provisioned marketplace services.
+
+- HTTP: `GET /v1/marketplace/services`
+- MCP tool: `list_marketplace_services`
+- Token: a person's or the operator's; never an agent token
+
+## `weft marketplace show`
+
+Show one marketplace service, its links, and whether BYO-S3 backup is configured.
+
+- HTTP: `GET /v1/marketplace/services/{service}`
+- MCP tool: `get_marketplace_service`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `service` | required | The marketplace service's name |
+
+## `weft marketplace provision`
+
+Provision an Available marketplace template (Self-Hosted Neon) on the team.
+
+- HTTP: `POST /v1/marketplace/services`
+- MCP tool: `provision_marketplace_service`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `template` | required | Catalog id, such as neon |
+| `name` | required | Lowercase letters, digits and hyphens, up to 30 |
+
+## `weft marketplace delete`
+
+Delete a marketplace service and its backup config records.
+
+- HTTP: `DELETE /v1/marketplace/services/{service}`
+- MCP tool: `delete_marketplace_service`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `service` | required | The marketplace service's name |
+
+## `weft marketplace link`
+
+Link a service to a project and auto-wire its exported env vars (e.g. DATABASE_URL).
+
+- HTTP: `POST /v1/marketplace/services/{service}/links`
+- MCP tool: `link_marketplace_service`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `service` | required | The marketplace service's name |
+| `project` | required | A project's name |
+| `environment` | optional | production, preview, or both (default both) |
+
+## `weft marketplace unlink`
+
+Unlink a project and remove the env vars this service injected.
+
+- HTTP: `DELETE /v1/marketplace/services/{service}/links/{project}`
+- MCP tool: `unlink_marketplace_service`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `service` | required | The marketplace service's name |
+| `project` | required | A project's name |
+| `environment` | optional | production, preview, or both (default both) |
+
+## `weft marketplace backup-config`
+
+Configure BYO-S3 backup credentials for a stateful marketplace service.
+
+- HTTP: `PUT /v1/marketplace/services/{service}/backup`
+- MCP tool: `configure_marketplace_backup`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `service` | required | The marketplace service's name |
+| `endpoint` | required | S3 endpoint URL |
+| `region` | required | S3 region |
+| `bucket` | required | Bucket name |
+| `access_key` | required | Access key id |
+| `secret` | required | Secret access key |
+| `prefix` | optional | Optional object prefix |
+| `schedule` | optional | Optional cron for scheduled backups |
+
+## `weft marketplace backup`
+
+Start an on-demand backup to the service's BYO-S3 bucket.
+
+- HTTP: `POST /v1/marketplace/services/{service}/backups`
+- MCP tool: `backup_marketplace_service`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `service` | required | The marketplace service's name |
+
+## `weft marketplace backups`
+
+List backups for a marketplace service (newest first).
+
+- HTTP: `GET /v1/marketplace/services/{service}/backups`
+- MCP tool: `list_marketplace_backups`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `service` | required | The marketplace service's name |
+
+## `weft marketplace restore`
+
+One-click restore a marketplace service from a completed BYO-S3 backup.
+
+- HTTP: `POST /v1/marketplace/services/{service}/restore`
+- MCP tool: `restore_marketplace_service`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `service` | required | The marketplace service's name |
+| `backup` | required | Backup id (bak_…) |
+
 ## `weft networks list`
 
 List the team's private networks and the projects each holds.

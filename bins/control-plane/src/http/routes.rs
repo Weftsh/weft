@@ -10,7 +10,7 @@ use super::{
     LARGEST_CLIENT_ERROR, abuse, access, agent, agent_caller, agent_updates, alerts, app_states, auth,
     billing, blobs, bypass, challenges, cli_login, cloud_sizes, clouds, dashboard, deliveries, deployments,
     diagnose, disk, domains, drain, edge, env, env_export, feedback, firewall, github, github_app, hygiene,
-    import, jobs, logs, mcp_http, members, metrics, networks, oauth, openapi, page_policy, preview_sign_in,
+    import, jobs, logs, marketplace, mcp_http, members, metrics, networks, oauth, openapi, page_policy, preview_sign_in,
     production_key, projects, referrals, report, router_links, routing_table, runs, secret_key, server_list,
     servers, share_links, sign_in, smoke, ssh_keys, storage, tokens, tools, uploads, uptime,
 };
@@ -21,7 +21,8 @@ use crate::state::{AppState, Stores};
 fn project_parts<S: Stores>() -> Router<AppState<S>> {
     let parts = firewall::routes::<S>().merge(jobs::routes::<S>()).merge(runs::routes::<S>());
     let parts = parts.merge(blobs::routes::<S>()).merge(uploads::routes::<S>());
-    parts.merge(networks::routes::<S>())
+    let parts = parts.merge(networks::routes::<S>());
+    parts.merge(marketplace::routes::<S>())
 }
 
 /// Environment variables: list, set, unset, pull, same-team copy, encrypted export (decision 0200).

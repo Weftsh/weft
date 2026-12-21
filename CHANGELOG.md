@@ -5,6 +5,15 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Marketplace
+
+- Browse the curated **Marketplace** catalog (Available and Coming Soon) in the dashboard, CLI, and MCP:
+  Self-Hosted Neon (Postgres 16) is listed as **Coming soon** until the agent runtime and live BYO-S3
+  `pg_dump`/`pg_restore` land in Phase 2; this release ships the catalog, Postgres schema, API/CLI/MCP/SDK/
+  dashboard, and BYO-S3 backup **config** contracts. Coming Soon entries (auth, cache, object storage,
+  billing, **Svix** for webhooks, analytics, errors/uptime, search, jobs, realtime utilities, and
+  self-hosted Actions runners) are listed for the roadmap and cannot be provisioned yet (decision 0214).
+
 ### Docs
 
 - weft.sh has a **Server Hygiene & Patch Status** page at `/server-hygiene`: the seven read-only, file-only
@@ -56,7 +65,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - CI, Heavy suites, Release and Deploy wall clock are cut without dropping gates or signing: CI runs rust,
   marketing-site and dashboard legs side by side with a required `gates` aggregator; Heavy suites build release
   binaries once and share them with conformance/load/cost; Deploy builds the dashboard, site and musl control
-  plane together; Linux jobs honour `WEFT_LINUX_RUNNER` for larger runners (decision 0208). Weft remains
+  plane together; Linux jobs honour `WEFT_LINUX_RUNNER` for larger runners (decision 0214). Weft remains
   open-code / source-available under FSL-1.1-ALv2.
 
 ## 0.1.9 (2026-12-21)

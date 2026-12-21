@@ -1,0 +1,49 @@
+// Generated from weft_contracts::OPERATIONS (marketplace.*): do not edit. After changing an operation, run
+// `WEFT_WRITE=1 cargo nextest run -p weft-contracts typescript` (a test fails until you do).
+
+import type { Method, OperationSpec } from "./operations.ts";
+
+/** What each marketplace operation takes. */
+export interface MarketplaceInputs {
+  "marketplace.catalog": Record<string, never>;
+  "marketplace.list": Record<string, never>;
+  "marketplace.show": { service: string };
+  "marketplace.provision": { template: string; name: string };
+  "marketplace.delete": { service: string };
+  "marketplace.link": { service: string; project: string; environment?: string };
+  "marketplace.unlink": { service: string; project: string; environment?: string };
+  "marketplace.backup_config": { service: string; endpoint: string; region: string; bucket: string; access_key: string; secret: string; prefix?: string; schedule?: string };
+  "marketplace.backup": { service: string };
+  "marketplace.backups": { service: string };
+  "marketplace.restore": { service: string; backup: string };
+}
+
+export const MARKETPLACE_ROUTES: {
+  readonly [Id in keyof MarketplaceInputs]: readonly [Method, string, ...string[]];
+} = {
+  "marketplace.catalog": ["GET", "/v1/marketplace/catalog"],
+  "marketplace.list": ["GET", "/v1/marketplace/services"],
+  "marketplace.show": ["GET", "/v1/marketplace/services/{service}"],
+  "marketplace.provision": ["POST", "/v1/marketplace/services", "template", "name"],
+  "marketplace.delete": ["DELETE", "/v1/marketplace/services/{service}"],
+  "marketplace.link": ["POST", "/v1/marketplace/services/{service}/links", "project", "environment?"],
+  "marketplace.unlink": ["DELETE", "/v1/marketplace/services/{service}/links/{project}", "environment?"],
+  "marketplace.backup_config": ["PUT", "/v1/marketplace/services/{service}/backup", "endpoint", "region", "bucket", "access_key", "secret", "prefix?", "schedule?"],
+  "marketplace.backup": ["POST", "/v1/marketplace/services/{service}/backups"],
+  "marketplace.backups": ["GET", "/v1/marketplace/services/{service}/backups"],
+  "marketplace.restore": ["POST", "/v1/marketplace/services/{service}/restore", "backup"],
+};
+
+export const MARKETPLACE_OPERATIONS: { readonly [Id in keyof MarketplaceInputs]: OperationSpec } = {
+  "marketplace.catalog": { id: "marketplace.catalog", method: "GET", path: "/v1/marketplace/catalog", summary: "Browse curated marketplace templates (Available and Coming Soon)", inputs: [] },
+  "marketplace.list": { id: "marketplace.list", method: "GET", path: "/v1/marketplace/services", summary: "List the team's provisioned marketplace services", inputs: [] },
+  "marketplace.show": { id: "marketplace.show", method: "GET", path: "/v1/marketplace/services/{service}", summary: "Show one marketplace service, its links, and whether BYO-S3 backup is configured", inputs: [{ name: "service", summary: "The marketplace service's name", required: true, flag: false }] },
+  "marketplace.provision": { id: "marketplace.provision", method: "POST", path: "/v1/marketplace/services", summary: "Provision an Available marketplace template (Self-Hosted Neon) on the team", inputs: [{ name: "template", summary: "Catalog id, such as neon", required: true, flag: false }, { name: "name", summary: "Lowercase letters, digits and hyphens, up to 30", required: true, flag: false }] },
+  "marketplace.delete": { id: "marketplace.delete", method: "DELETE", path: "/v1/marketplace/services/{service}", summary: "Delete a marketplace service and its backup config records", inputs: [{ name: "service", summary: "The marketplace service's name", required: true, flag: false }] },
+  "marketplace.link": { id: "marketplace.link", method: "POST", path: "/v1/marketplace/services/{service}/links", summary: "Link a service to a project and auto-wire its exported env vars (e.g. DATABASE_URL)", inputs: [{ name: "service", summary: "The marketplace service's name", required: true, flag: false }, { name: "project", summary: "A project's name", required: true, flag: false }, { name: "environment", summary: "production, preview, or both (default both)", required: false, flag: false }] },
+  "marketplace.unlink": { id: "marketplace.unlink", method: "DELETE", path: "/v1/marketplace/services/{service}/links/{project}", summary: "Unlink a project and remove the env vars this service injected", inputs: [{ name: "service", summary: "The marketplace service's name", required: true, flag: false }, { name: "project", summary: "A project's name", required: true, flag: false }, { name: "environment", summary: "production, preview, or both (default both)", required: false, flag: false }] },
+  "marketplace.backup_config": { id: "marketplace.backup_config", method: "PUT", path: "/v1/marketplace/services/{service}/backup", summary: "Configure BYO-S3 backup credentials for a stateful marketplace service", inputs: [{ name: "service", summary: "The marketplace service's name", required: true, flag: false }, { name: "endpoint", summary: "S3 endpoint URL", required: true, flag: false }, { name: "region", summary: "S3 region", required: true, flag: false }, { name: "bucket", summary: "Bucket name", required: true, flag: false }, { name: "access_key", summary: "Access key id", required: true, flag: false }, { name: "secret", summary: "Secret access key", required: true, flag: false }, { name: "prefix", summary: "Optional object prefix", required: false, flag: false }, { name: "schedule", summary: "Optional cron for scheduled backups", required: false, flag: false }] },
+  "marketplace.backup": { id: "marketplace.backup", method: "POST", path: "/v1/marketplace/services/{service}/backups", summary: "Start an on-demand backup to the service's BYO-S3 bucket", inputs: [{ name: "service", summary: "The marketplace service's name", required: true, flag: false }] },
+  "marketplace.backups": { id: "marketplace.backups", method: "GET", path: "/v1/marketplace/services/{service}/backups", summary: "List backups for a marketplace service (newest first)", inputs: [{ name: "service", summary: "The marketplace service's name", required: true, flag: false }] },
+  "marketplace.restore": { id: "marketplace.restore", method: "POST", path: "/v1/marketplace/services/{service}/restore", summary: "One-click restore a marketplace service from a completed BYO-S3 backup", inputs: [{ name: "service", summary: "The marketplace service's name", required: true, flag: false }, { name: "backup", summary: "Backup id (bak_…)", required: true, flag: false }] },
+};

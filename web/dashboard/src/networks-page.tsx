@@ -6,53 +6,29 @@
 // project's Access tab lead here, so the header keeps its three pages, which fit a phone.
 
 import { call, type Network } from "@weft/sdk";
-import { Button, Card, Notice, TextField, Words } from "@weft/ui";
-import { useState, type FormEvent } from "react";
+import { Card, Notice, Words } from "@weft/ui";
 
+import { NameCreateForm } from "./name-create-form.tsx";
 import { NO_NETWORKS } from "./network-words.ts";
 import { Reveal, type Done } from "./reveal.tsx";
 import { Shell } from "./session.tsx";
 import { NetworkCard } from "./tab-code.ts";
-import { asApiError, useOperation, type Read } from "./use-operation.ts";
+import { useOperation, type Read } from "./use-operation.ts";
 
 function NewNetwork({ onMade, done }: { onMade: () => void; done: Done }) {
-  const [error, setError] = useState<string>();
-  const [pending, setPending] = useState(false);
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const name = String(new FormData(event.currentTarget).get("name") ?? "").trim();
-    setError(undefined);
-    setPending(true);
-    try {
-      await call("networks.create", { name });
-      onMade();
-      done(`Made the network ${name}: put projects in it below.`);
-    } catch (thrown) {
-      setError(asApiError(thrown).message);
-    } finally {
-      setPending(false);
-    }
-  }
   return (
-    <form onSubmit={submit} aria-label="Make a network" className="grid gap-3">
-      <div className="flex flex-wrap items-start gap-3">
-        <div className="min-w-0 flex-1 sm:max-w-xs">
-          <TextField
-            name="name"
-            label="Name"
-            required
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="shop"
-            hint="Lowercase letters, digits and hyphens, up to 30."
-          />
-        </div>
-        <Button type="submit" variant="primary" disabled={pending} focusableWhenDisabled className="sm:mt-6">
-          {pending ? "Making…" : "Make network"}
-        </Button>
-      </div>
-      {error ? <Notice tone="error">{error}</Notice> : null}
-    </form>
+    <NameCreateForm
+      ariaLabel="Make a network"
+      placeholder="shop"
+      submitLabel="Make network"
+      pendingLabel="Making…"
+      done={done}
+      create={async (name) => {
+        await call("networks.create", { name });
+        onMade();
+        return `Made the network ${name}: put projects in it below.`;
+      }}
+    />
   );
 }
 

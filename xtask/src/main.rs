@@ -51,7 +51,7 @@ cargo xtask <command>
   gates        every gate on every crate (skips tools this machine lacks, and says so)
   affected     the gates on what changed since --base (default origin/main): the quick loop
   ci           what CI runs: `affected` against --base, or everything without one; missing tools fail
-               `--leg rust|site|dashboard` runs one CI leg (decision 0208); default all
+               `--leg rust|site|dashboard` runs one CI leg (decision 0214); default all
   check        the static checks only, no compiling: architecture, file sizes, crate map, secrets, the Rust rule pack
   pre-commit   formatting, the static checks, clippy, and the web lint when a web file is staged: what the git hook runs
   map          print the crate map; `map --write` rewrites it in CLAUDE.md

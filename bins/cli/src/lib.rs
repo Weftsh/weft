@@ -11,6 +11,7 @@ mod args_blobs;
 mod args_deployments;
 mod args_firewall;
 mod args_jobs;
+mod args_marketplace;
 mod args_networks;
 mod args_project;
 mod args_servers;
@@ -35,7 +36,9 @@ mod jobs;
 mod link;
 mod login;
 mod logs;
+mod marketplace;
 mod mcp;
+mod members;
 mod metrics;
 mod networks;
 mod output;
@@ -58,12 +61,12 @@ mod uptime;
 use std::io::{BufRead, Write};
 
 use clap::Parser;
-use weft_contracts::{AddMember, ApiError, ErrorCode, ImportVercel, StartRun};
+use weft_contracts::{ApiError, ErrorCode, ImportVercel, StartRun};
 
 pub use args::{
     AccessCommand, BlobsCommand, BypassCommand, Cli, CloudsCommand, Command, DeploymentsCommand,
-    DomainsCommand, EnvCommand, FirewallCommand, GithubCommand, ImportCommand, JobsCommand, MembersCommand,
-    NetworksCommand, ProjectsCommand, TokensCommand, command_for,
+    DomainsCommand, EnvCommand, FirewallCommand, GithubCommand, ImportCommand, JobsCommand,
+    MarketplaceCommand, MembersCommand, NetworksCommand, ProjectsCommand, TokensCommand, command_for,
 };
 use client::{Client, segment};
 pub(crate) use clock::now_millis;
@@ -258,6 +261,7 @@ fn execute(
         Command::Access(command) => access::execute(&client, command),
         Command::Firewall(command) => firewall::execute(&client, command),
         Command::Networks(command) => networks::execute(&client, command),
+        Command::Marketplace(command) => marketplace::execute(&client, command),
         Command::Jobs(command) => jobs::execute(&client, command, env, &folder),
         Command::Blobs(command) => blobs::execute(&client, command, env, &folder),
         Command::Clouds(command) => clouds::execute(&client, command, env, input),
@@ -275,7 +279,7 @@ fn execute(
         Command::Share { project, branch, days } => access::share(&client, &project, branch, days),
         Command::ShareLinks(args) => share_links::execute(&client, args.command),
         Command::AppKey(args) => app_key::execute(&client, args.command),
-        Command::Members(command) => execute_members(&client, command),
+        Command::Members(command) => members::execute(&client, command),
         Command::Login { .. } | Command::Logout | Command::Run { .. } | Command::Runs(_) => {
             Err(ApiError::new(ErrorCode::Internal, "this command is handled by run"))
         }
@@ -344,19 +348,6 @@ fn run_command(
             }
             let _ = writeln!(err, "error: {}", error.message);
             error.code.exit_code()
-        }
-    }
-}
-
-/// `weft members`: who belongs to the team.
-fn execute_members(client: &Client, command: MembersCommand) -> Result<Done, ApiError> {
-    match command {
-        MembersCommand::Add { login } => {
-            client.post("/v1/members", &AddMember { login }).map(Done::MemberAdded)
-        }
-        MembersCommand::List => client.get("/v1/members").map(Done::Members),
-        MembersCommand::Remove { login } => {
-            client.delete(&format!("/v1/members/{}", segment(&login))).map(Done::MemberRemoved)
         }
     }
 }

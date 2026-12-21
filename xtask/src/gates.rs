@@ -1,7 +1,7 @@
 //! The gates, in the order CI runs them. The first red gate stops the run: a failure costs no more minutes
 //! than it has to. Each gate has the machine to itself (`tlc.rs` says why), but for Semgrep and the web lint, each a
 //! few seconds of one processor, which run beside clippy and the tests. CI splits independent legs across runners
-//! (`--leg rust|site|dashboard`); a required `gates` job aggregates them (decision 0208).
+//! (`--leg rust|site|dashboard`); a required `gates` job aggregates them (decision 0214).
 
 use std::path::Path;
 use std::process::Command;

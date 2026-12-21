@@ -9,7 +9,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
-import { isDashboardPage, NETWORKS_HREF, SERVERS_HREF, teamHref } from "./links.ts";
+import { isDashboardPage, MARKETPLACE_HREF, NETWORKS_HREF, SERVERS_HREF, teamHref } from "./links.ts";
 import { preloadFor, tabsOf } from "./preload.ts";
 
 /** Runs `then` once the browser has nothing else to do (soon after, where it cannot say); returns a way to cancel. */
@@ -39,7 +39,9 @@ export function Navigation() {
     const here = new URL(window.location.href);
     preloadFor(here);
     const cancel = whenIdle(() => {
-      for (const page of ["/", "/project/", SERVERS_HREF, NETWORKS_HREF, teamHref()]) router.prefetch(page);
+      for (const page of ["/", "/project/", SERVERS_HREF, NETWORKS_HREF, MARKETPLACE_HREF, teamHref()]) {
+        router.prefetch(page);
+      }
       tabsOf(here);
     });
     const prefetch = (event: Event) => {
