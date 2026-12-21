@@ -27,6 +27,7 @@ import { serve } from "./serve.mjs";
 const EVERY = [
   "/",
   "/pricing",
+  "/marketplace",
   "/move-from-vercel",
   "/starter",
   "/server-hygiene",

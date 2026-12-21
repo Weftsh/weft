@@ -83,6 +83,7 @@ mod schemas;
 pub mod secret_key;
 mod server_views;
 pub mod share;
+pub mod site_marketplace_catalog;
 pub mod smoke;
 pub mod storage;
 pub mod timeline;
