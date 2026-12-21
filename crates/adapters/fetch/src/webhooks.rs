@@ -75,11 +75,13 @@ impl WebhookPoster for HttpWebhooks {
             .map_err(|error| WebhookPostError::Failed(error.to_string()))?;
         let posted = async {
             let response = self.client.request(request).await.map_err(|error| classify(&error))?;
+            // Status first: a chatty 2xx body past BODY_LIMIT must not become a Failed retry.
             let status = response.status().as_u16();
-            Limited::new(response.into_body(), BODY_LIMIT)
-                .collect()
-                .await
-                .map_err(|error| WebhookPostError::Failed(error.to_string()))?;
+            match Limited::new(response.into_body(), BODY_LIMIT).collect().await {
+                Ok(_) => {}
+                Err(error) if error.is::<http_body_util::LengthLimitError>() => {}
+                Err(error) => return Err(WebhookPostError::Failed(error.to_string())),
+            }
             if (200..300).contains(&status) { Ok(status) } else { Err(WebhookPostError::Http(status)) }
         };
         match tokio::time::timeout(WEBHOOK_POST_WITHIN, posted).await {

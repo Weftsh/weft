@@ -8,7 +8,7 @@ use weft_domain::{
     TeamId, Timestamp, WebhookDelivery, WebhookDeliveryEnd, WebhookDeliveryStatus, WebhookEndpoint,
     WebhookEndpointId, WebhookEventType, WebhookUrl,
 };
-use weft_ports::{SealedAt, SealedStoreError, SealedValue, WebhookStore, WebhookStoreError};
+use weft_ports::{WebhookStore, WebhookStoreError};
 
 use crate::{PgStores, corrupt, millis, timestamp};
 
@@ -166,17 +166,16 @@ impl WebhookStore for PgStores {
     }
 
     async fn update(&self, endpoint: &WebhookEndpoint) -> Result<bool, WebhookStoreError> {
+        // Secret and created_at stay; only set_secret / reseal_secret write them.
         let done = sqlx::query(
-            "UPDATE webhook_endpoints SET url = $3, events = $4::text[], enabled = $5, sealed_secret = $6, \
-             created_at = $7, updated_at = $8 WHERE team = $1 AND id = $2",
+            "UPDATE webhook_endpoints SET url = $3, events = $4::text[], enabled = $5, updated_at = $6 \
+             WHERE team = $1 AND id = $2",
         )
         .bind(endpoint.team.as_str())
         .bind(endpoint.id.as_str())
         .bind(endpoint.url.to_url())
         .bind(names(&endpoint.events))
         .bind(endpoint.enabled)
-        .bind(&endpoint.sealed_secret)
-        .bind(millis(endpoint.created_at))
         .bind(millis(endpoint.updated_at))
         .execute(&self.pool)
         .await
@@ -299,7 +298,11 @@ impl WebhookStore for PgStores {
             .await,
         }
         .map_err(unavailable)?;
-        Ok(done.rows_affected() == 1)
+        if done.rows_affected() == 1 {
+            prune_oldest(&self.pool, &row.team, &row.endpoint_id).await?;
+            return Ok(true);
+        }
+        Ok(false)
     }
 
     async fn deliveries(
@@ -335,52 +338,21 @@ impl WebhookStore for PgStores {
     }
 }
 
-/// Sealed signing secrets, a page at a time ordered by team then id (decision 0176).
-pub(crate) async fn sealed_secrets(
+async fn prune_oldest(
     pool: &PgPool,
-    after: Option<(&str, &str)>,
-    n: usize,
-) -> Result<Vec<SealedValue>, SealedStoreError> {
-    let (team, id) = after.unzip();
-    let rows: Vec<(String, String, Vec<u8>)> = sqlx::query_as(
-        "SELECT team, id, sealed_secret FROM webhook_endpoints \
-         WHERE $1::text IS NULL OR (team, id) > ($1, $2) ORDER BY team, id LIMIT $3",
+    team: &TeamId,
+    endpoint_id: &WebhookEndpointId,
+) -> Result<(), WebhookStoreError> {
+    sqlx::query(
+        "DELETE FROM webhook_deliveries WHERE id IN (SELECT id FROM webhook_deliveries \
+         WHERE team = $1 AND endpoint_id = $2 AND status IN ('succeeded', 'gave_up') \
+         ORDER BY id DESC OFFSET $3)",
     )
-    .bind(team)
-    .bind(id)
-    .bind(limit(n))
-    .fetch_all(pool)
-    .await
-    .map_err(|error| SealedStoreError::Unavailable(error.to_string()))?;
-    rows.into_iter()
-        .map(|(team, endpoint, sealed)| {
-            let at = SealedAt::WebhookSecret {
-                team: TeamId::parse(&team)
-                    .map_err(|e| SealedStoreError::Unavailable(corrupt(ENDPOINT, e)))?,
-                endpoint,
-            };
-            Ok(SealedValue { at, sealed })
-        })
-        .collect()
-}
-
-/// Puts `now` where `was` still is. Anything else of the row stays.
-pub(crate) async fn reseal_secret(
-    pool: &PgPool,
-    team: &str,
-    endpoint: &str,
-    was: &[u8],
-    now: &[u8],
-) -> Result<bool, SealedStoreError> {
-    let done = sqlx::query(
-        "UPDATE webhook_endpoints SET sealed_secret = $4 WHERE team = $1 AND id = $2 AND sealed_secret = $3",
-    )
-    .bind(team)
-    .bind(endpoint)
-    .bind(was)
-    .bind(now)
+    .bind(team.as_str())
+    .bind(endpoint_id.as_str())
+    .bind(limit(weft_domain::WEBHOOK_DELIVERIES_KEPT))
     .execute(pool)
     .await
-    .map_err(|error| SealedStoreError::Unavailable(error.to_string()))?;
-    Ok(done.rows_affected() == 1)
+    .map_err(unavailable)?;
+    Ok(())
 }

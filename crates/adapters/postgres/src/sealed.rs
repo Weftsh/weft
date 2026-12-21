@@ -194,9 +194,9 @@ impl SealedValues for PgStores {
             }
             (SealedKind::Answers, _) => answers(pool, None, n).await,
             (SealedKind::WebhookSecrets, Some(SealedAt::WebhookSecret { team, endpoint })) => {
-                crate::webhooks::sealed_secrets(pool, Some((team.as_str(), endpoint)), n).await
+                webhook_secrets(pool, Some((team.as_str(), endpoint)), n).await
             }
-            (SealedKind::WebhookSecrets, _) => crate::webhooks::sealed_secrets(pool, None, n).await,
+            (SealedKind::WebhookSecrets, _) => webhook_secrets(pool, None, n).await,
         }
     }
 
@@ -248,9 +248,45 @@ impl SealedValues for PgStores {
                     .await
             }
             SealedAt::WebhookSecret { team, endpoint } => {
-                return crate::webhooks::reseal_secret(pool, team.as_str(), endpoint, was, now).await;
+                sqlx::query(
+                    "UPDATE webhook_endpoints SET sealed_secret = $4 \
+                     WHERE team = $1 AND id = $2 AND sealed_secret = $3",
+                )
+                .bind(team.as_str())
+                .bind(endpoint)
+                .bind(was)
+                .bind(now)
+                .execute(pool)
+                .await
             }
         };
         Ok(done.map_err(unavailable)?.rows_affected() == 1)
     }
+}
+
+async fn webhook_secrets(
+    pool: &PgPool,
+    after: Option<(&str, &str)>,
+    n: usize,
+) -> Result<Vec<SealedValue>, SealedStoreError> {
+    let (team, id) = after.unzip();
+    let rows: Vec<(String, String, Vec<u8>)> = sqlx::query_as(
+        "SELECT team, id, sealed_secret FROM webhook_endpoints \
+         WHERE $1::text IS NULL OR (team, id) > ($1, $2) ORDER BY team, id LIMIT $3",
+    )
+    .bind(team)
+    .bind(id)
+    .bind(limit(n))
+    .fetch_all(pool)
+    .await
+    .map_err(unavailable)?;
+    rows.into_iter()
+        .map(|(team, endpoint, sealed)| {
+            let at = SealedAt::WebhookSecret {
+                team: TeamId::parse(&team).map_err(|e| bad("webhook_endpoints", &e))?,
+                endpoint,
+            };
+            Ok(SealedValue { at, sealed })
+        })
+        .collect()
 }

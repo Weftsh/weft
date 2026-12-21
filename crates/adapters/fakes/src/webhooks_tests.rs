@@ -122,3 +122,53 @@ fn debug_shows_no_sealed_bytes() {
     assert!(shown.contains("endpoints"));
     assert!(!shown.contains("whsec_hidden"));
 }
+
+#[test]
+fn update_keeps_a_secret_rotated_after_the_stale_read() {
+    let store = MemoryWebhooks::default();
+    let mut hook = endpoint(1, b"sealed-old");
+    hook.created_at = Timestamp::from_millis(10);
+    block_on(store.create(&hook)).unwrap();
+    assert!(
+        block_on(store.set_secret(&team(1), &hook.id, b"sealed-new", Timestamp::from_millis(20))).unwrap()
+    );
+    let mut stale = hook.clone();
+    stale.url = WebhookUrl::parse("https://hooks.example.com/next").unwrap();
+    stale.sealed_secret = b"sealed-old".to_vec();
+    stale.created_at = Timestamp::from_millis(99);
+    stale.updated_at = Timestamp::from_millis(30);
+    assert!(block_on(store.update(&stale)).unwrap());
+    let kept = block_on(store.get(&team(1), &hook.id)).unwrap().unwrap();
+    assert_eq!(kept.sealed_secret, b"sealed-new");
+    assert_eq!(kept.created_at, Timestamp::from_millis(10));
+    assert_eq!(kept.url.to_url(), "https://hooks.example.com/next");
+    assert_eq!(kept.updated_at, Timestamp::from_millis(30));
+}
+
+#[test]
+fn end_prunes_deliveries_past_the_kept_limit() {
+    let store = MemoryWebhooks::default();
+    let hook = endpoint(1, b"a");
+    block_on(store.create(&hook)).unwrap();
+    let now = Timestamp::from_millis(1_000);
+    for n in 0..(weft_domain::WEBHOOK_DELIVERIES_KEPT + 5) {
+        block_on(store.enqueue(
+            &team(1),
+            &hook.id,
+            WebhookEventType::DeploySucceeded,
+            &format!("msg_{n}"),
+            "{}",
+            now,
+        ))
+        .unwrap();
+    }
+    for _ in 0..(weft_domain::WEBHOOK_DELIVERIES_KEPT + 5) {
+        let claimed = block_on(store.claim(now, Duration::from_secs(30), 1)).unwrap();
+        let row = claimed.first().unwrap();
+        assert!(block_on(store.end(row, WebhookDeliveryEnd::Sent { at: now, status_code: 200 })).unwrap());
+    }
+    let kept =
+        block_on(store.deliveries(&team(1), &hook.id, weft_domain::WEBHOOK_DELIVERIES_KEPT + 10)).unwrap();
+    assert_eq!(kept.len(), weft_domain::WEBHOOK_DELIVERIES_KEPT);
+    assert_eq!(kept.first().unwrap().msg_id, format!("msg_{}", weft_domain::WEBHOOK_DELIVERIES_KEPT + 4));
+}

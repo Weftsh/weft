@@ -1,6 +1,10 @@
 //! Outbound Standard Webhooks (decision 0209): a team names HTTPS endpoints, each sealed signing secret is
 //! shown once, and a delivery is POSTed with `webhook-id`, `webhook-timestamp` and `webhook-signature`.
 
+use std::future::Future;
+use std::pin::Pin;
+use std::task::{Context, Poll};
+
 use weft_domain::{
     MOST_WEBHOOKS, WEBHOOK_GIVE_UP_AFTER, WEBHOOK_ID_HEADER, WEBHOOK_LEASE, WEBHOOK_SIGNATURE_HEADER,
     WEBHOOK_TIMESTAMP_HEADER, WebhookDelivery, WebhookDeliveryEnd, WebhookEndpoint, WebhookEndpointId,
@@ -11,8 +15,10 @@ use weft_ports::{
     Clock, Ids, Sealer, WebhookPostError, WebhookPoster, WebhookSigner, WebhookStore, WebhookStoreError,
 };
 
-/// How many deliveries one `deliver` pass claims, one at a time.
+/// How many deliveries one `deliver` pass claims.
 const PER_PASS: usize = 20;
+/// How many claimed deliveries are POSTed at once (one slow endpoint must not stall others).
+const POST_AT_ONCE: usize = 8;
 
 /// What a pass over the outbox did.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -232,30 +238,27 @@ where
         Ok(listening.len())
     }
 
-    /// Posts deliveries that are due, each under its own lease.
+    /// Posts deliveries that are due, each under its own lease, up to `POST_AT_ONCE` POSTs at a time so one
+    /// slow endpoint cannot stall every other tenant in the pass.
     pub async fn deliver(&self) -> Result<DeliveryPass, WebhooksError> {
         let mut pass = DeliveryPass::default();
-        for _ in 0..PER_PASS {
-            let Some(delivery) = self.store.claim(self.clock.now(), WEBHOOK_LEASE, 1).await?.pop() else {
-                break;
-            };
-            self.finish(&delivery, &mut pass).await?;
+        let claimed = self.store.claim(self.clock.now(), WEBHOOK_LEASE, PER_PASS).await?;
+        for chunk in claimed.chunks(POST_AT_ONCE) {
+            let ends = join_all(chunk.iter().map(|delivery| self.outcome(delivery)).collect()).await;
+            for (delivery, end) in chunk.iter().zip(ends) {
+                let end = end?;
+                if !self.store.end(delivery, end.clone()).await? {
+                    pass.let_go += 1;
+                    continue;
+                }
+                match end {
+                    WebhookDeliveryEnd::Sent { .. } => pass.sent += 1,
+                    WebhookDeliveryEnd::Retry { .. } => pass.retrying += 1,
+                    WebhookDeliveryEnd::GaveUp { .. } => pass.gave_up += 1,
+                }
+            }
         }
         Ok(pass)
-    }
-
-    async fn finish(&self, delivery: &WebhookDelivery, pass: &mut DeliveryPass) -> Result<(), WebhooksError> {
-        let end = self.outcome(delivery).await?;
-        if !self.store.end(delivery, end.clone()).await? {
-            pass.let_go += 1;
-            return Ok(());
-        }
-        match end {
-            WebhookDeliveryEnd::Sent { .. } => pass.sent += 1,
-            WebhookDeliveryEnd::Retry { .. } => pass.retrying += 1,
-            WebhookDeliveryEnd::GaveUp { .. } => pass.gave_up += 1,
-        }
-        Ok(())
     }
 
     async fn outcome(&self, delivery: &WebhookDelivery) -> Result<WebhookDeliveryEnd, WebhooksError> {
@@ -267,6 +270,9 @@ where
         }
         let Some(endpoint) = self.store.get(&delivery.team, &delivery.endpoint_id).await? else {
             return Ok(WebhookDeliveryEnd::GaveUp { error: "the webhook was removed".into() });
+        };
+        if !endpoint.enabled {
+            return Ok(WebhookDeliveryEnd::GaveUp { error: "the webhook is disabled".into() });
         };
         let signed = {
             let Ok(secret) = self
@@ -359,6 +365,30 @@ fn unique(events: &[WebhookEventType]) -> Vec<WebhookEventType> {
 
 fn unix_secs(at: weft_domain::Timestamp) -> i64 {
     i64::try_from(at.as_millis() / 1000).unwrap_or(i64::MAX)
+}
+
+/// Polls every future until each is ready. Application forbids `tokio`; this keeps POSTs concurrent without it.
+async fn join_all<F, T>(futures: Vec<F>) -> Vec<T>
+where
+    F: Future<Output = T>,
+{
+    let mut futures: Vec<Pin<Box<F>>> = futures.into_iter().map(Box::pin).collect();
+    let mut outputs: Vec<Option<T>> = (0..futures.len()).map(|_| None).collect();
+    std::future::poll_fn(|cx: &mut Context<'_>| {
+        let mut pending = false;
+        for (slot, fut) in outputs.iter_mut().zip(futures.iter_mut()) {
+            if slot.is_some() {
+                continue;
+            }
+            match fut.as_mut().poll(cx) {
+                Poll::Ready(value) => *slot = Some(value),
+                Poll::Pending => pending = true,
+            }
+        }
+        if pending { Poll::Pending } else { Poll::Ready(()) }
+    })
+    .await;
+    outputs.into_iter().flatten().collect()
 }
 
 #[cfg(test)]

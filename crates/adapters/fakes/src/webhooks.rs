@@ -3,6 +3,8 @@
 use std::collections::BTreeMap;
 use std::ops::Bound;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::task::Poll;
 use std::time::Duration;
 
 use weft_domain::{
@@ -43,6 +45,32 @@ impl std::fmt::Debug for MemoryWebhooks {
     }
 }
 
+/// Keeps the newest `WEBHOOK_DELIVERIES_KEPT` terminal rows for one endpoint; older succeeded/gave-up go.
+fn prune_oldest(deliveries: &mut Vec<WebhookDelivery>, team: &TeamId, endpoint_id: &WebhookEndpointId) {
+    let mut terminal: Vec<(i64, usize)> = deliveries
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| {
+            &row.team == team
+                && &row.endpoint_id == endpoint_id
+                && matches!(row.status, WebhookDeliveryStatus::Succeeded | WebhookDeliveryStatus::GaveUp)
+        })
+        .map(|(index, row)| (row.id, index))
+        .collect();
+    terminal.sort_by_key(|&(id, _)| std::cmp::Reverse(id));
+    let drop: std::collections::BTreeSet<usize> =
+        terminal.into_iter().skip(weft_domain::WEBHOOK_DELIVERIES_KEPT).map(|(_, index)| index).collect();
+    if drop.is_empty() {
+        return;
+    }
+    let mut index = 0;
+    deliveries.retain(|_| {
+        let keep = !drop.contains(&index);
+        index += 1;
+        keep
+    });
+}
+
 fn claimable(row: &WebhookDelivery, now: Timestamp) -> bool {
     match row.status {
         WebhookDeliveryStatus::Succeeded | WebhookDeliveryStatus::GaveUp => false,
@@ -75,7 +103,12 @@ impl WebhookStore for MemoryWebhooks {
         let Some(kept) = state.endpoints.get_mut(&(endpoint.team.clone(), endpoint.id.clone())) else {
             return Ok(false);
         };
+        // Keep the sealed secret and created_at: only `set_secret` / `reseal` may change them.
+        let sealed_secret = kept.sealed_secret.clone();
+        let created_at = kept.created_at;
         *kept = endpoint.clone();
+        kept.sealed_secret = sealed_secret;
+        kept.created_at = created_at;
         Ok(true)
     }
 
@@ -180,6 +213,9 @@ impl WebhookStore for MemoryWebhooks {
                 row.last_error = Some(error);
             }
         }
+        let team = row.team.clone();
+        let endpoint_id = row.endpoint_id.clone();
+        prune_oldest(&mut state.deliveries, &team, &endpoint_id);
         Ok(true)
     }
 
@@ -280,11 +316,21 @@ enum Answer {
 pub struct MemoryWebhookPoster {
     answer: Mutex<Answer>,
     posts: Mutex<Vec<RecordedPost>>,
+    /// When set, each POST waits until this many are in flight together (proves concurrent delivery).
+    wait_for: Mutex<Option<usize>>,
+    inflight: AtomicUsize,
+    peak: AtomicUsize,
 }
 
 impl MemoryWebhookPoster {
     pub fn succeeding() -> Self {
-        Self { answer: Mutex::new(Answer::Status(200)), posts: Mutex::new(Vec::new()) }
+        Self {
+            answer: Mutex::new(Answer::Status(200)),
+            posts: Mutex::new(Vec::new()),
+            wait_for: Mutex::new(None),
+            inflight: AtomicUsize::new(0),
+            peak: AtomicUsize::new(0),
+        }
     }
 
     pub fn succeed(&self, status: u16) {
@@ -299,6 +345,15 @@ impl MemoryWebhookPoster {
         *lock(&self.answer) = Answer::Error(WebhookPostError::Private);
     }
 
+    /// Each POST stays pending until `n` are in flight at once, then all proceed.
+    pub fn wait_until_inflight(&self, n: usize) {
+        *lock(&self.wait_for) = Some(n);
+    }
+
+    pub fn peak_inflight(&self) -> usize {
+        self.peak.load(Ordering::SeqCst)
+    }
+
     pub fn posts(&self) -> Vec<RecordedPost> {
         lock(&self.posts).clone()
     }
@@ -311,6 +366,16 @@ impl WebhookPoster for MemoryWebhookPoster {
             headers: headers.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect(),
             body: body.to_owned(),
         });
+        let now = self.inflight.fetch_add(1, Ordering::SeqCst) + 1;
+        self.peak.fetch_max(now, Ordering::SeqCst);
+        let wait_for = *lock(&self.wait_for);
+        if let Some(need) = wait_for {
+            std::future::poll_fn(|_| {
+                if self.peak.load(Ordering::SeqCst) >= need { Poll::Ready(()) } else { Poll::Pending }
+            })
+            .await;
+        }
+        self.inflight.fetch_sub(1, Ordering::SeqCst);
         let answer = lock(&self.answer).clone();
         match answer {
             Answer::Status(code) if (200..300).contains(&code) => Ok(code),

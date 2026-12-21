@@ -186,6 +186,52 @@ pub async fn listening_is_the_enabled_endpoints_for_that_event(store: &impl Webh
     assert_eq!(listening.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(), ["whook_on"]);
 }
 
+/// A metadata `update` must not overwrite `sealed_secret` or `created_at` from a stale read (rotate / reseal race).
+pub async fn update_preserves_secret_and_created_at(store: &impl WebhookStore) {
+    let mut hook = endpoint("team_a", "whook_a", &[WebhookEventType::DeploySucceeded], true);
+    hook.created_at = at(1);
+    store.create(&hook).await.unwrap();
+    assert!(store.set_secret(&team("team_a"), &hook.id, b"rotated", at(8)).await.unwrap());
+    let mut stale = hook.clone();
+    stale.url = WebhookUrl::parse("https://hooks.example.com/other").unwrap();
+    stale.sealed_secret = b"stale-overwrite".to_vec();
+    stale.created_at = at(99);
+    stale.updated_at = at(9);
+    assert!(store.update(&stale).await.unwrap());
+    let kept = store.get(&team("team_a"), &hook.id).await.unwrap().unwrap();
+    assert_eq!(
+        (kept.sealed_secret.as_slice(), kept.created_at, kept.url.to_url().as_str(), kept.updated_at),
+        (b"rotated".as_slice(), at(1), "https://hooks.example.com/other", at(9)),
+    );
+}
+
+pub async fn prunes_terminal_deliveries_past_the_kept_limit(store: &impl WebhookStore) {
+    let hook = endpoint("team_a", "whook_a", &[WebhookEventType::DeploySucceeded], true);
+    store.create(&hook).await.unwrap();
+    let keep = weft_domain::WEBHOOK_DELIVERIES_KEPT;
+    for n in 0..(keep + 3) {
+        store
+            .enqueue(
+                &team("team_a"),
+                &hook.id,
+                WebhookEventType::DeploySucceeded,
+                &format!("msg_{n}"),
+                "{}",
+                at(1),
+            )
+            .await
+            .unwrap();
+    }
+    for _ in 0..(keep + 3) {
+        let claimed = store.claim(at(1), Duration::from_secs(30), 1).await.unwrap();
+        let row = &claimed[0];
+        assert!(store.end(row, WebhookDeliveryEnd::Sent { at: at(2), status_code: 200 }).await.unwrap());
+    }
+    let listed = store.deliveries(&team("team_a"), &hook.id, keep + 10).await.unwrap();
+    assert_eq!(listed.len(), keep);
+    assert_eq!(listed[0].msg_id, format!("msg_{}", keep + 2));
+}
+
 #[macro_export]
 macro_rules! webhook_store_contract {
     (async $make:expr, $run:path) => {
@@ -198,7 +244,9 @@ macro_rules! webhook_store_contract {
                 claims_the_oldest_due_delivery_and_holds_the_lease,
                 ends_only_the_try_it_holds,
                 lists_deliveries_newest_first_for_that_endpoint,
-                listening_is_the_enabled_endpoints_for_that_event);
+                listening_is_the_enabled_endpoints_for_that_event,
+                update_preserves_secret_and_created_at,
+                prunes_terminal_deliveries_past_the_kept_limit);
         }
     };
     ($make:expr) => {
@@ -211,7 +259,9 @@ macro_rules! webhook_store_contract {
                 claims_the_oldest_due_delivery_and_holds_the_lease,
                 ends_only_the_try_it_holds,
                 lists_deliveries_newest_first_for_that_endpoint,
-                listening_is_the_enabled_endpoints_for_that_event);
+                listening_is_the_enabled_endpoints_for_that_event,
+                update_preserves_secret_and_created_at,
+                prunes_terminal_deliveries_past_the_kept_limit);
         }
     };
 }
