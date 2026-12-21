@@ -165,10 +165,41 @@ When("I switch the Dockerfile setting to native builder", async ({ page }) => {
 
 When("I switch the Dockerfile setting to auto-detect", async ({ page }) => {
   const form = await buildForm(page);
-  await form.getByRole("radio", { name: "Auto-detect" }).click();
+  await form.getByRole("radio", { name: "Auto-detect", exact: true }).click();
   await form.getByRole("button", { name: "Save" }).click();
 });
 
 Then("the API says {string} uses Dockerfile path {string}", async ({ request }, name: string, path: string) => {
   expect(await buildOf(request, name)).toEqual({ dockerfile_path: path });
+});
+
+When("I set the Node version to {string}", async ({ page }, version: string) => {
+  const form = await buildForm(page);
+  await form.getByRole("radio", { name: "Override" }).click();
+  await form.getByRole("textbox", { name: "Node version" }).fill(version);
+  await form.getByRole("button", { name: "Save" }).click();
+});
+
+When("I switch the Node version to auto-detect", async ({ page }) => {
+  const form = await buildForm(page);
+  await form.getByRole("radio", { name: "Auto-detect (Node 22 LTS)" }).click();
+  await form.getByRole("button", { name: "Save" }).click();
+});
+
+Then("the API says {string} uses Node version {string}", async ({ request }, name: string, version: string) => {
+  expect(await buildOf(request, name)).toEqual({ node_version: version });
+});
+
+Then("the Node version override fits desktop and phone widths", async ({ page }) => {
+  for (const width of [1280, 375] as const) {
+    await page.setViewportSize({ width, height: width === 1280 ? 800 : 844 });
+    const form = await buildForm(page);
+    await expect(form.getByRole("group", { name: "Runtime" })).toBeVisible();
+    await expect(form.getByRole("radio", { name: "Override" })).toBeChecked();
+    const field = form.getByRole("textbox", { name: "Node version" });
+    await expect(field).toBeVisible();
+    await expect(field).toBeInViewport();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow, `sideways scroll at ${width}px`).toBeLessThanOrEqual(0);
+  }
 });
