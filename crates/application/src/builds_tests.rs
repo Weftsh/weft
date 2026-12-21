@@ -374,23 +374,12 @@ fn asks_for_a_rebuild_that_gave_up_again_in_the_next_round_and_never_two_at_once
     assert_eq!(rebuild().id, again.id, "still waiting a round later: never queued beside itself");
 }
 
-#[test]
-fn rebuilds_only_a_ready_revision_of_an_app_placed_on_the_server_that_asks() {
-    let world = World::new();
-    let revision = live_on_s1(&world, &"c".repeat(40));
-    let rebuild = |revision: &RevisionId, on: &str, folder: &str| {
-        block_on(world.builds().rebuild(&project(), revision, &server(on), folder)).unwrap()
-    };
-    assert_eq!(rebuild(&revision, "s2", "f1"), None, "shop is placed on s1, not s2");
-    assert_eq!(rebuild(&revision, "s1", "../../etc"), None, "a folder name that is not plain");
-    let (building, _) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
-    assert_eq!(rebuild(&building.id, "s1", "f1"), None, "still building: its build is under way");
-    assert_eq!(rebuild(&RevisionId::parse("rev_unknown").unwrap(), "s1", "f1"), None);
-}
 #[path = "builds_lease_tests.rs"]
 mod lease;
 #[path = "builds_move_tests.rs"]
 mod moves;
+#[path = "builds_promoted_tests.rs"]
+mod promoted;
 #[path = "builds_push_tests.rs"]
 mod push;
 #[path = "builds_skip_tests.rs"]

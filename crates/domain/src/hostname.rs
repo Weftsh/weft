@@ -123,9 +123,9 @@ pub struct AppName {
     pub host: String,
     pub environment: EnvTarget,
     pub revision: RevisionId,
-    /// The app whose process serves the name, and so where it is placed: the revision's own environment. A
-    /// build of the production branch is production's at its preview name too (one process, decision 0051),
-    /// wherever previews are placed.
+    /// The app whose process serves the name, and so where it is placed: one of those its revision runs as
+    /// (`Revision::runs_as`). A build of the production branch is production's at its preview name too (one process,
+    /// decision 0051), wherever previews are placed.
     pub runs_as: EnvTarget,
 }
 
@@ -282,6 +282,23 @@ mod tests {
         );
         let unlaunched = app_names(&project("shop"), &project_id, None, &revisions[..1], OURS);
         assert!(unlaunched.is_empty(), "nothing live and nothing ready: no names");
+    }
+
+    #[test]
+    fn every_name_is_served_by_an_app_its_revision_runs_as_whatever_production_was_pointed_at() {
+        let revisions =
+            [built("rev_2", "feature", RevisionStatus::Ready), built("rev_1", "main", RevisionStatus::Ready)];
+        let (preview, production) = (EnvTarget::Preview, EnvTarget::Production);
+        let runs = |live: Option<&RevisionId>| {
+            for name in app_names(&project("shop"), &id("prj_1"), live, &revisions, OURS) {
+                let revision = revisions.iter().find(|r| r.id == name.revision).unwrap();
+                assert!(revision.runs_as(live).any(|app| app == name.runs_as), "{name:?}, live: {live:?}");
+            }
+            revisions.iter().map(|r| r.runs_as(live).collect::<Vec<_>>()).collect::<Vec<_>>()
+        };
+        assert_eq!(runs(None), [vec![preview], vec![production]]);
+        assert_eq!(runs(Some(&revisions[1].id)), [vec![preview], vec![production]]);
+        assert_eq!(runs(Some(&revisions[0].id)), [vec![preview, production], vec![production]], "promoted");
     }
 
     proptest! {

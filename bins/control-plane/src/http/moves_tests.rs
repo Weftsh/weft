@@ -212,6 +212,30 @@ async fn builds_the_app_again_for_its_target_and_a_build_that_fails_there_cancel
     assert_eq!(srv_1.standing, Standing::Active, "the drain stopped: srv_1 takes apps again");
 }
 
+/// The build that failed is of a deployment made as a preview, and the move is of production, which serves it.
+#[tokio::test]
+async fn a_promoted_preview_that_fails_to_build_on_the_target_cancels_productions_move() {
+    let plane = plane().await;
+    let branch = Some(json!({"branch": "feature"}));
+    let (_, preview) = authed(&plane.app, Method::POST, "/v1/projects/shop/deployments", branch).await;
+    let preview = preview["id"].as_str().unwrap();
+    let (_, claimed) = agent(&plane.app, "/v1/agent/claim", json!({"server": "srv_2"})).await;
+    let job = claimed["job"]["id"].as_str().expect("srv_2 has more room, and takes the previews");
+    let built = json!({"server": "srv_2", "succeeded": true, "commit": "d".repeat(40)});
+    agent(&plane.app, &format!("/v1/agent/jobs/{job}/report"), built).await;
+    let promote = format!("/v1/projects/shop/deployments/{preview}/promote");
+    let (status, live) = authed(&plane.app, Method::POST, &promote, None).await;
+    assert_eq!(status, StatusCode::OK, "{live}");
+    let id = plane.drain().await;
+    let missing = json!({"server": "srv_2", "folder": "a-new-folder",
+        "missing": [{"project": "prj_1", "revision": preview}]});
+    let (_, claimed) = agent(&plane.app, "/v1/agent/claim", missing).await;
+    let job = claimed["job"]["id"].as_str().expect("srv_2 builds it again");
+    let failed = json!({"server": "srv_2", "succeeded": false, "detail": "no space left"});
+    agent(&plane.app, &format!("/v1/agent/jobs/{job}/report"), failed).await;
+    assert_eq!(plane.phase(&id).await, MovePhase::Cancelled, "production stays on srv_1");
+}
+
 #[tokio::test]
 async fn the_loop_cancels_a_move_that_never_switched_and_then_has_nothing_to_turn() {
     let plane = plane().await;

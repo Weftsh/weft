@@ -76,6 +76,7 @@ pub mod preview_comments;
 pub mod processes;
 pub mod production_keys;
 pub mod projects;
+mod promoting;
 pub mod rebuilds;
 pub mod redeploys;
 pub mod referrals;

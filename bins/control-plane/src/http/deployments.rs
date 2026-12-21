@@ -107,7 +107,7 @@ pub(super) async fn promote<S: Stores>(
 ) -> Result<Json<DeploymentView>, Failure> {
     let project = state.projects().get(&team, &name).await?;
     let id = RevisionId::parse(&id).map_err(|_| unknown(&id))?;
-    state.deployments().promote(&project.id, &id).await?;
+    state.builds().promote(&project, &id).await?;
     live(&state, &project).await
 }
 
@@ -117,7 +117,7 @@ pub(super) async fn rollback<S: Stores>(
     Path(name): Path<String>,
 ) -> Result<Json<DeploymentView>, Failure> {
     let project = state.projects().get(&team, &name).await?;
-    state.deployments().rollback(&project.id).await?;
+    state.builds().rollback(&project).await?;
     live(&state, &project).await
 }
 

@@ -240,6 +240,12 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
         Err(DeployError::Busy)
     }
 
+    /// The apps `revision` runs as now (`Revision::runs_as`): where any of them is placed, it runs.
+    pub async fn runs_as(&self, revision: &Revision) -> Result<Vec<EnvTarget>, DeployError> {
+        let alias = self.store.alias(&revision.project).await?;
+        Ok(revision.runs_as(alias.current()).collect())
+    }
+
     /// One of a project's deployments; nothing for an id that is not one of them.
     pub async fn get(
         &self,

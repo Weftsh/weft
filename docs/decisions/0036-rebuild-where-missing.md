@@ -27,6 +27,13 @@ the same gap: the target has no build. How does a server get a build it lacks, a
   out, leave the revision and production as they were. The job is keyed by revision, server and folder, so
   asking again from the same folder is the same job, and a folder lost again is answered again.
 
+Changed 21 December 2026: a deployment runs as what it was made as and, while production serves it, as production
+(`Revision::runs_as`), so a promoted preview is built again wherever production is placed, moves to, spreads to or
+fails over to, with the variables it was made with (decision 0065). It was judged by what it was made as alone, and
+production's server was refused the build for ever: production answered 503 until someone rolled back. And promoting a
+preview in a project that never built production places production: with the previews, whose server has the build, if it
+fits there, else where a production deploy would go. `specs/tla/Promotion.tla` models both.
+
 ## Why
 
 - The server already knows what it should serve (its routing table) and what it has (its disk). Asking on the

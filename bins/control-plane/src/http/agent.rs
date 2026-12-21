@@ -288,7 +288,7 @@ pub(super) async fn report<S: Stores>(
         state.deployments().describe(&revision.project, &revision.id, running).await?;
     }
     if let Some(why) = failed {
-        move_failed(&state, &agent.team, &server, &job, &why).await?;
+        move_failed(&state, &agent.team, &server, &job, &revision, &why).await?;
     }
     // A deploy's folder goes once its build has ended (decision 0096); a prebuild's report ends nothing.
     if revision.status != RevisionStatus::Building {
@@ -303,18 +303,20 @@ pub(super) async fn report<S: Stores>(
     Ok(Json(serde_json::json!({ "revision": revision.id.to_string() })))
 }
 
-/// A rebuild that failed on a server an app was moving to is that move's stage failing (decision 0071): the move is
-/// cancelled and the app stays where it was.
+/// A rebuild of `revision` that failed on a server an app it runs as was moving to is that move's stage failing
+/// (decision 0071): the move is cancelled and the app stays where it was.
 async fn move_failed<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     server: &ServerId,
     job: &JobId,
+    revision: &weft_domain::Revision,
     why: &str,
 ) -> Result<(), Failure> {
     let Some(job) = state.jobs.get(job).await.map_err(unavailable)? else { return Ok(()) };
-    let JobKind::Build { project, environment, again: Some(again), .. } = &job.kind else { return Ok(()) };
-    if &again.server == server && state.moving(team).stage_failed(server, project, *environment, why).await? {
+    let JobKind::Build { project, again: Some(again), .. } = &job.kind else { return Ok(()) };
+    let apps = state.deployments().runs_as(revision).await?;
+    if &again.server == server && state.moving(team).stage_failed(server, project, &apps, why).await? {
         state.changes.announce(Some(team)).await;
     }
     Ok(())

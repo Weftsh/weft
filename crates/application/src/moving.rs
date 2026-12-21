@@ -306,18 +306,18 @@ where
         Ok(self.servers.advance(id, event, self.clock.now(), None).await?)
     }
 
-    /// A build of `project`'s `environment` again for `server` failed: if it was for a move onto `server` that still
-    /// holds room there, the move is cancelled as if `server` had said it could not stage it.
+    /// A build again for `server` of a revision of `project` that runs as `apps` failed: if it was for a move onto
+    /// `server` that still holds room there, the move is cancelled as if `server` had said it could not stage it.
     pub async fn stage_failed(
         &self,
         server: &ServerId,
         project: &ProjectId,
-        environment: EnvTarget,
+        apps: &[EnvTarget],
         why: &str,
     ) -> Result<bool, MoveError> {
         let moving = self.servers.moving().await?;
         let arriving = moving.into_iter().find(|m| {
-            m.phase.holds_room() && &m.to == server && &m.project == project && m.environment == environment
+            m.phase.holds_room() && &m.to == server && &m.project == project && apps.contains(&m.environment)
         });
         let Some(arriving) = arriving else { return Ok(false) };
         self.report(server, &arriving.id, MoveStep::Failed(why.to_owned())).await
