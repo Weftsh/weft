@@ -48,7 +48,10 @@ pub(crate) fn state(
     authority: impl CertificateAuthority + 'static,
     clock: &Arc<ManualClock>,
 ) -> Arc<RouterState> {
-    let certificates = Arc::new(Certificates::load(dir.path().join("certs"), authority));
+    // Test hosts like `shop.example.com` are not in real DNS; AlwaysResolves keeps ACME tests on what they test.
+    let certificates = Arc::new(
+        Certificates::load(dir.path().join("certs"), authority).with_dns(crate::tls::AlwaysResolves),
+    );
     Arc::new(RouterState::new(dir.path()).with_clock(Arc::clone(clock)).with_tls(certificates))
 }
 

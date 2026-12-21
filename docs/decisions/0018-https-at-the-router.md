@@ -23,13 +23,16 @@ hosts get certificates, from whom, and what happens while one is on its way?
   once and kept in `<data>/acme-account.json`, readable by the router alone.
 - **Which hosts**: every host in the routing table whose build is on this server, except names no public
   authority issues for (`.localhost`, `.local`, `.internal`, `.invalid`, `.test`, `.example`, and addresses).
-  The router checks every minute, asks for one host at a time, renews 30 days before a certificate runs out,
-  and waits before asking again for a host the authority refused, longer with each refusal in a row: 30 seconds,
-  then 1, 2, 5 and 15 minutes, then an hour at most, which keeps a host whose DNS points elsewhere under Let's
-  Encrypt's limit on failed validations (at most 5 in an hour) while a custom domain whose DNS is made a few
-  minutes after it was added gets its certificate within minutes, not an hour. A success, or the host leaving the
-  routing table and coming back, starts the wait again from 30 seconds. (Changed 19 December 2026: a flat hour
-  held calculator.adminremix.com without HTTPS for an hour after its DNS pointed here.)
+  The router checks about every ten seconds, asks for one host at a time, renews 30 days before a certificate
+  runs out. Before it asks Let's Encrypt for a public name, it looks the name up in DNS: no A/AAAA (or a lookup
+  error) means it does not open an ACME order at all, does not count a refusal, and looks again after 20 seconds,
+  so an operator still pasting the DNS record does not burn the authority's five failed validations per hour.
+  Once DNS resolves it asks at once. A host the authority then refuses (DNS points elsewhere, or HTTP-01 fails)
+  waits longer with each refusal in a row: 30 seconds, then 1, 2, 5 and 15 minutes, then an hour at most. A
+  success, or the host leaving the routing table and coming back, starts the ACME wait again from 30 seconds.
+  (Changed 19 December 2026: a flat hour held calculator.adminremix.com without HTTPS for an hour after its DNS
+  pointed here. Changed 21 December 2026: DNS pre-flight before the ACME order, from community report that five
+  real HTTP-01 attempts in 8.5 minutes exhausted the budget while DNS was still unset.)
 - **Certificates are kept in `<data>/certs/<host>.json`**, readable by the router alone, and loaded when it
   starts; a new one replaces the old for the next connection.
 - **Plain HTTP goes to HTTPS once a host has a certificate** (308, path and query kept). Until then, and for

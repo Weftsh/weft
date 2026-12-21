@@ -7,6 +7,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Platform
 
+- The router looks up a custom domain in DNS before opening an ACME HTTP-01 order: while the name has no
+  A/AAAA it waits and re-checks every 20 seconds without talking to Let's Encrypt, so pasting DNS records no
+  longer burns the five failed validations per hour. Once DNS resolves it asks at once; real ACME refusals
+  still back off from 30 seconds up to an hour as before.
 - Production deploys pack, validate and reload weft-sh's real Caddyfile (nginx-SNI ports 4080/4443,
   `bind 127.0.0.1`, `/api/tools/*` → control plane). A failed live check restores the previous Caddyfile and
   the deployed commit marker, so rolled-back deploys no longer leave a stale SHA or a missing tools proxy.

@@ -1,12 +1,10 @@
 //! HTTPS for the hosts this server answers (decision 0018). Certificates are issued on the server: the
-//! router answers the authority's HTTP-01 challenges on port 80 and keeps each certificate in
-//! `<data>/certs/<host>.json` (readable by the router alone), loaded at start and picked per connection by
-//! the name the browser asks for (SNI). It asks for a certificate for every host whose build is on this
-//! server and that has none, or one with less than 30 days left; a host the authority refuses is tried
-//! again after a wait that grows with each refusal in a row, from 30 seconds up to an hour, so a domain added
-//! before its DNS was made gets its certificate soon after DNS points here, and a host whose DNS points
-//! elsewhere never runs into the authority's limits. A host that leaves the routing table and comes back is
-//! tried at once.
+//! router answers HTTP-01 on port 80 and keeps each certificate in `<data>/certs/<host>.json`, picked by
+//! SNI. It asks for every host whose build is here and that has none, or one with less than 30 days left. A
+//! public name with no DNS yet is looked up first and never offered to the authority until it resolves
+//! (every 20 s), so pasting a DNS record does not burn Let's Encrypt's failed-validation budget; once DNS
+//! resolves it asks at once. A host the authority then refuses waits longer with each refusal (30 s → 1 h).
+//! A host that leaves the routing table and comes back is tried at once.
 //!
 //! Where the routing table offers the previews wildcard, it asks for `*.<previews domain>` first, proved by a
 //! DNS-01 value the control plane publishes (decision 0101), and a preview it covers needs nothing of its own;
@@ -28,11 +26,13 @@ use serde::{Deserialize, Serialize};
 use weft_domain::{Timestamp, can_have_public_certificate};
 use weft_ports::{CertError, CertificateAuthority, Dns01, Http01, IssuedCertificate};
 
+#[path = "tls_dns.rs"]
+mod tls_dns;
+pub use tls_dns::{AlwaysResolves, HostDns, SystemDns};
+
 /// Renew this long before a certificate runs out.
 const RENEW_BEFORE: Duration = Duration::from_secs(30 * 24 * 3600);
-/// After a host's refusals in a row, how long to wait before asking for it again: 30 s after the first, then 1, 2, 5
-/// and 15 minutes, then an hour. A flat hour held a custom domain added before its DNS was made without HTTPS for an
-/// hour after DNS pointed here (calculator.adminremix.com, 19 December 2026).
+/// After refusals in a row: 30 s, then 1, 2, 5, 15 minutes, then an hour (calculator.adminremix.com, 19 Dec 2026).
 const RETRY_AFTER: [Duration; 6] = [
     Duration::from_secs(30),
     Duration::from_secs(60),
@@ -41,6 +41,8 @@ const RETRY_AFTER: [Duration; 6] = [
     Duration::from_secs(15 * 60),
     Duration::from_secs(3600),
 ];
+/// While a public name has no A/AAAA yet, how long before looking it up again (no ACME order meanwhile).
+const DNS_RETRY: Duration = Duration::from_secs(20);
 
 /// How long to wait after `failures` refusals in a row (at least one).
 fn retry_after(failures: u32) -> Duration {
@@ -121,10 +123,13 @@ struct Loaded {
 pub struct Certificates {
     dir: PathBuf,
     authority: Box<dyn IssueFrom>,
+    dns: Box<dyn HostDns>,
     loaded: RwLock<HashMap<String, Loaded>>,
     challenges: Mutex<HashMap<String, String>>,
     /// Hosts the authority refused, and when to ask again and how often it refused in a row.
     refused: Mutex<HashMap<String, Refusal>>,
+    /// Public hosts with no DNS yet, and when to look them up again (does not count as an ACME refusal).
+    waiting_dns: Mutex<HashMap<String, Timestamp>>,
     /// The hosts of the last pass, to see which left the routing table and which came back.
     asked: Mutex<Option<HashSet<String>>>,
     /// Whether it asks for names a public authority would not issue for: a test authority's (decision 0101).
@@ -176,19 +181,29 @@ impl Certificates {
         Self {
             dir,
             authority: Box::new(authority),
+            dns: Box::new(SystemDns),
             loaded: RwLock::new(loaded),
             challenges: Mutex::default(),
             refused: Mutex::default(),
+            waiting_dns: Mutex::default(),
             asked: Mutex::default(),
             any_name: false,
         }
     }
 
     /// Asks for names a public authority would not issue for, such as those under `.localhost`: for a test
-    /// authority, which the e2e stack's domains need (`WEFT_ACME_ROOT`, decision 0101).
+    /// authority, which the e2e stack's domains need (`WEFT_ACME_ROOT`, decision 0101). Skips the DNS
+    /// pre-flight: those names are not in public DNS.
     #[must_use]
     pub fn asking_for_any_name(mut self) -> Self {
         self.any_name = true;
+        self
+    }
+
+    /// Looks hosts up with `dns` before asking the authority (default: the system resolver).
+    #[must_use]
+    pub fn with_dns(mut self, dns: impl HostDns + 'static) -> Self {
+        self.dns = Box::new(dns);
         self
     }
 
@@ -202,8 +217,10 @@ impl Certificates {
     /// Whether `host` (or a wildcard, `*.<domain>`) should be issued a certificate now.
     fn wants(&self, host: &str, now: Timestamp) -> bool {
         let refused = self.refused.lock().unwrap_or_else(PoisonError::into_inner).get(host).copied();
+        let waiting = self.waiting_dns.lock().unwrap_or_else(PoisonError::into_inner).get(host).copied();
         let name = host.strip_prefix("*.").unwrap_or(host);
         if refused.is_some_and(|refusal| now < refusal.until)
+            || waiting.is_some_and(|until| now < until)
             || !(self.any_name || can_have_public_certificate(name))
         {
             return false;
@@ -234,6 +251,18 @@ impl Certificates {
             }
         }
         for host in hosts.iter().filter(|host| self.wants(host, now)) {
+            if !self.any_name && !self.dns.resolves(host).await {
+                self.waiting_dns
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .insert(host.clone(), now.plus(DNS_RETRY));
+                problems.push(format!(
+                    "{host}: waiting for DNS to resolve before asking the authority; trying again in {}",
+                    said(DNS_RETRY)
+                ));
+                continue;
+            }
+            self.waiting_dns.lock().unwrap_or_else(PoisonError::into_inner).remove(host);
             let issued = self.authority.issue(host, self).await;
             problems.extend(self.issued(host, issued, now));
         }
@@ -246,8 +275,10 @@ impl Certificates {
         let now: HashSet<String> = hosts.iter().cloned().chain(wildcard.map(str::to_owned)).collect();
         let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
         let mut refused = self.refused.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut waiting_dns = self.waiting_dns.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(before) = asked.as_ref() {
             refused.retain(|host, _| before.contains(host) && now.contains(host));
+            waiting_dns.retain(|host, _| before.contains(host) && now.contains(host));
         }
         *asked = Some(now);
     }
@@ -359,3 +390,7 @@ mod wildcard_tests;
 #[cfg(test)]
 #[path = "tls_backoff_tests.rs"]
 mod backoff_tests;
+
+#[cfg(test)]
+#[path = "tls_dns_tests.rs"]
+mod dns_tests;
