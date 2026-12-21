@@ -33,7 +33,7 @@ pub(crate) const URL: Operation = Operation {
     path: "/v1/projects/{name}/blobs/url",
     cli: &["blobs", "url"],
     mcp_tool: "blob_url",
-    effect: Effect::HANDS_OUT.outside(),
+    effect: Effect::LINKS.outside(),
     summary: "A URL anyone holding it can GET a file from, straight from the team's own bucket, until it expires",
     inputs: &[
         PROJECT,

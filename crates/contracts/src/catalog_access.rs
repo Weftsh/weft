@@ -31,7 +31,7 @@ pub(crate) const ALLOW: Operation = Operation {
     path: "/v1/projects/{name}/access/allow",
     cli: &["access", "allow"],
     mcp_tool: "allow_access",
-    effect: Effect::ADDS,
+    effect: Effect::OPENS,
     summary: "Let someone into a project's previews: its team members, a GitHub org, team or user",
     inputs: &[PROJECT, WHO],
 };
@@ -80,7 +80,7 @@ pub(crate) const SHARE: Operation = Operation {
     path: "/v1/projects/{name}/share",
     cli: &["share"],
     mcp_tool: "create_share_link",
-    effect: Effect::ADDS.every_time(),
+    effect: Effect::OPENS.every_time(),
     summary: "A link that opens a branch's preview for someone without GitHub, until it runs out",
     inputs: &[
         PROJECT,

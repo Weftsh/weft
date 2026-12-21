@@ -35,15 +35,17 @@ impl Annotations {
     }
 }
 
-/// Hints for a contract operation, each from what the operation says it does (`Operation::effect`). One that hands out a
-/// secret changes nothing and is still not marked read-only: a client may run what only reads without asking anyone.
+/// Hints for a contract operation, each from what the operation says it does (`Operation::effect`). MCP has no hint for what
+/// hands out a secret or lets somebody in, and a client asks a person first, if ever, for what is destructive: so all that
+/// cannot be taken back says it is (decision 0213). A link good for a while changes nothing and is still not marked
+/// read-only: a client may run what only reads without asking anyone.
 #[must_use]
 pub const fn for_operation(op: &Operation) -> Annotations {
     let effect = op.effect;
     Annotations {
         title: None,
         read_only_hint: matches!(effect.does, Does::Reads),
-        destructive_hint: matches!(effect.does, Does::Overwrites),
+        destructive_hint: effect.does.for_good(),
         idempotent_hint: !effect.every_time,
         open_world_hint: effect.outside,
     }

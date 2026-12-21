@@ -30,7 +30,9 @@ pub fn typescript() -> String {
          export interface InputSpec {\n  readonly name: string;\n  readonly summary: string;\n  \
          readonly required: boolean;\n  readonly flag: boolean;\n}\n\n\
          export interface OperationSpec {\n  readonly id: OperationId;\n  readonly method: Method;\n  \
-         readonly path: string;\n  readonly summary: string;\n  readonly inputs: readonly InputSpec[];\n}\n\n",
+         readonly path: string;\n  /** What it does to what it touches (`Operation::effect`): what the buttons left to a \
+         person are judged by. */\n  readonly does: \"reads\" | \"links\" | \"hands_out\" | \"adds\" | \"opens\" | \
+         \"overwrites\";\n  readonly summary: string;\n  readonly inputs: readonly InputSpec[];\n}\n\n",
     );
     out.push_str(
         "/** What each operation takes: a path placeholder, a body field, or a query parameter. */\n",
@@ -187,10 +189,11 @@ fn spec(op: &Operation) -> String {
         })
         .collect();
     format!(
-        "  {id}: {{ id: {id}, method: {method}, path: {path}, summary: {summary}, inputs: [{inputs}] }},\n",
+        "  {id}: {{ id: {id}, method: {method}, path: {path}, does: {does}, summary: {summary}, inputs: [{inputs}] }},\n",
         id = quoted(op.id),
         method = quoted(op.method.as_str()),
         path = quoted(op.path),
+        does = quoted(op.effect.does.as_str()),
         summary = quoted(op.summary),
         inputs = inputs.join(", "),
     )

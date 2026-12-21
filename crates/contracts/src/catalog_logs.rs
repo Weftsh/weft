@@ -40,7 +40,7 @@ pub(crate) const WHOLE: Operation = Operation {
     path: "/v1/projects/{name}/logs/whole",
     cli: &["logs", "--whole"],
     mcp_tool: "get_whole_log",
-    effect: Effect::HANDS_OUT.outside(),
+    effect: Effect::LINKS.outside(),
     summary: "Read every line a project's processes printed that its servers still keep (14 days and 256 MB on each), \
               with secrets redacted: a link to each server that routes one of its apps, read from that server's \
               router, good for five minutes; `weft logs --whole` reads them all and merges their lines by time",
@@ -109,7 +109,7 @@ pub(crate) const FULL_METRICS: Operation = Operation {
     path: "/v1/projects/{name}/metrics/full",
     cli: &["metrics", "--full"],
     mcp_tool: "get_full_metrics",
-    effect: Effect::HANDS_OUT.outside(),
+    effect: Effect::LINKS.outside(),
     summary: "Read a project's full metrics, which its servers keep for 14 days: requests, latency and bytes by \
               the minute, the busiest routes and the slowest requests; a link to each server that routes one of its \
               apps, read from that server's router (add `&minutes=N`, at most 20160), good for five minutes; \

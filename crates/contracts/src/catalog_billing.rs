@@ -41,7 +41,7 @@ pub(crate) const PORTAL: Operation = Operation {
     path: "/v1/billing/portal",
     cli: &["billing", "portal"],
     mcp_tool: "open_billing_portal",
-    effect: Effect::HANDS_OUT.every_time().outside(),
+    effect: Effect::LINKS.every_time().outside(),
     summary: "Get a link to Stripe's billing portal, where the card is changed, invoices read and the plan \
               cancelled",
     inputs: &[],

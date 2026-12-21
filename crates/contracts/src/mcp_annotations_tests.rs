@@ -2,7 +2,7 @@ use std::fmt::Write as _;
 
 use super::*;
 use crate::answers::{ANSWERS, Schemas};
-use crate::{Method, OPERATIONS};
+use crate::{Method, OPERATIONS, secrets};
 
 /// What a client is told about the tool named `tool`.
 fn hints(tool: &str) -> Annotations {
@@ -11,12 +11,24 @@ fn hints(tool: &str) -> Annotations {
     )
 }
 
+/// The secrets are `secrets::HANDS_OUT`'s, which the session check and the activity log read too, so an operation is on both
+/// lists or on neither.
 #[test]
-fn no_tool_that_hands_out_a_secret_is_marked_read_only() {
-    for tool in
-        ["pull_env", "export_env", "get_install_script", "blob_url", "get_whole_log", "get_full_metrics"]
-    {
-        assert!(!hints(tool).read_only_hint, "{tool} hands out a secret, or a link that opens something");
+fn a_tool_that_hands_out_a_secret_says_so_and_is_never_marked_read_only() {
+    for op in OPERATIONS {
+        let does = op.effect.does;
+        assert_eq!(
+            does == Does::HandsOut,
+            secrets::handed_out_by(op.id).is_some(),
+            "{} says it {does:?}",
+            op.id
+        );
+    }
+    for tool in ["pull_env", "export_env", "get_install_script"] {
+        assert!(
+            !hints(tool).read_only_hint && hints(tool).destructive_hint,
+            "{tool}: a secret out is out for good"
+        );
     }
 }
 
@@ -40,7 +52,8 @@ fn no_tool_that_answers_a_link_good_for_a_while_is_marked_read_only() {
 #[test]
 fn a_write_that_repeats_without_its_key_is_not_marked_idempotent() {
     let again = "create_server connect_server create_token run_command enqueue_job deploy create_bypass_token \
-                 create_share_link rotate_app_key rotate_server_key rollback set_env";
+                 create_share_link rotate_app_key rotate_server_key rollback set_env backup_marketplace_service \
+                 restore_marketplace_service";
     for tool in again.split_whitespace() {
         assert!(!hints(tool).idempotent_hint, "{tool} asked twice happens twice");
     }
@@ -51,14 +64,28 @@ fn a_write_that_repeats_without_its_key_is_not_marked_idempotent() {
 }
 
 #[test]
-fn running_a_command_and_overwriting_a_variable_are_marked_destructive() {
+fn what_cannot_be_taken_back_is_marked_destructive() {
     let takes_away = "run_command set_env copy_env_from connect_storage upload_blob rotate_app_key \
                       rotate_server_key promote_deployment rollback update_project make_private allow_addresses \
                       set_rate_limit drain_server set_cloud_limit delete_project destroy_server unset_env";
     for tool in takes_away.split_whitespace() {
         assert!(hints(tool).destructive_hint, "{tool} replaces or takes away what is there");
     }
-    for tool in ["deploy", "create_project", "add_domain", "create_token", "list_projects"] {
+    let lets_in = "add_member create_token create_bypass_token create_share_link allow_access connect_server \
+                   add_to_network";
+    for tool in lets_in.split_whitespace() {
+        assert!(
+            hints(tool).destructive_hint,
+            "{tool} lets somebody in, who may do anything before they are taken out"
+        );
+    }
+    let marketplace = "restore_marketplace_service unlink_marketplace_service delete_marketplace_service \
+                       configure_marketplace_backup link_marketplace_service";
+    for tool in marketplace.split_whitespace() {
+        assert!(hints(tool).destructive_hint, "{tool} loses or replaces data, a bucket's key or a variable");
+    }
+    for tool in ["deploy", "create_project", "add_domain", "create_network", "get_whole_log", "list_projects"]
+    {
         assert!(!hints(tool).destructive_hint, "{tool} takes nothing away");
     }
 }
@@ -78,7 +105,9 @@ fn an_operations_effect_is_what_its_method_says() {
     for op in OPERATIONS {
         let does = op.effect.does;
         let fits = match op.method {
-            Method::Get => matches!(does, Does::Reads | Does::HandsOut) && !op.effect.every_time,
+            Method::Get => {
+                matches!(does, Does::Reads | Does::Links | Does::HandsOut) && !op.effect.every_time
+            }
             Method::Put => does == Does::Overwrites,
             Method::Delete => does == Does::Overwrites || op.id == "abuse.restore",
             Method::Post => does != Does::Reads || op.id == "clouds.sizes_for_token",

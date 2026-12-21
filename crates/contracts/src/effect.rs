@@ -1,6 +1,7 @@
 //! What calling an operation does to what it touches. Every operation says it (`Operation::effect`), so the hints an MCP
 //! client is given about a tool (`mcp_annotations`) come from what the tool does, never from its method or from a word
-//! in its name: a client may run a tool that only reads without asking, and ask before one that takes something away.
+//! in its name: a client may run a tool that only reads without asking, and ask before one that takes something away. The
+//! dashboard is told it too (`OPERATIONS` in `web/sdk`), for the buttons it leaves to a person (`data-agent-confirm`).
 
 /// What an operation does, whether asking again does it again, and whether it reaches outside Weft.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,19 +19,46 @@ pub struct Effect {
 pub enum Does {
     /// Says how things stand, and gives nobody anything they could use elsewhere.
     Reads,
-    /// Changes nothing, and answers a secret Weft keeps, or a link that opens something for whoever holds it.
+    /// Changes nothing, and answers a link that opens something for whoever holds it, for as long as it is good.
+    Links,
+    /// Changes nothing, and answers a secret Weft keeps (`secrets::HANDS_OUT`).
     HandsOut,
     /// Adds something, and takes nothing away.
     Adds,
+    /// Lets somebody in where they were not, or gives them what lets them in: a member, a token, a share link, a server the
+    /// team's apps then go to with their variables, an address its alerts are mailed to.
+    Opens,
     /// Replaces or takes away what is there: a value, a setting, what production serves, a key in use, someone's access.
     /// What a command does is not known, so one is this too.
     Overwrites,
 }
 
+impl Does {
+    /// Whether it cannot be taken back once done: what was there is gone, a secret is out, somebody was let in. Asking a
+    /// person first is worth it for these.
+    pub const fn for_good(self) -> bool {
+        matches!(self, Does::HandsOut | Does::Opens | Does::Overwrites)
+    }
+
+    /// As the dashboard is told it.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Does::Reads => "reads",
+            Does::Links => "links",
+            Does::HandsOut => "hands_out",
+            Does::Adds => "adds",
+            Does::Opens => "opens",
+            Does::Overwrites => "overwrites",
+        }
+    }
+}
+
 impl Effect {
     pub const READS: Self = Self::of(Does::Reads);
+    pub const LINKS: Self = Self::of(Does::Links);
     pub const HANDS_OUT: Self = Self::of(Does::HandsOut);
     pub const ADDS: Self = Self::of(Does::Adds);
+    pub const OPENS: Self = Self::of(Does::Opens);
     pub const OVERWRITES: Self = Self::of(Does::Overwrites);
 
     const fn of(does: Does) -> Self {

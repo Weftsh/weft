@@ -279,7 +279,7 @@ pub const OPERATIONS: &[Operation] = &[
         path: "/v1/projects/{name}/bypass-tokens",
         cli: &["bypass", "create"],
         mcp_tool: "create_bypass_token",
-        effect: Effect::ADDS.every_time(),
+        effect: Effect::OPENS.every_time(),
         summary: "Make a token that opens a project's protected previews from CI, Playwright or an agent; shown once",
         inputs: &[
             PROJECT,

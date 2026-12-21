@@ -13,7 +13,7 @@ pub(crate) const CONNECT: Operation = Operation {
     path: "/v1/servers",
     cli: &["servers", "connect"],
     mcp_tool: "connect_server",
-    effect: Effect::ADDS.every_time().outside(),
+    effect: Effect::OPENS.every_time().outside(),
     summary: "Connect a server over SSH: Weft makes it a key of its own and says how to add it",
     inputs: &[
         Input { name: "host", summary: "The server's host name or IP address", required: true, flag: false },

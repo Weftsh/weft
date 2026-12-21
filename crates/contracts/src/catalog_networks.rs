@@ -69,7 +69,7 @@ pub(crate) const ADD: Operation = Operation {
     path: "/v1/networks/{network}/projects",
     cli: &["networks", "add"],
     mcp_tool: "add_to_network",
-    effect: Effect::ADDS,
+    effect: Effect::OPENS,
     summary: "Put a project in a private network: it reaches the others there, and they reach it",
     inputs: &[NETWORK, PROJECT],
 };

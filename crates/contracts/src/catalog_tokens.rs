@@ -11,7 +11,7 @@ pub(crate) const CREATE: Operation = Operation {
     path: "/v1/tokens",
     cli: &["tokens", "create"],
     mcp_tool: "create_token",
-    effect: Effect::ADDS.every_time(),
+    effect: Effect::OPENS.every_time(),
     summary: "Make a token for an agent that reaches one project's previews, or its production too, for some days; shown once",
     inputs: &[
         Input {

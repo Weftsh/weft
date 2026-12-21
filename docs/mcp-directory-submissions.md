@@ -113,8 +113,10 @@ each operation says it does (`Operation::effect`), the same as the live annotati
 | What a tool does | Hints | Examples |
 | --- | --- | --- |
 | Only reads | `readOnlyHint: true` | `whoami`, `list_projects`, `get_logs`, `list_servers`, and the five keyless tools |
-| Changes nothing, and hands out a secret or a link that opens something | `readOnlyHint: false`, `destructiveHint: false` | `pull_env`, `get_install_script`, `blob_url`, `get_whole_log`, `get_full_metrics`, `export_env` |
-| Adds, and takes nothing away | `readOnlyHint: false`, `destructiveHint: false` | `deploy`, `create_project`, `add_domain`, `create_token`, `create_server` |
+| Changes nothing, and answers a link good for a while | `readOnlyHint: false`, `destructiveHint: false` | `blob_url`, `get_whole_log`, `get_full_metrics` |
+| Changes nothing, and hands out a secret, which is out for good | `readOnlyHint: false`, `destructiveHint: true` | `pull_env`, `get_install_script`, `export_env` |
+| Adds, and takes nothing away | `readOnlyHint: false`, `destructiveHint: false` | `deploy`, `create_project`, `add_domain`, `create_server` |
+| Lets somebody in | `destructiveHint: true` | `add_member`, `create_token`, `create_share_link`, `connect_server` |
 | Replaces or takes away what is there | `destructiveHint: true` | `set_env`, `run_command`, `promote_deployment`, `rollback`, `rotate_app_key`, `update_project`, `connect_storage`, every `delete_`, `remove_` and `revoke_` tool |
 
 - `idempotentHint: true` means that asking the same again changes nothing more. A tool that does its work again each time (`deploy`,

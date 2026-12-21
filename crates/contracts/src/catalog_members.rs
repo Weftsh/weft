@@ -25,7 +25,7 @@ pub(crate) const ADD: Operation = Operation {
     path: "/v1/members",
     cli: &["members", "add"],
     mcp_tool: "add_member",
-    effect: Effect::ADDS,
+    effect: Effect::OPENS,
     summary: "Add someone to the team by GitHub login: they can sign in, use the API and open previews",
     inputs: &[LOGIN],
 };
