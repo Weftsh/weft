@@ -220,6 +220,11 @@ jobs:
           else
             rm -f "$deployed_file"
           fi
+          # Heal /etc/weft if a prior agent uninstall left it root:root (decision 0205).
+          if [ -d /etc/weft ] && getent group weft >/dev/null 2>&1; then
+            chown root:weft /etc/weft 2>/dev/null || true
+            chmod 0750 /etc/weft 2>/dev/null || true
+          fi
           systemctl restart weft-control-plane
           for _ in $(seq 1 30); do
             if [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4700/healthz)" = 200 ] &&

@@ -9,7 +9,7 @@ pub(crate) const DIR: &str = ".github/deploy";
 const INSTALL: &str = ".github/deploy/install.sh";
 const DEPLOY_YML: &str = ".github/workflows/deploy.yml";
 
-/// What install.sh must do with an optional packed Caddyfile.
+/// What install.sh must do with an optional packed Caddyfile, and heal `/etc/weft` before restart (0205).
 const INSTALL_NEEDLES: &[&str] = &[
     "WEFT_DEPLOY_CADDYFILE",
     "WEFT_DEPLOY_CADDY_BIN",
@@ -18,11 +18,21 @@ const INSTALL_NEEDLES: &[&str] = &[
     "reload caddy",
     "keep/Caddyfile",
     "keep/deployed",
+    "heal_etc_weft",
+    "chown root:weft",
+    "chmod 0750",
+    "WEFT_DEPLOY_ETC_WEFT",
 ];
 
-/// What deploy.yml must do so production actually receives and can roll back the Caddyfile.
-const DEPLOY_NEEDLES: &[&str] =
-    &["cp .github/deploy/Caddyfile dist/Caddyfile", "keep/Caddyfile", "keep/deployed", "reload caddy"];
+/// What deploy.yml must do so production actually receives and can roll back the Caddyfile, and heal `/etc/weft`.
+const DEPLOY_NEEDLES: &[&str] = &[
+    "cp .github/deploy/Caddyfile dist/Caddyfile",
+    "keep/Caddyfile",
+    "keep/deployed",
+    "reload caddy",
+    "chown root:weft /etc/weft",
+    "chmod 0750 /etc/weft",
+];
 
 /// verify-live.sh must assert the referral short-link redirect (HTTP 302 + Location), not only page 200s.
 const VERIFY_LIVE: &str = ".github/deploy/verify-live.sh";
