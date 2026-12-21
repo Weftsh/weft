@@ -43,7 +43,16 @@ the workflow text that broke it, and the `gates` job's own script is run by a te
 
 ## What it costs, and saves
 
-(times to be written from the runs on GitHub)
+Seconds on GitHub's standard runners, from each run's own record. "Cold" is a run with none of its compiled
+dependencies in the cache, as the first run of a new job is: only `main` saves them.
+
+| | Before | After |
+| --- | --- | --- |
+| CI on a push, from start to verdict | 515 and 536 (runs 50915941878, 50911146388) | 482 cold, with every gate and coverage run (50917772689); about 300 once `main` has saved its caches, as the tests' build was 332 of it and takes 130 warm |
+| Its site leg | 302 (`da5f4340`) | 118, the same tests, both ending at the same failed scenario |
+| Its dashboard leg | 338 (`da5f4340`) | 225 |
+| A merged tree that breaks a static rule: until CI says so | after the leg's build, 100 or more | 37 |
+| Deploy, from CI's verdict to live | 324 to 876 over six runs, 273 of a usual 354 building | the 25 or so it took to upload, switch and check, and the wait for a runner: to be timed on its first run on `main` |
 
 More runners are used at once than before, for fewer minutes of waiting. The repository is public, so GitHub's
 standard runners cost nothing; with `WEFT_LINUX_RUNNER` naming a paid one, each job is billed by itself.

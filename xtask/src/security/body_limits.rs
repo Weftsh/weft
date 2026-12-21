@@ -15,8 +15,8 @@ const HTTP: &str = "bins/control-plane/src/http/";
 
 /// What is listed, each file under `bins/control-plane/src/http/` unless its path is whole.
 const LISTED: &[Listed] = &[
-    ("mod.rs", "DefaultBodyLimit::max(LARGEST_CLIENT_ERROR)", "anyone, 32 KB"),
-    ("mod.rs", "DefaultBodyLimit::max(feedback::LARGEST_FEEDBACK_BODY)", "anyone, a few KB"),
+    ("routes.rs", "DefaultBodyLimit::max(LARGEST_CLIENT_ERROR)", "anyone, 32 KB"),
+    ("routes.rs", "DefaultBodyLimit::max(feedback::LARGEST_FEEDBACK_BODY)", "anyone, a few KB"),
     ("tools/mod.rs", "DefaultBodyLimit::max(vercel_json::LARGEST_BODY)", "anyone, within the tools' rate"),
     ("tools/mod.rs", "DefaultBodyLimit::max(vercel_savings::LARGEST_BODY)", "anyone, within the tools' rate"),
     ("tools/mod.rs", "DefaultBodyLimit::max(vps_size::LARGEST_BODY)", "anyone, within the tools' rate"),
@@ -34,7 +34,7 @@ const LISTED: &[Listed] = &[
     ("call_signature.rs", "to_bytes(body, BODY_LIMIT)", "a server's own key, 2 MB"),
     ("mcp_http.rs", "to_bytes(response.into_body(), LARGEST_ANSWER)", "the API's own answer, not a request"),
     ("page_policy.rs", "to_bytes(body, LARGEST_PAGE)", "the control plane's own page, not a request"),
-    ("bins/control-plane/src/scopes.rs", "to_bytes(body, LONGEST_BODY)", "a known caller, 1 MB"),
+    ("bins/control-plane/src/inputs.rs", "to_bytes(body, LONGEST_BODY)", "a known caller, 1 MB"),
     (
         "bins/control-plane/src/idempotency.rs",
         "to_bytes(body, LONGEST)",

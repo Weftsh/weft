@@ -94,7 +94,7 @@ export interface Inputs {
   "deployments.promote": { name: string; id: string };
   "projects.rollback": { name: string };
   "env.list": { name: string };
-  "env.set": { name: string; key: string; value: string; environments?: string; dry_run?: boolean; no_redeploy?: boolean };
+  "env.set": { name: string; key: string; value: string; environments?: string; only?: boolean; dry_run?: boolean; no_redeploy?: boolean };
   "env.unset": { name: string; key: string; dry_run?: boolean; no_redeploy?: boolean };
   "env.pull": { name: string; environment: string };
   "env.copy_from": { name: string; from: string; environment: string; keys?: string; overwrite?: boolean; dry_run?: boolean; no_redeploy?: boolean };
@@ -141,8 +141,11 @@ export type OperationId = keyof Inputs;
 /** What only the operator's token may do: no browser's session is ever allowed it. */
 export type OperatorOperationId = "abuse.list" | "abuse.takedown" | "abuse.restore" | "abuse.dismiss" | "agents.rollout" | "agents.halt" | "secret_key.status";
 
+/** What hands out a secret no browser's session is given: a token's alone. */
+export type TokenOperationId = "env.pull";
+
 /** What a browser's session may be allowed, as a member of a team. */
-export type SessionOperationId = Exclude<OperationId, OperatorOperationId>;
+export type SessionOperationId = Exclude<OperationId, OperatorOperationId | TokenOperationId>;
 
 /** What a request needs: method, path, and the names of the inputs not in its path, `?` after one that may be left out. */
 export const ROUTES: { readonly [Id in SessionOperationId]: readonly [Method, string, ...string[]] } = {
@@ -213,9 +216,8 @@ export const ROUTES: { readonly [Id in SessionOperationId]: readonly [Method, st
   "deployments.promote": ["POST", "/v1/projects/{name}/deployments/{id}/promote"],
   "projects.rollback": ["POST", "/v1/projects/{name}/rollback"],
   "env.list": ["GET", "/v1/projects/{name}/env"],
-  "env.set": ["PUT", "/v1/projects/{name}/env/{key}", "value", "environments?", "dry_run?", "no_redeploy?"],
+  "env.set": ["PUT", "/v1/projects/{name}/env/{key}", "value", "environments?", "only?", "dry_run?", "no_redeploy?"],
   "env.unset": ["DELETE", "/v1/projects/{name}/env/{key}", "dry_run?", "no_redeploy?"],
-  "env.pull": ["GET", "/v1/projects/{name}/env/values/{environment}"],
   "env.copy_from": ["POST", "/v1/projects/{name}/env/copy-from", "from", "environment", "keys?", "overwrite?", "dry_run?", "no_redeploy?"],
   "env.export": ["POST", "/v1/projects/{name}/env/export", "environment"],
   "domains.add": ["POST", "/v1/projects/{name}/domains", "domain"],
@@ -330,7 +332,7 @@ export const OPERATIONS: { readonly [Id in OperationId]: OperationSpec } = {
   "deployments.promote": { id: "deployments.promote", method: "POST", path: "/v1/projects/{name}/deployments/{id}/promote", summary: "Point production at a ready deployment, without rebuilding", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "id", summary: "The deployment's id", required: true, flag: false }] },
   "projects.rollback": { id: "projects.rollback", method: "POST", path: "/v1/projects/{name}/rollback", summary: "Move production back to the deployment it served before, without rebuilding; it stays there until a deployment is promoted", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }] },
   "env.list": { id: "env.list", method: "GET", path: "/v1/projects/{name}/env", summary: "List a project's environment variables and the environments each is set for, never their values", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }] },
-  "env.set": { id: "env.set", method: "PUT", path: "/v1/projects/{name}/env/{key}", summary: "Set an environment variable for production, previews or both, and deploy again what each runs", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "key", summary: "The variable's name: letters, digits and `_`, such as DATABASE_URL", required: true, flag: false }, { name: "value", summary: "The value, kept encrypted; empty keeps the sealed value when editing scopes", required: true, flag: false }, { name: "environments", summary: "production, preview, or both comma-separated (default: both)", required: false, flag: false }, { name: "dry_run", summary: "Say what would happen, and change nothing", required: false, flag: true }, { name: "no_redeploy", summary: "Change the variable only: what runs keeps its values until its next deploy", required: false, flag: true }] },
+  "env.set": { id: "env.set", method: "PUT", path: "/v1/projects/{name}/env/{key}", summary: "Set an environment variable for production, previews or both, and deploy again what each runs", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "key", summary: "The variable's name: letters, digits and `_`, such as DATABASE_URL", required: true, flag: false }, { name: "value", summary: "The value, kept encrypted; empty, each environment named keeps the one it has", required: true, flag: false }, { name: "environments", summary: "production, preview, or both comma-separated (default: both)", required: false, flag: false }, { name: "only", summary: "Take the value away from every environment not named", required: false, flag: true }, { name: "dry_run", summary: "Say what would happen, and change nothing", required: false, flag: true }, { name: "no_redeploy", summary: "Change the variable only: what runs keeps its values until its next deploy", required: false, flag: true }] },
   "env.unset": { id: "env.unset", method: "DELETE", path: "/v1/projects/{name}/env/{key}", summary: "Remove an environment variable from every environment, and deploy again what each runs", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "key", summary: "The variable's name: letters, digits and `_`, such as DATABASE_URL", required: true, flag: false }, { name: "dry_run", summary: "Say what would happen, and change nothing", required: false, flag: true }, { name: "no_redeploy", summary: "Change the variable only: what runs keeps its values until its next deploy", required: false, flag: true }] },
   "env.pull": { id: "env.pull", method: "GET", path: "/v1/projects/{name}/env/values/{environment}", summary: "Show every environment variable's value in one environment, as a .env file", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "environment", summary: "production or preview", required: true, flag: false }] },
   "env.copy_from": { id: "env.copy_from", method: "POST", path: "/v1/projects/{name}/env/copy-from", summary: "Copy variables from another project on the same team, resealing server-side (never returns values)", inputs: [{ name: "name", summary: "The project's name", required: true, flag: false }, { name: "from", summary: "The source project's name on this team", required: true, flag: false }, { name: "environment", summary: "production or preview: which environment to copy", required: true, flag: false }, { name: "keys", summary: "Names to copy, comma-separated; absent means every variable in that environment", required: false, flag: false }, { name: "overwrite", summary: "Replace names the target already has (default: false)", required: false, flag: true }, { name: "dry_run", summary: "Say what would happen, and change nothing", required: false, flag: true }, { name: "no_redeploy", summary: "Change the variable only: what runs keeps its values until its next deploy", required: false, flag: true }] },
