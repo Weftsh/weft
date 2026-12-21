@@ -63,6 +63,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Dashboard
 
+- Each deployment on the Deployments tab shows its commit subject beside the short SHA when known (from a GitHub
+  push's `head_commit.message`, or what the build server reported once it fetched the commit). When the commit has
+  a body beyond the subject, a Weft-styled control opens and closes that description inline. Older deployments
+  without a message render as before. The deployments API answers with optional `commit_title` and `commit_body`.
 - The New project GitHub repository picker rows are full-width left-aligned list lines again (WEF-83): `owner/name`
   flush left with ellipsis when narrow, private/branch badges flush right, dividers between rows, and hover /
   focus-visible / selected states on the warm cream surface. Button's `justify-center` is overridden on every

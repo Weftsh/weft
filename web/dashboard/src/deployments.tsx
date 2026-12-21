@@ -13,6 +13,7 @@ import { Badge, Button, Card, Notice, Words } from "@weft/ui";
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
 
 import { APP_STATUS, appNote, runsOn } from "./app-words.ts";
+import { CommitOnRow } from "./commit-on-row.tsx";
 import { DeployRunTimeline } from "./deploy-run-timeline.tsx";
 import { later } from "./later.tsx";
 import { LiveUrl } from "./live-url.tsx";
@@ -134,13 +135,11 @@ function Row({ name, deployment, address, isPrivate, openBuildAtFirst, jobs, mov
           {deployment.production ? <Badge tone="accent">Production</Badge> : null}
           {deployment.rolled_back ? <Badge>Rolled back</Badge> : null}
           <span className="font-mono text-sm font-medium">{deployment.branch}</span>
-          {deployment.commit ? (
-            <span className="font-mono text-xs text-muted-foreground">{deployment.commit.slice(0, 7)}</span>
-          ) : null}
           <time className="text-xs text-muted-foreground" title={at(deployment.created_at)}>
             {ago(deployment.created_at)}
           </time>
         </p>
+        <CommitOnRow deployment={deployment} />
         {address && isPrivate ? <PrivateAddress url={address} /> : null}
         {address && !isPrivate ? (
           <LiveUrl

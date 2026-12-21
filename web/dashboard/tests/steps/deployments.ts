@@ -2,6 +2,7 @@
 // and reading a build's output. "A server" is the steps playing an agent through the agent API (`buildEverything`):
 // a build prints as an agent sends its lines (`POST /v1/agent/logs`, the process `build`).
 
+import { assertNoHorizontalOverflow, watchPage, type PageHealth } from "@weft/guardrails";
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 
@@ -14,6 +15,8 @@ const rows = (page: Page) => page.getByRole("list", { name: "Deployments" }).get
 const newest = (page: Page) => rows(page).first();
 const beforeNewest = (page: Page) => rows(page).nth(1);
 const production = (row: ReturnType<typeof newest>) => row.getByText("Production", { exact: true });
+
+const commitWatch: { health: PageHealth | undefined } = { health: undefined };
 
 interface DeploymentView {
   readonly production: boolean;
@@ -195,4 +198,92 @@ Then("the newest deployment shows no address", async ({ page }) => {
 
 Then("the deployment before the newest shows no address", async ({ page }) => {
   await expect(beforeNewest(page).getByRole("link").filter({ hasText: "↗" })).toHaveCount(0);
+});
+
+Given(
+  "{string} has a ready deployment of {string} whose commit {string} says {string} with description {string}",
+  async ({ request }, name: string, branch: string, commit: string, title: string, body: string) => {
+    await asOperator(request, "POST", `/v1/projects/${name}/deployments`, { branch });
+    const job = await claim(request);
+    if (!job) throw new Error("no build was waiting");
+    await report(request, job, {
+      succeeded: true,
+      commit,
+      commit_message: `${title}\n\n${body}`,
+    });
+  },
+);
+
+Given(
+  "{string} has a ready deployment of {string} whose commit {string} says only {string}",
+  async ({ request }, name: string, branch: string, commit: string, title: string) => {
+    await asOperator(request, "POST", `/v1/projects/${name}/deployments`, { branch });
+    const job = await claim(request);
+    if (!job) throw new Error("no build was waiting");
+    await report(request, job, { succeeded: true, commit, commit_message: title });
+  },
+);
+
+When(
+  "I open the project {string} signed in as {string} watching for page errors",
+  async ({ page }, name: string, login: string) => {
+    // Sign in first: the signed-out shell probes /v1/me with 401 before a session exists (WEF-84).
+    await page.goto("/");
+    await page.getByRole("link", { name: "Continue with GitHub" }).click();
+    await page.getByLabel("GitHub login").fill(login);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+    commitWatch.health = watchPage(page);
+    await page.getByRole("list", { name: "Projects" }).getByRole("link", { name, exact: true }).click();
+    await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+    await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+  },
+);
+
+Then("the newest deployment shows commit {string} titled {string}", async ({ page }, sha: string, title: string) => {
+  await expect(newest(page).getByText(sha, { exact: true })).toBeVisible();
+  await expect(newest(page).getByText(title, { exact: true })).toBeVisible();
+});
+
+Then(
+  "the deployment before the newest shows commit {string} titled {string}",
+  async ({ page }, sha: string, title: string) => {
+    await expect(beforeNewest(page).getByText(sha, { exact: true })).toBeVisible();
+    await expect(beforeNewest(page).getByText(title, { exact: true })).toBeVisible();
+  },
+);
+
+Then("the newest deployment offers no commit description", async ({ page }) => {
+  await expect(newest(page).getByRole("button", { name: /commit description/i })).toHaveCount(0);
+});
+
+When("I show the commit description on the deployment before the newest", async ({ page }) => {
+  await beforeNewest(page).getByRole("button", { name: "Show description" }).click();
+  await expect(beforeNewest(page).getByRole("button", { name: "Hide description" })).toBeVisible();
+});
+
+When("I hide the commit description on the deployment before the newest", async ({ page }) => {
+  await beforeNewest(page).getByRole("button", { name: "Hide description" }).click();
+  await expect(beforeNewest(page).getByRole("button", { name: "Show description" })).toBeVisible();
+});
+
+Then("that deployment shows the commit description {string}", async ({ page }, body: string) => {
+  await expect(beforeNewest(page).locator("pre").filter({ hasText: body })).toBeVisible();
+});
+
+Then("that deployment hides the commit description", async ({ page }) => {
+  await expect(beforeNewest(page).locator("pre")).toHaveCount(0);
+});
+
+Then("nothing scrolls sideways at 1280px or 375px", async ({ page }) => {
+  await assertNoHorizontalOverflow(page, [1280, 375], 800);
+});
+
+Then("the page held no console error, threw nothing, and no request answered 4xx or 5xx", () => {
+  expect(commitWatch.health, "the watching When ran").toBeDefined();
+  const report = commitWatch.health!.report();
+  expect(report.consoleErrors, "console.error").toEqual([]);
+  expect(report.pageErrors, "pageerror").toEqual([]);
+  expect(report.failedResponses, "xhr/fetch 4xx/5xx").toEqual([]);
+  commitWatch.health = undefined;
 });

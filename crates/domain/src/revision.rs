@@ -16,6 +16,10 @@ pub struct Revision {
     pub environment: crate::env::EnvTarget,
     /// The commit, when known (a deploy from a folder has none).
     pub commit: Option<String>,
+    /// The commit's whole message, when known (a push's `head_commit.message`, or what git said once a server
+    /// fetched it; decision 0199). Held as [`crate::CommitNote`] holds a message; absent on older revisions and
+    /// folder deploys.
+    pub commit_message: Option<String>,
     pub status: RevisionStatus,
     /// Why the build failed, in the words a person needs to fix it (the end of its output); on a skipped one,
     /// what skipped it.

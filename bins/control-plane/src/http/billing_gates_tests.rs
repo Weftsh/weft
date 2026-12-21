@@ -26,7 +26,7 @@ async fn built(app: &axum::Router, state: &State, branch: &str) {
     assert_eq!(status, StatusCode::ACCEPTED, "{started}");
     let project = state.projects().get(&TeamId::first(), "shop").await.unwrap();
     let id = RevisionId::parse(started["id"].as_str().unwrap()).unwrap();
-    state.deployments().finish(&project.id, &id, BuildEnd::Ready, Vec::new(), None).await.unwrap();
+    state.deployments().finish(&project.id, &id, BuildEnd::Ready, Vec::new(), None, None).await.unwrap();
 }
 
 fn billed() -> (State, axum::Router, Arc<FakeStripe>) {

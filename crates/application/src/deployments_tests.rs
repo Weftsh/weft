@@ -23,7 +23,8 @@ impl World {
     fn built(&self, branch: &str, ok: bool) -> RevisionId {
         let revision = block_on(self.deployments().start(&project(), branch, None)).unwrap();
         let outcome = if ok { BuildEnd::Ready } else { BuildEnd::Failed("the build failed".to_owned()) };
-        block_on(self.deployments().finish(&project().id, &revision.id, outcome, Vec::new(), None)).unwrap();
+        block_on(self.deployments().finish(&project().id, &revision.id, outcome, Vec::new(), None, None))
+            .unwrap();
         revision.id
     }
 
@@ -81,8 +82,15 @@ fn a_deploy_of_the_projects_own_production_branch_goes_live_whatever_it_is_calle
     let live = block_on(world.deployments().start(&master, "master", None)).unwrap();
     assert_eq!((main.environment, live.environment), (EnvTarget::Preview, EnvTarget::Production));
     for revision in [&main, &live] {
-        block_on(world.deployments().finish(&master.id, &revision.id, BuildEnd::Ready, Vec::new(), None))
-            .unwrap();
+        block_on(world.deployments().finish(
+            &master.id,
+            &revision.id,
+            BuildEnd::Ready,
+            Vec::new(),
+            None,
+            None,
+        ))
+        .unwrap();
     }
     assert_eq!(world.production(), Some(live.id));
 }
@@ -95,13 +103,15 @@ fn a_build_goes_live_or_not_as_it_was_deployed_whatever_the_branch_is_by_the_tim
     let production = block_on(world.deployments().start(&before, "main", None)).unwrap();
     // The project's production branch becomes `release` while both build.
     let after = Project { production_branch: "release".to_owned(), ..project() };
-    block_on(world.deployments().finish(&after.id, &preview.id, BuildEnd::Ready, Vec::new(), None)).unwrap();
+    block_on(world.deployments().finish(&after.id, &preview.id, BuildEnd::Ready, Vec::new(), None, None))
+        .unwrap();
     assert_eq!(world.production(), None, "a preview's build, with a preview's variables, never goes live");
-    block_on(world.deployments().finish(&after.id, &production.id, BuildEnd::Ready, Vec::new(), None))
+    block_on(world.deployments().finish(&after.id, &production.id, BuildEnd::Ready, Vec::new(), None, None))
         .unwrap();
     assert_eq!(world.production(), Some(production.id), "deployed as production's, so it goes live");
     let next = block_on(world.deployments().start(&after, "release", None)).unwrap();
-    block_on(world.deployments().finish(&after.id, &next.id, BuildEnd::Ready, Vec::new(), None)).unwrap();
+    block_on(world.deployments().finish(&after.id, &next.id, BuildEnd::Ready, Vec::new(), None, None))
+        .unwrap();
     assert_eq!(world.production(), Some(next.id), "the new branch's next deploy goes live");
 }
 
@@ -150,6 +160,7 @@ fn finishes_a_build_only_once() {
         BuildEnd::Failed("late".into()),
         Vec::new(),
         None,
+        None,
     ));
     assert!(matches!(again, Err(DeployError::Status(_))), "{again:?}");
 }
@@ -160,7 +171,7 @@ fn takes_a_repeated_report_without_moving_production_back() {
     let older = world.built("main", true);
     let newer = world.built("main", true);
     let repeated =
-        block_on(world.deployments().finish(&project().id, &older, BuildEnd::Ready, Vec::new(), None))
+        block_on(world.deployments().finish(&project().id, &older, BuildEnd::Ready, Vec::new(), None, None))
             .unwrap();
     assert_eq!(repeated.status, RevisionStatus::Ready);
     assert_eq!(world.production(), Some(newer), "a late, repeated report never rolls production back");
@@ -192,8 +203,9 @@ impl DeploymentStore for AlwaysRacing {
         f: Option<String>,
         w: Vec<String>,
         c: Option<String>,
+        commit_message: Option<String>,
     ) -> Result<(), DeploymentStoreError> {
-        self.0.set_status(p, r, s, f, w, c).await
+        self.0.set_status(p, r, s, f, w, c, commit_message).await
     }
     async fn set_running(
         &self,
@@ -240,7 +252,8 @@ fn gives_up_with_a_clear_answer_when_production_keeps_changing() {
     let (ids, clock) = (SequentialIds::default(), ManualClock::at(0));
     let deployments = Deployments { store: &store, ids: &ids, clock: &clock };
     let revision = block_on(deployments.start(&project(), "feature", None)).unwrap();
-    block_on(deployments.finish(&project().id, &revision.id, BuildEnd::Ready, Vec::new(), None)).unwrap();
+    block_on(deployments.finish(&project().id, &revision.id, BuildEnd::Ready, Vec::new(), None, None))
+        .unwrap();
     assert_eq!(block_on(deployments.promote(&project().id, &revision.id)), Err(DeployError::Busy));
 }
 
@@ -250,7 +263,7 @@ impl World {
     }
 
     fn finished(&self, revision: &RevisionId) {
-        block_on(self.deployments().finish(&project().id, revision, BuildEnd::Ready, Vec::new(), None))
+        block_on(self.deployments().finish(&project().id, revision, BuildEnd::Ready, Vec::new(), None, None))
             .unwrap();
     }
 }

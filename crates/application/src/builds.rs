@@ -12,6 +12,7 @@ use weft_ports::{
     SpreadStore,
 };
 
+use crate::builds_kept::kept_message;
 use crate::deployments::{DeployError, Deployments, check};
 use crate::placing::{Placing, app_of};
 
@@ -37,8 +38,7 @@ pub struct DeployPlan {
     pub server: Result<ServerId, NoPlacement>,
 }
 
-/// What a claim comes to: the job handed out, if any, and whether it queued a prebuild (decision 0094), which the
-/// team's held claims should hear of, a build server's among them.
+/// A claim: the job handed out, if any, and whether it queued a prebuild (decision 0094).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Claim {
     pub job: Option<Job>,
@@ -67,8 +67,8 @@ impl<
         Deployments { store: self.deployments, ids: self.ids, clock: self.clock }
     }
 
-    /// A deploy someone asked for: a building revision, and the job that builds it on a server, whatever the
-    /// project's own rules say of pushes (decision 0068). It keeps what GitHub said of its commit (decision 0142).
+    /// A deploy someone asked for (decision 0068): keeps GitHub's word of its commit (0142) and that commit's
+    /// message when an earlier revision of it has one (0199).
     pub async fn deploy(
         &self,
         project: &Project,
@@ -77,10 +77,11 @@ impl<
     ) -> Result<(Revision, Job), BuildError> {
         let revisions = self.deployments().list(&project.id).await?.revisions;
         let github = GitHubIds::kept(&revisions, branch, commit.as_deref());
-        self.start(project, branch, commit, false, github).await
+        let message = kept_message(&revisions, branch, commit.as_deref());
+        self.start(project, branch, commit, false, github, message).await
     }
 
-    /// A deploy, `pushed` when a push started it, which the project's own rules may skip, with what GitHub said of it.
+    /// A deploy, `pushed` when a push started it (may skip), with GitHub's word and the commit message (0199).
     async fn start(
         &self,
         project: &Project,
@@ -88,12 +89,14 @@ impl<
         commit: Option<String>,
         pushed: bool,
         github: Option<GitHubIds>,
+        commit_message: Option<String>,
     ) -> Result<(Revision, Job), BuildError> {
         let id = self.deployments().next_id()?;
-        self.start_as(project, branch, commit, pushed, id, github).await
+        self.start_as(project, branch, commit, pushed, id, github, commit_message).await
     }
 
     /// A deploy as the revision `id`, made beforehand.
+    #[allow(clippy::too_many_arguments)] // pushed, github and commit_message stay named beside the revision id
     pub(crate) async fn start_as(
         &self,
         project: &Project,
@@ -102,8 +105,10 @@ impl<
         pushed: bool,
         id: RevisionId,
         github: Option<GitHubIds>,
+        commit_message: Option<String>,
     ) -> Result<(Revision, Job), BuildError> {
-        let revision = self.deployments().start_as(project, branch, commit.clone(), id, github).await?;
+        let revision =
+            self.deployments().start_as(project, branch, commit.clone(), id, github, commit_message).await?;
         let id =
             JobId::parse(&self.ids.next("job")).map_err(|e| JobQueueError::Unavailable(e.to_string()))?;
         let kind = JobKind::Build {
@@ -145,20 +150,23 @@ impl<
 
     /// A deploy of a pushed commit, unless the branch's newest deployment is that commit already and did not
     /// fail: GitHub may deliver one push more than once, and a redelivery must not build it twice, nor deploy one
-    /// the project's rules skipped.
+    /// the project's rules skipped. `message` is the push's commit message when GitHub said one (decision 0199).
     pub async fn deploy_push(
         &self,
         project: &Project,
         branch: &str,
         commit: &str,
         said: GitHubIds,
+        message: Option<&str>,
     ) -> Result<Option<(Revision, Job)>, BuildError> {
         let list = self.deployments().list(&project.id).await?;
         let newest = list.revisions.iter().find(|r| r.branch == branch);
         if newest.is_some_and(|r| r.commit.as_deref() == Some(commit) && r.status != RevisionStatus::Failed) {
             return Ok(None);
         }
-        Ok(Some(self.start(project, branch, Some(commit.to_owned()), true, Some(said)).await?))
+        let message =
+            message.map(str::to_owned).or_else(|| kept_message(&list.revisions, branch, Some(commit)));
+        Ok(Some(self.start(project, branch, Some(commit.to_owned()), true, Some(said), message).await?))
     }
 
     /// The next job for `server`, one of `team`'s, among the jobs `ours` takes, for a team with no bucket of its own.
@@ -232,7 +240,7 @@ impl<
                     .await
                 {
                     Ok(finished) => {
-                        self.apply(&finished, None, Vec::new(), None).await?;
+                        self.apply(&finished, None, Vec::new(), None, None).await?;
                     }
                     Err(JobQueueError::Lease(LeaseError::Finished | LeaseError::NotHolder)) => {}
                     Err(error) => return Err(error.into()),
@@ -243,13 +251,9 @@ impl<
         }
     }
 
-    /// A deploy of an app with nothing routed yet (no build of it ever went ready) that is moving off the server it
-    /// is placed on is built on the server it moves to, not on the one it leaves. Nothing of such an app is routed,
-    /// so the target never sees the move and never stages a build: the move stays booked, and every deploy kept
-    /// going to the server it leaves. When that server cannot build (one made before `libatomic1` was installed,
-    /// say), each deploy failed there and the app never moved. Once the target builds it, it is routed there as an
-    /// arriving app, the target stages it, and the move goes on. An app with a build routed keeps building where it
-    /// is placed until the switch, as before.
+    /// An app with nothing routed yet that is moving builds on the server it moves to, not the one it leaves, so a
+    /// target that stages nothing still gets its first build and the move can go on. An app already routed keeps
+    /// building where it is placed until the switch.
     async fn hand_to_move_target(
         &self,
         server: &ServerId,
@@ -315,6 +319,7 @@ impl<
         end: BuildEnd,
         warnings: Vec<String>,
         built: Option<String>,
+        commit_message: Option<String>,
     ) -> Result<Revision, BuildError> {
         let outcome = match &end {
             BuildEnd::Failed(reason) => {
@@ -340,7 +345,7 @@ impl<
             BuildEnd::Skipped(reason) => Some(reason),
             BuildEnd::Ready | BuildEnd::Failed(_) => None,
         };
-        self.apply(&job, skipped, warnings, built).await
+        self.apply(&job, skipped, warnings, built, commit_message).await
     }
 
     /// Fails the builds whose last attempt ran out of lease, and returns the revisions that failed with them.
@@ -353,7 +358,7 @@ impl<
             .into_iter()
             .filter(|j| j.kind.only_for().is_none())
         {
-            let revision = self.apply(&job, None, Vec::new(), None).await?;
+            let revision = self.apply(&job, None, Vec::new(), None, None).await?;
             if revision.status == RevisionStatus::Failed {
                 failed.push(revision.id);
             }
@@ -369,6 +374,7 @@ impl<
         skipped: Option<String>,
         warnings: Vec<String>,
         built: Option<String>,
+        commit_message: Option<String>,
     ) -> Result<Revision, BuildError> {
         if job.kind.is_ahead() {
             return self.apply_ahead(job, skipped, warnings, built, self.clock.now()).await;
@@ -384,7 +390,7 @@ impl<
             other => BuildEnd::Failed(format!("the build ended in an unexpected state: {other:?}")),
         };
         let deployments = self.deployments();
-        Ok(deployments.finish(project, revision, end, warnings, built).await?)
+        Ok(deployments.finish(project, revision, end, warnings, built, commit_message).await?)
     }
 }
 

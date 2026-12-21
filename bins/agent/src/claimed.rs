@@ -43,6 +43,7 @@ impl Agent {
         let ending = client::Ending {
             warnings: worked.warnings,
             commit: worked.built.commit.clone(),
+            commit_message: worked.built.note.as_ref().map(|note| note.message().to_owned()),
             skipped: worked.skipped,
             running,
             exit_code: worked.exit_code,

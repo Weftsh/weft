@@ -91,7 +91,7 @@ impl World {
     }
 
     fn report(&self, job: &Job, id: &str, end: BuildEnd) -> RevisionStatus {
-        block_on(self.builds().report(&job.id, &server(id), end, Vec::new(), None)).unwrap().status
+        block_on(self.builds().report(&job.id, &server(id), end, Vec::new(), None, None)).unwrap().status
     }
 
     fn revision(&self, revision: &RevisionId) -> weft_domain::Revision {

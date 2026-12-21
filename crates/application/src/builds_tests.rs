@@ -111,7 +111,7 @@ fn puts_a_build_live_when_the_server_holding_it_reports_success() {
     world.wait(20);
     block_on(world.builds().renew(&job.id, &server("s1"))).unwrap();
     world.wait(20);
-    block_on(world.builds().report(&job.id, &server("s1"), BuildEnd::Ready, Vec::new(), None)).unwrap();
+    block_on(world.builds().report(&job.id, &server("s1"), BuildEnd::Ready, Vec::new(), None, None)).unwrap();
     assert_eq!((world.status(&revision.id), world.production()), (RevisionStatus::Ready, Some(revision.id)));
 }
 
@@ -139,8 +139,15 @@ fn keeps_the_commit_a_deploy_of_a_branch_was_built_from_and_never_one_git_would_
     let (tip, _) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
     let job = block_on(world.builds().claim(&server("s1"), &TeamId::first(), |_| true)).unwrap().unwrap();
     let built = "4f2a9c0d1e3b5a7c9e1f3a5b7c9d1e3f5a7b9c0d".to_owned();
-    block_on(world.builds().report(&job.id, &server("s1"), BuildEnd::Ready, Vec::new(), Some(built.clone())))
-        .unwrap();
+    block_on(world.builds().report(
+        &job.id,
+        &server("s1"),
+        BuildEnd::Ready,
+        Vec::new(),
+        Some(built.clone()),
+        None,
+    ))
+    .unwrap();
     assert_eq!(commit(&tip.id), Some(built), "the branch's tip, as the server found it");
     let (named, _) = block_on(world.builds().deploy(&project(), "main", Some("a".repeat(40)))).unwrap();
     let job = block_on(world.builds().claim(&server("s1"), &TeamId::first(), |_| true)).unwrap().unwrap();
@@ -150,6 +157,7 @@ fn keeps_the_commit_a_deploy_of_a_branch_was_built_from_and_never_one_git_would_
         BuildEnd::Ready,
         Vec::new(),
         Some("b".repeat(40)),
+        None,
     ))
     .unwrap();
     assert_eq!(commit(&named.id), Some("a".repeat(40)), "the commit the deploy named stays");
@@ -161,6 +169,7 @@ fn keeps_the_commit_a_deploy_of_a_branch_was_built_from_and_never_one_git_would_
         BuildEnd::Ready,
         Vec::new(),
         Some("--upload-pack=x".into()),
+        None,
     ))
     .unwrap();
     assert_eq!(commit(&sly.id), None);
@@ -174,7 +183,8 @@ fn gives_a_build_back_only_to_the_server_its_app_is_placed_on_when_that_server_w
     world.wait(31);
     // The app runs where it is built: another server does not take its build over.
     assert_eq!(block_on(world.builds().claim(&server("s2"), &TeamId::first(), |_| true)).unwrap(), None);
-    let stale = block_on(world.builds().report(&job.id, &server("s1"), BuildEnd::Ready, Vec::new(), None));
+    let stale =
+        block_on(world.builds().report(&job.id, &server("s1"), BuildEnd::Ready, Vec::new(), None, None));
     assert_eq!(
         stale,
         Err(BuildError::Queue(JobQueueError::Lease(LeaseError::NotHolder))),
@@ -188,6 +198,7 @@ fn gives_a_build_back_only_to_the_server_its_app_is_placed_on_when_that_server_w
         BuildEnd::Failed("npm run build exited 1".into()),
         Vec::new(),
         None,
+        None,
     ))
     .unwrap();
     assert_eq!(world.status(&revision.id), RevisionStatus::Failed);
@@ -198,9 +209,10 @@ fn takes_a_retried_report_of_the_same_outcome_and_refuses_a_different_one() {
     let world = World::new();
     block_on(world.builds().deploy(&project(), "main", None)).unwrap();
     let job = block_on(world.builds().claim(&server("s1"), &TeamId::first(), |_| true)).unwrap().unwrap();
-    block_on(world.builds().report(&job.id, &server("s1"), BuildEnd::Ready, Vec::new(), None)).unwrap();
+    block_on(world.builds().report(&job.id, &server("s1"), BuildEnd::Ready, Vec::new(), None, None)).unwrap();
     assert!(
-        block_on(world.builds().report(&job.id, &server("s1"), BuildEnd::Ready, Vec::new(), None)).is_ok(),
+        block_on(world.builds().report(&job.id, &server("s1"), BuildEnd::Ready, Vec::new(), None, None))
+            .is_ok(),
         "a retry is safe"
     );
     let changed = block_on(world.builds().report(
@@ -208,6 +220,7 @@ fn takes_a_retried_report_of_the_same_outcome_and_refuses_a_different_one() {
         &server("s1"),
         BuildEnd::Failed("late".into()),
         Vec::new(),
+        None,
         None,
     ));
     assert_eq!(changed, Err(BuildError::Queue(JobQueueError::Lease(LeaseError::Finished))));
@@ -234,7 +247,8 @@ fn refuses_a_branch_or_commit_git_could_take_for_an_option_and_queues_nothing() 
     assert!(matches!(by_commit, Err(BuildError::Deploy(DeployError::Ref(_)))), "{by_commit:?}");
     let by_branch = block_on(world.builds().deploy(&project(), attack, None));
     assert!(matches!(by_branch, Err(BuildError::Deploy(DeployError::Ref(_)))), "{by_branch:?}");
-    let by_push = block_on(world.builds().deploy_push(&project(), "main", attack, GitHubIds::default()));
+    let by_push =
+        block_on(world.builds().deploy_push(&project(), "main", attack, GitHubIds::default(), None));
     assert!(by_push.is_err(), "{by_push:?}");
     assert!(block_on(world.deployments.revisions(&project().id)).unwrap().is_empty());
     assert!(block_on(world.builds().claim(&server("s1"), &TeamId::first(), |_| true)).unwrap().is_none());
@@ -265,7 +279,7 @@ fn a_plan_of_the_production_branch_says_what_it_would_replace() {
     let world = World::new();
     let (live, _) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
     let job = block_on(world.builds().claim(&server("s1"), &TeamId::first(), |_| true)).unwrap().unwrap();
-    block_on(world.builds().report(&job.id, &server("s1"), BuildEnd::Ready, Vec::new(), None)).unwrap();
+    block_on(world.builds().report(&job.id, &server("s1"), BuildEnd::Ready, Vec::new(), None, None)).unwrap();
     let plan = block_on(world.builds().plan(&project(), "main", None)).unwrap();
     assert_eq!(plan.environment, EnvTarget::Production);
     assert_eq!(plan.replaces, Some(live.id));
@@ -289,6 +303,7 @@ fn live_on_s1(world: &World, commit: &str) -> RevisionId {
         BuildEnd::Ready,
         Vec::new(),
         Some(commit.to_owned()),
+        None,
     ))
     .unwrap();
     revision.id
@@ -320,6 +335,7 @@ fn builds_a_live_revision_again_from_its_commit_for_the_server_that_lacks_it_alo
         BuildEnd::Failed("disk full".into()),
         Vec::new(),
         None,
+        None,
     ))
     .unwrap();
     assert_eq!(
@@ -342,6 +358,7 @@ fn asks_for_a_rebuild_that_gave_up_again_in_the_next_round_and_never_two_at_once
         &server("s1"),
         BuildEnd::Failed("unreachable".into()),
         Vec::new(),
+        None,
         None,
     ))
     .unwrap();
@@ -370,17 +387,13 @@ fn rebuilds_only_a_ready_revision_of_an_app_placed_on_the_server_that_asks() {
     assert_eq!(rebuild(&RevisionId::parse("rev_unknown").unwrap(), "s1", "f1"), None);
 }
 
-#[path = "builds_skip_tests.rs"]
-mod skip;
-
-#[path = "builds_move_tests.rs"]
-mod moves;
-
-#[path = "builds_spread_tests.rs"]
-mod spreads;
-
-#[path = "builds_push_tests.rs"]
-mod push;
-
 #[path = "builds_lease_tests.rs"]
 mod lease;
+#[path = "builds_move_tests.rs"]
+mod moves;
+#[path = "builds_push_tests.rs"]
+mod push;
+#[path = "builds_skip_tests.rs"]
+mod skip;
+#[path = "builds_spread_tests.rs"]
+mod spreads;

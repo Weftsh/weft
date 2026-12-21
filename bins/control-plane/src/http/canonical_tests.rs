@@ -31,7 +31,7 @@ async fn plane() -> (crate::state::AppState<crate::state::InMemory>, axum::Route
         let id = weft_domain::RevisionId::parse(started["id"].as_str().unwrap()).unwrap();
         state
             .deployments()
-            .finish(&project.id, &id, weft_domain::BuildEnd::Ready, Vec::new(), None)
+            .finish(&project.id, &id, weft_domain::BuildEnd::Ready, Vec::new(), None, None)
             .await
             .unwrap();
     }
