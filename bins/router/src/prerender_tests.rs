@@ -23,7 +23,7 @@ const TOKEN: &str = "a-bypass-token-of-at-least-32-characters";
 
 /// Stands in for the function host: counts its renders, takes 200 ms over each, and says which it was.
 #[derive(Default)]
-struct Host {
+pub(super) struct Host {
     renders: AtomicUsize,
     /// The status it answers with; none set, 200.
     status: AtomicU16,
@@ -31,7 +31,7 @@ struct Host {
     asked: Mutex<Vec<(String, String, HeaderMap)>>,
 }
 
-async fn host() -> (String, Arc<Host>) {
+pub(super) async fn host() -> (String, Arc<Host>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let (address, host) = (listener.local_addr().unwrap().to_string(), Arc::new(Host::default()));
     let serving = Arc::clone(&host);
@@ -56,7 +56,10 @@ async fn host() -> (String, Arc<Host>) {
 }
 
 /// A server running one build output whose functions `blog`, `data` and `page` are prerendered as `prerenders` say.
-fn server(upstream: &str, prerenders: &[(&str, Prerender)]) -> (TempDir, Arc<ManualClock>, Arc<RouterState>) {
+pub(super) fn server(
+    upstream: &str,
+    prerenders: &[(&str, Prerender)],
+) -> (TempDir, Arc<ManualClock>, Arc<RouterState>) {
     let dir = TempDir::new("router-prerender");
     let mut spec = DeploySpec::empty(ConfigKind::BuildOutput);
     spec.build.output_directory = Some(".vercel/output/static".to_owned());
@@ -120,7 +123,12 @@ fn sveltekits_first_route() -> RouteEntry {
 }
 
 /// What the router answers `method path`, with `headers`: its status, `x-vercel-cache`, `Age` and body.
-async fn send(state: &Arc<RouterState>, method: &str, path: &str, headers: &[(&str, &str)]) -> Sent {
+pub(super) async fn send(
+    state: &Arc<RouterState>,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+) -> Sent {
     let mut request = Request::builder().method(method).uri(path).header("host", "kit.weft.test");
     for (name, value) in headers {
         request = request.header(*name, *value);
@@ -136,7 +144,7 @@ async fn send(state: &Arc<RouterState>, method: &str, path: &str, headers: &[(&s
 }
 
 #[derive(Debug)]
-struct Sent {
+pub(super) struct Sent {
     status: StatusCode,
     cache: Option<String>,
     age: Option<String>,
@@ -147,7 +155,7 @@ struct Sent {
 }
 
 impl Sent {
-    fn said(&self) -> (&str, &str) {
+    pub(super) fn said(&self) -> (&str, &str) {
         (self.cache.as_deref().unwrap_or("-"), self.body.as_str())
     }
 }
@@ -163,7 +171,7 @@ async fn rendered(host: &Host, n: usize) {
     panic!("the host rendered {} times, not {n}", host.renders.load(Ordering::SeqCst));
 }
 
-fn expiring(seconds: u64) -> Prerender {
+pub(super) fn expiring(seconds: u64) -> Prerender {
     Prerender { expiration: Some(seconds), ..Prerender::default() }
 }
 
