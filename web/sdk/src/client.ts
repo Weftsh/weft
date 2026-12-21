@@ -1,8 +1,17 @@
 // Calls an operation of the contract with the browser's session (decision 0042): its inputs fill the path's
 // placeholders, and the rest go in the query string (GET, DELETE) or the JSON body (POST, PUT). Every write
 // carries an idempotency key, so a request sent twice happens once. Only what a session may be allowed: what only
-// the operator's token may do is never sent from a page, so its routes stay off every page.
+// the operator's token may do is never sent from a page, so its routes stay off every page. Idempotent GETs are
+// tried again briefly on a transient network failure or 502/503/504 so a deploy blip does not flash an error.
 
+import {
+  GET_BACKOFF_MS,
+  GET_TRIES,
+  defaultSleep,
+  isTransientNetworkError,
+  mayRetryGet,
+  type Sleep,
+} from "./get-retry.ts";
 import { ROUTES, type Inputs, type SessionOperationId } from "./operations.ts";
 import type { Outputs } from "./types.ts";
 
@@ -25,9 +34,32 @@ export interface CallOptions {
   readonly signal?: AbortSignal;
   /** The key a retried write is known by; a fresh one per call when left out. */
   readonly idempotencyKey?: string;
+  /** Wait between GET retries; the real clock when left out. Tests pass a no-op. */
+  readonly sleep?: Sleep;
 }
 
 type Value = string | boolean;
+type SuccessListener = () => void;
+
+const succeeded = new Set<SuccessListener>();
+
+/** Runs `listener` after every successful API call; returns a function that stops it. */
+export function onCallSuccess(listener: SuccessListener): () => void {
+  succeeded.add(listener);
+  return () => {
+    succeeded.delete(listener);
+  };
+}
+
+function tellSuccess(): void {
+  for (const listener of succeeded) {
+    try {
+      listener();
+    } catch {
+      // A listener must not break the call that recovered.
+    }
+  }
+}
 
 /** The request an operation and its inputs make: its URL, method and body. */
 export function request<Id extends SessionOperationId>(id: Id, inputs: Inputs[Id], base = "") {
@@ -61,6 +93,57 @@ export function request<Id extends SessionOperationId>(id: Id, inputs: Inputs[Id
   };
 }
 
+function refusalOf(status: number, statusText: string, answer: unknown): ApiError {
+  const refusal = (answer ?? {}) as { code?: string; message?: string };
+  return new ApiError(status, refusal.code ?? "internal", refusal.message ?? statusText);
+}
+
+function parseBody(text: string): unknown {
+  return text ? JSON.parse(text) : null;
+}
+
+type Once =
+  | { readonly ok: true; readonly answer: unknown }
+  | { readonly ok: false; readonly status: number; readonly statusText: string; readonly answer: unknown };
+
+async function once(url: string, init: RequestInit): Promise<Once> {
+  const response = await fetch(url, init);
+  if (!response.ok) {
+    let answer: unknown;
+    try {
+      answer = parseBody(await response.text());
+    } catch {
+      answer = null;
+    }
+    return { ok: false, status: response.status, statusText: response.statusText, answer };
+  }
+  return { ok: true, answer: parseBody(await response.text()) };
+}
+
+/** One GET try, then the next after backoff when the answer was a transient blip. */
+async function getWithRetries(
+  url: string,
+  init: RequestInit,
+  sleep: Sleep,
+  signal: AbortSignal | undefined,
+  attempt: number,
+): Promise<unknown> {
+  try {
+    const result = await once(url, init);
+    if (result.ok) return result.answer;
+    if (mayRetryGet("GET", result.status) && attempt + 1 < GET_TRIES) {
+      await sleep(GET_BACKOFF_MS[attempt] ?? GET_BACKOFF_MS[GET_BACKOFF_MS.length - 1]!);
+      return getWithRetries(url, init, sleep, signal, attempt + 1);
+    }
+    throw refusalOf(result.status, result.statusText, result.answer);
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    if (!isTransientNetworkError(error, signal) || attempt + 1 >= GET_TRIES) throw error;
+    await sleep(GET_BACKOFF_MS[attempt] ?? GET_BACKOFF_MS[GET_BACKOFF_MS.length - 1]!);
+    return getWithRetries(url, init, sleep, signal, attempt + 1);
+  }
+}
+
 /** Calls `id` with `inputs`; what it answers, or an `ApiError` saying why not. */
 export async function call<Id extends SessionOperationId>(
   id: Id,
@@ -74,12 +157,18 @@ export async function call<Id extends SessionOperationId>(
   const init: RequestInit = { method, headers, credentials: "same-origin" };
   if (body !== undefined) init.body = body;
   if (options.signal) init.signal = options.signal;
-  const response = await fetch(url, init);
-  const text = await response.text();
-  const answer: unknown = text ? JSON.parse(text) : null;
-  if (!response.ok) {
-    const refusal = (answer ?? {}) as { code?: string; message?: string };
-    throw new ApiError(response.status, refusal.code ?? "internal", refusal.message ?? response.statusText);
+  const sleep = options.sleep ?? defaultSleep;
+
+  let answer: unknown;
+  if (method === "GET") {
+    answer = await getWithRetries(url, init, sleep, options.signal, 0);
+  } else {
+    const result = await once(url, init);
+    if (!result.ok) throw refusalOf(result.status, result.statusText, result.answer);
+    answer = result.answer;
   }
+  tellSuccess();
   return answer as Outputs[Id];
 }
+
+export { GET_BACKOFF_MS, GET_TRIES, TRANSIENT_GET_STATUSES } from "./get-retry.ts";
