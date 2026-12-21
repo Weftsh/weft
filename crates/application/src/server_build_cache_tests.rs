@@ -78,7 +78,7 @@ fn build(
         systems: None,
     };
     let outcome = run_build(&request, &tools);
-    (outcome, said.into_inner())
+    (outcome, super::runtime::without_progress(said.into_inner()))
 }
 
 fn source_repo(root: Option<&RootDirectory>) -> &'static str {
