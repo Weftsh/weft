@@ -1,7 +1,9 @@
 # 0194: buildah builds leave the agent room to call in
 
-Date: 2026-12-21. Status: accepted. Adds to decisions 0077 (apps built from a Dockerfile with buildah) and 0074 (an
-offline server is told once).
+Date: 2026-12-21. Status: accepted. Adds to decisions 0077 (apps built from a Dockerfile with buildah), 0078
+(the agent's delegated cgroup) and 0074 (an offline server is told once). Updated the same day: the first cut used
+`systemd-run --scope` first, which always fails for non-root `User=weft` on a real Weft server, so production fell
+through to bare `nice` and a `vcpkg` OpenSSL compile still knocked the agent offline.
 
 ## Question
 
@@ -14,21 +16,32 @@ buildah build leave the agent room to keep calling?
 
 ## Decision
 
-- **Each buildah build runs under a low-priority, resource-capped scope.** Where `systemd-run --scope` works
-  (systemd is the manager and this user may start a transient scope), the build is started as
-  `systemd-run --scope --collect` with `CPUQuota` set from the host's processors, `CPUWeight=20`, `Nice=10`,
-  `IOWeight=20`, and `MemoryHigh` from the host's RAM. Where it does not (unit tests, a laptop without systemd, a
-  probe that fails), the same build runs as `nice -n 10 -- buildah …`, so it is still behind the agent.
-- **CPU headroom is deterministic from the processor count.** One processor: `CPUQuota=70%`. Two or more: 75% of
-  the total (`150%`, `300%`, `600%`, `1200%` on 2, 4, 8, 16 processors), so at least a quarter of the machine stays
-  free, and on four or more processors at least one whole core. The domain holds the arithmetic
-  (`cpu_quota_percent`); the buildah adapter applies it.
-- **Memory headroom is a soft ceiling.** `MemoryHigh` is three quarters of RAM, with at least 512 MiB reserved when
-  the server has that much (`memory_high_bytes`), so a build that spikes is throttled rather than pushing the agent
-  into the OOM killer. It is not a hard `MemoryMax`: a brief spike may still finish.
+- **Each buildah build runs under a low-priority, resource-capped place, chosen in this order.**
+  1. **Delegated cgroup v2 (first, and what every production `User=weft` agent uses).** When the agent runs in
+     systemd's `DelegateSubgroup=agent` under a unit with `Delegate=cpu memory pids` (decision 0078), the build
+     creates a sibling `build-<id>` cgroup beside `agent/`, writes `cpu.max` from the host's processors
+     (`"<quota_us> 100000"`), `cpu.weight=20`, and `memory.high` from the host's RAM, best-effort raises the
+     agent's own `agent/cpu.weight` to `500` (so heartbeats win even when the installed unit file predates those
+     properties), then starts the child with `nice -n 10` after moving it into that cgroup's `cgroup.procs` so
+     buildah and every compiler grandchild inherit the limits. The temporary cgroup is removed once the child
+     exits. No root and no polkit.
+  2. **`systemd-run --scope` (second).** Where the agent is not in a delegated hierarchy but may start a transient
+     scope (typically root on a laptop), the build is `systemd-run --scope --collect` with `CPUQuota`,
+     `CPUWeight=20`, `Nice=10`, `IOWeight=20`, and `MemoryHigh`.
+  3. **`nice -n 10` alone (last resort).** Unit tests, a host without cgroup v2, or a probe that fails: still
+     behind the agent, but with no hard CPU or memory ceiling.
+- **No silent fallback.** Each build logs which mechanism applied (`delegated-cgroup`, `systemd-run`, or
+  `nice-fallback`) and, for the last, why the delegated cgroup and systemd-run paths were unavailable.
+- **CPU headroom is deterministic from the processor count.** One processor: `CPUQuota=70%` / `cpu.max` 70000/100000.
+  Two or more: 75% of the total (`150%`, `300%`, `600%`, `1200%` on 2, 4, 8, 16 processors), so at least a quarter
+  of the machine stays free, and on four or more processors at least one whole core. The domain holds the
+  arithmetic (`cpu_quota_percent`); the buildah adapter applies it.
+- **Memory headroom is a soft ceiling.** `MemoryHigh` / `memory.high` is three quarters of RAM, with at least
+  512 MiB reserved when the server has that much (`memory_high_bytes`), so a build that spikes is throttled rather
+  than pushing the agent into the OOM killer. It is not a hard `MemoryMax`: a brief spike may still finish.
 - **The agent's unit runs ahead of its build children.** The install writes `CPUWeight=500`, `Nice=-5` and
-  `OOMScoreAdjust=-500` on `weft-agent.service`, so the Linux scheduler and the OOM killer prefer the agent (and
-  its renew thread) over a nice-d, low-weight buildah scope. A reinstall or upgrade puts the same unit in place.
+  `OOMScoreAdjust=-500` on `weft-agent.service`. Self-upgrades do not rewrite that unit, so the delegated path also
+  raises `agent/cpu.weight` at build time. A reinstall or upgrade puts the same unit in place for new servers.
 - **Heartbeats stay on their own thread.** A job still renews its lease on a thread of its own while the build runs
   (`claimed.rs`); this decision does not move that work onto the build's thread. Capping the build is what keeps
   that thread scheduled.
@@ -40,13 +53,16 @@ buildah build leave the agent room to keep calling?
   machine.
 - Raising only the agent's nice without capping the build still lets `-j` fill every core; CFS shares by weight, so
   an uncapped buildah with many runnable threads still delays the agent's HTTP calls past a minute.
-- `systemd-run --scope` is what an operator expects for a transient cgroup with the same properties the unit file
-  uses; `nice` is the fallback every Linux image has when systemd is not the manager.
+- `systemd-run --scope` talks to the system bus and needs privileges a `User=weft` agent does not have, so it can
+  never be the primary path on a real Weft server. The delegated cgroup the install already hands the agent (0078)
+  is writable by that user and already used for container limits.
+- `nice` alone is the last resort every Linux image has when neither cgroup path is there.
 
 ## Held by
 
 Domain tests of `cpu_quota_percent` and `memory_high_bytes` on 1–16 processors and common RAM sizes. The buildah
-adapter's `capped_tests`: the systemd-run argv (or the nice fallback), host caps that preserve headroom, a
-heartbeat counter that keeps ticking beside wrapped CPU burners, and a probe that a scope with those properties
-starts when the adapter would use systemd-run. The install's unit tests: `weft-agent.service` keeps `CPUWeight`,
-`Nice` and `OOMScoreAdjust`.
+adapter's `capped_tests`: preference for the delegated cgroup over systemd-run and nice; exact `cpu.max` /
+`cpu.weight` / `memory.high` writes and cleanup; the child placed in `cgroup.procs`; systemd-run and nice
+fallbacks with reasons; host caps that preserve headroom; a heartbeat counter beside wrapped burners; and a real
+cgroup v2 proof that delegated isolation (with systemd-run forced off) still caps CPU burners. The install's unit
+tests: `weft-agent.service` keeps `CPUWeight`, `Nice`, `OOMScoreAdjust`, `Delegate` and `DelegateSubgroup`.

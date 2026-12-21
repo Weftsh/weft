@@ -5,7 +5,8 @@
 //! buildah runs as whoever runs the agent, with no daemon: rootless where the agent is not root. Build arguments
 //! (the project's build variables, secrets among them) go to it in a file only its user can read, never on its
 //! command line, and its environment is the agent's minus everything else (its token among it). Each build runs
-//! in a low-priority, CPU- and memory-capped scope so it cannot starve the agent's heartbeats (decision 0194).
+//! in a low-priority, CPU- and memory-capped place (the agent's delegated cgroup first, else a systemd scope, else
+//! nice) so it cannot starve the agent's heartbeats (decision 0194).
 
 mod args;
 mod capped;
@@ -82,10 +83,13 @@ impl Buildah {
     }
 
     /// As `command_for`, under the host's build caps so a heavy build cannot starve the agent (decision 0194).
-    fn build_command(&self) -> Command {
-        let mut command = capped::command(&self.program, &capped::Caps::for_host());
-        command.env_clear().envs(PASSED_THROUGH.iter().filter_map(|k| std::env::var_os(k).map(|v| (k, v))));
-        command
+    fn build_command(&self) -> capped::Wrapped {
+        let mut wrapped = capped::command(&self.program, &capped::Caps::for_host());
+        wrapped
+            .command
+            .env_clear()
+            .envs(PASSED_THROUGH.iter().filter_map(|k| std::env::var_os(k).map(|v| (k, v))));
+        wrapped
     }
 
     fn inspect(&self, tag: &str) -> Result<ImageConfig, ImageBuildError> {
@@ -133,7 +137,7 @@ impl Buildah {
         let args = ArgFile::write(&declared)
             .map_err(|e| ImageBuildError::Unavailable(format!("build arguments: {e}")))?;
         registries::ensure_dockerhub_search();
-        let mut command = self.build_command();
+        let capped::Wrapped { mut command, cgroup, .. } = self.build_command();
         command
             .args(["build", "--layers", "--pull=false", "--file"])
             .arg(build.context.join(build.dockerfile))
@@ -146,6 +150,8 @@ impl Buildah {
         let label = format!("buildah build --file {} {}", build.dockerfile, build.context.display());
         let outcome = run::run(command, &label, build.timeout, build.output)
             .map_err(|e| ImageBuildError::Unavailable(format!("buildah: {e}")))?;
+        // Temporary build cgroup removed once the child (and its tree) have left it.
+        drop(cgroup);
         drop(args);
         if outcome.timed_out {
             return Err(ImageBuildError::TimedOut(build.timeout.as_secs()));
