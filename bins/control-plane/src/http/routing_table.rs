@@ -61,11 +61,13 @@ pub(super) async fn table_for<S: Stores>(
     asking: Option<&ServerId>,
 ) -> Result<RoutingTable, Failure> {
     let (projects, ids) = routed_projects(state, team).await?;
+    // The spreads before the placements: a failover that lands between the two makes a spread's server the home, which
+    // is then read as both, and never as neither, which would stop the app there (`specs/tla/SpreadTable.tla`).
+    let open: Vec<_> = projects.iter().filter(|p| !p.access.private).map(|p| p.id.clone()).collect();
+    let team_spreads = team_spreads(state, team, asking, &open).await?;
     let placements = state.servers.placements_of(&ids).await.map_err(unavailable)?;
     let domains = state.custom_domains.of_projects(&ids).await.map_err(unavailable)?;
     let parts = Parts::of(state, team, asking, &domains, &placements).await?;
-    let open: Vec<_> = projects.iter().filter(|p| !p.access.private).map(|p| p.id.clone()).collect();
-    let team_spreads = team_spreads(state, team, asking, &open).await?;
     let edge = EdgeParts::of(state, team, asking, (&placements, &team_spreads)).await?;
     let spreads = SpreadParts::of(state, team, asking, &placements, &team_spreads).await?;
     let serves = |project: &ProjectId, environment: EnvTarget| {

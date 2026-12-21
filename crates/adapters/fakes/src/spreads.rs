@@ -127,10 +127,12 @@ impl SpreadStore for MemoryServers {
 
     async fn spreads(&self) -> Result<Vec<Spread>, ServerStoreError> {
         self.9.fetch_add(1, Ordering::SeqCst);
-        Ok(oldest_first(&lock(&self.7), |_| true))
+        let all = oldest_first(&lock(&self.7), |_| true);
+        Ok(self.then_changed(all))
     }
 
     async fn spreads_of(&self, projects: &[ProjectId]) -> Result<Vec<Spread>, ServerStoreError> {
-        Ok(oldest_first(&lock(&self.7), |spread| projects.contains(&spread.project)))
+        let some = oldest_first(&lock(&self.7), |spread| projects.contains(&spread.project));
+        Ok(self.then_changed(some))
     }
 }

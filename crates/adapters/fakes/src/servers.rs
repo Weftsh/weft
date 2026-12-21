@@ -30,6 +30,8 @@ pub struct MemoryServers(
     pub(crate) Mutex<BTreeMap<(ServerId, TeamId), weft_domain::call_key::Binding>>,
     /// How often `placements`, `moving` or `spreads` was read: every team's rows at once.
     pub(crate) AtomicUsize,
+    /// What a test has another control plane commit between two reads (`crate::between`).
+    pub(crate) crate::between::Between,
 );
 
 /// A placement's key, in the order `placements` lists them: by project, then environment by name.
@@ -276,11 +278,13 @@ impl ServerStore for MemoryServers {
 
     async fn placements(&self) -> Result<Vec<Placement>, ServerStoreError> {
         self.9.fetch_add(1, Ordering::SeqCst);
-        Ok(lock(&self.2).values().cloned().collect())
+        let all = lock(&self.2).values().cloned().collect();
+        Ok(self.then_changed(all))
     }
 
     async fn placements_of(&self, projects: &[ProjectId]) -> Result<Vec<Placement>, ServerStoreError> {
-        Ok(lock(&self.2).values().filter(|p| projects.contains(&p.project)).cloned().collect())
+        let some = lock(&self.2).values().filter(|p| projects.contains(&p.project)).cloned().collect();
+        Ok(self.then_changed(some))
     }
 }
 

@@ -113,6 +113,11 @@ several servers running one app?
   compare-and-set (decision 0177's `fail_over`). The app is then already running and serving there, so no visitor waits
   for a build, and the new home's agent takes over its crons and workers on its next table. Only with no serving spread
   is the app placed anew, as before.
+  Changed 21 December 2026: whoever reads both reads where productions spread before where they are placed. They are two
+  reads, and the failover changes both in one transaction: read the placements first and it could land between the two,
+  so the new home's routing table named it as neither, its agent stopped the only copy left, and Weft's names pointed at
+  the failed server until the next pass. The spreads first, it is read as both (`specs/tla/SpreadTable.tla`; the rule
+  pack's `spreads-read-after-placements`).
 - **The encrypted mesh is the channel between routers, not WireGuard.** The PRD names WireGuard. Every server already
   has a router key, and every router already reaches every other of its team's routers on its HTTPS port, encrypted
   and each end proven by its key (decision 0167). WireGuard would need a kernel module or `wireguard-go` run with

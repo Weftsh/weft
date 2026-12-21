@@ -138,7 +138,8 @@ fn parted(
         }
         let of_app = |phase: fn(SpreadPhase) -> bool| {
             let spreads = spreads.iter().filter(move |s| s.project == home.project && phase(s.phase));
-            spreads.map(|s| &s.server)
+            // One that a failover made the home while the table was read is the home alone.
+            spreads.map(|s| &s.server).filter(move |server| *server != &home.server)
         };
         let serving = of_app(|phase| phase == SpreadPhase::Serving).map(|server| (server, true));
         // One starting or leaving is named running nothing: never sent to, but believed about what it sends on.

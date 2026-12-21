@@ -62,6 +62,7 @@ struct Held {
 }
 
 async fn held<S: Stores>(state: &AppState<S>, team: &TeamId) -> Result<BTreeMap<ServerId, Held>, Failure> {
+    let spreads = state.servers.spreads().await.map_err(unavailable)?;
     let placements = state.servers.placements().await.map_err(unavailable)?;
     let projects = state.projects.list(team).await.map_err(unavailable)?;
     let moving = state.servers.moving().await.map_err(unavailable)?;
@@ -73,12 +74,11 @@ async fn held<S: Stores>(state: &AppState<S>, team: &TeamId) -> Result<BTreeMap<
         entry.reserved_mb += placement.memory_mb;
     }
     // A production spread across the team's servers is under each of them too, by its home (decision 0178).
-    let spreads = state.servers.spreads().await.map_err(unavailable)?;
     for spread in spreads.iter().filter(|s| &s.team == team && s.phase.runs()) {
         let Some(project) = projects.iter().find(|p| p.id == spread.project) else { continue };
         let home =
             placements.iter().find(|p| p.project == spread.project && p.environment == EnvTarget::Production);
-        let Some(home) = home else { continue };
+        let Some(home) = home.filter(|home| home.server != spread.server) else { continue };
         let entry = held.entry(spread.server.clone()).or_default();
         entry.apps.push(spread_name(project, &home.server, spread.phase));
         entry.reserved_mb += spread.memory_mb;

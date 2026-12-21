@@ -87,27 +87,26 @@ impl<
         server: &ServerId,
     ) -> Result<bool, BuildError> {
         let of = std::slice::from_ref(&project.id);
-        let mut placed = self.servers.placements_of(of).await?;
         let production = EnvTarget::Production;
+        // A production spread to `server` runs its web processes there (decision 0178): that server builds it too.
+        let spread_here =
+            self.servers.spreads_of(of).await?.iter().any(|s| &s.server == server && s.phase.runs());
+        let mut placed = self.servers.placements_of(of).await?;
         if apps.contains(&production) && !placed.iter().any(|p| p.environment == production) {
             self.place_production(project).await?;
             placed = self.servers.placements_of(of).await?;
         }
-        if placed.iter().any(|p| apps.contains(&p.environment) && &p.server == server) {
+        let placed_here = placed.iter().any(|p| apps.contains(&p.environment) && &p.server == server);
+        if placed_here || (spread_here && apps.contains(&production)) {
             return Ok(true);
         }
         let moving = self.servers.moving_in(&project.team).await?;
-        if moving.iter().any(|m| {
+        Ok(moving.iter().any(|m| {
             m.phase.holds_room()
                 && m.project == project.id
                 && apps.contains(&m.environment)
                 && &m.to == server
-        }) {
-            return Ok(true);
-        }
-        // A production spread to `server` runs its web processes there (decision 0178): that server builds it too.
-        Ok(apps.contains(&production)
-            && self.servers.spreads_of(of).await?.iter().any(|s| &s.server == server && s.phase.runs()))
+        }))
     }
 }
 

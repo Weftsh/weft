@@ -13,8 +13,8 @@ use std::collections::BTreeSet;
 use weft_domain::moves::with_bookings;
 use weft_domain::spreads::with_spreads;
 use weft_domain::{
-    EnvTarget, Job, Need, NoPlacement, Placement, ProjectId, ServerCapacity, ServerId, TeamId, capacities,
-    place,
+    EnvTarget, Job, Need, NoPlacement, Placement, ProjectId, ServerCapacity, ServerId, Spread, TeamId,
+    capacities, place,
 };
 use weft_ports::{Clock, MoveStore, ServerStore, ServerStoreError, SpreadStore};
 
@@ -39,25 +39,27 @@ impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placi
         project: &ProjectId,
         environment: EnvTarget,
     ) -> Result<Result<ServerId, NoPlacement>, ServerStoreError> {
+        let spreads = self.servers.spreads().await?;
         let placements = self.servers.placements().await?;
         if let Some(placed) =
             placements.iter().find(|p| &p.project == project && p.environment == environment)
         {
             return Ok(Ok(placed.server.clone()));
         }
-        Ok(place(&Need::for_environment(environment), &self.room(team, &placements).await?))
+        Ok(place(&Need::for_environment(environment), &self.room(team, &placements, &spreads).await?))
     }
 
-    /// The room each of `team`'s servers has beside `placements`, what booked moves hold on it and its spreads.
+    /// The room each of `team`'s servers has beside `placements`, what booked moves hold on it and `spreads`.
     async fn room(
         &self,
         team: &TeamId,
         placements: &[Placement],
+        spreads: &[Spread],
     ) -> Result<Vec<ServerCapacity>, ServerStoreError> {
         let records = self.servers.list(team).await?;
         let room = capacities(&records, placements, None, self.clock.now());
         let room = with_bookings(room, &self.servers.moving().await?);
-        Ok(with_spreads(room, &self.servers.spreads().await?))
+        Ok(with_spreads(room, spreads))
     }
 
     /// Places `project`'s production if it is placed nowhere, for a deployment made as a preview that production
@@ -70,6 +72,7 @@ impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placi
         project: &ProjectId,
     ) -> Result<(), ServerStoreError> {
         let environment = EnvTarget::Production;
+        let spreads = self.servers.spreads().await?;
         let placements = self.servers.placements().await?;
         let mut its = placements.iter().filter(|p| &p.project == project);
         if its.clone().any(|p| p.environment == environment) {
@@ -77,7 +80,7 @@ impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placi
         }
         let previews = its.next().map(|p| p.server.clone());
         let need = Need::for_environment(environment);
-        let room = self.room(team, &placements).await?;
+        let room = self.room(team, &placements, &spreads).await?;
         let there: Vec<_> = room.iter().filter(|c| Some(&c.id) == previews.as_ref()).cloned().collect();
         let chosen = place(&need, &there).or_else(|_| place(&need, &room)).ok().or(previews);
         if let Some(server) = chosen {
@@ -98,11 +101,11 @@ impl<S: ServerStore + MoveStore + SpreadStore + ?Sized, C: Clock + ?Sized> Placi
         waiting: &[Job],
     ) -> Result<BTreeSet<(ProjectId, EnvTarget)>, ServerStoreError> {
         let now = self.clock.now();
+        let spreads = self.servers.spreads().await?;
         let mut placements = self.servers.placements().await?;
         let records = self.servers.list(team).await?;
         // The room a booked move holds on its target is not free (decision 0071), nor what a spread holds (0178).
         let moving = self.servers.moving().await?;
-        let spreads = self.servers.spreads().await?;
         let mut apps: Vec<(ProjectId, EnvTarget)> = Vec::new();
         for app in waiting.iter().map(app_of) {
             if !apps.contains(&app) {

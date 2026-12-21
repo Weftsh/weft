@@ -199,6 +199,7 @@ where
         if busy(from, &moving) {
             return Ok(None);
         }
+        let spreads = self.servers.spreads().await?;
         let placements = self.servers.placements().await?;
         let in_flight = |p: &&Placement| moving.iter().any(|m| m.phase.in_flight() && m.of(p));
         let Some(next) = placements.iter().filter(|p| &p.server == from).find(|p| !in_flight(p)).cloned()
@@ -214,7 +215,6 @@ where
             }
         }
         let records = self.servers.list(self.team).await?;
-        let spreads = self.servers.spreads().await?;
         let room = with_bookings(capacities(&records, &placements, None, self.clock.now()), &moving);
         // No move takes an app onto a server that runs a spread of it, which the store refuses (decision 0178).
         let spread_on = |id: &ServerId| {

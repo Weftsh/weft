@@ -33,11 +33,11 @@ where
 {
     /// Where the team's apps are, read once.
     pub async fn whereabouts(&self) -> Result<Whereabouts, MoveError> {
+        let spreads = self.servers.spreads().await?;
         let placements = self.servers.placements().await?;
         let moving = self.servers.moving().await?;
         let pinned = self.pinned().await?;
         let lingering = self.lingering_among(&pinned, &placements).await?;
-        let spreads = self.servers.spreads().await?;
         Ok(Whereabouts { placements, moving, pinned, lingering, spreads })
     }
 }

@@ -119,6 +119,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   that does not start on the server it moved to no longer holds up every move after it (decision 0071).
 - One team's custom domains, moves and takedowns no longer slow another team's servers: what each server asks the
   control plane every few seconds reads its own team's alone (decision 0162).
+- A production spread across servers no longer stops for a moment on the server that takes over when its home fails
+  just as that server asks for its routes (decision 0178).
 
 ## 0.1.9 (2026-12-21)
 

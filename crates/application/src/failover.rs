@@ -121,8 +121,8 @@ where
         if quiet.is_empty() {
             return Ok(Vec::new());
         }
-        let (placements, moves) = (self.servers.placements().await?, self.servers.moving().await?);
         let spreads = self.servers.spreads().await?;
+        let (placements, moves) = (self.servers.placements().await?, self.servers.moving().await?);
         let mut passed = Vec::new();
         for server in quiet {
             let holds = placements.iter().any(|p| p.server == server.id)
@@ -152,8 +152,8 @@ where
                 self.stopped(&failed.team, &projects, moving, &cancelled).await?;
             }
         }
-        let (placements, moves) = (self.servers.placements().await?, self.servers.moving().await?);
         let spreads = self.servers.spreads().await?;
+        let (placements, moves) = (self.servers.placements().await?, self.servers.moving().await?);
         let mut done = FailedOver {
             server: failed.id.clone(),
             team: failed.team.clone(),

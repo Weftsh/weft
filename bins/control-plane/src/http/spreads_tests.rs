@@ -1,7 +1,9 @@
 //! A production spread across its team's servers (decision 0178), as the control plane tells each server its part
 //! and takes what their agents say of the app.
 
+use std::pin::pin;
 use std::sync::Arc;
+use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
 
 use axum::Router;
@@ -11,8 +13,8 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use weft_adapter_fakes::ManualClock;
-use weft_domain::{ProjectId, ServerId, Spread, SpreadEvent, SpreadPhase, TeamId, failover};
-use weft_ports::{Clock, SpreadStore};
+use weft_domain::{AgentReport, ProjectId, ServerId, Spread, SpreadEvent, SpreadPhase, TeamId, failover};
+use weft_ports::{Clock, MoveStore, ServerStore, SpreadStore};
 
 use super::router;
 use super::tests::{AGENT_TOKEN, State, agent, authed, call, state};
@@ -239,4 +241,30 @@ async fn a_spread_is_listed_under_its_server_and_on_production_as_it_starts_serv
     assert_eq!(listed("srv_2", &servers), (Vec::new(), 0), "gone, and its room with it");
     let (_, deployments) = authed(&plane.app, Method::GET, "/v1/projects/shop/deployments", None).await;
     assert_eq!(runs_on(&deployments), None);
+}
+
+/// The failover makes srv_2, which holds the only copy left, the home between the two reads its table is built from: the
+/// table names shop there all the same, where its agent would otherwise stop it (`specs/tla/SpreadTable.tla`).
+#[tokio::test]
+async fn a_table_read_as_a_failover_lands_names_the_app_on_the_server_left_running_it() {
+    let plane = plane().await;
+    plane.spread().await;
+    plane.says("srv_2", "running").await;
+    let servers = &plane.state.servers;
+    let (srv_2, quiet) = (ServerId::parse("srv_2").unwrap(), plane.state.clock.now());
+    let later = quiet.plus(Duration::from_secs(1));
+    let calls =
+        AgentReport { address: Some("203.0.113.2".parse().unwrap()), ..AgentReport::new("0.1.0", None) };
+    servers.seen(&srv_2, &TeamId::first(), &calls, later).await.unwrap();
+    let home = servers.placements().await.unwrap().remove(0);
+    servers.after_the_next_read(move |servers| {
+        let failing = pin!(servers.fail_over(&home, &srv_2, quiet, later, "srv_1 failed"));
+        // The fake answers at once.
+        let done = failing.poll(&mut Context::from_waker(Waker::noop()));
+        assert!(matches!(done, Poll::Ready(Ok(true))), "shop starts again on srv_2");
+    });
+
+    let route = plane.route("srv_2", "shop-1757ems0.weft.test").await.expect("srv_2 still runs shop");
+    assert_eq!((route.get("spread_from"), route.get("servers")), (None, None), "as its home, alone");
+    assert_eq!(plane.phase().await, None, "its spread went with the failover");
 }
