@@ -5,6 +5,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+## 0.1.7 (2026-12-21)
+
 ### Referrals
 
 - Every member gets a personal referral link (`https://weft.sh/r/<code>`, also `/?ref=<code>`). Share it from the
