@@ -164,6 +164,9 @@ down gets paid for again.
 
 ### Known fixes
 
+- Astro scoped `<style>` selectors never matched JS-built nodes on weft.sh tools (empty `<ul>` + `.side li`, then
+  `.vj-note` / `li.empty`): Astro stamps `data-astro-cid-*` only on the file's static template. Wrap dynamic parts in
+  `:global(...)`. `cargo xtask check` refuses scoped tag/class/id selectors absent from that template.
 - `weft link` (no project name) failed in this cloud sandbox with "`https://x-access-token:…@github.com/…` is not a
   GitHub repository": git's `url.*.insteadOf` makes `git remote get-url` print a token URL, and `github_repo` only
   stripped the bare host. It reads `remote.origin.url` from config (the URL as stored), and still parses a userinfo
@@ -833,7 +836,7 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 | Gate | Pre-commit hook | CI (pull request and `main`) |
 | --- | --- | --- |
 | rustfmt | Yes | Yes |
-| Architecture (dependencies, the pnpm workspace's packages and imports, and no I/O calls in pure layers), file sizes, crate map, secret scan, migration lint (`cargo xtask check`) | Yes | Yes |
+| Architecture (dependencies, the pnpm workspace's packages and imports, and no I/O calls in pure layers), file sizes, crate map, secret scan, migration lint, Astro scoped CSS vs static template (`cargo xtask check`) | Yes | Yes |
 | Rust rule pack (`.unslop/`, decision 0130, in `cargo xtask check`): ast-grep's rules, each against its cases, then every Rust file: a value named as a secret in what prints or logs (the log-redaction lint), a lock taken again inside the block of the condition that holds it, a write to the job queue around its traced wrapper; an exception is a `// ast-grep-ignore: <rule>` that says why | Yes | Yes |
 | No migration the base has edited or removed (decision 0112) | | Yes |
 | clippy with `-D warnings` and the deny lints | Yes | Affected crates |

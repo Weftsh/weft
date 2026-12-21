@@ -4,6 +4,7 @@
 mod affected;
 mod app_sdk;
 mod architecture;
+mod astro_css;
 mod background;
 mod build_time;
 mod changelog;
