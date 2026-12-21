@@ -70,20 +70,31 @@ fn checks_the_site_again_when_a_guide_it_renders_changes_and_lighthouse_skips_ot
     }
     let plan = plan_for(&files(&["docs/e2e.md", "docs/decisions/0104-docs-on-weft-sh.md"]), &workspace());
     assert_eq!(
-        plan.site,
-        Some(Pages::Only(BTreeSet::new())),
-        "other docs still run the site gate (licence copy) but move no Lighthouse page"
+        plan.site, None,
+        "no page of the site is made from these, and the static checks read their words"
     );
 }
 
+/// PR #78 said in a decision what the site must not, in a change that ran no check of it (decision 0213's first words).
+/// Every run starts with the static checks, so a decision's words are read whether or not the site is built.
 #[test]
-fn a_change_to_docs_decisions_triggers_the_site_gate() {
-    let plan = plan_for(&files(&["docs/decisions/0213-mcp-weft-sh-keyless-and-directory.md"]), &workspace());
-    assert!(
-        plan.site.is_some(),
-        "docs/decisions is copy the site's licence gate reads; skipping site lets OSI wording land"
+fn the_static_checks_read_the_words_of_every_doc_and_ci_runs_for_each() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    for doc in [
+        "docs/decisions/0213-mcp-weft-sh-keyless-and-directory.md",
+        "docs/mcp-directory-submissions.md",
+        "docs/e2e.md",
+    ] {
+        assert!(root.join(doc).exists(), "{doc}");
+        assert!(crate::licence_words::read(doc), "{doc} is copy the licence check must read");
+        let plan = plan_for(&files(&[doc]), &workspace());
+        assert_eq!((plan.site, plan.rust), (None, crates(&[])), "{doc} needs neither a browser nor a build");
+    }
+    let ci = std::fs::read_to_string(root.join(".github/workflows/ci.yml")).expect("read ci.yml");
+    assert_eq!(
+        ci.matches("- \"docs/**\"").count(),
+        2,
+        "a push and a pull request that touch only docs start CI"
     );
-    assert_eq!(plan.site, Some(Pages::Only(BTreeSet::new())), "a decision alone moves no Lighthouse page");
-    assert_eq!(plan.rust, crates(&[]));
-    assert!(!plan.dashboard && !plan.app_sdk && !plan.web_lint);
+    assert!(!ci.contains("!docs/"), "no doc is left out of what starts CI");
 }

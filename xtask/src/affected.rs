@@ -21,7 +21,7 @@ const GLOBAL_DIRS: [&str; 4] = [".cargo/", ".unslop/", CI_WORKFLOW, "xtask/"];
 /// What only the static checks and the rule pack read, both of which every run starts with on every file: a change to
 /// a rule runs xtask's own tests, which hold each rule to what broke it, and no crate's, which it cannot move. Before,
 /// a new rule cost a full run, which is a reason not to write one (decision 0215).
-const RULES_ALONE: [&str; 22] = [
+const RULES_ALONE: [&str; 25] = [
     ".unslop/ast-grep/",
     ".unslop/sgconfig.yml",
     ".unslop/requirements.txt",
@@ -29,6 +29,7 @@ const RULES_ALONE: [&str; 22] = [
     "xtask/src/changelog",
     "xtask/src/cursor_paths",
     "xtask/src/deploy_scripts",
+    "xtask/src/licence_words",
     "xtask/src/map.rs",
     "xtask/src/migrations",
     "xtask/src/orphan_kills",
@@ -37,7 +38,9 @@ const RULES_ALONE: [&str; 22] = [
     "xtask/src/rule_pack",
     "xtask/src/scan",
     "xtask/src/secret_shapes",
+    "xtask/src/security",
     "xtask/src/site_cli",
+    "xtask/src/site_prose",
     "xtask/src/team_sql",
     "xtask/src/tool_hosts",
     "xtask/src/tools_",
@@ -86,10 +89,18 @@ const WEB_SHARED: [&str; 13] = [
 /// `web/`, their configuration with it, and the xtask code that runs them alone.
 const WEB_LINT_INPUTS: [&str; 2] = ["web/", "xtask/src/web_lint.rs"];
 /// Inputs of the marketing site's gate beyond what every web package shares: the site, its scenarios, the agent skill
-/// it serves, everything under `docs/` (guides rendered at /docs, decision 0104; and every other doc the site's
-/// licence copy gate reads, including `docs/decisions/`), and production's Caddyfile, whose redirects its server reads.
-const SITE_INPUTS: [&str; 6] =
-    ["web/site/", "specs/features/site/", "skills/", "docs/", "README.md", ".github/deploy/Caddyfile"];
+/// it serves, the guides it renders at /docs (decision 0104), and production's Caddyfile, whose redirects its server
+/// reads. Every other file in `docs/` is copy whose words the static checks read on every run (`licence_words.rs`): it
+/// starts CI and needs no browser.
+const SITE_INPUTS: [&str; 7] = [
+    "web/site/",
+    "specs/features/site/",
+    "skills/",
+    "docs/guide.md",
+    "docs/self-hosting.md",
+    "README.md",
+    ".github/deploy/Caddyfile",
+];
 /// Inputs of the app SDK's gate (decision 0105) beyond what every web package shares: the package, and the list of
 /// operations its routes are held to.
 const APP_SDK_INPUTS: [&str; 2] = ["web/app-sdk/", "web/sdk/src/operations.ts"];

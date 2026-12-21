@@ -157,7 +157,9 @@ fn nextest(
 ) -> Result {
     let selected: Vec<&str> = selected.iter().map(String::as_str).collect();
     let filter = leaving_out(skip);
-    let run = ["--locked", "--no-tests=pass", "--status-level", "fail"];
+    // Every failing test in one run: the tests take seconds where building them takes minutes, so stopping at the first
+    // would have the next one found by another push.
+    let run = ["--locked", "--no-tests=pass", "--status-level", "fail", "--no-fail-fast"];
     let mut args: Vec<&str> = match how {
         How::Measured => vec!["llvm-cov", "nextest", "--no-report"],
         _ if crate::gates::has_tool(&cargo(), &["nextest", "--version"]) => vec!["nextest", "run"],

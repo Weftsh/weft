@@ -70,8 +70,7 @@ fn runs_nothing_rust_for_a_docs_or_architecture_change() {
             rust: crates(&[]),
             specs: Specs::Skip,
             deny: false,
-            // docs/ is a site input: the marketing site's licence copy gate reads it.
-            site: Some(Pages::Only(BTreeSet::new())),
+            site: None,
             dashboard: false,
             app_sdk: false,
             web_lint: false,

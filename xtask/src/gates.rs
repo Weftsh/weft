@@ -91,6 +91,7 @@ pub(crate) fn static_checks(root: &Path) -> Result {
         &|| crate::public_leaks::shape(root, &files),
         &|| crate::deploy_scripts::shape(root),
         &|| crate::orphan_kills::shape(root, &files),
+        &|| crate::security::shape(root, &files),
     ]));
     problems.extend(web_rules::violations(root, &files));
     problems.extend(astro_css::violations(root, &files));
@@ -104,6 +105,7 @@ pub(crate) fn static_checks(root: &Path) -> Result {
     problems.extend(crate::posthog::shape(root));
     problems.extend(crate::site_cli::shape(root));
     problems.extend(crate::site_prose::shape(root));
+    problems.extend(crate::licence_words::shape(root, &files));
     problems.extend(crate::cursor_paths::shape(root, &files));
     problems.extend(crate::team_sql::shape(root));
     problems.extend(changelog::shape(root));

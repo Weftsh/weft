@@ -15,8 +15,8 @@ use crate::metadata::cargo;
 const CHROME: &str = "/usr/bin/google-chrome";
 
 /// Inputs of the site that move one page or none: each guide is rendered at a page of its own and read by no other
-/// (`web/site/src/pages/docs/[guide].astro`); other docs (decisions, runbooks) and the agent skill are copy the site's
-/// licence gate reads, which Lighthouse never judges. More-specific `docs/` paths must come before `docs/`.
+/// (`web/site/src/pages/docs/[guide].astro`); other docs (decisions, runbooks) are no page of the site, and the agent
+/// skill is served as text, which Lighthouse never judges. More-specific `docs/` paths must come before `docs/`.
 const ONE_PAGE: [(&str, Option<&str>); 5] = [
     ("docs/guide.md", Some("/docs/guide")),
     ("docs/self-hosting.md", Some("/docs/self-hosting")),
