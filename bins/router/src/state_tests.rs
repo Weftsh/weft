@@ -27,9 +27,9 @@ fn route() -> HostRoute {
 /// the load suite's wake storms (decision 0118).
 #[test]
 fn a_request_let_go_as_the_app_wakes_finds_the_replica_another_is_reading() {
-    // Replica strings differ in length so a same-second mtime (1s resolution on some filesystems) still
-    // counts as a change: equal-length `"…41000"` / `"…41001"` left `fresh` returning the held table.
-    for before in ["", r#""127.0.0.1:41""#] {
+    // Equal-length replica strings (`…41000` / `…41001`) plus a same-second mtime used to leave `fresh` on the
+    // held table: the stamp includes the inode, and the write renames in as the agent does (`whole::write`).
+    for before in ["", r#""127.0.0.1:41000""#] {
         let dir = weft_testkit::TempDir::new("router-state");
         let state = RouterState::new(dir.path());
         let route = route();
@@ -37,7 +37,7 @@ fn a_request_let_go_as_the_app_wakes_finds_the_replica_another_is_reading() {
         let upstreams = dir.path().join("upstreams.json");
         let write = |replicas: &str, generation: u64| {
             let json = format!(r#"{{"upstreams": {{"{key}": [{replicas}]}}, "generation": {generation}}}"#);
-            std::fs::write(&upstreams, json).unwrap();
+            crate::whole::write(&upstreams, json.as_bytes()).unwrap();
         };
         write(before, 1);
         let matched = state.load.matching(&key);

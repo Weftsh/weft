@@ -11,7 +11,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### CLI
 
-- `weft link` (no project name) recognises a GitHub `origin` remote even when git has rewritten it with a token in the URL (`https://x-access-token:…@github.com/…`), as CI and many agent environments do via `url.*.insteadOf`. It only matched bare `https://github.com/` and SSH forms, so linking from the checkout's remote failed with "is not a GitHub repository".
+- `weft link` (no project name) recognises a GitHub `origin` remote even when git has rewritten it with a token in the URL (`https://x-access-token:…@github.com/…`), as CI and many agent environments do via `url.*.insteadOf`. It reads the remote as configured (`remote.origin.url`), not as a rewritten fetch URL, and still parses a userinfo HTTPS remote if one is stored that way. It only matched bare `https://github.com/` and SSH forms before, so linking from the checkout's remote failed with "is not a GitHub repository".
+
+### Dashboard
+
+- The Metrics tab's slowest requests each show a thin duration bar sized against the slowest in the list and tinted by HTTP status (5xx red, 4xx amber), with the same method, path, duration, status and time as before; on a narrow phone the bar sits full-width under the path. Busiest routes open as a period total, a stacked share of the top routes plus "Other" (the router's `(other)` folded in), and ranked rows with count and share, with a toggle for the full table of up to 50 — still using the tab's existing range control. Answer latency is drawn as each bucket's p50 → p95 range from the figures the servers already return, with no invented SLA target. Unit tests hold the bar math, route folding and ranges; browser tests hold all three at desktop and phone widths in light and dark with no sideways scroll.
 
 ## 0.1.3 (2026-12-20)
 

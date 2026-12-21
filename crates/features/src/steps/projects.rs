@@ -214,9 +214,15 @@ fn the_command_fails_with(world: &mut Weft, code: i32) {
 
 #[then(expr = "it prints {string}")]
 fn it_prints(world: &mut Weft, text: String) {
-    assert!(world.last().stdout.contains(&text), "stdout lacks {text:?}: {}", world.last().stdout);
+    let last = world.last();
+    assert!(
+        last.stdout.contains(&text),
+        "stdout lacks {text:?}: code={} stdout={:?} stderr={:?}",
+        last.code,
+        last.stdout,
+        last.stderr
+    );
 }
-
 #[then(expr = "it does not print {string}")]
 fn it_does_not_print(world: &mut Weft, text: String) {
     assert!(!world.last().stdout.contains(&text), "stdout has {text:?}: {}", world.last().stdout);

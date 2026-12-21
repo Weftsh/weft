@@ -65,9 +65,13 @@ pub(crate) fn link(
 
 fn from_remote(client: &Client, folder: &Path) -> Result<String, ApiError> {
     let refuse = |message: String| ApiError::new(ErrorCode::InvalidInput, message);
-    let url = git(folder, &["remote", "get-url", "origin"]).ok_or_else(|| {
-        refuse("this folder has no git remote `origin`: name the project, `weft link <project>`".into())
-    })?;
+    // The URL as configured, not as a credential helper or `insteadOf` rewrite would fetch it: those put tokens
+    // in the URL `git remote get-url` prints, which we never need for matching the project's repository.
+    let url = git(folder, &["config", "--get", "remote.origin.url"])
+        .or_else(|| git(folder, &["remote", "get-url", "origin"]))
+        .ok_or_else(|| {
+            refuse("this folder has no git remote `origin`: name the project, `weft link <project>`".into())
+        })?;
     let repo = github_repo(&url)
         .ok_or_else(|| refuse(format!("`{url}` is not a GitHub repository: name the project")))?;
     let top = git(folder, &["rev-parse", "--show-toplevel"]).map(PathBuf::from);
@@ -121,6 +125,7 @@ mod tests {
         for url in [
             "https://github.com/acme/shop.git",
             "https://x-access-token:ghs_example@github.com/acme/shop.git",
+            "https://oauth2:secret@github.com/acme/shop",
             "git@github.com:acme/shop.git",
             "ssh://git@github.com/acme/shop",
         ] {

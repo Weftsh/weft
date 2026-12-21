@@ -75,3 +75,11 @@ Feature: The dashboard: a project's metrics
     And I open every minute's table
     Then axe finds nothing wrong at desktop and phone widths
     And nothing scrolls sideways on a phone
+
+  Scenario: Slowest bars, busiest share and p50 → p95 ranges stay calm on every width in light and dark
+    Given the server counted 120 requests to "metrics-calm" a minute ago, 3 answered 500 and 5 answered 404, the slowest in 42 ms
+    And the server's router kept a rich hour for the metrics upgrades
+    When I open the metrics of "metrics-calm" signed in as "octocat"
+    Then the slowest request is "GET /orders/1234", which took "640 ms"
+    And the busiest routes are "/orders/:id" with 120 requests and "/" with 80
+    And the metrics upgrades stay calm at desktop and phone widths in light and dark
