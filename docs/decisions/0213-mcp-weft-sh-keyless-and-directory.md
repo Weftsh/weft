@@ -35,7 +35,7 @@ duplicating the control plane or breaking OAuth 2.1 discovery?
 - **Discovery.** `GET /.well-known/mcp.json` names the authenticated URL, `keyless_url`, Host-aware `health`,
   OAuth well-knowns, license (`FSL-1.1-ALv2`), and keyless tool names. Directory copy:
   `docs/mcp-directory-submissions.md`.
-- **Language.** Weft is **open-code / source-available under FSL-1.1-ALv2**. Never call it OSI “open-source”.
+- **Language.** Describe Weft as open code / source-available under `FSL-1.1-ALv2`, never as an OSI-approved license.
 
 ## Consequences
 

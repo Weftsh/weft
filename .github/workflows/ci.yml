@@ -3,8 +3,9 @@ name: CI
 # CI confirms what the local gates already proved, as cheaply as it can (CLAUDE.md, "CI budget"; decision 0208):
 # - three legs side by side (rust, marketing site, dashboard), then a required `gates` aggregator so rulesets that
 #   name the `gates` check keep working; each leg still runs every gate it owns with the same rigor;
-# - docs-only changes do not start it at all, but for the two guides weft.sh renders at /docs (decision 0104),
-#   CLAUDE.md (its crate map) and CHANGELOG.md (its shape, decision 0110);
+# - markdown-only changes do not start it at all, but for everything under docs/ (licence copy the site gate
+#   reads, and the guides weft.sh renders at /docs, decision 0104), CLAUDE.md (its crate map) and CHANGELOG.md
+#   (its shape, decision 0110);
 # - it runs only what changed since the last commit CI passed on (a pull request's base): clippy and tests on
 #   the changed crates and everything that depends on them, TLC only when a spec changed, cargo-deny only when a manifest changed,
 #   coverage only of the gated crates a change has files of (decision 0113). A change to a global input (toolchain,
@@ -21,15 +22,12 @@ on:
     paths:
       - "**"
       - "!**/*.md"
-      - "!docs/**"
       - "!LICENSE.md"
       - "CLAUDE.md"
       - "README.md"
       - "CHANGELOG.md"
       - "skills/**"
-      - "docs/guide.md"
-      - "docs/self-hosting.md"
-      - "docs/openapi.json"
+      - "docs/**"
   # By hand, when GitHub started no run for a push to main (see CLAUDE.md, "Known fixes"): with no base
   # commit, every gate runs, coverage of every gated crate included. Never scheduled.
   workflow_dispatch:
@@ -37,15 +35,12 @@ on:
     paths:
       - "**"
       - "!**/*.md"
-      - "!docs/**"
       - "!LICENSE.md"
       - "CLAUDE.md"
       - "README.md"
       - "CHANGELOG.md"
       - "skills/**"
-      - "docs/guide.md"
-      - "docs/self-hosting.md"
-      - "docs/openapi.json"
+      - "docs/**"
 
 concurrency:
   group: ci-${{ github.ref }}
