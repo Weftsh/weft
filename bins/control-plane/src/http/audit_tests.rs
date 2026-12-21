@@ -253,7 +253,8 @@ async fn writes_down_each_personal_token_made_and_never_the_token() {
     let client = let_in(&state, &app, "octocat").await;
     let jar = browser(&state, "octocat", true).await;
     let asked = "port=50123&state=abcdef0123456789abcd";
-    let back = send(&app, Method::POST, "/v1/auth/cli", &[("cookie", &jar)], asked).await.location();
+    let from_the_page = [("cookie", jar.as_str()), ("origin", "http://cp.weft.test")];
+    let back = send(&app, Method::POST, "/v1/auth/cli", &from_the_page, asked).await.location();
     let token = super::pages::form_field(back.split_once('?').unwrap().1, "token").unwrap();
     // A code sent again makes no token, and a browser signed in as nobody takes none back: neither is written.
     assert!(send(&app, Method::POST, "/v1/auth/cli", &[], asked).await.location().is_empty());

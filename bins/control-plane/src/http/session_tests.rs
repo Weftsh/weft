@@ -124,6 +124,36 @@ async fn refuses_a_change_another_site_makes_with_a_signed_in_browser() {
     assert_eq!(listed.json(), json!([]), "nothing was made");
 }
 
+/// Every write there is, and one nobody has made yet: whatever the route, an app on a host beside the control plane's
+/// (no other site to a browser, so the session cookie comes) makes no change with a signed-in browser.
+#[tokio::test]
+async fn no_write_takes_a_browsers_session_from_a_page_of_another_origin() {
+    let state = state();
+    state.accounts().add_member(&TeamId::first(), "octocat").await.unwrap();
+    let session = signed_in(&state, "octocat").await;
+    let app = router(state);
+    let jar = cookie(&session);
+    let operations = weft_contracts::OPERATIONS.iter().map(|op| (op.method, op.path));
+    let pages =
+        ["/v1/auth/cli?port=50123&state=abcdef0123456789abcd", "/v1/auth/sign-out", "/oauth/authorize"];
+    let pages = pages.into_iter().chain(["/report", "/v1/feedback", "/v1/not-made-yet"]);
+    let writes: Vec<(Method, String)> = operations
+        .filter(|(method, _)| *method != weft_contracts::Method::Get)
+        .map(|(method, path)| (method.as_str().parse().unwrap(), path.replace(['{', '}'], "")))
+        .chain(pages.map(|path| (Method::POST, path.to_owned())))
+        .collect();
+    assert!(writes.len() > 50, "the contract's writes: {}", writes.len());
+    for (method, path) in writes {
+        for origin in [Some("http://shop.weft.test"), None] {
+            let mut headers = vec![(header::COOKIE, jar.as_str())];
+            headers.extend(origin.map(|o| (header::ORIGIN, o)));
+            let refused = send(&app, method.clone(), &path, &headers, None).await;
+            assert_eq!(refused.status, StatusCode::FORBIDDEN, "{method} {path} from {origin:?}");
+            assert_eq!(refused.header(header::LOCATION), "", "{method} {path}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_session_acts_for_nobody_once_its_person_is_on_no_team_or_has_signed_out() {
     let state = state();

@@ -41,6 +41,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   their tokens. `user:<login>` in a project's access policy is the first account that opens the project under it.
 - On a control plane open to sign-up, someone removed from a team they started no longer comes back onto it as they next
   sign in: they start another. The last member of a team started that way cannot be removed.
+- The page that signs the CLI in, and every other that acts for a signed-in browser, takes only what this control plane's
+  own pages send.
 
 ### Marketplace
 

@@ -1,6 +1,6 @@
 //! The page where a person lets an MCP client in (decision 0161). The client opens `/oauth/authorize` in their
 //! browser; once signed in, they see which program asks and where on their machine it listens, and allowing it is a
-//! POST from this page (the session cookie is `SameSite=Lax`, and its `Origin` must be this control plane's), after
+//! POST from this page (its `Origin` must be this control plane's: `auth::hold_sessions_to_own_pages`), after
 //! which their browser takes a one-minute code back to that program. A client or redirect that does not check out is
 //! refused on this page, and nothing is sent anywhere.
 
@@ -11,7 +11,6 @@ use weft_application::AccountError;
 use weft_domain::oauth::{self, Authorization, AuthorizationAsk, AuthorizeRefused, IssuedCode};
 use weft_domain::{PERSONAL_TOKEN_DAYS, SignedIn};
 
-use super::auth::from_here;
 use super::cli_login::session;
 use super::oauth::{AUTHORIZE_PATH, resource, sealed};
 use super::page_policy;
@@ -129,10 +128,6 @@ pub(super) async fn answer<S: Stores>(
     headers: HeaderMap,
     body: String,
 ) -> Response {
-    if !from_here(&headers, &state.public_url) {
-        let why = "<p>A program is let in from this control plane's own page, and nowhere else.</p>";
-        return (StatusCode::FORBIDDEN, Html(page("Not from this control plane", why))).into_response();
-    }
     let authorization = match asked(&state, &body) {
         Ok(authorization) => authorization,
         Err(refused) => return refused,

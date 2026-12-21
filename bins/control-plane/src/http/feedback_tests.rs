@@ -35,6 +35,10 @@ fn post_feedback(
         .header(header::HOST, "cp.weft.test");
     if let Some(site) = site {
         request = request.header("sec-fetch-site", site);
+        // As a browser says it on every POST from the control plane's own page.
+        if site == "same-origin" {
+            request = request.header(header::ORIGIN, "http://cp.weft.test");
+        }
     }
     if let Some(cookie) = cookie {
         request = request.header(header::COOKIE, cookie);

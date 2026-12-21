@@ -1,7 +1,7 @@
 //! The page that signs the CLI in (`weft login`, decision 0013). The CLI listens on `127.0.0.1` and opens
 //! this page with its port and a `state` of its own; a signed-in member confirms, and the browser takes a
-//! personal token back to the CLI. Confirming is a POST from this page, which the session cookie
-//! (`SameSite=Lax`) reaches only from this control plane's own pages: another site cannot mint a token.
+//! personal token back to the CLI. Confirming is a POST from this page and from nowhere else
+//! (`auth::hold_sessions_to_own_pages`): another site cannot mint a token.
 
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode, header};

@@ -159,6 +159,8 @@ pub fn router<S: Stores>(state: AppState<S>) -> Router {
         // Fallback sits outside `route_layer`; the same middleware as an outer `.layer` still reports its 5xx
         // (and skips when the inner layer already did).
         .layer(middleware::from_fn_with_state(state.clone(), crate::errors::report_server_errors::<S>))
+        // A change made with a browser's session comes from this control plane's own pages, whatever the route.
+        .layer(middleware::from_fn_with_state(state.clone(), auth::hold_sessions_to_own_pages::<S>))
         // Every answer is never sniffed, and every page runs only its own inline scripts (decision 0120).
         .layer(middleware::map_response_with_state(state.clone(), page_policy::guard::<S>))
         .with_state(state)

@@ -11,6 +11,7 @@ use weft_adapter_fakes::{
     MemoryJobs, MemoryLogs, MemoryProjects, MemoryServers, SequentialIds, TestSealer,
 };
 
+use super::reused_login_tests::form;
 use crate::config::Config;
 use crate::http::router;
 use crate::state::{AppState, InMemory};
@@ -130,10 +131,29 @@ async fn hands_no_token_for_a_session_cookie_it_never_issued() {
         .method("POST")
         .uri("/v1/auth/cli")
         .header(header::COOKIE, "__Host-weft_session=wbt_test_token_000099")
+        .header(header::ORIGIN, "https://cp.weft.test")
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .body(Body::from("port=50123&state=abcdef0123456789abcd"))
         .unwrap();
     assert_eq!(send(&state, request).await.0, StatusCode::UNAUTHORIZED);
+}
+
+/// An app on a host beside the control plane's is no other site to a browser, so the session cookie goes with a form
+/// it sends: what it is after is a token of the person's own, sent to a port it listens on.
+#[tokio::test]
+async fn hands_no_token_to_a_form_an_app_on_the_same_site_sends() {
+    let github = Arc::new(FakeGitHub::default());
+    let state = state().with_github(Arc::clone(&github));
+    state.accounts().add_member(&weft_domain::TeamId::first(), "octocat").await.unwrap();
+    let jar = format!("__Host-weft_session={}", sign_in_again(&state, &github, None).await);
+    let asks = "port=50123&state=abcdef0123456789abcd";
+    let forged = form("/v1/auth/cli", &jar, "https://shop.weft.test", asks);
+    let (status, location, _, _) = send(&state, forged).await;
+    assert_eq!((status, location), (StatusCode::FORBIDDEN, None));
+    let own = form("/v1/auth/cli", &jar, "https://cp.weft.test", asks);
+    let (status, location, _, _) = send(&state, own).await;
+    assert_eq!(status, StatusCode::SEE_OTHER, "the page's own button");
+    assert!(location.unwrap().starts_with("http://127.0.0.1:50123/callback?"));
 }
 
 #[tokio::test]
