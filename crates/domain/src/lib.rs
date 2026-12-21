@@ -29,6 +29,7 @@ pub mod blob;
 pub mod bucket;
 pub mod bucket_policy;
 pub mod build_cache;
+pub mod build_headroom;
 pub mod build_output;
 pub mod build_system;
 pub mod bun;
@@ -106,6 +107,7 @@ pub mod route_pattern;
 pub mod route_table;
 pub mod routing;
 pub mod run;
+pub mod run_timeline;
 pub mod running;
 pub mod server;
 pub mod server_key;
@@ -180,6 +182,7 @@ pub use blob::{
 };
 pub use bucket::{BucketError, BucketPlace, DEFAULT_PREFIX, StorageConnection, check_bucket_keys};
 pub use bucket_policy::BucketPolicy;
+pub use build_headroom::{cpu_quota_percent, memory_high_bytes};
 pub use build_output::{
     BuildOutput, FileOverride, OutputOutcome, OutputResolution, OutputRoute, OutputRoutes, OutputStep,
     RouteEntry, Walk,
@@ -283,6 +286,10 @@ pub use route_pattern::{Captures, PathPattern, PatternError, fill};
 pub use route_table::{Resolution, RouteOutcome, RouteRequest, RouteTable};
 pub use routing::{RouterAction, route};
 pub use run::{InvalidCommand, LONGEST_COMMAND, RUN_ATTEMPTS, RunCommand, RunEnd, RunState};
+pub use run_timeline::{
+    ProgressEvent, RetryBranch, RunKind, RunTimeline, StepState, TimelineStep, deploy_timeline,
+    elapsed_words, parse_progress_line, provision_timeline, timeline_of,
+};
 pub use running::{RUNNING_LIST_LIMIT, Running, Site, Worker};
 pub use server::{
     AgentReport, BucketAway, Connection, OFFLINE_AFTER, OfflineApps, ServerRecord, Standing, Tell, came_back,

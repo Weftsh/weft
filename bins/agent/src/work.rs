@@ -120,7 +120,8 @@ impl Agent {
         }
         let replicas = self.apps.replicas_of_live(table.as_ref(), project, *production);
         let spread = crate::apps::is_spread(table.as_ref(), project, revision);
-        self.apps.launch((project, revision), &spec, replicas, *production, spread)?;
+        self.apps.launch((project, revision), &spec, replicas, *production, spread, Some(log))?;
+        say(log, "weft:progress step=cutover done");
         // A preview is smoke-tested once it is routed to the server that runs it (decision 0084).
         if crate::smoke::due(*production, worked.fresh, *again) {
             let noted = crate::smoke::later(&self.config.data_dir, project, revision, self.apps.now());

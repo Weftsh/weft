@@ -54,7 +54,7 @@ async fn a_member_never_sees_nor_changes_another_teams_projects() {
         assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}: {answer}");
     }
 
-    // Free hosts are scoped by project id (decision 0194), so another team may reuse the name.
+    // Free hosts are scoped by project id (decision 0195), so another team may reuse the name.
     let same = json!({"name": "shop", "repo": "other/shop"});
     let (status, answer) = call(&app, Method::POST, "/v1/projects", Some(same), Some(&theirs)).await;
     assert_eq!(status, StatusCode::CREATED, "{answer}");

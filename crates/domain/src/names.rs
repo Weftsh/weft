@@ -8,7 +8,7 @@ use crate::ids::ProjectId;
 pub const MAX_PROJECT_LEN: usize = 30;
 /// Longest branch label: 63 (DNS label limit) - 30 (project) - 1 (`-`) - 8 (scope) - 2 (`--` separator).
 pub const MAX_BRANCH_LEN: usize = 22;
-/// Characters of a project's scope in its free host (decision 0194).
+/// Characters of a project's scope in its free host (decision 0195).
 pub const SCOPE_LEN: usize = 8;
 /// The separator between branch and project in a preview label. Neither part may contain it.
 pub const SEPARATOR: &str = "--";
@@ -119,7 +119,7 @@ impl fmt::Display for BranchLabel {
 }
 
 /// Eight DNS-safe characters derived from a project id, so two teams' projects of the same name get
-/// different free hosts (decision 0194). Taken from the id's suffix when it is long enough; otherwise a
+/// different free hosts (decision 0195). Taken from the id's suffix when it is long enough; otherwise a
 /// short hash of the whole id, padded, so test ids such as `prj_1` stay stable and distinct.
 pub fn project_scope(id: &ProjectId) -> String {
     let raw = id.as_str().strip_prefix("prj_").unwrap_or(id.as_str());

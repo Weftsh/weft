@@ -76,7 +76,7 @@ fn build(
             systems: None,
         },
     );
-    (outcome, said.into_inner())
+    (outcome, super::runtime::without_progress(said.into_inner()))
 }
 
 fn told<'a>(env: &'a [(String, String)], key: &str) -> Vec<&'a str> {

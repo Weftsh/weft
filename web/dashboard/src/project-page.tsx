@@ -95,7 +95,7 @@ function Opened({ name, tab, hours }: { name: string; tab: Tab; hours: string | 
     href: projectHref(name, t.id),
   }));
   return (
-    // `grid-cols-1` keeps a long free host from widening the page on a phone (decision 0194).
+    // `grid-cols-1` keeps a long free host from widening the page on a phone (decision 0195).
     <div className="grid grid-cols-1 gap-6">
       <Header project={project.data} />
       {project.data.taken_down ? (

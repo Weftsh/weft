@@ -165,7 +165,7 @@ function Projects() {
   }, [building, data, reload]);
   return (
     // `grid-cols-1` is minmax(0, 1fr): without it an auto column grows to a long free host
-    // (`<project>-<scope>.…`) and the page scrolls sideways on a phone (decision 0194).
+    // (`<project>-<scope>.…`) and the page scrolls sideways on a phone (decision 0195).
     <div className="grid grid-cols-1 gap-6">
       <JustDeleted />
       <Reveal

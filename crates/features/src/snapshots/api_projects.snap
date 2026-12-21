@@ -34,6 +34,39 @@ GET /v1/projects
       "id": "rev_6",
       "production": false,
       "status": "building",
+      "timeline": {
+        "chips": [
+          "preview"
+        ],
+        "current_index": 0,
+        "elapsed": "0s",
+        "kind": "deploy",
+        "started_at": 1000,
+        "steps": [
+          {
+            "id": "clone",
+            "name": "Clone",
+            "state": "active",
+            "sub_status": "Starting"
+          },
+          {
+            "id": "build",
+            "name": "Build",
+            "state": "pending"
+          },
+          {
+            "id": "health",
+            "name": "Health check",
+            "state": "pending"
+          },
+          {
+            "id": "cutover",
+            "name": "Cutover & TLS",
+            "state": "pending"
+          }
+        ],
+        "title": "Deploy feature/login"
+      },
       "url": "https://feature-login--shop-1757ems0.preview.test",
       "waits": "no server yet: connect one, and the build starts on it"
     },

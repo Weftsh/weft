@@ -1,4 +1,4 @@
-# 0194: Customer apps on a domain of their own, with scoped hosts
+# 0195: Customer apps on a domain of their own, with scoped hosts
 
 Date: 2026-12-20. Status: accepted.
 

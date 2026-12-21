@@ -132,7 +132,7 @@ impl ProjectStore for PgStores {
     }
 
     async fn by_scope(&self, scope: &str) -> Result<Option<Project>, ProjectStoreError> {
-        // Scope is derived from the id (decision 0194); list and match until a column holds it.
+        // Scope is derived from the id (decision 0195); list and match until a column holds it.
         let rows: Vec<PgRow> = sqlx::query(concat!("SELECT ", columns!(), " FROM projects"))
             .fetch_all(&self.pool)
             .await

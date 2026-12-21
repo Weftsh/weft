@@ -12,7 +12,40 @@ exit 0
     "production": false,
     "url": "https://feature-login--shop-1757ems0.preview.test",
     "created_at": 1000,
-    "waits": "no server yet: connect one, and the build starts on it"
+    "waits": "no server yet: connect one, and the build starts on it",
+    "timeline": {
+      "kind": "deploy",
+      "title": "Deploy feature/login",
+      "steps": [
+        {
+          "id": "clone",
+          "name": "Clone",
+          "state": "active",
+          "sub_status": "no server yet: connect one, and the build starts on it"
+        },
+        {
+          "id": "build",
+          "name": "Build",
+          "state": "pending"
+        },
+        {
+          "id": "health",
+          "name": "Health check",
+          "state": "pending"
+        },
+        {
+          "id": "cutover",
+          "name": "Cutover & TLS",
+          "state": "pending"
+        }
+      ],
+      "started_at": 1000,
+      "elapsed": "0s",
+      "chips": [
+        "preview"
+      ],
+      "current_index": 0
+    }
   },
   {
     "id": "rev_4",
@@ -21,7 +54,40 @@ exit 0
     "production": false,
     "url": "https://main--shop-1757ems0.preview.test",
     "created_at": 1000,
-    "waits": "no server yet: connect one, and the build starts on it"
+    "waits": "no server yet: connect one, and the build starts on it",
+    "timeline": {
+      "kind": "deploy",
+      "title": "Deploy main",
+      "steps": [
+        {
+          "id": "clone",
+          "name": "Clone",
+          "state": "active",
+          "sub_status": "no server yet: connect one, and the build starts on it"
+        },
+        {
+          "id": "build",
+          "name": "Build",
+          "state": "pending"
+        },
+        {
+          "id": "health",
+          "name": "Health check",
+          "state": "pending"
+        },
+        {
+          "id": "cutover",
+          "name": "Cutover & TLS",
+          "state": "pending"
+        }
+      ],
+      "started_at": 1000,
+      "elapsed": "0s",
+      "chips": [
+        "preview"
+      ],
+      "current_index": 0
+    }
   }
 ]
 --- stderr

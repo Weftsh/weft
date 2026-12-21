@@ -41,7 +41,7 @@ Then(
   async ({ page }, name: string) => {
     const link = page.getByRole("link", { name: "Open the whole log" });
     const grant = String.raw`[0-9a-f]+\.[0-9a-f]+`;
-    // Production's free host is `<project>-<scope>.…` (decision 0194); the grant still signs that host.
+    // Production's free host is `<project>-<scope>.…` (decision 0195); the grant still signs that host.
     await expect(link).toHaveAttribute(
       "href",
       new RegExp(String.raw`^https://${name}(-[a-z0-9]+)?\.[^/]+/\.weft/logs\?grant=${grant}$`),

@@ -26,7 +26,7 @@ pub enum FirewallChanged {
     Made { firewall: Firewall, changed: bool },
 }
 
-/// Projects, unique by name inside a team. Free hosts are `<project>-<scope>.<platform>` (decision 0194), so
+/// Projects, unique by name inside a team. Free hosts are `<project>-<scope>.<platform>` (decision 0195), so
 /// two teams may both have `shop`.
 ///
 /// - `create` refuses a project with a name the same team already has, atomically: two creates racing for one
@@ -63,7 +63,7 @@ pub trait ProjectStore: Send + Sync {
         name: &ProjectSlug,
     ) -> impl Future<Output = Result<Option<Project>, ProjectStoreError>> + Send;
 
-    /// The project whose free-host scope is `scope` (decision 0194).
+    /// The project whose free-host scope is `scope` (decision 0195).
     fn by_scope(
         &self,
         scope: &str,

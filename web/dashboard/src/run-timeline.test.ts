@@ -1,0 +1,215 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import {
+  buildTimeline,
+  deployTitle,
+  elapsedWords,
+  eventsFromLogs,
+  parseProgressLine,
+  provisionTerminal,
+  serverNeedsTimeline,
+} from "./run-timeline.ts";
+
+test("elapsedWords formats seconds, then minutes, then hours", () => {
+  assert.equal(elapsedWords(0, 14_000), "14s");
+  assert.equal(elapsedWords(0, 65_000), "1m 05s");
+  assert.equal(elapsedWords(0, 3_600_000), "1h 00m");
+  assert.equal(elapsedWords(0, 3_725_000), "1h 02m");
+  assert.equal(elapsedWords(1000, 1000), "0s");
+});
+
+test("parseProgressLine reads weft:progress fields with spaced sub values", () => {
+  assert.equal(parseProgressLine("$ npm ci"), undefined);
+  assert.deepEqual(parseProgressLine("weft:progress step=clone"), {
+    step: "clone",
+    done: false,
+    at: 0,
+  });
+  assert.deepEqual(parseProgressLine("weft:progress step=build sub=Installing dependencies", 10), {
+    step: "build",
+    subStatus: "Installing dependencies",
+    done: false,
+    at: 10,
+  });
+  assert.deepEqual(
+    parseProgressLine("weft:progress step=health sub=Waiting on /healthz retry=2 reason=connection refused"),
+    {
+      step: "health",
+      subStatus: "Waiting on /healthz",
+      retry: { reason: "connection refused", attempt: 2 },
+      done: false,
+      at: 0,
+    },
+  );
+  assert.deepEqual(parseProgressLine("weft:progress step=health done"), {
+    step: "health",
+    done: true,
+    at: 0,
+  });
+});
+
+test("eventsFromLogs keeps only progress markers in order", () => {
+  const events = eventsFromLogs([
+    { at: 1, text: "$ npm ci" },
+    { at: 2, text: "weft:progress step=build sub=Installing" },
+    { at: 3, text: "weft:progress step=build retry=2 reason=network" },
+  ]);
+  assert.equal(events.length, 2);
+  assert.equal(events[0]?.subStatus, "Installing");
+  assert.deepEqual(events[1]?.retry, { reason: "network", attempt: 2 });
+});
+
+test("a fresh building deploy starts on Clone with step 1 of 4", () => {
+  const view = buildTimeline({
+    kind: "deploy",
+    title: deployTitle("main", "abcdef012345"),
+    chips: ["main"],
+    startedAt: 1000,
+    waiting: "Starting",
+  });
+  assert.equal(view.title, "main@abcdef0");
+  assert.equal(view.state, "running");
+  assert.equal(view.stepOf, 1);
+  assert.equal(view.stepTotal, 4);
+  assert.equal(view.steps[0]?.state, "active");
+  assert.equal(view.steps[0]?.subStatus, "Starting");
+});
+
+test("progress markers advance steps and show live sub-status on the active one", () => {
+  const view = buildTimeline({
+    kind: "deploy",
+    title: "main",
+    chips: ["main"],
+    startedAt: 1000,
+    events: [
+      { step: "clone", at: 1100, done: true },
+      { step: "build", at: 1200, done: false, subStatus: "npm ci" },
+    ],
+  });
+  assert.equal(view.stepOf, 2);
+  assert.equal(view.steps[0]?.state, "complete");
+  assert.equal(view.steps[1]?.state, "active");
+  assert.equal(view.steps[1]?.subStatus, "npm ci");
+});
+
+test("a retry shows an active branch; recovery collapses to a ↻ N pill", () => {
+  const retrying = buildTimeline({
+    kind: "deploy",
+    title: "main",
+    chips: [],
+    startedAt: 1000,
+    events: [
+      { step: "clone", at: 1100, done: true },
+      { step: "build", at: 1200, done: false },
+      { step: "build", at: 1300, done: false, retry: { reason: "registry timeout", attempt: 2 } },
+    ],
+  });
+  assert.equal(retrying.steps[1]?.state, "active");
+  assert.deepEqual(retrying.steps[1]?.retry, { reason: "registry timeout", attempt: 2 });
+  assert.equal(retrying.steps[1]?.retryCount, 2);
+
+  const recovered = buildTimeline({
+    kind: "deploy",
+    title: "main",
+    chips: [],
+    startedAt: 1000,
+    events: [
+      { step: "clone", at: 1100, done: true },
+      { step: "build", at: 1200, done: false },
+      { step: "build", at: 1300, done: false, retry: { reason: "registry timeout", attempt: 2 } },
+      { step: "build", at: 1400, done: true },
+      { step: "health", at: 1500, done: false, subStatus: "GET /" },
+    ],
+  });
+  assert.equal(recovered.steps[1]?.state, "complete");
+  assert.equal(recovered.steps[1]?.retry, undefined);
+  assert.equal(recovered.steps[1]?.retryCount, 2);
+  assert.equal(recovered.steps[2]?.state, "active");
+  assert.equal(recovered.steps[2]?.subStatus, "GET /");
+});
+
+test("a failed terminal marks the current step failed and leaves later ones pending", () => {
+  const view = buildTimeline({
+    kind: "deploy",
+    title: "main",
+    chips: [],
+    startedAt: 1000,
+    finishedAt: 2000,
+    terminal: "failed",
+    events: [
+      { step: "clone", at: 1100, done: true },
+      { step: "build", at: 1200, done: false, subStatus: "tsc" },
+    ],
+  });
+  assert.equal(view.state, "failed");
+  assert.deepEqual(
+    view.steps.map((s) => s.state),
+    ["complete", "failed", "pending", "pending"],
+  );
+});
+
+test("ready snaps every step to complete with no live sub-status", () => {
+  const view = buildTimeline({
+    kind: "deploy",
+    title: "main",
+    chips: ["srv_a"],
+    startedAt: 1000,
+    finishedAt: 5000,
+    terminal: "ready",
+    events: [
+      { step: "clone", at: 1100, done: true },
+      { step: "build", at: 2000, done: true },
+      { step: "health", at: 3000, done: true },
+      { step: "cutover", at: 4000, done: true },
+    ],
+  });
+  assert.equal(view.state, "ready");
+  assert.ok(view.steps.every((s) => s.state === "complete" && s.subStatus === undefined));
+  assert.equal(view.stepOf, 4);
+});
+
+test("API timeline is used when no log events refine it", () => {
+  const view = buildTimeline({
+    kind: "deploy",
+    title: "ignored",
+    chips: [],
+    startedAt: 0,
+    api: {
+      kind: "deploy",
+      title: "main@abc",
+      started_at: 50,
+      elapsed: "1s",
+      current_index: 0,
+      chips: ["main"],
+      steps: [
+        { id: "clone", name: "Clone", state: "active", sub_status: "Starting" },
+        { id: "build", name: "Build", state: "pending" },
+        { id: "health", name: "Health check", state: "pending" },
+        { id: "cutover", name: "Cutover & TLS", state: "pending" },
+      ],
+    },
+  });
+  assert.equal(view.title, "main@abc");
+  assert.equal(view.startedAt, 50);
+  assert.equal(view.steps[0]?.subStatus, "Starting");
+});
+
+test("provision steps; idle online needs no card", () => {
+  assert.equal(serverNeedsTimeline("online"), false);
+  assert.equal(serverNeedsTimeline("provisioning"), true);
+  assert.equal(serverNeedsTimeline("not installed"), true);
+  assert.equal(provisionTerminal("provisioning"), undefined);
+  assert.equal(provisionTerminal("online"), "ready");
+
+  const provisioning = buildTimeline({
+    kind: "provision",
+    title: "srv_new",
+    chips: ["hetzner"],
+    startedAt: 10,
+    waiting: "Waiting for the droplet",
+  });
+  assert.equal(provisioning.steps[0]?.state, "active");
+  assert.equal(provisioning.steps[0]?.name, "Create droplet");
+  assert.equal(provisioning.steps[2]?.id, "edge");
+});

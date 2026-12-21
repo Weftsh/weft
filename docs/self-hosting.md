@@ -153,7 +153,7 @@ Pushes reach the control plane through the webhook described in the guide
 
 Set `WEFT_PLATFORM_DOMAIN` (and `WEFT_PREVIEWS_DOMAIN`) to the zone customer apps use — on the hosted control
 plane, `weft.cx` and `preview.weft.cx`. Keep `weft.sh` for the marketing site and `WEFT_PUBLIC_URL` (for example
-`https://app.weft.sh`) for the control plane; customer free hosts are never under `weft.sh` (decision 0194).
+`https://app.weft.sh`) for the control plane; customer free hosts are never under `weft.sh` (decision 0195).
 Each project's production name is `<project>-<scope>.<platform domain>` and each branch's preview
 `<branch>--<project>-<scope>.<previews domain>`, with `<scope>` eight characters from the project id.
 

@@ -2,7 +2,7 @@
 //!
 //! Production: `<project>-<scope>.<platform-domain>`. Preview: `<branch>--<project>-<scope>.<previews-domain>`,
 //! one DNS label, so a single wildcard certificate covers every preview. The scope is eight characters from
-//! the project id, so two teams' projects of the same name never share a host (decision 0194).
+//! the project id, so two teams' projects of the same name never share a host (decision 0195).
 
 use crate::alias::RevisionStatus;
 use crate::env::EnvTarget;

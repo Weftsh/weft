@@ -12,12 +12,14 @@
 
 import type { Cloud, Edge, Server, ServerInstalled } from "@weft/sdk";
 import { Badge, Button, cx, type Tone } from "@weft/ui";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { inStates } from "./app-words.ts";
 import { projectHref } from "./links.ts";
 import { later } from "./later.tsx";
+import { ProvisionRunTimeline } from "./provision-run-timeline.tsx";
 import { forwards, moving, offlineWords, roomOn, takes, type Room } from "./server-words.ts";
+import { serverNeedsTimeline } from "./run-timeline.ts";
 import { ago, at } from "./when.ts";
 
 // The forms load after the list (see servers-page.tsx).
@@ -159,6 +161,7 @@ interface RowProps {
 
 export function ServerRow({ server, peers, cloud, edge, onChanged, onRemoved }: RowProps) {
   const [installed, setInstalled] = useState<ServerInstalled>();
+  const openInstallLog = useRef<HTMLElement | null>(null);
   const room = roomOn(server);
   const provider = cloud?.provider;
   const where = provider ? `Made in ${server.host ?? provider}` : server.host;
@@ -166,6 +169,7 @@ export function ServerRow({ server, peers, cloud, edge, onChanged, onRemoved }: 
   const running = server.status !== "not installed" && server.status !== "provisioning";
   // A draining server takes no new apps whatever its labels say, so it says nothing of what it takes.
   const takesApps = server.status !== "draining" && server.status !== "removed";
+  const showTimeline = serverNeedsTimeline(server.status);
   return (
     <li aria-label={server.id} className="grid gap-3 px-4 py-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -182,6 +186,21 @@ export function ServerRow({ server, peers, cloud, edge, onChanged, onRemoved }: 
           {seen(server)}
         </span>
       </div>
+      {showTimeline ? (
+        <ProvisionRunTimeline
+          server={server}
+          cloudProvider={provider}
+          installLog={installed?.log}
+          onOpenLogs={
+            installed
+              ? () => {
+                  const details = openInstallLog.current?.closest("details");
+                  if (details) details.open = true;
+                }
+              : undefined
+          }
+        />
+      ) : null}
       {server.status === "offline" ? <p className="text-sm">{offlineWords(server)}</p> : null}
       {room ? <Memory room={room} /> : null}
       {running ? (
@@ -192,7 +211,15 @@ export function ServerRow({ server, peers, cloud, edge, onChanged, onRemoved }: 
         />
       ) : null}
       <Moves server={server} />
-      {installed ? <Installed installed={installed} /> : null}
+      {installed ? (
+        <div
+          ref={(el) => {
+            openInstallLog.current = el;
+          }}
+        >
+          <Installed installed={installed} />
+        </div>
+      ) : null}
       {server.add_key ? (
         <InstallServer
           id={server.id}

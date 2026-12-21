@@ -95,7 +95,7 @@ pub fn reported_address(raw: &str) -> Result<ReportedAddress, ReportError> {
 }
 
 /// The project a name on Weft's own domains belongs to, by its scope: `<project>-<scope>.<platform>` or
-/// `<branch>--<project>-<scope>.<previews>` (decision 0194). A custom domain is looked up among the projects'
+/// `<branch>--<project>-<scope>.<previews>` (decision 0195). A custom domain is looked up among the projects'
 /// own; anything else belongs to none. The scope alone identifies the project; the name is for people.
 pub fn project_scoped_by(host: &str, ours: OurDomains<'_>) -> Option<(ProjectSlug, String)> {
     if let Some(label) = PreviewLabel::from_host(host, ours.previews) {

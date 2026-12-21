@@ -1,6 +1,6 @@
 //! Where Weft's names are published (decision 0050), from the control plane's environment: answered by the
 //! control plane itself, or put in the operator's Cloudflare zones, Route 53 hosted zones or DigitalOcean
-//! domains (decision 0194). One place only.
+//! domains (decision 0195). One place only.
 
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -36,7 +36,7 @@ pub enum Publisher {
     Route53 { credentials: Credentials, api: String },
     /// In the operator's DigitalOcean domains (`WEFT_DIGITALOCEAN_DNS_TOKEN`, a token with domain:read and
     /// domain:create on them), through DigitalOcean's API or the one `WEFT_DIGITALOCEAN_DNS_API_URL` names
-    /// (decision 0194).
+    /// (decision 0195).
     DigitalOcean { token: String, api: String },
 }
 

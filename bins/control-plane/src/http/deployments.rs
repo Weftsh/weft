@@ -139,6 +139,7 @@ async fn views<S: Stores>(state: &AppState<S>, project: &Project) -> Result<Vec<
         let mut view = DeploymentView::of(project, r, production, &state.domains);
         view.rolled_back = production && list.rolled_back;
         view.waits = waits(state, project, r).await?;
+        view.refresh_timeline(state.clock.now());
         view.disk_writes = writes.remove(&r.id.to_string()).filter(|w| !w.is_empty());
         view.app = apps.remove(&r.id.to_string());
         if production {

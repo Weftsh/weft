@@ -1,4 +1,4 @@
-//! Wire Weft's names to a DNS publisher from the control plane's environment (decision 0050, 0194).
+//! Wire Weft's names to a DNS publisher from the control plane's environment (decision 0050, 0195).
 
 use weft_adapter_cloudflare::Cloudflare;
 use weft_adapter_digitalocean_dns::DigitalOcean;
@@ -13,7 +13,7 @@ use crate::state::{AppState, Stores};
 /// Weft's names in DNS, where the operator says (decision 0050): answered by the control plane itself
 /// (`WEFT_DNS_LISTEN`) or published in their Cloudflare zones (`WEFT_CLOUDFLARE_TOKEN`), Route 53 hosted
 /// zones (`WEFT_ROUTE53_ACCESS_KEY_ID`) or DigitalOcean domains (`WEFT_DIGITALOCEAN_DNS_TOKEN`, decision
-/// 0194), with the loop that keeps them where apps run. What answers, when the control plane does, is kept
+/// 0195), with the loop that keeps them where apps run. What answers, when the control plane does, is kept
 /// until it stops.
 pub async fn publish_names<S: Stores>(
     state: &AppState<S>,

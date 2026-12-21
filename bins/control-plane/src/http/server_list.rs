@@ -143,6 +143,21 @@ fn of_record(
     ssh: Option<&ServerConnection>,
     held: Held,
 ) -> ServerView {
+    let status = match (record.standing, connection) {
+        (Standing::Retired, _) => "removed".to_owned(),
+        (Standing::Draining, _) => "draining".to_owned(),
+        (Standing::Active, Connection::Online) => "online".to_owned(),
+        (Standing::Active, Connection::Offline) => "offline".to_owned(),
+    };
+    let now = record.last_seen;
+    let timeline = provision_view(
+        &record.id.to_string(),
+        &status,
+        record.address.is_some(),
+        false,
+        record.first_seen,
+        now,
+    );
     ServerView {
         id: record.id.to_string(),
         // A server removed before its agent called never said its version.
@@ -151,12 +166,7 @@ fn of_record(
         } else {
             record.agent_version.clone()
         },
-        status: match (record.standing, connection) {
-            (Standing::Retired, _) => "removed".to_owned(),
-            (Standing::Draining, _) => "draining".to_owned(),
-            (Standing::Active, Connection::Online) => "online".to_owned(),
-            (Standing::Active, Connection::Offline) => "offline".to_owned(),
-        },
+        status,
         host: ssh.map(|c| format!("{}@{}", c.target.user, c.target.host)),
         first_seen: record.first_seen.as_millis(),
         last_seen: record.last_seen.as_millis(),
@@ -171,6 +181,7 @@ fn of_record(
         moving: held.moving,
         forwards: held.forwards,
         states: None,
+        timeline,
     }
 }
 
@@ -191,10 +202,11 @@ fn room(record: &ServerRecord, connection: Connection, reserved_mb: u64) -> Opti
 }
 
 fn not_installed(c: &ServerConnection) -> ServerView {
+    let status = "not installed";
     ServerView {
         id: c.id.to_string(),
         agent_version: "-".to_owned(),
-        status: "not installed".to_owned(),
+        status: status.to_owned(),
         host: Some(format!("{}@{}", c.target.user, c.target.host)),
         first_seen: c.created_at.as_millis(),
         // Its agent has not called (the contract's 0).
@@ -210,14 +222,17 @@ fn not_installed(c: &ServerConnection) -> ServerView {
         forwards: Vec::new(),
         states: None,
         room: None,
+        timeline: provision_view(&c.id.to_string(), status, false, false, c.created_at, c.created_at),
     }
 }
 
 fn provisioning(c: &CloudServer) -> ServerView {
+    let status = "provisioning";
+    let has_address = !c.machine.is_empty();
     ServerView {
         id: c.id.to_string(),
         agent_version: "-".to_owned(),
-        status: "provisioning".to_owned(),
+        status: status.to_owned(),
         host: Some(format!("{} {}", c.kind.as_str(), c.region)),
         first_seen: c.created_at.as_millis(),
         // Its agent has not called (the contract's 0).
@@ -233,7 +248,32 @@ fn provisioning(c: &CloudServer) -> ServerView {
         forwards: Vec::new(),
         states: None,
         room: None,
+        timeline: provision_view(&c.id.to_string(), status, has_address, false, c.created_at, c.created_at),
     }
+}
+
+/// A provision timeline for servers still being made or installed; none once online and settled.
+fn provision_view(
+    id: &str,
+    status: &str,
+    has_address: bool,
+    edge_pending: bool,
+    started_at: weft_domain::Timestamp,
+    now: weft_domain::Timestamp,
+) -> Option<weft_contracts::TimelineView> {
+    let live = matches!(status, "provisioning" | "not installed")
+        || (matches!(status, "online" | "offline") && edge_pending);
+    live.then(|| {
+        weft_contracts::TimelineView::provision(
+            format!("Server {id}"),
+            Vec::new(),
+            status,
+            has_address,
+            edge_pending,
+            started_at,
+            now,
+        )
+    })
 }
 
 /// `held` while Weft holds a key for a server connected over SSH, `revoked` once it holds none.

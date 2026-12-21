@@ -250,11 +250,13 @@ User=weft
 EnvironmentFile=/etc/weft/agent.env
 ExecStartPre=/usr/local/lib/weft/agent-trial
 ExecStart=/var/lib/weft/releases/current/weft-agent
-# Stopping or restarting the agent signals the agent alone: the apps it runs keep serving, and the next agent
-# takes them over (decision 0034). systemd's default would kill every process the agent started.
+# Stopping or restarting signals the agent alone so apps keep serving (decision 0034); systemd's default would kill them.
 KillMode=process
-# Its cgroup is its own, though it is not root (decision 0078): systemd starts it in a subgroup of it, agent, and
-# its containers' cgroups are made beside that one, each held to its app's limits.
+# Ahead of buildah so heartbeats keep running under a heavy Dockerfile build (decision 0194).
+CPUWeight=500
+Nice=-5
+OOMScoreAdjust=-500
+# Its cgroup is its own (decision 0078): started in subgroup agent; containers' cgroups are made beside it.
 Delegate=cpu memory pids
 DelegateSubgroup=agent
 Restart=always

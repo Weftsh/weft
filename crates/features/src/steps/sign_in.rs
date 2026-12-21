@@ -155,7 +155,7 @@ async fn saved_token_fails(world: &mut Weft, command: String, code: i32) {
     assert_eq!(outcome.code, code, "{outcome:?}");
 }
 
-/// Two teams may both name a project the same: free hosts carry a scope from the project id (decision 0194).
+/// Two teams may both name a project the same: free hosts carry a scope from the project id (decision 0195).
 #[then(regex = r#"^their "([^"]+)" and this team's "([^"]+)" have different free hosts$"#)]
 async fn different_free_hosts(world: &mut Weft, theirs: String, ours: String) {
     let ours = super::projects::weft(world, &format!("weft --json projects get {ours}"), TOKEN).await;

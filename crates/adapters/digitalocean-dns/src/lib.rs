@@ -1,4 +1,4 @@
-//! `Dns` over DigitalOcean's Domains API (decision 0194), for an operator whose domains are DigitalOcean
+//! `Dns` over DigitalOcean's Domains API (decision 0195), for an operator whose domains are DigitalOcean
 //! domains. DigitalOcean has no comments on records, so Weft marks each name it keeps the way Route 53 does:
 //! a TXT record beside the name's A and AAAA records, holding `MARK`. Weft reads, changes and removes only
 //! names with that mark; a name where the owner has records of the same kinds is refused, never taken over.

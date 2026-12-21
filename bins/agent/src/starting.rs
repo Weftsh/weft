@@ -42,6 +42,15 @@ impl Apps {
     /// port when a program took the one picked before the app could listen on it, or before the network made for it
     /// (decision 0166), which listens there for it, could.
     pub(super) fn start(&self, process: &WantedProcess) -> Result<(), String> {
+        self.start_reporting(process, None)
+    }
+
+    /// As `start`, and when `progress` is set, writes health wait markers into that build log (decision 0194).
+    pub(super) fn start_reporting(
+        &self,
+        process: &WantedProcess,
+        progress: Option<&std::path::Path>,
+    ) -> Result<(), String> {
         if !process.is_web() {
             return self.spawn(process, None);
         }
@@ -51,7 +60,7 @@ impl Apps {
             let port = crate::app_ports::pick(&taken)?;
             let started = self.spawn(process, Some(port));
             let served = match started {
-                Ok(()) => self.serving(process, port),
+                Ok(()) => self.serving(process, port, progress),
                 Err(why) if crate::app_ports::free(port) => return Err(why),
                 Err(why) => {
                     eprintln!(
@@ -90,7 +99,7 @@ impl Apps {
         let spec = self.process_spec(process, port)?;
         let image = self.snapshots.image(&process.id);
         self.runtime.restore(&spec, &image).map_err(|e| e.to_string())?;
-        port.map_or(Ok(()), |port| self.serving(process, port).map_err(|why| why.reason(&process.id)))
+        port.map_or(Ok(()), |port| self.serving(process, port, None).map_err(|why| why.reason(&process.id)))
     }
 
     /// How a process runs: its command in its build, on the runtime its build ran on (decision 0090), with its
@@ -142,8 +151,13 @@ impl Apps {
 
     /// Waits for a web process to listen on its port, then publishes it; stops it if it does not, or if what
     /// listens there is another program.
-    fn serving(&self, process: &WantedProcess, port: u16) -> Result<(), NotServing> {
-        if let Err(reason) = self.wait_until_listening(&process.id, port) {
+    fn serving(
+        &self,
+        process: &WantedProcess,
+        port: u16,
+        progress: Option<&std::path::Path>,
+    ) -> Result<(), NotServing> {
+        if let Err(reason) = self.wait_until_listening(&process.id, port, progress) {
             self.stop(&process.id);
             return Err(reason);
         }
@@ -158,9 +172,19 @@ impl Apps {
     /// if it exits first or takes longer than the start timeout, and at once if another program listens there. In
     /// a network of its own (an image app's), what joins it to the server's answers there at once, so the runtime
     /// says when it listens inside.
-    fn wait_until_listening(&self, id: &str, port: u16) -> Result<(), NotServing> {
+    fn wait_until_listening(
+        &self,
+        id: &str,
+        port: u16,
+        progress: Option<&std::path::Path>,
+    ) -> Result<(), NotServing> {
         let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
         let started = Instant::now();
+        let mut attempt = 0_u32;
+        let mut last_said = Instant::now() - Duration::from_secs(10);
+        if let Some(log) = progress {
+            crate::work::say(log, &format!("weft:progress step=health sub=Waiting on {port}"));
+        }
         loop {
             match self.runtime.listening(id) {
                 Some(true) => return Ok(()),
@@ -188,6 +212,18 @@ impl Apps {
                     "the web process did not listen on its PORT ({port}) within {}s:\n{output}",
                     self.start_timeout.as_secs()
                 )));
+            }
+            if let Some(log) = progress
+                && last_said.elapsed() >= Duration::from_secs(3)
+            {
+                attempt = attempt.saturating_add(1);
+                last_said = Instant::now();
+                crate::work::say(
+                    log,
+                    &format!(
+                        "weft:progress step=health sub=Waiting on {port} retry={attempt} reason=not listening yet"
+                    ),
+                );
             }
             std::thread::sleep(Duration::from_millis(50));
         }
@@ -230,11 +266,11 @@ mod tests {
         let port = stranger.local_addr().unwrap().port();
         let mut other = std::process::Command::new("sleep").arg("10").spawn().unwrap();
         runtime.set_pids("prj_1.rev_1.web", vec![other.id()]);
-        assert!(apps.serving(&web("prj_1.rev_1.web"), port).is_err());
+        assert!(apps.serving(&web("prj_1.rev_1.web"), port, None).is_err());
         assert!(apps.listening().is_empty(), "published at a port another program listens on");
         // Its own socket, held by its own process, is.
         runtime.set_pids("prj_1.rev_1.web", vec![std::process::id()]);
-        assert!(apps.serving(&web("prj_1.rev_1.web"), port).is_ok());
+        assert!(apps.serving(&web("prj_1.rev_1.web"), port, None).is_ok());
         assert_eq!(apps.listening().get("prj_1.rev_1.web").map(|(_, port)| *port), Some(port));
         other.kill().unwrap();
         other.wait().unwrap();

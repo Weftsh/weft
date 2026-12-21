@@ -1,7 +1,6 @@
 //! Deploys through the API: a build before it serves, the deployments listed, promote and rollback.
 
 use axum::http::{Method, StatusCode};
-use serde_json::json;
 
 use super::tests::{authed, project_with_builds};
 
@@ -10,11 +9,15 @@ async fn starts_a_deploy_that_builds_before_it_serves() {
     let (app, _) = project_with_builds(&[]).await;
     let (status, body) = authed(&app, Method::POST, "/v1/projects/shop/deployments", None).await;
     assert_eq!(status, StatusCode::ACCEPTED);
-    assert_eq!(
-        body,
-        json!({"id": "rev_2", "branch": "main", "status": "building", "production": false,
-               "url": "https://main--shop-1757ems0.preview.test", "created_at": 1000})
-    );
+    assert_eq!(body["id"], "rev_2");
+    assert_eq!(body["branch"], "main");
+    assert_eq!(body["status"], "building");
+    assert_eq!(body["production"], false);
+    assert_eq!(body["url"], "https://main--shop-1757ems0.preview.test");
+    assert_eq!(body["created_at"], 1000);
+    assert_eq!(body["timeline"]["kind"], "deploy");
+    assert_eq!(body["timeline"]["steps"][0]["id"], "clone");
+    assert_eq!(body["timeline"]["steps"][0]["state"], "active");
 }
 
 #[tokio::test]

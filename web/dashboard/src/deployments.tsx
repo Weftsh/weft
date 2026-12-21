@@ -10,9 +10,10 @@
 
 import { call, type Deployment, type Project } from "@weft/sdk";
 import { Badge, Button, Card, Notice, Words } from "@weft/ui";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
 
 import { APP_STATUS, appNote, runsOn } from "./app-words.ts";
+import { DeployRunTimeline } from "./deploy-run-timeline.tsx";
 import { later } from "./later.tsx";
 import { PrivateAddress } from "./private-address.tsx";
 import { Reveal } from "./reveal.tsx";
@@ -31,10 +32,31 @@ const ROLLS_BACK = "Moves production back to the deployment it served before, an
 
 // A build's output is read only once someone opens it: most visits never do. Its code, and the deploy form's
 // (most deploys come from a push or `weft deploy`), come once the page is drawn (`tab-code.ts`).
-function BuildOutputDetails({ name, deployment }: { name: string; deployment: Deployment }) {
+function BuildOutputDetails({
+  name,
+  deployment,
+  openRef,
+}: {
+  name: string;
+  deployment: Deployment;
+  /** Lets Raw logs on the timeline open this details element. */
+  openRef?: MutableRefObject<(() => void) | undefined>;
+}) {
   const [open, setOpen] = useState(false);
+  const details = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (!openRef) return;
+    openRef.current = () => {
+      const el = details.current;
+      if (el && !el.open) el.open = true;
+      setOpen(true);
+    };
+    return () => {
+      openRef.current = undefined;
+    };
+  }, [openRef]);
   return (
-    <details className="text-sm" onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <details ref={details} className="text-sm" onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary
         className="w-fit cursor-pointer text-muted-foreground hover:text-foreground"
         onPointerEnter={BuildOutput.preload}
@@ -91,6 +113,10 @@ interface RowProps {
 }
 
 function Row({ name, deployment, address, isPrivate, jobs, move }: RowProps) {
+  const building = deployment.status === "building";
+  const finished = deployment.status === "ready" || deployment.status === "failed";
+  const [runDetails, setRunDetails] = useState(false);
+  const openBuildOutput = useRef<(() => void) | undefined>(undefined);
   return (
     <li className="grid min-w-0 grid-cols-1 gap-2 overflow-hidden px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-4">
       <div className="grid min-w-0 gap-1">
@@ -121,7 +147,7 @@ function Row({ name, deployment, address, isPrivate, jobs, move }: RowProps) {
         {deployment.runs_on && runsOn(deployment.runs_on) ? (
           <p className="text-sm text-muted-foreground">{runsOn(deployment.runs_on)}</p>
         ) : null}
-        {deployment.status === "building" && deployment.waits ? (
+        {building && deployment.waits ? (
           <p className="text-sm text-muted-foreground">
             <Words text={deployment.waits} /> <ToServers />
           </p>
@@ -136,9 +162,28 @@ function Row({ name, deployment, address, isPrivate, jobs, move }: RowProps) {
             {deployment.error}
           </pre>
         ) : null}
+        {/* Live timeline only on an active build, or when someone opens Run details on a finished one. */}
+        {building ? (
+          <DeployRunTimeline name={name} deployment={deployment} onOpenLogs={() => openBuildOutput.current?.()} />
+        ) : null}
+        {finished ? (
+          <details className="text-sm" onToggle={(event) => setRunDetails(event.currentTarget.open)}>
+            <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">Run details</summary>
+            {runDetails ? (
+              <div className="mt-2 grid gap-2">
+                <DeployRunTimeline
+                  name={name}
+                  deployment={deployment}
+                  defaultOpen
+                  onOpenLogs={() => openBuildOutput.current?.()}
+                />
+              </div>
+            ) : null}
+          </details>
+        ) : null}
         {deployment.running ? <WhatItRuns name={name} running={deployment.running} jobs={jobs} /> : null}
         {deployment.disk_writes ? <DiskWarning writes={deployment.disk_writes} /> : null}
-        <BuildOutputDetails name={name} deployment={deployment} />
+        <BuildOutputDetails name={name} deployment={deployment} openRef={openBuildOutput} />
         {deployment.warnings?.length ? <ConfigWarnings warnings={deployment.warnings} /> : null}
       </div>
       {move ? (

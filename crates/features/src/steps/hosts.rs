@@ -1,5 +1,5 @@
 //! Maps scenario hosts written as `<project>.weft.test` to the scoped free hosts the platform
-//! publishes (`<project>-<scope>.…`, decision 0194), so feature files stay readable.
+//! publishes (`<project>-<scope>.…`, decision 0195), so feature files stay readable.
 
 use weft_domain::{
     BranchLabel, PreviewLabel, ProductionLabel, ProjectSlug, preview_host, production_host, project_scope,

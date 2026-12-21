@@ -226,7 +226,7 @@ async fn it_prints(world: &mut Weft, text: String) {
 }
 
 /// Leaves `text` unscoped on purpose: scenarios that name an old free host (e.g. `shop.weft.test`) assert the
-/// CLI never prints that form once hosts are scoped (decision 0194). Rewriting would turn the check into
+/// CLI never prints that form once hosts are scoped (decision 0195). Rewriting would turn the check into
 /// "does not print the URL it just printed".
 #[then(expr = "it does not print {string}")]
 fn it_does_not_print(world: &mut Weft, text: String) {

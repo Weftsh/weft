@@ -56,7 +56,7 @@ fn is_origin_of(origin: &str, host: &str) -> bool {
 
 /// The project `host` belongs to, whichever team's it is, and which deployment: a preview on the previews domain, or production
 /// on its own host or one of its custom domains. Anything else is none of this control plane's. Scoped hosts are
-/// found by their scope (decision 0194), so two teams' projects of the same name stay apart.
+/// found by their scope (decision 0195), so two teams' projects of the same name stay apart.
 async fn project_of<S: Stores>(state: &AppState<S>, host: &str) -> Option<(Project, Environment)> {
     let projects = state.projects();
     if let Some(label) = PreviewLabel::from_host(host, &state.domains.previews) {
