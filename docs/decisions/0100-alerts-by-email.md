@@ -36,7 +36,8 @@ what, and how is it never sent twice, or to someone who did not ask?
   on up to an hour, and given up a day after the alert was raised. An alert that ends (sent, held, given up) leaves
   the outbox; the log keeps its entry.
 - **At most 30 alert mails a team in an hour**: past it an alert is marked held, not sent, and stays in the log.
-  A server flapping between offline and back is the case it is for.
+  A server flapping between offline and back is the case it is for. Debounce, coalescing, planned-upgrade
+  suppression, flap cooldown and first-deploy ACME grace (decision 0196) cut that case further before the cap.
 - **Over SMTP**, which every mail provider takes (SES, Postmark, Resend, Mailgun, a company's own): `WEFT_SMTP_URL`
   (`smtps://user:password@host:465`, or `smtp://…:587`, upgraded with STARTTLS and refused without it) and
   `WEFT_ALERTS_FROM`. The password is never shown, logged or in Debug output. A control plane without them sends no
@@ -61,4 +62,5 @@ what, and how is it never sent twice, or to someone who did not ask?
 
 - No chat webhooks yet: a Slack or Discord channel takes mail at its own address. A webhook channel would need
   requests to any host, which the fetch adapter refuses for private addresses, and comes when asked for.
-- No per-alert choice: an address gets every one. The hourly cap is the only volume control.
+- No per-alert choice: an address gets every one. Volume is held by the hourly cap and by decision 0196's
+  debounce, coalesce, planned-upgrade window, flap cooldown and ACME grace.

@@ -19,10 +19,12 @@ use weft_domain::{
     Spread, SpreadPhase, TeamId, Timestamp, points_by_address, went_offline,
 };
 use weft_ports::{
-    ActivityStore, ActivityStoreError, AlertStore, Clock, DomainStore, DomainStoreError, MoveStore,
-    ProjectStore, ProjectStoreError, ServerStore, ServerStoreError, SpreadStore, UptimeProbe,
+    ActivityStore, ActivityStoreError, AlertStore, Clock, DomainStore, DomainStoreError, EdgeStore,
+    MoveStore, ProjectStore, ProjectStoreError, RolloutStore, ServerStore, ServerStoreError, SpreadStore,
+    UptimeProbe,
 };
 
+use crate::connection_alerts::{self, ConnectionAlertError};
 use crate::moving::in_words;
 use crate::moving_words::repoint;
 use crate::offline::{WATCHER, not_reached};
@@ -57,6 +59,12 @@ impl From<ActivityStoreError> for FailoverError {
     }
 }
 
+impl From<ConnectionAlertError> for FailoverError {
+    fn from(error: ConnectionAlertError) -> Self {
+        Self::Unavailable(error.to_string())
+    }
+}
+
 /// What one pass did with a server it found failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FailedOver {
@@ -74,7 +82,7 @@ pub struct FailedOver {
 }
 
 #[derive(Debug)]
-pub struct FailingOver<'a, S: ?Sized, P: ?Sized, A: ?Sized, D: ?Sized, U: ?Sized, C: ?Sized> {
+pub struct FailingOver<'a, S: ?Sized, P: ?Sized, A: ?Sized, D: ?Sized, U: ?Sized, C: ?Sized, R: ?Sized> {
     pub servers: &'a S,
     pub projects: &'a P,
     pub activity: &'a A,
@@ -87,16 +95,19 @@ pub struct FailingOver<'a, S: ?Sized, P: ?Sized, A: ?Sized, D: ?Sized, U: ?Sized
     pub clock: &'a C,
     /// When this control plane started: it fails nothing over in its first minute (`failover::FAILOVER_GRACE`).
     pub started: Timestamp,
+    /// The agent rollout: planned upgrades suppress connection alert mails (decision 0196).
+    pub rollouts: &'a R,
 }
 
-impl<S, P, A, D, U, C> FailingOver<'_, S, P, A, D, U, C>
+impl<S, P, A, D, U, C, R> FailingOver<'_, S, P, A, D, U, C, R>
 where
-    S: ServerStore + MoveStore + SpreadStore + ?Sized,
+    S: ServerStore + MoveStore + SpreadStore + EdgeStore + ?Sized,
     P: ProjectStore + ?Sized,
     A: ActivityStore + AlertStore + ?Sized,
     D: DomainStore + ?Sized,
     U: UptimeProbe + ?Sized,
     C: Clock + ?Sized,
+    R: RolloutStore + ?Sized,
 {
     /// One pass over every server that is not retired: each that has failed, and holds an app, a spread or a move that
     /// holds room, has its spreads dropped, its moves cancelled and its apps started elsewhere.
@@ -175,8 +186,8 @@ where
     }
 
     /// The team told now that `failed` went offline, when the store marks it so as last seen when judged failed: none
-    /// when a look or another pass told them first, whatever its agent has done since. Written as an alert, mailed to
-    /// the team's confirmed addresses as the offline look's is (decision 0100).
+    /// when a look or another pass told them first, whatever its agent has done since. Written to the activity log at
+    /// once; the alert mail is deferred as the offline look's is (decisions 0100 and 0196).
     async fn tell_offline(
         &self,
         failed: &ServerRecord,
@@ -188,7 +199,17 @@ where
         let (what, why) = went_offline(&failed.id, last, now, apps);
         let entry =
             Activity { team: failed.team.clone(), at: now, by: WATCHER.to_owned(), what, why, done: true };
-        self.activity.record_alert(entry.clone()).await.map_err(ActivityStoreError::from)?;
+        self.activity.record(entry.clone()).await?;
+        connection_alerts::enqueue_offline(
+            self.activity,
+            self.servers,
+            self.rollouts,
+            failed,
+            &entry,
+            last,
+            now,
+        )
+        .await?;
         Ok(Some(entry))
     }
 

@@ -2,7 +2,8 @@ Feature: Alerts by email
   What the team is told in its activity log of its servers, its limit, its production and a takedown is mailed to
   the addresses it names, each once it has confirmed it wants them: a server gone offline and back, the servers limit
   near, production down and back up. Never twice, never to an address that did not confirm, and at most 30 an hour
-  (decision 0100).
+  (decision 0100). Offline mails wait for sustained quiet and skip blips inside the debounce; first-deploy TLS
+  failures wait for ACME (decision 0196).
 
   Background:
     Given the control plane is running and sends mail
@@ -25,12 +26,26 @@ Feature: Alerts by email
     And Weft looks at its servers
     And Weft looks at its servers
     And Weft sends its alerts
+    Then ops@example.com was mailed nothing more
+    When two minutes pass
+    And Weft sends its alerts
     And Weft sends its alerts
     Then ops@example.com was mailed once "Weft: srv_1 went offline"
     When the server takes its next job
     And Weft looks at its servers
     And Weft sends its alerts
-    Then ops@example.com was mailed once "Weft: srv_1 is back online after 2 minutes"
+    Then ops@example.com was mailed once "Weft: srv_1 is back online after 4 minutes"
+
+  Scenario: A server that recovers inside the offline mail debounce is not mailed
+    Given ops@example.com confirmed Weft's alerts
+    When two minutes pass
+    And Weft looks at its servers
+    And Weft sends its alerts
+    Then ops@example.com was mailed nothing more
+    When the server takes its next job
+    And Weft looks at its servers
+    And Weft sends its alerts
+    Then ops@example.com was mailed nothing more
 
   Scenario: The page a confirmation link opens confirms on a press, not on being opened
     Given I ran `weft alerts add ops@example.com`
@@ -58,6 +73,7 @@ Feature: Alerts by email
     And the mail server refuses the next mail
     When two minutes pass
     And Weft looks at its servers
+    When two minutes pass
     And Weft sends its alerts
     Then ops@example.com was mailed nothing more
     When two minutes pass

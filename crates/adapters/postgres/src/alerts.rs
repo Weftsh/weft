@@ -172,6 +172,69 @@ impl AlertStore for PgStores {
         Ok(())
     }
 
+    async fn enqueue_alert(&self, entry: Activity, due: Timestamp) -> Result<(), AlertStoreError> {
+        sqlx::query(
+            "INSERT INTO alerts (team, at, by_whom, what, why, done, due) \
+             SELECT $1, $2, $3, $4, $5, $6, $7 \
+             WHERE EXISTS (SELECT 1 FROM alert_addresses WHERE team = $1 AND confirmed_at IS NOT NULL)",
+        )
+        .bind(entry.team.as_str())
+        .bind(millis(entry.at))
+        .bind(&entry.by)
+        .bind(&entry.what)
+        .bind(&entry.why)
+        .bind(entry.done)
+        .bind(millis(due))
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn withdraw_unsent(&self, team: &TeamId, what_prefix: &str) -> Result<usize, AlertStoreError> {
+        let done = sqlx::query("DELETE FROM alerts WHERE team = $1 AND what LIKE $2 AND sent_to = '{}'")
+            .bind(team.as_str())
+            .bind(format!("{what_prefix}%"))
+            .execute(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        Ok(usize::try_from(done.rows_affected()).unwrap_or(0))
+    }
+
+    async fn note_incident(
+        &self,
+        team: &TeamId,
+        incident_key: &str,
+        at: Timestamp,
+    ) -> Result<(), AlertStoreError> {
+        sqlx::query(
+            "INSERT INTO alert_incidents (team, incident_key, mailed_at) VALUES ($1, $2, $3) \
+             ON CONFLICT (team, incident_key) DO UPDATE SET mailed_at = EXCLUDED.mailed_at",
+        )
+        .bind(team.as_str())
+        .bind(incident_key)
+        .bind(millis(at))
+        .execute(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        Ok(())
+    }
+
+    async fn last_incident(
+        &self,
+        team: &TeamId,
+        incident_key: &str,
+    ) -> Result<Option<Timestamp>, AlertStoreError> {
+        let row: Option<(i64,)> =
+            sqlx::query_as("SELECT mailed_at FROM alert_incidents WHERE team = $1 AND incident_key = $2")
+                .bind(team.as_str())
+                .bind(incident_key)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(unavailable)?;
+        Ok(row.map(|(at,)| timestamp(at)))
+    }
+
     async fn claim_alerts(
         &self,
         now: Timestamp,

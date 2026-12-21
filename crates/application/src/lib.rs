@@ -28,6 +28,7 @@ pub mod cloud_errors;
 pub mod cloud_sizes;
 pub mod clouds;
 pub mod connect;
+mod connection_alerts;
 pub mod crons;
 pub mod deploy_config;
 pub mod deployments;

@@ -5,6 +5,15 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Alerts
+
+- Alert emails are less noisy (decision 0196): a server offline is still marked in the activity log after a minute,
+  but the mail waits four minutes of sustained quiet (and is withdrawn, with no recovery mail, if the server comes
+  back sooner); offline and a lost edge standby are one incident mail; a planned `weft-agent` upgrade holds offline
+  and edge-standby mails for three minutes; a server that flaps is not re-mailed for twenty minutes after a
+  connection incident; and a first production's TLS/certificate failures wait three minutes for ACME before a
+  production-down mail. Domain, application and feature tests hold each case with an injectable clock.
+
 ### Dashboard
 
 - The searchable repository picker on New project left-aligns each row and puts the repository name on its own line above the owner and badges, so long shared prefixes (as on live `admin-remix/mes-admin`, `mes-backend`, `mes-qwik-lander`) stay distinguishable at 375px instead of truncating to the same `owner/mes-…` string. A browser scenario holds left alignment at 1280, full name visibility at 375, and no sideways scroll at both widths.

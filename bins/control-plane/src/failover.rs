@@ -33,6 +33,7 @@ pub type FailingOverOf<'a, S, U> = FailingOver<
     <S as Stores>::Domains,
     U,
     dyn Clock,
+    <S as Stores>::Rollouts,
 >;
 
 impl<S: Stores> AppState<S> {
@@ -51,6 +52,7 @@ impl<S: Stores> AppState<S> {
             probe,
             clock: &*self.clock,
             started,
+            rollouts: &*self.rollouts,
         }
     }
 }

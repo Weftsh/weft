@@ -78,15 +78,63 @@ impl AlertStore for MemoryActivity {
     }
 
     async fn record_alert(&self, entry: Activity) -> Result<(), AlertStoreError> {
+        let due = entry.at;
         let mut log = lock(&self.0);
         if log.addresses.iter().any(|n| n.team == entry.team && n.address.confirmed()) {
             log.next_alert += 1;
             let id = log.next_alert.to_string();
-            let due = entry.at;
             log.outbox.push(Outboxed { id, entry: entry.clone(), tries: 0, due, sent_to: Vec::new() });
         }
         log.entries.push(entry);
         Ok(())
+    }
+
+    async fn enqueue_alert(&self, entry: Activity, due: Timestamp) -> Result<(), AlertStoreError> {
+        let mut log = lock(&self.0);
+        if log.addresses.iter().any(|n| n.team == entry.team && n.address.confirmed()) {
+            log.next_alert += 1;
+            let id = log.next_alert.to_string();
+            log.outbox.push(Outboxed { id, entry, tries: 0, due, sent_to: Vec::new() });
+        }
+        Ok(())
+    }
+
+    async fn withdraw_unsent(&self, team: &TeamId, what_prefix: &str) -> Result<usize, AlertStoreError> {
+        let mut log = lock(&self.0);
+        let before = log.outbox.len();
+        log.outbox.retain(|o| {
+            !(o.entry.team == *team && o.entry.what.starts_with(what_prefix) && o.sent_to.is_empty())
+        });
+        Ok(before - log.outbox.len())
+    }
+
+    async fn note_incident(
+        &self,
+        team: &TeamId,
+        incident_key: &str,
+        at: Timestamp,
+    ) -> Result<(), AlertStoreError> {
+        let mut log = lock(&self.0);
+        if let Some((_, _, mailed)) =
+            log.incidents.iter_mut().find(|(t, key, _)| t == team && key == incident_key)
+        {
+            *mailed = at;
+        } else {
+            log.incidents.push((team.clone(), incident_key.to_owned(), at));
+        }
+        Ok(())
+    }
+
+    async fn last_incident(
+        &self,
+        team: &TeamId,
+        incident_key: &str,
+    ) -> Result<Option<Timestamp>, AlertStoreError> {
+        Ok(lock(&self.0)
+            .incidents
+            .iter()
+            .find(|(t, key, _)| t == team && key == incident_key)
+            .map(|(_, _, at)| *at))
     }
 
     async fn claim_alerts(

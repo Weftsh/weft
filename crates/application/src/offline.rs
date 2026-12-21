@@ -6,6 +6,9 @@
 //! What the entry says of them is what became of them (decision 0177): a server whose router still answers keeps
 //! serving them; one whose router was not reached has had them started on the team's other servers by the failover
 //! pass, or keeps them placed on it while no other server takes them, and the entry says why it was not reached.
+//!
+//! Alert mails wait for sustained quiet and respect planned upgrades, flap cooldown and edge coalescing (decision
+//! 0196): the activity log still marks offline after a minute.
 
 use weft_domain::failover::Unanswered;
 use weft_domain::{
@@ -13,9 +16,11 @@ use weft_domain::{
     went_offline,
 };
 use weft_ports::{
-    ActivityStore, ActivityStoreError, AlertStore, Clock, ServerStore, ServerStoreError, UptimeProbe,
+    ActivityStore, ActivityStoreError, AlertStore, Clock, EdgeStore, RolloutStore, ServerStore,
+    ServerStoreError, UptimeProbe,
 };
 
+use crate::connection_alerts::{self, ConnectionAlertError};
 use crate::failover::ask_router;
 
 /// Who an offline server's entry in the activity log is from.
@@ -39,6 +44,12 @@ impl From<ActivityStoreError> for OfflineError {
     }
 }
 
+impl From<ConnectionAlertError> for OfflineError {
+    fn from(error: ConnectionAlertError) -> Self {
+        Self::Unavailable(error.to_string())
+    }
+}
+
 /// What a team was told of one of its servers, as its activity log has it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Told {
@@ -48,16 +59,23 @@ pub struct Told {
 }
 
 #[derive(Debug)]
-pub struct Offline<'a, S, A, U: ?Sized, C: ?Sized> {
+pub struct Offline<'a, S, A, U: ?Sized, C: ?Sized, R: ?Sized> {
     pub servers: &'a S,
     pub activity: &'a A,
     /// What asks an offline server's router from outside, as the failover pass asks it.
     pub probe: &'a U,
     pub clock: &'a C,
+    /// The agent rollout: a server that took a release recently is under planned maintenance (decision 0196).
+    pub rollouts: &'a R,
 }
 
-impl<S: ServerStore, A: ActivityStore + AlertStore, U: UptimeProbe + ?Sized, C: Clock + ?Sized>
-    Offline<'_, S, A, U, C>
+impl<S, A, U, C, R> Offline<'_, S, A, U, C, R>
+where
+    S: ServerStore + EdgeStore,
+    A: ActivityStore + AlertStore,
+    U: UptimeProbe + ?Sized,
+    C: Clock + ?Sized,
+    R: RolloutStore + ?Sized,
 {
     /// One look at every server that is not retired: what each team was told, as written to its activity log.
     pub async fn look(&self) -> Result<Vec<Told>, OfflineError> {
@@ -66,7 +84,6 @@ impl<S: ServerStore, A: ActivityStore + AlertStore, U: UptimeProbe + ?Sized, C: 
         for server in self.servers.fleet(Timestamp::from_millis(0)).await? {
             let Some(tell) = server.to_tell(now) else { continue };
             if let Some(entry) = self.tell(&server, tell, now).await? {
-                self.activity.record_alert(entry.clone()).await.map_err(ActivityStoreError::from)?;
                 told.push(Told { server: server.id, tell, entry });
             }
         }
@@ -74,7 +91,8 @@ impl<S: ServerStore, A: ActivityStore + AlertStore, U: UptimeProbe + ?Sized, C: 
     }
 
     /// What `server`'s team is told now, if the store makes the change: none when nothing changed, or another
-    /// control plane told them first.
+    /// control plane told them first. The activity log is written at once; the alert mail is deferred or skipped
+    /// per decision 0196.
     async fn tell(
         &self,
         server: &ServerRecord,
@@ -82,28 +100,47 @@ impl<S: ServerStore, A: ActivityStore + AlertStore, U: UptimeProbe + ?Sized, C: 
         now: Timestamp,
     ) -> Result<Option<Activity>, OfflineError> {
         let cutoff = now.minus(OFFLINE_AFTER);
-        let words = match tell {
+        match tell {
             Tell::WentOffline => {
                 let apps = self.apps_of(server).await?;
-                self.servers
-                    .went_offline(&server.id, cutoff)
-                    .await?
-                    .map(|last| went_offline(&server.id, last, now, apps))
+                let Some(last) = self.servers.went_offline(&server.id, cutoff).await? else {
+                    return Ok(None);
+                };
+                let (what, why) = went_offline(&server.id, last, now, apps);
+                let entry = activity(server, now, what, why);
+                self.activity.record(entry.clone()).await?;
+                connection_alerts::enqueue_offline(
+                    self.activity,
+                    self.servers,
+                    self.rollouts,
+                    server,
+                    &entry,
+                    last,
+                    now,
+                )
+                .await?;
+                Ok(Some(entry))
             }
-            Tell::CameBack => self
-                .servers
-                .came_back(&server.id, cutoff)
-                .await?
-                .map(|since| came_back(&server.id, since, now)),
-        };
-        Ok(words.map(|(what, why)| Activity {
-            team: server.team.clone(),
-            at: now,
-            by: WATCHER.to_owned(),
-            what,
-            why,
-            done: true,
-        }))
+            Tell::CameBack => {
+                let Some(since) = self.servers.came_back(&server.id, cutoff).await? else {
+                    return Ok(None);
+                };
+                let (what, why) = came_back(&server.id, since, now);
+                let entry = activity(server, now, what, why);
+                self.activity.record(entry.clone()).await?;
+                connection_alerts::enqueue_recovery(
+                    self.activity,
+                    self.servers,
+                    self.rollouts,
+                    server,
+                    &entry,
+                    since,
+                    now,
+                )
+                .await?;
+                Ok(Some(entry))
+            }
+        }
     }
 
     /// What became of `server`'s apps, now that it is offline: read before its team is told, so that what the entry
@@ -112,6 +149,10 @@ impl<S: ServerStore, A: ActivityStore + AlertStore, U: UptimeProbe + ?Sized, C: 
         let Err(unanswered) = ask_router(self.probe, server).await else { return Ok(OfflineApps::Serving) };
         Ok(not_reached(&self.servers.placements().await?, &server.id, unanswered))
     }
+}
+
+fn activity(server: &ServerRecord, now: Timestamp, what: String, why: String) -> Activity {
+    Activity { team: server.team.clone(), at: now, by: WATCHER.to_owned(), what, why, done: true }
 }
 
 /// What became of the apps of `server`, its router not reached for `unanswered`: waiting on it while `placements`

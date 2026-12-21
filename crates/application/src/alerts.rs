@@ -6,6 +6,7 @@ use std::time::Duration;
 use weft_domain::{
     ALERT_LEASE, ALERTS_PER_HOUR, Alert, AlertAddress, AlertEnd, CONFIRM_WITHIN, EmailAddress,
     EmailAddressError, GIVE_UP_AFTER, MOST_ALERT_ADDRESSES, TeamId, Timestamp, alert_mail, confirmation_mail,
+    incident_server, is_connection_incident, server_incident_key,
 };
 use weft_ports::{AddedAddress, AlertStore, AlertStoreError, Clock, Mailer, MailerError, Tokens};
 
@@ -188,12 +189,25 @@ where
             }
         }
         Ok(Some(match failed {
-            None => AlertEnd::Sent,
+            None => {
+                self.note_connection_incident(alert, claimed_at).await?;
+                AlertEnd::Sent
+            }
             Some(error) => {
                 delivered.retrying.push(format!("{}: {error}", alert.entry.what));
                 AlertEnd::after_failure(raised, alert.tries, self.clock.now())
             }
         }))
+    }
+
+    /// Starts the flap cooldown once a connection incident has been mailed (decision 0196).
+    async fn note_connection_incident(&self, alert: &Alert, at: Timestamp) -> Result<(), AlertsError> {
+        if !is_connection_incident(&alert.entry.what) {
+            return Ok(());
+        }
+        let Some(server) = incident_server(&alert.entry.what) else { return Ok(()) };
+        self.store.note_incident(&alert.entry.team, &server_incident_key(&server), at).await?;
+        Ok(())
     }
 }
 

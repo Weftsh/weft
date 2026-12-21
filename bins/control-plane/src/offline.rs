@@ -21,11 +21,18 @@ pub const SERVER_OFFLINE: &str = "server_offline";
 pub const SERVER_BACK: &str = "server_back";
 
 /// The offline use case over this control plane's stores, asking routers through `U`.
-pub type OfflineOf<'a, S, U> = Offline<'a, <S as Stores>::Servers, <S as Stores>::Activity, U, dyn Clock>;
+pub type OfflineOf<'a, S, U> =
+    Offline<'a, <S as Stores>::Servers, <S as Stores>::Activity, U, dyn Clock, <S as Stores>::Rollouts>;
 
 impl<S: Stores> AppState<S> {
     pub fn offline<'a, U: UptimeProbe>(&'a self, probe: &'a U) -> OfflineOf<'a, S, U> {
-        Offline { servers: &*self.servers, activity: &*self.activity, probe, clock: &*self.clock }
+        Offline {
+            servers: &*self.servers,
+            activity: &*self.activity,
+            probe,
+            clock: &*self.clock,
+            rollouts: &*self.rollouts,
+        }
     }
 }
 

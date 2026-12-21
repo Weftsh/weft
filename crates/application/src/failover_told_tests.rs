@@ -30,6 +30,7 @@ impl World {
             activity: &self.activity,
             probe: &self.routers,
             clock: &self.clock,
+            rollouts: &self.rollouts,
         };
         block_on(offline.look()).unwrap().into_iter().map(|told| told.entry.what).collect()
     }
@@ -51,7 +52,8 @@ fn tells_the_team_a_failed_server_went_offline_once_and_back_once_it_calls() {
     world.later(10, &[("srv_a", Some("203.0.113.1")), ("srv_b", Some("198.51.100.2"))]);
     assert_eq!(world.look(), ["srv_a is back online after 1 minute"]);
     assert!(world.look().is_empty(), "back once");
-    assert_eq!(world.alerts(), [GONE, "srv_a is back online after 1 minute"], "both mailed");
+    // Offline was still inside the mail debounce when the server came back: nothing is mailed (decision 0196).
+    assert_eq!(world.alerts(), [] as [String; 0], "recovered inside the debounce: no mails");
 }
 
 #[test]
