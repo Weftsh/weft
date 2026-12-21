@@ -309,6 +309,14 @@ fn runs_the_contracts_tests_when_the_openapi_document_changes() {
 }
 
 #[test]
+fn runs_the_contracts_tests_when_the_site_marketplace_catalog_changes() {
+    let mut packages = workspace();
+    packages.push(package("weft-contracts", "crates/contracts", &[("weft-domain", DepKind::Normal)]));
+    let plan = plan_for(&files(&["web/site/src/data/marketplace-catalog.json"]), &packages);
+    assert_eq!(plan.rust, crates(&["weft-contracts"]), "a test holds the site catalog to the domain");
+}
+
+#[test]
 fn runs_the_features_when_the_app_sdks_sources_change() {
     let mut packages = workspace();
     packages.push(package("weft-features", "crates/features", &[]));

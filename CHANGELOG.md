@@ -13,6 +13,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   dashboard, and BYO-S3 backup **config** contracts. Coming Soon entries (auth, cache, object storage,
   billing, **Svix** for webhooks, analytics, errors/uptime, search, jobs, realtime utilities, and
   self-hosted Actions runners) are listed for the roadmap and cannot be provisioned yet (decision 0214).
+- Public SEO landing page at **weft.sh/marketplace**: every catalog app rendered from the same domain
+  catalog (held JSON, drift-checked in CI), with search, category filter, and deploy CTAs.
 
 ### Docs
 

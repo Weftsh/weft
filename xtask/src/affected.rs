@@ -85,7 +85,7 @@ const DASHBOARD_INPUTS: [&str; 11] = [
 ];
 
 /// Directories some crate reads (at compile time or when it runs) without them being inside the crate.
-const READ_BY: [(&str, &str); 12] = [
+const READ_BY: [(&str, &str); 13] = [
     ("specs/tla/", "weft-domain"),
     ("specs/features/", "weft-features"),
     ("skills/", "weft-cli"),
@@ -94,6 +94,8 @@ const READ_BY: [(&str, &str); 12] = [
     ("install/", "weft-cli"),
     ("web/sdk/src/operations.ts", "weft-contracts"),
     ("docs/openapi.json", "weft-contracts"),
+    // Marketing /marketplace is held to the domain catalog (decision 0208).
+    ("web/site/src/data/marketplace-catalog.json", "weft-contracts"),
     // The app SDK's scenarios run an app with the package's own files beside it.
     ("web/app-sdk/src/", "weft-features"),
     // The upgrade scenario's steps are the ones the upgrade test says hold (decision 0116).

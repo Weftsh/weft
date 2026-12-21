@@ -3,6 +3,7 @@ import { STARTER_PAGE } from "./content-starter";
 // Every word the site says, in one place, from the PRD's "Marketing site" section and the mockups canvas
 // (Marketing site page). One call to action, the same words everywhere: change it here, nowhere else.
 
+import { MARKETPLACE_PAGE } from "./content-marketplace";
 import { TOOL_PAGES } from "./content-tools";
 
 /** The one primary call to action. */
@@ -82,10 +83,12 @@ export const PAGES = {
       "Seven read-only file probes on your Linux host: OS updates, unattended-upgrades, reboot-required, SSH, firewall, TLS expiry, and Weft version drift.",
   },
   starter: STARTER_PAGE,
+  marketplace: MARKETPLACE_PAGE,
 } satisfies Record<string, Page>;
 
 export const NAV = [
   { label: "Pricing", href: PAGES.pricing.path },
+  { label: "Marketplace", href: PAGES.marketplace.path },
   { label: "Move from Vercel", href: PAGES.move.path },
   { label: "Starter", href: PAGES.starter.path },
   { label: "Server hygiene", href: PAGES.hygiene.path },
@@ -97,6 +100,7 @@ export const NAV = [
 export { TOOLS } from "./content-tools";
 export { DOCS } from "./content-docs";
 export { STARTER, STARTER_DOCS, STARTER_PAGE, STARTER_REPO } from "./content-starter";
+export { MARKETPLACE_PAGE } from "./content-marketplace";
 
 export const HOME = {
   badge: "Open code · Runs on any cloud",

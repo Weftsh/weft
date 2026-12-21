@@ -1,0 +1,419 @@
+{
+  "apps": [
+    {
+      "backup": {
+        "byo_s3": true,
+        "restore": true,
+        "scheduled": true
+      },
+      "category": "database",
+      "category_label": "Database",
+      "config": [
+        {
+          "default": "neondb",
+          "key": "database",
+          "required": false,
+          "summary": "Database name created on first start"
+        }
+      ],
+      "exports": [
+        {
+          "name": "DATABASE_URL",
+          "summary": "Postgres connection URL for the linked project"
+        }
+      ],
+      "highlights": [
+        "BYO-S3 backup & one-click restore",
+        "Scheduled backups to your bucket",
+        "Auto-wires DATABASE_URL"
+      ],
+      "id": "neon",
+      "name": "Self-Hosted Neon",
+      "provision": "weft marketplace provision neon <name>",
+      "recommended": true,
+      "status": "available",
+      "status_label": "Available",
+      "summary": "Postgres on your server with auto-wired DATABASE_URL and BYO-S3 backup & one-click restore"
+    },
+    {
+      "backup": {
+        "byo_s3": false,
+        "restore": false,
+        "scheduled": false
+      },
+      "category": "auth",
+      "category_label": "Auth",
+      "config": [],
+      "exports": [],
+      "highlights": [],
+      "id": "logto",
+      "name": "Logto",
+      "provision": "",
+      "recommended": false,
+      "status": "coming_soon",
+      "status_label": "Coming soon",
+      "summary": "Open-code auth and user management"
+    },
+    {
+      "backup": {
+        "byo_s3": false,
+        "restore": false,
+        "scheduled": false
+      },
+      "category": "auth",
+      "category_label": "Auth",
+      "config": [],
+      "exports": [],
+      "highlights": [],
+      "id": "authentik",
+      "name": "Authentik",
+      "provision": "",
+      "recommended": false,
+      "status": "coming_soon",
+      "status_label": "Coming soon",
+      "summary": "Identity provider and SSO"
+    },
+    {
+      "backup": {
+        "byo_s3": false,
+        "restore": false,
+        "scheduled": false
+      },
+      "category": "cache_queues",
+      "category_label": "Cache & Queues",
+      "config": [],
+      "exports": [],
+      "highlights": [],
+      "id": "valkey",
+      "name": "Valkey",
+      "provision": "",
+      "recommended": true,
+      "status": "coming_soon",
+      "status_label": "Coming soon",
+      "summary": "In-memory cache and queues (Redis-compatible)"
+    },
+    {
+      "backup": {
+        "byo_s3": false,
+        "restore": false,
+        "scheduled": false
+      },
+      "category": "object_storage",
+      "category_label": "Object Storage",
+      "config": [],
+      "exports": [],
+      "highlights": [],
+      "id": "garage",
+      "name": "Garage",
+      "provision": "",
+      "recommended": false,
+      "status": "coming_soon",
+      "status_label": "Coming soon",
+      "summary": "S3-compatible object storage across your servers"
+    },
+    {
+      "backup": {
+        "byo_s3": false,
+        "restore": false,
+        "scheduled": false
+      },
+      "category": "object_storage",
+      "category_label": "Object Storage",
+      "config": [],
+      "exports": [],
+      "highlights": [],
+      "id": "seaweedfs",
+      "name": "SeaweedFS",
+      "provision": "",
+      "recommended": false,
+      "status": "coming_soon",
+      "status_label": "Coming soon",
+      "summary": "Distributed object and file storage"
+    },
+    {
+      "backup": {
+        "byo_s3": false,
+        "restore": false,
+        "scheduled": false
+      },
+      "category": "billing",
+      "category_label": "Billing",
+      "config": [],
+      "exports": [],
+      "highlights": [],
+      "id": "lago",
+      "name": "Lago",
+      "provision": "",
+      "recommended": false,
+      "status": "coming_soon",
+      "status_label": "Coming soon",
+      "summary": "Usage-based billing and metering"
+    },
+    {
+      "backup": {
+        "byo_s3": false,
+        "restore": false,
+        "scheduled": false
+      },
+      "category": "webhooks",
+      "category_label": "Webhooks",
+      "config": [],
+      "exports": [],
+      "highlights": [],
+      "id": "svix",
+      "name": "Svix",
+      "provision": "",
+      "recommended": true,
+      "status": "coming_soon",
+      "status_label": "Coming soon",
+      "summary": "Webhooks as a service: deliver, retry, and verify outbound events"
+    },
+    {
+      "backup": {
+        "byo_s3": false,
+        "restore": false,
+        "scheduled": false
+      },
+      "category": "analytics",
+      "category_label": "Analytics",
+      "config": [],
+      "exports": [],
+      "highlights": [],
+      "id": "umami",
+      "name": "Umami",
+      "provision": "",
+      "recommended": false,
+      "status": "coming_soon",
+      "status_label": "Coming soon",
+      "summary": "Privacy-friendly web analytics"
+    },
+    {
+      "backup": {
+        "byo_s3": false,
+        "restore": false,
+        "scheduled": false
+      },
+      "category": "analytics",
+      "category_label": "Analytics",
+      "config": [],
+      "exports": [],
+      "highlights": [],
+      "id": "plausible-ce",
+      "name": "Plausible CE",
+      "provision": "",
+      "recommended": false,
+      "status": "coming_soon",
+      "status_label": "Coming soon",
+      "summary": "Community Edition web analytics"
+    },
+    {
+      "backup": {
+        "byo_s3": false,
+        "restore": false,
+        "scheduled": false
+      },
+      "category": "errors_uptime",
+      "category_label": "Errors & Uptime",
+      "config": [],
+      "exports": [],
+      "highlights": [],
+      "id": "glitchtip",
+      "name": "GlitchTip",
+      "provision": "",
+      "recommended": false,
+      "status": "coming_soon",
+      "status_label": "Coming soon",
+      "summary": "Error tracking (Sentry-compatible)"
+    },
+    {
+      "backup": {
+        "byo_s3": false,
+        "restore": false,
+        "scheduled": false
+      },
+      "category": "errors_uptime",
+      "category_label": "Errors & Uptime",
+      "config": [],
+      "exports": [],
+      "highlights": [],
+      "id": "uptime-kuma",
+      "name": "Uptime Kuma",
+      "provision": "",
+      "recommended": false,
+      "status": "coming_soon",
+      "status_label": "Coming soon",
+      "summary": "Uptime monitoring and status pages"
+    },
+    {
+      "backup": {
+        "byo_s3": false,
+        "restore": false,
+        "scheduled": false
+      },
+      "category": "search",
+      "category_label": "Search",
+      "config": [],
+      "exports": [],
+      "highlights": [],
+      "id": "meilisearch",
+      "name": "Meilisearch",
+      "provision": "",
+      "recommended": false,
+      "status": "coming_soon",
+      "status_label": "Coming soon",
+      "summary": "Typo-tolerant full-text search"
+    },
+    {
+      "backup": {
+        "byo_s3": false,
+        "restore": false,
+        "scheduled": false
+      },
+      "category": "search",
+      "category_label": "Search",
+      "config": [],
+      "exports": [],
+      "highlights": [],
+      "id": "typesense",
+      "name": "Typesense",
+      "provision": "",
+      "recommended": false,
+      "status": "coming_soon",
+      "status_label": "Coming soon",
+      "summary": "Instant search engine"
+    },
+    {
+      "backup": {
+        "byo_s3": false,
+        "restore": false,
+        "scheduled": false
+      },
+      "category": "jobs_workflows",
+      "category_label": "Jobs & Workflows",
+      "config": [],
+      "exports": [],
+      "highlights": [],
+      "id": "n8n",
+      "name": "n8n",
+      "provision": "",
+      "recommended": false,
+      "status": "coming_soon",
+      "status_label": "Coming soon",
+      "summary": "Workflow automation"
+    },
+    {
+      "backup": {
+        "byo_s3": false,
+        "restore": false,
+        "scheduled": false
+      },
+      "category": "jobs_workflows",
+      "category_label": "Jobs & Workflows",
+      "config": [],
+      "exports": [],
+      "highlights": [],
+      "id": "inngest",
+      "name": "Inngest",
+      "provision": "",
+      "recommended": false,
+      "status": "coming_soon",
+      "status_label": "Coming soon",
+      "summary": "Event-driven background jobs and workflows"
+    },
+    {
+      "backup": {
+        "byo_s3": false,
+        "restore": false,
+        "scheduled": false
+      },
+      "category": "jobs_workflows",
+      "category_label": "Jobs & Workflows",
+      "config": [],
+      "exports": [],
+      "highlights": [],
+      "id": "trigger-dev",
+      "name": "Trigger.dev",
+      "provision": "",
+      "recommended": false,
+      "status": "coming_soon",
+      "status_label": "Coming soon",
+      "summary": "Background jobs for TypeScript apps"
+    },
+    {
+      "backup": {
+        "byo_s3": false,
+        "restore": false,
+        "scheduled": false
+      },
+      "category": "realtime_utilities",
+      "category_label": "Realtime & Utilities",
+      "config": [],
+      "exports": [],
+      "highlights": [],
+      "id": "soketi",
+      "name": "Soketi",
+      "provision": "",
+      "recommended": false,
+      "status": "coming_soon",
+      "status_label": "Coming soon",
+      "summary": "Self-hosted Pusher-compatible WebSockets"
+    },
+    {
+      "backup": {
+        "byo_s3": false,
+        "restore": false,
+        "scheduled": false
+      },
+      "category": "realtime_utilities",
+      "category_label": "Realtime & Utilities",
+      "config": [],
+      "exports": [],
+      "highlights": [],
+      "id": "listmonk",
+      "name": "Listmonk",
+      "provision": "",
+      "recommended": false,
+      "status": "coming_soon",
+      "status_label": "Coming soon",
+      "summary": "Newsletter and mailing lists"
+    },
+    {
+      "backup": {
+        "byo_s3": false,
+        "restore": false,
+        "scheduled": false
+      },
+      "category": "realtime_utilities",
+      "category_label": "Realtime & Utilities",
+      "config": [],
+      "exports": [],
+      "highlights": [],
+      "id": "gotenberg",
+      "name": "Gotenberg",
+      "provision": "",
+      "recommended": false,
+      "status": "coming_soon",
+      "status_label": "Coming soon",
+      "summary": "PDF and document conversion API"
+    },
+    {
+      "backup": {
+        "byo_s3": false,
+        "restore": false,
+        "scheduled": false
+      },
+      "category": "ci_runners",
+      "category_label": "CI Runners",
+      "config": [],
+      "exports": [],
+      "highlights": [],
+      "id": "actions-runner",
+      "name": "GitHub Actions runner",
+      "provision": "",
+      "recommended": false,
+      "status": "coming_soon",
+      "status_label": "Coming soon",
+      "summary": "Self-hosted runners for GitHub Actions on your Weft servers"
+    }
+  ]
+}

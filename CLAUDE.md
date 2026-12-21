@@ -19,6 +19,7 @@ cargo xtask map --write    # rewrite the crate map below from Cargo.toml descrip
 cargo run -p weft-cli -- reference > skills/weft/reference.md   # after changing an operation: a test holds it
 WEFT_WRITE=1 cargo nextest run -p weft-contracts typescript   # after changing an operation: web/sdk's list of them, held by a test
 WEFT_WRITE=1 cargo nextest run -p weft-contracts openapi   # after changing an operation or what one answers: docs/openapi.json, held by a test
+WEFT_WRITE=1 cargo nextest run -p weft-contracts site_marketplace   # after changing the marketplace catalog: web/site's held JSON for /marketplace
 cargo xtask specs          # TLC on every TLA+ model in specs/tla (needs Java 11+)
 cargo xtask coverage       # each gated crate's own tests measured against its layer's floor; name crates to measure only them
 cargo xtask mutants        # the domain's mutation score, held to 70% (hours: `--shard k/n` runs a part; decision 0114)
