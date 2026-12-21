@@ -17,7 +17,7 @@ use super::super::router;
 use super::super::tests::{TOKEN, authed, call, state};
 
 /// The webhook secret these tests sign with: made up, as Stripe's look.
-pub(super) const SECRET: &str = "whsec_test_test_test_test_test_test";
+pub(crate) const SECRET: &str = "whsec_test_test_test_test_test_test";
 
 /// The test clock's second: `ManualClock::at(1_000)`.
 const NOW: u64 = 1;
@@ -32,12 +32,12 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 /// `t=<at>,v1=<HMAC-SHA256 of <at>.<body> under secret>`.
-fn signature(secret: &str, at: u64, body: &str) -> String {
+pub(super) fn signature(secret: &str, at: u64, body: &str) -> String {
     let tag = HmacSha256::new(secret).sign(format!("{at}.{body}").as_bytes());
     format!("t={at},v1={}", hex(&tag))
 }
 
-async fn deliver(app: &Router, signature: Option<String>, body: &str) -> (StatusCode, Value) {
+pub(super) async fn deliver(app: &Router, signature: Option<String>, body: &str) -> (StatusCode, Value) {
     let mut request = Request::builder().method(Method::POST).uri("/v1/webhooks/stripe");
     if let Some(signature) = signature {
         request = request.header("stripe-signature", signature);

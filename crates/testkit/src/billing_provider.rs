@@ -117,6 +117,17 @@ pub async fn opens_the_portal_for_a_customer(host: &impl StripeHost) {
     assert!(url.starts_with("http"), "{url}");
 }
 
+pub async fn credits_a_customers_balance_idempotently(host: &impl StripeHost) {
+    let customer = host.ensure_customer(&team(), None).await.unwrap();
+    let first = host.credit_balance(&customer, 500, "ref_reward_1", "Weft referral").await.unwrap();
+    let again = host.credit_balance(&customer, 500, "ref_reward_1", "Weft referral").await.unwrap();
+    assert_eq!(first, again, "the same idempotency key credits once");
+    assert!(matches!(
+        host.credit_balance("cus_none", 500, "ref_x", "x").await,
+        Err(BillingError::NotFound(_))
+    ));
+}
+
 #[macro_export]
 macro_rules! billing_provider_contract {
     (async $make:expr, $run:path) => {
@@ -127,7 +138,8 @@ macro_rules! billing_provider_contract {
                 reads_the_plans_price, a_checkout_is_open_until_paid_and_names_its_team,
                 a_returning_team_keeps_its_customer, sets_the_quantity_and_answers_the_subscription_as_it_then_is,
                 reads_the_status_stripe_moved_a_subscription_to, a_cancelled_subscription_takes_no_new_quantity,
-                an_expired_session_has_no_link, has_nothing_by_an_id_it_never_gave, opens_the_portal_for_a_customer);
+                an_expired_session_has_no_link, has_nothing_by_an_id_it_never_gave, opens_the_portal_for_a_customer,
+                credits_a_customers_balance_idempotently);
         }
     };
     ($make:expr) => {
@@ -138,7 +150,8 @@ macro_rules! billing_provider_contract {
                 reads_the_plans_price, a_checkout_is_open_until_paid_and_names_its_team,
                 a_returning_team_keeps_its_customer, sets_the_quantity_and_answers_the_subscription_as_it_then_is,
                 reads_the_status_stripe_moved_a_subscription_to, a_cancelled_subscription_takes_no_new_quantity,
-                an_expired_session_has_no_link, has_nothing_by_an_id_it_never_gave, opens_the_portal_for_a_customer);
+                an_expired_session_has_no_link, has_nothing_by_an_id_it_never_gave, opens_the_portal_for_a_customer,
+                credits_a_customers_balance_idempotently);
         }
     };
 }

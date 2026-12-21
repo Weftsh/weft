@@ -415,6 +415,22 @@ Get a link to Stripe's billing portal, where the card is changed, invoices read 
 - MCP tool: `open_billing_portal`
 - Token: a person's or the operator's; never an agent token
 
+## `weft referrals`
+
+Show this member's referral link, how many people signed up with it, how many converted to a paid plan, and how many free months they have earned.
+
+- HTTP: `GET /v1/referrals`
+- MCP tool: `show_referrals`
+- Token: a person's or the operator's; never an agent token
+
+## `weft referrals copied`
+
+Record that this member copied their referral link (analytics).
+
+- HTTP: `POST /v1/referrals/copied`
+- MCP tool: `copied_referral_link`
+- Token: a person's or the operator's; never an agent token
+
 ## `weft edge`
 
 Show edge mode: the one address every app of the team answers at, and the servers that hold it.

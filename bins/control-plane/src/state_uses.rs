@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use weft_application::{
     Accounts, AgentUpdates, Allowances, Audited, Autoscaling, Builds, Bypass, Clouds, Connect, Deployments,
     DomainRecords, Domains as CustomDomains, EnvVars, Idempotency, Install, Logs, ProductionKeys, Projects,
-    Removal, Servers, ShareLinks, SshKey,
+    ReferralRewards, Referrals, Removal, Servers, ShareLinks, SshKey,
 };
 use weft_domain::{CloudKind, OurDomains, TeamId};
 use weft_ports::{Clock, Ids, MessageAuth, Sealer, SshKeys, Tokens};
@@ -28,6 +28,10 @@ pub(crate) type CustomDomainsOf<'a, S> = CustomDomains<
     dyn MessageAuth,
     dyn Clock,
 >;
+
+/// Awards a pending referral when Stripe reports a paid invoice (decision 0197).
+pub(crate) type ReferralRewardsOf<'a, S> =
+    ReferralRewards<'a, <S as Stores>::Referrals, <S as Stores>::Billing, crate::billing::Stripe, dyn Clock>;
 
 impl<S: Stores> AppState<S> {
     /// Whether this control plane offers its servers the previews wildcard (decision 0101): only once it publishes
@@ -144,6 +148,22 @@ impl<S: Stores> AppState<S> {
 
     pub fn production_keys(&self) -> ProductionKeys<'_, S::AppKeys, dyn Clock> {
         ProductionKeys { store: &self.production_keys, clock: &*self.clock }
+    }
+
+    /// Personal referral codes and attributed signups (decision 0197).
+    pub fn referrals(&self) -> Referrals<'_, S::Referrals, dyn Tokens, dyn Ids, dyn Clock> {
+        Referrals { store: &self.referrals, tokens: &*self.tokens, ids: &*self.ids, clock: &*self.clock }
+    }
+
+    /// Awards a pending referral when a Stripe invoice is paid (decision 0197).
+    pub fn referral_rewards(&self) -> Option<ReferralRewardsOf<'_, S>> {
+        let stripe = self.stripe.as_ref()?;
+        Some(ReferralRewards {
+            referrals: &self.referrals,
+            billing: &self.billing,
+            stripe: &stripe.stripe,
+            clock: &*self.clock,
+        })
     }
 
     pub fn logs(&self) -> Logs<'_, S::Logs> {

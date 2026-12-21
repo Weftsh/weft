@@ -39,6 +39,8 @@ const sessions = new Map();
 const subscriptions = new Map();
 const prorations = new Map();
 const customers = new Set();
+/** Idempotency key → balance transaction id (decision 0197). */
+const balanceCredits = new Map();
 let next = 1;
 let base = "";
 const id = (kind) => `${kind}_test_${next++}`;
@@ -109,9 +111,16 @@ async function pay(session) {
   subscriptions.set(subscription.id, subscription);
   prorations.set(subscription.id, []);
   Object.assign(session, { status: "complete", url: null, subscription: subscription.id, customer });
+  const amountPaid = session.x_promo?.coupon?.percent_off === 100 && session.x_promo?.coupon?.duration === "forever"
+    ? 0
+    : monthly(session.x_quantity);
+  const invoice = {
+    id: id("in"), object: "invoice", customer, amount_paid: amountPaid, subscription: subscription.id,
+  };
   const events = async () => {
     await deliver("customer.subscription.created", subscription);
     await deliver("checkout.session.completed", session);
+    await deliver("invoice.paid", invoice);
   };
   if (EVENTS_AFTER_MS > 0) setTimeout(events, EVENTS_AFTER_MS);
   else await events();
@@ -204,6 +213,30 @@ async function api(req, res, url) {
     const pid = id("bps");
     sessions.set(pid, { id: pid, portal: customer, return_url: asked.get("return_url") });
     return send(res, 200, { id: pid, object: "billing_portal.session", url: `${base}/p/session/${pid}` });
+  }
+  if (req.method === "POST" && path === "/v1/customers") {
+    const cid = id("cus");
+    customers.add(cid);
+    return send(res, 200, {
+      id: cid, object: "customer",
+      metadata: { weft_team: asked.get("metadata[weft_team]") ?? null },
+    });
+  }
+  const balance = path.match(/^\/v1\/customers\/(\w+)\/balance_transactions$/);
+  if (req.method === "POST" && balance) {
+    const customer = balance[1];
+    if (!customers.has(customer)) return missing(res, `customer: '${customer}'`);
+    const key = req.headers["idempotency-key"] ?? "";
+    if (key && balanceCredits.has(key)) {
+      return send(res, 200, { id: balanceCredits.get(key), object: "customer_balance_transaction", customer });
+    }
+    const tx = id("cbt");
+    if (key) balanceCredits.set(key, tx);
+    return send(res, 200, {
+      id: tx, object: "customer_balance_transaction", customer,
+      amount: Number(asked.get("amount") ?? 0), currency: asked.get("currency") ?? "usd",
+      description: asked.get("description") ?? null,
+    });
   }
   return refuse(res, 404, `Unrecognized request URL (${req.method}: ${path})`);
 }

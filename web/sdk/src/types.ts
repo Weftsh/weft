@@ -7,6 +7,7 @@ import type { AccessAnswers } from "./access-types.ts";
 import type { AlertAddressAdded, AlertAddressRemoved, AlertAddressView } from "./alert-types.ts";
 import type { AppKeyAnswers } from "./app-key-types.ts";
 import type { BillingView, CheckoutLink, PortalLink } from "./billing-types.ts";
+import type { ReferralView } from "./referral-types.ts";
 import type { Domain, DomainTarget } from "./domain-types.ts";
 import type { EnvChanged, EnvVar } from "./env-types.ts";
 import type { GitHubRepositories } from "./github-types.ts";
@@ -381,6 +382,8 @@ interface Known extends AccessAnswers, AppKeyAnswers {
   "billing.show": BillingView;
   "billing.checkout": CheckoutLink;
   "billing.portal": PortalLink;
+  "referrals.show": ReferralView;
+  "referrals.copied": ReferralView;
   "networks.list": readonly Network[];
   "networks.show": Network;
   "networks.create": Network;

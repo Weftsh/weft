@@ -1,0 +1,48 @@
+Feature: Referrals
+  Every member gets a personal referral code and shareable link. A new signup that arrives with that code is
+  attributed once; the referrer earns one free month only when the referred team's first paid Stripe invoice
+  clears for more than $0. The card requirement on signup is never waived for a referral (decision 0197).
+
+  Background:
+    Given the control plane is running with GitHub sign-in, open to sign-up, billing through Stripe
+    And octocat ran `weft login` and signed in with GitHub in the browser
+
+  Scenario: A member gets a stable referral code and link
+    When I run `weft referrals` with their saved token
+    Then it prints a referral link at weft.sh/r/
+    And it prints "0 signed up"
+    And it prints "0 paid"
+    And it prints "0 free months"
+    When I run `weft referrals` with their saved token
+    Then it prints the same referral code as before
+
+  Scenario: An invalid referral code on signup is ignored
+    Given a new person signs up with referral code "notacode1"
+    When I run `weft referrals` with their saved token
+    Then it prints "0 signed up"
+
+  Scenario: Signing up with my own referral code does not attribute
+    Given I have my referral code
+    When I sign up again with that code
+    Then I still have 0 signed-up referrals
+
+  Scenario: A referred signup counts, and the first paid invoice credits the referrer once
+    Given a new person signs up with my referral code
+    When I run `weft referrals` with their saved token
+    Then it prints "1 signed up"
+    And it prints "0 paid"
+    When their first paid invoice clears for $5
+    And I run `weft referrals` with their saved token
+    Then it prints "1 paid"
+    And it prints "1 free months"
+    When their first paid invoice clears for $5 again
+    And I run `weft referrals` with their saved token
+    Then it prints "1 free months"
+
+  Scenario: A $0 invoice does not credit the referrer
+    Given a new person signs up with my referral code
+    When their first invoice clears for $0
+    And I run `weft referrals` with their saved token
+    Then it prints "1 signed up"
+    And it prints "0 paid"
+    And it prints "0 free months"

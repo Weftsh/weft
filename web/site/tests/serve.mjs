@@ -37,7 +37,15 @@ async function resolve(urlPath) {
 
 export function serve(port, { split = false } = {}) {
   const server = createServer(async (request, response) => {
-    const path = await resolve(new URL(request.url ?? "/", "http://site").pathname);
+    const asked = new URL(request.url ?? "/", "http://site");
+    // Referral short links (decision 0197): `/r/<code>` → `/?ref=<code>`, as `public/_redirects` does in production.
+    const referral = asked.pathname.match(/^\/r\/([a-z0-9]{8,12})\/?$/);
+    if (referral) {
+      response.writeHead(302, { location: `/?ref=${referral[1]}` });
+      response.end();
+      return;
+    }
+    const path = await resolve(asked.pathname);
     try {
       if (!path) throw new Error("not found");
       const body = await readFile(path);

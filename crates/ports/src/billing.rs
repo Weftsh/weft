@@ -105,6 +105,22 @@ pub trait BillingProvider: Send + Sync {
         customer: &str,
         return_url: &str,
     ) -> impl Future<Output = Result<String, BillingError>> + Send;
+
+    /// A Stripe customer for `team` when the referrer has none yet (decision 0197), with `weft_team` metadata.
+    fn ensure_customer(
+        &self,
+        team: &TeamId,
+        customer: Option<&str>,
+    ) -> impl Future<Output = Result<String, BillingError>> + Send;
+
+    /// Credits `customer`'s balance by `cents` (negative amount at Stripe) with `idempotency_key` (decision 0197).
+    fn credit_balance(
+        &self,
+        customer: &str,
+        cents: u64,
+        idempotency_key: &str,
+        description: &str,
+    ) -> impl Future<Output = Result<String, BillingError>> + Send;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -132,6 +148,12 @@ pub trait BillingStore: Send + Sync {
     ) -> impl Future<Output = Result<Option<TeamBilling>, BillingStoreError>> + Send;
 
     fn billings(&self) -> impl Future<Output = Result<Vec<TeamBilling>, BillingStoreError>> + Send;
+
+    /// The team whose Stripe customer is `customer`, if any (decision 0197: `invoice.paid` looks the team up).
+    fn billing_for_customer(
+        &self,
+        customer: &str,
+    ) -> impl Future<Output = Result<Option<TeamBilling>, BillingStoreError>> + Send;
 
     fn save_billing(
         &self,

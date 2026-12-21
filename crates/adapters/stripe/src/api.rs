@@ -29,6 +29,11 @@ impl std::fmt::Debug for Api {
 pub(crate) enum Call<'a> {
     Get(&'a [(&'a str, &'a str)]),
     Post(&'a [(&'a str, &'a str)]),
+    /// A POST with Stripe's `Idempotency-Key` (decision 0197: referral balance credits).
+    PostIdempotent {
+        form: &'a [(&'a str, &'a str)],
+        key: &'a str,
+    },
     Delete,
 }
 
@@ -63,6 +68,13 @@ impl Api {
                 .post(&url)
                 .header("authorization", &auth)
                 .header("stripe-version", API_VERSION)
+                .send_form(form.iter().copied()),
+            Call::PostIdempotent { form, key } => self
+                .http
+                .post(&url)
+                .header("authorization", &auth)
+                .header("stripe-version", API_VERSION)
+                .header("idempotency-key", key)
                 .send_form(form.iter().copied()),
             Call::Delete => self
                 .http

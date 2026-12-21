@@ -43,6 +43,7 @@ const SAYS: Partial<Record<OperationId, (p: Named) => string>> = {
   "edge.disable": () => "turned edge mode off",
   "billing.checkout": () => "opened a checkout for the plan",
   "billing.portal": () => "opened Stripe's billing portal",
+  "referrals.copied": () => "copied the team's referral link",
   "storage.connect": () => "connected the team's bucket",
   "storage.disconnect": () => "disconnected the team's bucket",
   "servers.label": (p) => `changed what ${p.id} takes`,

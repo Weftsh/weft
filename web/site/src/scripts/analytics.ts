@@ -31,6 +31,10 @@ declare global {
 
 const UTM = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"];
 const FIRST_TOUCH = "weft:first-touch";
+/** Cookie that keeps a referral code through signup and checkout (decision 0197). */
+const REF_COOKIE = "weft_ref";
+/** A personal referral code: 8–12 lowercase letters and digits (decision 0197). */
+const REF_CODE = /^[a-z0-9]{8,12}$/;
 /** A baked `PUBLIC_POSTHOG_KEY` must be a single `phc_` token; refuse shell noise or whitespace. */
 const POSTHOG_KEY_SHAPE = /^phc_[A-Za-z0-9]{40,}$/;
 
@@ -41,12 +45,46 @@ function usablePosthogKey(key: string): boolean {
   return POSTHOG_KEY_SHAPE.test(key);
 }
 
+function isReferralCode(value: string): boolean {
+  return REF_CODE.test(value);
+}
+
+function readCookie(name: string): string | undefined {
+  const prefix = `${name}=`;
+  for (const part of document.cookie.split(";")) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(prefix)) {
+      try {
+        return decodeURIComponent(trimmed.slice(prefix.length));
+      } catch {
+        return trimmed.slice(prefix.length);
+      }
+    }
+  }
+  return undefined;
+}
+
+function writeCookie(name: string, value: string): void {
+  document.cookie = `${name}=${encodeURIComponent(value)};path=/;max-age=${60 * 60 * 24 * 90};samesite=lax`;
+}
+
 function track(event: string, properties: Properties): void {
   events.push({ event, properties });
   analytics?.capture(event, properties);
 }
 
-/** The first UTM parameters and outside referrer seen this session; a later visit's own UTM wins. */
+/** A referral code from the URL, cookie, or stored first-touch (never an HTTP referrer URL). */
+function referralCode(here: URLSearchParams, stored: Properties): string | undefined {
+  const fromUrl = here.get("ref");
+  if (fromUrl && isReferralCode(fromUrl)) return fromUrl;
+  const fromCookie = readCookie(REF_COOKIE);
+  if (fromCookie && isReferralCode(fromCookie)) return fromCookie;
+  if (stored.ref && isReferralCode(stored.ref)) return stored.ref;
+  return undefined;
+}
+
+/** The first UTM parameters and outside referrer seen this session; a later visit's own UTM wins.
+ *  A referral code in `?ref=` (decision 0197) wins over an HTTP referrer and is kept in `weft_ref`. */
 function firstTouch(): Properties {
   const here = new URLSearchParams(location.search);
   const fresh: Properties = {};
@@ -60,11 +98,26 @@ function firstTouch(): Properties {
   } catch {
     stored = {};
   }
+  const code = referralCode(here, stored);
   const outside = document.referrer && new URL(document.referrer).host !== location.host;
-  if (Object.keys(fresh).length === 0 && Object.keys(stored).length > 0) return stored;
-  const touch: Properties = { ...fresh };
-  if (outside) touch.ref = document.referrer;
-  else if (stored.ref) touch.ref = stored.ref;
+  let touch: Properties;
+  if (Object.keys(fresh).length === 0 && Object.keys(stored).length > 0 && !code) {
+    touch = { ...stored };
+  } else {
+    touch = { ...stored, ...fresh };
+    if (code) {
+      touch.ref = code;
+      writeCookie(REF_COOKIE, code);
+    } else if (outside) {
+      touch.ref = document.referrer;
+    } else if (stored.ref) {
+      touch.ref = stored.ref;
+    }
+  }
+  if (code) {
+    touch.ref = code;
+    writeCookie(REF_COOKIE, code);
+  }
   try {
     sessionStorage.setItem(FIRST_TOUCH, JSON.stringify(touch));
   } catch {

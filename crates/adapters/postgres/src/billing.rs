@@ -97,6 +97,16 @@ impl BillingStore for PgStores {
         rows.into_iter().map(billing).collect()
     }
 
+    async fn billing_for_customer(&self, customer: &str) -> Result<Option<TeamBilling>, BillingStoreError> {
+        let row: Option<BillingRow> =
+            sqlx::query_as(concat!("SELECT ", billing_columns!(), " FROM billing WHERE customer = $1"))
+                .bind(customer)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(unavailable)?;
+        row.map(billing).transpose()
+    }
+
     async fn save_billing(&self, b: &TeamBilling) -> Result<(), BillingStoreError> {
         sqlx::query(concat!(
             "INSERT INTO billing (",

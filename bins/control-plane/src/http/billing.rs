@@ -165,6 +165,12 @@ struct EventData {
 struct EventObject {
     id: String,
     object: String,
+    /// On an invoice: the Stripe customer who was charged (decision 0197).
+    #[serde(default)]
+    customer: Option<String>,
+    /// On an invoice: cents collected; `$0` never awards a referral (decision 0197).
+    #[serde(default)]
+    amount_paid: Option<i64>,
 }
 
 pub(super) async fn deliver<S: Stores>(
@@ -184,7 +190,14 @@ pub(super) async fn deliver<S: Stores>(
     }
     let event: Event = serde_json::from_slice(&body)
         .map_err(|e| Failure::new(ErrorCode::InvalidInput, format!("not an event Stripe sends: {e}")))?;
-    let EventObject { id, object } = event.data.object;
+    let EventObject { id, object, customer, amount_paid } = event.data.object;
+    // Only a paid invoice may credit a referrer; other invoice events are acknowledged and ignored.
+    if object == "invoice" {
+        if event.kind != "invoice.paid" {
+            return Ok((StatusCode::OK, Json(json!({ "ignored": event.kind }))));
+        }
+        return award_referral(&state, customer.as_deref(), amount_paid.unwrap_or(0), &event.kind).await;
+    }
     let prompt = match object.as_str() {
         "checkout.session" => Prompt::Session(id),
         "subscription" => Prompt::Subscription(id),
@@ -197,6 +210,45 @@ pub(super) async fn deliver<S: Stores>(
     };
     state.capture_plan(&kept.billing.team, kept.moved);
     Ok((StatusCode::OK, Json(json!({ "standing": kept.billing.standing.as_str() }))))
+}
+
+/// Credits the referrer when a referred team's invoice paid more than $0 (decision 0197).
+async fn award_referral<S: Stores>(
+    state: &AppState<S>,
+    customer: Option<&str>,
+    amount_paid: i64,
+    kind: &str,
+) -> Result<(StatusCode, Json<Value>), Failure> {
+    let Some(customer) = customer.filter(|c| !c.is_empty()) else {
+        return Ok((StatusCode::OK, Json(json!({ "ignored": kind }))));
+    };
+    let Some(rewards) = state.referral_rewards() else {
+        return Ok((StatusCode::OK, Json(json!({ "ignored": kind }))));
+    };
+    let awarded = rewards
+        .on_paid_invoice(customer, amount_paid)
+        .await
+        .map_err(|e| Failure::new(ErrorCode::Unavailable, e.to_string()))?;
+    let Some(awarded) = awarded else {
+        return Ok((StatusCode::OK, Json(json!({ "ignored": kind }))));
+    };
+    state.capture(
+        &awarded.referrer_team,
+        "referral_credit_awarded",
+        std::collections::BTreeMap::from([
+            ("referred_team".to_owned(), awarded.referred_team.to_string()),
+            ("amount_cents".to_owned(), awarded.amount_cents.to_string()),
+            ("stripe_balance_tx".to_owned(), awarded.stripe_balance_tx),
+        ]),
+    );
+    Ok((
+        StatusCode::OK,
+        Json(json!({
+            "credited": true,
+            "referrer_team": awarded.referrer_team.to_string(),
+            "amount_cents": awarded.amount_cents,
+        })),
+    ))
 }
 
 /// Whether `header` signs `body` under `auth`, within `TOLERANCE_SECONDS` of `now`: any of its `v1` may match.
@@ -220,7 +272,7 @@ fn signed(auth: &dyn MessageAuth, header: &str, body: &[u8], now: Timestamp) -> 
 
 #[cfg(test)]
 #[path = "billing_tests.rs"]
-mod tests;
+pub(super) mod tests;
 
 #[cfg(test)]
 #[path = "billing_gates_tests.rs"]

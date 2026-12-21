@@ -35,6 +35,7 @@ mod networks;
 mod pool;
 mod project_deletion;
 mod projects;
+mod referrals;
 mod rollouts;
 mod sealed;
 mod server_rows;

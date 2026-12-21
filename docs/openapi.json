@@ -2465,6 +2465,45 @@
         ],
         "type": "object"
       },
+      "ReferralView": {
+        "description": "`referrals.show`'s answer: the person's code, share link, and counts.",
+        "properties": {
+          "code": {
+            "description": "The person's stable referral code.",
+            "type": "string"
+          },
+          "converted": {
+            "description": "Those whose first paid invoice credited a free month.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "free_months": {
+            "description": "Free months earned (one per converted referral).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "link": {
+            "description": "`https://weft.sh/r/<code>`.",
+            "type": "string"
+          },
+          "signed_up": {
+            "description": "Signups attributed to this code.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "link",
+          "signed_up",
+          "converted",
+          "free_months"
+        ],
+        "type": "object"
+      },
       "ReportDismissed": {
         "description": "`abuse.dismiss`: the report closed with nothing done.",
         "properties": {
@@ -9581,6 +9620,86 @@
         "x-weft-cli": "weft uptime",
         "x-weft-mcp-tool": "get_uptime",
         "x-weft-token": "any that reaches the project, an agent token for its previews included"
+      }
+    },
+    "/v1/referrals": {
+      "get": {
+        "operationId": "referrals.show",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferralView"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Show this member's referral link, how many people signed up with it, how many converted to a paid plan, and how many free months they have earned",
+        "tags": [
+          "referrals"
+        ],
+        "x-weft-cli": "weft referrals",
+        "x-weft-mcp-tool": "show_referrals",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      }
+    },
+    "/v1/referrals/copied": {
+      "post": {
+        "operationId": "referrals.copied",
+        "parameters": [
+          {
+            "description": "The same key on a retry gets the first answer back, and the write happens once",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferralView"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Record that this member copied their referral link (analytics)",
+        "tags": [
+          "referrals"
+        ],
+        "x-weft-cli": "weft referrals copied",
+        "x-weft-mcp-tool": "copied_referral_link",
+        "x-weft-token": "a person's or the operator's; never an agent token"
       }
     },
     "/v1/secret-key": {

@@ -218,6 +218,8 @@ pub enum Command {
     Edge(EdgeArgs),
     /// The team's plan on a hosted control plane: where it stands, a link to pay, and Stripe's portal
     Billing(crate::billing::BillingArgs),
+    /// This member's referral link and free months earned
+    Referrals(crate::referrals::ReferralsArgs),
     /// What the platform did on its own, or would have done, and why: every autoscaling action
     Activity,
     /// The addresses the team's alerts are mailed to: a server offline or back, production down or back up
@@ -374,8 +376,7 @@ pub enum ProjectsCommand {
         /// The project's name
         name: String,
     },
-    /// Delete a project: its deployments, variables, domains and the rest go with it, its apps stop, and its servers
-    /// get their memory back. This cannot be undone
+    /// Delete a project and everything on it; cannot be undone
     Delete {
         /// The project's name
         name: String,

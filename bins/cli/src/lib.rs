@@ -42,6 +42,7 @@ mod output;
 mod project_commands;
 mod project_words;
 mod reference;
+mod referrals;
 mod running;
 mod runs;
 mod secret;
@@ -262,6 +263,7 @@ fn execute(
         Command::Storage(command) => storage::execute(&client, command, env, input),
         Command::Edge(args) => edge::execute(&client, args.command),
         Command::Billing(args) => billing::execute(&client, args.command),
+        Command::Referrals(args) => referrals::execute(&client, args.command.as_ref()),
         Command::Alerts(args) => alerts::execute(&client, args.command),
         Command::Activity => client.get("/v1/activity").map(Done::Activity),
         Command::Github(GithubCommand::Repos) => client.get("/v1/github/repositories").map(Done::GitHubRepos),

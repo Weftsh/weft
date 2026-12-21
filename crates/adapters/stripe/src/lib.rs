@@ -6,7 +6,7 @@ mod read;
 
 use std::sync::Arc;
 
-use weft_domain::PriceTiers;
+use weft_domain::{PriceTiers, TeamId};
 use weft_ports::{BillingError, BillingProvider, CheckoutSession, NewCheckout, Subscription};
 
 use api::{Api, Call, blocking};
@@ -168,12 +168,57 @@ impl BillingProvider for Stripe {
         })
         .await
     }
+
+    async fn ensure_customer(&self, team: &TeamId, customer: Option<&str>) -> Result<String, BillingError> {
+        if let Some(id) = customer.filter(|c| !c.is_empty()) {
+            return Ok(id.to_owned());
+        }
+        let team = team.as_str().to_owned();
+        self.call(move |api| {
+            let metadata = format!("metadata[{TEAM_KEY}]");
+            let form = [(metadata.as_str(), team.as_str())];
+            let made = api.call(Call::Post(&form), "/v1/customers", "customer")?;
+            made.get("id")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+                .ok_or_else(|| BillingError::Refused("Stripe gave no customer id".to_owned()))
+        })
+        .await
+    }
+
+    async fn credit_balance(
+        &self,
+        customer: &str,
+        cents: u64,
+        idempotency_key: &str,
+        description: &str,
+    ) -> Result<String, BillingError> {
+        let customer = segment(customer)?.to_owned();
+        let amount = (-(i64::try_from(cents).unwrap_or(i64::MAX))).to_string();
+        let idempotency_key = idempotency_key.to_owned();
+        let description = description.to_owned();
+        self.call(move |api| {
+            let path = format!("/v1/customers/{customer}/balance_transactions");
+            let form =
+                [("amount", amount.as_str()), ("currency", "usd"), ("description", description.as_str())];
+            let what = format!("customer {customer} balance");
+            let made = api.call(Call::PostIdempotent { form: &form, key: &idempotency_key }, &path, &what)?;
+            made.get("id")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+                .ok_or_else(|| BillingError::Refused("Stripe gave no balance transaction id".to_owned()))
+        })
+        .await
+    }
 }
 
 #[cfg(test)]
 #[cfg(feature = "stripe")]
 #[path = "account_tests.rs"]
 mod account_tests;
+#[cfg(test)]
+#[path = "adapter_tests.rs"]
+mod adapter_tests;
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
