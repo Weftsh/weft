@@ -90,7 +90,8 @@ test("the same thing done again and again in a row is one entry, counted", () =>
 });
 
 test("a path nobody can decode reads as it is written, and never throws", () => {
-  assert.equal(said("abuse.takedown /v1/abuse/takedowns/%FF (refused)"), "took %FF down");
+  const takedown = OPERATIONS["abuse.takedown"].path.replace(/\{\w+\}/, "%FF");
+  assert.equal(said(`abuse.takedown ${takedown} (refused)`), "took %FF down");
   const routes: Record<string, readonly [string, string, ...string[]]> = {
     ...ROUTES,
     ...OPERATOR_ROUTES,

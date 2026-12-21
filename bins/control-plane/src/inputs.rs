@@ -1,8 +1,9 @@
 //! What a request says for each input of the operation it asks for, read once, before anything judges it (decision
 //! 0030). The check on a token's scope and the handler behind it read the same request, so whatever one could take
 //! otherwise than the other is refused here, for every caller: a field or a query parameter the operation does not
-//! have, one sent where it is not read, one said twice, and a body that is no JSON object (serde fills a struct from a
-//! list as well, where no field can be found by its name), and a path whose escapes stand for nothing. What is left has one reading, which the check is given.
+//! have, one sent where it is not read, one said twice, a body that is no JSON object (serde fills a struct from a
+//! list as well, where no field can be found by its name), and a path whose escapes stand for nothing. What is left
+//! has one reading, which the check is given.
 
 use std::collections::BTreeMap;
 
