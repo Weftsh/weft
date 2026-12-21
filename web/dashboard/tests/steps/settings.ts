@@ -12,8 +12,7 @@ import { createBdd } from "playwright-bdd";
 import { asOperator, reveal, test } from "./fixtures.ts";
 
 /** Screenshots for visual checks: use tmpdir (Cursor VM artifact dirs fail with EACCES on CI). */
-const artifactsDir = () =>
-  process.env.WEFT_ARTIFACTS_DIR?.trim() || join(tmpdir(), "weft-dashboard-artifacts");
+const artifactsDir = () => process.env.WEFT_ARTIFACTS_DIR?.trim() || join(tmpdir(), "weft-dashboard-artifacts");
 
 const { Given, When, Then } = createBdd(test);
 
