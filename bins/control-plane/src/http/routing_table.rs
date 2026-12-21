@@ -276,8 +276,8 @@ fn on_domains(
 }
 
 /// The team's projects that have routes, with their ids: a project taken down has none, so no server serves or runs
-/// it (decision 0089).
-async fn routed_projects<S: Stores>(
+/// it, or delivers its jobs (decision 0089).
+pub(super) async fn routed_projects<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
 ) -> Result<(Vec<weft_domain::Project>, Vec<weft_domain::ProjectId>), Failure> {

@@ -143,3 +143,19 @@ async fn hands_another_teams_server_none_of_this_teams_jobs_whatever_it_is_named
         ServerKeys { auth: state.server_keys.as_ref() }.issue(&other, &ServerId::parse("srv_1").unwrap());
     assert_eq!(claim(&app, "srv_1", &key).await, json!([]), "a key of another team's, naming shop's server");
 }
+
+/// Nothing of a project taken down runs, so a job handed out would be refused by a router with no route for it, and die
+/// of it (decision 0089).
+#[tokio::test]
+async fn a_takedown_holds_a_projects_jobs_until_it_is_restored() {
+    const TAKEDOWN: &str = "/v1/abuse/takedowns/shop";
+    let (_, app, key, _) = queued().await;
+    let why = Some(json!({"reason": "a report"}));
+    let (status, down) = call(&app, Method::POST, TAKEDOWN, why, Some(TOKEN)).await;
+    assert_eq!(status, StatusCode::OK, "{down}");
+    assert_eq!(claim(&app, "srv_1", &key).await, json!([]), "shop is down");
+    let (status, up) = call(&app, Method::DELETE, TAKEDOWN, None, Some(TOKEN)).await;
+    assert_eq!(status, StatusCode::OK, "{up}");
+    let deliveries = claim(&app, "srv_1", &key).await;
+    assert_eq!((&deliveries[0]["path"], &deliveries[0]["attempt"]), (&json!("/api/email"), &json!(1)));
+}

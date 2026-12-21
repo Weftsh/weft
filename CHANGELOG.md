@@ -121,6 +121,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   control plane every few seconds reads its own team's alone (decision 0162).
 - A production spread across servers no longer stops for a moment on the server that takes over when its home fails
   just as that server asks for its routes (decision 0178).
+- A project taken down by mistake keeps its background jobs: they wait, with no attempt spent, and are delivered once it
+  is restored (decision 0089).
 
 ## 0.1.9 (2026-12-21)
 
