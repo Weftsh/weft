@@ -24,7 +24,7 @@ function Made({ name, made }: { name: string; made: BypassMade }) {
         what={`the bypass token for ${name}`}
       />
       <p className="text-xs text-muted-foreground">
-        <Words text="Send it in the `x-weft-protection-bypass` header; add `x-weft-set-bypass-cookie: true` to keep it in a browser." />
+        <Words text="Send it in the `x-weft-protection-bypass` header, to them alone. For a browser, send it once with `x-weft-set-bypass-cookie: true` and open pages with the cookie that comes back." />
       </p>
     </div>
   );

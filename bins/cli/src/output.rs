@@ -86,7 +86,8 @@ fn domains_and_bypass(done: &Done) -> String {
         Done::BypassCreated(project, created) => format!(
             "{}\nA bypass token for {project}'s {}, shown this once: keep it in your CI's secrets. It opens \
              them within seconds, once each server's router has it.\nSend it in the \
-             x-weft-protection-bypass header; add x-weft-set-bypass-cookie: true to keep it in a browser.\n  id    {}",
+             x-weft-protection-bypass header, to them alone. For a browser, send it once with \
+             x-weft-set-bypass-cookie: true and open pages with the cookie that comes back.\n  id    {}",
             created.token, created.scope, created.id
         ),
         Done::BypassList(project, list) if list.tokens.is_empty() => {
