@@ -11,6 +11,7 @@ use axum::extract::Request;
 use axum::http::HeaderValue;
 use axum::response::Response;
 use weft_adapter_crypto::ed25519_spki;
+use weft_contracts::LOCAL_KEY_HEADER;
 
 use crate::crossing::Hopped;
 use crate::firewall::Visitor;
@@ -48,9 +49,10 @@ pub(crate) async fn connect(
 }
 
 /// `request` for `host` sent on `connected` whole, with who sent it: in `HOP_VISITOR` and `HOP_PROTO` over the
-/// channel. Whatever the visitor wrote in those, or as a caller, is taken off first.
+/// channel. Whatever the visitor wrote in those, or as a caller, is taken off first; and a server's own key, which only
+/// that server's router reads, goes nowhere else.
 pub(crate) async fn send_on(connected: Connected, host: &str, mut request: Request) -> Response {
-    for name in [HOP_VISITOR, HOP_PROTO, HOP_CALLER] {
+    for name in [HOP_VISITOR, HOP_PROTO, HOP_CALLER, LOCAL_KEY_HEADER] {
         request.headers_mut().remove(name);
     }
     if connected.channel {
