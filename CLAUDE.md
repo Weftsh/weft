@@ -150,13 +150,14 @@ down gets paid for again.
 ### Known fixes
 
 - `weft link` (no project name) failed in this cloud sandbox with "`https://x-access-token:…@github.com/…` is not a
-  GitHub repository": git's `url.*.insteadOf` rewrites `https://github.com/` remotes with a token userinfo, and
-  `github_repo` only stripped the bare host. It now accepts HTTPS remotes with userinfo. A features scenario that
-  links from the checkout's remote fails with empty stdout and that stderr when the parser is wrong.
-- A router test (`a_request_let_go_as_the_app_wakes_finds_the_replica_another_is_reading`) failed when the before/after
-  replica strings had the same length (`…41000` / `…41001`) on a filesystem with 1-second mtimes: `Watched::fresh`
-  compares `(mtime, len)` and returned the held table without waiting on the read lock. Use unequal-length replica
-  strings (or bump mtime) so the second write is always a change.
+  GitHub repository": git's `url.*.insteadOf` makes `git remote get-url` print a token URL, and `github_repo` only
+  stripped the bare host. It reads `remote.origin.url` from config (the URL as stored), and still parses a userinfo
+  HTTPS remote if one is configured that way. A features scenario that links from the checkout's remote fails with
+  empty stdout and that stderr when the parser is wrong.
+- A router test (`a_request_let_go_as_the_app_wakes_finds_the_replica_another_is_reading`) kept the old replica: an
+  in-place `std::fs::write` of the same length left mtime unchanged on this filesystem, so `Watched` never re-read.
+  The stamp includes the inode (rename always changes it, as the agent writes), and the race test writes through
+  `whole::write`.
 - `fsl.software` is unreachable from the cloud sandbox: the FSL-1.1-ALv2 text comes from the npm package
   `spdx-license-list` (`licenses/FSL-1.1-ALv2.json`), which is how `LICENSE.md` was made.
 - cargo-deny 0.22 takes `--config` before the subcommand: `cargo deny --config .unslop/deny.toml check`.
@@ -613,13 +614,16 @@ down gets paid for again.
   started by hand on that commit passed in 14 minutes. A push that adds an operation leaves its guide's words to a push
   of its own when it can.
 - A run was cancelled at its ten-minute limit an eighth time (`827227b`), in the dashboard's gate: the commit changed
-  `xtask/src/site.rs`, so every crate's tests ran (327 s) and every web gate after them. A full run had taken 535 to
-  563 s in the week before, and this runner was a quarter slower throughout (clippy 51 s where it took 34, the site 84
-  where it took 71), so a run with every gate no longer fits ten minutes with any margin. A run with both Rust tests
-  and a browser gate now has nineteen minutes for its gates, as one started by hand has (`Plan::gate_minutes` in
-  `xtask/src/affected.rs`, read by `ci.yml`), and xtask's files that run only web gates are no longer a global input.
-  Compare a slow run with the last that passed step by step (`gh api repos/Weftsh/weft/actions/jobs/<id>/logs`) before
-  calling a change slow.
+ `xtask/src/site.rs`, so every crate's tests ran (327 s) and every web gate after them. A full run had taken 535 to
+ 563 s in the week before, and this runner was a quarter slower throughout (clippy 51 s where it took 34, the site 84
+ where it took 71), so a run with every gate no longer fits ten minutes with any margin. A run with both Rust tests
+ and a browser gate now has nineteen minutes for its gates, as one started by hand has (`Plan::gate_minutes` in
+ `xtask/src/affected.rs`, read by `ci.yml`), and xtask's files that run only web gates are no longer a global input.
+ Compare a slow run with the last that passed step by step (`gh api repos/Weftsh/weft/actions/jobs/<id>/logs`) before
+ calling a change slow.
+- The control plane's feedback tests failed under load (`left: 429, right: 204`): `FEEDBACK_SEEN` is one process-wide
+  minute counter, and the case that spends the quota raced the case that posts once. The feedback HTTP tests take turns
+  on a mutex and clear the quota first (`clear_feedback_quota` in `feedback.rs`).
 
 ## Map
 

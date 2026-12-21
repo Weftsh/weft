@@ -1,14 +1,14 @@
 "use client";
 
 // The metrics tab's two charts, one above the other on the same time axis (decision 0054): requests in each bar,
-// stacked by how they were answered, and the slowest answers' p95 in neutral ink, since latency has a scale of its
-// own and never shares an axis with a count. Pointing at a bar, in either, says what it counted on the line above;
-// until then that line is the newest bar with requests. The table below them is the same figures for a keyboard or
-// a screen reader.
+// stacked by how they were answered, and each bar's answer latency as a calm p50 → p95 range in neutral ink, since
+// latency has a scale of its own and never shares an axis with a count. Pointing at a bar, in either, says what it
+// counted on the line above; until then that line is the newest bar with requests.
 
 import { cx } from "@weft/ui";
 import { type ReactNode, useState } from "react";
 
+import { latencyRange } from "./metrics-bars.ts";
 import type { Period } from "./metrics-periods.ts";
 import { type Bar, count, latency, per as perBar, readout } from "./metrics-words.ts";
 
@@ -35,12 +35,16 @@ function Stack({ bar, most }: { bar: Bar; most: number }) {
   );
 }
 
-function Slowest({ bar, slowest }: { bar: Bar; slowest: number }) {
-  if (bar.p95 === undefined) return null;
+/** One bar's p50 → p95 band on the latency scale: typical speed at the bottom of the mark, slow tail at the top. */
+function Range({ bar, scale }: { bar: Bar; scale: number }) {
+  const range = latencyRange(bar.p50, bar.p95, scale);
+  if (!range) return null;
+  const height = Math.max((range.to - range.from) * 100, 0);
   return (
     <div
-      className="min-h-[2px] rounded-t-[4px] bg-muted-foreground"
-      style={{ height: `${(bar.p95 / slowest) * 100}%` }}
+      title={`p50 ${latency(bar.p50 ?? 0)} → p95 ${latency(bar.p95 ?? 0)}`}
+      className="absolute inset-x-0 min-h-[2px] rounded-[2px] bg-muted-foreground"
+      style={{ bottom: `${range.from * 100}%`, height: height === 0 ? undefined : `${height}%` }}
     />
   );
 }
@@ -79,7 +83,7 @@ function Plot({
           <div
             key={bar.at}
             onPointerEnter={() => onPoint(index)}
-            className={cx("flex min-w-0 flex-1 flex-col justify-end", index === shown && "bg-muted")}
+            className={cx("relative flex min-w-0 flex-1 flex-col justify-end", index === shown && "bg-muted")}
           >
             {column(bar)}
           </div>
@@ -124,15 +128,15 @@ export function Charts({ bars, period }: { bars: readonly Bar[]; period: Period 
         onPoint={setPointed}
         column={(b) => <Stack bar={b} most={most} />}
       />
-      <span className="text-sm font-semibold">Slowest answers (p95)</span>
+      <span className="text-sm font-semibold">Answer latency (p50 → p95)</span>
       <Plot
-        label={`The slowest answers in each bar over ${period.phrase}, at most ${latency(slowest)}`}
+        label={`Typical to slow answers in each bar over ${period.phrase}, at most ${latency(slowest)}`}
         scale={latency(slowest)}
         height="h-16"
         bars={bars}
         shown={shown}
         onPoint={setPointed}
-        column={(b) => <Slowest bar={b} slowest={slowest} />}
+        column={(b) => <Range bar={b} scale={slowest} />}
       />
       <div aria-hidden="true" className="flex justify-between text-xs tabular-nums text-muted-foreground">
         <span>{period.label} ago</span>

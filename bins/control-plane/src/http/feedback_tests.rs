@@ -2,11 +2,13 @@
 //! PostHog `weft_feedback_submitted` tagging (`product: weft`, `source: weft-frontend`, `surface: dashboard`).
 
 use std::collections::BTreeSet;
+use std::sync::LazyLock;
 
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
 use serde_json::json;
+use tokio::sync::Mutex;
 use tower::ServiceExt;
 use weft_adapter_fakes::RecordingAnalytics;
 use weft_domain::{Captured, GitHubLogin, GitHubUser, TeamId, Timestamp};
@@ -14,6 +16,9 @@ use weft_domain::{Captured, GitHubLogin, GitHubUser, TeamId, Timestamp};
 use super::*;
 use crate::http::router;
 use crate::http::tests::{TOKEN, state};
+
+/// The process-wide feedback quota is one counter: HTTP cases that post take turns so one cannot spend another's.
+static FEEDBACK_HTTP: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
 async fn captured(analytics: &RecordingAnalytics) -> Vec<Captured> {
     for _ in 0..50 {
@@ -51,6 +56,8 @@ async fn status(app: &Router, request: Request<Body>) -> StatusCode {
 
 #[tokio::test]
 async fn signed_in_member_feedback_forwards_to_posthog_with_weft_tags_and_no_pii() {
+    let _turn = FEEDBACK_HTTP.lock().await;
+    clear_feedback_quota();
     let analytics = RecordingAnalytics::default();
     let app_state = state().with_analytics(analytics.clone());
     let team = TeamId::first();
@@ -99,6 +106,8 @@ async fn signed_in_member_feedback_forwards_to_posthog_with_weft_tags_and_no_pii
 
 #[tokio::test]
 async fn rejects_cross_origin_unauthenticated_oversized_and_malformed_requests() {
+    let _turn = FEEDBACK_HTTP.lock().await;
+    clear_feedback_quota();
     let analytics = RecordingAnalytics::default();
     let app = router(state().with_analytics(analytics.clone()));
     let valid = json!({ "category": "idea", "message": "Add dark mode", "page": "/servers/" }).to_string();

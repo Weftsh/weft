@@ -14,3 +14,4 @@ export { SelectField, type SelectOption } from "./select.tsx";
 export { Command } from "./command.tsx";
 export { Words, withWords } from "./words.tsx";
 export { allowStep, bridgeToBrowserAgent } from "./agent.ts";
+export { Meter, MeterBlock, StackMeter, type MeterTone, type StackSegment } from "./meter.tsx";

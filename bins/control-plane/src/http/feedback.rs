@@ -53,9 +53,22 @@ impl PerMinute {
         }
         self.count.fetch_add(1, Ordering::Relaxed) < most
     }
+
+    /// Clears the minute's count so each feedback test starts from a free quota (tests share one process).
+    #[cfg(test)]
+    fn reset(&self) {
+        self.minute.store(0, Ordering::Relaxed);
+        self.count.store(0, Ordering::Relaxed);
+    }
 }
 
 static FEEDBACK_SEEN: PerMinute = PerMinute { minute: AtomicU32::new(0), count: AtomicU32::new(0) };
+
+/// Free the process-wide feedback quota before a test that posts, so parallel cases do not share a spent minute.
+#[cfg(test)]
+fn clear_feedback_quota() {
+    FEEDBACK_SEEN.reset();
+}
 
 fn cut(text: &str, most: usize) -> String {
     text.chars().take(most).collect()

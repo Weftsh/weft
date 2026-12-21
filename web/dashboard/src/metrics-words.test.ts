@@ -91,10 +91,20 @@ test("gathers a period's minutes into bars up to now, oldest first, empty where 
     answered: 2,
     clientErrors: 0,
     serverErrors: 0,
+    p50: 0,
     p95: 900,
   });
-  assert.deepEqual(hour[59], { at: TWO, requests: 5, answered: 2, clientErrors: 2, serverErrors: 1, p95: 4_000 });
+  assert.deepEqual(hour[59], {
+    at: TWO,
+    requests: 5,
+    answered: 2,
+    clientErrors: 2,
+    serverErrors: 1,
+    p50: 0,
+    p95: 4_000,
+  });
   assert.equal(hour[30]?.p95, undefined, "no requests, no latency");
+  assert.equal(hour[30]?.p50, undefined);
   assert.equal(
     hour.reduce((sum, bar) => sum + bar.requests, 0),
     7,
@@ -111,8 +121,8 @@ test("a bar of several minutes adds their counts and keeps the slowest p95", () 
   const six = bars(counted, periodOf("6"), TWO + 7 * MINUTE_MS);
   assert.equal(six.length, 72);
   assert.deepEqual(six.slice(-2), [
-    { at: TWO, requests: 4, answered: 3, clientErrors: 0, serverErrors: 1, p95: 9_000 },
-    { at: TWO + 5 * MINUTE_MS, requests: 4, answered: 4, clientErrors: 0, serverErrors: 0, p95: 100 },
+    { at: TWO, requests: 4, answered: 3, clientErrors: 0, serverErrors: 1, p50: 0, p95: 9_000 },
+    { at: TWO + 5 * MINUTE_MS, requests: 4, answered: 4, clientErrors: 0, serverErrors: 0, p50: 0, p95: 100 },
   ]);
 });
 
@@ -183,9 +193,9 @@ test("names a bar by its time of day, and what was counted in it", () => {
   assert.ok(bar);
   assert.equal(span(bar, periodOf("1"), "UTC"), "14:00");
   assert.equal(span(bar, periodOf("6"), "UTC"), "14:00–14:05");
-  assert.equal(readout(bar, periodOf("1"), "UTC"), "14:00 · 5 requests, 2 4xx, 1 5xx · p95 4.0 ms");
-  const quiet = { ...bar, requests: 1, answered: 1, clientErrors: 0, serverErrors: 0, p95: 640 };
-  assert.equal(readout(quiet, periodOf("1"), "UTC"), "14:00 · 1 request · p95 640 µs");
-  const none = { ...bar, requests: 0, answered: 0, clientErrors: 0, serverErrors: 0, p95: undefined };
+  assert.equal(readout(bar, periodOf("1"), "UTC"), "14:00 · 5 requests, 2 4xx, 1 5xx · p50 0 µs → p95 4.0 ms");
+  const quiet = { ...bar, requests: 1, answered: 1, clientErrors: 0, serverErrors: 0, p50: 400, p95: 640 };
+  assert.equal(readout(quiet, periodOf("1"), "UTC"), "14:00 · 1 request · p50 400 µs → p95 640 µs");
+  const none = { ...bar, requests: 0, answered: 0, clientErrors: 0, serverErrors: 0, p50: undefined, p95: undefined };
   assert.equal(readout(none, periodOf("1"), "UTC"), "14:00 · no requests");
 });

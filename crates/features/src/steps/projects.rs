@@ -215,7 +215,14 @@ fn the_command_fails_with(world: &mut Weft, code: i32) {
 #[then(expr = "it prints {string}")]
 async fn it_prints(world: &mut Weft, text: String) {
     let text = super::hosts::scoped_text(world, &text).await;
-    assert!(world.last().stdout.contains(&text), "stdout lacks {text:?}: {}", world.last().stdout);
+    let last = world.last();
+    assert!(
+        last.stdout.contains(&text),
+        "stdout lacks {text:?}: code={} stdout={:?} stderr={:?}",
+        last.code,
+        last.stdout,
+        last.stderr
+    );
 }
 
 /// Leaves `text` unscoped on purpose: scenarios that name an old free host (e.g. `shop.weft.test`) assert the

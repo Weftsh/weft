@@ -16,6 +16,8 @@ export interface Bar {
   readonly answered: number;
   readonly clientErrors: number;
   readonly serverErrors: number;
+  /** The slowest of its minutes' p50, in microseconds; none without requests. */
+  readonly p50?: number;
   /** The slowest of its minutes' p95, in microseconds; none without requests. */
   readonly p95?: number;
 }
@@ -34,6 +36,7 @@ export function bars(minutes: readonly MinuteView[], period: Period, now: number
     answered: 0,
     clientErrors: 0,
     serverErrors: 0,
+    p50: undefined as number | undefined,
     p95: undefined as number | undefined,
   }));
   for (const minute of minutes) {
@@ -43,7 +46,10 @@ export function bars(minutes: readonly MinuteView[], period: Period, now: number
     bar.answered += minute.ok + minute.redirects;
     bar.clientErrors += minute.client_errors;
     bar.serverErrors += minute.server_errors;
-    if (minute.requests > 0) bar.p95 = Math.max(bar.p95 ?? 0, minute.p95_us);
+    if (minute.requests > 0) {
+      bar.p50 = Math.max(bar.p50 ?? 0, minute.p50_us);
+      bar.p95 = Math.max(bar.p95 ?? 0, minute.p95_us);
+    }
   }
   return out;
 }
@@ -146,7 +152,7 @@ export function span(bar: Bar, period: Period, timeZone?: string): string {
   return period.perBar < 60 ? range : `${dayOf(bar.at, timeZone)} ${range}`;
 }
 
-/** What a bar counted, in one line: "14:05 · 120 requests, 2 4xx, 1 5xx · p95 12 ms". */
+/** What a bar counted, in one line: "14:05 · 120 requests, 2 4xx, 1 5xx · p50 8 ms → p95 12 ms". */
 export function readout(bar: Bar, period: Period, timeZone?: string): string {
   const when = span(bar, period, timeZone);
   if (bar.requests === 0) return `${when} · no requests`;
@@ -155,6 +161,7 @@ export function readout(bar: Bar, period: Period, timeZone?: string): string {
     bar.serverErrors ? `${count(bar.serverErrors)} 5xx` : "",
   ].filter(Boolean);
   const requests = bar.requests === 1 ? "1 request" : `${count(bar.requests)} requests`;
-  const p95 = bar.p95 === undefined ? "" : ` · p95 ${latency(bar.p95)}`;
-  return `${when} · ${[requests, ...failed].join(", ")}${p95}`;
+  const latencyBand =
+    bar.p50 === undefined || bar.p95 === undefined ? "" : ` · p50 ${latency(bar.p50)} → p95 ${latency(bar.p95)}`;
+  return `${when} · ${[requests, ...failed].join(", ")}${latencyBand}`;
 }
