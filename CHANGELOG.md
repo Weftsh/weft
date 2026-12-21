@@ -5,6 +5,15 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Alerts
+
+- Production uptime mail waits for a configurable downtime delay (team default five minutes; per-project override)
+  before a `production is down` email, and can pause during deploys and promotions (default on). Recovery mail is
+  sent only after a down mail for that outage was actually sent — never an orphan `back up`. Projects can mute
+  uptime mail or turn off recovery alone. A team is capped at ten alert mails in fifteen minutes, with one digest
+  when further mail is held. Configure team defaults with `weft alerts settings` / `weft alerts settings set`, and
+  per-project overrides with `weft projects update` (or the dashboard Alerts and Settings tabs).
+
 ### Marketing site
 
 - Vercel bill → Weft savings calculator at `/tools/vercel-calculator`: live side-by-side estimate, shareable URL

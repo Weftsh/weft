@@ -3,7 +3,8 @@
 use std::time::Duration;
 
 use weft_domain::{
-    Activity, Alert, AlertAddress, AlertEnd, EmailAddress, MOST_ALERT_ADDRESSES, TeamId, Timestamp,
+    Activity, Alert, AlertAddress, AlertEnd, EmailAddress, MOST_ALERT_ADDRESSES, TeamAlertSettings, TeamId,
+    Timestamp,
 };
 use weft_ports::{AddedAddress, AlertStore, AlertStoreError};
 
@@ -135,6 +136,19 @@ impl AlertStore for MemoryActivity {
             .iter()
             .find(|(t, key, _)| t == team && key == incident_key)
             .map(|(_, _, at)| *at))
+    }
+
+    async fn team_alert_settings(&self, team: &TeamId) -> Result<TeamAlertSettings, AlertStoreError> {
+        Ok(lock(&self.0).team_settings.get(team).cloned().unwrap_or_default())
+    }
+
+    async fn set_team_alert_settings(
+        &self,
+        team: &TeamId,
+        settings: &TeamAlertSettings,
+    ) -> Result<(), AlertStoreError> {
+        lock(&self.0).team_settings.insert(team.clone(), settings.clone());
+        Ok(())
     }
 
     async fn claim_alerts(

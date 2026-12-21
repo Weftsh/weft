@@ -123,6 +123,15 @@ pub struct Project {
     /// Whether GitHub pushes and pull requests to non-production branches create preview deployments. Production
     /// branch pushes always deploy. Defaults to `true`.
     pub branch_previews_enabled: bool,
+    /// Whether production down/up is mailed for this project (decision 0197). Defaults to `true`.
+    pub uptime_alerts_enabled: bool,
+    /// Whether a recovery (`back up`) is mailed after a mailed down; downs still mail when
+    /// [`Self::uptime_alerts_enabled`] is on. Defaults to `true`.
+    pub uptime_recovery_alerts: bool,
+    /// Continuous downtime before a production-down mail, in seconds; `None` uses the team's default.
+    pub downtime_alert_delay_seconds: Option<u32>,
+    /// Whether deploys and promotions pause uptime mail; `None` uses the team's default.
+    pub pause_alerts_during_deploy: Option<bool>,
     /// Its own install command, build command, output directory and development command, used where the repository's
     /// configuration leaves the same setting unset (decision 0098).
     pub build: crate::project_build::ProjectBuild,
@@ -166,6 +175,10 @@ mod tests {
             firewall: crate::firewall::Firewall::default(),
             production_branch: "main".to_owned(),
             branch_previews_enabled: enabled,
+            uptime_alerts_enabled: true,
+            uptime_recovery_alerts: true,
+            downtime_alert_delay_seconds: None,
+            pause_alerts_during_deploy: None,
             build: Default::default(),
             imported_from: None,
             created_at: Timestamp::from_millis(0),

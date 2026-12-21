@@ -19,3 +19,11 @@ export interface AlertAddressRemoved {
   readonly address: string;
   readonly removed: boolean;
 }
+
+/** `AlertSettingsView`: team defaults for production uptime mail (decision 0197). */
+export interface AlertSettingsView {
+  /** Continuous downtime before a production-down mail, in seconds (default 300). */
+  readonly downtime_alert_delay_seconds: number;
+  /** Whether deploys and promotions pause uptime mail (default true). */
+  readonly pause_alerts_during_deploy: boolean;
+}

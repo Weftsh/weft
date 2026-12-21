@@ -1,0 +1,9 @@
+---
+source: crates/features/src/snapshots.rs
+---
+GET /v1/alerts/settings
+200
+{
+  "downtime_alert_delay_seconds": 300,
+  "pause_alerts_during_deploy": true
+}

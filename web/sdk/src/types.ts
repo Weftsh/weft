@@ -4,7 +4,7 @@
 // milliseconds since the Unix epoch, as `Date.now()` is.
 
 import type { AccessAnswers } from "./access-types.ts";
-import type { AlertAddressAdded, AlertAddressRemoved, AlertAddressView } from "./alert-types.ts";
+import type { AlertAddressAdded, AlertAddressRemoved, AlertAddressView, AlertSettingsView } from "./alert-types.ts";
 import type { AppKeyAnswers } from "./app-key-types.ts";
 import type { BillingView, CheckoutLink, PortalLink } from "./billing-types.ts";
 import type { Domain, DomainTarget } from "./domain-types.ts";
@@ -13,6 +13,7 @@ import type { GitHubRepositories } from "./github-types.ts";
 import type { Job, JobList } from "./job-types.ts";
 import type { MetricsView, UptimeView } from "./metrics-types.ts";
 import type { Network, NetworkDeleted, ProjectDeleted } from "./network-types.ts";
+import type { Freeze, ProjectBuild, Takedown } from "./project-types.ts";
 import type { RouterLink } from "./router-link.ts";
 import type {
   Cloud,
@@ -32,6 +33,7 @@ import type { Timeline } from "./timeline-types.ts";
 import type { OperationId } from "./operations.ts";
 
 export type { Timeline, TimelineStep } from "./timeline-types.ts";
+export type { Freeze, ProjectBuild, Takedown } from "./project-types.ts";
 
 /** `ProjectView` */
 export interface Project {
@@ -43,6 +45,14 @@ export interface Project {
   readonly production_branch: string;
   /** Whether non-production branch pushes create preview deployments (default true). */
   readonly branch_previews_enabled?: boolean;
+  /** Production down/up mailed (default true, decision 0197). */
+  readonly uptime_alerts_enabled?: boolean;
+  /** Recovery mail after a mailed down (default true). */
+  readonly uptime_recovery_alerts?: boolean;
+  /** Downtime delay override in seconds; absent = team default. */
+  readonly downtime_alert_delay_seconds?: number;
+  /** Deploy-pause override; absent = team default. */
+  readonly pause_alerts_during_deploy?: boolean;
   /** Production's address; for a private project, where its networks reach it, `http://<project>.internal`. */
   readonly url: string;
   /** No public address (decision 0167): only the projects in its networks reach it, at `url`. */
@@ -58,40 +68,6 @@ export interface Project {
   readonly newest?: Deployment;
   /** Why the project is taken down, while it is (decision 0089): its names are out of DNS and nothing serves it. */
   readonly taken_down?: Takedown;
-}
-
-/** A project's own build settings: used where the repository's configuration leaves the same setting unset. */
-export interface ProjectBuild {
-  readonly install_command?: string;
-  readonly build_command?: string;
-  readonly output_directory?: string;
-  readonly dev_command?: string;
-  readonly dockerfile_path?: string;
-  /** Node version override (`20`, `22.x`, …); wins over repo pins. Absent: auto-detect (repo pin, else Node 22 LTS). */
-  readonly node_version?: string;
-}
-
-/** `TakedownView`: who took a project down (`operator`, or `check` for the reputation check), why and when. */
-export interface Takedown {
-  readonly project: string;
-  readonly team: string;
-  readonly by: "operator" | "check";
-  readonly reason: string;
-  readonly at: number;
-  /** All of it in words, as the team is shown it: "taken down by this control plane's operator: ...". */
-  readonly said: string;
-}
-
-/** `FreezeView`: each environment's setting (idle minutes, `never` or `default`), and what it comes to here. */
-export interface Freeze {
-  readonly previews: string;
-  readonly production: string;
-  /** In idle minutes; absent when previews stay on. */
-  readonly previews_after_minutes?: number;
-  /** In idle minutes; absent when production stays on. */
-  readonly production_after_minutes?: number;
-  /** What `default` comes to for previews on this platform; absent when they stay on. Production's is always on. */
-  readonly default_previews_after_minutes?: number;
 }
 
 /** `DeploymentStatus` */
@@ -342,6 +318,8 @@ interface Known extends AccessAnswers, AppKeyAnswers {
   "alerts.list": readonly AlertAddressView[];
   "alerts.add": AlertAddressAdded;
   "alerts.remove": AlertAddressRemoved;
+  "alerts.settings.get": AlertSettingsView;
+  "alerts.settings.update": AlertSettingsView;
   "clouds.list": readonly Cloud[];
   "clouds.connect": Cloud;
   "clouds.scaling": Cloud;

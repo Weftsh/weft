@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use super::*;
-use crate::ids::ServerId;
+use crate::ids::{ProjectId, ServerId};
 use crate::time::Timestamp;
 
 fn at(secs: u64) -> Timestamp {
@@ -87,4 +87,13 @@ fn connection_incident_helpers_name_the_server() {
     assert!(!is_connection_incident("shop's production is down: 502 from https://shop.weft.test/"));
     assert_eq!(server_incident_key(&srv("srv_1")), "server:srv_1");
     assert_eq!(offline_alert_prefix(&srv("srv_1")), "srv_1 went offline");
+}
+
+#[test]
+fn uptime_incident_helpers_name_the_project() {
+    let down = "shop's production is down [prj_a]: 502 from https://shop.weft.test/";
+    assert!(is_uptime_incident(down));
+    assert_eq!(incident_project(down), Some(ProjectId::parse("prj_a").unwrap()));
+    assert_eq!(uptime_incident_key(&ProjectId::parse("prj_a").unwrap()), "uptime:prj_a");
+    assert!(is_burst_digest("further alerts held (rate limit)"));
 }

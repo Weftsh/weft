@@ -10,6 +10,7 @@ pub mod activity;
 pub mod address;
 pub mod agent_token;
 pub mod alert_fatigue;
+pub mod alert_settings;
 pub mod alerts;
 pub mod alias;
 pub mod allowance;
@@ -152,11 +153,14 @@ pub use agent_token::{
     expires_at,
 };
 pub use alert_fatigue::{
-    ACME_TLS_GRACE, ALERT_FLAP_COOLDOWN, OFFLINE_ALERT_AFTER, PLANNED_MAINTENANCE_GRACE, coalesce_offline,
-    coalesce_recovery, flap_allows, in_acme_tls_grace, in_planned_maintenance, incident_server,
-    is_connection_incident, is_tls_issuance_failure, offline_alert_due, offline_alert_prefix,
-    server_incident_key,
+    ACME_TLS_GRACE, ALERT_BURST_WINDOW, ALERT_FLAP_COOLDOWN, ALERTS_PER_BURST, DEFAULT_DOWNTIME_ALERT_DELAY,
+    DEPLOY_ALERT_GRACE, MAX_DOWNTIME_ALERT_DELAY, MIN_DOWNTIME_ALERT_DELAY, OFFLINE_ALERT_AFTER,
+    PLANNED_MAINTENANCE_GRACE, burst_digest_entry, burst_digest_key, clamp_downtime_delay, coalesce_offline,
+    coalesce_recovery, downtime_alert_due, flap_allows, in_acme_tls_grace, in_planned_maintenance,
+    incident_project, incident_server, is_burst_digest, is_connection_incident, is_tls_issuance_failure,
+    is_uptime_incident, offline_alert_due, offline_alert_prefix, server_incident_key, uptime_incident_key,
 };
+pub use alert_settings::{ResolvedAlertPrefs, TeamAlertSettings, resolve_alert_prefs};
 pub use alerts::{
     ALERT_LEASE, ALERTS_PER_HOUR, Alert, AlertAddress, AlertEnd, CONFIRM_WITHIN, EmailAddress,
     EmailAddressError, GIVE_UP_AFTER, MOST_ALERT_ADDRESSES, Mail, alert_mail, confirmation_mail, retry_in,
