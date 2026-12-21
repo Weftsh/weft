@@ -8,7 +8,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 ### Marketing site
 
 - Vercel bill → Weft savings calculator at `/tools/vercel-calculator`: live side-by-side estimate, shareable URL
-  state, and a downloadable PNG receipt. Linked from Tools in the nav/footer and quietly from Pricing.
+  state, and a downloadable PNG receipt. Action buttons use Weft's editorial styles (ink primary for the receipt,
+  warm-border secondary for the share link) with intrinsic side-by-side sizing instead of browser-default gray.
+  Linked from Tools in the nav/footer and quietly from Pricing.
 - Keyless JSON API `POST /api/tools/vercel-savings` on weft.sh (Caddy → weft-control-plane): deterministic Vercel
   Pro vs Weft + DigitalOcean breakdown, CORS-friendly, IP rate-limited, with schema hints on 400. Agents discover
   it from `/llms.txt`.
