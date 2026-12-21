@@ -72,7 +72,9 @@ impl Agent {
         Ok(Turn::Worked(done))
     }
 
-    /// Renews the lease every third of its length until the work is done, or the lease is lost.
+    /// Renews the lease every third of its length until the work is done. A Conflict marks the lease lost so
+    /// the outcome is not reported, but renewing continues: each call still heartbeats the server before the
+    /// control plane refuses, so a doomed long build cannot look offline while it finishes.
     fn keep_renewing(&self, job: &AssignedJob, finished: &AtomicBool, lost: &AtomicBool) {
         let every =
             Duration::from_millis(job.lease_seconds.saturating_mul(1000) / 3).max(Duration::from_millis(100));
@@ -85,15 +87,14 @@ impl Agent {
                 continue;
             }
             waited = Duration::ZERO;
-            // A failed call is tried again next tick; only an explicit "not yours" ends the renewing.
+            // A failed call is tried again next tick; only an explicit "not yours" marks the lease lost.
             if let Err(error) = self.client.renew(&job.id)
                 && error.code == ErrorCode::Conflict
+                && !lost.swap(true, Ordering::SeqCst)
             {
                 tracing::warn!(
                     "the lease was lost: the control plane no longer holds the job for this server"
                 );
-                lost.store(true, Ordering::SeqCst);
-                return;
             }
         }
     }

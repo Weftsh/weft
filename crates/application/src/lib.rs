@@ -20,6 +20,7 @@ mod build_cache;
 mod build_commands;
 mod build_env;
 mod build_hook;
+mod build_policy;
 pub mod build_system;
 pub mod builds;
 pub mod bypass;

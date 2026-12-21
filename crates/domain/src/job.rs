@@ -65,6 +65,9 @@ pub struct Rebuild {
 /// Why a job whose last attempt ran out of lease failed.
 pub const STOPPED_RESPONDING: &str = "the server stopped responding on every attempt";
 
+/// Why a job failed when its renewals were used up: the agent was still calling, the build just took too long.
+pub const RAN_TOO_LONG: &str = "the job ran longer than its time limit";
+
 /// How long a rebuild that gave up waits before it is asked for again: a round of the clock.
 pub const REBUILD_ROUND: Duration = Duration::from_secs(600);
 
@@ -257,6 +260,7 @@ impl Lease {
         match &self.state {
             JobState::Succeeded => Some("succeeded"),
             JobState::Failed { reason } if reason == STOPPED_RESPONDING => Some("stopped_responding"),
+            JobState::Failed { reason } if reason == RAN_TOO_LONG => Some("timed_out"),
             JobState::Failed { .. } => Some("failed"),
             JobState::Queued | JobState::Leased { .. } => None,
         }

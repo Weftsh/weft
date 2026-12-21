@@ -3,10 +3,13 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use weft_adapter_fakes::{FixtureSource, MemoryRuntime, ScriptedRunner};
 use weft_contracts::{AssignedJob, Work};
+use weft_domain::{ConfigKind, DeploySpec};
+use weft_ports::{CommandError, CommandOutcome, CommandRunner, CommandSpec};
 use weft_testkit::{TempDir, TracedEvent, traced};
 
 use crate::Agent;
@@ -125,5 +128,120 @@ fn says_a_job_whose_lease_was_lost_was_not_reported() {
         said.last().map(|(level, text)| (level.as_str(), text.as_str())),
         Some(("WARN", "failed (not reported: the lease was lost)")),
         "{events:?}"
+    );
+}
+
+/// Counts renew calls; every one is refused so the lease is lost from the first renew.
+fn counting_conflict() -> (String, Arc<AtomicU32>) {
+    let renews = Arc::new(AtomicU32::new(0));
+    let counted = Arc::clone(&renews);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in listener.incoming().filter_map(Result::ok) {
+            let mut reader = BufReader::new(&stream);
+            let mut first = String::new();
+            let mut length = 0;
+            reader.read_line(&mut first).unwrap();
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if line.trim_end().is_empty() {
+                    break;
+                }
+                if let Some((name, value)) = line.split_once(':')
+                    && name.eq_ignore_ascii_case("content-length")
+                {
+                    length = value.trim().parse().unwrap();
+                }
+            }
+            reader.read_exact(&mut vec![0; length]).unwrap();
+            let renew = first.contains("/renew");
+            if renew {
+                counted.fetch_add(1, Ordering::SeqCst);
+            }
+            let (status, body) = if renew {
+                (409, r#"{"code":"conflict","message":"the job ran out of time"}"#)
+            } else {
+                (200, "{}")
+            };
+            let reply = format!(
+                "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = (&stream).write_all(reply.as_bytes());
+        }
+    });
+    (url, renews)
+}
+
+/// A runner that takes long enough for several renew ticks at `lease_seconds = 0` (100 ms).
+struct SlowRunner;
+
+impl CommandRunner for SlowRunner {
+    fn run(&self, _spec: &CommandSpec<'_>) -> Result<CommandOutcome, CommandError> {
+        std::thread::sleep(Duration::from_millis(350));
+        Ok(CommandOutcome {
+            succeeded: true,
+            exit_code: Some(0),
+            timed_out: false,
+            output_tail: String::new(),
+        })
+    }
+}
+
+#[test]
+fn keeps_renewing_after_the_lease_is_lost_so_the_server_stays_seen() {
+    let data = TempDir::new("agent-claimed-keepalive");
+    let builds = data.path().join("builds/prj_1");
+    std::fs::create_dir_all(builds.join("rev_1")).unwrap();
+    std::fs::write(builds.join("rev_1/ok"), b"1").unwrap();
+    let spec = DeploySpec::empty(ConfigKind::Procfile);
+    std::fs::write(builds.join("rev_1.deploy.json"), serde_json::to_vec(&spec).unwrap()).unwrap();
+    std::fs::write(builds.join("rev_1.env.json"), b"{}").unwrap();
+    let (url, renews) = counting_conflict();
+    let config = Config {
+        control_plane: url,
+        token: "t".to_owned(),
+        server: weft_domain::ServerId::parse("srv_1").unwrap(),
+        data_dir: data.path().to_path_buf(),
+        poll: Duration::from_millis(10),
+        build_timeout: Duration::from_secs(5),
+        start_timeout: Duration::from_secs(5),
+        git_base: "unused".to_owned(),
+        router: "http://127.0.0.1:1".to_owned(),
+        memory_mb: None,
+        cpus: None,
+        runtime: RuntimeChoice::Processes,
+        gvisor_platform: None,
+        public_address: None,
+        screenshot_image: None,
+        ruby_image: None,
+        node_dist: None,
+        npm_registry: String::new(),
+        github_releases: String::new(),
+        github_api: String::new(),
+        cert_file: None,
+        runtime_socket: None,
+        disk_floor: weft_domain::DiskFloor::DEFAULT,
+    };
+    let agent = Agent::new(
+        config,
+        Box::new(FixtureSource::new("acme/shop", &[])),
+        Box::new(SlowRunner),
+        Box::new(Arc::new(MemoryRuntime::default())),
+    )
+    .with_disk(|_| None);
+    let work =
+        Work::Run { project: "prj_1".to_owned(), revision: "rev_1".to_owned(), command: "true".to_owned() };
+    // lease_seconds 0 → renew every 100 ms; a 350 ms run should renew more than once after the first Conflict.
+    let job = AssignedJob { id: "job_7".to_owned(), work, lease_seconds: 0 };
+    let (_, events) = traced(|| agent.do_claimed(&job));
+    let count = renews.load(Ordering::SeqCst);
+    assert!(count >= 2, "kept renewing after Conflict so the server stays seen: {count} renews; {events:?}");
+    let said = said(&events);
+    assert!(
+        said.last().is_some_and(|(_, text)| text.contains("not reported: the lease was lost")),
+        "{said:?}"
     );
 }

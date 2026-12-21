@@ -13,6 +13,16 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   route (for example `/v1/agent/routes` or `/v1/agent/jobs/{id}/renew`) keeps Axum's route template instead of
   collapsing to `/v1/*`, still without path parameter values or query strings.
 
+### Builds
+
+- A build may run for about 60 minutes under its lease: the agent renews every third of the 30s lease (every 10s),
+  and the default renewals cap is 360 so that cadence is an hour of wall-clock, not the previous 10 minutes that
+  made long Dockerfile and C++ builds look like a dead server. When a job does use its renewals, it fails as
+  "the job ran longer than its time limit" instead of "the server stopped responding", and the agent keeps
+  calling renew after the lease is lost so each call still heartbeats the server while a doomed build finishes.
+  Domain, application, control-plane and agent tests hold the budget math, the clear timeout, the heartbeat after
+  Conflict, and the continued renewals.
+
 ### Alerts
 
 - Alert emails are less noisy (decision 0196): a server offline is still marked in the activity log after a minute,
