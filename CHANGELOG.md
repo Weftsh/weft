@@ -15,6 +15,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Builds
 
+- The agent's default `WEFT_BUILD_TIMEOUT_SECONDS` is 60 minutes, taken from `BuildPolicy::default().attempt_budget()`,
+  so a long Dockerfile/Buildah build is no longer stopped at 15 minutes while the control plane still holds a
+  60-minute lease. An agent config test holds the default equal to that budget and that an explicit override
+  (and a non-number) still work.
 - A build may run for about 60 minutes under its lease: the agent renews every third of the 30s lease (every 10s),
   and the default renewals cap is 360 so that cadence is an hour of wall-clock, not the previous 10 minutes that
   made long Dockerfile and C++ builds look like a dead server. When a job does use its renewals, it fails as
