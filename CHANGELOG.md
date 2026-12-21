@@ -5,6 +5,17 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ## Unreleased
 
+### Builds
+
+- A Dockerfile build no longer knocks its server offline: `buildah` runs in a low-priority, CPU- and memory-capped
+  systemd scope (`CPUQuota` from the host's processors, `CPUWeight=20`, `Nice=10`, `IOWeight=20`, `MemoryHigh` from
+  RAM) when systemd will take one, or as `nice -n 10` otherwise, so the agent's heartbeats keep their share of the
+  machine. The agent's unit itself runs ahead of those children (`CPUWeight=500`, `Nice=-5`, `OOMScoreAdjust=-500`).
+  On a 4 vCPU host a parallel compile inside the image had filled every core for minutes, the control plane marked
+  the server offline after a minute without a claim, aborted the build and restarted it until it failed with "the
+  server stopped responding on every attempt". Domain, buildah and install tests hold the headroom math, the wrap
+  and the unit (decision 0194).
+
 ### Site
 
 - Deploy and the gates refuse a malformed `WEFT_POSTHOG_KEY` before it can bake into weft.sh: the key must match `phc_` then at least 40 alphanumeric characters on one line (no whitespace, no shell noise). `cargo xtask check` holds the marketing site's PostHog bootstrap, `deploy.yml`'s validate-and-check-bundle steps, the live verifier's PostHog probes, and the dashboard CSP's `connect-src 'self'`. `.github/deploy/verify-live.sh` fails a deploy whose served `/_astro/*.js` has a bad key, lacks `product:"weft"` / `surface:"site"`, whose CSP blocks PostHog, or whose key gets HTTP 401 from PostHog `/flags/?v=2`.

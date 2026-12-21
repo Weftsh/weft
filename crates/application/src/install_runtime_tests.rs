@@ -53,6 +53,10 @@ fn tells_the_agent_where_the_runtime_service_answers_and_starts_it_first() {
         "{agent}"
     );
     assert!(agent.contains("\nWants=network-online.target weft-runtime.service\n"), "{agent}");
+    // Ahead of buildah so heartbeats keep running under a heavy Dockerfile build (decision 0194).
+    assert!(agent.contains("\nCPUWeight=500\n"), "{agent}");
+    assert!(agent.contains("\nNice=-5\n"), "{agent}");
+    assert!(agent.contains("\nOOMScoreAdjust=-500\n"), "{agent}");
     assert!(script.contains("systemctl enable weft-firewall weft-runtime weft-agent weft-router "));
     assert!(script.contains("systemctl restart weft-firewall weft-runtime weft-agent "));
 }
