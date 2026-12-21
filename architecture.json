@@ -343,16 +343,23 @@
       "path": "web/dashboard",
       "mayUse": [
         "@weft/sdk",
-        "@weft/ui"
+        "@weft/ui",
+        "@weft/guardrails"
       ]
     },
     "@weft/app": {
       "path": "web/app-sdk",
       "mayUse": []
     },
+    "@weft/guardrails": {
+      "path": "web/guardrails",
+      "mayUse": []
+    },
     "@weft/site": {
       "path": "web/site",
-      "mayUse": [],
+      "mayUse": [
+        "@weft/guardrails"
+      ],
       "reads": [
         "skills/weft/",
         "docs/"

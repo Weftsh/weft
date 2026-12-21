@@ -1,11 +1,17 @@
+use std::io::ErrorKind;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::thread;
+use std::time::Duration;
 
 use weft_domain::ServerId;
 use weft_testkit::TempDir;
 
 use crate::install::{InstallSettings, install_script};
+
+static ROUTER_STAGING: AtomicU64 = AtomicU64::new(0);
 
 fn script() -> String {
     let server = ServerId::parse("srv_abc").unwrap();
@@ -33,13 +39,34 @@ impl Router {
         let folder = releases.join(version);
         std::fs::create_dir_all(&folder).unwrap();
         let program = folder.join("weft-router");
-        // Over a router of the same release still running, as an install of it again leaves that one's program.
+        // Stage then rename: copying onto a path still held by a running router of the same release
+        // (`reinstall_over("0.2.0")`) fails with ETXTBSY ("Text file busy"). Unlink the name first so
+        // the running process keeps its inode; rename installs the new program beside it.
+        let n = ROUTER_STAGING.fetch_add(1, Ordering::Relaxed);
+        let staging = folder.join(format!("weft-router.staging.{n}"));
+        std::fs::copy("/bin/bash", &staging).unwrap();
         let _ = std::fs::remove_file(&program);
-        std::fs::copy("/bin/bash", &program).unwrap();
-        // Waits on its input, which stays open until the router is dropped.
-        let child = Command::new(&program).args(["-c", "read -r _"]).stdin(Stdio::piped()).spawn().unwrap();
+        std::fs::rename(&staging, &program).unwrap();
+        // Waits on its input, which stays open until the router is dropped. Under parallel load this
+        // filesystem sometimes returns ETXTBSY on the first exec of a freshly written program; retry.
+        let child = spawn_router(&program);
         Self(child)
     }
+}
+
+fn spawn_router(program: &Path) -> Child {
+    let mut last = None;
+    for _ in 0..50 {
+        match Command::new(program).args(["-c", "read -r _"]).stdin(Stdio::piped()).spawn() {
+            Ok(child) => return child,
+            Err(err) if err.kind() == ErrorKind::ExecutableFileBusy => {
+                last = Some(err);
+                thread::sleep(Duration::from_millis(10));
+            }
+            Err(err) => panic!("spawn {}: {err}", program.display()),
+        }
+    }
+    panic!("spawn {}: still busy after retries: {}", program.display(), last.unwrap());
 }
 
 impl Drop for Router {

@@ -146,6 +146,21 @@ down gets paid for again.
 - When gaps remain, build every one of them, layer after layer, without stopping to ask whether to go on; a
   question goes to the maintainer only when the work cannot go on without their answer, and the work that does
   not depend on it carries on meanwhile. ("So we need lots here!", said 5 and 6 December 2026.)
+- Every agent that changes `web/site` or `web/dashboard` UI must keep Weft's button system, live wiring and
+  visual review (WEF-84, Lundin: put guardrails so raw buttons and broken APIs cannot ship again):
+  - Use the shared design-system button classes — site: `button` reset plus `.btn` / `.btn-primary` (and
+    `.cta`) / `.btn-secondary` (and `.button-quiet`) / `.btn-ghost` / `.btn-link` / `.btn-danger` in
+    `web/site/src/styles/buttons.css`; dashboard: `Button` / `buttonClass` from `@weft/ui` (never a raw
+    unstyled `<button>`, held by `xtask` web rules and Playwright UA-face detection).
+  - Capture and visually inspect desktop (`1280px`) and mobile (`375px`) screenshots of every changed page
+    before opening a PR (same bar as "when asked whether something exists, show it").
+  - Never add Vercel-only `web/site/api/*` handlers; live `weft.sh` API routes belong in `weft-control-plane`
+    behind Caddy. (Existing keyless tools handlers stay until moved; do not grow that folder.)
+  - Playwright guardrails in `specs/features/site/guardrails.feature` and
+    `specs/features/dashboard/guardrails.feature` (helpers in `@weft/guardrails`) fail CI on UA-default
+    buttons, unexpected XHR/fetch 4xx/5xx, `console.error` / `pageerror`, horizontal overflow at 375 / 390 /
+    414 / 768 / 1280, and centre-aligned list/picker rows. Negative-path tests that expect a status pass
+    `allowStatuses` into `watchPage`.
 
 ### Known fixes
 
@@ -624,6 +639,15 @@ down gets paid for again.
 - The control plane's feedback tests failed under load (`left: 429, right: 204`): `FEEDBACK_SEEN` is one process-wide
   minute counter, and the case that spends the quota raced the case that posts once. The feedback HTTP tests take turns
   on a mutex and clear the quota first (`clear_feedback_quota` in `feedback.rs`).
+- `install_router` tests failed with `Text file busy` (ETXTBSY) under a full `cargo test --workspace`:
+  `reinstall_over("0.2.0")` builds two `Router`s on the same `weft-router` path, and `std::fs::copy` onto a
+  still-running program fails; and under parallel load this filesystem sometimes returns ETXTBSY on the first
+  exec of a freshly written program even on a new path. Stage beside it, `rename` after unlink, and retry
+  spawn on `ExecutableFileBusy` (`install_router_tests.rs`).
+- `weft-features` failed with "the agents of these servers had not stopped 120 s" naming a
+  `weft-features-late-*` folder: `an_agent_that_never_stops_is_named` left its reaper in the process-wide
+  `LATE` list, and without nextest every lib test shares one process. Stop the agent and drain `LATE` at
+  the end of that test (`late_tests.rs`).
 
 ## Map
 
@@ -822,10 +846,10 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 | cargo-machete: no crate declares a dependency it never uses (decision 0126) | | Yes |
 | Clean build time (decision 0163): this tree and its base built from nothing, one after the other on one runner; more than a tenth longer needs a maintainer's sign-off, a `Build-time-signed-off-by: <who>, <why>` trailer on a push to main (an agent writes it only with the maintainer's word for that change) or the `build-time-signed-off` label on a pull request | | In `build-time.yml`, beside CI, when a manifest, `Cargo.lock`, `rust-toolchain.toml` or `.cargo/` changed |
 | TLA+ model check, including every `must-fail` config breaking | | The models a changed spec reaches (`xtask/src/specs.rs`), and `CloudLimit` when `.github/workflows/ci.yml` or `xtask/` changed; every model when `tools/check-specs.sh` changed |
-| Dashboard (`web/sdk`, `web/ui`, `web/dashboard`, decision 0042): the SDK's and `web/ui`'s tests, every package's types, the static build, the browser features in `specs/features/dashboard/` (Playwright against the real control plane, in three shards, axe at desktop and phone widths, no sideways scroll), the JavaScript budget | | When those, the contract, the control plane's HTTP layer, the GitHub, Hetzner, Vercel and S3 stand-ins, what the web packages share, or how the web gates run changed |
+| Dashboard (`web/sdk`, `web/ui`, `web/dashboard`, decision 0042): the SDK's and `web/ui`'s tests, every package's types, the static build, the browser features in `specs/features/dashboard/` (Playwright against the real control plane, in three shards, axe at desktop and phone widths, no sideways scroll, plus WEF-84 guardrails: UA buttons, XHR 4xx/5xx, console/`pageerror`, five-width overflow, list/picker alignment via `@weft/guardrails`), the JavaScript budget | | When those, the contract, the control plane's HTTP layer, the GitHub, Hetzner, Vercel and S3 stand-ins, what the web packages share, or how the web gates run changed |
 | Web lint (decision 0128): ESLint (JavaScript's, typescript-eslint's, Astro's and React's hooks rules), Prettier's layout and Unslop's TypeScript rule packs (`unslop check`, `web/unslop.config.json`, decision 0129) on every web package, `pnpm --dir web run lint`, beside clippy and the tests as Semgrep is | When the commit holds a file in `web/` | When anything in `web/` or how the web gates run changed |
 | App SDK (`web/app-sdk`, decision 0105): its tests (its routes held to the contract's), its types and the declarations it ships checked as an app would import them, and what `npm pack` would publish | | When `web/app-sdk/`, `web/sdk/src/operations.ts`, what the web packages share, or how the web gates run changed |
-| Marketing site (`web/site`) and the docs it renders at /docs: build, the scenarios in `specs/features/site/` (Playwright: every call to action sends its event, copy rules, attribution, every link in the guides leads somewhere, axe at desktop and phone widths, no sideways scroll), Lighthouse as a phone (performance and accessibility ≥ 95, LCP < 1.5 s) on every page a change can move: a guide alone moves only the page it renders at, the agent skill (served as text) none (`xtask/src/site.rs`) | | When `web/`, `specs/features/site/`, `skills/`, `docs/guide.md`, `docs/self-hosting.md`, or how the web gates run changed |
+| Marketing site (`web/site`) and the docs it renders at /docs: build, the scenarios in `specs/features/site/` (Playwright: every call to action sends its event, copy rules, attribution, every link in the guides leads somewhere, axe at desktop and phone widths, no sideways scroll, plus WEF-84 guardrails via `@weft/guardrails`), Lighthouse as a phone (performance and accessibility ≥ 95, LCP < 1.5 s) on every page a change can move: a guide alone moves only the page it renders at, the agent skill (served as text) none (`xtask/src/site.rs`) | | When `web/`, `specs/features/site/`, `skills/`, `docs/guide.md`, `docs/self-hosting.md`, or how the web gates run changed |
 
 "Affected crates" means the crates a change touches and every crate that depends on them, tests included.
 A change to a global input runs everything: `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `rustfmt.toml`,

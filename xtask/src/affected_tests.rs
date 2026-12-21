@@ -274,6 +274,9 @@ fn lints_the_web_packages_when_anything_in_web_changes_and_for_nothing_else() {
 fn runs_both_web_gates_when_what_they_share_changes() {
     let plan = plan_for(&files(&["web/pnpm-lock.yaml"]), &workspace());
     assert!(plan.site.is_some() && plan.dashboard && plan.app_sdk);
+    // Shared Playwright UI/API helpers (WEF-84) are an input of every web gate.
+    let guardrails = plan_for(&files(&["web/guardrails/src/health.ts"]), &workspace());
+    assert!(guardrails.site.is_some() && guardrails.dashboard);
 }
 
 #[test]
