@@ -31,7 +31,7 @@ pub struct Config {
     pub github_webhook_secret: Option<String>,
     /// Where browsers reach this control plane (`WEFT_PUBLIC_URL`); `http://<listen>` when unset.
     pub public_url: String,
-    /// Public MCP host (`WEFT_MCP_URL`); Host-aware OAuth beside `public_url` (decision 0208).
+    /// Public MCP host (`WEFT_MCP_URL`); Host-aware OAuth beside `public_url` (decision 0213).
     pub mcp_url: Option<String>,
     /// The GitHub OAuth app people sign in with (`WEFT_GITHUB_CLIENT_ID` and `WEFT_GITHUB_CLIENT_SECRET`);
     /// without one, sign-in is off and only the operator's token works.
@@ -136,7 +136,7 @@ pub enum ConfigError {
     #[error("WEFT_PUBLIC_URL must be an http:// or https:// URL, such as https://weft.example.com")]
     BadPublicUrl,
     #[error("WEFT_MCP_URL must be an http:// or https:// URL, such as https://mcp.weft.sh")]
-    BadMcpUrl, // decision 0208
+    BadMcpUrl, // decision 0213
     #[error("WEFT_FREEZE_PREVIEWS_AFTER `{0}` is not a number of minutes, or `never`")]
     BadFreezeAfter(String),
     #[error("{0} must be an http:// or https:// URL, such as https://github.example.com")]

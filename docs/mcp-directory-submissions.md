@@ -1,14 +1,15 @@
 # AI-Agent Directory Submission Pack (`mcp.weft.sh`)
 
-Ready-to-paste materials for listing Weft’s Streamable HTTP MCP server. Architecture: [decision 0208](decisions/0208-mcp-weft-sh-keyless-and-directory.md). Auth model: [decision 0161](decisions/0161-mcp-over-http.md).
+Ready-to-paste materials for listing Weft’s Streamable HTTP MCP server. Architecture: [decision 0213](decisions/0213-mcp-weft-sh-keyless-and-directory.md). Auth model: [decision 0161](decisions/0161-mcp-over-http.md).
 
 **License language (required everywhere):** Weft Deploy is **open-code / source-available under [FSL-1.1-ALv2](https://fsl.software/)**. Do **not** call it OSI “open-source”.
 
 | Field | Value |
 | --- | --- |
-| Public MCP URL | `https://mcp.weft.sh/v1/mcp` |
+| Public MCP URL (authenticated) | `https://mcp.weft.sh/v1/mcp` |
+| Keyless MCP URL | `https://mcp.weft.sh/v1/mcp/keyless` |
 | Health | `GET https://mcp.weft.sh/healthz` → `ok` |
-| Discovery | `GET https://mcp.weft.sh/.well-known/mcp.json` |
+| Discovery | `GET https://mcp.weft.sh/.well-known/mcp.json` (includes `transport.keyless_url`) |
 | OAuth protected resource | `GET https://mcp.weft.sh/.well-known/oauth-protected-resource/v1/mcp` |
 | OAuth authorization server | `GET https://app.weft.sh/.well-known/oauth-authorization-server` (issuer is always `WEFT_PUBLIC_URL`) |
 | Website | `https://weft.sh` |
@@ -27,8 +28,8 @@ Weft Deploy MCP: keyless VPS/Vercel/Dockerfile tools, plus OAuth-signed deploy, 
 
 Weft is a Vercel-simple app platform on servers you bring (any Linux box over SSH, storage in your own S3). This MCP server exposes:
 
-1. **Keyless tools** (no account): Vercel cost comparison, `vercel.json` compatibility, VPS sizing, Next.js Dockerfile generation, and custom-domain readiness. Rate-limited; analytics tagged `source: mcp-keyless`.
-2. **Authenticated tools** (OAuth 2.1 + PKCE, or a scoped API / agent token): every Weft API operation—deploy, logs, environment variables, domains, server/app status, rollback, and the rest of the contract—with MCP tool annotations so clients can tell read from write.
+1. **Keyless tools** at `/v1/mcp/keyless` (no account): Vercel cost comparison, `vercel.json` compatibility, VPS sizing, Next.js Dockerfile generation, and custom-domain readiness. Rate-limited per client IP; analytics tagged `source: mcp-keyless`.
+2. **Authenticated tools** at `/v1/mcp` (OAuth 2.1 + PKCE, or a scoped API / agent token; **401 on connect** for OAuth discovery): every Weft API operation—deploy, logs, environment variables, domains, server/app status, rollback, and the rest of the contract—with MCP tool annotations so clients can tell read from write.
 
 Code is source-available under FSL-1.1-ALv2 (not OSI open-source). The hosted control plane is at `app.weft.sh`; `mcp.weft.sh` is the same process behind a dedicated hostname.
 
@@ -59,7 +60,7 @@ Submit at [https://grok.com/marketplace/submit-a-plugin](https://grok.com/market
 2. Connect at least one non-production server and one disposable project (or use keyless tools only for smoke).
 3. For OAuth: register as a public MCP client against `https://app.weft.sh/oauth/register` with a loopback redirect (`http://127.0.0.1:<port>/callback`). Consent happens on `app.weft.sh`; tokens are 90-day personal tokens.
 4. For token-only reviewers: `weft tokens create --name directory-review` (or dashboard Tokens) and send `Authorization: Bearer wft_…` to `https://mcp.weft.sh/v1/mcp`. Prefer an **agent token scoped to one project** for write tests.
-5. Smoke: `initialize` → `tools/list` (keyless without token; full list with token) → `tools/call` `vercel_savings` without token → `whoami` with token.
+5. Smoke: `POST /v1/mcp` `initialize` without token → 401 + `WWW-Authenticate`; `POST /v1/mcp/keyless` `tools/list` / `vercel_savings` without token → 200; `whoami` on `/v1/mcp` with token → 200.
 
 ---
 
@@ -70,12 +71,13 @@ Submit at [https://grok.com/marketplace/submit-a-plugin](https://grok.com/market
 
 ### Existing MCP checklist
 
-- [ ] Server URL: `https://mcp.weft.sh/v1/mcp` (Streamable HTTP)
+- [ ] Server URL: `https://mcp.weft.sh/v1/mcp` (Streamable HTTP; 401 without bearer)
+- [ ] Keyless URL: `https://mcp.weft.sh/v1/mcp/keyless`
 - [ ] Health: `https://mcp.weft.sh/healthz`
 - [ ] Discovery JSON: `https://mcp.weft.sh/.well-known/mcp.json`
 - [ ] OAuth metadata reachable (protected resource + authorization server)
-- [ ] Keyless tools work without credentials
-- [ ] Authenticated tools refuse without bearer / complete OAuth
+- [ ] Keyless tools work without credentials on `/v1/mcp/keyless`
+- [ ] Authenticated `/v1/mcp` refuses without bearer / complete OAuth (`initialize` included)
 - [ ] Tool annotations present on every tool (`readOnlyHint`, etc.)
 - [ ] License stated as FSL-1.1-ALv2 / source-available (not “open source”)
 - [ ] Privacy / data-processing questionnaire completed (below)
@@ -184,4 +186,4 @@ For local stdio instead: `weft mcp` (operations only; no keyless tools). Cursor/
 
 1. DNS: `mcp.weft.sh` → same edge as `app.weft.sh` (Caddy block in `.github/deploy/Caddyfile`).
 2. Control plane env: `WEFT_MCP_URL=https://mcp.weft.sh` and `WEFT_PUBLIC_URL=https://app.weft.sh`.
-3. Verify: `curl -fsS https://mcp.weft.sh/healthz`, `curl -fsS https://mcp.weft.sh/.well-known/mcp.json`, POST `initialize` without `Authorization`, POST `tools/call` `whoami` without token → 401 + `WWW-Authenticate`.
+3. Verify: `curl -fsS https://mcp.weft.sh/healthz`, `curl -fsS https://mcp.weft.sh/.well-known/mcp.json` (health Host-aware), POST `/v1/mcp` `initialize` without `Authorization` → 401 + `WWW-Authenticate`, POST `/v1/mcp/keyless` `tools/call` `vercel_savings` without token → 200.

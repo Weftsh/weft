@@ -20,13 +20,15 @@ pub const PROTOCOL_VERSION: &str = "2025-06-18";
 /// header over HTTP: tools, called and listed, are all it offers, and they are the same in each.
 pub const PROTOCOL_VERSIONS: [&str; 3] = ["2025-03-26", "2025-06-18", "2025-11-25"];
 
-/// Which MCP surface is answering: stdio (`weft mcp`) lists operations only; HTTP may also offer keyless tools.
+/// Which MCP surface is answering: stdio and authenticated HTTP list operations; keyless HTTP lists calculators.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Surface {
     /// `weft mcp` over stdin/stdout: every contract operation, after the person has signed in locally.
     Stdio,
-    /// Control plane / `mcp.weft.sh`: keyless tools without a token; with a token, keyless plus every operation.
-    Http { authenticated: bool },
+    /// Authenticated `/v1/mcp`: every contract operation (OAuth 2.1 or bearer; decision 0161).
+    Http,
+    /// Unauthenticated `/v1/mcp/keyless`: the keyless tools in `keyless_mcp` only (decision 0213).
+    Keyless,
 }
 
 /// What a message needs: an answer now, an operation or keyless tool performed first, or nothing (a notification).
@@ -132,15 +134,8 @@ pub fn step_on(message: &str, surface: Surface) -> Step {
 
 fn listed(surface: Surface) -> Vec<Value> {
     match surface {
-        Surface::Stdio => OPERATIONS.iter().map(tool).collect(),
-        Surface::Http { authenticated: false } => {
-            keyless_mcp::KEYLESS_TOOLS.iter().map(|t| t.as_mcp_tool()).collect()
-        }
-        Surface::Http { authenticated: true } => keyless_mcp::KEYLESS_TOOLS
-            .iter()
-            .map(|t| t.as_mcp_tool())
-            .chain(OPERATIONS.iter().map(tool))
-            .collect(),
+        Surface::Stdio | Surface::Http => OPERATIONS.iter().map(tool).collect(),
+        Surface::Keyless => keyless_mcp::KEYLESS_TOOLS.iter().map(|t| t.as_mcp_tool()).collect(),
     }
 }
 
@@ -253,9 +248,9 @@ fn checked_call(params: Option<&Value>, surface: Surface) -> Result<CallKind, Va
         params.and_then(|p| p.get("arguments")).and_then(Value::as_object).cloned().unwrap_or_default();
     if let Some(tool) = keyless_mcp::find(name) {
         return match surface {
-            Surface::Stdio => Err(tool_error(&format!("there is no tool called `{name}`"))),
-            Surface::Http { .. } => {
-                check_inputs(tool.name, tool.inputs, false, &arguments)?;
+            Surface::Stdio | Surface::Http => Err(tool_error(&format!("there is no tool called `{name}`"))),
+            Surface::Keyless => {
+                check_keyless_inputs(tool, &arguments)?;
                 Ok(CallKind::Keyless(tool, arguments))
             }
         };
@@ -263,10 +258,27 @@ fn checked_call(params: Option<&Value>, surface: Surface) -> Result<CallKind, Va
     let Some(op) = OPERATIONS.iter().find(|op| op.mcp_tool == name) else {
         return Err(tool_error(&format!("there is no tool called `{name}`")));
     };
-    // Unauthenticated HTTP still yields `Call` so the transport can answer 401 with OAuth resource metadata
-    // (decision 0208); inputs are checked first so a bad call never reaches the API.
+    // On the keyless surface, yield `Call` before input checks so the transport answers 401 + WWW-Authenticate
+    // (OAuth 2.1 discovery) instead of a 200 validation error for missing args (decision 0213).
+    if surface == Surface::Keyless {
+        return Ok(CallKind::Operation(op, arguments));
+    }
     check_inputs(op.mcp_tool, op.inputs, writes(op), &arguments)?;
     Ok(CallKind::Operation(op, arguments))
+}
+
+fn check_keyless_inputs(
+    tool: &keyless_mcp::KeylessTool,
+    arguments: &Map<String, Value>,
+) -> Result<(), Value> {
+    if let Some(missing) = tool.inputs.iter().find(|i| i.required && !arguments.contains_key(i.name)) {
+        return Err(tool_error(&format!("`{}` is required: {}", missing.name, missing.summary)));
+    }
+    if let Some(unknown) = arguments.keys().find(|k| !tool.inputs.iter().any(|i| i.name == *k)) {
+        return Err(tool_error(&format!("`{}` takes no `{unknown}`", tool.name)));
+    }
+    keyless_mcp::body_from_arguments(tool, arguments).map_err(|why| tool_error(&why))?;
+    Ok(())
 }
 
 fn check_inputs(

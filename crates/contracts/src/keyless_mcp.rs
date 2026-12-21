@@ -1,12 +1,44 @@
-//! Keyless MCP tools: stateless Weft calculators and checkers, callable without a token on `mcp.weft.sh`.
-//! Each tool POSTs to the matching `/api/tools/*` route (decision 0208).
+//! Keyless MCP tools: stateless Weft calculators and checkers at `/v1/mcp/keyless` (decision 0213).
+//! Each tool POSTs to the matching `/api/tools/*` route. Inputs declare an explicit JSON type — never
+//! heuristic string→number coercion (that broke `node_version: "20"` and numeric project names).
 
 use serde_json::{Map, Value, json};
 
+use crate::Method;
 use crate::mcp_annotations::{self, Annotations};
-use crate::{Input, Method};
 
-/// One keyless tool: its MCP name, the HTTP path it reaches, and its inputs (all JSON body fields).
+/// How a keyless tool input is typed in the MCP schema and when building the `/api/tools/*` body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JsonType {
+    String,
+    Number,
+    Boolean,
+    /// A JSON object or array (or a string that parses as one).
+    Json,
+}
+
+impl JsonType {
+    #[must_use]
+    pub const fn as_schema_type(self) -> &'static str {
+        match self {
+            Self::String => "string",
+            Self::Number => "number",
+            Self::Boolean => "boolean",
+            Self::Json => "object",
+        }
+    }
+}
+
+/// One input a keyless tool takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeylessInput {
+    pub name: &'static str,
+    pub summary: &'static str,
+    pub required: bool,
+    pub json_type: JsonType,
+}
+
+/// One keyless tool: its MCP name, the HTTP path it reaches, and its typed inputs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KeylessTool {
     pub name: &'static str,
@@ -14,7 +46,7 @@ pub struct KeylessTool {
     /// Control-plane path, e.g. `/api/tools/vercel-savings`.
     pub path: &'static str,
     pub method: Method,
-    pub inputs: &'static [Input],
+    pub inputs: &'static [KeylessInput],
 }
 
 impl KeylessTool {
@@ -30,8 +62,10 @@ impl KeylessTool {
             .inputs
             .iter()
             .map(|input| {
-                let kind = if input.flag { "boolean" } else { "string" };
-                (input.name.to_owned(), json!({ "type": kind, "description": input.summary }))
+                (
+                    input.name.to_owned(),
+                    json!({ "type": input.json_type.as_schema_type(), "description": input.summary }),
+                )
             })
             .collect();
         let required: Vec<&str> = self.inputs.iter().filter(|i| i.required).map(|i| i.name).collect();
@@ -49,7 +83,7 @@ impl KeylessTool {
     }
 }
 
-/// Every keyless tool `mcp.weft.sh` offers without a token.
+/// Every keyless tool `/v1/mcp/keyless` offers without a token.
 pub const KEYLESS_TOOLS: &[KeylessTool] = &[
     KeylessTool {
         name: "vercel_savings",
@@ -57,47 +91,47 @@ pub const KEYLESS_TOOLS: &[KeylessTool] = &[
         path: "/api/tools/vercel-savings",
         method: Method::Post,
         inputs: &[
-            Input {
+            KeylessInput {
                 name: "team_seats",
-                summary: "Vercel Pro seats (integer as text)",
+                summary: "Vercel Pro seats",
                 required: true,
-                flag: false,
+                json_type: JsonType::Number,
             },
-            Input {
+            KeylessInput {
                 name: "monthly_bandwidth_gb",
-                summary: "Monthly bandwidth in GB (number as text)",
+                summary: "Monthly bandwidth in GB",
                 required: true,
-                flag: false,
+                json_type: JsonType::Number,
             },
-            Input {
+            KeylessInput {
                 name: "function_gb_hours",
-                summary: "Function GB-hours this month (number as text)",
+                summary: "Function GB-hours this month",
                 required: false,
-                flag: false,
+                json_type: JsonType::Number,
             },
-            Input {
+            KeylessInput {
                 name: "function_invocations",
-                summary: "Function invocations this month (number as text)",
+                summary: "Function invocations this month",
                 required: false,
-                flag: false,
+                json_type: JsonType::Number,
             },
-            Input {
+            KeylessInput {
                 name: "image_optimizations",
-                summary: "Image optimizations this month (number as text)",
+                summary: "Image optimizations this month",
                 required: false,
-                flag: false,
+                json_type: JsonType::Number,
             },
-            Input {
+            KeylessInput {
                 name: "build_minutes",
-                summary: "Build minutes this month (number as text)",
+                summary: "Build minutes this month",
                 required: false,
-                flag: false,
+                json_type: JsonType::Number,
             },
-            Input {
+            KeylessInput {
                 name: "server_count",
-                summary: "Override Weft server count (integer as text)",
+                summary: "Override Weft server count",
                 required: false,
-                flag: false,
+                json_type: JsonType::Number,
             },
         ],
     },
@@ -106,11 +140,11 @@ pub const KEYLESS_TOOLS: &[KeylessTool] = &[
         summary: "Check a vercel.json (or platform.json) for Weft compatibility (keyless)",
         path: "/api/tools/vercel-json-check",
         method: Method::Post,
-        inputs: &[Input {
+        inputs: &[KeylessInput {
             name: "vercel_json",
-            summary: "The vercel.json / platform.json document as a JSON string (or object fields)",
+            summary: "The vercel.json / platform.json document (object or JSON string)",
             required: true,
-            flag: false,
+            json_type: JsonType::Json,
         }],
     },
     KeylessTool {
@@ -119,29 +153,29 @@ pub const KEYLESS_TOOLS: &[KeylessTool] = &[
         path: "/api/tools/vps-size",
         method: Method::Post,
         inputs: &[
-            Input {
+            KeylessInput {
                 name: "framework",
                 summary: "App framework (nextjs, astro, remix, nuxt, other)",
                 required: true,
-                flag: false,
+                json_type: JsonType::String,
             },
-            Input {
+            KeylessInput {
                 name: "monthly_requests",
-                summary: "Expected monthly HTTP requests (number as text)",
+                summary: "Expected monthly HTTP requests",
                 required: true,
-                flag: false,
+                json_type: JsonType::Number,
             },
-            Input {
+            KeylessInput {
                 name: "has_database",
-                summary: "Whether the app uses a database (true or false)",
+                summary: "Whether the app uses a database",
                 required: false,
-                flag: true,
+                json_type: JsonType::Boolean,
             },
-            Input {
+            KeylessInput {
                 name: "apps_on_server",
-                summary: "How many apps share this server (integer as text, default 1)",
+                summary: "How many apps share this server (default 1)",
                 required: false,
-                flag: false,
+                json_type: JsonType::Number,
             },
         ],
     },
@@ -151,23 +185,23 @@ pub const KEYLESS_TOOLS: &[KeylessTool] = &[
         path: "/api/tools/nextjs-dockerfile",
         method: Method::Post,
         inputs: &[
-            Input {
+            KeylessInput {
                 name: "node_version",
-                summary: "Node major version (18, 20, or 22; default 22)",
+                summary: "Node major version as a string: \"18\", \"20\", or \"22\" (default \"22\")",
                 required: false,
-                flag: false,
+                json_type: JsonType::String,
             },
-            Input {
+            KeylessInput {
                 name: "package_manager",
                 summary: "npm, pnpm, yarn, or bun (default npm)",
                 required: false,
-                flag: false,
+                json_type: JsonType::String,
             },
-            Input {
+            KeylessInput {
                 name: "app_dir",
                 summary: "App directory inside the repo (default .)",
                 required: false,
-                flag: false,
+                json_type: JsonType::String,
             },
         ],
     },
@@ -177,17 +211,17 @@ pub const KEYLESS_TOOLS: &[KeylessTool] = &[
         path: "/api/tools/domain-check",
         method: Method::Post,
         inputs: &[
-            Input {
+            KeylessInput {
                 name: "domain",
                 summary: "The custom hostname to check (e.g. www.example.com)",
                 required: true,
-                flag: false,
+                json_type: JsonType::String,
             },
-            Input {
+            KeylessInput {
                 name: "project",
-                summary: "Weft project name the domain should reach (optional)",
+                summary: "Weft project name the domain should reach (optional; always a string)",
                 required: false,
-                flag: false,
+                json_type: JsonType::String,
             },
         ],
     },
@@ -197,6 +231,65 @@ pub const KEYLESS_TOOLS: &[KeylessTool] = &[
 #[must_use]
 pub fn find(name: &str) -> Option<&'static KeylessTool> {
     KEYLESS_TOOLS.iter().find(|tool| tool.name == name)
+}
+
+/// Build the `/api/tools/*` JSON body from MCP arguments using each input's declared type.
+pub fn body_from_arguments(tool: &KeylessTool, arguments: &Map<String, Value>) -> Result<Value, String> {
+    let mut body = Map::new();
+    for input in tool.inputs {
+        let Some(value) = arguments.get(input.name) else { continue };
+        body.insert(input.name.to_owned(), coerce(input, value)?);
+    }
+    Ok(Value::Object(body))
+}
+
+fn coerce(input: &KeylessInput, value: &Value) -> Result<Value, String> {
+    match input.json_type {
+        JsonType::String => match value {
+            Value::String(s) => Ok(Value::String(s.clone())),
+            _ => Err(format!("`{}` must be a string: {}", input.name, input.summary)),
+        },
+        JsonType::Boolean => match value {
+            Value::Bool(_) => Ok(value.clone()),
+            _ => Err(format!("`{}` must be a boolean: {}", input.name, input.summary)),
+        },
+        JsonType::Number => number_value(input, value),
+        JsonType::Json => match value {
+            Value::Object(_) | Value::Array(_) => Ok(value.clone()),
+            Value::String(s) => serde_json::from_str(s)
+                .map_err(|_| format!("`{}` must be a JSON object or array: {}", input.name, input.summary)),
+            _ => Err(format!("`{}` must be a JSON object or array: {}", input.name, input.summary)),
+        },
+    }
+}
+
+fn number_value(input: &KeylessInput, value: &Value) -> Result<Value, String> {
+    let bad = || format!("`{}` must be a finite number: {}", input.name, input.summary);
+    match value {
+        Value::Number(n) if n.as_f64().is_some_and(f64::is_finite) => Ok(value.clone()),
+        Value::String(s) => {
+            let text = s.trim();
+            if text.eq_ignore_ascii_case("nan")
+                || text.eq_ignore_ascii_case("inf")
+                || text.eq_ignore_ascii_case("+inf")
+                || text.eq_ignore_ascii_case("-inf")
+                || text.eq_ignore_ascii_case("infinity")
+                || text.eq_ignore_ascii_case("+infinity")
+                || text.eq_ignore_ascii_case("-infinity")
+            {
+                return Err(bad());
+            }
+            if let Ok(n) = text.parse::<u64>() {
+                return Ok(json!(n));
+            }
+            let n: f64 = text.parse().map_err(|_| bad())?;
+            if !n.is_finite() {
+                return Err(bad());
+            }
+            Ok(json!(n))
+        }
+        _ => Err(bad()),
+    }
 }
 
 #[cfg(test)]
@@ -218,5 +311,43 @@ mod tests {
     fn finds_by_name() {
         assert_eq!(find("vercel_savings").map(|t| t.path), Some("/api/tools/vercel-savings"));
         assert!(find("deploy").is_none());
+    }
+
+    #[test]
+    fn node_version_stays_a_string_and_project_names_are_not_numbers() {
+        let dockerfile = find("nextjs_dockerfile").unwrap();
+        let body =
+            body_from_arguments(dockerfile, json!({"node_version": "20"}).as_object().unwrap()).unwrap();
+        assert_eq!(body["node_version"], json!("20"));
+
+        let domain = find("domain_check").unwrap();
+        let body = body_from_arguments(
+            domain,
+            json!({"domain": "www.example.com", "project": "42"}).as_object().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(body["project"], json!("42"));
+    }
+
+    #[test]
+    fn rejects_nan_and_inf_numeric_strings() {
+        let tool = find("vps_size").unwrap();
+        for bad in ["NaN", "inf", "Infinity", "-inf"] {
+            let err = body_from_arguments(
+                tool,
+                json!({"framework": "nextjs", "monthly_requests": bad}).as_object().unwrap(),
+            )
+            .unwrap_err();
+            assert!(err.contains("finite number"), "{bad}: {err}");
+        }
+    }
+
+    #[test]
+    fn schema_types_match_declared_json_types() {
+        let tool = find("nextjs_dockerfile").unwrap();
+        let schema = tool.as_mcp_tool();
+        assert_eq!(schema["inputSchema"]["properties"]["node_version"]["type"], "string");
+        let savings = find("vercel_savings").unwrap();
+        assert_eq!(savings.as_mcp_tool()["inputSchema"]["properties"]["team_seats"]["type"], "number");
     }
 }

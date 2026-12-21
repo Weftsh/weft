@@ -115,7 +115,7 @@ pub struct AppState<S: Stores> {
     pub open_sign_up: bool,
     /// Where browsers reach this control plane, without a trailing slash.
     pub public_url: String,
-    /// Public MCP host (`WEFT_MCP_URL`), when set: same `/v1/mcp`, Host-aware OAuth (decision 0208).
+    /// Public MCP host (`WEFT_MCP_URL`), when set: same `/v1/mcp`, Host-aware OAuth (decision 0213).
     pub mcp_url: Option<String>,
     /// The dashboard's built files (decision 0042), served at every path the API does not answer.
     pub dashboard: Option<std::path::PathBuf>,

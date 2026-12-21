@@ -18,8 +18,10 @@ use weft_domain::{GitHubLogin, TeamId, base64url};
 use super::pages::form_field;
 use crate::state::{AppState, Stores};
 
-/// Where MCP is served, which a token is for.
+/// Where authenticated MCP is served, which a token is for.
 pub(super) const MCP_PATH: &str = "/v1/mcp";
+/// Where keyless MCP calculators are served without a token (decision 0213).
+pub(super) const MCP_KEYLESS_PATH: &str = "/v1/mcp/keyless";
 pub(super) const AUTHORIZE_PATH: &str = "/oauth/authorize";
 const TOKEN_PATH: &str = "/oauth/token";
 const REGISTER_PATH: &str = "/oauth/register";
@@ -34,7 +36,7 @@ pub(super) fn routes<S: Stores>() -> Router<AppState<S>> {
         .route("/.well-known/oauth-protected-resource", get(protected_resource::<S>))
         .route("/.well-known/oauth-protected-resource/v1/mcp", get(protected_resource::<S>))
         .route("/.well-known/oauth-authorization-server", get(authorization_server::<S>))
-        // MCP directory discovery (decision 0208): transport URL, auth, and what keyless tools exist.
+        // MCP directory discovery (decision 0213): transport URL, auth, and what keyless tools exist.
         .route("/.well-known/mcp.json", get(mcp_discovery::<S>))
         .route(REGISTER_PATH, post(register::<S>))
         .route(TOKEN_PATH, post(token::<S>))
@@ -110,20 +112,23 @@ async fn protected_resource<S: Stores>(State(state): State<AppState<S>>, headers
     .into_response()
 }
 
-/// `GET /.well-known/mcp.json`: how directories and clients find this MCP server (decision 0208).
+/// `GET /.well-known/mcp.json`: how directories and clients find this MCP server (decision 0213).
 async fn mcp_discovery<S: Stores>(State(state): State<AppState<S>>, headers: HeaderMap) -> Response {
     let mcp = resource_for(&state, &headers);
+    let base = mcp.trim_end_matches(MCP_PATH);
+    let keyless_url = format!("{base}{MCP_KEYLESS_PATH}");
     let keyless: Vec<&str> =
         weft_contracts::keyless_mcp::KEYLESS_TOOLS.iter().map(|tool| tool.name).collect();
     Json(json!({
         "name": "Weft",
-        "description": "Weft Deploy MCP: keyless calculators without a token, and every Weft API operation once signed in. Open-code / source-available under FSL-1.1-ALv2.",
+        "description": "Weft Deploy MCP: authenticated Weft operations at /v1/mcp (OAuth 2.1 / bearer), keyless calculators at /v1/mcp/keyless. Open-code / source-available under FSL-1.1-ALv2.",
         "website": "https://weft.sh",
         "license": "FSL-1.1-ALv2",
         "transport": {
             "type": "streamable-http",
             "url": mcp,
-            "health": format!("{}/healthz", issuer(&state)),
+            "keyless_url": keyless_url,
+            "health": format!("{base}/healthz"),
         },
         "authentication": {
             "oauth2": {

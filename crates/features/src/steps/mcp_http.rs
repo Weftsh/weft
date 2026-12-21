@@ -61,6 +61,10 @@ async fn mcp(world: &Weft, token: Option<String>, message: &Value) -> (u16, Stri
     send(format!("{}/v1/mcp", api(world)), "application/json", message.to_string(), token).await
 }
 
+async fn mcp_keyless(world: &Weft, message: &Value) -> (u16, String, Value) {
+    send(format!("{}/v1/mcp/keyless", api(world)), "application/json", message.to_string(), None).await
+}
+
 fn hello() -> Value {
     json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
         "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "scenario", "version": "1"}}})
@@ -121,6 +125,12 @@ async fn sign_in(world: &mut Weft, login: String, browser: Browser) {
     (client.code, client.error) = (code, error);
 }
 
+#[when("an MCP client connects with no token")]
+async fn connects_with_no_token(world: &mut Weft) {
+    let answered = mcp(world, None, &hello()).await;
+    client(world).answered = Some(answered);
+}
+
 #[when("an MCP client calls a management tool with no token")]
 async fn calls_management_with_no_token(world: &mut Weft) {
     let asked = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
@@ -142,9 +152,15 @@ async fn told_where_to_sign_in(world: &mut Weft) {
     assert_eq!(server["authorization_endpoint"], format!("{api}/oauth/authorize"), "{server}");
 }
 
+#[when("an MCP client lists keyless tools with no token")]
+async fn lists_keyless_tools_with_no_token(world: &mut Weft) {
+    let answered = mcp_keyless(world, &json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).await;
+    client(world).answered = Some(answered);
+}
+
 #[when("an MCP client lists tools with no token")]
 async fn lists_tools_with_no_token(world: &mut Weft) {
-    let answered = mcp(world, None, &json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).await;
+    let answered = mcp_keyless(world, &json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).await;
     client(world).answered = Some(answered);
 }
 
@@ -169,7 +185,7 @@ async fn calls_keyless(world: &mut Weft, tool: String) {
     };
     let asked = json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
         "params": {"name": tool, "arguments": arguments}});
-    let answered = mcp(world, None, &asked).await;
+    let answered = mcp_keyless(world, &asked).await;
     client(world).answered = Some(answered);
 }
 

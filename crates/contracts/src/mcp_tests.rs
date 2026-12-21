@@ -66,10 +66,10 @@ fn lists_one_tool_per_operation_with_its_inputs() {
 }
 
 #[test]
-fn http_without_a_token_lists_only_keyless_tools() {
+fn keyless_surface_lists_only_keyless_tools() {
     let reply = match step_on(
         &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).to_string(),
-        Surface::Http { authenticated: false },
+        Surface::Keyless,
     ) {
         Step::Answer(answer) => answer,
         other => panic!("expected answer, got {other:?}"),
@@ -80,16 +80,30 @@ fn http_without_a_token_lists_only_keyless_tools() {
 }
 
 #[test]
-fn http_with_a_token_lists_keyless_and_operations() {
-    let reply = match step_on(
-        &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).to_string(),
-        Surface::Http { authenticated: true },
-    ) {
-        Step::Answer(answer) => answer,
-        other => panic!("expected answer, got {other:?}"),
-    };
+fn http_surface_lists_operations_only() {
+    let reply =
+        match step_on(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).to_string(), Surface::Http)
+        {
+            Step::Answer(answer) => answer,
+            other => panic!("expected answer, got {other:?}"),
+        };
     let tools = reply["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), crate::keyless_mcp::KEYLESS_TOOLS.len() + OPERATIONS.len());
+    assert_eq!(tools.len(), OPERATIONS.len());
+}
+
+#[test]
+fn keyless_surface_yields_call_for_management_tools_before_input_checks() {
+    let Step::Call(call) = step_on(
+        &json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "create_project", "arguments": {}}
+        })
+        .to_string(),
+        Surface::Keyless,
+    ) else {
+        panic!("expected Call so the transport can answer 401");
+    };
+    assert_eq!(call.op.id, "projects.create");
 }
 
 #[test]
