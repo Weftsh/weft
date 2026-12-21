@@ -23,8 +23,8 @@ variables on the same team, and take a local `.env` without putting plaintext on
   (600 000 iterations), and **emails** the ciphertext to a confirmed team alert address. The HTTP answer
   is only `{ key, decrypt_command, sent_to_masked_email, variable_count, filename }` — never the blob,
   never plaintext. The one-time passphrase is never stored, never logged, and never emailed. No mailer
-  or no confirmed address is a clear 400/503. Export is rate-limited (twenty a minute per
-  control plane) and audit-logged.
+  or no confirmed address is a clear 400/503. Export is rate-limited (twenty a minute for
+  each team) and audit-logged.
 
 ## Why
 
@@ -57,5 +57,9 @@ to a token held to previews, one request had production's value copied to where 
 - **The environment is not part of what a value is sealed to** (`<project>/<name>`), so the database, not the seal, says
   which environment a row is for. Binding it would need every row sealed again before the old form could be refused;
   until then the old form would still open, and hold nothing. It can go with the next change that seals every row again.
+- **Export is limited for each team**, twenty a minute, counted once nothing but the mail relay can refuse it, with ten
+  teams' worth for the control plane behind it (`crate::quotas`). It was one count for every team, which any one of them
+  could spend. In-app feedback and browser errors had the same, and are counted by person and by address. A `static`
+  that counts is refused by the Rust rule pack (`count-for-everybody`).
 - "A stolen session cookie alone does not yield both halves" is true since a session is no longer given `env.pull`
   (decision 0042).

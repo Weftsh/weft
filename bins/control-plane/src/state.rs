@@ -66,6 +66,8 @@ pub struct AppState<S: Stores> {
     pub abuse: crate::config::AbuseSettings,
     /// When each caller, team and server may next call the API (decision 0184): this control plane's own count.
     pub(crate) api_counts: Arc<crate::api_limits::ApiCounts>,
+    /// What each caller, team and visitor has had it do this minute, beside its calls (`crate::quotas`).
+    pub(crate) quotas: Arc<crate::quotas::Quotas>,
     /// Which callers' refusals of which operations went into the activity log in the last minute (decision 0190).
     pub(crate) refusals_written: Arc<crate::api_limits::ApiCounts>,
     /// Stripe and its settings, when the operator bills (decision 0087); `None` charges, asks for and refuses nothing.
@@ -189,6 +191,7 @@ impl<S: Stores> AppState<S> {
             referrals: Arc::new(stores.26),
             abuse: config.abuse,
             api_counts: Arc::default(),
+            quotas: Arc::default(),
             refusals_written: Arc::default(),
             stripe: None,
             buckets: crate::buckets::Opener::S3 { private: config.private_buckets },
@@ -271,6 +274,7 @@ impl<S: Stores> Clone for AppState<S> {
             referrals: Arc::clone(&self.referrals),
             abuse: self.abuse,
             api_counts: Arc::clone(&self.api_counts),
+            quotas: Arc::clone(&self.quotas),
             refusals_written: Arc::clone(&self.refusals_written),
             stripe: self.stripe.clone(),
             buckets: self.buckets.clone(),
