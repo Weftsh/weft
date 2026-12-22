@@ -95,6 +95,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   tool's introduction has its two lost spaces back.
 - On a wide window, the settings' names in weft.sh's self-hosting guide stay whole in its tables. The Marketplace's
   last line no longer stands against the dark band under it.
+- An address weft.sh has no page for answers with one that says so and leads on, not an empty white page.
 
 ### Platform
 

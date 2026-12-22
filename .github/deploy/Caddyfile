@@ -43,6 +43,21 @@ https://weft.sh {
 			disable_canonical_uris
 		}
 	}
+
+	# An address with no page answers 404 with the site's own page for it (web/site/src/pages/404.astro): file_server
+	# keeps the error's status here. Only a 404: a tool's API that is down stays the 502 it is. `rewrite *`, as
+	# `redir *` above. A dotfile's 404 is an answer, not an error, so it stays bare. Without the file's own date and
+	# tag: a browser that kept them would ask whether the page changed, and be answered 404 with nothing in it.
+	handle_errors {
+		@missing expression {err.status_code} == 404
+		handle @missing {
+			root * /var/www/weft-site
+			rewrite * /404.html
+			header -Etag
+			header -Last-Modified
+			file_server
+		}
+	}
 }
 
 # The dashboard and control plane.

@@ -68,6 +68,7 @@ the steps are in `tests/steps`).
 | UI/API guardrails: no UA-default buttons, no 4xx/5xx XHR, no console/`pageerror`, no sideways scroll at six widths (WEF-84)               | `specs/features/site/guardrails.feature`, `@weft/guardrails`    |
 | The header on one line from 1180px, in the web fonts and in what stands in for them, which takes the same room                            | `specs/features/site/guardrails.feature`, `@weft/guardrails`    |
 | No word run into the code or the link beside it; no button wider than its own words, but a plan's                                         | `specs/features/site/guardrails.feature`, `@weft/guardrails`    |
+| An address with no page answers 404, with a page that says so and leads on; no search engine is sent there                                | `specs/features/site/not-found.feature`                         |
 
 ## Since launch
 

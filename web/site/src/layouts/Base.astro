@@ -13,9 +13,11 @@ import "../styles/site.css";
 
 interface Props {
   page: Page;
+  /** Whether searches may list the page: all but the one an address with no page answers. */
+  indexed?: boolean;
 }
 
-const { page } = Astro.props;
+const { page, indexed = true } = Astro.props;
 const canonical = new URL(page.path, SITE.url).toString();
 const image = new URL(SHARE_IMAGE.path, SITE.url).toString();
 const imageAlt = `${SITE.name}: ${HOME.headline.join(" ")}`;
@@ -40,12 +42,12 @@ const fonts = [
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{page.title}</title>
     <meta name="description" content={page.description} />
-    <link rel="canonical" href={canonical} />
+    {indexed ? <link rel="canonical" href={canonical} /> : <meta name="robots" content="noindex" />}
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content={SITE.name} />
     <meta property="og:title" content={page.title} />
     <meta property="og:description" content={page.description} />
-    <meta property="og:url" content={canonical} />
+    {indexed && <meta property="og:url" content={canonical} />}
     <meta property="og:image" content={image} />
     <meta property="og:image:width" content={String(SHARE_IMAGE.width)} />
     <meta property="og:image:height" content={String(SHARE_IMAGE.height)} />
