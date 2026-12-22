@@ -17,6 +17,13 @@ tar -C "$new" -xzf deploy.tgz
 test -x "$new/weft-control-plane"
 test -f "$new/site/index.html"
 test -f "$new/dashboard/index.html"
+# Files and folders and nothing else: a link among them would have Caddy, or root copying them below, follow it to
+# anything on this server.
+other=$(find "$new" ! -type f ! -type d -print -quit)
+if [ -n "$other" ]; then
+  echo "deploy.tgz holds something that is neither a file nor a folder: ${other#"$new"/}" >&2
+  exit 1
+fi
 
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 keep="${WEFT_DEPLOY_KEEP:-/var/lib/weft-deploy/previous}"
