@@ -5,7 +5,7 @@ import FinalCta from "../../components/FinalCta.astro";
 import { NO_CARD, PAGES, TOOLS } from "../../content";
 import "../../styles/home.css";
 
-const curlBody = ` -H 'content-type: application/json' -d '{"apps":2,"db":true}'`;
+const curlBody = ` -H 'content-type: application/json' -d '{"framework":"next","productions":2,"database":"managed-postgres"}'`;
 ---
 
 <Base page={PAGES.tools}>
@@ -126,8 +126,11 @@ const curlBody = ` -H 'content-type: application/json' -d '{"apps":2,"db":true}'
   }
 
   .tools-preview .log {
+    max-width: 100%;
     color: var(--ink);
     font: 14.5px/1.95 var(--mono);
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
 
   .tools-preview .log p {
@@ -135,10 +138,17 @@ const curlBody = ` -H 'content-type: application/json' -d '{"apps":2,"db":true}'
     flex-wrap: wrap;
     gap: 0 12px;
     margin: 0;
+    min-width: 0;
   }
 
   .tools-preview .prompt {
     color: var(--muted);
+  }
+
+  .tools-preview .prompt span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
 
   .tools-preview .tick {

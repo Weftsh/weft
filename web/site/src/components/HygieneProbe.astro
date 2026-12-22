@@ -1,13 +1,13 @@
 ---
 // Patch-status terminal: seven read-only probes as the agent would report them.
 const lines = [
-  { ok: true, text: "updates-available", note: "2 security · file read" },
-  { ok: true, text: "unattended-upgrades", note: "configured" },
-  { ok: false, text: "reboot-required", note: "flag present" },
-  { ok: true, text: "sshd_config", note: "PermitRootLogin no" },
-  { ok: true, text: "ufw.conf", note: "enabled" },
-  { ok: true, text: "tls certs", note: "47 days left" },
-  { ok: true, text: "agent release", note: "matches target" },
+  { ok: true, text: "security_updates_pending", note: "2" },
+  { ok: true, text: "unattended_upgrades", note: "active" },
+  { ok: false, text: "reboot_required", note: "true" },
+  { ok: true, text: "ssh_password_auth", note: "false" },
+  { ok: true, text: "firewall_active", note: "true" },
+  { ok: true, text: "tls_cert_expires_in_days", note: "47" },
+  { ok: true, text: "version_drift", note: "false" },
 ];
 ---
 
@@ -61,8 +61,11 @@ const lines = [
   }
 
   .hygiene-term .log {
+    max-width: 100%;
     color: var(--ink);
     font: 14.5px/1.95 var(--mono);
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
 
   .hygiene-term .log p {
@@ -70,6 +73,7 @@ const lines = [
     flex-wrap: wrap;
     gap: 0 12px;
     margin: 0;
+    min-width: 0;
   }
 
   .hygiene-term .prompt {
