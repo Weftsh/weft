@@ -4,6 +4,7 @@
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use weft_domain::TeamId;
+use weft_ports::ServerStore as _;
 
 use super::router;
 use super::tests::{AGENT_TOKEN, TOKEN, call, state};

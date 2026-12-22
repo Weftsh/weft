@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::{Value, json};
 use weft_adapter_fakes::MemoryRuntime;
 use weft_contracts::Update;
+use weft_ports::Runtime as _;
 use weft_testkit::TempDir;
 
 use super::*;
