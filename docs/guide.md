@@ -391,7 +391,12 @@ functions run in that host too, under Node, until workerd does (decision 0027), 
 Middleware, as Next.js writes it, runs before the routes go on: it can redirect, refuse, rewrite, or let the
 request on with headers and cookies of its own (decision 0048). Each function is held to its `maxDuration`, from
 vercel.json's `functions` (`api/*.js`, `app/api/**/*`) or its own `.vc-config.json`: a request it runs past is
-answered 504 (decision 0067). An answer a function streams from a `Response` is made as its visitor takes it, and goes on
+answered 504 (decision 0067). What functions are sent is held in memory they all share, so the bodies they read whole may
+hold a quarter of it between them: one request may carry 112 MB in production and 56 in a preview, and a larger one is
+answered 413; one that comes while others hold the room is answered 503 and may try again, and a request under 1 MB is
+let in beside them. `"functions": { "api/upload.ts": { "maxBodySize": 200 } }` in `platform.json` says another number of MB
+for the functions it names, and a body its function takes as a stream (`request.body`, `req.pipe`) counts for nothing
+(decision 0233). An answer a function streams from a `Response` is made as its visitor takes it, and goes on
 to its end when they leave, so that what it does there is done, for as long as its `maxDuration`, or 5 minutes where it
 has none (decision 0023). Then, or as soon as they leave where the function's `functions` entry says
 `"supportsCancellation": true`, `request.signal` aborts and the stream is cancelled. A function with a `.prerender-config.json` (SvelteKit's, Astro's

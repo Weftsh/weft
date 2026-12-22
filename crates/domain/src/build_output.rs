@@ -73,6 +73,9 @@ pub struct BuildOutput {
     /// The functions that stop as soon as their visitor leaves (`supportsCancellation`), said in the same two places.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub cancels: std::collections::BTreeSet<String>,
+    /// The bytes a request to a function may carry, for each whose project says so (decision 0233).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub body_limits: std::collections::BTreeMap<String, u64>,
     /// The functions with a `.prerender-config.json`, by path, whose answers the router keeps (decision 0148).
     #[serde(default)]
     pub prerenders: std::collections::BTreeMap<String, crate::Prerender>,

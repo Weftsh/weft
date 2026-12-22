@@ -87,12 +87,15 @@ export async function onBun(name, req, res) {
     res.writeHead(502).end('The function could not start on Bun: its project\'s logs say why.\n');
     return;
   }
-  const headers = { ...req.headers, 'x-weft-function': name };
+  // Left open by Bun after its answer: one closed while the rest of a request is on its way takes an answer that came
+  // before it, a refusal say, with it.
+  const headers = { ...req.headers, 'x-weft-function': name, connection: 'keep-alive' };
   // On a connection of its own: one kept from the last request may be to a Bun on its way out.
   const asked = { socketPath: socket, agent: false, method: req.method, path: req.url, headers };
   const upstream = http.request(asked, (answer) => {
     // Bun may end before its answer has: what is left of it is cut off, and said, unless its visitor has gone already.
     answer.on('error', (error) => res.destroyed || console.error(`function ${name} on Bun: ${error.message}`));
+    for (const own of ['connection', 'keep-alive']) delete answer.headers[own];
     res.writeHead(answer.statusCode ?? 502, answer.statusMessage, answer.headers);
     pipeline(answer, res, () => undefined);
   });

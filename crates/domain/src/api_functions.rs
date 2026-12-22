@@ -93,6 +93,9 @@ pub struct ApiFunctions {
     /// The functions that stop as soon as their visitor leaves, where vercel.json's `functions` says so.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub cancels: BTreeSet<String>,
+    /// The bytes a request to a function may carry, for each whose project says so (decision 0233).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub body_limits: BTreeMap<String, u64>,
     /// Whether a path under `/api` that no function takes goes to the app, not 404: beside Next.js, whose own API
     /// routes answer there, as Vercel leaves them (decision 0137).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
