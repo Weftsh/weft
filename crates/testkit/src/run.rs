@@ -46,6 +46,20 @@ pub(crate) async fn eventually(what: &str, done: impl Fn() -> bool) {
     }
 }
 
+/// Drives `loops`, which never ends, for as long as `done` takes, and answers what that came to; fails the test if
+/// `loops` ends first.
+pub(crate) async fn beside<T>(
+    mut loops: impl Future<Output = ()> + Unpin,
+    done: impl Future<Output = T>,
+) -> T {
+    let mut done = std::pin::pin!(done);
+    std::future::poll_fn(|cx| {
+        assert!(std::pin::Pin::new(&mut loops).poll(cx).is_pending(), "a loop meant to last ended");
+        done.as_mut().poll(cx)
+    })
+    .await
+}
+
 /// Pending once, waking itself at once: gives the executor a turn.
 struct YieldOnce(bool);
 

@@ -4,7 +4,7 @@
 use std::sync::{Arc, Mutex};
 
 use weft_domain::TeamId;
-use weft_ports::{ChangeFeed, ChangeFeedError, Heard};
+use weft_ports::{ChangeFeed, ChangeFeedError, Heard, Listening};
 
 use crate::lock;
 
@@ -29,9 +29,10 @@ impl ChangeFeed for MemoryChangeFeed {
         Ok(())
     }
 
-    async fn listen(&self, heard: Listener) -> Result<(), ChangeFeedError> {
+    async fn listen(&self, heard: Listener) -> Result<Listening, ChangeFeedError> {
         lock(&self.0).push(heard);
-        Ok(())
+        // Whoever announces tells every listener itself.
+        Ok(Box::pin(std::future::pending()))
     }
 }
 

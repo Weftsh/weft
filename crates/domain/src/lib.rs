@@ -29,6 +29,7 @@ pub mod base64url;
 pub mod billing;
 pub mod blob;
 pub mod bucket;
+mod bucket_away;
 pub mod bucket_policy;
 pub mod build_cache;
 pub mod build_headroom;
@@ -38,6 +39,7 @@ pub mod bun;
 pub mod call_key;
 pub mod canonical_domain;
 pub mod certificate_orders;
+pub mod cli_code;
 pub mod cloud;
 pub mod cloud_tag;
 pub mod cloudflare;
@@ -86,6 +88,7 @@ pub mod ip_net;
 pub mod job;
 pub mod lifecycle;
 pub mod limits;
+pub mod local_path;
 pub mod machine_id;
 pub mod marketplace;
 pub mod metric_route;
@@ -151,19 +154,15 @@ pub mod webhook_sign;
 pub mod webhook_url;
 pub mod webhooks;
 
-#[cfg(test)]
-mod lifecycle_conformance;
 mod lockdown;
-#[cfg(test)]
-mod wake_conformance;
 
 pub use access::{
     AccessPolicy, AllowedBy, BypassToken, Decision, Denied, Environment, GitHubIdentity, TokenScope, Visitor,
     decide,
 };
 pub use account::{
-    AgentGrant, ApiToken, Caller, Member, PERSONAL_TOKEN_DAYS, REFRESH_WINDOW, SignedIn, Through,
-    personal_token_expires,
+    AgentGrant, ApiToken, Caller, Invitation, Member, Membership, PERSONAL_TOKEN_DAYS, REFRESH_WINDOW,
+    SignedIn, Through, personal_token_expires,
 };
 pub use activity::Activity;
 pub use address::is_public;
@@ -211,6 +210,7 @@ pub use blob::{
     url_lasts,
 };
 pub use bucket::{BucketError, BucketPlace, DEFAULT_PREFIX, StorageConnection, check_bucket_keys};
+pub use bucket_away::BucketAway;
 pub use bucket_policy::BucketPolicy;
 pub use build_headroom::{cpu_quota_percent, memory_high_bytes};
 pub use build_output::{
@@ -220,6 +220,7 @@ pub use build_output::{
 pub use build_system::BuildSystem;
 pub use bun::{BUN_MAJOR, bun_major};
 pub use canonical_domain::canonical_domain;
+pub use cli_code::{CliCode, CliCodeRefused};
 pub use cloud::{
     CloudAccount, CloudKind, CloudKindError, CloudServer, Headroom, LARGEST_LIMIT, ScalingMode, SizeError,
     asked_size, raised,
@@ -258,7 +259,7 @@ pub use firewall::{
 pub use freeze::{FreezeAfter, FreezeAfterError, FreezePolicy, MAX_IDLE_MINUTES};
 pub use gatsby::{GATSBY_ROUTING, GatsbyRedirect, GatsbyRouting};
 pub use git_ref::{RefError, check_branch, check_commit};
-pub use github::{GitHubLogin, GitHubUser, LoginError};
+pub use github::{GitHubAccount, GitHubLogin, GitHubUser, LoginError};
 pub use github_app::{AccountKind, Installation, InstallationAccount, LinkRefused, RepoToken, may_link};
 pub use github_ids::GitHubIds;
 pub use grantee::{Grantee, GranteeError};
@@ -278,8 +279,8 @@ pub use hygiene_parse::{
 pub use hygiene_sshd::sshd_takes_passwords;
 pub use idempotency::{IdempotencyKeyError, IdempotencyScope, KEY_KEPT_FOR, check_idempotency_key};
 pub use ids::{
-    BackgroundJobId, BackupId, InvalidId, JobId, MoveId, ProjectId, RevisionId, ServerId, ServiceId, TeamId,
-    UploadId,
+    BackgroundJobId, BackupId, InvalidId, JobId, MoveId, ProjectId, RevisionId, ServerId, ServiceId,
+    ServiceWorkId, TeamId, UploadId,
 };
 pub use image_config::ImageConfig;
 pub use images::{
@@ -289,10 +290,12 @@ pub use images::{
 pub use install_key::{InstallKey, InstallStamps};
 pub use ip_net::{IpNet, IpNetError, canonical, rate_key};
 pub use job::{
-    Job, JobKind, JobState, Lease, LeaseError, RAN_TOO_LONG, REBUILD_ROUND, Rebuild, STOPPED_RESPONDING,
+    Job, JobKind, JobState, Lease, LeaseError, MOST_WAITING_JOBS, RAN_TOO_LONG, REBUILD_ROUND, Rebuild,
+    STOPPED_RESPONDING,
 };
 pub use lifecycle::{AppState, IllegalTransition, LifecycleEvent, RequestHandling};
 pub use limits::AppLimits;
+pub use local_path::LocalPath;
 pub use lockdown::{KERNEL_SETTINGS, LOCKDOWN_TABLE, SECURITY_UPDATES, SSH_BY_KEY, lockdown_rules};
 pub use machine_id::{MachineId, MachineIdError};
 pub use metric_route::{OTHER_ROUTES, metric_route, shortened};
@@ -348,7 +351,7 @@ pub use run_timeline::{
 };
 pub use running::{RUNNING_LIST_LIMIT, Running, Site, Worker};
 pub use server::{
-    AgentReport, BucketAway, Connection, OFFLINE_AFTER, OfflineApps, ServerRecord, Standing, Tell, came_back,
+    AgentReport, Connection, OFFLINE_AFTER, OfflineApps, ServerRecord, Standing, Tell, came_back,
     went_offline,
 };
 pub use server_key::ServerKey;

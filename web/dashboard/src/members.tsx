@@ -30,9 +30,11 @@ function AddMember({ onAdded }: { onAdded: () => void }) {
       form.reset();
       // The CLI's words, so both say the same.
       setAdded(
-        answer.added
-          ? `Added ${answer.login}: they can sign in with GitHub, use the API and open previews.`
-          : `${answer.login} is a member already.`,
+        answer.join_at
+          ? `${answer.login} ${answer.added ? "is asked" : "has been asked, and has not said yes yet,"} onto your team: they are on it once they say yes at ${answer.join_at}`
+          : answer.added
+            ? `Added ${answer.login}: they can sign in with GitHub, use the API and open previews.`
+            : `${answer.login} is a member already.`,
       );
       onAdded();
     } catch (thrown) {
@@ -90,9 +92,11 @@ function Row({ member, me, onRemoved }: { member: Member; me: string | undefined
         <p className="flex items-center gap-2 break-all font-mono text-sm">
           {member.login}
           {isMe ? <Badge>you</Badge> : null}
+          {member.invited_by ? <Badge>not joined yet</Badge> : null}
         </p>
         <p className="text-xs text-muted-foreground">
-          added <span title={at(member.added_at)}>{ago(member.added_at)}</span>
+          {member.invited_by ? `asked by ${member.invited_by}` : "added"}{" "}
+          <span title={at(member.added_at)}>{ago(member.added_at)}</span>
         </p>
       </div>
       <Confirm
@@ -100,9 +104,11 @@ function Row({ member, me, onRemoved }: { member: Member; me: string | undefined
         subject={member.login}
         title={`Remove ${member.login}?`}
         consequence={
-          isMe
-            ? "You can no longer sign in to this team, and this browser is signed out of it on its next request."
-            : `${member.login} can no longer sign in, use the API or open previews: their tokens and sessions stop now.`
+          member.invited_by
+            ? `${member.login} is not on the team yet, and can no longer say yes to it.`
+            : isMe
+              ? "You can no longer sign in to this team, and this browser is signed out of it on its next request."
+              : `${member.login} can no longer sign in, use the API or open previews: their tokens and sessions stop now.`
         }
         action={remove}
       />

@@ -2,7 +2,8 @@
 //! 0074, `specs/tla/ServerOffline.tla`). Every control plane looks at every server every half minute with no lock
 //! between them: a server whose agent has not called for a minute, and whose team was not told so, is told once, in
 //! the team's activity log; once it calls again, the team is told once that it is back. The store decides who tells,
-//! by a compare-and-set judged against the last call as it holds it. Nothing about the server's apps changes here.
+//! by a compare-and-set judged against the last call as it holds it, kept with what they say. Nothing about the
+//! server's apps changes here.
 //! What the entry says of them is what became of them (decision 0177): a server whose router still answers keeps
 //! serving them; one whose router was not reached has had them started on the team's other servers by the failover
 //! pass, or keeps them placed on it while no other server takes them, and the entry says why it was not reached.
@@ -17,7 +18,7 @@ use weft_domain::{
 };
 use weft_ports::{
     ActivityStore, ActivityStoreError, AlertStore, Clock, EdgeStore, RolloutStore, ServerStore,
-    ServerStoreError, UptimeProbe,
+    ServerStoreError, TellsOfServers, UptimeProbe, Word,
 };
 
 use crate::connection_alerts::{self, ConnectionAlertError};
@@ -71,7 +72,7 @@ pub struct Offline<'a, S, A, U: ?Sized, C: ?Sized, R: ?Sized> {
 
 impl<S, A, U, C, R> Offline<'_, S, A, U, C, R>
 where
-    S: ServerStore + EdgeStore,
+    S: ServerStore + EdgeStore + TellsOfServers<A>,
     A: ActivityStore + AlertStore,
     U: UptimeProbe + ?Sized,
     C: Clock + ?Sized,
@@ -91,54 +92,38 @@ where
     }
 
     /// What `server`'s team is told now, if the store makes the change: none when nothing changed, or another
-    /// control plane told them first. The activity log is written at once; the alert mail is deferred or skipped
-    /// per decision 0196.
+    /// control plane told them first. The word is made ready first and kept with the change, both or neither: a store
+    /// that fails on the way leaves the server as it was, for the next look to tell of. The alert mail is deferred or
+    /// skipped per decision 0196.
     async fn tell(
         &self,
         server: &ServerRecord,
         tell: Tell,
         now: Timestamp,
     ) -> Result<Option<Activity>, OfflineError> {
-        let cutoff = now.minus(OFFLINE_AFTER);
+        let (servers, activity, rollouts) = (self.servers, self.activity, self.rollouts);
         match tell {
             Tell::WentOffline => {
-                let apps = self.apps_of(server).await?;
-                let Some(last) = self.servers.went_offline(&server.id, cutoff).await? else {
-                    return Ok(None);
-                };
-                let (what, why) = went_offline(&server.id, last, now, apps);
-                let entry = activity(server, now, what, why);
-                self.activity.record(entry.clone()).await?;
-                connection_alerts::enqueue_offline(
-                    self.activity,
-                    self.servers,
-                    self.rollouts,
-                    server,
-                    &entry,
-                    last,
-                    now,
-                )
-                .await?;
-                Ok(Some(entry))
+                let last = server.last_seen;
+                let (what, why) = went_offline(&server.id, last, now, self.apps_of(server).await?);
+                let entry = entry(server, now, what, why);
+                let mail =
+                    connection_alerts::offline_mail(activity, servers, rollouts, server, &entry, last, now)
+                        .await?;
+                let word = Word { entry, mail };
+                let told = servers.went_offline(activity, &server.id, last, &word).await?;
+                Ok(told.then_some(word.entry))
             }
             Tell::CameBack => {
-                let Some(since) = self.servers.came_back(&server.id, cutoff).await? else {
-                    return Ok(None);
-                };
+                let Some(since) = server.offline_since else { return Ok(None) };
                 let (what, why) = came_back(&server.id, since, now);
-                let entry = activity(server, now, what, why);
-                self.activity.record(entry.clone()).await?;
-                connection_alerts::enqueue_recovery(
-                    self.activity,
-                    self.servers,
-                    self.rollouts,
-                    server,
-                    &entry,
-                    since,
-                    now,
-                )
-                .await?;
-                Ok(Some(entry))
+                let entry = entry(server, now, what, why);
+                let mail =
+                    connection_alerts::recovery_mail(servers, rollouts, server, &entry, since, now).await?;
+                let word = Word { entry, mail };
+                let cutoff = now.minus(OFFLINE_AFTER);
+                let told = servers.came_back(activity, &server.id, since, cutoff, &word).await?;
+                Ok(told.then_some(word.entry))
             }
         }
     }
@@ -151,7 +136,7 @@ where
     }
 }
 
-fn activity(server: &ServerRecord, now: Timestamp, what: String, why: String) -> Activity {
+fn entry(server: &ServerRecord, now: Timestamp, what: String, why: String) -> Activity {
     Activity { team: server.team.clone(), at: now, by: WATCHER.to_owned(), what, why, done: true }
 }
 

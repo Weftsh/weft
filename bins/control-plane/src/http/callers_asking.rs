@@ -7,6 +7,7 @@ use axum::http::{StatusCode, header};
 use serde_json::{Map, Value, json};
 use weft_contracts::Operation;
 use weft_domain::TeamId;
+use weft_domain::marketplace::WorkEnd;
 
 use super::super::session_tests::{cookie, send};
 use super::super::tests::{call, method};
@@ -28,6 +29,8 @@ impl World {
                 let on = post(&self.app, "/v1/billing/checkout", json!({})).await;
                 assert_eq!(on["on"], json!(true), "{on}");
             }
+            "acme-db is backed up" => self.backed_up().await,
+            "acme-db is restored" => self.work_ends(WorkEnd::Restored).await,
             other => panic!("the table says `{other}`, which nothing here does"),
         }
     }

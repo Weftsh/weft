@@ -33,6 +33,7 @@ fn record(name: &str, quiet_for_ms: u64, memory_mb: u64) -> ServerRecord {
         router_key: None,
         offline_since: None,
         bucket_away: None,
+        router_version: None,
     }
 }
 

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use tracing::Span;
 use weft_domain::analytics::telemetry;
-use weft_domain::{Job, JobId, ServerId, Timestamp};
+use weft_domain::{Job, JobId, ProjectId, ServerId, Timestamp};
 use weft_ports::{JobQueue, JobQueueError};
 
 /// The queue `J`, every write to it traced.
@@ -40,15 +40,16 @@ impl<J: JobQueue + ?Sized> Traced<'_, J> {
         Ok(queued)
     }
 
-    /// The next job `eligible` takes, handed to `server` under a lease.
+    /// The next job of `projects` that `eligible` takes, handed to `server` under a lease.
     pub(crate) async fn claim(
         &self,
         server: &ServerId,
+        projects: &[ProjectId],
         now: Timestamp,
         lease: Duration,
         eligible: &(dyn Fn(&Job) -> bool + Sync),
     ) -> Result<Option<Job>, JobQueueError> {
-        let claimed = self.0.claim(server, now, lease, eligible).await?;
+        let claimed = self.0.claim(server, projects, now, lease, eligible).await?;
         if let Some(job) = &claimed {
             span(job)
                 .in_scope(|| tracing::info!(%server, attempt = job.lease.attempts, "handed to the server"));
@@ -76,6 +77,20 @@ impl<J: JobQueue + ?Sized> Traced<'_, J> {
             ended(job, now);
         }
         Ok(expired)
+    }
+
+    /// The builds that failed a while ago with their deployment still to be ended with them.
+    pub(crate) async fn untold(&self, now: Timestamp) -> Result<Vec<Job>, JobQueueError> {
+        let untold = self.0.untold(now).await?;
+        for job in &untold {
+            span(job).in_scope(|| tracing::warn!("ended, and its deployment was not: ending it"));
+        }
+        Ok(untold)
+    }
+
+    /// The job's deployment has ended with it.
+    pub(crate) async fn told(&self, id: &JobId) -> Result<(), JobQueueError> {
+        self.0.told(id).await
     }
 }
 

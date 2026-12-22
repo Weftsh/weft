@@ -18,7 +18,7 @@ use std::path::Path;
 use crate::migrations;
 
 #[path = "team_sql_parse.rs"]
-mod parse;
+pub(crate) mod parse;
 #[path = "team_sql_rust.rs"]
 pub(crate) mod rust;
 
@@ -66,8 +66,8 @@ const SWEEPS: &[(&str, &str)] = &[
         "jobs long settled are forgotten",
     ),
     (
-        "UPDATE servers AS s SET offline_since = NULL FROM (SELECT id, offline_since FROM servers WHERE id = $1",
-        "one server's, by the id of the row locked in its `FROM`",
+        "DELETE FROM api_tokens USING deleted_projects gone WHERE gone.id = ANY($1) AND api_tokens.team = gone.team AND ",
+        "tokens held to projects just deleted, each project's by the team it was in",
     ),
     (
         "UPDATE moves SET phase = 'cancelled', changed_at = $4, why = $5 \

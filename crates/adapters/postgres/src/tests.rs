@@ -30,10 +30,14 @@ mod edges;
 mod failover;
 #[path = "tests_install_keys.rs"]
 mod install_keys;
+#[path = "tests_migrations.rs"]
+mod migrations;
 #[path = "tests_networks.rs"]
 mod networks;
 #[path = "tests_offline.rs"]
 mod offline;
+#[path = "tests_people.rs"]
+mod people;
 #[path = "tests_share_links.rs"]
 mod share_links;
 #[path = "tests_spreads.rs"]
@@ -49,12 +53,17 @@ pub(super) fn run<F: Future>(future: F) -> F::Output {
 }
 
 /// Drives a test on a runtime of one thread, so a task it spawns runs only when the test waits on it.
-fn on_one_thread<F: Future>(future: F) -> F::Output {
+pub(super) fn on_one_thread<F: Future>(future: F) -> F::Output {
     tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(future)
 }
 
 /// A fresh, migrated database for one test.
 pub(super) async fn fresh() -> (PgStores, ()) {
+    (PgStores::connect(&empty().await).await.unwrap(), ())
+}
+
+/// A new database with nothing in it, not even the schema: its address.
+pub(super) async fn empty() -> String {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let admin = std::env::var("WEFT_TEST_DATABASE_URL")
         .expect("set WEFT_TEST_DATABASE_URL to a Postgres where databases can be created (`cargo xtask` does this for you)");
@@ -64,7 +73,7 @@ pub(super) async fn fresh() -> (PgStores, ()) {
     sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}"))).execute(&pool).await.unwrap();
     pool.close().await;
     let base = admin.rsplit_once('/').map_or(admin.as_str(), |(base, _)| base);
-    (PgStores::connect(&format!("{base}/{name}")).await.unwrap(), ())
+    format!("{base}/{name}")
 }
 
 /// Two control planes' change feeds on one fresh database.
@@ -85,31 +94,6 @@ pub(super) fn database_url(stores: &PgStores) -> String {
     let admin = std::env::var("WEFT_TEST_DATABASE_URL").unwrap();
     let base = admin.rsplit_once('/').map_or(admin.as_str(), |(base, _)| base);
     format!("{base}/{database}")
-}
-
-#[test]
-fn migrates_once_however_often_it_connects() {
-    run(async {
-        let (stores, ()) = fresh().await;
-        reconnect(&stores).await;
-        let (applied,): (i64,) =
-            sqlx::query_as("SELECT count(*) FROM weft_migrations").fetch_one(&stores.pool).await.unwrap();
-        assert_eq!(usize::try_from(applied).unwrap(), migrate::COUNT);
-    });
-}
-
-/// The table of cloud accounts from before they were a team's held a copy of each token, sealed under the secret key;
-/// once accounts moved, nothing read it, and a change of the key would have left those copies under the old one.
-#[test]
-fn keeps_no_copy_of_a_cloud_token_from_before_accounts_were_a_teams() {
-    run(async {
-        let (stores, ()) = fresh().await;
-        let (found,): (Option<String>,) = sqlx::query_as("SELECT to_regclass('cloud_accounts')::text")
-            .fetch_one(&stores.pool)
-            .await
-            .unwrap();
-        assert_eq!(found, None);
-    });
 }
 
 /// What a restarted control plane finds: everything the last one wrote.
@@ -148,7 +132,10 @@ fn reads_a_personal_token_written_before_it_ran_out_as_ninety_days_from_when_it_
         let (stores, ()) = fresh().await;
         let made = Timestamp::from_millis(5);
         let token = weft_testkit::account_store::personal_token(made, Timestamp::from_millis(10));
-        stores.add_token(token).await.unwrap();
+        let member =
+            weft_domain::Member { login: token.login.clone().unwrap(), github_id: None, added_at: made };
+        stores.add_member(&token.team, member).await.unwrap();
+        assert!(stores.add_token(token).await.unwrap());
         let (agent_part,): (Option<i64>,) =
             sqlx::query_as("SELECT expires_at FROM api_tokens").fetch_one(&stores.pool).await.unwrap();
         assert_eq!(agent_part, None, "a control plane one release behind reads it as a personal token");
@@ -198,8 +185,8 @@ fn hands_each_job_to_one_of_many_servers_claiming_at_once() {
             let stores = stores.clone();
             tokio::spawn(async move {
                 let server = ServerId::parse(&format!("srv_{s}")).unwrap();
-                let any = |_: &weft_domain::Job| true;
-                stores.claim(&server, Timestamp::from_millis(0), Duration::from_secs(30), &any).await.unwrap()
+                let (mine, now) = (weft_testkit::job_queue::mine(), Timestamp::from_millis(0));
+                stores.claim(&server, &mine, now, Duration::from_secs(30), &|_| true).await.unwrap()
             })
         });
         let claims: Vec<_> = claims.collect();

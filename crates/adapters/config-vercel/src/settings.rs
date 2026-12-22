@@ -48,20 +48,27 @@ pub(crate) fn crons(value: &Value, commands: bool) -> Result<Vec<Cron>, ConfigEr
         .collect()
 }
 
-/// `maxDuration` becomes the function timeout; `memory` is ignored with a warning (autoscaling decides).
-pub(crate) fn functions(spec: &mut DeploySpec, value: &Value) -> Result<(), ConfigError> {
+/// `maxDuration` becomes the function timeout, and `supportsCancellation` stops it as its visitor leaves; `memory` is
+/// ignored with a warning (autoscaling decides). With `ours`, as platform.json reads them: `maxBodySize` too, in MB, which
+/// Vercel has no key for and stops a deploy at.
+pub(crate) fn functions(spec: &mut DeploySpec, value: &Value, ours: bool) -> Result<(), ConfigError> {
     for (pattern, settings) in object("functions", value)? {
         let key = format!("functions.{pattern}");
-        let mut timeout = None;
+        let mut rule = FunctionRule { pattern: pattern.clone(), ..FunctionRule::default() };
         for (name, setting) in object(&key, settings)? {
             let at = format!("{key}.{name}");
             match name.as_str() {
-                "maxDuration" => timeout = Some(Duration::from_secs(number(&at, setting)?)),
+                "maxDuration" => rule.timeout = Some(Duration::from_secs(number(&at, setting)?)),
+                "supportsCancellation" => rule.cancels = Some(boolean(&at, setting)?),
+                "maxBodySize" if ours => {
+                    rule.most_body = Some(number(&at, setting)?.saturating_mul(1024 * 1024));
+                }
+                "maxBodySize" => spec.warn(FILE, &at, "ignored: Weft reads it in platform.json alone"),
                 "memory" => spec.warn(FILE, &at, "ignored: autoscaling decides memory"),
                 _ => spec.warn(FILE, &at, "not supported by Weft; ignored"),
             }
         }
-        spec.functions.push(FunctionRule { pattern: pattern.clone(), timeout });
+        spec.functions.push(rule);
     }
     Ok(())
 }

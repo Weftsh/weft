@@ -4,6 +4,7 @@
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use weft_domain::TeamId;
+use weft_ports::ServerStore as _;
 
 use super::router;
 use super::tests::{AGENT_TOKEN, TOKEN, call, state};
@@ -48,6 +49,37 @@ async fn tells_nothing_to_an_agent_that_cannot_update_itself_or_says_no_version(
     assert_eq!(view.get("stage"), None, "nothing has moved: {view}");
 }
 
+/// It could put no build live and is no server to place an app on, so it is told of the release and nothing else, and
+/// its server reads offline until it reads its table again.
+#[tokio::test]
+async fn an_agent_that_cannot_read_its_routing_table_is_told_of_the_release_and_given_no_work() {
+    let clock = std::sync::Arc::new(weft_adapter_fakes::ManualClock::at(1_000_000));
+    let mut state = releasing();
+    state.clock = clock.clone();
+    let app = router(state.clone());
+    let hello = json!({"server": "srv_1", "version": "1.3.0", "updates_itself": true, "memory_mb": 2048});
+    claim(&app, json!({"server": "srv_1", "version": "1.3.0", "memory_mb": 2048})).await;
+    let shop = json!({"name": "shop", "repo": "acme/shop"});
+    call(&app, Method::POST, "/v1/projects", Some(shop), Some(TOKEN)).await;
+    let (status, started) =
+        call(&app, Method::POST, "/v1/projects/shop/deployments", None, Some(TOKEN)).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{started}");
+    let seen = state.servers.list(&TeamId::first()).await.unwrap()[0].last_seen;
+    clock.advance(std::time::Duration::from_secs(30));
+
+    let mut unread = hello.clone();
+    unread["routes_unread"] = json!("cannot read its routing table: invalid type: map, expected a string");
+    let told = claim(&app, unread.clone()).await;
+    assert_eq!((&told["update"]["action"], told.get("job")), (&json!("take"), None), "{told}");
+    assert_eq!(state.servers.list(&TeamId::first()).await.unwrap()[0].last_seen, seen, "no heartbeat");
+    // Another team's agent, or one nobody has heard of, asks for nothing by naming a server.
+    unread["server"] = json!("srv_9");
+    assert_eq!(claim(&app, unread).await.get("update"), None);
+
+    let reads = json!({"server": "srv_1", "version": "1.4.0", "memory_mb": 2048});
+    assert!(claim(&app, reads).await["job"].is_object(), "once it reads its table, it is given its work");
+}
+
 #[tokio::test]
 async fn halts_when_a_server_goes_back_keeping_only_the_start_of_why() {
     let app = router(releasing());
@@ -75,7 +107,8 @@ async fn only_the_operators_token_sees_or_halts_the_rollout() {
     let agent = made["token"].as_str().unwrap().to_owned();
     let team = TeamId::first();
     let (login, _) = state.accounts().add_member(&team, "octocat").await.unwrap();
-    let member = state.accounts().issue_token(&team, &login).await.unwrap().token;
+    let member =
+        state.accounts().issue_token(&team, &weft_testkit::github_account(&login)).await.unwrap().token;
     let (_, env) = super::app_key_tests::claimed_env_in(state.clone(), "main").await;
     let app_key = super::app_key_tests::key_in(&env);
     for (who, token) in

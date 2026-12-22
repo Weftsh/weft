@@ -141,3 +141,7 @@ mod tests {
         assert!(!should_freeze(M::Waking, 0, 0, then, now, ms));
     }
 }
+
+#[cfg(test)]
+#[path = "wake_conformance.rs"]
+mod conformance;

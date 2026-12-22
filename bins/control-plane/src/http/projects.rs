@@ -7,6 +7,7 @@ use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use weft_adapter_postgres::Deletion;
 use weft_application::{AbuseError, NewProject};
 use weft_contracts::{
     CreateProject, DeploymentView, ErrorCode, ProjectDeleted, ProjectView, TakedownView, UpdateProject,
@@ -310,10 +311,20 @@ pub(super) async fn delete<S: Stores + crate::project_deletion::DeleteProject>(
         ));
     }
     let project = state.projects().get(&team, &name).await?;
-    let gone = S::delete_project(&state, &team, &project.name).await.map_err(|e| {
+    // Deleted, an app taken down for phishing would be made again in a minute with nothing against it.
+    if let Some(why) = weft_application::takedown_refusal(&*state.reports, &project).await? {
+        let again = "It can be deleted once the operator has put it back.";
+        return Err(Failure::new(ErrorCode::Forbidden, format!("{why} {again}")));
+    }
+    let done = S::delete_project(&state, &team, &project.name).await.map_err(|e| {
         Failure::new(ErrorCode::Unavailable, format!("projects are unavailable right now: {e}"))
     })?;
-    let domains =
-        gone.ok_or_else(|| Failure::from(weft_application::ProjectError::NotFound(name.clone())))?;
-    Ok(Json(ProjectDeleted { name: project.name.to_string(), domains }))
+    match done {
+        Deletion::Gone { domains } => Ok(Json(ProjectDeleted { name: project.name.to_string(), domains })),
+        Deletion::NoProject => Err(weft_application::ProjectError::NotFound(name).into()),
+        Deletion::TakenDown => Err(Failure::new(
+            ErrorCode::Conflict,
+            format!("{} was taken down as you deleted it: look at the project for why", project.name),
+        )),
+    }
 }

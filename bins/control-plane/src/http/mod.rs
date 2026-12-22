@@ -24,6 +24,7 @@ mod challenges;
 mod cli_login;
 mod cloud_sizes;
 mod clouds;
+mod codes;
 mod cookies;
 mod dashboard;
 mod deliveries;
@@ -44,6 +45,7 @@ mod hooks;
 mod hygiene;
 mod import;
 mod jobs;
+mod join;
 mod logs;
 mod marketplace;
 mod mcp_http;
@@ -144,6 +146,9 @@ mod sign_in_tests;
 mod team_tests;
 
 #[cfg(test)]
+mod reused_login_tests;
+
+#[cfg(test)]
 mod referrals_tests;
 
 #[cfg(test)]
@@ -205,9 +210,13 @@ mod hooks_tests;
 #[cfg(test)]
 mod hygiene_tests;
 #[cfg(test)]
+mod marketplace_tests;
+#[cfg(test)]
 mod metrics_tests;
 #[cfg(test)]
 mod moves_tests;
+#[cfg(test)]
+mod older_agent_tests;
 #[cfg(test)]
 mod operation_inputs_tests;
 #[cfg(test)]

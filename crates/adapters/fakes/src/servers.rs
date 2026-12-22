@@ -54,6 +54,7 @@ impl ServerStore for MemoryServers {
         record.memory_mb = report.memory_mb;
         record.cpus = report.cpus;
         record.router_key.clone_from(&report.router_key);
+        record.router_version.clone_from(&report.router_version);
         record.address = report.address;
         record.updates_itself = report.updates_itself;
         record.router_down = report.router_down;
@@ -84,48 +85,6 @@ impl ServerStore for MemoryServers {
 
     async fn team_of(&self, server: &ServerId) -> Result<Option<TeamId>, ServerStoreError> {
         Ok(lock(&self.0).get(server).map(|s| s.team.clone()))
-    }
-
-    async fn went_offline(
-        &self,
-        server: &ServerId,
-        cutoff: Timestamp,
-    ) -> Result<Option<Timestamp>, ServerStoreError> {
-        let mut servers = lock(&self.0);
-        let Some(record) = servers.get_mut(server) else { return Ok(None) };
-        if record.offline_since.is_some() || record.standing == Standing::Retired || record.last_seen > cutoff
-        {
-            return Ok(None);
-        }
-        record.offline_since = Some(record.last_seen);
-        Ok(record.offline_since)
-    }
-
-    async fn failed(
-        &self,
-        server: &ServerId,
-        last: Timestamp,
-    ) -> Result<Option<Timestamp>, ServerStoreError> {
-        let mut servers = lock(&self.0);
-        let Some(record) = servers.get_mut(server) else { return Ok(None) };
-        if record.offline_since.is_some() || record.standing == Standing::Retired {
-            return Ok(None);
-        }
-        record.offline_since = Some(last);
-        Ok(record.offline_since)
-    }
-
-    async fn came_back(
-        &self,
-        server: &ServerId,
-        cutoff: Timestamp,
-    ) -> Result<Option<Timestamp>, ServerStoreError> {
-        let mut servers = lock(&self.0);
-        let Some(record) = servers.get_mut(server) else { return Ok(None) };
-        if record.last_seen <= cutoff || record.offline_since.is_some_and(|since| record.last_seen <= since) {
-            return Ok(None);
-        }
-        Ok(record.offline_since.take())
     }
 
     async fn connect(&self, connection: ServerConnection) -> Result<(), ServerStoreError> {
@@ -270,6 +229,7 @@ impl ServerStore for MemoryServers {
             router_key: None,
             offline_since: None,
             bucket_away: None,
+            router_version: None,
         };
         servers.insert(server.clone(), tombstone);
         Ok(true)

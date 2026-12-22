@@ -4749,6 +4749,7 @@ dependencies = [
  "serde_json",
  "sqlx",
  "tokio",
+ "tracing",
  "weft-domain",
  "weft-ports",
  "weft-testkit",
@@ -5043,6 +5044,7 @@ dependencies = [
  "weft-contracts",
  "weft-domain",
  "weft-ports",
+ "weft-testkit",
 ]
 
 [[package]]
@@ -5117,6 +5119,7 @@ dependencies = [
  "weft-adapter-config-vercel",
  "weft-adapter-fakes",
  "weft-adapter-frameworks",
+ "weft-adapter-nameserver",
  "weft-agent",
  "weft-contracts",
  "weft-domain",

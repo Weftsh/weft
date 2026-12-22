@@ -144,15 +144,15 @@ impl<
         if !held {
             let this = |candidate: &Job| candidate.id == job.id;
             if crate::traced_jobs::Traced(self.jobs)
-                .claim(server, now, self.policy.lease, &this)
+                .claim(server, std::slice::from_ref(job.kind.app().0), now, self.policy.lease, &this)
                 .await?
                 .is_none()
             {
                 return Ok(());
             }
         }
-        crate::traced_jobs::Traced(self.jobs).finish(&job.id, server, now, outcome).await?;
-        Ok(())
+        let closed = crate::traced_jobs::Traced(self.jobs).finish(&job.id, server, now, outcome).await?;
+        self.told(&closed).await
     }
 
     /// Ends a prebuild's deployment as the prebuild ended, while the deploy's job still waits: failed or skipped
@@ -167,8 +167,8 @@ impl<
         now: Timestamp,
     ) -> Result<Revision, BuildError> {
         let (project, revision) = (job.kind.app().0, job.kind.revision());
-        let waits =
-            self.jobs.waiting(now).await?.iter().any(|j| j.kind.is_deploy() && j.kind.revision() == revision);
+        let waiting = self.jobs.waiting(std::slice::from_ref(project), now).await?;
+        let waits = waiting.iter().any(|j| j.kind.is_deploy() && j.kind.revision() == revision);
         let end = match (&job.lease.state, skipped) {
             (JobState::Failed { reason }, _) => Some(BuildEnd::Failed(prebuild_failed(reason))),
             (JobState::Succeeded, Some(why)) => Some(BuildEnd::Skipped(why)),

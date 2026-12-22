@@ -15,6 +15,11 @@ fn detected(files: &[(&str, &str)]) -> (Result<(), String>, DeploySpec) {
     found(files, DeploySpec::empty(ConfigKind::Detected))
 }
 
+fn rule(pattern: &str, seconds: Option<u64>) -> FunctionRule {
+    let timeout = seconds.map(Duration::from_secs);
+    FunctionRule { pattern: pattern.to_owned(), timeout, ..FunctionRule::default() }
+}
+
 fn names(spec: &DeploySpec) -> Vec<&str> {
     spec.api.iter().flat_map(|api| &api.functions).map(|function| function.name.as_str()).collect()
 }
@@ -95,10 +100,7 @@ fn runs_the_functions_beside_a_server_made_for_vercel_in_its_own_process_on_node
         spec.services.push(server.clone());
         spec.build.framework = Some("express".to_owned());
         spec.build.bun = bun;
-        spec.functions = vec![
-            FunctionRule { pattern: "api/slow.ts".to_owned(), timeout: Some(Duration::from_secs(60)) },
-            FunctionRule { pattern: "index.js".to_owned(), timeout: Some(Duration::from_secs(30)) },
-        ];
+        spec.functions = vec![rule("api/slow.ts", Some(60)), rule("index.js", Some(30))];
         let (result, spec) = found(&[("index.js", ""), ("api/slow.ts", ""), ("api/hello.js", "")], spec);
         assert_eq!(result, Ok(()));
         assert_eq!((spec.api.as_ref(), spec.services.as_slice()), (None, [server].as_slice()), "{command}");
@@ -171,11 +173,7 @@ fn finds_nothing_in_a_project_with_no_functions() {
 #[test]
 fn gives_each_function_the_time_limit_vercel_json_names_its_file_with() {
     let mut spec = DeploySpec::empty(ConfigKind::Vercel);
-    spec.functions = vec![
-        FunctionRule { pattern: "api/slow.ts".to_owned(), timeout: Some(Duration::from_secs(60)) },
-        FunctionRule { pattern: "api/*.go".to_owned(), timeout: None },
-        FunctionRule { pattern: "lib/*.js".to_owned(), timeout: Some(Duration::from_secs(5)) },
-    ];
+    spec.functions = vec![rule("api/slow.ts", Some(60)), rule("api/*.go", None), rule("lib/*.js", Some(5))];
     let (result, spec) = found(&[("api/slow.ts", ""), ("api/fast.js", "")], spec);
     assert_eq!(result, Ok(()));
     let limits = spec.api.as_ref().map(|api| api.time_limits.clone()).unwrap_or_default();

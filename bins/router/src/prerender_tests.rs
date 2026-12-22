@@ -79,10 +79,8 @@ pub(super) fn server(
     spec.output = Some(BuildOutput {
         routes,
         functions: names.map(str::to_owned).to_vec(),
-        overrides: Vec::new(),
-        time_limits: BTreeMap::new(),
         prerenders,
-        bun: Vec::new(),
+        ..BuildOutput::default()
     });
     let routes = json!({"routes": [
         {"host": "kit.weft.test", "project": "prj_1", "revision": "rev_1", "environment": "production"}

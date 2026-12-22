@@ -16,11 +16,13 @@ use weft_ports::{JobQueue, ServerStore};
 use super::agent_caller::AgentCaller;
 use super::failure::Failure;
 use super::routing_table;
+use crate::changes::HeldFor;
 use crate::state::{AppState, Stores};
 
 /// The next job for the agent's server. A claim that may be held (`wait_seconds`, decision 0043) and finds
 /// nothing to do, with the agent's routing table still current, waits for a change of its team and looks again,
-/// until the hold runs out. It subscribes before it reads anything (`specs/tla/HeldClaim.tla`).
+/// until the hold runs out or the server's next claim takes its place. It subscribes before it reads anything
+/// (`specs/tla/HeldClaim.tla`).
 pub(super) async fn claim<S: Stores>(
     State(state): State<AppState<S>>,
     Extension(agent): Extension<AgentCaller>,
@@ -28,7 +30,11 @@ pub(super) async fn claim<S: Stores>(
 ) -> Result<Json<Claimed>, Failure> {
     let Json(hello) = body?;
     let server = agent.as_server(&hello.server)?;
-    let mut changes = state.changes.subscribe(&agent.team);
+    if let Some(why) = &hello.routes_unread {
+        return only_a_release(&state, &agent.team, &server, &hello, why).await.map(Json);
+    }
+    let hold = hello.wait_seconds.map(|seconds| Duration::from_secs(seconds.min(MAX_HOLD_SECONDS)));
+    let mut held = hold.map(|hold| state.changes.hold(&agent.team, &server, HeldFor::Work, hold));
     heartbeat(&state, &agent.team, &server, &hello).await?;
     take_moves(&state, &agent.team, &server, &hello).await?;
     // Moving the agent comes before any work: it is told with no job, so it is idle when it acts (decision 0069).
@@ -38,47 +44,62 @@ pub(super) async fn claim<S: Stores>(
     rebuild_missing(&state, &agent.team, &server, &hello).await?;
     // A team with its own bucket may build on its build servers and hand the builds over in it (decision 0094).
     let bucket = state.storage(&agent.team).connection().await?.is_some();
-    let hold = hello.wait_seconds.map(|seconds| Duration::from_secs(seconds.min(MAX_HOLD_SECONDS)));
-    let until = tokio::time::Instant::now() + hold.unwrap_or_default();
-    // And on the control plane's clock, so time that passes in one step (a test's clock) ends the hold as soon as
-    // anything wakes the claim: the server calls in again, and is seen since.
+    // A hold ends on the control plane's clock too, so time that passes in one step (a test's clock) ends it as soon
+    // as anything wakes the claim: the server calls in again, and is seen since.
     let due = hold.map(|hold| state.clock.now().plus(hold));
     let answer = |job, changed| Ok(Json(Claimed { job, changed, update: None }));
     loop {
-        if let Some(job) = claim_one(&state, &agent.team, &server, hello.runs, bucket).await? {
+        if let Some(job) = claim_one(&state, &agent.team, &server, &hello, bucket).await? {
             return answer(Some(job), false);
         }
-        if state.changes.closing() || due.is_none_or(|due| state.clock.now() >= due) {
-            return answer(None, false);
-        }
+        let on = !state.changes.closing() && due.is_some_and(|due| state.clock.now() < due);
+        let Some(hold) = held.take().filter(|_| on) else { return answer(None, false) };
         let current = routing_table::table_for(&state, &agent.team, Some(&server)).await?;
         if hello.routes.as_deref() != Some(routing_table::tagged(&state, &current).1.as_str()) {
             return answer(None, true);
         }
-        match tokio::time::timeout_at(until, changes.changed()).await {
-            // Something of the team changed: look again (it may be another server's, which leaves this one waiting).
-            Ok(Ok(())) => {}
-            Ok(Err(_)) | Err(_) => return answer(None, false),
+        // Something of the team changed: look again (it may be another server's, which leaves this one waiting).
+        held = hold.again(None).await;
+        if held.is_none() {
+            return answer(None, false);
         }
     }
 }
 
+/// What an agent that cannot take its routing table is told, for `why`: to take a release, or go back from one, and
+/// nothing else. It could put no build live, so it is given none; and its call is no heartbeat, so its server goes on
+/// reading offline, as one whose agent claimed nothing did: its team is told, its apps serve on by the last table, and
+/// nothing new is placed there. Only an agent past its trial says this, so none is taken for healthy by it.
+async fn only_a_release<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    server: &ServerId,
+    hello: &AgentHello,
+    why: &str,
+) -> Result<Claimed, Failure> {
+    tracing::warn!(%server, %team, version = hello.version.as_deref(), %why, "an agent did not take its routing table");
+    // A server is the team's whose agent first called for it, which a heartbeat checks.
+    let ours = state.servers.list(team).await.map_err(unavailable)?.iter().any(|record| &record.id == server);
+    let update = if ours { super::agent_updates::update_for(state, server, hello).await } else { None };
+    Ok(Claimed { job: None, changed: false, update })
+}
+
 /// One of the team's builds for `server`, with its variables and those Weft gives every app, if there is one to
-/// hand it; or a run, to an agent that `runs` them (decision 0083), which takes the variables its server kept. A
+/// hand it; or a run, to an agent that says it `runs` them (decision 0083), which takes the variables its server kept. A
 /// prebuild (decision 0094) goes with the same variables as the deploy it builds ahead; one queued as this server
-/// asked wakes the team's held claims, a build server's among them.
+/// asked wakes the team's held claims, a build server's among them. A build that asks what the agent is too old to know
+/// fails: left out without a word, it would put another app of the repository live.
 async fn claim_one<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     server: &ServerId,
-    runs: bool,
+    hello: &AgentHello,
     bucket: bool,
 ) -> Result<Option<AssignedJob>, Failure> {
     let projects: std::collections::BTreeMap<_, _> =
         state.projects().list(team).await?.into_iter().map(|p| (p.id.clone(), p)).collect();
-    let ours =
-        |job: &weft_domain::Job| projects.contains_key(job.kind.app().0) && (runs || !job.kind.is_run());
-    let claim = state.builds().claim_for(server, team, bucket, ours).await?;
+    let ids: Vec<_> = projects.keys().cloned().collect();
+    let claim = state.builds().claim_for(server, team, bucket, &ids, hello.runs).await?;
     if claim.queued_ahead {
         state.changes.announce(Some(team)).await;
     }
@@ -95,10 +116,7 @@ async fn claim_one<S: Stores>(
         Ok(env) => env,
         Err(error) => {
             // A build without its variables would go live misconfigured: it fails, saying which one.
-            let failed = BuildEnd::Failed(error.to_string());
-            let revision = state.builds().report(&job.id, server, failed, Vec::new(), None, None).await?;
-            crate::hooks::deploy_reported(state, team, job.kind.is_deploy(), &revision).await;
-            return Ok(None);
+            return refused(state, team, server, &job, error.to_string()).await;
         }
     };
     // And the app's own key, where the API is and its project's name (decision 0057).
@@ -131,6 +149,9 @@ async fn claim_one<S: Stores>(
     let assigned = AssignedJob::of(&job, lease_seconds, env).with_token(token).on_toolchain(ran);
     let assigned =
         assigned.of_folder(folder).with_build(settings).with_worker_only(worker_only).with_related(related);
+    if let Some(why) = assigned.work.too_new_for(hello) {
+        return refused(state, team, server, &job, why).await;
+    }
     if job.kind.is_deploy() {
         let name = projects
             .get(project)
@@ -139,6 +160,21 @@ async fn claim_one<S: Stores>(
         crate::hooks::deploy_started(state, team, &name, revision.as_str(), branch, target.as_str()).await;
     }
     Ok(Some(assigned.reached_at(told.urls, told.previous).with_github(told.github)))
+}
+
+/// `job`, claimed by `server` and not handed to it, for `why`: it ends as one its agent reports failed.
+async fn refused<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    server: &ServerId,
+    job: &weft_domain::Job,
+    why: String,
+) -> Result<Option<AssignedJob>, Failure> {
+    let failed = BuildEnd::Failed(why.clone());
+    let revision = state.builds().report(&job.id, server, failed, Vec::new(), None, None).await?;
+    crate::hooks::deploy_reported(state, team, job.kind.is_deploy(), &revision).await;
+    move_failed(state, team, server, &job.id, &why).await?;
+    Ok(None)
 }
 
 /// What a deploy is told of itself beside its variables.

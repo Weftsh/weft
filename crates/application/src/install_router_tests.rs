@@ -208,3 +208,26 @@ fn reads_whether_the_router_may_hand_over_from_its_unit_as_loaded_and_restarts_e
     assert!(at(&script, "# router: end") < at(&script, "systemctl start weft-edge.service"));
     assert!(!script.contains("{router}"));
 }
+
+/// A program of a release's that a server runs as a service may stay behind when the server moves to the next one: one
+/// that nobody hears the release of reads as updated. A new one is listed here once its release is said.
+#[test]
+fn every_program_of_a_release_that_a_server_runs_says_its_release_to_the_control_plane() {
+    let script = script();
+    let runs: Vec<&str> = script
+        .lines()
+        .filter_map(|line| Some(line.strip_prefix("ExecStart=")?.rsplit_once("/current/")?.1))
+        .collect();
+    let said = [
+        ("weft-agent", "AgentHello.version"),
+        ("weft-router", "AgentHello.router_version, from the router's load report"),
+        ("weft-agent runtime", "HygienePayload.runtime_version"),
+    ];
+    for program in &runs {
+        assert!(
+            said.iter().any(|(name, _)| name == program),
+            "nobody hears which release {program} is: {runs:?}"
+        );
+    }
+    assert_eq!(runs.len(), said.len(), "{runs:?}");
+}

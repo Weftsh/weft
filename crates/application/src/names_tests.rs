@@ -219,11 +219,8 @@ fn publishes_what_is_missing_corrects_what_is_wrong_and_removes_what_is_gone_onc
     );
     assert_eq!(world.dns.addresses(&shop_host), [at("95.217.0.1").pop_first().unwrap()]);
     assert!(world.dns.addresses("deleted.weft.app").is_empty());
-    assert_eq!(
-        block_on(world.names(false).reconcile(NOW)).unwrap(),
-        Pass::default(),
-        "nothing left to change"
-    );
+    let again = block_on(world.names(false).reconcile(NOW)).unwrap();
+    assert_eq!((again.changed, again.refused), (Vec::new(), Vec::new()), "nothing left to change");
 }
 
 #[test]
@@ -377,3 +374,6 @@ mod access;
 
 #[path = "names_spreads_tests.rs"]
 mod spreads;
+
+#[path = "names_passes_tests.rs"]
+mod passes;

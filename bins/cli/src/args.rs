@@ -183,7 +183,7 @@ pub enum Command {
     /// The team's private networks: the projects one holds reach each other at http://<project>.internal
     #[command(subcommand)]
     Networks(NetworksCommand),
-    /// Curated marketplace services: Self-Hosted Neon, BYO-S3 backup, and Coming Soon templates
+    /// Curated services for the team's servers, all Coming soon: the catalog lists them, and none can be provisioned yet
     #[command(subcommand)]
     Marketplace(MarketplaceCommand),
     /// Queue and list a project's background jobs, POSTed to its production app once due

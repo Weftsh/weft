@@ -103,11 +103,13 @@ impl Agent {
 
 /// `job{id kind project revision}`, where `kind` is what the control plane's span calls it too.
 fn span(job: &AssignedJob) -> tracing::Span {
+    let unsaid = String::new();
     let (kind, project, revision) = match &job.work {
         Work::Build { again: true, project, revision, .. } => ("rebuild", project, revision),
         Work::Build { ahead: true, project, revision, .. } => ("prebuild", project, revision),
         Work::Build { project, revision, .. } => ("build", project, revision),
         Work::Run { project, revision, .. } => ("run", project, revision),
+        Work::Unknown => ("unknown", &unsaid, &unsaid),
     };
     tracing::info_span!("job", id = %job.id, kind, project = %project, revision = %revision)
 }

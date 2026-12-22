@@ -85,7 +85,8 @@ impl World {
     }
 
     fn asks(&self, id: &str) -> Claim {
-        block_on(self.builds().claim_for(&server(id), &TeamId::first(), self.bucket, |_| true)).unwrap()
+        block_on(self.builds().claim_for(&server(id), &TeamId::first(), self.bucket, &[project().id], true))
+            .unwrap()
     }
 
     fn deploy(&self) -> RevisionId {
@@ -138,7 +139,10 @@ fn a_prebuild_that_fails_fails_the_deploy_and_the_apps_server_builds_nothing() {
     let found = world.revision(&revision);
     assert_eq!(found.failure.as_deref(), Some("built on srv_build: npm run build exited with 1"));
     assert_eq!(world.asks("srv_app").job, None, "its job is closed with no work");
-    assert!(block_on(world.jobs.waiting(world.clock.now())).unwrap().is_empty(), "nothing is left waiting");
+    assert!(
+        block_on(world.jobs.waiting(&[project().id], world.clock.now())).unwrap().is_empty(),
+        "nothing is left waiting"
+    );
 }
 
 #[test]
@@ -151,7 +155,7 @@ fn a_prebuild_its_rules_skip_skips_the_deploy() {
     assert_eq!(world.report(&ahead, "srv_build", skipped), RevisionStatus::Skipped);
     assert_eq!(world.asks("srv_app").job, None);
     assert_eq!(world.revision(&revision).status, RevisionStatus::Skipped);
-    assert!(block_on(world.jobs.waiting(world.clock.now())).unwrap().is_empty());
+    assert!(block_on(world.jobs.waiting(&[project().id], world.clock.now())).unwrap().is_empty());
 }
 
 #[test]
@@ -183,7 +187,7 @@ fn with_no_build_server_online_the_apps_server_builds_it_itself() {
     assert!(deploy.kind.is_deploy());
     world.calls_in("srv_build", "build", true);
     assert_eq!(world.asks("srv_build").job, None, "a prebuild whose deploy's job was taken is never built");
-    let waiting = block_on(world.jobs.waiting(world.clock.now())).unwrap();
+    let waiting = block_on(world.jobs.waiting(&[project().id], world.clock.now())).unwrap();
     assert!(waiting.is_empty(), "and it is closed: {waiting:?}");
 }
 
@@ -213,7 +217,7 @@ fn only_a_build_server_takes_a_prebuild() {
     world.deploy();
     world.asks("srv_app");
     assert_eq!(world.asks("srv_other").job, None);
-    let ahead = block_on(world.jobs.waiting(world.clock.now())).unwrap();
+    let ahead = block_on(world.jobs.waiting(&[project().id], world.clock.now())).unwrap();
     assert!(ahead.iter().any(|job| job.kind.is_ahead() && job.lease.state == JobState::Queued));
 }
 

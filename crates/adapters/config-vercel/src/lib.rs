@@ -77,7 +77,7 @@ pub(crate) fn apply(spec: &mut DeploySpec, key: &str, value: &Value) -> Result<(
         "cleanUrls" => spec.url_style.clean_urls = boolean(key, value)?,
         "trailingSlash" => spec.url_style.trailing_slash = Some(boolean(key, value)?),
         "crons" => spec.crons = settings::crons(value, false)?,
-        "functions" => settings::functions(spec, value)?,
+        "functions" => settings::functions(spec, value, false)?,
         "images" => settings::images(spec, value)?,
         "git" => settings::git(spec, value)?,
         "ignoreCommand" => spec.branches.ignore_command = string(key, value)?,

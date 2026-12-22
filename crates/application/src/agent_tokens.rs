@@ -6,7 +6,7 @@ use weft_domain::{
     AgentGrant, AgentScope, ApiToken, Caller, DEFAULT_DAYS, ProjectSlug, Reach, TeamId, Through,
     check_token_name, expires_at,
 };
-use weft_ports::{AccountStore, Clock, Ids, Tokens};
+use weft_ports::{Clock, Ids, InvitationStore, Tokens};
 
 use crate::accounts::{AccountError, Accounts};
 
@@ -30,7 +30,7 @@ pub struct Holder {
     pub through: Option<Through>,
 }
 
-impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Accounts<'_, S, T, C, I> {
+impl<S: InvitationStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Accounts<'_, S, T, C, I> {
     /// Makes a token for an agent, for whoever `by` is; the token is returned this once, with what was kept.
     pub async fn make_agent_token(
         &self,
@@ -40,7 +40,7 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
     ) -> Result<(String, ApiToken), AccountError> {
         let login = match by {
             Caller::Operator => None,
-            Caller::Member(login) if self.is_member(team, login).await? => Some(login.clone()),
+            Caller::Member(login) if self.lists(team, login).await? => Some(login.clone()),
             Caller::Member(login) => return Err(AccountError::NotAMember(login.clone())),
             Caller::Agent { .. } => return Err(AccountError::AgentsCannotMakeTokens),
             Caller::App(_) => return Err(AccountError::AppsCannotMakeTokens),
@@ -60,7 +60,12 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
             agent: Some(AgentGrant { name: new.name, scope: AgentScope { project: new.project, reach } }),
             client: None,
         };
-        self.store.add_token(kept.clone()).await?;
+        // Not kept: removed from the team since it was looked at above.
+        if !self.store.add_token(kept.clone()).await?
+            && let Some(login) = kept.login
+        {
+            return Err(AccountError::NotAMember(login));
+        }
         Ok((token, kept))
     }
 
@@ -78,7 +83,7 @@ impl<S: AccountStore, T: Tokens + ?Sized, C: Clock + ?Sized, I: Ids + ?Sized> Ac
             return Ok(None);
         }
         if let Some(login) = &found.login
-            && !self.is_member(&found.team, login).await?
+            && !self.lists(&found.team, login).await?
         {
             return Ok(None);
         }

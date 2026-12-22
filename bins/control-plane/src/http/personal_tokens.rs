@@ -4,19 +4,19 @@
 
 use weft_application::{AccountError, Issued};
 use weft_domain::oauth::McpClient;
-use weft_domain::{Activity, GitHubLogin, PERSONAL_TOKEN_DAYS, TeamId};
-use weft_ports::ActivityStore;
+use weft_domain::{GitHubAccount, PERSONAL_TOKEN_DAYS, TeamId};
 
+use crate::audit;
 use crate::state::{AppState, Stores};
 
 /// The token `weft login` takes back.
 pub(super) async fn for_the_cli<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
-    login: &GitHubLogin,
+    account: &GitHubAccount,
 ) -> Result<Issued, AccountError> {
-    let issued = state.accounts().issue_token(team, login).await?;
-    write(state, team, login, &issued, "signed in with `weft login`").await;
+    let issued = state.accounts().issue_token(team, account).await?;
+    write(state, team, account, &issued, "signed in with `weft login`").await;
     Ok(issued)
 }
 
@@ -24,15 +24,15 @@ pub(super) async fn for_the_cli<S: Stores>(
 pub(super) async fn for_a_client<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
-    login: &GitHubLogin,
+    account: &GitHubAccount,
     client: &McpClient,
 ) -> Result<Issued, AccountError> {
-    let issued = state.accounts().issue_client_token(team, login, client).await?;
+    let issued = state.accounts().issue_client_token(team, account, client).await?;
     // Quoted and escaped: the name is the client's own claim.
     write(
         state,
         team,
-        login,
+        account,
         &issued,
         &format!("let an MCP client calling itself {:?} act for them", client.name),
     )
@@ -40,23 +40,13 @@ pub(super) async fn for_a_client<S: Stores>(
     Ok(issued)
 }
 
-/// As the rest of the trail: one that cannot be written is logged, and the sign-in stands.
 async fn write<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
-    login: &GitHubLogin,
+    account: &GitHubAccount,
     issued: &Issued,
     how: &str,
 ) {
-    let entry = Activity {
-        team: team.clone(),
-        at: state.clock.now(),
-        by: login.to_string(),
-        what: format!("{how}: token {} works for {PERSONAL_TOKEN_DAYS} days", issued.id),
-        why: String::new(),
-        done: true,
-    };
-    if let Err(error) = state.activity.record(entry).await {
-        eprintln!("audit trail: {error}");
-    }
+    let what = format!("{how}: token {} works for {PERSONAL_TOKEN_DAYS} days", issued.id);
+    audit::on_a_page(state, team, account.login(), what).await;
 }

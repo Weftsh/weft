@@ -222,3 +222,35 @@ fn counts_a_server_with_no_address_as_one_whose_router_does_not_answer() {
         "its agent has not called for 2 minutes; it never said where its router is reached"
     );
 }
+
+/// The store keeps the change and its word both or neither, so what could not be written is told by the next look:
+/// once made first, an outage whose entry was lost was never told, every later look finding it told already.
+#[test]
+fn tells_at_the_next_look_what_the_store_lost_on_the_way() {
+    let (store, activity, clock) = (MemoryServers::default(), MemoryActivity::default(), ManualClock::at(0));
+    let team = TeamId::first();
+    call(&store, &clock, "srv_a", &team);
+    let offline = Offline {
+        servers: &store,
+        activity: &activity,
+        probe: &answering(),
+        clock: &clock,
+        rollouts: &MemoryRollouts::default(),
+    };
+    let entries = || block_on(activity.recent(&team, 10)).unwrap().len();
+    clock.advance(Duration::from_secs(120));
+    activity.fail_next_word();
+    assert!(matches!(block_on(offline.look()), Err(OfflineError::Unavailable(_))));
+    assert_eq!(entries(), 0);
+    let told = block_on(offline.look()).unwrap();
+    assert_eq!(told.len(), 1, "it is still to be told");
+    assert_eq!((told[0].tell, entries()), (Tell::WentOffline, 1));
+    assert_eq!(block_on(offline.look()).unwrap(), [], "and told once");
+
+    call(&store, &clock, "srv_a", &team);
+    activity.fail_next_word();
+    assert!(block_on(offline.look()).is_err());
+    let told = block_on(offline.look()).unwrap();
+    assert_eq!(told.len(), 1, "that it is back too");
+    assert_eq!((told[0].tell, entries()), (Tell::CameBack, 2));
+}

@@ -34,6 +34,7 @@ fn record(id: &str, labelled: &str, builds_ahead: bool) -> ServerRecord {
         router_key: None,
         offline_since: None,
         bucket_away: None,
+        router_version: None,
     }
 }
 

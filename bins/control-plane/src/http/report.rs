@@ -104,8 +104,9 @@ async fn take<S: Stores>(state: &AppState<S>, sent: &Sent) -> Result<(), AbuseEr
     state.abuse_reports().report(raw).await.map(|_| ())
 }
 
-const THANKS: &str = "<p>This control plane's operator reads every report. An app found to be phishing or spreading \
-                      malware is taken down: its address stops working, and its team is told why.</p>";
+const THANKS: &str = "<p>This control plane's operator reads what is reported, the latest of each app first. An app \
+                      found to be phishing or spreading malware is taken down: its address stops working, and its \
+                      team is told why.</p>";
 
 fn not_here() -> Response {
     Failure::new(ErrorCode::NotFound, "this control plane takes no reports").into_response()
@@ -129,7 +130,7 @@ fn form_body(sent: &Sent, wrong: Option<&str>) -> String {
         .collect();
     format!(
         "<p>Report an app on this control plane that is phishing, spreading malware or sending spam. You need no \
-         account, and the operator reads every report.</p>{wrong}\
+         account, and the operator is shown what you write.</p>{wrong}\
          <form method=\"post\" action=\"/report\">\
          <label>Its address<input name=\"address\" required autocomplete=\"off\" placeholder=\"https://shop.example.com/login\" value=\"{address}\"></label>\
          <fieldset><legend>What is wrong with it</legend>{reasons}</fieldset>\

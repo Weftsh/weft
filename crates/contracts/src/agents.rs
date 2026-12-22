@@ -10,6 +10,9 @@ pub enum Update {
     Take { version: String, releases: String },
     /// Go back to the version it ran before.
     GoBack,
+    /// Something this release does not know, from a newer control plane: said in the agent's log, and not done.
+    #[serde(other)]
+    Unknown,
 }
 
 /// `agents.rollout` and `agents.halt`: the release the control plane names, and its rollout once one started.
@@ -39,6 +42,10 @@ pub struct RolloutView {
     /// Servers on another version whose agents cannot take a release themselves: installed again, they move.
     #[serde(default)]
     pub cannot_update: Vec<StuckView>,
+    /// Servers whose router serves by another release than their agent runs, and has for longer than a server is given
+    /// to move: what the release fixes in the router is not fixed there (decision 0115).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub routers_apart: Vec<RouterApartView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
@@ -60,4 +67,15 @@ pub struct StuckView {
     pub server: String,
     pub team: String,
     pub version: String,
+}
+
+/// A server whose router did not move to its agent's release.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct RouterApartView {
+    pub server: String,
+    pub team: String,
+    /// The release its agent runs.
+    pub agent: String,
+    /// The release its router serves by.
+    pub router: String,
 }

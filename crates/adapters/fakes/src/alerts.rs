@@ -79,34 +79,10 @@ impl AlertStore for MemoryActivity {
     }
 
     async fn record_alert(&self, entry: Activity) -> Result<(), AlertStoreError> {
-        let due = entry.at;
         let mut log = lock(&self.0);
-        if log.addresses.iter().any(|n| n.team == entry.team && n.address.confirmed()) {
-            log.next_alert += 1;
-            let id = log.next_alert.to_string();
-            log.outbox.push(Outboxed { id, entry: entry.clone(), tries: 0, due, sent_to: Vec::new() });
-        }
+        log.mail(&entry, entry.at);
         log.entries.push(entry);
         Ok(())
-    }
-
-    async fn enqueue_alert(&self, entry: Activity, due: Timestamp) -> Result<(), AlertStoreError> {
-        let mut log = lock(&self.0);
-        if log.addresses.iter().any(|n| n.team == entry.team && n.address.confirmed()) {
-            log.next_alert += 1;
-            let id = log.next_alert.to_string();
-            log.outbox.push(Outboxed { id, entry, tries: 0, due, sent_to: Vec::new() });
-        }
-        Ok(())
-    }
-
-    async fn withdraw_unsent(&self, team: &TeamId, what_prefix: &str) -> Result<usize, AlertStoreError> {
-        let mut log = lock(&self.0);
-        let before = log.outbox.len();
-        log.outbox.retain(|o| {
-            !(o.entry.team == *team && o.entry.what.starts_with(what_prefix) && o.sent_to.is_empty())
-        });
-        Ok(before - log.outbox.len())
     }
 
     async fn note_incident(

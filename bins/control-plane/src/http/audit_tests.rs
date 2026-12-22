@@ -88,7 +88,8 @@ async fn writes_down_each_caller_refused_apart_and_a_refused_read_too() {
     let claude = agent_token(&app).await;
     let team = TeamId::first();
     let (login, _) = state.accounts().add_member(&team, "octocat").await.unwrap();
-    let member = state.accounts().issue_token(&team, &login).await.unwrap().token;
+    let member =
+        state.accounts().issue_token(&team, &weft_testkit::github_account(&login)).await.unwrap().token;
     for token in [&member, &claude, &member] {
         assert_eq!(call(&app, Method::GET, "/v1/abuse", None, Some(token)).await.0, StatusCode::FORBIDDEN);
     }
@@ -229,7 +230,7 @@ async fn names_the_mcp_client_that_acted_beside_the_member_it_acted_for() {
     assert_eq!(made["result"]["isError"], false, "{made}");
     let team = TeamId::first();
     let (login, _) = state.accounts().add_member(&team, "octocat").await.unwrap();
-    let own = state.accounts().issue_token(&team, &login).await.unwrap().token;
+    let own = state.accounts().issue_token(&team, &weft_testkit::github_account(&login)).await.unwrap().token;
     let blog = json!({"name": "blog", "repo": "acme/blog"});
     assert_eq!(call(&app, Method::POST, "/v1/projects", Some(blog), Some(&own)).await.0, StatusCode::CREATED);
 
@@ -252,7 +253,8 @@ async fn writes_down_each_personal_token_made_and_never_the_token() {
     let client = let_in(&state, &app, "octocat").await;
     let jar = browser(&state, "octocat", true).await;
     let asked = "port=50123&state=abcdef0123456789abcd";
-    let back = send(&app, Method::POST, "/v1/auth/cli", &[("cookie", &jar)], asked).await.location();
+    let from_the_page = [("cookie", jar.as_str()), ("origin", "http://cp.weft.test")];
+    let back = send(&app, Method::POST, "/v1/auth/cli", &from_the_page, asked).await.location();
     let token = super::pages::form_field(back.split_once('?').unwrap().1, "token").unwrap();
     // A code sent again makes no token, and a browser signed in as nobody takes none back: neither is written.
     assert!(send(&app, Method::POST, "/v1/auth/cli", &[], asked).await.location().is_empty());
@@ -271,4 +273,34 @@ async fn writes_down_each_personal_token_made_and_never_the_token() {
     );
     let written = format!("{entries:?}");
     assert!(!written.contains(&token) && !written.contains(&client), "{written}");
+}
+
+/// Asked to remove what is not there, an operation answers as if it had, and the log said that it had: "deleted the network
+/// other" of one that never was. Every operation that removes something is asked here for what the team does not have.
+#[tokio::test]
+async fn a_removal_of_what_is_not_there_is_not_written_down_as_done() {
+    let (app, state, _) = with_shop().await;
+    let mut answered = Vec::new();
+    for op in OPERATIONS.iter().filter(|op| op.method == weft_contracts::Method::Delete) {
+        let part = |part: &str| match part {
+            // The project is there where the operation is on something of it, and not where it is what is removed.
+            "{name}" if !op.path.ends_with("{name}") => "shop".to_owned(),
+            "{key}" => "OTHER".to_owned(),
+            "{address}" => "other@example.com".to_owned(),
+            "{domain}" => "www.other.example".to_owned(),
+            named if named.starts_with('{') => "other".to_owned(),
+            written => written.to_owned(),
+        };
+        let path = op.path.split('/').map(part).collect::<Vec<_>>().join("/");
+        let (status, answer) = call(&app, Method::DELETE, &path, None, Some(TOKEN)).await;
+        let newest = trail(&state, "team_default").await.into_iter().next().unwrap();
+        assert!(!newest.done || !newest.what.starts_with(op.id), "{newest:?} of an answer {status} {answer}");
+        if status.is_success() {
+            assert_eq!(newest.what, format!("{} {path} (nothing there, not done)", op.id));
+            answered.push(op.id);
+        }
+    }
+    for id in ["networks.delete", "marketplace.delete", "tokens.revoke", "members.remove", "env.unset"] {
+        assert!(answered.contains(&id), "{id} answers a removal of nothing as done: {answered:?}");
+    }
 }

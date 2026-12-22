@@ -31,7 +31,10 @@ the control plane to hold the claim open; how should it, with control planes sha
 - **Other control planes hear through the store.** With Postgres, an announcement is also `NOTIFY weft_changes`
   with the team as payload, and each control plane `LISTEN`s. When its listening connection drops and comes back
   (what it missed is unknown), it wakes every held claim. In memory there is one control plane and nothing to tell.
-  This is the `ChangeFeed` port, with an in-memory fake, the Postgres adapter, and one contract.
+  This is the `ChangeFeed` port, with an in-memory fake, the Postgres adapter, and one contract. Changed 21 December
+  2026: the listener was a task the Postgres adapter started and nobody held, so one that ended left a control plane
+  that heard of nothing made on another. The port now hands it back as a future, which is one of the control plane's
+  loops: the process stops, to be started again, when it ends.
 - **The agent's loop.** It reads the routing table, runs what it says, and claims with a hold, again and again;
   an answer at once with nothing changed comes from a control plane that does not hold claims, and the agent
   waits its poll interval before asking again. Its apps are reconciled and its log lines sent every second on a
@@ -74,3 +77,11 @@ the control plane to hold the claim open; how should it, with control planes sha
   held, that can be up to twenty seconds after the lease ran out (it was up to five). Leases are thirty seconds.
 - A server counts as offline after sixty seconds without a claim (`OFFLINE_AFTER`); a held claim arrives at
   least every twenty.
+
+Changed 21 December 2026: a server's agent has one claim for work and one for deliveries that look again at a change of
+its team (`Hold`, `bins/control-plane/src/changes.rs`); a newer one takes the older's place. Each look makes the team's
+whole routing table, some ten reads of Postgres, and nothing counted the claims held: with one server's key a tenant
+could hold thousands and have each made again by every change it made itself, which every other team then waited behind.
+A claim whose place was taken is answered with nothing as its hold runs out, not at once: two agents with one server's
+key (a server copied whole) would otherwise take the place from each other as fast as they could ask. To the model that
+is a hold that ran out, which it lets happen at any moment, so `HeldClaim.tla` stands as it is.

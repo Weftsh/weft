@@ -103,6 +103,34 @@ fn moves_no_server_installed_on_the_release_nor_one_that_cannot_update_itself() 
     assert_eq!(stuck, ["srv_2"], "to be installed again");
 }
 
+/// A release that fixes the router is not on a server whose router could not move to it, though its agent runs it: that
+/// server read as healthy, and nothing said otherwise. One still moving is given the time to.
+#[test]
+fn names_the_servers_whose_router_did_not_move_with_their_agent() {
+    let world = world();
+    let calls = |server: &ServerId, router: Option<&str>| {
+        let router_version = router.map(str::to_owned);
+        let report = AgentReport { updates_itself: true, router_version, ..AgentReport::new("1.4.0", None) };
+        block_on(world.servers.seen(server, &TeamId::first(), &report, world.clock.now())).unwrap();
+    };
+    let apart = || -> Vec<(String, String)> {
+        let overview = block_on(world.updates().overview()).unwrap();
+        overview.routers_apart.into_iter().map(|(server, router)| (server.id.to_string(), router)).collect()
+    };
+    assert_eq!(world.claim(&server(1), "1.3.0", None), Some(Instruction::Take));
+    calls(&server(1), Some("1.3.0"));
+    calls(&server(2), Some("1.4.0"));
+    calls(&server(3), None);
+    assert!(apart().is_empty(), "it has only just taken the release");
+    world.clock.advance(Duration::from_secs(TAKE_WITHIN_SECONDS));
+    for (n, router) in [(1, Some("1.3.0")), (2, Some("1.4.0")), (3, None)] {
+        calls(&server(n), router);
+    }
+    assert_eq!(apart(), [("srv_1".to_owned(), "1.3.0".to_owned())]);
+    calls(&server(1), Some("1.4.0"));
+    assert!(apart().is_empty(), "it moved");
+}
+
 #[test]
 fn halts_when_a_server_goes_back_from_the_release_and_sends_back_those_that_took_it() {
     let world = world();
@@ -203,4 +231,21 @@ fn never_tells_a_server_to_take_a_release_another_control_plane_halted_in_the_me
     let (stored, _) = block_on(world.rollouts.current()).unwrap().unwrap();
     assert!(stored.halted);
     assert!(stored.taken().is_empty(), "the server is not recorded as having taken it, and was not told to");
+}
+
+/// An agent that cannot read its routing table asks for a release alone, which is no heartbeat, for as long as it takes:
+/// its server left the fleet ten minutes in, and as the only one it is the first the release reaches.
+#[test]
+fn a_server_gone_quiet_that_asks_for_a_release_alone_is_told_of_it() {
+    let world = world();
+    world.called_in(&[server(1)], "1.3.0");
+    world.clock.advance(Duration::from_secs(TAKE_WITHIN_SECONDS + 1));
+    let calling = Calling { server: &server(1), runs: "1.3.0", updates_itself: true, went_back: None };
+    assert_eq!(block_on(world.updates().heard(calling)).unwrap(), Some(Instruction::Take));
+    let other = Calling { server: &server(2), updates_itself: false, ..calling };
+    assert_eq!(
+        block_on(world.updates().heard(other)).unwrap(),
+        None,
+        "one that cannot take it is told nothing"
+    );
 }

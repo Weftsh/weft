@@ -67,3 +67,8 @@ then, an outage is in the activity log and on the project's page, not in an inbo
 - Telling someone outside Weft: mail, a webhook, Slack.
 - Checks of a path other than `/`, of custom domains, from more than one place.
 - A server going offline told the same way (the PRD's "an offline server raises an alert").
+
+Changed 21 December 2026: a check that takes production down or up is kept only with its entry and its mail, in one
+step of the store (`TellsOfUptime`). The standing was moved first and the entry written after, so a store that failed
+between them left an outage nobody was told of. A check whose telling fails is lost whole, and the next minute's check
+finds the change and tells it.

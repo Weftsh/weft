@@ -11,6 +11,15 @@ use super::*;
 
 /// An agent whose control plane cannot be reached, on a server that has one routed revision with a worker.
 pub(crate) fn stranded<R: Runtime + Send + Sync + 'static>(data: &TempDir, runtime: Arc<R>) -> Agent {
+    calling(data, runtime, "http://127.0.0.1:1")
+}
+
+/// The same agent, calling the control plane at `control_plane`.
+pub(crate) fn calling<R: Runtime + Send + Sync + 'static>(
+    data: &TempDir,
+    runtime: Arc<R>,
+    control_plane: &str,
+) -> Agent {
     let routes = json!({"routes": [
         {"host": "shop.weft.test", "project": "prj_1", "revision": "rev_1", "environment": "production"}
     ]});
@@ -25,7 +34,7 @@ pub(crate) fn stranded<R: Runtime + Send + Sync + 'static>(data: &TempDir, runti
     });
     std::fs::write(builds.join("rev_1.deploy.json"), serde_json::to_vec(&spec).unwrap()).unwrap();
     let config = Config {
-        control_plane: "http://127.0.0.1:1".to_owned(),
+        control_plane: control_plane.to_owned(),
         token: "t".to_owned(),
         server: weft_domain::ServerId::parse("srv_1").unwrap(),
         data_dir: data.path().to_path_buf(),

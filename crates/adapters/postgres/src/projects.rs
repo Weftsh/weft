@@ -92,6 +92,7 @@ fn unavailable(error: impl std::fmt::Display) -> ProjectStoreError {
 
 impl ProjectStore for PgStores {
     async fn create(&self, project: Project) -> Result<(), ProjectStoreError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
         let inserted = sqlx::query(
             "INSERT INTO projects (id, team, name, repo, created_at, root_directory, access_grantees, \
              protect_production, freeze_previews_minutes, freeze_production_minutes, firewall_rules, \
@@ -126,13 +127,17 @@ impl ProjectStore for PgStores {
         .bind(crate::projects_fields::build_settings(&project.build))
         .bind(project.access.private)
         .bind(project.imported_from.as_deref())
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await;
         match inserted {
-            Ok(_) => Ok(()),
-            Err(error) if is_unique_violation(&error) => Err(ProjectStoreError::NameTaken(project.name)),
-            Err(error) => Err(unavailable(error)),
+            Ok(_) => {}
+            Err(error) if is_unique_violation(&error) => {
+                return Err(ProjectStoreError::NameTaken(project.name));
+            }
+            Err(error) => return Err(unavailable(error)),
         }
+        Self::start_past_old_keys(&mut tx, &project).await.map_err(unavailable)?;
+        tx.commit().await.map_err(unavailable)
     }
 
     async fn find(&self, team: &TeamId, name: &ProjectSlug) -> Result<Option<Project>, ProjectStoreError> {
@@ -146,29 +151,10 @@ impl ProjectStore for PgStores {
         row.as_ref().map(project).transpose()
     }
 
-    async fn named(&self, name: &ProjectSlug) -> Result<Option<Project>, ProjectStoreError> {
-        let row: Option<PgRow> =
-            sqlx::query(concat!("SELECT ", columns!(), " FROM projects WHERE name = $1"))
-                .bind(name.as_str())
-                .fetch_optional(&self.pool)
-                .await
-                .map_err(unavailable)?;
-        row.as_ref().map(project).transpose()
-    }
-
     async fn by_scope(&self, scope: &str) -> Result<Option<Project>, ProjectStoreError> {
-        // Scope is derived from the id (decision 0195); list and match until a column holds it.
-        let rows: Vec<PgRow> = sqlx::query(concat!("SELECT ", columns!(), " FROM projects"))
-            .fetch_all(&self.pool)
-            .await
-            .map_err(unavailable)?;
-        for row in &rows {
-            let found = project(row)?;
-            if weft_domain::project_scope(&found.id) == scope {
-                return Ok(Some(found));
-            }
-        }
-        Ok(None)
+        let found = crate::project_scopes::with_scope(&self.pool, scope).await.map_err(unavailable)?;
+        let Some(id) = found else { return Ok(None) };
+        self.by_id(&id).await
     }
 
     async fn by_id(&self, id: &ProjectId) -> Result<Option<Project>, ProjectStoreError> {

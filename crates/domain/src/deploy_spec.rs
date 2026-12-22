@@ -217,10 +217,16 @@ impl CronTask {
 }
 
 /// Settings for the functions whose files match `pattern`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FunctionRule {
     pub pattern: String,
     pub timeout: Option<Duration>,
+    /// Whether they stop as soon as their visitor leaves (`supportsCancellation`), where the rule says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cancels: Option<bool>,
+    /// The bytes a request to one may carry (platform.json's `maxBodySize`), where the rule says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub most_body: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

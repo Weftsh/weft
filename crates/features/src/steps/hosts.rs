@@ -2,7 +2,8 @@
 //! publishes (`<project>-<scope>.…`, decision 0195), so feature files stay readable.
 
 use weft_domain::{
-    BranchLabel, PreviewLabel, ProductionLabel, ProjectSlug, preview_host, production_host, project_scope,
+    BranchLabel, PreviewLabel, ProductionLabel, Project, ProjectSlug, preview_host, production_host,
+    project_scope,
 };
 use weft_ports::ProjectStore;
 
@@ -26,7 +27,7 @@ pub(crate) async fn scoped_host(world: &Weft, host: &str) -> String {
         && !label.contains('.')
         && !label.contains("--")
         && let Ok(slug) = ProjectSlug::parse(label)
-        && let Ok(Some(project)) = state.projects.named(&slug).await
+        && let Some(project) = of_name(&*state.projects, &slug).await
     {
         return production_host(&project.name, &project_scope(&project.id), platform);
     }
@@ -34,11 +35,16 @@ pub(crate) async fn scoped_host(world: &Weft, host: &str) -> String {
         && let Some((branch, project)) = label.split_once("--")
         && (!project.contains('-') || ProductionLabel::parse(project).is_none())
         && let (Some(branch), Ok(slug)) = (BranchLabel::parse_label(branch), ProjectSlug::parse(project))
-        && let Ok(Some(found)) = state.projects.named(&slug).await
+        && let Some(found) = of_name(&*state.projects, &slug).await
     {
         return preview_host(&branch, &found.name, &project_scope(&found.id), previews);
     }
     host.to_owned()
+}
+
+/// The project of a name, as a feature file writes it: a scenario whose teams share a name writes the scoped host.
+async fn of_name(projects: &impl ProjectStore, name: &ProjectSlug) -> Option<Project> {
+    projects.all().await.ok()?.into_iter().find(|project| project.name == *name)
 }
 
 /// The host of `host_and_path`, rewritten, with the path kept.

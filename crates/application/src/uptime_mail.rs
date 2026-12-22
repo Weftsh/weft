@@ -1,73 +1,56 @@
 //! When a production uptime change is mailed (decision 0197): delay, deploy pause, baseline, mute, and
-//! recovery only after a mailed down — activity is always written by the caller first.
-
-use std::time::Duration;
+//! recovery only after a mailed down.
 
 use weft_domain::{
     ACME_TLS_GRACE, Activity, DEPLOY_ALERT_GRACE, EnvTarget, Project, ResolvedAlertPrefs, RevisionStatus,
     Timestamp, UptimeChange, downtime_alert_due, flap_allows, is_tls_issuance_failure, uptime_incident_key,
 };
-use weft_ports::{AlertStore, DeploymentStore};
+use weft_ports::{AlertStore, DeploymentStore, EndOf, Mail};
 
 use super::UptimeError;
 
-/// Shared inputs for enqueueing uptime mail after an activity entry is written.
-struct MailCtx<'a, A, D> {
-    activity: &'a A,
-    deployments: &'a D,
-    project: &'a Project,
-    prefs: &'a ResolvedAlertPrefs,
-    now: Timestamp,
+/// What the mail of a change is judged by.
+pub(crate) struct MailCtx<'a, A, D> {
+    pub activity: &'a A,
+    pub deployments: &'a D,
+    pub project: &'a Project,
+    pub prefs: &'a ResolvedAlertPrefs,
+    pub now: Timestamp,
 }
 
-/// Prefix used to find and withdraw an unsent production-down outbox row.
+/// How the words of a production-down alert begin, for its end to take back one that is still waiting.
 pub(crate) fn down_alert_prefix(project: &Project) -> String {
     format!("{}'s production is down [{}]", project.name, project.id)
 }
 
-/// After the activity entry for `change` is written: enqueue, defer, or skip mail.
-#[allow(clippy::too_many_arguments)] // mirrors `Uptime::tell`'s stores + the change payload
-pub(crate) async fn after_change<A, D>(
-    activity: &A,
-    deployments: &D,
-    project: &Project,
-    prefs: &ResolvedAlertPrefs,
-    entry: Activity,
+/// The mail of `change`, whose entry in the activity log is `entry`: none, or from when.
+pub(crate) async fn of<A: AlertStore, D: DeploymentStore>(
+    ctx: &MailCtx<'_, A, D>,
+    entry: &Activity,
     change: &UptimeChange,
     ever_healthy: bool,
-    now: Timestamp,
-) -> Result<(), UptimeError>
-where
-    A: AlertStore,
-    D: DeploymentStore,
-{
-    let ctx = MailCtx { activity, deployments, project, prefs, now };
+) -> Result<Mail, UptimeError> {
     match change {
-        UptimeChange::Down { reason, since, .. } => {
-            mail_down(&ctx, entry, reason, *since, ever_healthy).await
-        }
-        UptimeChange::Up { at, down_for, .. } => mail_up(&ctx, entry, *at, *down_for).await,
+        UptimeChange::Down { reason, since, .. } => mail_down(ctx, entry, reason, *since, ever_healthy).await,
+        UptimeChange::Up { at, down_for, .. } => Ok(mail_up(ctx, entry, at.minus(*down_for))),
     }
 }
 
-async fn mail_down<A, D>(
+/// Without a check production ever answered, down is logged and not mailed.
+async fn mail_down<A: AlertStore, D: DeploymentStore>(
     ctx: &MailCtx<'_, A, D>,
-    entry: Activity,
+    entry: &Activity,
     reason: &str,
     since: Timestamp,
     ever_healthy: bool,
-) -> Result<(), UptimeError>
-where
-    A: AlertStore,
-    D: DeploymentStore,
-{
+) -> Result<Mail, UptimeError> {
     if !ctx.prefs.uptime_alerts_enabled || !ever_healthy {
-        return Ok(());
+        return Ok(Mail::None);
     }
     let key = uptime_incident_key(&ctx.project.id);
     let last = ctx.activity.last_incident(&ctx.project.team, &key).await?;
     if !flap_allows(last, ctx.now) {
-        return Ok(());
+        return Ok(Mail::None);
     }
     let mut due = downtime_alert_due(since, ctx.prefs.downtime_alert_delay);
     if ctx.prefs.pause_alerts_during_deploy
@@ -82,38 +65,20 @@ where
             due = acme_due;
         }
     }
-    ctx.activity.enqueue_alert(entry, due).await?;
-    Ok(())
+    Ok(Mail::From { alert: entry.clone(), due })
 }
 
-async fn mail_up<A, D>(
-    ctx: &MailCtx<'_, A, D>,
-    entry: Activity,
-    at: Timestamp,
-    down_for: Duration,
-) -> Result<(), UptimeError>
-where
-    A: AlertStore,
-    D: DeploymentStore,
-{
-    let prefix = down_alert_prefix(ctx.project);
-    let withdrawn = ctx.activity.withdraw_unsent(&ctx.project.team, &prefix).await?;
-    if withdrawn > 0 {
-        return Ok(());
-    }
-    if !ctx.prefs.uptime_alerts_enabled || !ctx.prefs.uptime_recovery_alerts {
-        return Ok(());
-    }
-    let key = uptime_incident_key(&ctx.project.id);
-    let Some(mailed) = ctx.activity.last_incident(&ctx.project.team, &key).await? else {
-        return Ok(());
-    };
-    let outage_since = at.minus(down_for);
-    if mailed < outage_since {
-        return Ok(());
-    }
-    ctx.activity.enqueue_alert(entry, ctx.now).await?;
-    Ok(())
+/// The alert of the outage that began at `since` taken back while it waits, whatever the team's preferences; else the
+/// recovery, where they allow it, if that alert was mailed.
+fn mail_up<A, D>(ctx: &MailCtx<'_, A, D>, entry: &Activity, since: Timestamp) -> Mail {
+    let wanted = ctx.prefs.uptime_alerts_enabled && ctx.prefs.uptime_recovery_alerts;
+    Mail::End(EndOf {
+        begins: down_alert_prefix(ctx.project),
+        incident: uptime_incident_key(&ctx.project.id),
+        since,
+        alert: wanted.then(|| entry.clone()),
+        due: ctx.now,
+    })
 }
 
 async fn first_production<D: DeploymentStore>(

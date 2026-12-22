@@ -54,7 +54,7 @@ pub(crate) fn deployment(work: &Work) -> Deployment<'_> {
             github: github.as_deref(),
             related: related.as_deref(),
         },
-        Work::Run { .. } => Deployment::default(),
+        Work::Run { .. } | Work::Unknown => Deployment::default(),
     }
 }
 

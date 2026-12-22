@@ -46,6 +46,7 @@ mod catalog_tokens;
 mod catalog_uploads;
 mod catalog_webhooks;
 pub mod challenges;
+pub mod cli_login;
 pub mod clouds;
 mod conform;
 pub mod deployments;
@@ -100,8 +101,9 @@ pub mod wake;
 pub mod webhooks;
 pub mod whole_log;
 mod work;
+mod work_needs;
 
-pub use abuse::{AbuseView, ReportDismissed, ReportView, Restored, TakeDown, TakedownView};
+pub use abuse::{AbuseView, ReportDismissed, ReportView, Restored, SaidView, TakeDown, TakedownView};
 pub use access::{AccessView, ChangeAccess, ProjectAccess, ProtectProduction, SetPrivate};
 pub use activity::ActivityView;
 pub use agent::{
@@ -116,7 +118,7 @@ pub use agent_calls::{
 pub use agent_jobs::{AssignedDelivery, Deliveries, DeliveryClaim, DeliveryReport, MOST_DELIVERING};
 pub use agent_moves::{MoveReached, MoveReport, RouteMove};
 pub use agent_spreads::RouteServer;
-pub use agents::{RolloutView, StuckView, TookView, Update};
+pub use agents::{RolloutView, RouterApartView, StuckView, TookView, Update};
 pub use alerts::{
     AddAlertAddress, AlertAddressAdded, AlertAddressRemoved, AlertAddressView, AlertSettingsView,
     UpdateAlertSettings,
@@ -133,6 +135,7 @@ pub use bypass::{
 };
 pub use caller::{CALLER_HEADER, CallerClaims};
 pub use catalog::OPERATIONS;
+pub use cli_login::{CLI_TOKEN_PATH, CliCodeUse, CliSignedIn};
 pub use clouds::{
     CloudDisconnected, CloudServerCreated, CloudServerDestroyed, CloudView, ConnectCloud, ListSizes,
     SetLimit, SetScaling, SetSize, SizeView, SizesView, token_variable,
@@ -168,9 +171,9 @@ pub use import::{ImportReport, ImportVercel};
 pub use jobs::{EnqueueJob, JobList, JobView, LastDeliveryView};
 pub use logs::{ACCESS_LOG_DIR, ACCESS_PROCESS, AgentLogLine, LogBatch, LogLineView, LogView};
 pub use marketplace::{
-    LinkMarketplaceService, MarketplaceBackupConfigBody, MarketplaceBackupView, MarketplaceCatalogItem,
-    MarketplaceServiceDeleted, MarketplaceServiceView, ProvisionMarketplaceService,
-    RestoreMarketplaceService,
+    DeleteMarketplaceService, LinkMarketplaceService, MarketplaceBackupConfigBody, MarketplaceBackupView,
+    MarketplaceCatalogItem, MarketplaceLetGo, MarketplaceRewired, MarketplaceServiceDeleted,
+    MarketplaceServiceView, ProvisionMarketplaceService, RestoreMarketplaceService, UnlinkMarketplaceService,
 };
 pub use members::{AddMember, MemberAdded, MemberList, MemberRemoved, MemberView, WhoAmI};
 pub use metrics::{AgentMinute, MetricBatch, MetricsView, MinuteView, RouterMinute};
@@ -178,7 +181,7 @@ pub use moves::{MoveView, ServerDrained, ServerUndrained};
 pub use networks::{AddToNetwork, CreateNetwork, NetworkDeleted, NetworkView, PreviewsReachProduction};
 pub use operations::{Guard, Input, Method, Operation, operation_at};
 pub use preview::{
-    PENDING_COOKIE, PREVIEW_AUTH_PATH, PREVIEW_COOKIE, PreviewGrant, PreviewSignIn, SIGN_IN_PATH,
+    NamedGroups, PENDING_COOKIE, PREVIEW_AUTH_PATH, PREVIEW_COOKIE, PreviewGrant, PreviewSignIn, SIGN_IN_PATH,
 };
 pub use projects::{CreateProject, FreezeView, ProjectDeleted, ProjectView, UpdateProject};
 pub use referrals::ReferralView;

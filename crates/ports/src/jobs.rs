@@ -3,7 +3,7 @@
 use std::future::Future;
 use std::time::Duration;
 
-use weft_domain::{Job, JobId, LeaseError, ServerId, Timestamp};
+use weft_domain::{Job, JobId, LeaseError, ProjectId, ServerId, Timestamp};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum JobQueueError {
@@ -11,31 +11,56 @@ pub enum JobQueueError {
     UnknownJob(JobId),
     #[error("{0}")]
     Lease(#[from] LeaseError),
+    #[error(
+        "this project has {0} deploys and commands waiting already: try again once one of them has ended"
+    )]
+    Full(usize),
     #[error("the job queue is unavailable: {0}")]
     Unavailable(String),
 }
+
+/// How long the control plane that ended a build has to end its deployment before another may.
+pub const UNTOLD_AFTER: Duration = Duration::from_secs(60);
 
 /// Jobs under leases (`weft_domain::Lease`), each call atomic.
 ///
 /// - `enqueue` is idempotent: a job whose work (`JobKind::idempotency_key`) is already queued, running or
 ///   done is not added again, nor one whose `JobKind::pending_key` a queued or running job has; the
-///   existing job is returned.
-/// - `claim` leases to `server` the oldest claimable job that `eligible` accepts, or returns `None`.
-/// - `waiting` lists the claimable jobs, oldest first, without claiming any.
+///   existing job is returned. One someone asked for (`JobKind::is_asked_for`) is `Full` once its project has
+///   `MOST_WAITING_JOBS` of them queued or running, in one step, so two at once never take a project past it.
+/// - `claim` leases to `server` the oldest claimable job of `projects` that `eligible` accepts, or returns `None`.
+/// - `waiting` lists the claimable jobs of `projects`, oldest first, without claiming any. Neither reads any other
+///   project's, nor stops at a job it cannot read: one team's queue costs no other team's claims anything.
+/// - `open` counts what is asked for in `project` and queued or running: what `enqueue` holds to its most.
 /// - `renew` and `finish` succeed only for the server holding a live lease.
 /// - `expire` fails the jobs whose last attempt ran out of lease, and returns them.
+///
+/// A deploy's own build (`JobKind::is_deploy`) ends its deployment, which another store keeps: the control plane that
+/// ended the job may stop, or fail, before it has ended the deployment too. So the queue holds such a job as untold
+/// from the moment `finish` or `expire` ends it until `told` (`specs/tla/Deploys.tla`); any other job is told at once.
+/// - `is_told` says whether a job ended and told; `told` marks it so, once its deployment has ended with it.
+/// - `untold` hands out the builds that failed `UNTOLD_AFTER` ago or more and are not told, a hundred at most, each to
+///   one caller in any `UNTOLD_AFTER`. One that succeeded is not among them: only its server can say what it built, and
+///   it reports until it is answered.
 pub trait JobQueue: Send + Sync {
     fn enqueue(&self, job: Job) -> impl Future<Output = Result<Job, JobQueueError>> + Send;
 
     fn claim(
         &self,
         server: &ServerId,
+        projects: &[ProjectId],
         now: Timestamp,
         lease: Duration,
         eligible: &(dyn Fn(&Job) -> bool + Sync),
     ) -> impl Future<Output = Result<Option<Job>, JobQueueError>> + Send;
 
-    fn waiting(&self, now: Timestamp) -> impl Future<Output = Result<Vec<Job>, JobQueueError>> + Send;
+    fn waiting(
+        &self,
+        projects: &[ProjectId],
+        now: Timestamp,
+    ) -> impl Future<Output = Result<Vec<Job>, JobQueueError>> + Send;
+
+    fn open(&self, project: &ProjectId) -> impl Future<Output = Result<usize, JobQueueError>> + Send;
 
     fn renew(
         &self,
@@ -54,6 +79,12 @@ pub trait JobQueue: Send + Sync {
     ) -> impl Future<Output = Result<Job, JobQueueError>> + Send;
 
     fn expire(&self, now: Timestamp) -> impl Future<Output = Result<Vec<Job>, JobQueueError>> + Send;
+
+    fn untold(&self, now: Timestamp) -> impl Future<Output = Result<Vec<Job>, JobQueueError>> + Send;
+
+    fn is_told(&self, job: &JobId) -> impl Future<Output = Result<bool, JobQueueError>> + Send;
+
+    fn told(&self, job: &JobId) -> impl Future<Output = Result<(), JobQueueError>> + Send;
 
     fn get(&self, job: &JobId) -> impl Future<Output = Result<Option<Job>, JobQueueError>> + Send;
 }

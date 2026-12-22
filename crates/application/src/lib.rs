@@ -22,6 +22,7 @@ mod build_env;
 mod build_hook;
 mod build_place;
 mod build_policy;
+mod build_starts;
 pub mod build_system;
 pub mod builds;
 mod builds_kept;
@@ -57,6 +58,7 @@ mod install_release;
 mod install_releases;
 mod install_router;
 mod install_runtime;
+pub mod invitations;
 pub mod key_ring;
 pub mod lingering;
 mod lockdown;
@@ -109,7 +111,7 @@ pub mod whereabouts;
 
 pub use abuse::{Abuse, AbuseError, AbuseOverview, RawReport, ReportOf, TakedownOf, takedown_refusal};
 pub use abuse_check::{REPUTATION_CHECK, ReputationCheck, ReputationPass};
-pub use accounts::{AccountError, Accounts, Issued, SessionCaller};
+pub use accounts::{AccountError, Accounts, Issued, JOIN_PATH, SessionCaller};
 pub use agent_tokens::{Holder, NewAgentToken};
 pub use agent_updates::{AgentUpdateError, AgentUpdates, Calling, RolloutOverview, waiting_on};
 pub use allowances::{AllowanceError, Allowances, Slot};
@@ -141,10 +143,11 @@ pub use github_app::{AppError, AppRepositories, GitHubApps};
 pub use idempotency::{Begun, Idempotency, IdempotencyError};
 pub use import_plan::{ImportPlan, PlannedVariable, plan_import};
 pub use install::{InstallSettings, UnsafeSetting, install_script};
+pub use invitations::Added;
 pub use lingering::Lingering;
 pub use logs::{Logs, LogsError, redact, secrets};
 pub use marketplace::{
-    CatalogItem, ConfigureBackup, Marketplace, MarketplaceError, ShownService, TeamMarketplace,
+    CatalogItem, ConfigureBackup, Marketplace, MarketplaceError, Rewired, ShownService, TeamMarketplace,
 };
 pub use metrics::{DEFAULT_MINUTES, MAX_ROWS_PER_BATCH, Metrics, MetricsError, Minute};
 pub use moving::{Drained, MoveError, MoveStep, Moving};

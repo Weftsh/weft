@@ -9,10 +9,6 @@ use weft_ports::ServerStore;
 mod connections;
 pub use connections::*;
 
-#[path = "server_store_offline.rs"]
-mod offline;
-pub use offline::*;
-
 #[path = "server_store_bucket.rs"]
 mod bucket;
 pub use bucket::*;
@@ -338,7 +334,7 @@ macro_rules! server_store_contract {
                 keeps_each_server_its_teams_and_refuses_another_teams_agent,
                 keeps_the_first_contact_and_updates_the_rest,
                 keeps_the_address_its_agent_said_last,
-                lists_servers_by_id,
+                lists_servers_by_id, keeps_what_its_router_runs_as_its_agent_said_last,
                 lists_every_teams_servers_that_called_in_lately,
                 keeps_connections_until_asked_for,
                 forgets_a_connection_for_its_own_team_alone,
@@ -354,11 +350,6 @@ macro_rules! server_store_contract {
                 says_which_servers_are_retired,
                 says_whose_each_server_is,
                 keeps_a_servers_labels_through_its_agents_calls,
-                tells_a_team_once_its_server_goes_offline,
-                tells_a_team_once_its_server_is_back,
-                never_tells_a_team_its_retired_server_went_offline,
-                tells_a_team_once_its_failed_server_went_offline,
-                never_tells_a_team_its_server_is_back_before_it_calls_again,
                 keeps_when_the_bucket_stopped_answering_a_server_until_its_agent_stops_saying_so,
                 keeps_whether_its_agent_takes_spreads_as_it_said_last);
         }
@@ -371,7 +362,7 @@ macro_rules! server_store_contract {
                 keeps_each_server_its_teams_and_refuses_another_teams_agent,
                 keeps_the_first_contact_and_updates_the_rest,
                 keeps_the_address_its_agent_said_last,
-                lists_servers_by_id,
+                lists_servers_by_id, keeps_what_its_router_runs_as_its_agent_said_last,
                 lists_every_teams_servers_that_called_in_lately,
                 keeps_connections_until_asked_for,
                 forgets_a_connection_for_its_own_team_alone,
@@ -387,11 +378,6 @@ macro_rules! server_store_contract {
                 says_which_servers_are_retired,
                 says_whose_each_server_is,
                 keeps_a_servers_labels_through_its_agents_calls,
-                tells_a_team_once_its_server_goes_offline,
-                tells_a_team_once_its_server_is_back,
-                never_tells_a_team_its_retired_server_went_offline,
-                tells_a_team_once_its_failed_server_went_offline,
-                never_tells_a_team_its_server_is_back_before_it_calls_again,
                 keeps_when_the_bucket_stopped_answering_a_server_until_its_agent_stops_saying_so,
                 keeps_whether_its_agent_takes_spreads_as_it_said_last);
         }

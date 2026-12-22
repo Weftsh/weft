@@ -1,6 +1,6 @@
 //! The page where a person lets an MCP client in (decision 0161). The client opens `/oauth/authorize` in their
 //! browser; once signed in, they see which program asks and where on their machine it listens, and allowing it is a
-//! POST from this page (the session cookie is `SameSite=Lax`, and its `Origin` must be this control plane's), after
+//! POST from this page (its `Origin` must be this control plane's: `auth::hold_sessions_to_own_pages`), after
 //! which their browser takes a one-minute code back to that program. A client or redirect that does not check out is
 //! refused on this page, and nothing is sent anywhere.
 
@@ -11,9 +11,10 @@ use weft_application::AccountError;
 use weft_domain::oauth::{self, Authorization, AuthorizationAsk, AuthorizeRefused, IssuedCode};
 use weft_domain::{PERSONAL_TOKEN_DAYS, SignedIn};
 
-use super::auth::from_here;
 use super::cli_login::session;
-use super::oauth::{AUTHORIZE_PATH, resource, sealed};
+use super::codes;
+use super::join;
+use super::oauth::{AUTHORIZE_PATH, resource};
 use super::pages::{escape, form_field, page, query_value};
 use crate::state::{AppState, Stores};
 
@@ -67,16 +68,19 @@ pub(super) async fn ask<S: Stores>(
         Ok(authorization) => authorization,
         Err(refused) => return refused,
     };
+    // Only what was checked rides through GitHub, in a cookie a browser keeps up to 4096 bytes: whatever else the client
+    // put in its query stays behind.
+    let again: Vec<String> = fields(&state, &authorization)
+        .iter()
+        .map(|(name, value)| format!("{name}={}", query_value(value)))
+        .collect();
+    let here = format!("{AUTHORIZE_PATH}?{}", again.join("&"));
     let Some(signed_in) = session(&state, &headers).await else {
-        // Only what was checked rides through GitHub, in a cookie a browser keeps up to 4096 bytes: whatever else
-        // the client put in its query stays behind.
-        let again: Vec<String> = fields(&state, &authorization)
-            .iter()
-            .map(|(name, value)| format!("{name}={}", query_value(value)))
-            .collect();
-        let next = format!("{AUTHORIZE_PATH}?{}", again.join("&"));
-        return see_other(&format!("/v1/auth/github?next={}", query_value(&next)));
+        return see_other(&format!("/v1/auth/github?next={}", query_value(&here)));
     };
+    if let Some(first) = join::asked_first(&state, &signed_in.user, &here).await {
+        return first;
+    }
     consent(&state, &authorization, &signed_in)
 }
 
@@ -126,10 +130,6 @@ pub(super) async fn answer<S: Stores>(
     headers: HeaderMap,
     body: String,
 ) -> Response {
-    if !from_here(&headers, &state.public_url) {
-        let why = "<p>A program is let in from this control plane's own page, and nowhere else.</p>";
-        return (StatusCode::FORBIDDEN, page("Not from this control plane", why)).into_response();
-    }
     let authorization = match asked(&state, &body) {
         Ok(authorization) => authorization,
         Err(refused) => return refused,
@@ -141,15 +141,15 @@ pub(super) async fn answer<S: Stores>(
     if form_field(&body, "decision").as_deref() != Some("allow") {
         return see_other(&authorization.error_back("access_denied", "the person did not let it in"));
     }
-    let login = signed_in.user.login;
-    let team = match state.accounts().team_of(&login, signed_in.user.created_at).await {
-        Ok(Some(team)) => team,
+    let user = signed_in.user;
+    let team = match state.accounts().team_of(&user).await {
+        Ok(Some(on)) => on.team,
         Ok(None) => {
-            let why = format!("{login} is not a member of a team on this control plane");
+            let why = format!("{} is not a member of a team on this control plane", user.login);
             return see_other(&authorization.error_back("access_denied", &why));
         }
-        Err(AccountError::TooNew(too_new)) => {
-            return see_other(&authorization.error_back("access_denied", &too_new.to_string()));
+        Err(no_team @ (AccountError::TooNew(_) | AccountError::Invited(_))) => {
+            return see_other(&authorization.error_back("access_denied", &no_team.to_string()));
         }
         Err(error) => {
             let why = format!("<p>{}</p>", escape(&error.to_string()));
@@ -157,8 +157,8 @@ pub(super) async fn answer<S: Stores>(
         }
     };
     let nonce = state.ids.next("code");
-    let code = IssuedCode::new(&authorization, login.as_str(), team.as_str(), state.clock.now(), nonce);
-    let mut answer = see_other(&authorization.code_back(&sealed(&state, &code)));
+    let code = IssuedCode::new(&authorization, &user.account(), team.as_str(), state.clock.now(), nonce);
+    let mut answer = see_other(&authorization.code_back(&codes::MCP.seal(&state, &code)));
     answer.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     answer
 }

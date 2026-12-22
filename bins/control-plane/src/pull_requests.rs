@@ -85,7 +85,7 @@ impl<S: Stores> AppState<S> {
             return;
         }
         let (state, project, branch) = (self.clone(), project.clone(), branch.to_owned());
-        tokio::spawn(async move {
+        crate::loops::aside(async move {
             let found = state.projects().by_id(&project).await;
             let outcome = match found {
                 Ok(Some(project)) => match state.commenter(&project).await {

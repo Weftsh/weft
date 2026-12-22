@@ -246,6 +246,9 @@ through its router and takes a screenshot of it in headless Chrome, and the comm
 keeps how it answered (decision 0084). `WEFT_SCREENSHOT_IMAGE` on the agent names another Chrome image, or none
 when empty.
 
+A project has at most 100 deploys and one-off commands waiting for a server or running at once (decision 0184). One more
+is refused, saying so, until one of them ends; a push past it deploys nothing, which the team's activity says.
+
 ### From your own machine
 
 On your own machine, `weft link shop` ties a folder to a project (or `weft link` finds it from the git remote), so
@@ -396,7 +399,17 @@ functions run in that host too, under Node, until workerd does (decision 0027), 
 Middleware, as Next.js writes it, runs before the routes go on: it can redirect, refuse, rewrite, or let the
 request on with headers and cookies of its own (decision 0048). Each function is held to its `maxDuration`, from
 vercel.json's `functions` (`api/*.js`, `app/api/**/*`) or its own `.vc-config.json`: a request it runs past is
-answered 504 (decision 0067). A function with a `.prerender-config.json` (SvelteKit's, Astro's and Nuxt's ISR,
+answered 504 (decision 0067). What functions are sent is held in memory they all share, so the bodies they read whole may
+hold a quarter of it between them: one request may carry 112 MB in production and 56 in a preview, and a larger one is
+answered 413; one that comes while others hold the room is answered 503 and may try again, and a request under 1 MB is
+let in beside them. A body that stops coming, or comes slower than 256 KB a second, is answered 408 when others need the
+room it holds. `"functions": { "api/upload.ts": { "maxBodySize": 200 } }` in `platform.json` says another number of MB
+for the functions it names, and a body its function takes as a stream (`request.body`, `req.pipe`) counts for nothing
+(decision 0233). An answer a function streams from a `Response` is made as its visitor takes it, and goes on
+to its end when they leave, so that what it does there is done, for as long as its `maxDuration`, or 5 minutes where it
+has none (decision 0023). Then, or as soon as they leave where the function's `functions` entry says
+`"supportsCancellation": true`, `request.signal` aborts and the stream is cancelled. A function with a `.prerender-config.json` (SvelteKit's, Astro's
+and Nuxt's ISR,
 Gatsby's deferred pages) has its answers kept by the router, as Vercel keeps them (decision 0148): a page is rendered
 once (each page of a route by the query its route adds, as SvelteKit's `?__pathname=`), answered again until its
 `expiration`, and rendered again behind the stale page after that, one render at a time; its `bypassToken` skips the cache as a `__prerender_bypass` cookie and renders the page again now as an
@@ -416,22 +429,23 @@ variables (decision 0154).
 A project made for Vercel can keep its server code as functions in `api/`, one file each, and deploy with no
 configuration (decision 0135): `api/hello.js` answers `/api/hello`, and `api/users/[id].ts` answers `/api/users/42`
 with `id=42` in its query, beside the site's own files. Each runs in the same host as a build output's functions, on
-the Node the repository asks for, called as Vercel calls it: a default export with Node's `req` and `res` and Vercel's
-helpers (`req.query`, `req.cookies`, `req.body`, `res.status`, `res.send`, `res.json`, `res.redirect`; turn them off
-with `NODEJS_HELPERS=0`), or web-standard handlers (`export function GET(request)`, or `fetch`), or an edge function
-(`export const config = { runtime: 'edge' }`). vercel.json's `functions` gives each its `maxDuration`. Files in a
-folder, or with a name, that starts with `_` or `.` are not functions, so `api/_lib/db.js` is for them to import.
-Nothing in `api/`, nor `package.json`, the lockfiles or `README.md`, is ever served as a file. Two functions that would
-answer the same path (`api/user.js` and `api/user.ts`) stop the deploy, in Vercel's words. Weft runs the Node ones:
-a Go, Python, Ruby or Rust function is named on the deploy and answers 404 (run such an app from its Dockerfile).
-Beside a server made for Vercel (an Express, Hono, Fastify, Koa, H3, Elysia or NestJS app), and beside the Node server
-of Next.js, Nuxt, Nitro, SvelteKit (`adapter-node`) or Astro (`@astrojs/node`), the functions run in the server's own
-process, on Node or Bun as the server does, and answer their paths, with every other path left to the server, as on
-Vercel (decisions 0136, 0137). The rest of `/api` is answered 404, as Vercel answers it, so a Nuxt or SvelteKit app's
-own routes under `/api` are not reached while `api/` holds functions; Next.js alone keeps its own API routes there. A
-framework's server has them loaded before it starts, through `NODE_OPTIONS` (`--import`, from Node 18.18 and 20.6) and
-`BUN_OPTIONS`, after any options the app sets itself. A server Vercel leaves `api/` to (a plain `server.js`, Remix,
-React Router) keeps it, and so does an app with a Procfile, with `api/` named on the deploy as not run.
+the Node the repository asks for, called as Vercel calls it: a default export with Node's `req` and `res` and
+Vercel's helpers (`req.query`, `req.cookies`, `req.body`, `res.status`, `res.send`, `res.json`, `res.redirect`; turn
+them off with `NODEJS_HELPERS=0`), or web-standard handlers (`export function GET(request)`, or `fetch`), or an edge
+function (`export const config = { runtime: 'edge' }`). vercel.json's `functions` gives each its `maxDuration` and
+its `supportsCancellation`, as above. Files in a folder, or with a name, that starts with `_` or `.` are not
+functions, so `api/_lib/db.js` is for them to import. Nothing in `api/`, nor `package.json`, the lockfiles or
+`README.md`, is ever served as a file. Two functions that would answer the same path (`api/user.js` and
+`api/user.ts`) stop the deploy, in Vercel's words. Weft runs the Node ones: a Go, Python, Ruby or Rust function is
+named on the deploy and answers 404 (run such an app from its Dockerfile). Beside a server made for Vercel (an
+Express, Hono, Fastify, Koa, H3, Elysia or NestJS app), and beside the Node server of Next.js, Nuxt, Nitro, SvelteKit
+(`adapter-node`) or Astro (`@astrojs/node`), the functions run in the server's own process, on Node or Bun as the
+server does, and answer their paths, with every other path left to the server, as on Vercel (decisions 0136, 0137).
+The rest of `/api` is answered 404, as Vercel answers it, so a Nuxt or SvelteKit app's own routes under `/api` are
+not reached while `api/` holds functions; Next.js alone keeps its own API routes there. A framework's server has them
+loaded before it starts, through `NODE_OPTIONS` (`--import`, from Node 18.18 and 20.6) and `BUN_OPTIONS`, after any
+options the app sets itself. A server Vercel leaves `api/` to (a plain `server.js`, Remix, React Router) keeps it,
+and so does an app with a Procfile, with `api/` named on the deploy as not run.
 
 ### Procfiles and Dockerfiles
 
@@ -581,11 +595,13 @@ bypass token (decision 0009): `weft bypass create hello` prints one, once; send 
 `x-weft-protection-bypass` header of requests to the preview, and nowhere else. For a browser, send it once with
 `x-weft-set-bypass-cookie: true` and open pages with the cookie that comes back (Playwright: one
 `context.request.get` with both headers); never set it in Playwright's `extraHTTPHeaders`, which send it to every
-host a page loads from. Set `WEFT_ROUTER_SCHEME=https` on a router behind TLS.
+host a page loads from. Set `WEFT_ROUTER_SCHEME=https` on a router behind TLS: a control plane reached over HTTPS
+signs nobody in to a preview served over plain HTTP, except on `localhost` and names under it.
 
 Each project says who else may open its previews (decision 0019): `weft access allow shop org:acme` (or
 `team:acme/design`, `user:octocat`), `weft access deny shop team-members`, and `weft access protect-production
-shop on` to ask for sign-in on production and its custom domains too. `weft access show shop` shows the policy;
+shop on` to ask for sign-in on production and its custom domains too. `user:octocat` is the GitHub account that first
+signs in under that login, so nobody who takes the login later is let in. `weft access show shop` shows the policy;
 routers check it on every request. For a reviewer without GitHub, `weft access allow shop share-links` and then
 `weft share shop --branch feature/login --days 3` prints a link to that preview that stops working when it runs
 out; denying `share-links` stops every link at once (decision 0020). `weft share` names the new link's id;
@@ -853,7 +869,7 @@ is refused with 403), it is not given variables' values (`weft env pull` reads t
 dashboard's built files (`pnpm --dir web/dashboard build` makes `web/dashboard/out`) and the control plane serves
 them at every path the API does not answer: a member signs in with GitHub and sees and makes their team's
 projects, through the same operations as the CLI and MCP. Someone signed in but on no team is told who can add
-them.
+them, or, where sign-up is open and a team has asked them, asked whether to join it.
 
 A coding agent gets a token of its own, which reaches one project, its previews only unless you say production
 too, for 30 days unless you say otherwise (decision 0030): `weft tokens create --name claude --project shop`

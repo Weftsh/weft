@@ -26,17 +26,24 @@ mod hygiene;
 mod idempotency;
 mod install_keys;
 mod installations;
+mod invitations;
+mod job_inserts;
 mod jobs;
 mod keyed;
+mod locks;
 mod logs;
 mod marketplace;
 mod marketplace_backups;
+mod marketplace_links;
+mod marketplace_work;
+mod members;
 mod metrics;
 mod migrate;
 mod moves;
 mod networks;
 mod pool;
 mod project_deletion;
+mod project_scopes;
 mod projects;
 mod projects_fields;
 mod referrals;
@@ -47,13 +54,16 @@ mod servers;
 mod share_links;
 mod spreads;
 mod storage;
+mod tells;
 mod uploads;
 mod uptime;
 mod webhooks;
 
-pub use billing::PgBillingLock;
+use std::time::Duration;
+
 pub use changes::PgChangeFeed;
-pub use edges::PgEdgeLock;
+pub use locks::PgLock;
+pub use project_deletion::Deletion;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use weft_domain::Timestamp;
@@ -62,7 +72,12 @@ use weft_domain::Timestamp;
 #[derive(Debug, Clone)]
 pub struct PgStores {
     pool: PgPool,
+    locks: locks::Locks,
 }
+
+/// How long a call waits for a connection of the pool, and for a lock another call holds in Postgres, before it is
+/// refused: a request that cannot be answered says so while its caller still waits.
+const GIVES_UP: Duration = Duration::from_secs(10);
 
 impl PgStores {
     /// How many connections the pool opens at most when nothing says otherwise.
@@ -74,11 +89,23 @@ impl PgStores {
         Self::connect_with_max_connections(url, Self::DEFAULT_MAX_CONNECTIONS).await
     }
 
-    /// Connects and brings the schema up to date, with a pool of at most `max_connections` connections.
+    /// Connects and brings the schema up to date, with a pool of at most `max_connections` connections, and up to four
+    /// more while teams' locks are held (`locks`).
     pub async fn connect_with_max_connections(url: &str, max_connections: u32) -> Result<Self, sqlx::Error> {
-        let pool = PgPoolOptions::new().max_connections(max_connections).connect(url).await?;
+        let options = PgPoolOptions::new().max_connections(max_connections).acquire_timeout(GIVES_UP);
+        // Set once connected, not as it connects: poolers in front of a database refuse start-up settings.
+        let options = options.after_connect(|connection, _| {
+            Box::pin(async move {
+                sqlx::query("SELECT set_config('lock_timeout', $1, false)")
+                    .bind(GIVES_UP.as_millis().to_string())
+                    .execute(connection)
+                    .await
+                    .map(|_| ())
+            })
+        });
+        let pool = options.connect(url).await?;
         migrate::migrate(&pool).await?;
-        Ok(Self { pool })
+        Ok(Self { locks: locks::Locks::beside(&pool), pool })
     }
 }
 
@@ -145,13 +172,13 @@ mod pool_tests {
         tests::run(async {
             let url = fresh_url().await;
             let stores = PgStores::connect_with_max_connections(&url, 2).await.unwrap();
-            stores.change_feed().listen(Arc::new(|_| {})).await.unwrap();
+            let _listening = stores.change_feed().listen(Arc::new(|_| {})).await.unwrap();
             let one: (i32,) = sqlx::query_as("SELECT 1").fetch_one(&stores.pool).await.unwrap();
             assert_eq!(one.0, 1);
             assert_eq!(stores.pool.size(), 2, "listening holds one connection, the query opened the other");
 
             let stores = PgStores::connect_with_max_connections(&url, 1).await.unwrap();
-            stores.change_feed().listen(Arc::new(|_| {})).await.unwrap();
+            let _listening = stores.change_feed().listen(Arc::new(|_| {})).await.unwrap();
             let query = sqlx::query("SELECT 1").execute(&stores.pool);
             assert!(
                 tokio::time::timeout(Duration::from_secs(2), query).await.is_err(),

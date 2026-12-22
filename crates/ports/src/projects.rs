@@ -32,9 +32,8 @@ pub enum FirewallChanged {
 /// - `create` refuses a project with a name the same team already has, atomically: two creates racing for one
 ///   name in one team leave exactly one project.
 /// - `find` finds a team's project by name; another team's is never found.
-/// - `named` finds one project by name whatever its team (arbitrary if two teams share the name); prefer
-///   `by_scope` for a host's project.
-/// - `by_scope` finds the project whose free-host scope is `scope`, whatever its team.
+/// - `by_scope` finds the project whose free-host scope is `scope`, whatever its team, without reading the others: a
+///   page anyone may open asks by it. No name alone finds a project: two teams may both have it.
 /// - `by_id` finds a project by id whatever its team, for what knows only its id (a custom domain, a build).
 /// - `with_repo` lists every team's projects that deploy a repository, by name.
 /// - `list` returns a team's projects sorted by name; `all` every team's, by name, for what serves them all
@@ -55,11 +54,6 @@ pub trait ProjectStore: Send + Sync {
     fn find(
         &self,
         team: &TeamId,
-        name: &ProjectSlug,
-    ) -> impl Future<Output = Result<Option<Project>, ProjectStoreError>> + Send;
-
-    fn named(
-        &self,
         name: &ProjectSlug,
     ) -> impl Future<Output = Result<Option<Project>, ProjectStoreError>> + Send;
 

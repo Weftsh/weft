@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 // `core::net` holds addresses alone, no sockets: the domain does no I/O with it.
 use core::net::IpAddr;
 
+use crate::bucket_away::BucketAway;
 use crate::failover::Unanswered;
 use crate::ids::{ServerId, TeamId};
 use crate::placement::ServerLabel;
@@ -58,21 +59,14 @@ pub struct ServerRecord {
     /// other routers pin it in the channel that carries calls between their apps. `None` from an agent that does not
     /// say, whose server no call reaches from another.
     pub router_key: Option<String>,
+    /// The release its router runs, as its agent last said (decision 0115); `None` when nobody said.
+    pub router_version: Option<String>,
     /// Its team was last told it went offline (decision 0074), its agent having last called then; `None` while the
     /// team was last told it is online, or told nothing. Only the store's compare-and-sets change it.
     pub offline_since: Option<Timestamp>,
     /// The team's bucket has not answered it (decision 0169): since its agent's first call that said so, by the
     /// control plane's clock, and why, as its last call said. `None` once a call does not say so.
     pub bucket_away: Option<BucketAway>,
-}
-
-/// A team's bucket that does not answer a server, as its agent says (decision 0169).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BucketAway {
-    /// The first call that said so, by the control plane's clock.
-    pub since: Timestamp,
-    /// Why, in the agent's last words for it.
-    pub why: String,
 }
 
 /// What an agent says of its server each time it calls.
@@ -102,6 +96,8 @@ pub struct AgentReport {
     pub takes_spreads: bool,
     /// The public half of its router's key (decision 0167); `None` from an agent that does not say.
     pub router_key: Option<String>,
+    /// The release its router runs; `None` from an agent or a router that does not say.
+    pub router_version: Option<String>,
     /// Why the team's bucket does not answer it (decision 0169), while that is so; `None` when it answers, or the
     /// agent does not say.
     pub bucket_away: Option<String>,
@@ -123,6 +119,7 @@ impl AgentReport {
             plain_processes: false,
             takes_spreads: false,
             router_key: None,
+            router_version: None,
             bucket_away: None,
         }
     }
@@ -183,20 +180,20 @@ impl ServerRecord {
             plain_processes: report.plain_processes,
             takes_spreads: report.takes_spreads,
             router_key: report.router_key.clone(),
+            router_version: report.router_version.clone(),
             offline_since: None,
             bucket_away: None,
         }
     }
 
-    pub fn connection(&self, now: Timestamp) -> Connection {
-        if now.since(self.last_seen) < OFFLINE_AFTER { Connection::Online } else { Connection::Offline }
+    /// The release its router runs, where it is not its agent's: a router moves to its agent's release by itself, and
+    /// serves on by the one it runs while it cannot (decision 0115).
+    pub fn router_apart(&self) -> Option<&str> {
+        self.router_version.as_deref().filter(|version| *version != self.agent_version)
     }
 
-    /// The team's bucket as not answering it now (decision 0169): only an online server's word counts, its last call
-    /// being recent, and a retired server's never does.
-    pub fn bucket_away_now(&self, now: Timestamp) -> Option<&BucketAway> {
-        let counts = self.standing != Standing::Retired && self.connection(now) == Connection::Online;
-        self.bucket_away.as_ref().filter(|_| counts)
+    pub fn connection(&self, now: Timestamp) -> Connection {
+        if now.since(self.last_seen) < OFFLINE_AFTER { Connection::Online } else { Connection::Offline }
     }
 
     /// What its team is to be told of it now (decision 0074), if what it was last told is no longer so. A retired
@@ -329,20 +326,16 @@ mod tests {
         assert_eq!(called.to_tell(at(50_001)), Some(Tell::CameBack));
     }
 
-    /// A bucket's silence counts only while the server that said so is online and in the pool: an offline server's word
-    /// is old, and a retired one's is no one's concern (decision 0169).
+    /// A router that cannot move to its agent's release serves on by the one it runs: only that is worth a word.
     #[test]
-    fn counts_a_bucket_that_does_not_answer_only_on_a_server_that_is_online_and_in_the_pool() {
-        let at = Timestamp::from_millis;
-        let away = BucketAway { since: at(5_000), why: "the store refused to put".into() };
-        let record = ServerRecord { bucket_away: Some(away.clone()), ..called_at_ten_seconds() };
-        assert_eq!(record.bucket_away_now(at(69_999)), Some(&away));
-        assert_eq!(record.bucket_away_now(at(70_000)), None, "offline");
-        let draining = ServerRecord { standing: Standing::Draining, ..record.clone() };
-        assert_eq!(draining.bucket_away_now(at(20_000)), Some(&away), "its apps are still there");
-        let retired = ServerRecord { standing: Standing::Retired, ..record };
-        assert_eq!(retired.bucket_away_now(at(20_000)), None, "retired");
-        assert_eq!(called_at_ten_seconds().bucket_away_now(at(20_000)), None, "it answers");
+    fn says_what_its_router_runs_where_it_is_not_its_agents_release() {
+        let runs = |version: Option<&str>| {
+            let router_version = version.map(str::to_owned);
+            ServerRecord { router_version, ..called_at_ten_seconds() }
+        };
+        assert_eq!(runs(Some("0.0.9")).router_apart(), Some("0.0.9"));
+        assert_eq!(runs(Some("0.1.0")).router_apart(), None);
+        assert_eq!(runs(None).router_apart(), None, "nobody said");
     }
 
     #[test]

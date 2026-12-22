@@ -37,7 +37,7 @@ fn deploys_a_pushed_commit_again_after_it_failed() {
         block_on(world.builds().deploy_push(&project(), "main", PUSHED, GitHubIds::default(), None))
             .unwrap()
             .unwrap();
-    let claimed = block_on(world.builds().claim(&server("s1"), &TeamId::first(), |_| true)).unwrap().unwrap();
+    let claimed = block_on(world.builds().claim(&server("s1"), &TeamId::first(), &shop())).unwrap().unwrap();
     assert_eq!(claimed.id, job.id);
     block_on(world.builds().report(
         &job.id,
@@ -117,7 +117,7 @@ fn a_build_report_fills_in_a_message_the_push_did_not_say() {
         block_on(world.builds().deploy_push(&project(), "main", PUSHED, GitHubIds::default(), None))
             .unwrap()
             .unwrap();
-    let claimed = block_on(world.builds().claim(&server("s1"), &TeamId::first(), |_| true)).unwrap().unwrap();
+    let claimed = block_on(world.builds().claim(&server("s1"), &TeamId::first(), &shop())).unwrap().unwrap();
     assert_eq!(claimed.id, job.id);
     let finished = block_on(world.builds().report(
         &job.id,

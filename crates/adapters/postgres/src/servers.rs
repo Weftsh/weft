@@ -56,9 +56,9 @@ impl ServerStore for PgStores {
         let done = sqlx::query(
             "INSERT INTO servers (id, team, agent_version, first_seen, last_seen, memory_mb, address, updates_itself, \
              router_down, edge_ready, cpus, builds_ahead, router_key, plain_processes, takes_spreads, bucket_away_since, \
-             bucket_away_why) \
+             bucket_away_why, router_version) \
              VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $15, \
-             CASE WHEN $14::text IS NULL THEN NULL ELSE $4 END, $14) \
+             CASE WHEN $14::text IS NULL THEN NULL ELSE $4 END, $14, $16) \
              ON CONFLICT (id) DO UPDATE SET agent_version = EXCLUDED.agent_version, \
              last_seen = EXCLUDED.last_seen, memory_mb = EXCLUDED.memory_mb, cpus = EXCLUDED.cpus, \
              address = EXCLUDED.address, \
@@ -68,7 +68,7 @@ impl ServerStore for PgStores {
              takes_spreads = EXCLUDED.takes_spreads, \
              bucket_away_since = CASE WHEN EXCLUDED.bucket_away_why IS NULL THEN NULL \
              ELSE COALESCE(servers.bucket_away_since, EXCLUDED.bucket_away_since) END, \
-             bucket_away_why = EXCLUDED.bucket_away_why \
+             bucket_away_why = EXCLUDED.bucket_away_why, router_version = EXCLUDED.router_version \
              WHERE servers.team = EXCLUDED.team",
         )
         .bind(server.as_str())
@@ -86,6 +86,7 @@ impl ServerStore for PgStores {
         .bind(report.plain_processes)
         .bind(&report.bucket_away)
         .bind(report.takes_spreads)
+        .bind(&report.router_version)
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;
@@ -289,66 +290,5 @@ impl ServerStore for PgStores {
 
     async fn placements_of(&self, projects: &[ProjectId]) -> Result<Vec<Placement>, ServerStoreError> {
         crate::pool::placements_of(self, projects).await
-    }
-
-    /// One conditional update, judged against `last_seen` as the row holds it: an agent's call in between makes it
-    /// change nothing.
-    async fn went_offline(
-        &self,
-        server: &ServerId,
-        cutoff: Timestamp,
-    ) -> Result<Option<Timestamp>, ServerStoreError> {
-        let last: Option<i64> = sqlx::query_scalar(
-            "UPDATE servers SET offline_since = last_seen \
-             WHERE id = $1 AND offline_since IS NULL AND standing <> 'retired' AND last_seen <= $2 \
-             RETURNING last_seen",
-        )
-        .bind(server.as_str())
-        .bind(millis(cutoff))
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(unavailable)?;
-        Ok(last.map(timestamp))
-    }
-
-    /// One conditional update, judged against what the row says the team was told: the agent's calls since the
-    /// failure was judged leave it as it is.
-    async fn failed(
-        &self,
-        server: &ServerId,
-        last: Timestamp,
-    ) -> Result<Option<Timestamp>, ServerStoreError> {
-        let since: Option<Option<i64>> = sqlx::query_scalar(
-            "UPDATE servers SET offline_since = $2 \
-             WHERE id = $1 AND offline_since IS NULL AND standing <> 'retired' \
-             RETURNING offline_since",
-        )
-        .bind(server.as_str())
-        .bind(millis(last))
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(unavailable)?;
-        Ok(since.flatten().map(timestamp))
-    }
-
-    /// The row locked as it is read, so what it held is returned by the one update that cleared it.
-    async fn came_back(
-        &self,
-        server: &ServerId,
-        cutoff: Timestamp,
-    ) -> Result<Option<Timestamp>, ServerStoreError> {
-        let since: Option<Option<i64>> = sqlx::query_scalar(
-            "UPDATE servers AS s SET offline_since = NULL \
-             FROM (SELECT id, offline_since FROM servers WHERE id = $1 FOR UPDATE) AS old \
-             WHERE s.id = old.id AND s.offline_since IS NOT NULL AND s.last_seen > $2 \
-             AND s.last_seen > s.offline_since \
-             RETURNING old.offline_since",
-        )
-        .bind(server.as_str())
-        .bind(millis(cutoff))
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(unavailable)?;
-        Ok(since.flatten().map(timestamp))
     }
 }
