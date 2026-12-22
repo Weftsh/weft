@@ -11,10 +11,12 @@ To self-host, run one command on a fresh Ubuntu or Debian server with systemd:
 curl -fsSL https://github.com/Weftsh/weft/releases/latest/download/self-host.sh | sudo bash
 ```
 
-It installs the control plane with Postgres (or uses the database `WEFT_DATABASE_URL` names), makes the operator's
-token (kept in `/etc/weft/token`, root alone) and the key that seals secrets, and runs it under systemd on port 4700,
-or the next free one. It then connects the server to itself and installs its agent and router as on any other
-server, waits for it to come online, and says where the dashboard is and how to set up GitHub sign-in. Apps are named
+It checks the release it downloads against Weft's signature, with the key it carries, and installs nothing that is not
+signed with it (decision 0189). It installs the control plane with Postgres (or uses the database `WEFT_DATABASE_URL`
+names), makes the operator's token (kept in `/etc/weft/token`, root alone) and the key that seals secrets, and runs it
+under systemd on port 4700, or the next free one. It then connects the server to itself and installs its agent and
+router as on any other server, waits for it to come online, and says where the dashboard is and how to set up GitHub
+sign-in. Apps are named
 under `<address>.sslip.io`, which reaches the server with no DNS to set up, unless `WEFT_DOMAIN` names a domain of
 your own. Settings go after `sudo`: `... | sudo WEFT_DOMAIN=example.com bash`. Behind NAT, say where the internet
 reaches the server with `WEFT_ADDRESS=<its public address>`, which its agent is told too, then and at every later
@@ -105,9 +107,11 @@ A server's install script downloads a release, which the hand-started
 Release workflow publishes; set `WEFT_RELEASES_URL` and `WEFT_RELEASE_VERSION` to use your own builds, with a
 `SHA256SUMS` beside them (`sha256sum -- * > SHA256SUMS`). The script checks `SHA256SUMS.sig` against the release key
 the control plane was built with before it unpacks anything, so a released control plane installs only releases Weft
-signed; one built without a key checks the sums alone and says so (decision 0189). The release is unpacked in
-`/var/lib/weft/releases/<version>/`, and both services start `current` there. When the control plane names another
-release, its servers' agents move to it in stages, as they claim work: the canary (1% of servers, at least one), then
+signed; one built without a key checks the sums alone, and says so as it starts and with each server it installs
+(decision 0189). `self-host.sh` and `install.sh` check it with the key their release wrote into them: with
+`WEFT_RELEASES_URL` naming builds of your own, set `WEFT_RELEASE_PUBLIC_KEY` to your key for them too. The release is
+unpacked in `/var/lib/weft/releases/<version>/`, and both services start `current` there. When the control plane names
+another release, its servers' agents move to it in stages, as they claim work: the canary (1% of servers, at least one), then
 10%, then all, each stage once every server it reached runs the release. An agent takes a release only once Weft's
 signature on its `SHA256SUMS` (`SHA256SUMS.sig`) checks against the key it was built with, keeps the release before
 it, and goes back to it by itself when the new one will not start three times or cannot reach the control plane. A
@@ -142,6 +146,14 @@ account, or on an organisation they are an admin of, comes back through sign-in,
 their team's alone: `weft github repos` lists what it covers. Each build then clones with a token GitHub gives for
 that one repository, read-only, for an hour, a push the App delivers deploys only that team's projects, and each
 pull request's comment is written with a token that writes that repository's pull requests alone.
+
+Keep that key where the control plane's own user reads it and nothing else does. `/etc/weft` is not that place: once
+this server runs apps too, the folder is their user's to enter (`weft`), and not the control plane's:
+
+```sh
+sudo install -d -g weft-control-plane -m 0750 /etc/weft-control-plane
+sudo install -g weft-control-plane -m 0640 <the key you downloaded>.pem /etc/weft-control-plane/github-app.pem
+```
 
 One GitHub App can be both: give it the callback `<WEFT_PUBLIC_URL>/v1/auth/github/callback` as well, and
 point `WEFT_GITHUB_CLIENT_ID` and `WEFT_GITHUB_CLIENT_SECRET` at it. Then also give it "Members: Read-only" under

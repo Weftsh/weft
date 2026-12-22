@@ -54,6 +54,7 @@ mod install_apt;
 mod install_criu;
 mod install_pasta_keepalive;
 mod install_release;
+mod install_releases;
 mod install_router;
 mod install_runtime;
 pub mod key_ring;

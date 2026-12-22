@@ -7,8 +7,9 @@ it.
 
 ## Install the CLI
 
-The `weft` command installs from a release on Linux (x86-64 or arm64) or Apple Silicon macOS, checked against the release's
-`SHA256SUMS` and put in `/usr/local/bin`, or `~/.local/bin` (decision 0060):
+The `weft` command installs from a release on Linux (x86-64 or arm64) or Apple Silicon macOS, checked against the
+release's `SHA256SUMS` and Weft's signature on it, and put in `/usr/local/bin`, or `~/.local/bin` (decisions 0060 and
+0189). It says so where no `openssl` can check the signature, as on macOS without Homebrew's `openssl@3`:
 
 ```sh
 curl -fsSL https://github.com/Weftsh/weft/releases/latest/download/install.sh | sh

@@ -298,6 +298,7 @@ async fn serve<S: Stores>(state: AppState<S>, config: &Config, telemetry: Events
     let env = |key: &str| std::env::var(key).ok();
     eprintln!("{}", weft_control_plane::egress::said(config, relay.as_deref(), &env));
     eprintln!("{}", weft_control_plane::cookie_reach::said(config));
+    eprintln!("{}", weft_control_plane::release_key::said());
     if let Some(said) = config.abuse.said() {
         eprintln!("{said}");
     }

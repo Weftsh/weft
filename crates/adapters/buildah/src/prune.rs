@@ -111,7 +111,7 @@ impl Buildah {
     /// Removes `path` and all in it. What a build's steps made belongs to users the agent's stands in for, whose files
     /// only root of the namespace buildah makes may remove.
     fn remove(&self, path: &Path) {
-        if std::fs::remove_dir_all(path).is_ok() {
+        if weft_folders::remove(path).is_ok() {
             return;
         }
         let (program, entry) = Behind::entry(super::is_root(), &self.program);
