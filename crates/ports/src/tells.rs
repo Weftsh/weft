@@ -7,10 +7,13 @@
 use std::future::Future;
 
 use weft_domain::abuse::Takedown;
-use weft_domain::{Activity, Check, EdgeRecord, ProjectId, ServerId, TeamId, Timestamp, UptimeChange};
+use weft_domain::{
+    Activity, Check, CustomDomain, EdgeRecord, ProjectId, ServerId, TeamId, Timestamp, UptimeChange,
+};
 
 use crate::{
-    AbuseStore, AbuseStoreError, EdgeStore, EdgeWritten, ServerStoreError, UptimeStore, UptimeStoreError,
+    AbuseStore, AbuseStoreError, DomainStore, DomainStoreError, EdgeStore, EdgeWritten, ServerStoreError,
+    UptimeStore, UptimeStoreError,
 };
 
 /// What a team is told: its entry in the activity log, and what becomes of its mail.
@@ -203,4 +206,22 @@ pub trait TellsOfEdges<A: ?Sized>: EdgeStore {
         at: Timestamp,
         word: &Word,
     ) -> impl Future<Output = Result<EdgeWritten, ServerStoreError>> + Send;
+}
+
+/// A custom domain moved from a project to one of another team, which proved it is its own (decision 0182), with the word
+/// that tells the team it leaves, in one step, both or neither: added again, the domain is there already, and nothing
+/// would tell them. `A` is the activity log, kept in the same store.
+///
+/// `move_to` gives `domain` from `from` to `to` only while `from` still holds it, and says whether it moved: of two moves
+/// racing from one holder, one moves it and one is told. `word` is `None` only where there is nobody to tell, `from`
+/// being a project that is no more.
+pub trait TellsOfDomains<A: ?Sized>: DomainStore {
+    fn move_to(
+        &self,
+        activity: &A,
+        domain: &CustomDomain,
+        from: &ProjectId,
+        to: &ProjectId,
+        word: Option<&Word>,
+    ) -> impl Future<Output = Result<bool, DomainStoreError>> + Send;
 }

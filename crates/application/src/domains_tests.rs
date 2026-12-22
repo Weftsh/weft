@@ -4,6 +4,7 @@ use weft_adapter_fakes::{
     ManualClock, MemoryActivity, MemoryDomains, MemoryProjects, MemoryResolver, TestMessageAuth,
 };
 use weft_domain::{ProjectId, ProjectSlug, RepoRef, TeamId, Timestamp};
+use weft_ports::{ActivityStore, DomainStore};
 use weft_testkit::block_on;
 
 use super::*;
@@ -62,7 +63,7 @@ impl World {
     }
 }
 
-impl<D: DomainStore> World<D> {
+impl<D: TellsOfDomains<MemoryActivity>> World<D> {
     fn over(domains: D) -> Self {
         Self {
             domains,
@@ -175,6 +176,27 @@ fn moves_a_domain_another_team_holds_once_dns_holds_its_proof() {
     assert!(world.told("team_other").is_empty());
 }
 
+/// Added again it would be there already, with nothing to tell the team it left.
+#[test]
+fn leaves_a_domain_where_it_is_when_the_team_it_leaves_cannot_be_told() {
+    let world = World::new();
+    let (shop, theirs) =
+        (project("prj_shop", "shop", "team_acme"), project("prj_theirs", "theirs", "team_other"));
+    world.has(&[&shop, &theirs]);
+    let uses = world.uses();
+    block_on(uses.add(&shop, "www.shop.example")).unwrap();
+    let proof = record(block_on(uses.add(&theirs, "www.shop.example")).unwrap_err());
+    world.resolver.answer_txt(&proof.host, &[&proof.value]);
+    world.activity.fail_next_word();
+    let refused = block_on(uses.add(&theirs, "www.shop.example")).unwrap_err();
+    assert!(matches!(refused, DomainsError::Unavailable(_)), "{refused}");
+    assert_eq!(block_on(uses.list(&shop)).unwrap().len(), 1, "still where it was");
+    assert!(block_on(uses.list(&theirs)).unwrap().is_empty());
+    block_on(uses.add(&theirs, "www.shop.example")).unwrap();
+    assert_eq!(block_on(uses.list(&theirs)).unwrap().len(), 1);
+    assert_eq!(world.told("team_acme").len(), 1, "told once");
+}
+
 #[test]
 fn shows_each_team_its_own_record_and_one_proves_nothing_for_another() {
     let world = World::new();
@@ -243,19 +265,6 @@ impl DomainStore for Contested {
         self.inner.remove(project, domain).await
     }
 
-    async fn move_to(
-        &self,
-        domain: &CustomDomain,
-        from: &ProjectId,
-        to: &ProjectId,
-    ) -> Result<bool, DomainStoreError> {
-        let [one, other] = &self.swap;
-        let (held_by, next) =
-            if self.inner.list(one).await?.contains(domain) { (one, other) } else { (other, one) };
-        self.inner.move_to(domain, held_by, next).await?;
-        self.inner.move_to(domain, from, to).await
-    }
-
     async fn holder(&self, domain: &CustomDomain) -> Result<Option<ProjectId>, DomainStoreError> {
         self.inner.holder(domain).await
     }
@@ -266,6 +275,23 @@ impl DomainStore for Contested {
 
     async fn all(&self) -> Result<Vec<(CustomDomain, ProjectId)>, DomainStoreError> {
         self.inner.all().await
+    }
+}
+
+impl TellsOfDomains<MemoryActivity> for Contested {
+    async fn move_to(
+        &self,
+        activity: &MemoryActivity,
+        domain: &CustomDomain,
+        from: &ProjectId,
+        to: &ProjectId,
+        word: Option<&Word>,
+    ) -> Result<bool, DomainStoreError> {
+        let [one, other] = &self.swap;
+        let (held_by, next) =
+            if self.inner.list(one).await?.contains(domain) { (one, other) } else { (other, one) };
+        self.inner.move_to(activity, domain, held_by, next, None).await?;
+        self.inner.move_to(activity, domain, from, to, word).await
     }
 }
 

@@ -27,9 +27,12 @@ making every first add harder than the PRD's "add domain, make one DNS record, l
     value is the same each time the same team adds the same domain, so the record is made once; it names no team;
     and another team's record proves nothing for this one.
   - Added again with the record in place, the domain moves to this project, by one compare-and-set from the project
-    that held it (`DomainStore::move_to`): when it changed hands in between (removed, or taken by a third team's
+    that held it (`TellsOfDomains::move_to`): when it changed hands in between (removed, or taken by a third team's
     proof), the add reads again, three times at most. The other team's activity log says the domain moved to another
-    team's project, which proved in DNS that the domain is its, and never names that team or project.
+    team's project, which proved in DNS that the domain is its, and never names that team or project. Changed 22
+    December 2026: the move and that entry are one write, both or neither. Written after, a failure between the two left
+    the domain moved and the team it left without a word, since adding it again finds it there already. Where the team
+    cannot be told, the domain stays where it is and the add says that it did not happen.
   - The record is read from DNS as the domain checks read it (decision 0098), from the resolver the control plane is
     given (`WEFT_DOMAIN_RESOLVER`, or the system's), with TXT asked as A and AAAA are (`DomainResolver::txt`). DNS
     that gives no answer either way leaves the domain where it is, and says why.

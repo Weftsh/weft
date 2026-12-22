@@ -45,7 +45,7 @@ weft_testkit::tells_of_takedowns_contract!(async fresh_twice(), run);
 weft_testkit::tells_of_the_pool_contract!(async fresh_twice(), run);
 weft_testkit::uptime_store_contract!(async fresh_twice(), run);
 weft_testkit::background_job_store_contract!(async fresh(), run);
-weft_testkit::domain_store_contract!(async fresh(), run);
+weft_testkit::domain_store_contract!(async fresh_twice(), run);
 weft_testkit::bypass_store_contract!(async fresh(), run);
 weft_testkit::share_link_store_contract!(async fresh(), run);
 weft_testkit::app_key_store_contract!(async fresh(), run);

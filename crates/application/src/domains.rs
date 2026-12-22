@@ -3,9 +3,7 @@
 
 use weft_domain::domain_proof::{self, ProofRecord};
 use weft_domain::{Activity, CustomDomain, DomainError, MOST_DOMAINS, Project};
-use weft_ports::{
-    ActivityStore, Clock, DomainResolver, DomainStore, DomainStoreError, MessageAuth, ProjectStore,
-};
+use weft_ports::{Clock, DomainResolver, DomainStoreError, MessageAuth, ProjectStore, TellsOfDomains, Word};
 
 /// How many times an add reads again a domain that changed hands while it was being moved.
 const TRIES: usize = 3;
@@ -64,17 +62,17 @@ pub struct Domains<'a, D, P, R, A, M: ?Sized, C: ?Sized> {
     pub resolver: Option<R>,
     /// Signs a team's proof of a domain, under a key derived for `domain_proof::PURPOSE`.
     pub proofs: &'a M,
-    /// Where the team a domain leaves is told.
+    /// Where the team a domain leaves is told, as it leaves.
     pub activity: &'a A,
     pub clock: &'a C,
 }
 
 impl<D, P, R, A, M, C> Domains<'_, D, P, R, A, M, C>
 where
-    D: DomainStore,
+    D: TellsOfDomains<A>,
     P: ProjectStore,
     R: DomainResolver,
-    A: ActivityStore,
+    A: Send + Sync,
     M: MessageAuth + ?Sized,
     C: Clock + ?Sized,
 {
@@ -105,8 +103,9 @@ where
                 self.prove(project, &domain).await?;
                 proven = true;
             }
-            if self.domains.move_to(&domain, &holder, &project.id).await.map_err(|e| not_kept(project, e))? {
-                self.tell_it_left(held_by.as_ref(), &domain, project).await?;
+            let word = held_by.as_ref().map(|held_by| self.it_left(held_by, &domain));
+            let moved = self.domains.move_to(self.activity, &domain, &holder, &project.id, word.as_ref());
+            if moved.await.map_err(|e| not_kept(project, e))? {
                 return Ok(domain);
             }
             // It changed hands since it was read (removed, or moved again): read it again.
@@ -137,15 +136,9 @@ where
         }
     }
 
-    /// The team whose project held `domain` is told it left, and why, never to whom.
-    async fn tell_it_left(
-        &self,
-        held_by: Option<&Project>,
-        domain: &CustomDomain,
-        to: &Project,
-    ) -> Result<(), DomainsError> {
-        let Some(held_by) = held_by else { return Ok(()) };
-        let entry = Activity {
+    /// What the team whose project held `domain` is told as it leaves: that it did, and why, never to whom.
+    fn it_left(&self, held_by: &Project, domain: &CustomDomain) -> Word {
+        Word::said(Activity {
             team: held_by.team.clone(),
             at: self.clock.now(),
             by: "weft".to_owned(),
@@ -154,12 +147,6 @@ where
                 "that team proved in DNS that the domain is its own: _weft.{domain} holds its proof (decision 0182)"
             ),
             done: true,
-        };
-        self.activity.record(entry).await.map_err(|error| {
-            DomainsError::Unavailable(format!(
-                "{domain} moved to {}, but the team it left could not be told: {error}",
-                to.name
-            ))
         })
     }
 

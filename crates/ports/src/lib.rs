@@ -147,7 +147,10 @@ pub use signatures::{SignatureCheck, Signer};
 pub use source::{Fetched, Source, SourceError};
 pub use spreads::SpreadStore;
 pub use storage::{Buckets, StorageStore, StorageStoreError};
-pub use tells::{EndOf, Mail, Recorded, TellsOfEdges, TellsOfServers, TellsOfTakedowns, TellsOfUptime, Word};
+pub use tells::{
+    EndOf, Mail, Recorded, TellsOfDomains, TellsOfEdges, TellsOfServers, TellsOfTakedowns, TellsOfUptime,
+    Word,
+};
 pub use tells_of_the_pool::{PoolStep, Stepped, TellsOfThePool, WordsOf};
 pub use toolchains::{Provided, ToolchainError, ToolchainPart, Toolchains};
 pub use uploads::{UploadStore, UploadStoreError};

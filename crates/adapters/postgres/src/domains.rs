@@ -1,6 +1,6 @@
 use sqlx::{Postgres, Transaction};
 use weft_domain::{CustomDomain, MOST_DOMAINS, ProjectId};
-use weft_ports::{DomainStore, DomainStoreError};
+use weft_ports::{DomainStore, DomainStoreError, TellsOfDomains, Word};
 
 use crate::{PgStores, corrupt, is_unique_violation, readable};
 
@@ -88,28 +88,6 @@ impl DomainStore for PgStores {
         Ok(done.rows_affected() > 0)
     }
 
-    async fn move_to(
-        &self,
-        name: &CustomDomain,
-        from: &ProjectId,
-        to: &ProjectId,
-    ) -> Result<bool, DomainStoreError> {
-        // One statement: the row moves only while `from` holds it, so of two moves from one holder, one moves it.
-        let mut tx = self.taking_a_domain(to).await?;
-        let done = sqlx::query("UPDATE domains SET project = $3 WHERE domain = $1 AND project = $2")
-            .bind(name.as_str())
-            .bind(from.as_str())
-            .bind(to.as_str())
-            .execute(&mut *tx)
-            .await
-            .map_err(unavailable)?;
-        if done.rows_affected() == 0 {
-            tx.rollback().await.map_err(unavailable)?;
-            return Ok(false);
-        }
-        within_the_most(tx, to).await.map(|()| true)
-    }
-
     async fn holder(&self, name: &CustomDomain) -> Result<Option<ProjectId>, DomainStoreError> {
         let owner: Option<String> = sqlx::query_scalar("SELECT project FROM domains WHERE domain = $1")
             .bind(name.as_str())
@@ -150,5 +128,37 @@ impl DomainStore for PgStores {
                 .await
                 .map_err(unavailable)?;
         Ok(readable(rows, owned))
+    }
+}
+
+impl TellsOfDomains<PgStores> for PgStores {
+    async fn move_to(
+        &self,
+        _activity: &Self,
+        name: &CustomDomain,
+        from: &ProjectId,
+        to: &ProjectId,
+        word: Option<&Word>,
+    ) -> Result<bool, DomainStoreError> {
+        // One statement: the row moves only while `from` holds it, so of two moves from one holder, one moves it.
+        let mut tx = self.taking_a_domain(to).await?;
+        let done = sqlx::query("UPDATE domains SET project = $3 WHERE domain = $1 AND project = $2")
+            .bind(name.as_str())
+            .bind(from.as_str())
+            .bind(to.as_str())
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        if done.rows_affected() == 0 {
+            tx.rollback().await.map_err(unavailable)?;
+            return Ok(false);
+        }
+        if let Some(word) = word
+            && let Err(error) = crate::tells::say(&mut tx, word).await
+        {
+            tx.rollback().await.map_err(unavailable)?;
+            return Err(unavailable(error));
+        }
+        within_the_most(tx, to).await.map(|()| true)
     }
 }

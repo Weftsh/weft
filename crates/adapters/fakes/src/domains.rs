@@ -3,9 +3,9 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use weft_domain::{CustomDomain, MOST_DOMAINS, ProjectId};
-use weft_ports::{DomainStore, DomainStoreError};
+use weft_ports::{DomainStore, DomainStoreError, TellsOfDomains, Word};
 
-use crate::lock;
+use crate::{MemoryActivity, lock};
 
 /// Custom domains in memory. `fail` makes every read of them fail, as a database out of reach.
 #[derive(Debug, Default)]
@@ -42,23 +42,6 @@ impl DomainStore for MemoryDomains {
         Ok(true)
     }
 
-    async fn move_to(
-        &self,
-        domain: &CustomDomain,
-        from: &ProjectId,
-        to: &ProjectId,
-    ) -> Result<bool, DomainStoreError> {
-        let mut owners = lock(&self.owners);
-        if owners.get(domain) != Some(from) {
-            return Ok(false);
-        }
-        if has(&owners, to) >= MOST_DOMAINS {
-            return Err(DomainStoreError::TooMany);
-        }
-        owners.insert(domain.clone(), to.clone());
-        Ok(true)
-    }
-
     async fn holder(&self, domain: &CustomDomain) -> Result<Option<ProjectId>, DomainStoreError> {
         Ok(lock(&self.owners).get(domain).cloned())
     }
@@ -82,6 +65,30 @@ impl DomainStore for MemoryDomains {
         let owners = lock(&self.owners);
         let theirs = owners.iter().filter(|(_, project)| projects.contains(project));
         Ok(theirs.map(|(d, p)| (d.clone(), p.clone())).collect())
+    }
+}
+
+impl TellsOfDomains<MemoryActivity> for MemoryDomains {
+    async fn move_to(
+        &self,
+        activity: &MemoryActivity,
+        domain: &CustomDomain,
+        from: &ProjectId,
+        to: &ProjectId,
+        word: Option<&Word>,
+    ) -> Result<bool, DomainStoreError> {
+        let mut owners = lock(&self.owners);
+        if owners.get(domain) != Some(from) {
+            return Ok(false);
+        }
+        if has(&owners, to) >= MOST_DOMAINS {
+            return Err(DomainStoreError::TooMany);
+        }
+        if let Some(word) = word {
+            activity.say(word).map_err(DomainStoreError::Unavailable)?;
+        }
+        owners.insert(domain.clone(), to.clone());
+        Ok(true)
     }
 }
 
@@ -119,5 +126,5 @@ impl MemoryDomains {
 mod tests {
     use super::*;
 
-    weft_testkit::domain_store_contract!((MemoryDomains::default(), ()));
+    weft_testkit::domain_store_contract!(((MemoryDomains::default(), MemoryActivity::default()), ()));
 }

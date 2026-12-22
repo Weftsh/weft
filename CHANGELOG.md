@@ -386,6 +386,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   order, and a previews wildcard near its end no longer has every preview asked for every ten seconds; Let's Encrypt's
   limits used to be spent on both (decision 0210).
 - A name whose DNS servers never answer no longer holds up the certificates of a server's other names (decision 0210).
+- A custom domain that moves to another team, which proved in DNS that it is its own, never leaves without a word: the move
+  and the entry in your activity log are written together or not at all (decision 0182).
 - A server behind NAT keeps the public address you gave it: installing Weft on it again keeps `WEFT_PUBLIC_ADDRESS` in
   `/etc/weft/agent.env`, and `self-host.sh` hands its server's agent the `WEFT_ADDRESS` you set (decision 0050).
 - The certificate of a custom domain or preview that is gone, and its private key, leave the server once the

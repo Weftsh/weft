@@ -9,11 +9,12 @@ use weft_application::Autoscaling;
 use weft_ports::AppKeyStore;
 use weft_ports::{
     ActivityStore, AlertStore, AllowanceStore, AppStateStore, BackgroundJobStore, BillingStore, BypassStore,
-    ChallengeStore, Clock, CloudStore, DeploymentStore, DiskWriteStore, DomainStore, EnvStore, HygieneStore,
+    ChallengeStore, Clock, CloudStore, DeploymentStore, DiskWriteStore, EnvStore, HygieneStore,
     IdempotencyStore, Ids, InstallKeyStore, InvitationStore, JobQueue, KeyedRevisions, KeyedServers,
     LogStore, MarketplaceStore, MetricStore, MoveStore, NetworkStore, ProjectStore, ReferralStore,
-    RolloutStore, SealedValues, Sealer, ServerStore, ShareLinkStore, SpreadStore, StorageStore, TellsOfEdges,
-    TellsOfServers, TellsOfTakedowns, TellsOfThePool, TellsOfUptime, UploadStore, WebhookStore,
+    RolloutStore, SealedValues, Sealer, ServerStore, ShareLinkStore, SpreadStore, StorageStore,
+    TellsOfDomains, TellsOfEdges, TellsOfServers, TellsOfTakedowns, TellsOfThePool, TellsOfUptime,
+    UploadStore, WebhookStore,
 };
 
 pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::DeleteProject {
@@ -33,7 +34,7 @@ pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::Delet
         + 'static;
     type Env: EnvStore + SealedValues + 'static;
     type Logs: LogStore + 'static;
-    type Domains: DomainStore + 'static;
+    type Domains: TellsOfDomains<Self::Activity> + 'static;
     type Bypass: BypassStore + 'static;
     type Accounts: InvitationStore + 'static;
     type Clouds: CloudStore + SealedValues + 'static;
