@@ -272,7 +272,7 @@ from the team's bucket or builds it again from the same commit, once any build a
 until that is done it goes on serving the deployment it served before (decision 0036). So visitors still get the one
 you left for as long as the build takes, and while it fails, which is tried again every ten minutes; a line in the
 project's log says which deployment they get. A deployment made from a folder has no commit to build again: deploy the
-folder again.
+folder again and promote it.
 
 ### Builds: frameworks, Node and the build cache
 

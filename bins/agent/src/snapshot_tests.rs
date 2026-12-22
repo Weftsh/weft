@@ -68,6 +68,24 @@ fn taken(agent: &Agent) -> Vec<String> {
     said
 }
 
+/// It wakes with no snapshot while a turn's lines are on their way: how far those reached is no place in what it prints
+/// from then on.
+#[test]
+fn an_app_started_again_while_its_lines_are_sent_loses_none_of_its_new_ones() {
+    let data = TempDir::new("agent-lines-meanwhile");
+    let runtime = Arc::new(MemoryRuntime::default());
+    let (agent, _boot) = running_agent(&data, &runtime);
+    runtime.print(WORKER, "it listens\n");
+    assert_eq!(taken(&agent), ["it listens"]);
+    let on_their_way = agent.apps.collect_logs(0);
+    weft_ports::Runtime::stop(&*runtime, WORKER).unwrap();
+    let _ = agent.apps.keep_routed(true);
+    assert!(running(&runtime), "it was not started again");
+    runtime.print(WORKER, "it listens\nit serves\n");
+    agent.apps.sent(on_their_way);
+    assert_eq!(taken(&agent), ["it listens", "it serves"]);
+}
+
 /// Its output goes on where it was, so what was sent of it is not sent again, nor said to be missing where a server
 /// has let go of it since.
 #[test]

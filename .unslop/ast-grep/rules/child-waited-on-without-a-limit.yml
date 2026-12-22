@@ -40,7 +40,7 @@ rule:
               field: function
               has:
                 field: value
-                regex: (^|\.)(response|answer|reply|res)$
+                regex: (^|\.)(response|answer|reply)$
   not:
     any:
       - inside:

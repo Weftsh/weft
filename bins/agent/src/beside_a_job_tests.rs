@@ -306,25 +306,30 @@ fn every_log_line_is_sent_while_a_deploy_waits_for_its_app_to_listen() {
     });
 }
 
-/// A process that starts again begins its output afresh: what it said as it crashed is sent before that.
+/// A process that starts again begins its output afresh: what it said as it crashed is sent before that, whichever of the
+/// agent's loops comes to it first.
 #[test]
 fn what_an_app_said_as_it_crashed_is_sent_though_it_starts_again_at_once() {
-    let data = TempDir::new("agent-crash-lines");
-    build_running(
-        &data,
-        "rev_1",
-        "test -e crashed && exec sleep 60; until test -e now; do sleep 0.01; done; touch crashed; echo it broke; exit 1",
-    );
-    let (url, taken) = taking_logs();
-    let runtime = Arc::new(ProcessRuntime::new(data.path().join("processes")).unwrap());
-    let agent = agent_on(&data, &url, ScriptedRunner::default(), Arc::clone(&runtime));
-    agent.sync().unwrap();
-    assert_eq!(running(&runtime), ["rev_1"]);
-    std::fs::write(data.path().join("builds/prj_1/rev_1/now"), "").unwrap();
-    soon("it never crashed", || running(&runtime).is_empty());
+    let turns: [(&str, fn(&Agent)); 2] =
+        [("house", Agent::keep_house), ("claim", |agent| agent.sync().unwrap())];
+    for (turn, takes_its_turn) in turns {
+        let data = TempDir::new(&format!("agent-crash-lines-{turn}"));
+        build_running(
+            &data,
+            "rev_1",
+            "test -e crashed && exec sleep 60; until test -e now; do sleep 0.01; done; touch crashed; echo it broke; exit 1",
+        );
+        let (url, taken) = taking_logs();
+        let runtime = Arc::new(ProcessRuntime::new(data.path().join("processes")).unwrap());
+        let agent = agent_on(&data, &url, ScriptedRunner::default(), Arc::clone(&runtime));
+        agent.sync().unwrap();
+        assert_eq!(running(&runtime), ["rev_1"]);
+        std::fs::write(data.path().join("builds/prj_1/rev_1/now"), "").unwrap();
+        soon("it never crashed", || running(&runtime).is_empty());
 
-    let _job = agent.working.lock().unwrap();
-    agent.keep_house();
-    assert_eq!(running(&runtime), ["rev_1"], "it was not started again");
-    assert!(taken.lock().unwrap().contains("it broke"), "nobody was told why it crashed");
+        let _job = agent.working.lock().unwrap();
+        takes_its_turn(&agent);
+        assert_eq!(running(&runtime), ["rev_1"], "it was not started again by the {turn} loop");
+        assert!(taken.lock().unwrap().contains("it broke"), "nobody was told why it crashed: {turn} loop");
+    }
 }

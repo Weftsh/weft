@@ -16,6 +16,8 @@ use super::{Apps, split_id};
 pub(crate) struct Collected {
     pub(crate) lines: Vec<AgentLogLine>,
     reached: BTreeMap<String, u64>,
+    /// How far what was sent before reached, as this turn found it.
+    before: BTreeMap<String, u64>,
     /// How many of the agent's own notes are among the lines.
     notes: usize,
     /// The builds whose logs will all have been sent once these lines are.
@@ -79,6 +81,7 @@ impl Apps {
             notes: notes.len(),
             lines: notes,
             reached,
+            before: BTreeMap::new(),
             builds_done: Vec::new(),
             access: Vec::new(),
         };
@@ -101,6 +104,7 @@ impl Apps {
         let (access, files) = access_minutes(&self.data_dir);
         collected.lines.extend(access);
         collected.access = files;
+        collected.before = sent;
         collected
     }
 
@@ -110,7 +114,14 @@ impl Apps {
         if let Err(error) = super::whole_log::keep(&self.data_dir, &collected.lines, self.now()) {
             eprintln!("a project's whole log on this server lacks lines the control plane took: {error}");
         }
-        *self.sent.lock().unwrap_or_else(PoisonError::into_inner) = collected.reached;
+        {
+            let mut sent = self.sent.lock().unwrap_or_else(PoisonError::into_inner);
+            // One started again while these were on their way began its output afresh (`spawn`): how far they reached is
+            // no place in that.
+            let begun = |id: &String| collected.before.contains_key(id) && !sent.contains_key(id);
+            let reached = collected.reached.into_iter().filter(|(id, _)| !begun(id)).collect();
+            *sent = reached;
+        }
         self.build_logs.forget(&collected.builds_done);
         self.remember();
         let mut notes = self.notes.lock().unwrap_or_else(PoisonError::into_inner);
