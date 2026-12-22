@@ -14,7 +14,6 @@ on:
 
 permissions:
   contents: read
-  checks: read
   issues: read
   pull-requests: read
 
@@ -59,7 +58,13 @@ jobs:
           commit=$(jq -r .head.sha "$said/pull.json")
           gh api --paginate --slurp "$repo/issues/$NUMBER/comments?per_page=100" > "$said/comments.json"
           gh api --paginate --slurp "$repo/issues/$NUMBER/events?per_page=100" > "$said/events.json"
-          gh api --paginate --slurp "$repo/commits/$commit/check-suites?per_page=100" > "$said/suites.json"
+          # The branch may be a fork's. GitHub answers the newest push first.
+          gh api -X GET "repos/$(jq -r .head.repo.full_name "$said/pull.json")/activity" \
+            -f ref="refs/heads/$(jq -r .head.ref "$said/pull.json")" > "$said/pushes.json"
+          jq -r '[.[][] | select(.performed_via_github_app.slug? == "claude" and .user.type == "User") | .user.login] | unique[]' \
+            "$said/comments.json" | while read -r login; do
+            gh api "$repo/collaborators/$login/permission" --jq '{login: .user.login, permission}'
+          done | jq -s . > "$said/people.json"
           echo null > "$said/revert.json"
           if jq -e '.head.ref | startswith("claude/revert-")' "$said/pull.json" > /dev/null; then
             before=$(gh api "$repo/commits/main" --jq 'select(.parents | length == 2) | .parents[0].sha')
