@@ -107,7 +107,10 @@ export function Confirm({
               <div className="flex min-w-0 flex-wrap justify-end gap-2">
                 <AlertDialogClose className={buttonClass("secondary")}>Cancel</AlertDialogClose>
                 {/* `wrap`: long confirm labels (webhook URLs) wrap without fighting h-10 / nowrap (PR #83). */}
-                <button {...props} className={cx(buttonClass("danger", "md", { wrap: true }), "max-w-full text-center")}>
+                <button
+                  {...props}
+                  className={cx(buttonClass("danger", "md", { wrap: true }), "max-w-full text-center")}
+                >
                   {state.pending ? `${confirmName}…` : confirmName}
                 </button>
               </div>
