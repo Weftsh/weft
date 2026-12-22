@@ -1,7 +1,7 @@
 //! The `EdgeStore` contract: `weft_testkit::edge_store_contract!(async make(), run)`, for a store that keeps servers
 //! too. That a second holder of a team's lock waits is each adapter's own test: it needs two at once.
 
-use weft_domain::{AgentReport, CloudKind, EdgeRecord, Standing, TeamId, Timestamp};
+use weft_domain::{AgentReport, CloudKind, EdgeAsked, EdgeRecord, Standing, TeamId, Timestamp};
 use weft_ports::{EdgeStore, EdgeWritten, ServerStore};
 
 use crate::server_store::{ours, server, team};
@@ -211,6 +211,32 @@ pub async fn gives_a_teams_lock_back_for_its_next_holder(store: &(impl ServerSto
     store.unlock_edge(theirs).await;
 }
 
+/// An address asked for and in no edge is billed: what was asked is there until it is settled, whoever reads it.
+pub async fn keeps_what_a_provider_is_asked_until_it_is_settled(store: &(impl ServerStore + EdgeStore)) {
+    let asked = |of: &TeamId, label: &str| EdgeAsked {
+        team: of.clone(),
+        cloud: CloudKind::DigitalOcean,
+        label: label.to_owned(),
+        at: at(10),
+        before: vec!["203.0.113.1".to_owned(), "203.0.113.2".to_owned()],
+        made: None,
+        told: false,
+    };
+    let (first, second, theirs) =
+        (asked(&ours(), "edge-1"), asked(&ours(), "edge-2"), asked(&team("team_other"), "edge-1"));
+    for asked in [&theirs, &second, &first] {
+        store.ask_address(asked).await.unwrap();
+    }
+    assert_eq!(store.addresses_asked().await.unwrap(), [first.clone(), second.clone(), theirs.clone()]);
+    let made = Some(("203.0.113.3".to_owned(), "203.0.113.3".parse().unwrap()));
+    let answered = EdgeAsked { made, told: true, ..first.clone() };
+    store.ask_address(&answered).await.unwrap();
+    assert_eq!(store.addresses_asked().await.unwrap(), [answered, second.clone(), theirs.clone()]);
+    store.address_settled(&first).await.unwrap();
+    store.address_settled(&first).await.unwrap();
+    assert_eq!(store.addresses_asked().await.unwrap(), [second, theirs], "that one alone");
+}
+
 #[macro_export]
 macro_rules! edge_store_contract {
     (async $make:expr, $run:path) => {
@@ -227,6 +253,7 @@ macro_rules! edge_store_contract {
                 records_that_the_names_left_an_address_no_server_holds_until_one_does,
                 keeps_the_region_of_an_address_made_before_it_was_kept,
                 lists_every_teams_edge,
+                keeps_what_a_provider_is_asked_until_it_is_settled,
                 gives_a_teams_lock_back_for_its_next_holder);
         }
     };

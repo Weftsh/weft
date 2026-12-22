@@ -2,9 +2,7 @@
 //! on each that says where the branch's preview is. A token that may write pull requests' comments (a
 //! fine-grained token with "Pull requests: write", or a classic one with `repo`) is all it takes. Through
 //! `holding`, the same comments are made with a token Weft's GitHub App gave for one repository (decision 0092).
-//!
-//! Comments are read from the first page of 100: a pull request with more than 100 comments before the
-//! platform's first gets a second one.
+//! Every page of a list is read (`pages.rs`), so Weft finds its own comment however many came before it.
 
 use std::time::Duration;
 
@@ -82,8 +80,7 @@ impl GitHubPullRequests {
 
     fn open_for_blocking(&self, repo: &RepoRef, branch: &str) -> Result<Vec<u64>, PullRequestError> {
         let head = crate::encode(&format!("{}:{branch}", repo.owner()));
-        let pulls: Vec<Pull> =
-            self.get(&format!("/repos/{repo}/pulls?state=open&head={head}&per_page=100"))?;
+        let pulls: Vec<Pull> = self.list(&format!("/repos/{repo}/pulls?state=open&head={head}"))?;
         Ok(pulls.into_iter().map(|pull| pull.number).collect())
     }
 
@@ -93,8 +90,7 @@ impl GitHubPullRequests {
         number: u64,
         kept: &KeptComment,
     ) -> Result<(), PullRequestError> {
-        let comments: Vec<Comment> =
-            self.get(&format!("/repos/{repo}/issues/{number}/comments?per_page=100"))?;
+        let comments: Vec<Comment> = self.list(&format!("/repos/{repo}/issues/{number}/comments"))?;
         // Another's comment may quote the marker: GitHub will not let this token edit it, so the next is tried.
         for comment in comments.iter().filter(|c| kept.is_in(&c.body)) {
             let path = format!("/repos/{repo}/issues/comments/{}", comment.id);
@@ -112,6 +108,10 @@ impl GitHubPullRequests {
             }
             status => Err(unavailable(status, &path)),
         }
+    }
+
+    fn list<T: DeserializeOwned>(&self, path: &str) -> Result<Vec<T>, PullRequestError> {
+        crate::pages::every_page(path, |page| self.get(page), PullRequestError::Unavailable)
     }
 
     fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, PullRequestError> {

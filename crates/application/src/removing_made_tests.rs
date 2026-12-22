@@ -102,6 +102,8 @@ fn frees_a_place_whose_machine_was_never_made_when_it_is_removed() {
         machine: None,
         region: "fra1".to_owned(),
         created_at: world.clock.now(),
+        size: None,
+        price: None,
     };
     assert_eq!(block_on(world.clouds.reserve(row.clone(), None)), Ok(weft_ports::Reserved::Kept));
     world.clock.advance(weft_domain::RESERVATION_SETTLES);

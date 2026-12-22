@@ -228,7 +228,7 @@ impl ComputeProvider for FakeCloud {
         &self,
         token: &str,
         region: &str,
-        _label: &str,
+        label: &str,
     ) -> Result<FloatingAddress, ProviderError> {
         self.check(token)?;
         if !self.offers(region, None) {
@@ -241,9 +241,16 @@ impl ComputeProvider for FakeCloud {
             id: format!("ip-{made}"),
             address: core::net::IpAddr::from([95, 217, 0, 49_u8.saturating_add(made)]),
             routed_to: None,
+            label: self.names_addresses().then(|| label.to_owned()),
         };
         addresses.kept.insert(address.id.clone(), (address.clone(), region.to_owned()));
+        self.answers_for_an_address()?;
         Ok(address)
+    }
+
+    async fn addresses(&self, token: &str) -> Result<Vec<FloatingAddress>, ProviderError> {
+        self.check(token)?;
+        Ok(self.addresses())
     }
 
     async fn address(&self, token: &str, id: &str) -> Result<FloatingAddress, ProviderError> {
@@ -276,6 +283,7 @@ impl ComputeProvider for FakeCloud {
 
     async fn delete_address(&self, token: &str, id: &str) -> Result<(), ProviderError> {
         self.check(token)?;
+        self.takes_back_addresses()?;
         let gone = lock(&self.addresses).kept.remove(id);
         gone.map(|_| ()).ok_or_else(|| ProviderError::NotFound(id.to_owned()))
     }

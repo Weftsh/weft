@@ -29,6 +29,20 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
   a server (`weft servers create` does). A server connected over SSH has no provider behind it, so it cannot hold the
   address: the PRD's "where the provider offers one". `weft edge` (`edge.show`, `show_edge`) says where it is;
   `weft edge disable` (`edge.disable`, `disable_edge`) gives it back.
+- **An address asked for is an edge's or is given back.** Changed 22 December 2026: a provider that made the address and
+  whose answer was lost, or a control plane stopped or a caller gone between the address and its edge, or a clean-up the
+  provider did not answer, left an address billed for ever that Weft had kept nothing of and told nobody about, and
+  asking again made a second. What is asked is now kept first (`edge_asked`), with a name of its own that the provider
+  is told, and forgotten only once an edge holds the address or the provider no longer has it. The edge's pass looks at
+  the rest under the team's edge lock, which turning edge mode on holds too: it gives the address back, by its id or,
+  where the answer was lost, by its name once the call can act no more (ten minutes, as for a server's). DigitalOcean
+  names no Reserved IP, so what the account held is read before one is asked for, and the team is told which new address
+  no droplet has may be it: it may as well be a person's own, so Weft does not take it. An address the provider does not
+  take back is named in the answer to whoever asked, tried again each pass, and mailed once after ten minutes
+  (decision 0100). Disconnecting the account, or leaving it for another, gives it back with the token as it goes, or says
+  where it is, but leaves alone one that the team's edge holds: nobody is kept in an account whose token has run out.
+  For a lost answer a Vultr key needs `network.reservedip.List` (decision 0171); one without it goes on working, and the
+  team is told what Vultr said.
 - **Every name of the team points at it.** While edge mode is on, Weft's DNS (decision 0050) answers each of the
   team's names, production's and previews', with the edge address alone, and the record a custom domain needs
   (decision 0064) is an A record to it. No move and no failover changes it. Only while no server can hold the address
@@ -94,11 +108,13 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
   destroy is). Its servers being destroyed first does not stand in for this check: their machines can be removed
   at the provider, and then from Weft, while the address is still held.
 
-`specs/tla/EdgeGivenBack.tla` models letting the address go: no name leads to an address that was given back, nor to the
-last server that carried it once that one is destroyed, and both go in the end. `specs/tla/EdgeAddress.tla` models two
-control planes, the provider and servers that fail, recover, drain and are destroyed: the record never names a server
-that is gone, the address is never routed to a destroyed server while an active one is up, a failed holder is replaced
-while another server is up, and a server that drained is destroyed in the end, the last one too.
+`specs/tla/EdgeAsked.tla` models an address from the moment it is asked for: every one the provider made is in the end
+an edge's or given back, and the address of an edge that is on never is. `specs/tla/EdgeGivenBack.tla` models letting
+the address go: no name leads to an address that was given back, nor to the last server that carried it once that one is
+destroyed, and both go in the end. `specs/tla/EdgeAddress.tla` models two control planes, the provider and servers that
+fail, recover, drain and are destroyed: the record never names a server that is gone, the address is never routed to a
+destroyed server while an active one is up, a failed holder is replaced while another server is up, and a server that
+drained is destroyed in the end, the last one too.
 
 ## Why
 

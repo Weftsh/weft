@@ -13,7 +13,7 @@ import { Button, Confirm, Notice, RadioField } from "@weft/ui";
 import { useState } from "react";
 
 import { AccountSize } from "./account-size.tsx";
-import { headroom, limited, made, most, providerName, SCALING, scaled } from "./cloud-words.ts";
+import { headroom, limited, made, providerName, SCALING, scaled } from "./cloud-words.ts";
 import { DoFirewallTags } from "./do-firewall-tags.tsx";
 import { accountSize } from "./size-words.ts";
 import { EdgeAddress } from "./edge.tsx";
@@ -53,10 +53,10 @@ function Account({ cloud, onChanged }: { cloud: Cloud; onChanged: () => void }) 
     onChanged();
   };
   const running = cloud.servers.length;
-  const atMost = most(cloud);
+  const atMost = cloud.most_a_month;
   const next = headroom(cloud);
   const to = cloud.raise_to;
-  const raised = to === undefined ? undefined : most(cloud, to);
+  const raised = cloud.raised_a_month;
   return (
     <li aria-label={cloud.provider} className="grid gap-4 px-4 py-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
