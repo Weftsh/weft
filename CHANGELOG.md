@@ -65,6 +65,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - An AI agent in the browser is told which of the dashboard's buttons are a person's: giving access,
   choosing the code that runs, spending money, removing something and changing production. It still deploys
   previews and sets variables (decision 0042).
+- The heading of a running deploy or server setup lines up with the steps under it.
 - A link to the dashboard can no longer write a notice in Weft's name, and a very long line in a build's log
   no longer stops its page.
 

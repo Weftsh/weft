@@ -15,6 +15,7 @@ Feature: The dashboard: live run timeline
     When I open the project "loom" signed in as "octocat"
     Then the live deploy timeline is on the newest deployment
     And the live deploy timeline says "Step 2 of 4"
+    And the live deploy timeline's header lines up with the steps under it
     When I expand the live deploy timeline on the newest deployment
     Then the live deploy timeline lists the steps "Clone", "Build", "Health check", "Cutover & TLS"
     And the live deploy timeline shows the step "Build" as active with "npm-ci"

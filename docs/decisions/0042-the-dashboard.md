@@ -40,7 +40,11 @@ and what makes it safe and easy for an agent in a browser to drive?
 - **Look and behaviour.** `web/ui` wraps `@ui-sdk/react` and `@ui-sdk/core`, pinned to an exact version,
   styled with shadcn/ui's look in Tailwind. Nothing else imports them; `web/dashboard` writes no raw
   `<button>`, `<input>`, `<select>`, `<textarea>`, `<dialog>`, no `fetch` and no `/v1/` path. A static check
-  holds both lines.
+  holds both lines. *Changed 22 December 2026:* a control in `web/ui` writes its own classes with `own:`, a Tailwind
+  variant that gives them no weight, so what a page passes in `className` always wins. Before, the order of the
+  stylesheet chose between the two, and a page's class could lose without a word (#43, #53). The types refuse a
+  control's class without `own:`. Merging the classes in the browser with `tailwind-merge` was the other way: the
+  budget of JavaScript has no room for it.
 - **Rules for browser agents** (PRD, "Dashboard rules for browser agents"): every control has a visible name or
   an `aria-label` (the types in `web/ui` require one where a control has no text); view state lives in the URL,
   which whoever sends a link writes: it is read in one place (`src/asked.ts`), which gives back a tab, a period
