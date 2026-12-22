@@ -16,7 +16,7 @@ describe("marketplaceAppPages", () => {
       pages.map((page) => page.path),
       ["/marketplace/neon"],
     );
-    for (const page of pages) assert.match(page.lead, /nothing on this page can be installed yet/);
+    for (const page of pages) assert.match(page.lead, /it cannot be installed yet/);
   });
 
   it("gives every app a page of its own the day it can be installed, and no longer calls it planned", () => {
@@ -27,7 +27,8 @@ describe("marketplaceAppPages", () => {
     );
     for (const what of ["title", "description", "lead"] as const) {
       assert.equal(new Set(pages.map((page) => page[what])).size, pages.length, `two pages share a ${what}`);
-      for (const page of pages) assert.doesNotMatch(page[what], /not built|planned|the plan/, page.path);
+      for (const page of pages)
+        assert.doesNotMatch(page[what], /not built|cannot be installed|planned|the plan/, page.path);
     }
     for (const { path, title, description } of pages) {
       assert.ok(title.length <= 65, `${path}: its title is ${title.length} characters`);

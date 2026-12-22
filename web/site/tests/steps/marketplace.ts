@@ -35,7 +35,8 @@ Then("it says once that none can be installed yet, and gives none a button", asy
   expect(catalog.apps.filter((app) => app.status === "available")).toEqual([]);
   await expect(page.getByText("None can be installed yet")).toHaveCount(1);
   await expect(page.locator("main").getByText("Coming soon")).toHaveCount(0);
-  await expect(page.locator("[data-marketplace-app]").locator("a, button")).toHaveCount(0);
+  // The one kind of link there may be leads to an app's own page: the step after next names them all.
+  await expect(page.locator("[data-marketplace-app]").locator("button, .btn, .cta, [data-cta]")).toHaveCount(0);
 });
 
 Then("Postgres is said to be first, with its backups in the visitor's own bucket", async ({ page }) => {
