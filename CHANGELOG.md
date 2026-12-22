@@ -93,7 +93,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 ### Platform
 
 - A server a release behind its control plane keeps to a project's access policy when it names somebody in a way that
-  server does not know: that name lets nobody in, and changes nothing for the others the policy names.
+  server does not know: that name lets nobody in, and changes nothing for the others the policy names. One that the
+  control plane itself does not know is shown as it is kept, and `weft access deny` takes it off in those words.
 - One project, server or setting whose stored record a release cannot read costs itself alone, and never the lists it is in.
   It is left out and named in the control plane's log; one that guards something (a firewall, an access policy, a takedown)
   stays shut.

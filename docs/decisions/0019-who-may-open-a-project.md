@@ -42,4 +42,5 @@ whole policy and used the default, which lets in every member of the team: also 
 and where it had let two people in by name, who were then kept out. No kind has been added since the first release, so
 no router has met one. It now keeps the names it can read, and the others let nobody in; a bypass token made for
 something it does not know opens nothing, where it opened previews. A release that adds a kind of name says so: on a
-server not yet on it, a project that names only that kind is closed to everyone.
+server not yet on it, a project that names only that kind is closed to everyone. A control plane that cannot read a name
+shows it as it is kept, and `weft access deny` takes it off in exactly those words; `weft access allow` refuses them.

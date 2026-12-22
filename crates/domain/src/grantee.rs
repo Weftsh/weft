@@ -17,7 +17,8 @@ pub enum Grantee {
     /// Whoever holds an unexpired share link (decision 0020).
     ShareLinks,
     /// Someone kept in words this release cannot read, as a control plane of a later one may have written them. Lets
-    /// nobody in, is shown as it is kept, and is never read from what a person types.
+    /// nobody in, is shown as it is kept, and is never read from what a person types, but to be taken off
+    /// (`AccessPolicy::unread_named`).
     Unread(String),
 }
 
@@ -99,6 +100,12 @@ impl AccessPolicy {
         }
     }
 
+    /// The one this policy names in exactly the words `text`, which this release cannot read, for a person to take off:
+    /// `Grantee::parse` refuses such words, so nothing else would reach them.
+    pub fn unread_named(&self, text: &str) -> Option<Grantee> {
+        self.unread.get(text.trim()).cloned().map(Grantee::Unread)
+    }
+
     /// The policy that lets in exactly `grantees`, protecting production or not.
     pub fn from_grantees(grantees: &[Grantee], protect_production: bool) -> Self {
         let mut policy = Self { team_members: false, protect_production, ..Self::default() };
@@ -151,6 +158,10 @@ mod tests {
             ["group:finance"],
             "kept as it was, for the release that reads it, and for a person"
         );
+        assert_eq!(policy.unread_named(" group:finance "), Some(Grantee::Unread("group:finance".to_owned())));
+        for other in ["group:Finance", "group:finance,org:acme", "group", "team-members", ""] {
+            assert_eq!(policy.unread_named(other), None, "{other}: only in the words it is kept in");
+        }
     }
 
     #[test]
