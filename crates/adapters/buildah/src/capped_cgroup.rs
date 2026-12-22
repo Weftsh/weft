@@ -137,7 +137,8 @@ fn remove(dir: &Path) {
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    // A cgroup goes by `rmdir` with its files still in it; a tree of plain files in a test does not.
+    // A cgroup goes by `rmdir` with its files still in it; a tree of plain files in a test does not. Neither is a build's.
+    // ast-grep-ignore: folder-by-path
     let _ = std::fs::remove_dir_all(dir);
 }
 

@@ -82,3 +82,11 @@ the write taken apart (checked by doing so).
   30 a minute while delivering 30 jobs was refused 189 times for 57 calls answered, each refusal costing the control plane
   a read of the server's key and a signature check, nothing after them. Every call was answered within its minute; waits
   spread at random would cost fewer refusals.
+
+Changed 21 December 2026: a rate does not bound what is left behind. A deploy or a command waits in the job queue until
+a server takes it, and a team with no server had no end to them: every claim of every other team's servers read them
+all. A project now has at most 100 deploys and commands waiting or running (`MOST_WAITING_JOBS`), counted as each is
+queued, under a lock of the project's; one more is refused, 409 `conflict`, before it is a deployment, and a push is
+answered as one that builds nothing, with why in the team's activity. Rebuilds and prebuilds are Weft's own, one for
+what needs it, and are not counted. A claim reads the jobs of its own team's projects alone, and passes over one it
+cannot read rather than stop there.

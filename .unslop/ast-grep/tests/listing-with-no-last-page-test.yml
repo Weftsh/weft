@@ -1,0 +1,9 @@
+id: listing-with-no-last-page
+valid:
+  - 'fn f() { for page in 1..=MOST_PAGES { let answer = get(page)?; if !answer.next_page { return Ok(found); } } }'
+  - 'fn f() { let mut token = None; for _ in 0..MOST_PAGES { let page = self.page(token)?; token = page.next_continuation_token; if token.is_none() { return Ok(keys); } } }'
+  - 'fn f() { loop { let line = lines.next(); count += 1; } }'
+invalid:
+  - 'fn f() { let mut token = None; loop { let page = self.page(token)?; keys.extend(page.contents); token = page.next_continuation_token; if token.is_none() { return Ok(keys); } } }'
+  - 'fn f() { let mut page = 1; loop { let answer = self.get(page)?; if answer.last { break; } page += 1; } }'
+  - 'fn f() { let mut token = Some(String::new()); while let Some(t) = token.clone() { let page = self.page(t)?; token = page.next; } }'

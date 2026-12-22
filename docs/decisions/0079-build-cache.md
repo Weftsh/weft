@@ -63,3 +63,9 @@ does it reach a server that has not built the project before?
 Changed 21 December 2026: the cache mounts of a Dockerfile's `RUN --mount=type=cache` are kept apart the same way, by
 project and by environment, on the server that builds (decision 0220). They were one folder for every project on the
 server.
+
+## Changed 21 December 2026: production's cache is only what production's builds kept
+
+A cache is taken only where the control plane sealed it, which it does for a server that runs or built that project's
+production, or its previews, and for that one's cache alone (decision 0227). Any other is left there, the build's log
+says so, and the build starts as if nothing had been kept.

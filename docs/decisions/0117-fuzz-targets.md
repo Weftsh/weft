@@ -25,7 +25,7 @@ toolchain and the workspace forbids `unsafe`?
   - `route_pattern`: vercel.json's patterns (compiled to the JavaScript regular expressions Vercel uses, look-around
     included) read or are refused, match or not, and fill a destination, within libFuzzer's time per input.
   - `request_values`: preview labels, custom domains, address ranges, remote image URLs, versions and version
-    ranges, image requests, cron schedules and the progress lines of a build's log (decision 0194) each read or are
+    ranges, image requests, cron schedules and the progress lines of a build's log (decision 0224) each read or are
     refused, and what reads once reads the same again from how it is written.
   - `config_files`: vercel.json, platform.json, a build output's config, a Procfile, a Dockerfile and package.json,
     as bytes a repository may hold (not UTF-8 among them), each read or refused with a message, and the routes a
@@ -36,6 +36,9 @@ toolchain and the workspace forbids `unsafe`?
     is checked against yield a sum or nothing.
   - `upload_archive`: whatever an uploaded folder's archive holds, unpacking it writes only into the deploy's folder
     (nothing beside it, through `..`, an absolute path, a link or a hard link) and keeps no set-id bit.
+  - `name_server` (added 21 December 2026): whatever a datagram holds, what Weft's name server sends back fits one
+    packet, is an answer and is never answered itself; and a query that does not ask exactly one question gets back no
+    more than it sent, whoever it says it is from (decision 0050).
 
   Everything else a visitor sends is read by hyper, rustls and serde, which are fuzzed upstream.
 - **Seeds in the repository, run by every affected run.** `crates/fuzz/seeds/<target>/` holds inputs that reach each

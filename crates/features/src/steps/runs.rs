@@ -50,26 +50,28 @@ async fn i_read_the_run(world: &mut Weft, project: String) {
 /// The connected server asks for work as an agent that takes runs, and takes what it is handed.
 async fn claim(world: &Weft) -> Claimed {
     let hello = AgentHello {
-        server: "srv_1".to_owned(),
+        server: "srv_1".into(),
         version: None,
         memory_mb: None,
         cpus: None,
         address: None,
         folder: None,
-        missing: Vec::new(),
+        missing: Vec::new().into(),
         wait_seconds: None,
         routes: None,
         updates_itself: false,
         router_down: false,
         edge_ready: false,
         went_back: None,
-        moves: Vec::new(),
+        moves: Vec::new().into(),
         runs: true,
         builds_ahead: false,
         spreads: false,
         plain_processes: false,
         router_key: None,
         bucket_away: None,
+        router_version: None,
+        routes_unread: None,
     };
     let body = super::placement::agent_call(
         world,

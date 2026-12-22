@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use weft_domain::ImageConfig;
 use weft_domain::build_cache::{CacheKind, ImageCache};
-use weft_ports::{ImageBuild, ImageBuildError, ImageBuilder};
+use weft_ports::{ImageBuild, ImageBuildError, ImageBuilder, LARGEST_REPO_FILE};
 use weft_testkit::TempDir;
 
 use super::Buildah;
@@ -83,7 +83,9 @@ pub(crate) struct Built {
 
 impl Built {
     pub(crate) fn file(&self, path: &str) -> String {
-        std::fs::read_to_string(self.rootfs.join(path))
+        std::fs::File::open(self.rootfs.join(path))
+            .and_then(|file| weft_folders::read_to(file, LARGEST_REPO_FILE))
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
             .unwrap_or_else(|e| panic!("{path}: {e}\n{:?}\n{}", self.config, self.log))
     }
 }
@@ -189,7 +191,7 @@ impl Own {
         let out = TempDir::new("buildah-out");
         let log = out.path().join("build.log");
         let rootfs = with.rootfs.map_or_else(|| checkout.with_extension("rootfs"), Path::to_owned);
-        let _ = std::fs::remove_dir_all(&rootfs);
+        let _ = weft_folders::remove(&rootfs);
         self.store(with.cache);
         let config = self.buildah.build(&ImageBuild {
             context: checkout,

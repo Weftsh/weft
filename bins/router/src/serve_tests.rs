@@ -216,6 +216,7 @@ async fn counts_each_answer_for_a_build_in_its_minute_for_the_agent() {
     state.report_load(at + 1_000).unwrap();
     let report: weft_contracts::RouterLoad =
         serde_json::from_slice(&std::fs::read(dir.path().join("load.json")).unwrap()).unwrap();
+    assert_eq!(report.version.as_deref(), Some(weft_contracts::VERSION), "the release that serves, said");
     let [minute] = report.minutes.as_slice() else { panic!("one app, one minute: {:?}", report.minutes) };
     assert_eq!((minute.app.as_str(), minute.minute), ("prj_1/rev_1", at - 5_000));
     let totals = minute.totals;

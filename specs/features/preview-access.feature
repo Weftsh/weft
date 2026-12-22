@@ -18,7 +18,7 @@ Feature: Zero-trust previews
     Then they are sent to sign in
     And the app stays frozen
 
-  Scenario: An agent token scoped to previews cannot touch production
+  Scenario: A bypass token scoped to previews does not open production
     Given a project that protects production and accepts bypass tokens
     When a bypass token scoped to previews opens production
     Then they get 403

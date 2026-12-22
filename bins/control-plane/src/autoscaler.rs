@@ -8,22 +8,23 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use weft_application::Release;
-use weft_domain::{Activity, ServerRecord, Spread, Standing, TeamId, Timestamp};
+use weft_application::{LookedAfter, Release};
+use weft_domain::{ServerRecord, Spread, Standing, TeamId, Timestamp};
 use weft_ports::{CloudStore, ServerStore, SpreadStore};
 
+use crate::side_by_side::each_team;
 use crate::state::{AppState, Stores};
 
 /// How often the pool is looked at. Not a setting: the PRD keeps one, the limit on servers.
 pub const EVERY: Duration = Duration::from_secs(30);
 
-/// One look at `team`'s pool: the activity-log entry it wrote, if any. A server it makes calls home with its
-/// own key, which names the team. Only a team with a `cloud` account has its plan read: no other adds a server.
+/// One look at `team`'s pool: the activity-log entries it wrote, and what it could not do. A server it makes calls home
+/// with its own key, which names the team. Only a team with a `cloud` account has its plan read: no other adds a server.
 pub async fn autoscale_once<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     cloud: bool,
-) -> Result<Option<Activity>, String> {
+) -> Result<LookedAfter, String> {
     let release = Release {
         control_plane: &state.public_url,
         keys: state.server_keys.as_ref(),
@@ -38,8 +39,8 @@ pub async fn autoscale_once<S: Stores>(
     let mut scaling = state.autoscaling(team);
     scaling.stranded = &stranded;
     // A third server needs the plan (decision 0087): what it would add waits, said once in the team's log.
-    scaling.plan = match if cloud { state.may_add_server(team).await } else { Ok(()) } {
-        Ok(()) => Ok(()),
+    scaling.plan = match if cloud { state.may_add_server(team).await } else { Ok(None) } {
+        Ok(cap) => Ok(cap),
         Err(weft_application::PlanError::NeedsPlan(why)) => Err(why),
         Err(other) => return Err(other.to_string()),
     };
@@ -48,24 +49,29 @@ pub async fn autoscale_once<S: Stores>(
 
 /// One look at the pool of every team with a cloud account, and of every team without one that may spread a
 /// production (`teams_to_look_at`): what each wrote, or why it could not look. One team's failure never keeps the
-/// others from their look. A look that wrote something (a server drained or added, an app's move booked, a spread
-/// made) moves where apps go: the team's held claims look again at once.
+/// others from their look, and neither does a cloud slow to answer for it: they are taken side by side. A look that
+/// wrote something (a server drained or added, an app's move booked, a spread made) moves where apps go: the team's
+/// held claims look again at once.
 pub async fn autoscale_every_team<S: Stores>(
     state: &AppState<S>,
-) -> Vec<(TeamId, Result<Option<Activity>, String>)> {
+) -> Vec<(TeamId, Result<LookedAfter, String>)> {
     let teams = match teams_to_look_at(state).await {
         Ok(teams) => teams,
         Err(error) => return vec![(TeamId::first(), Err(error))],
     };
-    let mut done = Vec::with_capacity(teams.len());
-    for (team, cloud) in teams {
-        let outcome = autoscale_once(state, &team, cloud).await;
-        if matches!(outcome, Ok(Some(_))) {
-            state.changes.announce(Some(&team)).await;
+    let clouds: BTreeSet<TeamId> =
+        teams.iter().filter(|(_, cloud)| *cloud).map(|(team, _)| team.clone()).collect();
+    each_team(teams.into_iter().map(|(team, _)| team).collect(), |team| {
+        let (state, cloud) = (state.clone(), clouds.contains(&team));
+        async move {
+            let looked = autoscale_once(&state, &team, cloud).await?;
+            if !looked.wrote.is_empty() {
+                state.changes.announce(Some(&team)).await;
+            }
+            Ok(looked)
         }
-        done.push((team, outcome));
-    }
-    done
+    })
+    .await
 }
 
 /// The teams `looked_at` says, from the store.
@@ -100,10 +106,13 @@ pub async fn run<S: Stores>(state: AppState<S>) {
     loop {
         tokio::time::sleep(EVERY).await;
         for (team, outcome) in autoscale_every_team(&state).await {
-            match outcome {
-                Ok(Some(entry)) => eprintln!("autoscaler: {team}: {}: {}", entry.what, entry.why),
-                Ok(None) => {}
-                Err(error) => eprintln!("autoscaler: {team}: {error}"),
+            let LookedAfter { wrote, failed } =
+                outcome.unwrap_or_else(|error| LookedAfter { wrote: Vec::new(), failed: vec![error] });
+            for entry in wrote {
+                eprintln!("autoscaler: {team}: {}: {}", entry.what, entry.why);
+            }
+            for error in failed {
+                eprintln!("autoscaler: {team}: {error}");
             }
         }
     }

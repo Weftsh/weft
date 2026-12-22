@@ -45,6 +45,17 @@ const EVERY_APPLIED_KEY: &str = r#"{
 }"#;
 
 #[test]
+fn reads_how_much_a_request_to_a_function_may_carry_which_vercel_json_has_no_key_for() {
+    let text = r#"{ "functions": { "api/upload.ts": { "maxDuration": 30, "maxBodySize": 50 } } }"#;
+    let ours = PlatformJson.load(&MemoryFiles::new(&[("platform.json", text)])).unwrap().unwrap();
+    assert_eq!(ours.functions[0].most_body, Some(50 * 1024 * 1024));
+    assert_eq!(ours.warnings, []);
+    let vercel = VercelJson.load(&MemoryFiles::new(&[("vercel.json", text)])).unwrap().unwrap();
+    assert_eq!(vercel.functions[0].most_body, None);
+    assert_eq!(vercel.warnings[0].key, "functions.api/upload.ts.maxBodySize");
+}
+
+#[test]
 fn says_every_vercel_json_key_weft_applies_the_same_way() {
     let vercel = VercelJson.load(&MemoryFiles::new(&[("vercel.json", EVERY_APPLIED_KEY)])).unwrap().unwrap();
     assert!(vercel.warnings.is_empty(), "as vercel.json it is all applied: {:?}", vercel.warnings);
@@ -91,6 +102,10 @@ fn stops_at_anything_it_does_not_know_and_says_where() {
     assert_eq!(
         refused(r#"{ "functions": { "a.js": { "maxDuration": 0 } } }"#),
         "`functions.a.js.maxDuration` must be at least 1"
+    );
+    assert_eq!(
+        refused(r#"{ "functions": { "a.js": { "maxBodySize": 0 } } }"#),
+        "`functions.a.js.maxBodySize` must be at least 1"
     );
     assert_eq!(
         refused(r#"{ "redirects": [{ "source": "/a", "destination": "/b", "statusCode": 300 }] }"#),

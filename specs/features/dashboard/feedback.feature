@@ -12,6 +12,14 @@ Feature: The dashboard: sending in-app feedback
     Then the feedback request carried category "idea", message "Add keyboard shortcuts", and page "/"
     And I see "Thanks — your feedback has been sent."
 
+  Scenario: The Feedback dialog takes the keyboard, and gives it back
+    Given octocat is a member of the team
+    When I open the dashboard
+    And I sign in with GitHub as "octocat"
+    And I open the Feedback dialog by keyboard
+    Then the keyboard is in the Feedback dialog
+    And closing it with Escape puts the keyboard back on the Feedback button
+
   Scenario: The Feedback dialog reports when the server cannot accept feedback
     Given octocat is a member of the team
     When I open the dashboard

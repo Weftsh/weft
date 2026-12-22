@@ -7,6 +7,7 @@ use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use axum::response::Response;
 use weft_contracts::{
     AddDomain, DomainList, DomainRecord, DomainRemoved, DomainTarget, DomainView, ErrorCode,
 };
@@ -14,6 +15,7 @@ use weft_domain::{CustomDomain, DnsRecord, DomainStatus, Project};
 
 use super::Team;
 use super::failure::Failure;
+use crate::analytics::removal;
 use crate::state::{AppState, Stores};
 
 pub(super) fn view((domain, records): (CustomDomain, Vec<DnsRecord>)) -> DomainView {
@@ -36,7 +38,8 @@ pub(super) fn view((domain, records): (CustomDomain, Vec<DnsRecord>)) -> DomainV
 }
 
 /// Each domain with the record it needs to reach `project`'s production, as things stand now (decision 0064), and
-/// where it stands as a visitor finds it (decision 0098): checked afresh when `fresh`, or else as checked within
+/// where it stands as a visitor finds it (decision 0098), with its own servers' word on why its certificate is
+/// missing (decision 0210): checked afresh when `fresh`, or else as checked within
 /// the last few seconds.
 pub(super) async fn with_records<S: Stores>(
     state: &AppState<S>,
@@ -49,18 +52,30 @@ pub(super) async fn with_records<S: Stores>(
     let statuses = match &state.domain_checks {
         Some(checks) if !domains.is_empty() => {
             let (host, reached) = records.production(project, now).await?;
-            checks.statuses(&domains, &host, &reached, now, fresh).await.into_iter().map(Some).collect()
+            checks
+                .statuses(&project.team, &domains, &host, &reached, now, fresh)
+                .await
+                .into_iter()
+                .map(Some)
+                .collect()
         }
         _ => vec![None; domains.len()],
     };
+    let troubles = domains_tls::troubles(state, project, &domains).await?;
     let found = records.of(project, domains, now).await?;
-    let views =
-        found.into_iter().zip(statuses).map(|(found, status)| with_status(view(found), status)).collect();
-    domains_tls::enrich_tls(state, project, views).await
+    let shown = |(found, status): ((CustomDomain, Vec<DnsRecord>), Option<DomainStatus>)| {
+        let trouble = troubles.get(found.0.as_str()).map(String::as_str);
+        with_status(view(found), status, trouble)
+    };
+    Ok(found.into_iter().zip(statuses).map(shown).collect())
 }
 
-fn with_status(view: DomainView, status: Option<DomainStatus>) -> DomainView {
-    let Some(status) = status else { return view };
+/// `view` with where the domain stands, and `trouble`, what its servers say keeps its certificate away; that alone
+/// where the control plane checks no domains.
+fn with_status(view: DomainView, status: Option<DomainStatus>, trouble: Option<&str>) -> DomainView {
+    let Some(status) = status.map(|status| status.explained_by(trouble)) else {
+        return DomainView { status_detail: trouble.map(str::to_owned), ..view };
+    };
     DomainView {
         status: Some(status.word().to_owned()),
         status_detail: status.detail().map(str::to_owned),
@@ -104,8 +119,9 @@ pub(super) async fn remove<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
     Path((name, domain)): Path<(String, String)>,
-) -> Result<Json<DomainRemoved>, Failure> {
+) -> Result<Response, Failure> {
     let project = state.projects().get(&team, &name).await?;
     let removed = state.custom_domains().remove(&project, &domain).await?;
-    Ok(Json(DomainRemoved { domain: domain.trim().trim_end_matches('.').to_ascii_lowercase(), removed }))
+    let domain = domain.trim().trim_end_matches('.').to_ascii_lowercase();
+    Ok(removal(removed, DomainRemoved { domain, removed }))
 }

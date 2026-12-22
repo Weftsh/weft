@@ -2,6 +2,7 @@
 //! laptop means a green CI run.
 
 mod affected;
+mod agent_reading;
 mod app_sdk;
 mod architecture;
 mod astro_css;
@@ -39,6 +40,7 @@ mod semgrep;
 mod site;
 mod site_buttons;
 mod site_cli;
+mod site_copy;
 mod site_prose;
 mod specs;
 mod team_sql;
@@ -66,7 +68,7 @@ cargo xtask <command>
                `--part k/n` a part of the rust or the dashboard one; default all
   check        the static checks only, no compiling: architecture, file sizes, crate map, secrets, the Rust rule pack
   pre-commit   formatting, the static checks, clippy, and the web lint when a web file is staged: what the git hook runs
-  map          print the crate map; `map --write` rewrites it in CLAUDE.md
+  map          print the crate map in full; `map --write` rewrites the short one in CLAUDE.md
   specs        model-check every TLA+ spec in specs/tla (needs Java)
   coverage     each gated crate's own tests measured and held to its layer's floor; name crates to measure only them
   mutants      the domain's mutation score, held to 70% (hours: `--shard k/n` runs a part, `--judge dir...` judges parts)

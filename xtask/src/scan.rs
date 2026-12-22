@@ -1,5 +1,6 @@
 //! Checks that read files without compiling: file sizes, and what a pure layer may not call.
-//! Also re-exports the quote-/comment-aware Rust scanner used by static gates.
+//! Also re-exports the one reader a language that static gates take comments out with (the rule pack's
+//! `comment-cut-by-hand` refuses another).
 
 use std::path::Path;
 use std::process::Command;
@@ -8,8 +9,11 @@ use crate::Result;
 
 #[path = "scan_rust.rs"]
 mod rust;
+#[path = "scan_text.rs"]
+mod text;
 
 pub(crate) use rust::{split_rust_statements, strip_comments_preserving_newlines};
+pub(crate) use text::{strip_hash_comments, strip_sql_comments, strip_toml_comments, strip_ts_comments};
 
 /// The Unslop bar: a file has one job, and past this many lines it has more than one.
 pub(crate) const MAX_LINES: usize = 400;
@@ -53,9 +57,13 @@ pub(crate) fn forbidden_code(root: &Path, files: &[String], rules: &[(&str, &[St
             files.iter().filter(|f| f.starts_with(&prefix) && f.ends_with(".rs") && !f.ends_with("_tests.rs"))
         {
             let Ok(text) = std::fs::read_to_string(root.join(file)) else { continue };
+            // Most files name none of them, and reading comments out of every one is most of what this check takes.
+            if !forbidden.iter().any(|call| text.contains(call.as_str())) {
+                continue;
+            }
+            let text = strip_comments_preserving_newlines(&text);
             let code = text.lines().take_while(|line| !line.trim_start().starts_with("#[cfg(test)]"));
             for (number, line) in code.enumerate() {
-                let line = line.split("//").next().unwrap_or_default();
                 if let Some(call) = forbidden.iter().find(|f| line.contains(f.as_str())) {
                     found.push(format!(
                         "{file}:{}: `{call}` in a pure layer: take it as a port (Clock, a store, a runner) and implement it in an adapter",
@@ -76,7 +84,7 @@ mod tests {
     fn finds_io_in_a_pure_layers_code_but_not_in_its_tests_or_comments() {
         let dir = std::env::temp_dir().join(format!("weft-xtask-scan-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("crates/domain/src")).unwrap();
-        let code = "fn a() {}\n// std::fs is fine in a comment\nfn b() { let _ = std::fs::read(\"x\"); }\n#[cfg(test)]\nmod t { fn c() { std::fs::read(\"y\"); } }\n";
+        let code = "fn a() {}\n// std::fs is fine in a comment\nfn b() { let _ = (\"https://weft.sh\", std::fs::read(\"x\")); }\n#[cfg(test)]\nmod t { fn c() { std::fs::read(\"y\"); } }\n";
         std::fs::write(dir.join("crates/domain/src/lib.rs"), code).unwrap();
         std::fs::write(dir.join("crates/domain/src/x_tests.rs"), "std::fs::read(\"z\");").unwrap();
         let files = ["crates/domain/src/lib.rs".to_owned(), "crates/domain/src/x_tests.rs".to_owned()];

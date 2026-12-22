@@ -16,7 +16,7 @@ Ready-to-paste materials for listing Weft’s Streamable HTTP MCP server. Archit
 | Docs | `https://weft.sh/docs` |
 | Org / GitHub | `Weftsh` / `https://github.com/Weftsh/weft` |
 | Logo | `https://weft.sh/favicon.svg` (1:1; also ship a 512×512 PNG for directories that require raster) |
-| Transport | MCP Streamable HTTP (JSON POST, no SSE session) |
+| Transport | MCP Streamable HTTP (JSON POST, no SSE session), revisions 2025-03-26, 2025-06-18, 2025-11-25 and 2026-07-28 ([decision 0238](decisions/0238-mcp-newest-revision.md)) |
 
 ---
 

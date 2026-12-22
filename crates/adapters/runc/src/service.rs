@@ -76,7 +76,7 @@ impl RuntimeService {
             calls: RwLock::default(),
         };
         // A service stopped halfway through a start leaves pins no container uses.
-        let known: BTreeSet<String> = service.runtime.processes().into_iter().map(|(id, _)| id).collect();
+        let known: BTreeSet<String> = service.runtime.known().clone();
         for id in service.pins.held().into_iter().filter(|id| !known.contains(id)) {
             service.pins.unmount(&id);
         }
@@ -97,10 +97,10 @@ impl RuntimeService {
         std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o600))
             .and_then(|()| std::os::unix::fs::chown(socket, Some(self.allowed.uid), None))
             .map_err(|e| format!("cannot hand {shown} to the agent's user: {e}"))?;
-        for stream in listener.incoming().flatten() {
-            let service = Arc::clone(&self);
-            std::thread::spawn(move || service.answer(&stream));
-        }
+        let answer: weft_os::Answer = Arc::new(move |stream| self.answer(stream));
+        weft_os::answer_each(&listener, &|| true, &answer, &|mut stream, why| {
+            drop(service_wire::send(&mut stream, &Answer::Failed(why)));
+        });
         Ok(())
     }
 
@@ -143,11 +143,12 @@ impl RuntimeService {
     /// One call of the `Runtime` port, every process id checked before anything is done with it.
     pub(crate) fn handle(&self, request: Request) -> Answer {
         match request {
-            Request::Processes => {
-                let processes =
-                    self.runtime.processes().into_iter().map(|(id, status)| (id, Status::of(status)));
-                Answer::Processes(processes.collect())
-            }
+            Request::Processes => match self.runtime.processes() {
+                Ok(all) => {
+                    Answer::Processes(all.into_iter().map(|(id, status)| (id, Status::of(status))).collect())
+                }
+                Err(why) => Answer::Failed(why.to_string()),
+            },
             Request::Snapshots => done(self.runtime.snapshots()),
             Request::Start(spec) => self.in_turn(&spec.id.clone(), || self.start(spec)),
             Request::Restore(spec) => self.in_turn(&spec.id.clone(), || self.restore(spec)),
@@ -162,6 +163,7 @@ impl RuntimeService {
                 let (text, next) = self.runtime.read_output(&id, from);
                 Answer::Output { text, next }
             }),
+            Request::OutputBytes(id) => known(&id, || Answer::OutputBytes(self.runtime.output_bytes(&id))),
             Request::Usage(id) => known(&id, || service_wire::usage(self.runtime.usage(&id))),
             Request::Pids(id) => known(&id, || Answer::Pids(self.runtime.pids(&id))),
             Request::Listening(id) => known(&id, || Answer::Listening(self.runtime.listening(&id))),
@@ -211,12 +213,8 @@ impl RuntimeService {
     }
 
     fn forget(&self, id: &str) -> Result<(), String> {
-        match std::fs::remove_dir_all(self.snapshots.join(id)) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                Err(format!("cannot remove its snapshot: {e}"))
-            }
-            _ => Ok(()),
-        }
+        reason(self.runtime.forget_snapshot(id))?;
+        weft_folders::remove(&self.snapshots.join(id)).map_err(|e| format!("cannot remove its snapshot: {e}"))
     }
 
     fn unpin(&self, id: &str) {
@@ -265,7 +263,8 @@ fn reason(result: Result<(), RuntimeError>) -> Result<(), String> {
         | RuntimeError::Stop { reason, .. }
         | RuntimeError::Limit { reason, .. }
         | RuntimeError::Snapshot { reason, .. }
-        | RuntimeError::Restore { reason, .. } => reason,
+        | RuntimeError::Restore { reason, .. }
+        | RuntimeError::List { reason } => reason,
     })
 }
 

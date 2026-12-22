@@ -7,7 +7,7 @@ use cucumber::{given, then, when};
 use weft_adapter_crypto::HmacSha256;
 use weft_adapter_fakes::FakeStripe;
 use weft_domain::{GitHubLogin, TeamBilling, TeamId};
-use weft_ports::{BillingStore, Clock, MessageAuth};
+use weft_ports::{Clock, MessageAuth};
 
 use super::billing::SECRET;
 use super::projects::start_control_plane;
@@ -122,7 +122,7 @@ async fn paid_invoice(world: &mut Weft, amount_paid: i64) {
     let customer = format!("cus_referred_{}", team.as_str());
     let mut billing = TeamBilling::new(team);
     billing.customer = Some(customer.clone());
-    state.billing.save_billing(&billing).await.unwrap();
+    weft_testkit::billing_store::save(&*state.billing, &billing).await;
 
     let event = serde_json::json!({
         "id": "evt_referral",

@@ -166,3 +166,29 @@ export async function advanced(form: Locator): Promise<void> {
   if ((await details.getAttribute("open")) === null) await details.locator("summary").click();
   await expect(details).toHaveAttribute("open", "");
 }
+
+/** What the control plane answers a client of MCP's newest revision (decision 0238) that asks `method` at `path`. */
+export async function asMcpClient(
+  request: APIRequestContext,
+  path: "/v1/mcp" | "/v1/mcp/keyless",
+  method: "resources/read" | "tools/call",
+  params: Record<string, unknown>,
+): Promise<unknown> {
+  const version = "2026-07-28";
+  const said = {
+    "io.modelcontextprotocol/protocolVersion": version,
+    "io.modelcontextprotocol/clientCapabilities": {},
+  };
+  const response = await request.post(`${URL}${path}`, {
+    headers: {
+      ...(path === "/v1/mcp" ? { authorization: `Bearer ${TOKEN}` } : {}),
+      "mcp-protocol-version": version,
+      "mcp-method": method,
+      "mcp-name": String(params.uri ?? params.name),
+    },
+    data: { jsonrpc: "2.0", id: 1, method, params: { ...params, _meta: said } },
+  });
+  const answered = (await response.json()) as { result?: unknown };
+  if (answered.result === undefined) throw new Error(`${method} answered ${JSON.stringify(answered)}`);
+  return answered.result;
+}

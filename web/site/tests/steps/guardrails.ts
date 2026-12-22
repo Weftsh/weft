@@ -3,6 +3,7 @@
 import {
   assertNoHorizontalOverflow,
   GUARDRAIL_VIEWPORTS,
+  repeatedButtons,
   uaStyledButtons,
   watchPage,
   type PageHealth,
@@ -19,6 +20,7 @@ const GUARD_PATHS = [...PATHS, CALC];
 interface Tour {
   health: PageHealth;
   uaButtons: string[];
+  repeated: string[];
   proseBackticks: string[];
 }
 
@@ -33,6 +35,7 @@ const PROSE_BACKTICK = /`[^`\n]+`|`/;
 When("a visitor opens each marketing and tools page under the guardrails", async ({ page }) => {
   const health = watchPage(page);
   const uaButtons: string[] = [];
+  const repeated: string[] = [];
   const proseBackticks: string[] = [];
   for (const path of GUARD_PATHS) {
     await page.goto(path, { waitUntil: "networkidle" });
@@ -49,16 +52,24 @@ When("a visitor opens each marketing and tools page under the guardrails", async
     for (const finding of await uaStyledButtons(page)) {
       uaButtons.push(`${path}: ${finding.html} (bg=${finding.backgroundColor}, border=${finding.borderTopStyle})`);
     }
+    for (const said of await repeatedButtons(page)) {
+      repeated.push(`${path}: ${said}`);
+    }
     for (const finding of await proseBacktickFindings(page)) {
       proseBackticks.push(`${path}: ${finding}`);
     }
   }
-  tour.current = { health, uaButtons, proseBackticks };
+  tour.current = { health, uaButtons, repeated, proseBackticks };
 });
 
 Then("no visible button uses the browser's default face", () => {
   expect(tour.current, "the guardrails When ran").toBeDefined();
   expect(tour.current!.uaButtons, "UA-default buttons").toEqual([]);
+});
+
+Then("no page puts the same button beside everything on it", () => {
+  expect(tour.current, "the guardrails When ran").toBeDefined();
+  expect(tour.current?.repeated).toEqual([]);
 });
 
 Then("no page request answered 4xx or 5xx", () => {
@@ -80,10 +91,30 @@ Then("no page scrolls sideways at the guardrail widths", async ({ page }) => {
   }
 });
 
+// The fallback font is wider than Weft's own, and stays where that arrives late: the button dropped to a row of its own
+// on some loads of the live site and on none here.
+Then("the header is one row on a laptop, whether or not its fonts arrived", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  for (const fonts of ["there", "blocked"]) {
+    if (fonts === "blocked") await page.route("**/*.woff2", (route) => route.abort());
+    await page.goto("/docs", { waitUntil: "networkidle" });
+    expect(await headerRows(page), `rows of the header, its fonts ${fonts}`).toBe(1);
+  }
+});
+
 Then("no visible prose holds a Markdown backtick", () => {
   expect(tour.current, "the guardrails When ran").toBeDefined();
   expect(tour.current!.proseBackticks, "Markdown backticks in prose outside code/raw").toEqual([]);
 });
+
+/** How many rows the header's parts (the name, the links, the button) take: each that starts below another ends one. */
+async function headerRows(page: Page): Promise<number> {
+  return page.locator(".site-header").evaluate((header) => {
+    const parts = [...header.children].map((part) => part.getBoundingClientRect());
+    const below = parts.filter((part) => parts.some((other) => part.top >= other.bottom));
+    return below.length > 0 ? 2 : 1;
+  });
+}
 
 /** Visible text nodes outside code/raw containers that still hold a Markdown backtick. */
 async function proseBacktickFindings(page: Page): Promise<string[]> {

@@ -9,11 +9,13 @@
 #                      (default: <address>.sslip.io, which reaches this server with no DNS to set up)
 #   WEFT_PREVIEWS_DOMAIN  previews at <branch>--<project>.<this> instead: a domain of their own keeps their
 #                      cookies apart from the apps' and the dashboard's (default: preview.<domain>)
-#   WEFT_ADDRESS       this server's public address (default: the one it reaches the internet from)
+#   WEFT_ADDRESS       this server's public address (default: the one it reaches the internet from); behind NAT say it,
+#                      and its agent is told, now and at every later install
 #   WEFT_DATABASE_URL  a Postgres database to keep the data in (default: Postgres installed here)
 #   WEFT_LISTEN        where the control plane listens (default: every address, on 4700 or the next free port)
 #   WEFT_PUBLIC_URL    where browsers and agents reach the control plane (default: http://<address>:<port>)
 #   WEFT_RELEASES_URL  where releases are: <url>/v<version>/<file> (a mirror, or a folder as a file:// URL)
+#   WEFT_RELEASE_PUBLIC_KEY  the key they are signed with, for builds of your own (Weft's, unless set)
 # With `rotate-secret-key` it changes the secret key that seals what the control plane keeps (decision 0176), and
 # installs nothing: `curl -fsSL .../self-host.sh | sudo bash -s rotate-secret-key`.
 set -euo pipefail
@@ -58,13 +60,50 @@ random_hex() {
   od -An -N32 -tx1 /dev/urandom | tr -d ' \n'
 }
 
-# Checks `file` against the release's SHA256SUMS, both in `dir`.
-check_download() {
-  local dir="$1" file="$2" expected actual
-  expected="$(awk -v name="$file" '$2 == name || $2 == "*" name { print $1 }' "$dir/SHA256SUMS")"
-  [ -n "$expected" ] || fail "SHA256SUMS does not list $file, so it cannot be checked: nothing was installed"
-  actual="$(sha256sum "$dir/$file" | cut -d ' ' -f 1)"
-  [ "$actual" = "$expected" ] || fail "$file does not match its SHA256SUMS ($actual, not $expected): nothing was installed"
+# The key the release must be signed with (decision 0189), raw Ed25519 in hexadecimal: the one the release wrote into this
+# script, or WEFT_RELEASE_PUBLIC_KEY for builds of your own. Nothing for a copy from the repository that is given none:
+# its release is checked by its sums alone, and it says so. A published script without its key stops here.
+release_key() {
+  key="${WEFT_RELEASE_PUBLIC_KEY:-@WEFT_RELEASE_PUBLIC_KEY@}"
+  case "$key" in
+    @*)
+      case "$came_with" in @*) return 0 ;; esac
+      fail "this script came with Weft $came_with and without Weft's release key, so it can check nothing: nothing was installed"
+      ;;
+    *[!0-9A-Fa-f]*) key="" ;;
+  esac
+  [ "${#key}" -eq 64 ] || fail "the release key to check with is not 32 bytes in hexadecimal: nothing was installed"
+  printf '%s' "$key"
+}
+
+# The release for this server's processor, fetched into $3 and checked before any of it is unpacked (decisions 0069
+# and 0189): SHA256SUMS against Weft's signature with the key this script was written with ($4, raw Ed25519 in
+# hexadecimal), then the archive against SHA256SUMS. Called on its own, never in a condition, so set -e holds in it.
+fetch_release() {
+  local release="$1" archive="$2" dir="$3" key="$4" expected actual
+  curl -fsSL "$release/$archive" -o "$dir/$archive" || { echo "no $archive in $release" >&2; return 1; }
+  curl -fsSL "$release/SHA256SUMS" -o "$dir/SHA256SUMS" || { echo "no SHA256SUMS in $release" >&2; return 1; }
+  if [ -n "$key" ]; then
+    if ! curl -fsSL "$release/SHA256SUMS.sig" -o "$dir/SHA256SUMS.sig"; then
+      echo "$release has no SHA256SUMS.sig to check against Weft's signature: nothing was installed" >&2
+      return 1
+    fi
+    # The key as openssl reads it: DER, Ed25519's fixed prefix and then its 32 bytes.
+    printf "$(printf '302a300506032b6570032100%s' "$key" | sed 's/../\\x&/g')" > "$dir/weft-release.der"
+    if ! openssl pkeyutl -verify -pubin -keyform DER -inkey "$dir/weft-release.der" -rawin -in "$dir/SHA256SUMS" \
+      -sigfile "$dir/SHA256SUMS.sig" >/dev/null 2>&1; then
+      echo "$release/SHA256SUMS is not signed with Weft's release key: nothing was installed" >&2
+      return 1
+    fi
+  else
+    echo "this script was made without Weft's release key: SHA256SUMS alone checks the release" >&2
+  fi
+  expected="$(awk -v name="$archive" '$2 == name || $2 == "*" name { print $1 }' "$dir/SHA256SUMS")"
+  actual="$(sha256sum "$dir/$archive" | cut -d ' ' -f 1)"
+  if [ -z "$expected" ] || [ "$actual" != "$expected" ]; then
+    echo "$archive does not match $release/SHA256SUMS: nothing was installed" >&2
+    return 1
+  fi
 }
 
 # Why the system cannot run Weft, one problem a line, each with what to do about it; nothing when it can (decision
@@ -125,11 +164,13 @@ check_server() {
     while IFS= read -r problem; do echo "weft self-host: $problem" >&2; done <<<"$problems"
     exit 1
   fi
-  version="${WEFT_VERSION:-@WEFT_VERSION@}"
+  came_with="@WEFT_VERSION@"
+  version="${WEFT_VERSION:-$came_with}"
   case "$version" in
     @*) fail "say which release to install: WEFT_VERSION=0.1.0" ;;
     v*) version="${version#v}" ;;
   esac
+  signed_with="$(release_key)"
 }
 
 # The archive's indexes. A mirror part way through a sync serves some of them a moment apart, and apt-get says so
@@ -173,9 +214,7 @@ install_release() {
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' EXIT
   say "Downloading Weft $version for $target"
-  curl -fsSL "$releases/v$version/$file" -o "$tmp/$file" || fail "no $file in $releases/v$version"
-  curl -fsSL "$releases/v$version/SHA256SUMS" -o "$tmp/SHA256SUMS" || fail "no SHA256SUMS in $releases/v$version"
-  check_download "$tmp" "$file"
+  fetch_release "$releases/v$version" "$file" "$tmp" "$signed_with"
   mkdir "$tmp/release"
   tar -xzf "$tmp/$file" -C "$tmp/release"
   install -m 0755 "$tmp/release/weft-control-plane" "$tmp/release/weft" /usr/local/bin/
@@ -308,6 +347,13 @@ cli() {
   WEFT_API_URL="$api" WEFT_TOKEN="$token" weft --json "$@"
 }
 
+# Where the internet reaches this server, when its operator said so in WEFT_ADDRESS: behind NAT that address is on no
+# interface its agent could find it on (decision 0050). Nothing when WEFT_ADDRESS is a name, which no agent can use.
+told_address() {
+  local ipv4='^([0-9]+\.){3}[0-9]+$' ipv6='^[0-9a-fA-F.:]*:[0-9a-fA-F.:]*:[0-9a-fA-F.:]*$'
+  if [[ "${WEFT_ADDRESS:-}" =~ $ipv4 || "${WEFT_ADDRESS:-}" =~ $ipv6 ]]; then echo "$WEFT_ADDRESS"; fi
+}
+
 # Connects this server to the control plane, once, and installs its agent and router with the control plane's own
 # install script.
 install_this_server() {
@@ -322,7 +368,8 @@ install_this_server() {
     echo "$server" > /etc/weft/server
   fi
   say "Installing this server's agent and router ($server)"
-  WEFT_API_URL="$api" WEFT_TOKEN="$token" weft servers install-script "$server" | bash
+  WEFT_API_URL="$api" WEFT_TOKEN="$token" weft servers install-script "$server" \
+    | WEFT_PUBLIC_ADDRESS="${WEFT_PUBLIC_ADDRESS:-$(told_address)}" bash
   say "Waiting for this server to call in"
   for _ in $(seq 60); do
     if cli servers list | tr -d '\n ' | grep -q "\"id\":\"$server\",[^}]*\"status\":\"online\""; then return 0; fi
@@ -337,7 +384,7 @@ self_host() {
   export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
   say "Installing what Weft needs"
   archive_indexes
-  archive_packages ca-certificates curl iproute2
+  archive_packages ca-certificates curl iproute2 openssl
   install -d -m 0755 /etc/weft
   local releases
   releases="$(setting WEFT_RELEASES_URL https://github.com/Weftsh/weft/releases/download)"

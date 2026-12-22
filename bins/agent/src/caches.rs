@@ -12,22 +12,24 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use weft_contracts::Upstreams;
-use weft_domain::{BucketArea, DeploySpec};
+use weft_contracts::{RouteMove, Upstreams};
+use weft_domain::DeploySpec;
+use weft_domain::kept::CacheArea;
 
-use crate::Agent;
 use crate::caches_files::millis;
 use crate::caches_keep::{self, Known, MOST_BYTES, MOST_FILES, Place, Sent};
+use crate::sealed::TeamBucket;
 use crate::shelf::line;
+use crate::{Agent, keeping};
 
 const MINUTE_MS: u64 = 60_000;
 
 /// Next.js's caches in its build: its optimised images, its fetch cache, and the pages it renders again.
-const NEXT: [(BucketArea, &str, &str); 4] = [
-    (BucketArea::ImageCache, "next", ".next/cache/images"),
-    (BucketArea::Isr, "fetch-cache", ".next/cache/fetch-cache"),
-    (BucketArea::Isr, "app", ".next/server/app"),
-    (BucketArea::Isr, "pages", ".next/server/pages"),
+const NEXT: [(CacheArea, &str, &str); 4] = [
+    (CacheArea::Images, "next", ".next/cache/images"),
+    (CacheArea::Pages, "fetch-cache", ".next/cache/fetch-cache"),
+    (CacheArea::Pages, "app", ".next/server/app"),
+    (CacheArea::Pages, "pages", ".next/server/pages"),
 ];
 
 /// What the caches of the apps built here sent to the bucket, and when.
@@ -112,8 +114,12 @@ impl Agent {
         let Some(table) = self.last_routes() else { return };
         let Some(busy) = self.caches.start(self.apps.now().as_millis()) else { return };
         let Some(bucket) = self.bucket() else { return };
-        let routed: BTreeSet<(String, String)> =
-            table.every_route().map(|r| (r.project.clone(), r.revision.clone())).collect();
+        // Not an app that moved off this server, whose caches are the next one's to keep now.
+        let routed: BTreeSet<(String, String)> = table
+            .every_route()
+            .filter(|r| !matches!(r.moving, Some(RouteMove::Forwarding { .. })))
+            .map(|r| (r.project.clone(), r.revision.clone()))
+            .collect();
         let (data_dir, notes) = (self.config.data_dir.clone(), self.apps.notes());
         let (revisions, took) = (Arc::clone(&self.caches.revisions), Arc::clone(&self.caches.took));
         std::thread::spawn(move || {
@@ -125,14 +131,10 @@ impl Agent {
             }
             let keys: BTreeSet<String> = routed.iter().map(|(p, r)| Upstreams::key(p, r)).collect();
             revisions.retain(|key, _| keys.contains(key));
+            let mut anew = false;
             for (project, revision) in &routed {
-                let places = built_here(&data_dir, project, revision);
-                if places.is_empty() {
-                    continue;
-                }
                 let watched = revisions.entry(Upstreams::key(project, revision)).or_default();
-                let outcome = caches_keep::keep(&*bucket, (project, revision), &places, &mut watched.known);
-                let said = watched.say(outcome);
+                let said = ship(&bucket, &data_dir, (project, revision), watched, &mut anew);
                 let mut notes = notes.lock().unwrap_or_else(PoisonError::into_inner);
                 notes.extend(said.iter().map(|text| line(project, revision, text)));
             }
@@ -144,7 +146,7 @@ impl Agent {
     pub(crate) fn put_back_caches(&self, project: &str, revision: &str, spec: &DeploySpec) {
         let Some(bucket) = self.bucket() else { return };
         let places = places(&self.config.data_dir, (project, revision), Some(spec), None);
-        let outcome = caches_keep::put_back(&*bucket, (project, revision), &places);
+        let outcome = caches_keep::put_back(&bucket, (project, revision), &places);
         if let Ok(done) = &outcome {
             let mut took = self.caches.took.lock().unwrap_or_else(PoisonError::into_inner);
             took.entry(Upstreams::key(project, revision)).or_default().extend(done.names.iter().cloned());
@@ -164,13 +166,37 @@ impl Agent {
                     if done.files == 1 { "file" } else { "files" }
                 )
             }
-            Ok(_) => return,
-            Err(reason) => format!(
-                "could not take its caches from the team's bucket, so it starts without them: {reason}"
-            ),
+            Ok(done) => match done.unsealed {
+                Some(why) => without(why),
+                None => return,
+            },
+            Err(reason) => without(&reason),
         };
         self.note(project, revision, &text);
     }
+}
+
+/// One revision's turn of a pass: sends what changed in its caches, and has its build sent again where the bucket's copy
+/// is not sealed as it would be now, whatever became of the caches. Returns what its log hears.
+fn ship(
+    bucket: &TeamBucket,
+    data_dir: &Path,
+    (project, revision): (&str, &str),
+    watched: &mut Watched,
+    anew: &mut bool,
+) -> Vec<String> {
+    let places = built_here(data_dir, project, revision);
+    if places.is_empty() {
+        return Vec::new();
+    }
+    let outcome = caches_keep::keep(bucket, (project, revision), &places, &mut watched.known);
+    // One a minute: each is packed whole.
+    *anew = *anew || keeping::seal_anew(bucket, data_dir, project, revision);
+    watched.say(outcome)
+}
+
+fn without(why: &str) -> String {
+    format!("could not take its caches from the team's bucket, so it starts without them: {why}")
 }
 
 /// The caches of a revision built here: none when it has no build here.
@@ -192,7 +218,7 @@ pub(crate) fn places(
     // What Weft made, with any link the operator's own path to it holds resolved: every file is read at a path below.
     let Ok(data) = data_dir.canonicalize() else { return Vec::new() };
     let images = Place {
-        area: BucketArea::ImageCache,
+        area: CacheArea::Images,
         name: "router",
         base: data.clone(),
         under: format!("image-cache/{project}/{revision}"),
@@ -200,7 +226,7 @@ pub(crate) fn places(
     };
     // The answers it keeps of a build output's prerendered functions (decision 0148).
     let pages =
-        Place { area: BucketArea::Isr, under: format!("page-cache/{project}/{revision}"), ..images.clone() };
+        Place { area: CacheArea::Pages, under: format!("page-cache/{project}/{revision}"), ..images.clone() };
     let router = vec![images, pages];
     let Some(spec) = spec.filter(|spec| spec.image.is_none()) else { return router };
     let Ok(root) = spec.root() else { return router };

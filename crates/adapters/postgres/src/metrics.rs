@@ -1,7 +1,7 @@
-use weft_domain::{MinuteTotals, ProjectId};
-use weft_ports::{KEPT_METRIC_MINUTES, MINUTE_MS, MetricRow, MetricStore, MetricStoreError};
+use weft_domain::{MinuteTotals, ProjectId, Timestamp};
+use weft_ports::{MetricRow, MetricStore, MetricStoreError, kept_metric_minutes};
 
-use crate::{PgStores, corrupt};
+use crate::{PgStores, corrupt, readable};
 
 fn unavailable(error: impl std::fmt::Display) -> MetricStoreError {
     MetricStoreError::Unavailable(error.to_string())
@@ -83,8 +83,13 @@ impl<'a> Columns<'a> {
 
 impl MetricStore for PgStores {
     /// One statement for the whole batch, each row in place of any for its minute, then the project's minutes
-    /// from more than a day before its newest go, in the same transaction.
-    async fn record(&self, project: &ProjectId, rows: Vec<MetricRow>) -> Result<(), MetricStoreError> {
+    /// from more than a day before `now`, or after it, go in the same transaction.
+    async fn record(
+        &self,
+        project: &ProjectId,
+        rows: Vec<MetricRow>,
+        now: Timestamp,
+    ) -> Result<(), MetricStoreError> {
         if rows.is_empty() {
             return Ok(());
         }
@@ -119,15 +124,14 @@ impl MetricStore for PgStores {
         .execute(&mut *tx)
         .await
         .map_err(unavailable)?;
-        sqlx::query(
-            "DELETE FROM metric_minutes WHERE project = $1 AND minute < \
-             (SELECT max(minute) FROM metric_minutes WHERE project = $1) - $2",
-        )
-        .bind(project.as_str())
-        .bind(signed(KEPT_METRIC_MINUTES * MINUTE_MS))
-        .execute(&mut *tx)
-        .await
-        .map_err(unavailable)?;
+        let window = kept_metric_minutes(now);
+        sqlx::query("DELETE FROM metric_minutes WHERE project = $1 AND (minute < $2 OR minute > $3)")
+            .bind(project.as_str())
+            .bind(signed(*window.start()))
+            .bind(signed(*window.end()))
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
         tx.commit().await.map_err(unavailable)
     }
 
@@ -169,33 +173,31 @@ impl MetricStore for PgStores {
         .fetch_all(&self.pool)
         .await
         .map_err(unavailable)?;
-        rows.into_iter()
-            .map(
-                |(
-                    revision,
-                    server,
-                    minute,
-                    requests,
-                    ok,
-                    redirects,
-                    client,
-                    errors,
-                    p50,
-                    p95,
-                    bytes,
-                    cpu,
+        Ok(readable(
+            rows,
+            |(
+                revision,
+                server,
+                minute,
+                requests,
+                ok,
+                redirects,
+                client,
+                errors,
+                p50,
+                p95,
+                bytes,
+                cpu,
+                memory,
+                project,
+            )| {
+                let project = ProjectId::parse(&project).map_err(|e| corrupt("metric_minutes", e))?;
+                let read = (
+                    revision, server, minute, requests, ok, redirects, client, errors, p50, p95, bytes, cpu,
                     memory,
-                    project,
-                )| {
-                    let project =
-                        ProjectId::parse(&project).map_err(|e| unavailable(corrupt("metric_minutes", e)))?;
-                    let read = (
-                        revision, server, minute, requests, ok, redirects, client, errors, p50, p95, bytes,
-                        cpu, memory,
-                    );
-                    Ok((project, row(read)))
-                },
-            )
-            .collect()
+                );
+                Ok::<_, String>((project, row(read)))
+            },
+        ))
     }
 }

@@ -1,0 +1,35 @@
+id: pool-asked-in-a-transaction
+valid:
+  - |
+    async fn enqueue(&self, job: Job) -> Result<(), Error> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("INSERT INTO jobs (id) VALUES ($1)").bind(job.id).execute(&mut *tx).await?;
+        tx.commit().await
+    }
+  - |
+    async fn edge(&self, team: &TeamId) -> Result<Option<Edge>, Error> {
+        sqlx::query_as("SELECT team FROM edges WHERE team = $1").bind(team).fetch_optional(&self.pool).await
+    }
+  - |
+    pub struct PgStores {
+        pool: PgPool,
+    }
+invalid:
+  - |
+    pub struct PgEdgeLock(Tx);
+  - |
+    pub struct PgBillingLock {
+        tx: sqlx::Transaction<'static, sqlx::Postgres>,
+    }
+  - |
+    async fn start_edge(&self, record: &Edge) -> Result<(), Error> {
+        let mut tx = locked(self).await?;
+        let there = sqlx::query("SELECT 1 FROM edges").fetch_optional(&self.pool).await?;
+        tx.commit().await
+    }
+  - |
+    async fn enqueue(&self, job: Job) -> Result<(), Error> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SELECT 1 FROM jobs").fetch_optional(&self.pool).await?;
+        tx.commit().await
+    }

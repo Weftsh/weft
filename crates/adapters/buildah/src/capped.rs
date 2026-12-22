@@ -11,6 +11,7 @@ use std::sync::OnceLock;
 
 use weft_domain::AppLimits;
 use weft_domain::build_headroom::{cpu_quota_percent, memory_high_bytes, memory_max_bytes};
+use weft_os::status_within;
 
 pub(crate) use cgroup::BuildCgroup;
 
@@ -229,10 +230,9 @@ fn use_systemd_run() -> bool {
         if !std::path::Path::new("/run/systemd/system").is_dir() {
             return false;
         }
-        Command::new("systemd-run")
-            .args(["--scope", "--collect", "--quiet", "/bin/true"])
-            .status()
-            .is_ok_and(|status| status.success())
+        let mut scope = Command::new("systemd-run");
+        scope.args(["--scope", "--collect", "--quiet", "/bin/true"]);
+        status_within(&mut scope, super::QUICK).is_ok_and(|status| status.success())
     })
 }
 

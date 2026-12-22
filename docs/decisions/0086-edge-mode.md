@@ -19,9 +19,30 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
   the standby once a second fit server is online. They are chosen as placement chooses (decision 0024): active,
   labelled `prod`, online, their router up, most free memory first. Enabling succeeds with one or more such servers
   (leaving `standby` unset until a second online production server joins, when the next reconciler pass promotes it
-  automatically); with zero fit servers it is refused. Edge mode never makes a server (`weft servers create` does). A server connected over SSH has no provider behind it, so it cannot
-  hold the address: the PRD's "where the provider offers one". `weft edge` (`edge.show`, `show_edge`) says where it is;
+  automatically); with zero fit servers it is refused. Changed 21 December 2026: a server is fit only in a region the
+  provider routes the address to (DigitalOcean and Vultr: the address's own; Hetzner: its location's network zone), and
+  the address's region is kept with it, as the account's may change; for one made before that, it is the region of the
+  server the provider routes the address to, kept at the first pass that finds one. The provider routes the address to
+  the holder before anything is recorded: one that will not (a token without `reserved_ip:update`, say) used to leave
+  edge mode on with every name at an address that led nowhere, said nowhere but in the control plane's own output. Now
+  edge mode stays off, the address is given back, and the person is told in the provider's words. Edge mode never makes
+  a server (`weft servers create` does). A server connected over SSH has no provider behind it, so it cannot hold the
+  address: the PRD's "where the provider offers one". `weft edge` (`edge.show`, `show_edge`) says where it is;
   `weft edge disable` (`edge.disable`, `disable_edge`) gives it back.
+- **An address asked for is an edge's or is given back.** Changed 22 December 2026: a provider that made the address and
+  whose answer was lost, or a control plane stopped or a caller gone between the address and its edge, or a clean-up the
+  provider did not answer, left an address billed for ever that Weft had kept nothing of and told nobody about, and
+  asking again made a second. What is asked is now kept first (`edge_asked`), with a name of its own that the provider
+  is told, and forgotten only once an edge holds the address or the provider no longer has it. The edge's pass looks at
+  the rest under the team's edge lock, which turning edge mode on holds too: it gives the address back, by its id or,
+  where the answer was lost, by its name once the call can act no more (ten minutes, as for a server's). DigitalOcean
+  names no Reserved IP, so what the account held is read before one is asked for, and the team is told which new address
+  no droplet has may be it: it may as well be a person's own, so Weft does not take it. An address the provider does not
+  take back is named in the answer to whoever asked, tried again each pass, and mailed once after ten minutes
+  (decision 0100). Disconnecting the account, or leaving it for another, gives it back with the token as it goes, or says
+  where it is, but leaves alone one that the team's edge holds: nobody is kept in an account whose token has run out.
+  For a lost answer a Vultr key needs `network.reservedip.List` (decision 0171); one without it goes on working, and the
+  team is told what Vultr said.
 - **Every name of the team points at it.** While edge mode is on, Weft's DNS (decision 0050) answers each of the
   team's names, production's and previews', with the edge address alone, and the record a custom domain needs
   (decision 0064) is an A record to it. No move and no failover changes it. Only while no server can hold the address
@@ -58,23 +79,42 @@ apex needs an A record that follows it (decision 0064). How does a team get one 
   on its revision, judged against the servers as they stand at that moment, so it never names a server that is not
   active. The provider is then brought to the record: where the address is routed is read, and moved to the holder
   when it differs. A provider call that failed, or that crossed another control plane's, is put right on the next pass.
-- **A server leaves the edge before it leaves the pool.** A server that starts draining, is labelled away from
-  `prod`, or is removed is replaced in the edge at the next pass, and a retired server is not destroyed while the edge
-  names it or the provider routes the address to it. The autoscaler never chooses one the edge names when it
-  frees room: it drains another server, or holds when only the edge's are left. A person may still drain one, and
-  the edge hands its part on. Should the edge name a server just as the autoscaler drains it, the next pass replaces
-  it, as for any server that starts draining.
+  One the provider answered with a refusal is said once in the team's activity log and mailed (decision 0100; 21 December
+  2026): only a person can put it right.
+- **A server leaves the edge before it leaves the pool.** A server that starts draining, is labelled away from `prod`,
+  or is removed is replaced in the edge at the next pass, and a retired server is not destroyed while the edge names it
+  or the provider routes the address to it. Changed 21 December 2026: where the edge has no holder, because no server is
+  left that can take the address, it goes with the address still routed to it: nothing would route it elsewhere, so it
+  was retired, billed and never destroyed. Changed 22 December 2026: it goes once the address leads nobody there, two of
+  DNS's TTLs after the first pass over the team's names that read the edge with no holder and finished (`names_left`, as
+  for an address turned off, below), and until then it stands, passing on requests with the last routing table it was
+  given. A server that takes the address meanwhile ends the wait, and one that lost it again begins another. A server
+  Weft removes waits a few minutes more for it, and as long as Weft's names cannot be published. The provider takes the
+  address off a machine it deletes, and the next server to join is given it by the next pass. The autoscaler never
+  chooses one the edge names when it frees room: it drains another server, or holds when only the edge's are left. A
+  person may still drain one, and the edge hands its part on. Should the edge name a server just as the autoscaler
+  drains it, the next pass replaces it, as for any server that starts draining.
 - **Turning it off** points every name back at its server's own address first, then gives the address back to the
-  provider, and the edge servers stop passing.
+  provider, and the edge servers stop passing. Changed 21 December 2026: the two minutes before it is given back run
+  from the first pass over the team's names that read the edge as off and finished (`names_left`), not from the moment it
+  was turned off. With a publisher that could not be reached (an expired Cloudflare token), the names stayed at an
+  address the provider was free to give to another customer. A name the publisher refuses holds nothing up, as for a move
+  (decision 0071). A control plane that publishes no names has none to wait for. `edge.disable` also answers each custom
+  domain reached by address, with the record it needs now, as removing a server does; the CLI and the dashboard say them.
+  Weft waits for no owner to change one: an address held until then could be billed for ever.
 - **The account holding the address stays connected** while edge mode is on there, and until the address is given
   back: only the account's token gives it back, and one never given back is billed for ever and keeps edge mode
   from being turned on again. `weft clouds disconnect` says so, and says when (read under the team's edge lock, as a
   destroy is). Its servers being destroyed first does not stand in for this check: their machines can be removed
   at the provider, and then from Weft, while the address is still held.
 
-`specs/tla/EdgeAddress.tla` models two control planes, the provider and servers that fail, recover, drain and are
-destroyed: the record never names a server that is gone, the address is never routed to a destroyed server while
-an active one is up, and a failed holder is replaced while another server is up.
+`specs/tla/EdgeAsked.tla` models an address from the moment it is asked for: every one the provider made is in the end
+an edge's or given back, and the address of an edge that is on never is. `specs/tla/EdgeGivenBack.tla` models letting
+the address go: no name leads to an address that was given back, nor to the last server that carried it once that one is
+destroyed, and both go in the end. `specs/tla/EdgeAddress.tla` models two control planes, the provider and servers that
+fail, recover, drain and are destroyed: the record never names a server that is gone, the address is never routed to a
+destroyed server while an active one is up, a failed holder is replaced while another server is up, and a server that
+drained is destroyed in the end, the last one too.
 
 ## Why
 
@@ -93,6 +133,12 @@ glance. Choosing edge servers as placement does keeps them where there is headro
 - A failover takes up to a minute and a half for a server that stops (a minute of quiet, then the next pass), and up
   to a minute and five seconds for a router that stops while its agent runs (15 s of quiet, a claim held up to 20 s
   before the next says so, then the next pass).
+  Changed 21 December 2026: that holds whatever another team's provider does. A pass took the teams one after another,
+  each waiting up to a minute on its provider, so one cloud whose API took connections and never answered kept every
+  later team's dead holder in place, in the other clouds too. Each half minute now chooses every team's servers first,
+  from the store alone, and announces what changed, even where the call to the provider then fails. After that, each
+  cloud is told in a queue of its own, one team at a time, as each call holds one of the database's connections for the
+  team's edge lock: a cloud that hangs delays only the addresses it holds itself.
 - A production with a custom domain on an A record is still moved only by a person's drain (decision 0071), edge mode
   or not: its owner may have pointed the record at the server before edge mode was on, and Weft can see neither which
   address a domain's record holds nor when the domain was added. Its forwarding window, and the server kept for it,

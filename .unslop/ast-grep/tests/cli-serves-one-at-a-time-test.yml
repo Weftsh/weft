@@ -1,0 +1,36 @@
+id: cli-serves-one-at-a-time
+valid:
+  - |
+    fn listen(listener: TcpListener) {
+        for stream in listener.incoming().flatten() {
+            std::thread::spawn(move || answer(stream));
+        }
+    }
+  - |
+    fn listen(listener: TcpListener) {
+        for stream in listener.incoming().flatten() {
+            stream.set_read_timeout(Some(PATIENCE));
+            answer(stream);
+        }
+    }
+  - 'fn f(values: &[u8]) { values.iter().find_map(|v| v.checked_add(1)); }'
+invalid:
+  # As `weft login` listened until 21 December 2026.
+  - |
+    fn login(listener: TcpListener, sender: Sender<Answer>, state: String) {
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                if let Some(answer) = answer(stream, &state) {
+                    let _ = sender.send(answer);
+                    return;
+                }
+            }
+        });
+    }
+  - 'fn f(listener: TcpListener) { let found = listener.incoming().flatten().find_map(|stream| answer(stream)); }'
+  - |
+    fn listen(listener: TcpListener) {
+        for stream in listener.incoming() {
+            answer(stream);
+        }
+    }

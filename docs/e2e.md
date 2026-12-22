@@ -109,7 +109,7 @@ it, as its ACME client would have.
 | 61 | An offline server is told once: two control planes on one Postgres (migration 44), srv_p's agent stopped with SIGSTOP; the team told once in the activity log that it went offline, its app still served through the router, a deploy waiting, the Servers page saying what offline means at desktop and phone widths; the agent resumed, the team told once it is back, the waiting deploy built | 2026-12-05 | Pass (decision 0074) |
 | 62 | A Next.js app: the real Next.js 15.5 with no deploy config, built in a container and served through the router: a page, a route handler, an ISR page rendered again in its container, `/_next/image` answering WebP from its cache, then frozen after a minute idle and woken by the next request | 2026-12-05 | Pass (decision 0075) |
 | 63 | An app's port closed to all but its server: this tree's agent and router as release 0.3.0 installed by the real install script under the systemd stand-in, `weft-firewall` loaded before the agent; a Node app listening on every address answered on the server's own address only while the rules were off, the router and `127.0.0.1` always; a reinstall left one set of rules and the app serving; `weft-uninstall` took the rules off | 2026-12-05 | Pass (decision 0076) |
-| 64 | An app built from its Dockerfile: acme/box (node:22-alpine, an `ARG`, a `RUN chown`, `EXPOSE 3000`) built with buildah and run in runc behind pasta, by an agent run as an ordinary user, then as root, then installed by the real install script as `weft`; the build argument baked in, port 3000 reached through the router, no agent token or server folder inside, the control plane out of reach, redeploys with every request answered, frozen and woken, and `weft-uninstall` taking the user and its subordinate ids | 2026-12-05 | Pass (decision 0077) |
+| 64 | An app built from its Dockerfile: acme/box (node:22-alpine, an `ARG`, a `RUN chown`, `EXPOSE 3000`) built with buildah and run in runc behind pasta, by an agent run as an ordinary user, then as root, then installed by the real install script as `weft`; the build argument baked in, port 3000 reached through the router, no agent token or server folder inside, the control plane out of reach, redeploys with every request answered, frozen and woken, and `weft-uninstall` taking the user and its subordinate ids | 2026-12-22 | Pass (decisions 0077, 0220) |
 | 65 | Apps held to their limits by an agent that is not root: as `wefttry` on this sandbox's cgroup v1, the agent saying why its apps and builds hold no limits and still serving acme/box from its container (200); as root, each held to its limits; the cgroup systemd hands an installed agent checked by the runc adapter's tests on CI | 2026-12-05 | Pass (decision 0078) |
 | 66 | The build cache, with the real Next.js app of flow 62: the first build started from nothing and kept npm's downloads (168 MB) and `.next/cache` (48 MB); the next put `.next/cache` back and installed in 6 s against 8; a preview started from a copy of production's, a build with `VERCEL_FORCE_NO_BUILD_CACHE=1` from nothing; with a moto bucket, what each build kept reached it a second after the build, and a server with no cache took production's from it for a production build and for a preview | 2026-12-05 | Pass (decision 0079) |
 | 67 | What's running: acme/jobsy's web process, worker and cron, from its `platform.json`, listed under its build by the CLI, `--json` and MCP's `list_deployments`, and on the dashboard's production row with its background jobs; a branch whose `platform.json` gives `processes.web` a number failing its build in words | 2026-12-05 | Pass, after a fix found by looking (a cron's schedule broke across two lines on a phone) |
@@ -690,7 +690,7 @@ December 2026.
 
 `tools/e2e/up.sh` starts `tools/e2e/vercel.mjs` on :4703, which answers the three calls an import makes to
 Vercel's API (the project, its variables decrypted, its domains) and points the control plane at it with
-`WEFT_VERCEL_API_URL`. Every token but one starting `bad` sees two projects: `storefront`, linked to `acme/shop`,
+`WEFT_VERCEL_API_URL`. Every token but one starting `bad-` sees two projects: `storefront`, linked to `acme/shop`,
 and `loose`, linked to nothing.
 
 ```sh
@@ -1521,6 +1521,16 @@ ready within a minute, through the router on port 80: "built with GREETING=hello
 PORT=3000; os Alpine Linux v3.25; agent token not seen", with pasta, the holder and `node` running as `weft`.
 `weft-uninstall` stopped them all and took the user, its subordinate ids, `/var/lib/weft` and its image store with it,
 leaving the control plane's own files in `/etc/weft` as they were. Last run 5 December 2026.
+
+Run again on 22 December 2026 with decision 0220's wall, as an ordinary user and then as root, the Dockerfile given two
+more steps: one adding a line to a file in `RUN --mount=type=cache,target=/cache`, one asking with `wget` for the
+control plane at 127.0.0.1, for `169.254.169.254` and for `100.100.100.200`, listing the agent's data folder and
+counting the variables named `WEFT_`. Both runs answered alike: ready after 8.8 s and 10.1 s; the control plane
+"Connection refused", the other two "Permission denied", the data folder "No such file or directory", no such variable.
+A second commit was ready in 4.6 s and 4.8 s on cached layers, the cache folder holding the first build's line; all 390
+and 400 requests during it were 200; the app answered with its agent stopped, and once it was back. The same script on
+`main` ran the apps as plain processes: its pasta could not give a network an IPv6 address on this kernel, which has no
+IPv6, and the build step reached the control plane.
 
 ### 65. Apps held to their limits by an agent that is not root
 
@@ -3020,7 +3030,8 @@ $W projects create site2 --repo acme/site
 $W projects update site2 --build-command "echo built by the project command" --output-directory nowhere
 $W deploy site2 && ready site2 && r site2.weft.localhost /about && $W deployments logs site2 <id>
 cd <a clone of acme/plain> && $W dev plain               # refused
-$W projects update plain --dev-command 'python3 -m http.server $PORT' && $W dev plain   # then curl it
+$W projects update plain --dev-command 'python3 -m http.server $PORT' && $W dev plain   # refused until --accept-command
+$W dev plain --accept-command   # then curl it (decision 0033, changed 21 December 2026)
 ```
 
 `projects update plain` showed `install (the repository's or its framework's)`, `build mkdir -p out && ...`, `output
@@ -5020,7 +5031,7 @@ anything is kept (decision 0171). On `up.sh`'s stack, whose control plane reache
 providers:
 
 ```sh
-GOOD=$(openssl rand -hex 16)   # the stand-in takes any token but one starting `bad`
+GOOD=$(openssl rand -hex 16)   # the stand-in takes any token but one starting `bad-`
 HCLOUD_TOKEN=$GOOD weft clouds connect hetzner --region fra1 --max-servers 2         # 3: the regions it has
 DIGITALOCEAN_TOKEN=$GOOD weft clouds connect digitalocean --region fsn1 --max-servers 2
 VULTR_API_KEY=bad-token weft clouds connect vultr --region ewr --max-servers 2      # 3: the key to make

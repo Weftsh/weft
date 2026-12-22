@@ -2,16 +2,14 @@
 //! on each that says where the branch's preview is. A token that may write pull requests' comments (a
 //! fine-grained token with "Pull requests: write", or a classic one with `repo`) is all it takes. Through
 //! `holding`, the same comments are made with a token Weft's GitHub App gave for one repository (decision 0092).
-//!
-//! Comments are read from the first page of 100: a pull request with more than 100 comments before the
-//! platform's first gets a second one.
+//! Every page of a list is read (`pages.rs`), so Weft finds its own comment however many came before it.
 
 use std::time::Duration;
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::json;
-use weft_domain::{RepoRef, RepoToken};
+use weft_domain::{KeptComment, RepoRef, RepoToken};
 use weft_ports::{PullRequestError, PullRequests};
 
 /// What one call to GitHub may take.
@@ -82,8 +80,7 @@ impl GitHubPullRequests {
 
     fn open_for_blocking(&self, repo: &RepoRef, branch: &str) -> Result<Vec<u64>, PullRequestError> {
         let head = crate::encode(&format!("{}:{branch}", repo.owner()));
-        let pulls: Vec<Pull> =
-            self.get(&format!("/repos/{repo}/pulls?state=open&head={head}&per_page=100"))?;
+        let pulls: Vec<Pull> = self.list(&format!("/repos/{repo}/pulls?state=open&head={head}"))?;
         Ok(pulls.into_iter().map(|pull| pull.number).collect())
     }
 
@@ -91,22 +88,20 @@ impl GitHubPullRequests {
         &self,
         repo: &RepoRef,
         number: u64,
-        marker: &str,
-        body: &str,
+        kept: &KeptComment,
     ) -> Result<(), PullRequestError> {
-        let comments: Vec<Comment> =
-            self.get(&format!("/repos/{repo}/issues/{number}/comments?per_page=100"))?;
+        let comments: Vec<Comment> = self.list(&format!("/repos/{repo}/issues/{number}/comments"))?;
         // Another's comment may quote the marker: GitHub will not let this token edit it, so the next is tried.
-        for comment in comments.iter().filter(|c| c.body.contains(marker)) {
+        for comment in comments.iter().filter(|c| kept.is_in(&c.body)) {
             let path = format!("/repos/{repo}/issues/comments/{}", comment.id);
-            match self.send("PATCH", &path, body)? {
+            match self.send("PATCH", &path, kept.body())? {
                 200 => return Ok(()),
                 403 | 404 => {}
                 status => return Err(unavailable(status, &path)),
             }
         }
         let path = format!("/repos/{repo}/issues/{number}/comments");
-        match self.send("POST", &path, body)? {
+        match self.send("POST", &path, kept.body())? {
             201 => Ok(()),
             401 | 403 | 404 => {
                 Err(PullRequestError::Refused(format!("GitHub would not take a comment on {repo}#{number}")))
@@ -115,13 +110,17 @@ impl GitHubPullRequests {
         }
     }
 
+    fn list<T: DeserializeOwned>(&self, path: &str) -> Result<Vec<T>, PullRequestError> {
+        crate::pages::every_page(path, |page| self.get(page), PullRequestError::Unavailable)
+    }
+
     fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, PullRequestError> {
         let mut response = self
             .headed(self.http.get(format!("{}{path}", self.api)))
             .call()
             .map_err(|e| PullRequestError::Unavailable(format!("{path}: {e}")))?;
         match response.status().as_u16() {
-            200 => response.body_mut().read_json().map_err(|e| PullRequestError::Unavailable(e.to_string())),
+            200 => crate::json(response.body_mut()).map_err(PullRequestError::Unavailable),
             401 | 403 | 404 => {
                 Err(PullRequestError::Refused(format!("GitHub answered {} to {path}", response.status())))
             }
@@ -157,11 +156,10 @@ impl PullRequests for GitHubPullRequests {
         &self,
         repo: &RepoRef,
         number: u64,
-        marker: &str,
-        body: &str,
+        comment: &KeptComment,
     ) -> Result<(), PullRequestError> {
-        let (github, repo, marker, body) = (self.clone(), repo.clone(), marker.to_owned(), body.to_owned());
-        tokio::task::spawn_blocking(move || github.upsert_blocking(&repo, number, &marker, &body))
+        let (github, repo, comment) = (self.clone(), repo.clone(), comment.clone());
+        tokio::task::spawn_blocking(move || github.upsert_blocking(&repo, number, &comment))
             .await
             .map_err(|e| PullRequestError::Unavailable(e.to_string()))?
     }

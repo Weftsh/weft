@@ -7,8 +7,10 @@
 
 use std::path::Path;
 
+use crate::scan::strip_ts_comments;
+
 /// What a dashboard page may not contain, and what to use instead.
-const DASHBOARD_FORBIDDEN: [(&str, &str); 9] = [
+const DASHBOARD_FORBIDDEN: [(&str, &str); 10] = [
     ("<button", "use `Button` from @weft/ui"),
     ("<input", "use `TextField` (or another control) from @weft/ui"),
     ("<select", "use a control from @weft/ui"),
@@ -16,6 +18,10 @@ const DASHBOARD_FORBIDDEN: [(&str, &str); 9] = [
     ("<dialog", "use `Confirm` from @weft/ui"),
     ("fetch(", "call the API with `call` from @weft/sdk"),
     ("/v1/", "call the API with `call` from @weft/sdk (sign-in and sign-out paths are in it too)"),
+    (
+        ".toISOString(",
+        "use `iso` from when.ts: toISOString throws for a time no Date holds, and the page draws nothing",
+    ),
     (
         "decodeURIComponent(",
         "read it with `decoded` from @weft/sdk: the browser's own throws on what is no encoding, and takes the page \
@@ -32,6 +38,9 @@ const READS_THE_ADDRESS: [&str; 5] =
 const ADDRESS_HOMES: [&str; 3] =
     ["web/dashboard/src/asked.ts", "web/dashboard/src/use-asked.ts", "web/dashboard/src/links.ts"];
 
+/// Where a time is written, the one place that may call `toISOString`.
+const WHEN: &str = "web/dashboard/src/when.ts";
+
 const PAGES: [&str; 2] = ["web/dashboard/app/", "web/dashboard/src/"];
 
 pub(crate) fn violations(root: &Path, files: &[String]) -> Vec<String> {
@@ -43,11 +52,12 @@ pub(crate) fn violations(root: &Path, files: &[String]) -> Vec<String> {
             continue;
         }
         let Ok(text) = std::fs::read_to_string(root.join(file)) else { continue };
-        for (number, line) in text.lines().enumerate() {
-            let code = without_comment(line);
+        for (number, code) in strip_ts_comments(&text).lines().enumerate() {
             // Outside the dashboard's pages, only the UI SDK's import is refused (the last rule).
-            let rules = if page { &DASHBOARD_FORBIDDEN[..] } else { &DASHBOARD_FORBIDDEN[8..] };
-            for (needle, instead) in rules.iter().filter(|(needle, _)| appears(code, needle)) {
+            let rules = if page { &DASHBOARD_FORBIDDEN[..] } else { &DASHBOARD_FORBIDDEN[9..] };
+            let refused =
+                |needle: &str| !(file == WHEN && needle == ".toISOString(") && appears(code, needle);
+            for (needle, instead) in rules.iter().filter(|(needle, _)| refused(needle)) {
                 found.push(format!("{file}:{}: `{needle}`: {instead} (decision 0042)", number + 1));
             }
             let reads_it = page && !file.ends_with(".test.ts") && !ADDRESS_HOMES.contains(&file.as_str());
@@ -77,20 +87,6 @@ fn appears(code: &str, needle: &str) -> bool {
 
 fn is_code(file: &str) -> bool {
     [".ts", ".tsx", ".mjs", ".js"].iter().any(|ext| file.ends_with(ext))
-}
-
-/// The line before a `//` comment; a `//` inside a URL (`https://`) is not one.
-fn without_comment(line: &str) -> &str {
-    let mut from = 0;
-    while let Some(at) = line.get(from..).and_then(|rest| rest.find("//")) {
-        let at = from + at;
-        if line.get(..at).is_some_and(|before| before.ends_with(':')) {
-            from = at + 2;
-            continue;
-        }
-        return line.get(..at).unwrap_or(line);
-    }
-    line
 }
 
 #[cfg(test)]
@@ -178,12 +174,29 @@ mod tests {
     }
 
     #[test]
+    fn refuses_a_time_written_where_one_no_date_holds_stops_the_page() {
+        let line = "        dateTime={new Date(line.at).toISOString()}\n";
+        let found = scan(&[("web/dashboard/src/logs.tsx", line), (WHEN, "return date.toISOString();\n")]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with("web/dashboard/src/logs.tsx:1: `.toISOString(`"), "{found:?}");
+    }
+
+    #[test]
     fn reads_past_a_url_but_not_past_a_comment() {
-        assert_eq!(without_comment("const a = \"https://x\"; // <button>"), "const a = \"https://x\"; ");
+        assert_eq!(strip_ts_comments("const a = \"https://x\"; // <button>"), "const a = \"https://x\"; ");
         let found = scan(&[(
             "web/dashboard/src/c.tsx",
             "// a <button> in a comment\nconst u = \"https://weft.sh\";\n",
         )]);
         assert!(found.is_empty(), "{found:?}");
+        let found = scan(&[("web/dashboard/src/f.tsx", "const from = \"//weft.sh\"; await fetch(from);\n")]);
+        assert!(matches!(found.as_slice(), [one] if one.contains("`fetch(`")), "{found:?}");
+        // A `/*` that opens no comment, with one after it that a reader could take for its end.
+        let in_a_page = "<p>Put them in api/* or /*</p>\n<button>go</button>\n{/* the form */}\n";
+        let found = scan(&[("web/dashboard/src/g.tsx", in_a_page)]);
+        assert!(matches!(found.as_slice(), [one] if one.contains("<button")), "{found:?}");
+        let in_a_pattern = "const g = /[/*]/;\nawait fetch(\"/x\");\n/** Says so. */\n";
+        let found = scan(&[("web/dashboard/src/h.ts", in_a_pattern)]);
+        assert!(matches!(found.as_slice(), [one] if one.contains("`fetch(`")), "{found:?}");
     }
 }

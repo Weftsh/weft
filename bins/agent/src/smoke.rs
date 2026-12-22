@@ -102,9 +102,9 @@ impl Agent {
         note.tested = Some(tested.clone());
         let _ = write(dir, &note);
         let report = SmokeReport {
-            server: self.config.server.to_string(),
-            project: note.project.clone(),
-            revision: note.revision.clone(),
+            server: self.config.server.as_str().into(),
+            project: note.project.as_str().into(),
+            revision: note.revision.as_str().into(),
             smoke: tested,
         };
         match self.client.smoke_test(&report) {
@@ -169,7 +169,7 @@ impl Agent {
                     images: self.images.as_deref(),
                     runner: &*self.runner,
                 };
-                camera.take(host, revision, key, self.apps.now())
+                camera.take(host, revision, key, || self.apps.now())
             }
         };
         match shot {

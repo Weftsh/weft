@@ -27,8 +27,8 @@ test("an entry reads as a sentence, with the names its path gives", () => {
   );
   assert.equal(said(logged("marketplace.provision")), "provisioned a marketplace service");
   assert.equal(
-    said(logged("marketplace.link", { service: "shop-db" })),
-    "linked a project to the marketplace service shop-db",
+    said(logged("marketplace.link", { service: "shop-db", project: "shop" })),
+    "linked shop to the marketplace service shop-db",
   );
   assert.equal(said(logged("alerts.settings.update")), "changed the team's uptime mail defaults");
 });

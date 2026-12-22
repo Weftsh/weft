@@ -15,14 +15,14 @@ use crate::{
     CloudView, DeployPlan, DeploymentView, DomainList, DomainRemoved, DomainView, EdgeShown, EdgeView,
     EnvChanged, EnvCopied, EnvExported, EnvList, EnvValues, FirewallView, GitHubRepositories, ImportReport,
     InstallScript, JobList, JobView, KeyRevoked, KeyRotated, LogView, MarketplaceBackupView,
-    MarketplaceCatalogItem, MarketplaceServiceDeleted, MarketplaceServiceView, MemberAdded, MemberList,
-    MemberRemoved, MetricsView, NetworkDeleted, NetworkView, PortalLink, ProjectDeleted, ProjectView,
-    ReferralView, ReportDismissed, Restored, RolloutView, RouterLinks, RunOutput, RunView, SecretKeyView,
-    ServerConnected, ServerDiagnosis, ServerDrained, ServerInstalled, ServerRemoved, ServerUndrained,
-    ServerView, ShareLinkList, ShareLinkRevoked, ShareLinkView, SignedBlob, SizesView, StoragePolicy,
-    StorageStatus, TakedownView, TokenCreated, TokenRevoked, TokenView, UploadView, UptimeView,
-    WebhookCreated, WebhookDeleted, WebhookDeliveryView, WebhookSecretRotated, WebhookTested, WebhookView,
-    WhoAmI,
+    MarketplaceCatalogItem, MarketplaceRewired, MarketplaceServiceDeleted, MarketplaceServiceView,
+    MemberAdded, MemberList, MemberRemoved, MetricsView, NetworkDeleted, NetworkView, PortalLink,
+    ProjectDeleted, ProjectView, ReferralView, ReportDismissed, Restored, RolloutView, RouterLinks,
+    RunOutput, RunView, SecretKeyView, ServerConnected, ServerDiagnosis, ServerDrained, ServerInstalled,
+    ServerRemoved, ServerUndrained, ServerView, ShareLinkList, ShareLinkRevoked, ShareLinkView, SignedBlob,
+    SizesView, StoragePolicy, StorageStatus, TakedownView, TokenCreated, TokenRevoked, TokenView, UploadView,
+    UptimeView, WebhookCreated, WebhookDeleted, WebhookDeliveryView, WebhookSecretRotated, WebhookTested,
+    WebhookView, WhoAmI,
 };
 
 /// The JSON schemas a document's answers need, by name, as `#/components/schemas` holds them.
@@ -157,13 +157,8 @@ pub const ANSWERS: &[Answer] = &[
         body: one::<MarketplaceServiceDeleted>(),
         dry_run: None,
     },
-    Answer { id: "marketplace.link", statuses: &[200], body: one::<MarketplaceServiceView>(), dry_run: None },
-    Answer {
-        id: "marketplace.unlink",
-        statuses: &[200],
-        body: one::<MarketplaceServiceView>(),
-        dry_run: None,
-    },
+    Answer { id: "marketplace.link", statuses: &[200], body: one::<MarketplaceRewired>(), dry_run: None },
+    Answer { id: "marketplace.unlink", statuses: &[200], body: one::<MarketplaceRewired>(), dry_run: None },
     Answer {
         id: "marketplace.backup_config",
         statuses: &[200],

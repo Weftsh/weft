@@ -1,0 +1,9 @@
+id: switch-left-in-the-program
+valid:
+  - 'fn f() { let token = std::env::var("WEFT_TOKEN"); }'
+  - 'fn f() { let path = env::var_os("PATH").unwrap_or_default(); }'
+  - 'fn f() { let named = std::env::var(key).ok(); }'
+  - 'fn f() { let roots = std::env::var_os("SSL_CERT_DIR").map(PathBuf::from); }'
+invalid:
+  - 'fn f() { if std::env::var_os("OLD196").is_some() { return left; } }'
+  - 'fn f() { let old = env::var("OLD").is_ok(); }'

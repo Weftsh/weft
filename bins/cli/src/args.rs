@@ -152,10 +152,7 @@ pub enum Command {
         project: Option<String>,
     },
     /// Run the app here with the project's preview variables, at a local URL named like its preview
-    Dev {
-        /// The project's name [default: the one `weft link` linked this folder to]
-        project: Option<String>,
-    },
+    Dev(crate::dev::DevArgs),
     /// Print every command and MCP tool as Markdown: what each does, its route, inputs and the token it needs
     Reference,
     /// Sign in with GitHub in the browser, and keep a token of your own for this control plane
@@ -183,7 +180,7 @@ pub enum Command {
     /// The team's private networks: the projects one holds reach each other at http://<project>.internal
     #[command(subcommand)]
     Networks(NetworksCommand),
-    /// Curated marketplace services: Self-Hosted Neon, BYO-S3 backup, and Coming Soon templates
+    /// Curated services for the team's servers, all Coming soon: the catalog lists them, and none can be provisioned yet
     #[command(subcommand)]
     Marketplace(MarketplaceCommand),
     /// Queue and list a project's background jobs, POSTed to its production app once due

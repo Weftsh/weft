@@ -6,8 +6,7 @@
 //!   cargo nextest run -p weft-adapter-digitalocean-dns --features digitalocean --test-threads 1 zone_tests
 //! ```
 //!
-//! The token is what an operator gives the control plane: `domain:read` and `domain:create` on the domain that
-//! holds Weft's names. Each case publishes under a domain of its own beneath `WEFT_DIGITALOCEAN_DNS_DOMAIN`,
+//! The token is what an operator gives the control plane: `SCOPES` on the domain that holds Weft's names. Each case publishes under a domain of its own beneath `WEFT_DIGITALOCEAN_DNS_DOMAIN`,
 //! made from the system's randomness and given to the adapter as Weft's only domain, so the case lists and
 //! changes nothing else; its guard removes what it published there, however it ended.
 

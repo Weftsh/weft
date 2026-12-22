@@ -8,8 +8,16 @@ pub const LARGEST_REPO_FILE: u64 = 32 << 20;
 
 /// Files of one checked-out commit. Paths are relative to the repository root, with `/`.
 pub trait RepoFiles {
-    /// The file's bytes, or `None` if there is no such file.
+    /// The file's bytes, or `None` if there is no such file, or it is larger than `LARGEST_REPO_FILE` or a link to
+    /// something outside the repository: `unread` then says so.
     fn read(&self, path: &str) -> Option<Vec<u8>>;
+
+    /// The first file asked of this checkout, here or in a parent, that is there and was not read: too large, or a link
+    /// that leads out. Whoever decides by what it read asks this last: a file that was not read is never taken for one
+    /// that is not there.
+    fn unread(&self) -> Option<ConfigError> {
+        None
+    }
 
     /// Whether `path` is an existing file or directory.
     fn exists(&self, path: &str) -> bool;
@@ -25,6 +33,12 @@ pub trait RepoFiles {
     fn parent(&self) -> Option<Box<dyn RepoFiles + '_>> {
         None
     }
+
+    /// Whether what is at `path` (this directory, for an empty one) is not in the repository: it, or a folder on the way
+    /// to it, is a link that leads out. It is not the repository's to build from or serve.
+    fn leads_out(&self, _path: &str) -> bool {
+        false
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -32,6 +46,20 @@ pub enum ConfigError {
     /// The file is there but cannot be used: the deploy stops and says why, as the original host would.
     #[error("{file}: {message}")]
     Invalid { file: String, message: String },
+}
+
+impl ConfigError {
+    /// `file` holds more than `LARGEST_REPO_FILE`.
+    pub fn too_large(file: &str) -> Self {
+        let message = format!("larger than {} MB, more than Weft reads of one file", LARGEST_REPO_FILE >> 20);
+        Self::Invalid { file: file.to_owned(), message }
+    }
+
+    /// `file` is a link to something outside the repository.
+    pub fn leads_out(file: &str) -> Self {
+        let message = "a link that leads out of the repository: nothing outside it is read".to_owned();
+        Self::Invalid { file: file.to_owned(), message }
+    }
 }
 
 /// One host's config format, read into a `DeploySpec`.

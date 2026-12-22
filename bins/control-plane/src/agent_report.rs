@@ -13,16 +13,26 @@ pub(crate) fn report(hello: &AgentHello) -> AgentReport {
     AgentReport {
         bucket_away: hello.bucket_away.as_ref().map(|why| why.chars().take(LONGEST_REASON).collect()),
         cpus: hello.cpus,
-        address: hello.address,
-        updates_itself: hello.updates_itself,
+        // As a router reads the address a connection comes from: an IPv4 one said as IPv6 is no other address.
+        address: hello.address.map(|address| address.to_canonical()),
+        // One that does not say what it runs is never told to take a release: nothing may wait for it to.
+        updates_itself: hello.updates_itself && hello.version.is_some(),
         router_down: hello.router_down,
         edge_ready: hello.edge_ready,
         builds_ahead: hello.builds_ahead,
         takes_spreads: hello.spreads,
         plain_processes: hello.plain_processes,
-        router_key: hello.router_key.clone(),
+        router_key: hello.router_key.as_deref().filter(|key| is_key(key)).map(str::to_owned),
+        router_version: hello.router_version.clone().map(String::from),
         ..AgentReport::new(hello.version.as_deref().unwrap_or("unknown"), hello.memory_mb)
     }
+}
+
+/// Whether `key` is a public key as every router says its own (`ed25519:` and 64 hexadecimal digits): another server's
+/// router is told it, so nothing else goes by that name.
+fn is_key(key: &str) -> bool {
+    let hex = |digits: &str| digits.len() == 64 && digits.bytes().all(|b| b.is_ascii_hexdigit());
+    key.strip_prefix("ed25519:").is_some_and(hex)
 }
 
 #[cfg(test)]
@@ -31,10 +41,11 @@ mod tests {
 
     #[test]
     fn keeps_every_word_its_agent_said_of_the_server() {
+        let key = format!("ed25519:{}", "0f".repeat(32));
         let hello: AgentHello = serde_json::from_value(serde_json::json!({
             "server": "srv_a", "version": "0.3.0", "memory_mb": 2048, "cpus": 4, "address": "203.0.113.7",
             "updates_itself": true, "router_down": true, "edge_ready": true, "builds_ahead": true,
-            "plain_processes": true, "router_key": "ed25519:0f0e", "spreads": true,
+            "plain_processes": true, "router_key": key, "spreads": true, "router_version": "0.2.9",
         }))
         .unwrap();
         let report = report(&hello);
@@ -46,7 +57,18 @@ mod tests {
         assert!(report.updates_itself && report.router_down && report.edge_ready && report.builds_ahead);
         assert!(report.plain_processes, "it runs apps as plain processes");
         assert!(report.takes_spreads, "it runs a production as a spread");
-        assert_eq!(report.router_key.as_deref(), Some("ed25519:0f0e"));
+        assert_eq!(report.router_key, Some(key));
+        assert_eq!(report.router_version.as_deref(), Some("0.2.9"), "its router did not move with it");
+    }
+
+    #[test]
+    fn keeps_a_routers_key_only_where_it_is_one() {
+        let long = format!("ed25519:{}", "0f".repeat(33));
+        for said in ["ed25519:0f0e", "ssh-ed25519 AAAA", long.as_str(), &"0f".repeat(32), ""] {
+            let hello: AgentHello =
+                serde_json::from_value(serde_json::json!({ "server": "srv_a", "router_key": said })).unwrap();
+            assert_eq!(report(&hello).router_key, None, "{said}");
+        }
     }
 
     #[test]

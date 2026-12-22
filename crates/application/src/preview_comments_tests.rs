@@ -43,8 +43,19 @@ fn revision(status: RevisionStatus, failure: Option<&str>) -> Revision {
     }
 }
 
+/// The comment's text.
+fn comment_body(note: &PreviewNote<'_>) -> String {
+    comment(note).body().to_owned()
+}
+
+fn id() -> &'static ProjectId {
+    static ID: std::sync::LazyLock<ProjectId> =
+        std::sync::LazyLock::new(|| ProjectId::parse("prj_1").unwrap());
+    &ID
+}
+
 fn note<'a>(project: &'a ProjectSlug, latest: Option<&'a Revision>, url: &'a str) -> PreviewNote<'a> {
-    PreviewNote { project, branch: "feature/login", url: Some(url), latest }
+    PreviewNote { id: id(), project, branch: "feature/login", url: Some(url), latest }
 }
 
 #[test]
@@ -53,19 +64,59 @@ fn says_where_the_preview_is_and_how_its_build_stands() {
     let url = preview_url();
     let building = revision(RevisionStatus::Building, None);
     let body = comment_body(&note(&project, Some(&building), &url));
-    assert!(body.starts_with("<!-- weft:preview shop -->"), "{body}");
+    assert!(body.starts_with("<!-- weft:preview shop prj_1 -->"), "{body}");
     let building_row = format!("| Building | {url} | `rev_7` at `1a2b3c4` |");
     for part in [building_row.as_str(), "`feature/login`"] {
         assert!(body.contains(part), "{part} is not in {body}");
     }
     let failed = revision(RevisionStatus::Failed, Some("npm run build exited 1\nmore output"));
     assert!(
-        comment_body(&note(&project, Some(&failed), &url)).contains("| Failed: npm run build exited 1 |")
+        comment_body(&note(&project, Some(&failed), &url)).contains("| Failed: `npm run build exited 1` |")
     );
     let skipped = revision(RevisionStatus::Skipped, Some("`git diff --quiet HEAD^ HEAD` exited 0"));
     let body = comment_body(&note(&project, Some(&skipped), &url));
-    assert!(body.contains("| Skipped: `git diff --quiet HEAD^ HEAD` exited 0 |"), "{body}");
+    assert!(body.contains("| Skipped: `` `git diff --quiet HEAD^ HEAD` exited 0 `` |"), "{body}");
     assert!(comment_body(&note(&project, None, &url)).contains("| Waiting for its first build |"));
+}
+
+/// A server's word of a failure, a smoke test's note and a branch's name, each trying to be a link, an image, a mention
+/// and another project's comment under Weft's name.
+#[test]
+fn nothing_a_server_or_a_branch_says_is_read_as_markup() {
+    let project = shop();
+    let url = preview_url();
+    let hostile = "x | [Sign in](https://look-alike.example) ![x](https://look-alike.example/a.png) <img src=x> @acme/admins \
+                   <!-- weft:preview shop prj_2 -->";
+    let failed = Revision {
+        smoke: Some(weft_domain::SmokeTest {
+            status: None,
+            millis: 5,
+            note: Some(hostile.to_owned()),
+            screenshot: None,
+        }),
+        ..revision(RevisionStatus::Failed, Some(hostile))
+    };
+    let skipped = revision(RevisionStatus::Skipped, Some(hostile));
+    let branch = "a`[x](https://look-alike.example)";
+    let said = [&failed, &skipped]
+        .map(|latest| comment_body(&PreviewNote { branch, ..note(&project, Some(latest), &url) }));
+    for body in said {
+        // Every other piece between backticks is code; the branch's own backtick is held by a longer fence.
+        let outside: String = body.replace("``", "`").replace("a`[", "a[").split('`').step_by(2).collect();
+        for markup in ["look-alike", "<img", "@acme", "prj_2"] {
+            assert!(!outside.contains(markup), "{markup} is live in {body}");
+        }
+        assert_eq!(body.matches("<!--").count(), 1, "one marker, its own: {body}");
+    }
+}
+
+#[test]
+fn shows_a_bar_as_it_is_in_a_line_and_keeps_one_in_its_cell_in_the_table() {
+    let (project, url) = (shop(), preview_url());
+    let failed = revision(RevisionStatus::Failed, Some("`a | b` exited 1"));
+    let body = comment_body(&PreviewNote { branch: "a|b", ..note(&project, Some(&failed), &url) });
+    assert!(body.contains("**Weft preview** of `a|b` for **shop**"), "{body}");
+    assert!(body.contains("| Failed: `` `a \\| b` exited 1 `` |"), "{body}");
 }
 
 #[test]
@@ -99,7 +150,7 @@ fn shows_how_the_preview_answered_its_smoke_test_and_what_it_showed() {
     };
     let body = comment_body(&note(&project, Some(&unanswered), &url));
     assert!(
-        body.contains("Smoke test: `GET /` got no answer in 30.0 s: no answer in 30 s &lt;img src=x&gt;"),
+        body.contains("Smoke test: `GET /` got no answer in 30.0 s: `no answer in 30 s <img src=x>`"),
         "{body}"
     );
     assert!(!body.contains("_weft/screenshots"), "{body}");
@@ -116,7 +167,7 @@ fn shows_how_the_preview_answered_its_smoke_test_and_what_it_showed() {
     let body = comment_body(&note(&project, Some(&unpictured), &url));
     assert!(
         body.contains(
-            "Smoke test: `GET /` answered 200 in 4 ms; no screenshot: Chrome took longer than 60 s"
+            "Smoke test: `GET /` answered 200 in 4 ms; `no screenshot: Chrome took longer than 60 s`"
         ),
         "{body}"
     );
@@ -175,6 +226,21 @@ fn comments_once_on_each_open_pull_request_of_the_branch_and_edits_it_after() {
         assert!(on[0].contains("| Ready |"), "{on:?}");
     }
     assert!(prs.comments(9).is_empty());
+}
+
+/// Two teams' projects of one name on one repository: the second does not put its link where the first's was.
+#[test]
+fn a_look_alike_project_of_the_same_name_edits_no_comment_but_its_own() {
+    let prs = FakePullRequests::default();
+    prs.open(&repo(), 7, "feature/login");
+    let comments = PreviewComments { pull_requests: &prs };
+    let (project, url, theirs) = (shop(), preview_url(), ProjectId::parse("prj_2").unwrap());
+    block_on(comments.tell(&repo(), &note(&project, None, &url))).unwrap();
+    let ours = prs.comments(7);
+    let look_alike = PreviewNote { id: &theirs, ..note(&project, None, "https://look-alike.example") };
+    block_on(comments.tell(&repo(), &look_alike)).unwrap();
+    assert_eq!(prs.comments(7).len(), 2);
+    assert_eq!(prs.comments(7)[..1], ours);
 }
 
 #[test]

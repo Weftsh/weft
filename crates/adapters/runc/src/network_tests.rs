@@ -365,7 +365,7 @@ fn reads_an_app_whose_network_ended_as_exited_and_starts_it_again() {
     let pasta = crate::procs::Proc::read(&kept("pasta.pid").unwrap()).unwrap();
     pasta.kill_as(&crate::network::PASTAS);
     eventually(|| !pasta.runs_as(&crate::network::PASTAS));
-    let status = runtime.processes();
+    let status = runtime.processes().unwrap();
     let Some((_, weft_ports::ProcessStatus::Exited { output_tail, .. })) = status.first() else {
         panic!("an app no one can reach reads as running: {status:?}")
     };

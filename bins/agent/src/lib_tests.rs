@@ -11,6 +11,15 @@ use super::*;
 
 /// An agent whose control plane cannot be reached, on a server that has one routed revision with a worker.
 pub(crate) fn stranded<R: Runtime + Send + Sync + 'static>(data: &TempDir, runtime: Arc<R>) -> Agent {
+    calling(data, runtime, "http://127.0.0.1:1")
+}
+
+/// The same agent, calling the control plane at `control_plane`.
+pub(crate) fn calling<R: Runtime + Send + Sync + 'static>(
+    data: &TempDir,
+    runtime: Arc<R>,
+    control_plane: &str,
+) -> Agent {
     let routes = json!({"routes": [
         {"host": "shop.weft.test", "project": "prj_1", "revision": "rev_1", "environment": "production"}
     ]});
@@ -25,7 +34,7 @@ pub(crate) fn stranded<R: Runtime + Send + Sync + 'static>(data: &TempDir, runti
     });
     std::fs::write(builds.join("rev_1.deploy.json"), serde_json::to_vec(&spec).unwrap()).unwrap();
     let config = Config {
-        control_plane: "http://127.0.0.1:1".to_owned(),
+        control_plane: control_plane.to_owned(),
         token: "t".to_owned(),
         server: weft_domain::ServerId::parse("srv_1").unwrap(),
         data_dir: data.path().to_path_buf(),
@@ -64,15 +73,15 @@ fn keeps_the_apps_running_while_the_control_plane_is_out_of_reach() {
     let runtime = Arc::new(MemoryRuntime::default());
     let agent = stranded(&data, Arc::clone(&runtime));
     assert!(agent.run_once().is_err(), "the control plane is out of reach");
-    assert_eq!(runtime.processes(), [("prj_1.rev_1.worker".to_owned(), ProcessStatus::Running)]);
+    assert_eq!(runtime.processes().unwrap(), [("prj_1.rev_1.worker".to_owned(), ProcessStatus::Running)]);
     // It crashes; the next turn, still without the control plane, starts it again.
     runtime.exit("prj_1.rev_1.worker", Some(1), "boom");
     assert!(agent.run_once().is_err());
-    assert_eq!(runtime.processes(), [("prj_1.rev_1.worker".to_owned(), ProcessStatus::Running)]);
+    assert_eq!(runtime.processes().unwrap(), [("prj_1.rev_1.worker".to_owned(), ProcessStatus::Running)]);
 }
 
 fn running(runtime: &MemoryRuntime) -> bool {
-    runtime.processes() == [("prj_1.rev_1.worker".to_owned(), ProcessStatus::Running)]
+    runtime.processes().unwrap() == [("prj_1.rev_1.worker".to_owned(), ProcessStatus::Running)]
 }
 
 #[test]
@@ -119,7 +128,7 @@ fn command(
 }
 
 fn stopped(runtime: &MemoryRuntime) -> bool {
-    runtime.processes().iter().all(|(_, status)| *status != ProcessStatus::Running)
+    runtime.processes().unwrap().iter().all(|(_, status)| *status != ProcessStatus::Running)
 }
 
 #[test]
@@ -301,7 +310,7 @@ fn sends_the_routers_access_minutes_as_the_access_process_and_removes_each_once_
     let whole = data.path().join(weft_contracts::WHOLE_LOG_DIR).join("prj_1");
     assert!(!whole.exists(), "nor kept in the project's whole log");
 
-    let collected = agent.apps.collect_logs(0);
+    let mut collected = agent.apps.collect_logs(0);
     let said: Vec<(&str, &str)> =
         collected.lines.iter().map(|l| (l.process.as_str(), l.text.as_str())).collect();
     assert_eq!(
@@ -312,7 +321,8 @@ fn sends_the_routers_access_minutes_as_the_access_process_and_removes_each_once_
         ],
         "oldest minute first, and every line from the folder is the access log's, whatever it says"
     );
-    agent.apps.sent(collected);
+    let all = collected.lines.len();
+    agent.apps.taken(&mut collected, all);
     let left: Vec<String> =
         std::fs::read_dir(&folder).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
     assert_eq!(left, [".240000.json.tmp"], "the minute still being written waits");

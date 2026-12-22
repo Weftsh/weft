@@ -12,8 +12,18 @@ pub struct MemoryShareLinks {
 }
 
 impl ShareLinkStore for MemoryShareLinks {
-    async fn add(&self, project: &ProjectId, link: ShareLinkRecord) -> Result<(), ShareLinkStoreError> {
-        lock(&self.links).push((project.clone(), link));
+    async fn add(
+        &self,
+        project: &ProjectId,
+        link: ShareLinkRecord,
+        (most, ends_after): (usize, Timestamp),
+    ) -> Result<(), ShareLinkStoreError> {
+        let mut links = lock(&self.links);
+        let kept = links.iter().filter(|(of, link)| of == project && link.expires_at > ends_after).count();
+        if kept >= most {
+            return Err(ShareLinkStoreError::Full(kept));
+        }
+        links.push((project.clone(), link));
         Ok(())
     }
 

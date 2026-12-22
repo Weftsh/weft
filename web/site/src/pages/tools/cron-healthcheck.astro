@@ -1,0 +1,239 @@
+---
+import Base from "../../layouts/Base.astro";
+import FinalCta from "../../components/FinalCta.astro";
+import ToolSheet from "../../components/ToolSheet.astro";
+import { NO_CARD, PAGES } from "../../content";
+import "../../styles/tools.css";
+import { FIELDS, LONGEST, PRESETS } from "../../tools/cron-healthcheck/cron";
+---
+
+<Base page={PAGES.cronHealthcheck}>
+  <section class="wrap page-head" aria-labelledby="cron-title">
+    <p class="tool-eyebrow">
+      <a href={PAGES.tools.path}>Tools</a> · Cron
+    </p>
+    <h1 id="cron-title">See when a cron will run</h1>
+    <p class="lead">
+      Write its five fields and read them back in words, with the next five runs. Then take the file that has Weft keep
+      the schedule, or the line that checks your app is up, which is another thing.
+    </p>
+  </section>
+
+  <section class="wrap tool ph-no-capture" aria-label="Cron schedule" data-cron>
+    <div class="tool-pair">
+      <div class="tool-stack">
+        <div class="tool-fields">
+          <label>
+            <span>Start from</span>
+            <select id="cron-preset">
+              <option value="">Your own</option>
+              {PRESETS.map(([expression, name]) => (
+                <option value={expression}>{name}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span>Schedule, in UTC</span>
+            <input
+              id="cron-expression"
+              class="cron-mono"
+              type="text"
+              value={PRESETS[0]?.[0]}
+              maxlength={LONGEST}
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+            />
+          </label>
+        </div>
+        <div class="cron-fields">
+          {FIELDS.map(([name, low, high]) => (
+            <label>
+              <span>{name}</span>
+              <input class="cron-mono" type="text" maxlength={LONGEST} autocomplete="off" data-cron-field={name} />
+              <small>{`${low} to ${high}`}</small>
+            </label>
+          ))}
+        </div>
+        <p class="tool-note">
+          Weft reads what Vercel does: <code>*</code>, lists (<code>1,15</code>), ranges (<code>1-5</code>) and steps (
+          <code>*/15</code>). Sunday is 0, or 7. Names such as <code>MON</code> are refused.
+        </p>
+      </div>
+      <div class="tool-answer">
+        <h2>In words</h2>
+        <p class="cron-words" id="cron-words" role="status" aria-live="polite"></p>
+        <div id="cron-next-part">
+          <p class="tool-note">The next five, in UTC</p>
+          <ol class="cron-next" id="cron-next"></ol>
+        </div>
+      </div>
+    </div>
+
+    <div class="tool-parts">
+      <section aria-labelledby="cron-file-title">
+        <h2 id="cron-file-title">Have Weft keep it</h2>
+        <div class="tool-fields">
+          <label>
+            <span>At each time, Weft should</span>
+            <select id="cron-kind">
+              <option value="path">call a path of your app</option>
+              <option value="command">run a command</option>
+            </select>
+          </label>
+          <label>
+            <span>Path or command</span>
+            <input
+              id="cron-task"
+              class="cron-mono"
+              type="text"
+              maxlength="1000"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+            />
+          </label>
+        </div>
+        <p class="tool-status" data-tone="error" id="cron-file-refused" hidden></p>
+        <div id="cron-file-part">
+          <ToolSheet id="cron-file" name="platform.json" copies="platform.json" />
+        </div>
+        <p class="tool-says" data-cron-says="path">
+          The server that runs production calls the path with GET, and with your <code>CRON_SECRET</code> as its bearer
+          token where you set one, so your app can turn anyone else away. A run missed while the server was down is made
+          once when it is back. Previews run no crons.
+        </p>
+        <p class="tool-says" data-cron-says="command" hidden>
+          It runs once in a copy of production's build, with production's variables. What it prints and how it ended are
+          in <code>weft logs</code>. While one run is still going, the next is skipped. Previews run no crons.
+        </p>
+        <p class="tool-says">
+          A <code>platform.json</code> is read in place of a <code>vercel.json</code> or a <code>Dockerfile</code>{" "}
+          beside it. With a <code>vercel.json</code>, put the path in its own <code>crons</code>, in the same words. An
+          app built from its <code>Dockerfile</code> runs no crons.
+        </p>
+      </section>
+
+      <section aria-labelledby="cron-health-title">
+        <h2 id="cron-health-title">If it is a health check you are after</h2>
+        <p class="tool-says">
+          A cron acts on no answer: Weft writes what the path said in the log, and a 500 is one more line there. A
+          health check asks whether an app is well, and somebody hears of it when it is not.
+        </p>
+        <p class="tool-says">
+          Weft has one running already. It asks each production for its front page once a minute, from outside. When two
+          checks in a row get no answer under 500, <code>weft activity</code> says production is down, and the addresses
+          your team confirmed for alerts are mailed.
+        </p>
+        <p class="tool-says">
+          For a path, a status or a time limit of your own, run this from another machine. It prints <code>up</code>, or
+          it prints <code>down</code> and fails.
+        </p>
+        <div class="tool-fields">
+          <label>
+            <span>Address</span>
+            <input
+              id="health-url"
+              type="url"
+              value="https://shop.example.com/health"
+              maxlength="2000"
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </label>
+          <label>
+            <span>Status it should answer</span>
+            <input id="health-status" type="number" min="100" max="599" value="200" />
+          </label>
+          <label>
+            <span>Seconds it may take</span>
+            <input id="health-seconds" type="number" min="1" max="120" value="5" />
+          </label>
+        </div>
+        <p class="tool-status" data-tone="error" id="health-check-refused" hidden></p>
+        <div id="health-check-part">
+          <ToolSheet id="health-check" name="Your terminal" copies="the check" />
+        </div>
+      </section>
+    </div>
+  </section>
+
+  <FinalCta title="Your schedule, kept on your own server" note={NO_CARD} />
+</Base>
+
+<script>
+  import "../../scripts/cron-healthcheck.ts";
+</script>
+
+<style>
+  .tool .cron-mono {
+    font-family: var(--mono);
+  }
+
+  .cron-fields {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 12px;
+    align-items: end;
+  }
+
+  .cron-fields label {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    color: var(--ink);
+    font-size: 14px;
+    line-height: 1.25;
+  }
+
+  .cron-fields span::first-letter {
+    text-transform: uppercase;
+  }
+
+  .cron-fields small {
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .cron-words {
+    margin-top: 12px;
+    color: var(--ink);
+    font: 400 21px/1.4 var(--serif);
+  }
+
+  .cron-words[data-tone="error"] {
+    color: var(--clay-ink);
+    font: 400 16px/1.5 var(--sans);
+  }
+
+  #cron-next-part {
+    margin-top: 24px;
+  }
+
+  .cron-next {
+    margin: 10px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .cron-next :global(li) {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 2px 16px;
+    padding: 10px 0;
+    border-top: 1px solid var(--rule);
+    color: var(--ink);
+    font-size: 16px;
+  }
+
+  .cron-next :global(li span) {
+    color: var(--muted);
+  }
+
+  @media (max-width: 520px) {
+    .cron-fields {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+</style>

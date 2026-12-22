@@ -7,6 +7,9 @@
 use weft_domain::{IdempotencyKeyError, IdempotencyScope, KEY_KEPT_FOR, base64url, check_idempotency_key};
 use weft_ports::{Clock, IdempotencyStore, IdempotencyStoreError, MessageAuth, Sealer, Taken};
 
+/// The status that says to ask again later, nothing of what was asked having run (decision 0184).
+const ASK_AGAIN: u16 = 429;
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum IdempotencyError {
     #[error("{0}")]
@@ -85,9 +88,9 @@ where
     }
 
     /// Records what the request that has `key` answered. An answer of the control plane's own failure (5xx) from one
-    /// that had not begun its write (`wrote`) gives the key back instead, so a retry runs. One that had may have
-    /// changed something, whatever it said of itself: its key stays in flight, as a request's does that was cut off,
-    /// and a retry is told to look first.
+    /// that had not begun its write (`wrote`) gives the key back instead, so a retry runs, and so does one that says to
+    /// ask again later (429). One that failed after it may have changed something, whatever it said of itself: its key
+    /// stays in flight, as a request's does that was cut off, and a retry is told to look first.
     pub async fn finish(
         &self,
         scope: &IdempotencyScope,
@@ -97,11 +100,10 @@ where
         wrote: bool,
     ) -> Result<(), IdempotencyError> {
         let scope = scope.as_str();
-        if status >= 500 {
-            if !wrote {
-                self.store.give_back(scope, key).await?;
-            }
-        } else {
+        let failed = status >= 500;
+        if !wrote && (failed || status == ASK_AGAIN) {
+            self.store.give_back(scope, key).await?;
+        } else if !failed {
             self.store.answer(scope, key, status, self.sealer.seal(body, &context(scope, key))).await?;
         }
         Ok(())

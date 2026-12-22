@@ -3,6 +3,7 @@
 //! a browser that already keeps it too.
 
 use axum::extract::{Extension, Path, State};
+use axum::response::Response;
 use axum::routing::{delete, get};
 use axum::{Json, Router};
 use weft_contracts::{ErrorCode, ShareLinkList, ShareLinkRecordView, ShareLinkRevoked};
@@ -11,6 +12,7 @@ use weft_domain::{Caller, ShareLinkRecord};
 use super::Team;
 use super::agent::unavailable;
 use super::failure::Failure;
+use crate::analytics::removal;
 use crate::state::{AppState, Stores};
 
 pub(super) fn routes<S: Stores>() -> Router<AppState<S>> {
@@ -49,7 +51,7 @@ async fn revoke<S: Stores>(
     Team(team): Team,
     Extension(caller): Extension<Caller>,
     Path((name, id)): Path<(String, String)>,
-) -> Result<Json<ShareLinkRevoked>, Failure> {
+) -> Result<Response, Failure> {
     let project = state.projects().get(&team, &name).await?;
     let revoked = state.share_links().revoke(&project.id, &id, &caller.named()).await.map_err(unavailable)?;
     let Some(revoked) = revoked else {
@@ -58,5 +60,5 @@ async fn revoke<S: Stores>(
             format!("{name} has no share link {id}: its links are listed by `weft share-links list {name}`"),
         ));
     };
-    Ok(Json(ShareLinkRevoked { link: view(&revoked.link), revoked_now: revoked.now }))
+    Ok(removal(revoked.now, ShareLinkRevoked { link: view(&revoked.link), revoked_now: revoked.now }))
 }

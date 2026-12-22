@@ -1,7 +1,7 @@
 # Contributing to Weft
 
-Thank you for helping. This page is the short version; [CLAUDE.md](CLAUDE.md) is the whole working guide, for
-people and coding agents alike.
+Thank you for helping. This page is the short version; [CLAUDE.md](CLAUDE.md) is the working guide,
+for people and coding agents alike, and [docs/working](docs/working) the whole of it.
 
 ## Before your first pull request
 
@@ -10,7 +10,7 @@ people and coding agents alike.
    request passes once that line is there. Members and collaborators of the repository need no line.
 2. **For anything bigger than a fix, open an issue first**, so we can agree on what changes for the user before
    you write code.
-3. **Install the tools** listed under "Working here" in CLAUDE.md (Rust from `rust-toolchain.toml`,
+3. **Install the tools** listed in [docs/working/commands.md](docs/working/commands.md) (Rust from `rust-toolchain.toml`,
    `cargo-nextest`, `cargo-deny`, `cargo-llvm-cov` with `rustup component add llvm-tools` for coverage; Node and pnpm
    for the web packages), then turn on the git hooks once:
    `git config core.hooksPath .githooks`.

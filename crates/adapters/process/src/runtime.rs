@@ -6,11 +6,11 @@
 //! for an upgrade does): then they keep serving, and the next runtime in the same `dir` takes them over from
 //! what it recorded (`<dir>/<id>.pid`: the process group and a fingerprint of what it was started as), once it
 //! has checked through `/proc` that each group is still its own. So does a runtime started after an agent that
-//! died. A process taken over is kept when it is started again the same way, and replaced when not.
+//! died. A process taken over is kept when it is started again the same way, and replaced when not. What a process
+//! printed goes when it is stopped, and what one left that no runtime takes over goes then.
 
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -20,9 +20,9 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use weft_domain::AppLimits;
+use weft_os::output::{self, tail};
+use weft_os::{Signal, signal_group};
 use weft_ports::{ProcessSpec, ProcessStatus, Runtime, RuntimeError, Usage};
-
-use crate::TAIL_BYTES;
 
 /// Set in every process's environment, so a leftover can be told apart from a stranger with the same pid.
 const MARK: &str = "WEFT_PROCESS";
@@ -70,6 +70,13 @@ impl ProcessRuntime {
 
     fn record(&self, id: &str) -> PathBuf {
         self.dir.join(format!("{id}.pid"))
+    }
+
+    /// Removes what is kept of a process that was stopped.
+    fn forget(&self, id: &str) {
+        for file in [self.record(id), self.log(id)] {
+            let _ = std::fs::remove_file(file);
+        }
     }
 
     fn spawn(&self, spec: &ProcessSpec) -> std::io::Result<Child> {
@@ -143,15 +150,15 @@ impl Runtime for ProcessRuntime {
         let earlier = self.taken().remove(id);
         if let Some(earlier) = earlier {
             stop_group(earlier.group, id);
-            let _ = std::fs::remove_file(self.record(id));
+            self.forget(id);
         }
         let Some(mut child) = self.table().remove(id) else { return Ok(()) };
         terminate(&mut child).map_err(|e| RuntimeError::Stop { id: id.to_owned(), reason: e.to_string() })?;
-        let _ = std::fs::remove_file(self.record(id));
+        self.forget(id);
         Ok(())
     }
 
-    fn processes(&self) -> Vec<(String, ProcessStatus)> {
+    fn processes(&self) -> Result<Vec<(String, ProcessStatus)>, RuntimeError> {
         let mut all: Vec<(String, ProcessStatus)> = self
             .table()
             .iter_mut()
@@ -177,7 +184,7 @@ impl Runtime for ProcessRuntime {
             all.push((id.clone(), status));
         }
         all.sort_by(|a, b| a.0.cmp(&b.0));
-        all
+        Ok(all)
     }
 
     fn output_tail(&self, id: &str) -> String {
@@ -207,7 +214,11 @@ impl Runtime for ProcessRuntime {
         if !self.known(id) {
             return (String::new(), from);
         }
-        crate::read_whole_lines(&self.log(id), from)
+        output::read(&self.log(id), from)
+    }
+
+    fn output_bytes(&self, id: &str) -> Option<u64> {
+        if self.known(id) { output::size(&self.log(id)) } else { None }
     }
 
     fn hand_over(&self) {
@@ -236,31 +247,16 @@ impl Drop for ProcessRuntime {
 
 /// `TERM` to the whole group, `KILL` after the grace period, then reaps the shell.
 fn terminate(child: &mut Child) -> std::io::Result<()> {
-    signal_group(child.id(), "TERM");
-    let started = Instant::now();
-    while child.try_wait()?.is_none() && started.elapsed() < GRACE {
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    signal_group(child.id(), Signal::TERM);
+    weft_os::wait_within(child, GRACE)?;
     // The shell may be gone while something it started is not: the group gets `KILL` either way.
-    signal_group(child.id(), "KILL");
-    if child.try_wait()?.is_none() {
-        child.kill()?;
-    }
-    child.wait()?;
+    signal_group(child.id(), Signal::KILL);
     Ok(())
 }
 
-/// Signals a process group with `kill`, which needs no `unsafe` code. A group that is already gone is fine.
-fn signal_group(group: u32, signal: &str) {
-    let _ = Command::new("kill")
-        .args([&format!("-{signal}"), "--", &format!("-{group}")])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
-}
-
 /// What an earlier runtime in `dir` recorded and left running, if each group is still its own; a record with
-/// no fingerprint (an older runtime's) is stopped, as are records whose group is gone or is a stranger's.
+/// no fingerprint (an older runtime's) is stopped, as are records whose group is gone or is a stranger's. The output
+/// of whatever is not taken over is removed: nothing reads it any more.
 fn take_over(dir: &Path) -> std::io::Result<BTreeMap<String, TakenOver>> {
     let mut taken = BTreeMap::new();
     for entry in std::fs::read_dir(dir)? {
@@ -277,22 +273,29 @@ fn take_over(dir: &Path) -> std::io::Result<BTreeMap<String, TakenOver>> {
                 taken.insert(id.to_owned(), TakenOver { group, fingerprint: fingerprint.to_owned() });
                 continue;
             }
-            (Some(group), None) if ours(group, id) => signal_group(group, "KILL"),
+            (Some(group), None) if ours(group, id) => signal_group(group, Signal::KILL),
             _ => {}
         }
         std::fs::remove_file(&path)?;
+    }
+    for entry in std::fs::read_dir(dir)?.flatten() {
+        let name = entry.file_name();
+        let of = name.to_str().and_then(|name| name.strip_suffix(".log"));
+        if of.is_some_and(|id| !taken.contains_key(id)) {
+            let _ = std::fs::remove_file(entry.path());
+        }
     }
     Ok(taken)
 }
 
 /// `TERM` to a group this runtime did not start, then `KILL` after the grace period.
 fn stop_group(group: u32, id: &str) {
-    signal_group(group, "TERM");
+    signal_group(group, Signal::TERM);
     let started = Instant::now();
     while ours(group, id) && started.elapsed() < GRACE {
         std::thread::sleep(Duration::from_millis(20));
     }
-    signal_group(group, "KILL");
+    signal_group(group, Signal::KILL);
 }
 
 /// What a process was started as (its command, folder and environment), as a hash that stays the same across
@@ -317,18 +320,6 @@ fn ours(pid: u32, id: &str) -> bool {
     let wanted = format!("{MARK}={id}");
     std::fs::read(format!("/proc/{pid}/environ"))
         .is_ok_and(|environ| environ.split(|b| *b == 0).any(|entry| entry == wanted.as_bytes()))
-}
-
-/// The end of a log, for a person to read.
-fn tail(path: &Path) -> String {
-    let Ok(mut file) = File::open(path) else { return String::new() };
-    let length = file.metadata().map_or(0, |m| m.len());
-    let start = length.saturating_sub(u64::try_from(TAIL_BYTES).unwrap_or(u64::MAX));
-    let mut bytes = Vec::new();
-    if file.seek(SeekFrom::Start(start)).and_then(|_| file.read_to_end(&mut bytes)).is_err() {
-        return String::new();
-    }
-    String::from_utf8_lossy(&bytes).trim().to_owned()
 }
 
 #[cfg(test)]

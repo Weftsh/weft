@@ -35,16 +35,20 @@ mod wall;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 use serde::Deserialize;
 use weft_domain::ImageConfig;
-use weft_os::PrivateDir;
+use weft_os::{PrivateDir, output_within};
 use weft_ports::{ImageBuild, ImageBuildError, ImageBuilder};
 
 use self::store::{Store, Stores};
 use self::wall::Behind;
 
 pub use nofile::{OPEN_FILES, raise as raise_open_files};
+
+/// How long a program that only answers whether it is here may take.
+const QUICK: Duration = Duration::from_secs(20);
 
 /// What buildah is given of the agent's environment: where its settings are, and how to reach a registry.
 const PASSED_THROUGH: [&str; 17] = [
@@ -98,7 +102,8 @@ impl Buildah {
 
     /// Whether buildah can be run here.
     pub fn available(&self) -> bool {
-        command_for(&self.program).arg("--version").output().is_ok_and(|out| out.status.success())
+        let asked = output_within(command_for(&self.program).arg("--version"), QUICK);
+        asked.is_ok_and(|out| out.status.success())
     }
 
     /// What buildah says when it is asked `args` of `store`, which takes no network, and whether it did as it was

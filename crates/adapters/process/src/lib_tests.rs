@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use weft_testkit::TempDir;
 
 use super::*;
@@ -163,7 +165,7 @@ fn stops_a_command_and_everything_it_started_at_its_time_limit() {
 #[test]
 fn keeps_only_the_end_of_a_long_output() {
     let outcome = run("seq 1 20000", Duration::from_secs(5));
-    assert!(outcome.output_tail.len() <= TAIL_BYTES);
+    assert!(outcome.output_tail.len() <= output::TAIL);
     assert!(outcome.output_tail.ends_with("20000"));
 }
 
@@ -228,19 +230,4 @@ fn runs_a_wrapper_in_its_place_but_names_the_command() {
     let outcome = ShellRunner.run(&spec).unwrap();
     assert_eq!(outcome.output_tail, "from the wrapper");
     assert_eq!(std::fs::read_to_string(&log).unwrap(), "$ npm run build\nfrom the wrapper\n");
-}
-
-#[test]
-fn reads_a_log_a_whole_line_at_a_time() {
-    let dir = TempDir::new("shell-read");
-    let log = dir.path().join("build.log");
-    std::fs::write(&log, "one\ntw").unwrap();
-    let (read, next) = read_whole_lines(&log, 0);
-    assert_eq!((read.as_str(), next), ("one\n", 4));
-    std::fs::write(&log, "one\ntwo\n").unwrap();
-    assert_eq!(read_whole_lines(&log, next), ("two\n".to_owned(), 8));
-    // Started again, shorter: read from its start.
-    std::fs::write(&log, "new\n").unwrap();
-    assert_eq!(read_whole_lines(&log, 8), ("new\n".to_owned(), 4));
-    assert_eq!(read_whole_lines(&dir.path().join("missing.log"), 3), (String::new(), 3));
 }

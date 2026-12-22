@@ -43,7 +43,7 @@ jobs:
     needs: [publish, build-macos]
     runs-on: ubuntu-latest
     steps:
-      - run: bash tools/release/extend-sums.sh dist key.pem 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      - run: true
   npm:
     needs: publish
     runs-on: ubuntu-latest
@@ -129,4 +129,70 @@ fn rejects_intel_mac_cli_builds() {
     // A negative guard line that only mentions the name is fine.
     let guard = format!("{GOOD}\n      - run: '! grep -F x86_64-apple-darwin dist/SHA256SUMS'\n");
     assert_eq!(release_problems("release.yml", &guard), Vec::new());
+}
+
+#[test]
+fn rejects_a_release_whose_files_are_replaced_once_it_is_out() {
+    // How the Mac build was first added: the sums every agent reads, deleted and uploaded again.
+    let was = r#"
+      - name: Attach the Apple Silicon CLI and the re-signed sums to the release
+        if: ${{ !inputs.rehearse }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Archive first, then the sums that name it (decision 0216).
+          gh release upload "v$VERSION" "dist/weft-cli-$VERSION-aarch64-apple-darwin.tar.gz" \
+            --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "v$VERSION" dist/SHA256SUMS dist/SHA256SUMS.sig \
+            --repo "$GITHUB_REPOSITORY" --clobber
+"#;
+    let found = release_problems("release.yml", &format!("{GOOD}{was}"));
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found.iter().all(|(_, p)| p.contains("under a name of its own")), "{found:?}");
+    let deleted = "      - run: gh release delete-asset v1.2.3 SHA256SUMS --yes\n";
+    assert_eq!(release_problems("heavy.yml", deleted).len(), 1, "in any workflow");
+    let added = was.replace(" --clobber", "");
+    assert_eq!(release_problems("release.yml", &format!("{GOOD}{added}")), Vec::new());
+}
+
+/// The Release workflow's own step, run on a Mac build that stands in for one.
+#[test]
+fn signs_the_mac_build_with_sums_that_name_it_alone() {
+    let text = include_str!("../../.github/workflows/release.yml");
+    let jobs = super::super::jobs(text);
+    let job = jobs.iter().find(|job| job.name == "publish-macos").unwrap();
+    let signs = |run: &&str| run.contains("pkeyutl -sign");
+    let step = job.steps.iter().filter_map(|step| step.run.as_deref()).find(signs).unwrap();
+
+    let root = std::env::temp_dir().join(format!("xtask-mac-sums-{}", std::process::id()));
+    let dist = root.join("dist");
+    std::fs::create_dir_all(&dist).unwrap();
+    std::fs::write(dist.join("weft-cli-9.9.9-aarch64-apple-darwin.tar.gz"), "a Mac's build").unwrap();
+    let bash = |script: &str, key: &str, public: &str| {
+        let out = std::process::Command::new("bash")
+            .args(["-eo", "pipefail", "-c", script])
+            .current_dir(&dist)
+            .env("VERSION", "9.9.9")
+            .env("WEFT_RELEASE_SIGNING_KEY", key)
+            .env("WEFT_RELEASE_PUBLIC_KEY", public)
+            .output()
+            .unwrap();
+        (out.status.success(), String::from_utf8(out.stdout).unwrap())
+    };
+    let key = bash("openssl genpkey -algorithm ed25519", "", "").1;
+    let public = "openssl pkey -pubout -outform DER <<< \"$WEFT_RELEASE_SIGNING_KEY\" | tail -c 32 | \
+                  od -An -tx1 | tr -d ' \\n'";
+    let public = bash(public, &key, "").1;
+    assert!(!bash(step, "", &public).0, "a release with no key to sign with stops");
+    assert!(!bash(step, &key, &"0".repeat(64)).0, "so does one whose agents were built with another key");
+    let (signed, said) = bash(step, &key, &public);
+    assert!(signed && said.contains("Verified Successfully"), "{said}");
+    let names: Vec<_> = std::fs::read_to_string(dist.join("SHA256SUMS.macos"))
+        .unwrap()
+        .lines()
+        .map(|line| line.split_once("  ").unwrap().1.to_owned())
+        .collect();
+    assert_eq!(names, ["weft-cli-9.9.9-aarch64-apple-darwin.tar.gz"]);
+    assert!(!dist.join("SHA256SUMS").exists(), "what the agents read is not its business");
+    std::fs::remove_dir_all(&root).unwrap();
 }

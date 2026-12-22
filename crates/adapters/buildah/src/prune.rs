@@ -15,12 +15,12 @@
 use std::cmp::Reverse;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use weft_os::PrivateDir;
+use weft_os::output_at_most;
+use weft_ports::LARGEST_REPO_FILE;
 
 use super::Buildah;
-use super::build::read_file;
 use super::index::Index;
 use super::store::{Held, Store, UNUSED_FOR};
 use super::wall::Behind;
@@ -155,7 +155,7 @@ impl Buildah {
     /// Removes `path` and all in it. What a build's steps made belongs to users the agent's stands in for, whose files
     /// only root of the namespace buildah makes may remove.
     fn remove(&self, path: &Path) {
-        if std::fs::remove_dir_all(path).is_ok() {
+        if weft_folders::remove(path).is_ok() {
             return;
         }
         let (program, entry) = Behind::entry(super::is_root(), &self.program);
@@ -181,28 +181,14 @@ fn leave_bases(store: &Store, alone: &Held) {
 }
 
 /// Runs `command` within `LIMIT`, answering whether it succeeded, and what it said where it did and why not where it did
-/// not. Its output goes to files of its own, so a prune that removes a great many images never fills a pipe and waits
-/// on it.
+/// not. It is stopped at the limit with everything it started.
 pub(crate) fn run(mut command: Command) -> Result<(bool, String), String> {
-    let scratch = PrivateDir::new("weft-buildah-prune").map_err(|e| e.to_string())?;
-    let (said, errors) = (scratch.join("said"), scratch.join("errors"));
-    let file = |path: &Path| std::fs::File::create(path).map_err(|e| e.to_string());
-    command.stdin(Stdio::null()).stdout(file(&said)?).stderr(file(&errors)?);
-    let mut child = command.spawn().map_err(|e| e.to_string())?;
-    let started = Instant::now();
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if started.elapsed() >= LIMIT => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(format!("took longer than {} seconds", LIMIT.as_secs()));
-            }
-            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
-            Err(e) => return Err(e.to_string()),
-        }
-    };
-    let printed = if status.success() { said } else { errors };
-    let printed = read_file(&printed).map_err(|why| format!("what it printed{why}"))?;
-    Ok((status.success(), String::from_utf8_lossy(&printed).trim().to_owned()))
+    let ended = output_at_most(command.stdin(Stdio::null()), LIMIT, LARGEST_REPO_FILE);
+    let out = ended.map_err(|e| e.to_string())?;
+    let printed = if out.status.success() { out.stdout } else { out.stderr };
+    if printed.len() as u64 > LARGEST_REPO_FILE {
+        let limit = LARGEST_REPO_FILE >> 20;
+        return Err(format!("what it printed is larger than {limit} MB, more than Weft reads"));
+    }
+    Ok((out.status.success(), String::from_utf8_lossy(&printed).trim().to_owned()))
 }

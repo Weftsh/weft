@@ -5,8 +5,8 @@ use std::future::Future;
 use std::collections::BTreeSet;
 
 use weft_domain::{
-    AgentReport, ConnectionKey, Placement, ProjectId, ServerConnection, ServerId, ServerLabel, ServerRecord,
-    Standing, TeamId, Timestamp,
+    AgentReport, ConnectionKey, NeedsPlan, Placement, ProjectId, ServerCap, ServerConnection, ServerId,
+    ServerLabel, ServerRecord, Standing, TeamId, Timestamp,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -25,7 +25,10 @@ pub enum ServerStoreError {
 /// - `list` returns a team's servers, sorted by id. `fleet` returns every team's servers that called in at
 ///   `since` or later and are not retired, sorted by id: what an agent rollout counts (decision 0069), and only the
 ///   operator's.
-/// - `connect` keeps a server connected over SSH but not installed yet (decision 0016), as its team's;
+/// - `connect` keeps a server connected over SSH but not installed yet (decision 0016), as its team's. With a `cap` it
+///   is a compare-and-set (`specs/tla/Allowance.tla`'s count and insert in one step): kept only while the team holds
+///   fewer servers than that, called in and not retired, connected, or reserved in its cloud accounts, each counted
+///   once, so servers added at once never pass it together; else it says why not.
 ///   `connections` lists a team's by id, and `connection` finds one of a team's; `disconnect` forgets one of a
 ///   team's, the key Weft made for it with it, and says whether there was one.
 /// - `pin_host_key` keeps the key the server presented on its first SSH connection, which every later
@@ -53,15 +56,7 @@ pub enum ServerStoreError {
 ///   on. A server with no record is not.
 /// - `team_of` says whose a server is: the team whose agent first called for it or that buried it, retired or not,
 ///   and `None` for one with no record. It reads that server's record alone.
-/// - `went_offline`, `failed` and `came_back` are compare-and-sets on what a server's team was last told of it
-///   (decisions 0074 and 0177, `specs/tla/ServerOffline.tla`), each judged as the store holds the server then, not
-///   as the caller read it. `went_offline` keeps the last call as `offline_since` only if the team was told nothing
-///   since it was last online, the server is not retired, and its agent last called at `cutoff` or before; it
-///   returns that last call. `failed`, asked by a failover whose move took, keeps `last`, the call its failure was
-///   judged by, as `offline_since` only if the team was told nothing and the server is not retired, whatever its
-///   agent has done since; it returns `last`. `came_back` clears `offline_since` only if it is kept and the agent
-///   has called after `cutoff` and after it; it returns what it was. Each returns `None` when it changed nothing,
-///   so of control planes looking at once one alone tells the team. An agent's call never changes it.
+/// - What a server's team was last told of it changes with the word that tells it: `TellsOfServers`.
 pub trait ServerStore: Send + Sync {
     fn seen(
         &self,
@@ -82,7 +77,8 @@ pub trait ServerStore: Send + Sync {
     fn connect(
         &self,
         connection: ServerConnection,
-    ) -> impl Future<Output = Result<(), ServerStoreError>> + Send;
+        cap: Option<ServerCap>,
+    ) -> impl Future<Output = Result<Result<(), NeedsPlan>, ServerStoreError>> + Send;
 
     fn connections(
         &self,
@@ -165,22 +161,4 @@ pub trait ServerStore: Send + Sync {
         &self,
         server: &ServerId,
     ) -> impl Future<Output = Result<Option<TeamId>, ServerStoreError>> + Send;
-
-    fn went_offline(
-        &self,
-        server: &ServerId,
-        cutoff: Timestamp,
-    ) -> impl Future<Output = Result<Option<Timestamp>, ServerStoreError>> + Send;
-
-    fn failed(
-        &self,
-        server: &ServerId,
-        last: Timestamp,
-    ) -> impl Future<Output = Result<Option<Timestamp>, ServerStoreError>> + Send;
-
-    fn came_back(
-        &self,
-        server: &ServerId,
-        cutoff: Timestamp,
-    ) -> impl Future<Output = Result<Option<Timestamp>, ServerStoreError>> + Send;
 }

@@ -7,6 +7,8 @@ use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
+use weft_os::{Signal, signal_group};
+
 /// How much of the end of what buildah printed a failure carries.
 const TAIL_BYTES: u64 = 4096;
 
@@ -60,13 +62,11 @@ fn wait(
             return Ok((Some(status), false));
         }
         if started.elapsed() >= timeout {
-            // `kill -KILL -<pgid>` stops buildah and every process it started, with no `unsafe` code.
-            let group = format!("-{}", child.id());
-            let killed = Command::new("kill").args(["-KILL", "--", &group]).status();
+            signal_group(child.id(), Signal::KILL);
             stop();
-            if !killed.is_ok_and(|status| status.success()) {
-                child.kill()?;
-            }
+            child.kill()?;
+            // Killed, so it ends.
+            // ast-grep-ignore: child-waited-on-without-a-limit
             child.wait()?;
             return Ok((None, true));
         }
@@ -80,7 +80,7 @@ fn tail(path: &Path, start: u64) -> String {
     let end = file.metadata().map_or(start, |m| m.len());
     let from = end.saturating_sub(TAIL_BYTES).max(start);
     let mut bytes = Vec::new();
-    if file.seek(SeekFrom::Start(from)).and_then(|_| file.read_to_end(&mut bytes)).is_err() {
+    if file.seek(SeekFrom::Start(from)).and_then(|_| file.take(TAIL_BYTES).read_to_end(&mut bytes)).is_err() {
         return String::new();
     }
     String::from_utf8_lossy(&bytes).trim().to_owned()

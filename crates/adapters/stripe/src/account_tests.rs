@@ -106,7 +106,7 @@ struct Account {
 
 async fn account() -> (Account, Made) {
     let key = key();
-    let api = Api::at(API, &key);
+    let api = Api::at(API, &key, "");
     let name = format!("Weft contract {}", random_hex(6));
     let product = text(&object(&api, Call::Post(&[("name", &name)]), "/v1/products"), "id");
     let tiers = [
@@ -122,19 +122,25 @@ async fn account() -> (Account, Made) {
         ("tiers[1][unit_amount]", "300"),
     ];
     let price = text(&object(&api, Call::Post(&tiers), "/v1/prices"), "id");
-    let made = Made { api: Api::at(API, &key), product, price: price.clone() };
-    (Account { stripe: Stripe::new(&key), api, price }, made)
+    let made = Made { api: Api::at(API, &key, ""), product, price: price.clone() };
+    (Account { stripe: Stripe::new(&key, &price), api, price }, made)
 }
 
 impl BillingProvider for Account {
     async fn price(&self, id: &str) -> Result<PriceTiers, BillingError> {
         self.stripe.price(id).await
     }
+    async fn takes_code(&self, code: &str) -> Result<(), BillingError> {
+        self.stripe.takes_code(code).await
+    }
     async fn start_checkout(&self, c: &NewCheckout) -> Result<CheckoutSession, BillingError> {
         self.stripe.start_checkout(c).await
     }
     async fn checkout(&self, id: &str) -> Result<CheckoutSession, BillingError> {
         self.stripe.checkout(id).await
+    }
+    async fn expire_checkout(&self, id: &str) -> Result<CheckoutSession, BillingError> {
+        self.stripe.expire_checkout(id).await
     }
     async fn subscription(&self, id: &str) -> Result<Subscription, BillingError> {
         self.stripe.subscription(id).await
@@ -148,8 +154,8 @@ impl BillingProvider for Account {
     async fn portal(&self, c: &str, r: &str) -> Result<String, BillingError> {
         self.stripe.portal(c, r).await
     }
-    async fn ensure_customer(&self, team: &TeamId, customer: Option<&str>) -> Result<String, BillingError> {
-        self.stripe.ensure_customer(team, customer).await
+    async fn make_customer(&self, team: &TeamId, gone: Option<&str>) -> Result<String, BillingError> {
+        self.stripe.make_customer(team, gone).await
     }
     async fn credit_balance(
         &self,
@@ -200,6 +206,10 @@ impl StripeHost for Account {
             60,
             || (object(&self.api, Call::Get(&[]), &path)["status"] == "past_due").then_some(()),
         );
+    }
+
+    fn delete_customer(&self, customer: &str) {
+        object(&self.api, Call::Delete, &format!("/v1/customers/{customer}"));
     }
 
     fn expire(&self, session: &str) {

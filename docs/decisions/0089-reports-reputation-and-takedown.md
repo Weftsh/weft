@@ -23,11 +23,11 @@ takedown does and how fast, and what a reputation check looks at?
   plane's names on its own domains (a production or preview name) or a custom domain a project has, which says which
   project it is about; any other address is refused, "That address is not served here", so a flood of reports can only
   be about real apps. Reports of one project for one reason while it is open are one report counted again, with when it
-  was last made, so a thousand reports of one page are one line for the operator.
+  was last made and what others said, so a thousand reports of one page are one entry for the operator.
 - **Takedown is the operator's, with the control plane's own token.** `weft abuse` (`abuse.list`, MCP `list_abuse`)
   shows the open reports, newest first, with the project and team each is about, and the projects taken down.
-  `weft abuse takedown <project> --reason "..."` (`abuse.takedown`) takes a project down, closing its open reports;
-  `weft abuse restore <project>` (`abuse.restore`) puts it back; `weft abuse dismiss <report>` (`abuse.dismiss`) closes a
+  `weft abuse takedown <address> --reason "..."` (`abuse.takedown`) takes a project down, closing its open reports;
+  `weft abuse restore <team>/<project>` (`abuse.restore`) puts it back; `weft abuse dismiss <report>` (`abuse.dismiss`) closes a
   report with nothing done. These are the operator's alone, as the agent rollout's kill switch is (decision 0069): a
   member's token is refused with exit 4. A self-hosted operator may use them too.
 - **A takedown removes the names within a minute and stops the app.** The zone is worked out from where apps run
@@ -39,6 +39,10 @@ takedown does and how fast, and what a reputation check looks at?
   dashboard's project page), and in its activity. A takedown is a fact the zone and the routing table are derived from,
   never a record removed once: a pass that read where apps run before the takedown may publish its names one last time,
   and the next pass takes them out again (`specs/tla/Takedown.tla`).
+  Changed 21 December 2026: its background jobs wait while it is down, with no attempt spent. They were still handed to
+  its server, whose router has no route for it and answered 404, so each job due in the first half hour or so had used
+  up its attempts and died before a mistaken takedown was restored. Restored, what came due meanwhile is delivered at
+  once.
 - **Reputation checks on new apps, in two parts.**
   - *Its name.* On a control plane open to sign-up, a project whose name joins a brand phishing pages copy (PayPal,
     Apple, Microsoft, Google, a bank, a wallet, a parcel carrier) with a word sign-in pages lure with (login, verify,
@@ -84,3 +88,23 @@ takedown does and how fast, and what a reputation check looks at?
   find it down and tell its team so, when they were told why already. It is checked again once it is put back.
 - Web Risk is billed per lookup above its free tier, to the operator's Google Cloud project: an operator with many
   apps pays for it, and can leave the key unset.
+
+## Changed 21 December 2026
+
+- **The operator says whose project they mean.** A name is a team's own since decision 0195, and a takedown by name alone
+  took the first project that had it: an honest team's `shop` could go down for another's. A takedown and a restore take the
+  address as a report gives it, a team and name (`team_acme/shop`), a project's id, or a name only one team has; a name
+  two teams have is refused, naming both.
+- **What later reporters say is kept.** A report counted on an open one threw its words away, so an owner who reported
+  their own app first, in words that say nothing, hid every victim's. The first five
+  after it are kept, whatever is sent later, and the latest five, each once. An owner who sends that many before a victim
+  writes, and as many after, still hides what the victim wrote, never that they reported: the count says so.
+- **A takedown and the reports outlive the project.** Deleting a project deleted both, so a team could make a taken down
+  app again under its name in a minute with nothing against it. A project taken down is not deleted until the operator puts
+  it back, and open reports of a deleted project stay, with the name it had, until the operator closes them.
+
+Changed 22 December 2026: the check's takedown, and putting a project back, are written with the word that tells the
+team, its entry and its alert, both or neither (`TellsOfTakedowns` in `crates/ports/src/tells.rs`,
+`TakedownMC.must-fail-split.cfg`). Told in a step after, a store that failed between the two left an app down whose team
+was never told why, since the next pass finds it down and says nothing. The check asks again about an app whose takedown
+failed at the next pass. The operator's own takedown is still told after it: asked again, it does both again.

@@ -21,18 +21,23 @@ impl Apps {
         self.held_back.lock().unwrap_or_else(PoisonError::into_inner).contains(key)
     }
 
-    /// The process ids of `key`'s processes the runtime has, and whether each runs.
-    fn processes_of(&self, key: &str) -> Vec<(String, bool)> {
-        let Some((project, revision)) = key.split_once('/') else { return Vec::new() };
+    /// The process ids of `key`'s processes that run. `None` when the runtime cannot tell, which is said of a move as
+    /// neither running nor stopped: it waits for one or the other.
+    fn running_of(&self, key: &str) -> Option<BTreeSet<String>> {
+        let Some((project, revision)) = key.split_once('/') else { return Some(BTreeSet::new()) };
         let prefix = format!("{project}.{revision}.");
-        let processes = self.runtime.processes().into_iter().filter(|(id, _)| id.starts_with(&prefix));
-        processes.map(|(id, status)| (id, status == ProcessStatus::Running)).collect()
+        let runs = |(id, status): (String, ProcessStatus)| {
+            (id.starts_with(&prefix) && status == ProcessStatus::Running).then_some(id)
+        };
+        Some(self.listed()?.into_iter().filter_map(runs).collect())
     }
 }
 
 impl Here for Apps {
     fn built(&self, key: &str) -> bool {
-        key.split_once('/').is_some_and(|(project, revision)| self.spec(project, revision).is_some())
+        // While its job runs, what goes with its build is still being kept.
+        !self.builds(key)
+            && key.split_once('/').is_some_and(|(project, revision)| self.spec(project, revision).is_some())
     }
 
     fn stopped(&self, key: &str) -> bool {
@@ -40,7 +45,11 @@ impl Here for Apps {
         let let_go = self.read_load().is_some_and(|load| !load.routed.contains(key));
         let_go
             && !self.listening().values().any(|(listening, _)| listening == key)
-            && self.processes_of(key).iter().all(|(_, running)| !running)
+            && self.running_of(key).is_some_and(|running| running.is_empty())
+    }
+
+    fn holding(&self, id: &str) -> bool {
+        self.read_load().is_some_and(|load| load.holding.contains(id))
     }
 
     fn running(&self, key: &str) -> bool {
@@ -52,8 +61,7 @@ impl Here for Apps {
         if spec.web().is_some() {
             return self.listening().values().any(|(listening, _)| listening == key);
         }
-        let running: BTreeSet<String> =
-            self.processes_of(key).into_iter().filter(|(_, running)| *running).map(|(id, _)| id).collect();
+        let Some(running) = self.running_of(key) else { return false };
         let wanted = wanted_processes([(project, revision, &spec)], |_, _| 1);
         // A static site has no process: it runs wherever its files are, which the router serves.
         wanted.iter().all(|process| running.contains(&process.id))

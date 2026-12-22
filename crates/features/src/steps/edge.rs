@@ -26,26 +26,28 @@ const WORKS: Says = Says { edge_ready: true, router_down: false, spreads: false 
 
 async fn call_in(world: &Weft, server: &str, memory_mb: u64, says: Says) {
     let hello = AgentHello {
-        server: server.to_owned(),
+        server: server.into(),
         version: Some("0.1.0".into()),
         memory_mb: Some(memory_mb),
         cpus: None,
         address: Some(core::net::IpAddr::from([198, 51, 100, u8::try_from(memory_mb / 1024).unwrap()])),
         folder: None,
-        missing: Vec::new(),
+        missing: Vec::new().into(),
         wait_seconds: None,
         routes: None,
         updates_itself: false,
         router_down: says.router_down,
         edge_ready: says.edge_ready,
         went_back: None,
-        moves: Vec::new(),
+        moves: Vec::new().into(),
         runs: false,
         builds_ahead: false,
         spreads: says.spreads,
         plain_processes: false,
         router_key: Some(router_key(memory_mb)),
         bucket_away: None,
+        router_version: None,
+        routes_unread: None,
     };
     agent_call(world, "POST", "/v1/agent/claim".to_owned(), Some(serde_json::to_value(hello).unwrap())).await;
 }
@@ -252,8 +254,8 @@ async fn drain(world: &mut Weft, memory_mb: u64) {
 /// its servers`.
 pub(super) async fn look_at_the_edge(world: &Weft) {
     let state = world.control_plane.as_ref().expect("the control plane is not running");
-    for (team, outcome) in weft_control_plane::edge::edge_every_team(state).await {
-        outcome.unwrap_or_else(|error| panic!("{team}'s edge: {error}"));
+    for (whose, outcome) in weft_control_plane::edge::edge_every_team(state).await {
+        outcome.unwrap_or_else(|error| panic!("{whose:?}'s edge: {error}"));
     }
 }
 
@@ -286,7 +288,10 @@ async fn routes_to(world: &mut Weft, address: String, memory_mb: u64) {
     let routed = floating.unwrap_or_else(|| panic!("the cloud holds no {address}")).routed_to;
     let state = world.control_plane.as_ref().expect("the control plane is not running");
     let made = state.clouds.servers(&TeamId::first()).await.unwrap();
-    let to = made.into_iter().find(|m| Some(&m.machine) == routed.as_ref()).map(|m| m.id.to_string());
+    let to = made
+        .into_iter()
+        .find(|m| m.machine.as_ref().map(|id| id.as_str()) == routed.as_deref())
+        .map(|m| m.id.to_string());
     assert_eq!(to, Some(of(world, memory_mb)), "{address} is routed to machine {routed:?}");
 }
 

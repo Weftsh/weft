@@ -1,12 +1,15 @@
 //! A repository's deploy files, as a build reads them: whatever a file holds, it reads or is refused with a message,
-//! and the routes it gives are compiled and walked as the router would walk them.
+//! and the routes it gives are compiled and walked as the router would walk them. What is said of it, a deploy's
+//! warnings and weft.sh's compatibility report, stays small whatever it holds: a file once had 149 MB said of 64 KB.
 
 use weft_adapter_config_dockerfile::Dockerfile;
 use weft_adapter_config_procfile::Procfile;
-use weft_adapter_config_vercel::{BuildOutputApi, PlatformJson, VercelJson};
+use weft_adapter_config_vercel::{
+    BuildOutputApi, FeatureNote, MOST_NOTES, PlatformJson, VercelJson, analyze,
+};
 use weft_adapter_fakes::MemoryFiles;
 use weft_adapter_frameworks::PackageJson;
-use weft_domain::{DeploySpec, RouteRequest, RouteTable};
+use weft_domain::{DeploySpec, MOST_WARNINGS, RouteRequest, RouteTable};
 use weft_ports::{ConfigSource, FrameworkDetector};
 
 /// Where each source reads its file, picked by the first byte; the rest is the file.
@@ -33,8 +36,26 @@ pub fn config_files(data: &[u8]) {
         }
     };
     if let Ok(Some(spec)) = spec {
+        assert!(spec.warnings.len() <= MOST_WARNINGS, "{} warnings", spec.warnings.len());
+        for warning in &spec.warnings {
+            assert!(short(&warning.key) && short(&warning.message), "a long warning: {warning:?}");
+        }
         walk(&spec);
     }
+    if path == "vercel.json"
+        && let Ok(document) = serde_json::from_slice(file)
+    {
+        let report = analyze(&document);
+        for notes in [&report.supported, &report.mapped, &report.warnings, &report.unsupported] {
+            assert!(notes.len() <= MOST_NOTES, "{} notes", notes.len());
+            assert!(notes.iter().all(|FeatureNote { path, message, .. }| short(path) && short(message)));
+        }
+    }
+}
+
+/// No longer than a path of two names, each shown to a length, or a sentence.
+fn short(said: &str) -> bool {
+    said.chars().count() <= 501
 }
 
 /// Every path through the spec's routes, with files at every other path, as the router resolves a request.

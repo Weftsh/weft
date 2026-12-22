@@ -2,6 +2,8 @@
 //! words and marks: a field counts whatever its visibility and however its line is laid out, and what a comment or a
 //! string says is no code.
 
+use crate::scan::strip_comments_preserving_newlines;
+
 /// Deserialisers that hold what they read to a length: each cuts text as `weft_domain::OneLine<N>` does. A field read
 /// by any other (`one_or_many`, say) is text of any length still.
 const CUTS: [&str; 2] = ["cut_to", "said_places"];
@@ -15,15 +17,22 @@ enum Token {
 }
 
 /// One field of a struct, by its name or its place, or an enum's variants under no name.
-pub(super) struct Field {
+pub(in crate::security) struct Field {
     pub(super) name: String,
     attributes: Vec<Token>,
     of: Vec<Token>,
+    /// For an enum's variants, whether one of them takes any word (`#[serde(other)]`).
+    takes_any_word: bool,
 }
 
 impl Field {
+    /// Whether it is an enum's variants, and a word that is none of them refuses the message it is in.
+    pub(in crate::security) fn refuses_a_new_word(&self) -> bool {
+        self.name.is_empty() && !self.takes_any_word
+    }
+
     /// Each word of its type, and of the types inside it.
-    pub(super) fn words(&self) -> impl Iterator<Item = &str> {
+    pub(in crate::security) fn words(&self) -> impl Iterator<Item = &str> {
         self.of.iter().filter_map(|token| match token {
             Token::Word(word) => Some(word.as_str()),
             _ => None,
@@ -31,7 +40,7 @@ impl Field {
     }
 
     /// Whether it is read from the wire at all.
-    pub(super) fn is_read(&self) -> bool {
+    pub(in crate::security) fn is_read(&self) -> bool {
         !self.attributes.iter().any(|token| is(token, "skip") || is(token, "skip_deserializing"))
     }
 
@@ -53,7 +62,7 @@ fn is(token: &Token, word: &str) -> bool {
 
 /// Each struct and enum `text` declares, with its fields. A tuple struct is left out unless it derives its
 /// `Deserialize`: one written by hand (`OneLine<N>`'s) holds what it reads in its own way.
-pub(super) fn declared(text: &str) -> Vec<(String, Vec<Field>)> {
+pub(in crate::security) fn declared(text: &str) -> Vec<(String, Vec<Field>)> {
     let tokens = tokens(text);
     let mut found = Vec::new();
     let mut attributes = Vec::new();
@@ -166,7 +175,7 @@ fn fields(inside: &[Token]) -> Vec<Field> {
             at += 1;
         }
         at += 1;
-        fields.push(Field { name, attributes, of });
+        fields.push(Field { name, attributes, of, takes_any_word: false });
     }
     fields
 }
@@ -174,28 +183,29 @@ fn fields(inside: &[Token]) -> Vec<Field> {
 /// An enum's variants as one field with no name: whatever text one of them carries, the enum is held whole.
 fn variants(inside: &[Token]) -> Field {
     let mut of = Vec::new();
+    let mut takes_any_word = false;
     let mut at = 0;
     while let Some(token) = inside.get(at) {
         if *token == Token::Mark('#') {
-            at = closing(inside, at + 1);
+            let end = closing(inside, at + 1);
+            let said = inside.get(at + 2..end).unwrap_or_default();
+            takes_any_word |= said.iter().any(|token| is(token, "other"));
+            at = end;
         } else {
             of.push(token.clone());
         }
         at += 1;
     }
-    Field { name: String::new(), attributes: Vec::new(), of }
+    Field { name: String::new(), attributes: Vec::new(), of, takes_any_word }
 }
 
 fn tokens(text: &str) -> Vec<Token> {
     let part_of_a_word = |c: char| c.is_alphanumeric() || c == '_';
     let mut tokens = Vec::new();
-    let mut rest = text;
+    let text = strip_comments_preserving_newlines(text);
+    let mut rest = text.as_str();
     while let Some(c) = rest.chars().next() {
-        if rest.starts_with("//") {
-            rest = rest.split_once('\n').map_or("", |(_, after)| after);
-        } else if let Some(inside) = rest.strip_prefix("/*") {
-            rest = past_comment(inside);
-        } else if let Some((said, after)) = quoted(rest) {
+        if let Some((said, after)) = quoted(rest) {
             tokens.push(Token::Text(said.to_owned()));
             rest = after;
         } else if part_of_a_word(c) {
@@ -212,28 +222,6 @@ fn tokens(text: &str) -> Vec<Token> {
         }
     }
     tokens
-}
-
-/// What follows a block comment, and those inside it, from just after it opens.
-fn past_comment(mut rest: &str) -> &str {
-    let mut depth = 1_usize;
-    while depth > 0 {
-        let close = rest.find("*/").unwrap_or(rest.len());
-        match rest.find("/*").filter(|open| *open < close) {
-            Some(open) => {
-                depth += 1;
-                rest = rest.get(open + 2..).unwrap_or_default();
-            }
-            None => {
-                depth -= 1;
-                rest = rest.get(close + 2..).unwrap_or_default();
-            }
-        }
-        if rest.is_empty() {
-            break;
-        }
-    }
-    rest
 }
 
 /// The string or character `rest` starts with, plain, of bytes or raw, and what follows it. A lifetime is neither.

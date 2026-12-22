@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use tracing::Span;
 use weft_domain::analytics::telemetry;
-use weft_domain::{Job, JobId, ServerId, Timestamp};
+use weft_domain::{Job, JobId, ProjectId, ServerId, Timestamp};
 use weft_ports::{JobQueue, JobQueueError};
 
 /// The queue `J`, every write to it traced.
@@ -40,15 +40,16 @@ impl<J: JobQueue + ?Sized> Traced<'_, J> {
         Ok(queued)
     }
 
-    /// The next job `eligible` takes, handed to `server` under a lease.
+    /// The next job of `projects` that `eligible` takes, handed to `server` under a lease.
     pub(crate) async fn claim(
         &self,
         server: &ServerId,
+        projects: &[ProjectId],
         now: Timestamp,
         lease: Duration,
         eligible: &(dyn Fn(&Job) -> bool + Sync),
     ) -> Result<Option<Job>, JobQueueError> {
-        let claimed = self.0.claim(server, now, lease, eligible).await?;
+        let claimed = self.0.claim(server, projects, now, lease, eligible).await?;
         if let Some(job) = &claimed {
             span(job)
                 .in_scope(|| tracing::info!(%server, attempt = job.lease.attempts, "handed to the server"));
@@ -76,6 +77,29 @@ impl<J: JobQueue + ?Sized> Traced<'_, J> {
             ended(job, now);
         }
         Ok(expired)
+    }
+
+    /// The builds that ended a while ago with something that follows from it still to be done.
+    pub(crate) async fn untold(&self, now: Timestamp) -> Result<Vec<Job>, JobQueueError> {
+        let untold = self.0.untold(now).await?;
+        for job in &untold {
+            span(job).in_scope(|| tracing::warn!("ended, and nobody was told: carrying it on"));
+        }
+        Ok(untold)
+    }
+
+    /// Queues a build that succeeded again, what it built never having been told, or fails it once it may be tried no
+    /// more.
+    pub(crate) async fn build_again(&self, id: &JobId, now: Timestamp) -> Result<Job, JobQueueError> {
+        let job = self.0.build_again(id, now).await?;
+        span(&job).in_scope(|| tracing::warn!("its server's report was lost, so nobody knows what it built"));
+        ended(&job, now);
+        Ok(job)
+    }
+
+    /// The job's deployment has ended with it, and its team is told.
+    pub(crate) async fn told(&self, id: &JobId) -> Result<(), JobQueueError> {
+        self.0.told(id).await
     }
 }
 

@@ -25,7 +25,8 @@ harder?
   connected account's choices; `clouds.sizes_for_token` lists them before connecting, with a token used for that call
   alone and never kept. A size is checked with the provider: one it does not offer in the region is refused, naming
   those it does, and nothing is kept or changed.
-- A change reads what a server costs again, so the account's cost a month at most follows the size.
+- A change reads what a server costs again, for the servers made after it. Those already made keep their price as they
+  keep their size, so the account's cost a month at most counts each at its own (decision 0073, changed 22 December 2026).
 
 ## Consequences
 

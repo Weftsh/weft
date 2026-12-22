@@ -21,6 +21,7 @@ fn server(team_id: &str, id: &str, takes_spreads: bool) -> ServerRecord {
         memory_mb: Some(4096),
         cpus: Some(2),
         address: None,
+        held: weft_domain::Held::default(),
         standing: Standing::Active,
         labels: ServerLabel::every(),
         updates_itself: false,
@@ -32,6 +33,7 @@ fn server(team_id: &str, id: &str, takes_spreads: bool) -> ServerRecord {
         router_key: None,
         offline_since: None,
         bucket_away: None,
+        router_version: None,
     }
 }
 

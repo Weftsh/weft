@@ -181,7 +181,7 @@ fn track<S: Stores>(
         ]),
         at: state.clock.now(),
     };
-    tokio::spawn(async move {
+    crate::loops::aside(async move {
         if let Err(error) = analytics.capture_boxed(vec![event]).await {
             eprintln!("{EVENT} tracking: {error}");
         }

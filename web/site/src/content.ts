@@ -25,6 +25,8 @@ export const SHARE_IMAGE = { path: "/og.png", width: 1200, height: 630 } as cons
 /** Where links point; each can be set at build time (see `config.ts`). */
 export const LINKS = {
   repo: "https://github.com/weftsh/weft",
+  /** Where a question for us is asked in the open: the repository publishes no address to write to. */
+  discussions: "https://github.com/weftsh/weft/discussions",
   /** PRD: "docs stay at /docs". */
   docs: "/docs",
   /** PRD: "a public changelog and roadmap" (decision 0110), kept in the repository. */
@@ -86,12 +88,11 @@ export const PAGES = {
   marketplace: MARKETPLACE_PAGE,
 } satisfies Record<string, Page>;
 
+/** The header's links: as many as fit on one row beside the button at 1280px. The footer and /docs link the rest. */
 export const NAV = [
   { label: "Pricing", href: PAGES.pricing.path },
   { label: "Marketplace", href: PAGES.marketplace.path },
   { label: "Move from Vercel", href: PAGES.move.path },
-  { label: "Starter", href: PAGES.starter.path },
-  { label: "Server hygiene", href: PAGES.hygiene.path },
   { label: "Tools", href: PAGES.tools.path },
   { label: "Docs", href: LINKS.docs },
   { label: "GitHub", href: LINKS.repo },
@@ -107,15 +108,7 @@ export const HOME = {
   headline: ["Vercel simplicity.", "On your own servers."],
   lead: "Push to GitHub, get a URL. Previews, rollbacks and autoscaling on servers you own: DigitalOcean, Hetzner, Vultr or anything with SSH.",
   priceLine: "Free to self-host · $5/month hosted · " + NO_CARD,
-  terminal: [
-    { text: "$ git push origin main", note: "", prompt: true },
-    { text: "✓ Detected Next.js", note: "vercel.json found" },
-    { text: "✓ Built on ash-1", note: "Hetzner · your account" },
-    { text: "✓ Assets cached", note: "your S3 bucket" },
-    { text: "✓ Preview protected", note: "GitHub · acme org" },
-  ],
-  terminalLive: "Live → https://acme-web.com",
-  terminalTitle: "One push, as your server sees it",
+  terminalTitle: "One push, as Weft reports it",
   /** The picture beside the headline: weft is the thread carried across the warp. */
   loom: {
     servers: ["ash-1", "oak-2", "elm-3", "yew-4"],
@@ -209,7 +202,7 @@ export const HOME = {
   faq: [
     {
       q: "Is it safe to give you SSH access?",
-      a: "We use SSH once to install. After that an agent on your server connects out to us, so no inbound ports stay open. Revoke our key any time. Server hygiene shows patch and host posture without Weft taking over security.",
+      a: "We use SSH once to install. After that an agent on your server connects out to us, so no inbound ports stay open. Revoke our key any time. Weft reads whether the server needs updates or a reboot and tells you; installing them stays with you.",
     },
     {
       q: "What happens if Weft goes away?",
@@ -250,7 +243,7 @@ export const PRICING = {
       name: "Hosted",
       price: "$5",
       unit: " /month",
-      badge: "Most popular",
+      badge: "",
       body: "Includes 2 servers. $3 a month for each extra server. We run the control plane.",
       features: [
         "Everything in Self-host",
@@ -263,18 +256,13 @@ export const PRICING = {
     {
       id: "teams",
       name: "Teams",
-      // No public Teams price (Weft lineup: per-product tiers by team size): said as it is, never an invented price.
-      price: "Email for pricing",
+      // No Teams price is decided and no address is published to ask at: said as it is, never an invented price.
+      price: "No price yet",
       unit: "",
       badge: "",
-      body: "For companies that need access control and audit trails across many projects.",
-      features: [
-        "Everything in Hosted",
-        "SAML, SCIM and audit logs",
-        "Bundle with the rest of Weft",
-        "Priority support",
-      ],
-      action: { label: "Talk to us", href: LINKS.repo, primary: false },
+      body: "For companies that need single sign-on. It is not built yet: tell us what you would need from it.",
+      features: ["Everything in Hosted, the activity log included", "Not built yet: SAML sign-in and SCIM"],
+      action: { label: "Ask on GitHub Discussions", href: LINKS.discussions, primary: false },
     },
   ],
   faqTitle: "Pricing questions",
@@ -303,7 +291,10 @@ export const MOVE = {
   steps: [
     { title: "Sign in with GitHub", body: "Pick the same repos you deploy on Vercel." },
     { title: "Connect a server or cloud", body: "Any server with SSH, or DigitalOcean, Hetzner or Vultr." },
-    { title: "Import from Vercel", body: "Paste a Vercel token. We copy env vars and domains." },
+    {
+      title: "Import from Vercel",
+      body: "Paste a Vercel token. Settings, domains and variables come across, and Weft lists what could not.",
+    },
     { title: "Switch DNS", body: "Test on a preview URL first, then point your domain when you're ready." },
   ],
   carriesTitle: "What carries over",
@@ -312,7 +303,12 @@ export const MOVE = {
     { from: "crons", on: "Become cron jobs on the same schedule", muted: false },
     { from: "Build settings and framework", on: "Work as written", muted: false },
     { from: "Preview deployments", on: "Every branch, protected with GitHub sign-in", muted: false },
-    { from: "Functions, middleware, image optimization", on: "Supported", muted: false },
+    { from: "Functions, middleware, image optimization", on: "Run on your own server", muted: false },
+    {
+      from: "Environment variables",
+      on: "Copied, except sensitive ones: Vercel never shows their values, so you set those again",
+      muted: false,
+    },
     {
       from: "regions, function memory",
       on: "Not needed: servers scale automatically. You'll see a note, not an error.",

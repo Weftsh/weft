@@ -1,14 +1,20 @@
 @browser
-Feature: weft.sh tools: savings calculator, vercel.json checker, VPS sizing, domain check, Dockerfile, badge
-  Micro-tools (WEF-62–64) live under /tools. Each calculator/generator calls keyless /api/tools/*
-  with source web-widget. Agents discover the APIs from /llms.txt. The badge is a static SVG.
+Feature: weft.sh tools: what each works out, for a person on its page and for an agent over its API
+  Micro-tools (WEF-62–64) live under /tools. API-backed calculators call keyless /api/tools/*
+  with source web-widget. The bill, compose, .env and cron tools have no API: what a visitor types into them never
+  leaves the browser. Agents discover the APIs from /llms.txt.
+  The badge is a static SVG.
 
   Scenario: The tools index lists every micro-tool and its API
     When a visitor opens "/tools"
     Then the page links to "/tools/vercel-calculator"
     And the page mentions "POST /api/tools/vercel-savings"
+    And the page links to "/tools/paas-bill-calculator"
     And the page links to "/tools/vercel-json-check"
     And the page mentions "POST /api/tools/vercel-json-check"
+    And the page links to "/tools/compose-to-weft"
+    And the page links to "/tools/env-linter"
+    And the page links to "/tools/cron-healthcheck"
     And the page links to "/tools/vps-size"
     And the page mentions "POST /api/tools/vps-size"
     And the page links to "/tools/domain-check"
@@ -17,6 +23,7 @@ Feature: weft.sh tools: savings calculator, vercel.json checker, VPS sizing, dom
     And the page mentions "POST /api/tools/nextjs-dockerfile"
     And the page links to "/tools/badge"
     And the page mentions "GET /badge.svg"
+    And 4 tools have no API and say "In your browser alone"
 
   Scenario: The calculator API returns a deterministic savings breakdown
     When an agent posts to "/api/tools/vercel-savings" with:
@@ -154,6 +161,97 @@ Feature: weft.sh tools: savings calculator, vercel.json checker, VPS sizing, dom
   Scenario: The badge page shows Markdown and HTML snippets
     When a visitor opens "/tools/badge" on a desktop
     Then the badge page shows the SVG and Markdown snippet
+    And every visible button uses Weft's button styles, not the browser default
+    And the page fits without scrolling sideways
+
+  Scenario: A month of the same apps is priced on four sides, a database on each of them
+    When a visitor prices 7 apps with "Postgres" and "Redis" on a desktop
+    Then every side of the bill pays for "Postgres" and "Redis"
+    And each side adds up to its total
+    And the page says when the prices were read and links to "Railway, Render, Heroku, DigitalOcean"
+    And every visible button uses Weft's button styles, not the browser default
+    And the page fits without scrolling sideways
+    When they open the same bill on a phone
+    Then every side of the bill pays for "Postgres" and "Redis"
+    And every visible button uses Weft's button styles, not the browser default
+    And the page fits without scrolling sideways
+
+  Scenario: The bill says so where Weft is not the cheaper one
+    When a visitor prices one small app with no database
+    Then the bill says Weft costs more than "Heroku"
+
+  Scenario: A compose file becomes projects, and what stays behind is said
+    When a visitor pastes into the compose converter on a desktop:
+      """
+      services:
+        shop:
+          build: .
+          command: gunicorn shop:app
+          ports: ["8000:8000"]
+          environment:
+            PORT: 8000
+            LOG_LEVEL: info
+            DATABASE_URL: postgres://shop:hunter2@db:5432/shop
+        db:
+          image: postgres:16
+      """
+    Then the commands in one paste are:
+      """
+      weft projects create shop --repo owner/repo --dockerfile Dockerfile.shop &&
+      weft env set shop LOG_LEVEL info &&
+      weft env set shop DATABASE_URL &&
+      weft deploy shop
+      """
+    And the file to commit starts the app with "gunicorn"
+    And "db" stays where it is
+    And every visible button uses Weft's button styles, not the browser default
+    And the page fits without scrolling sideways
+    When they paste the same file on a phone
+    Then "db" stays where it is
+    And every visible button uses Weft's button styles, not the browser default
+    And the page fits without scrolling sideways
+
+  Scenario: What a visitor types into a tool that works in the browser alone goes nowhere
+    When a visitor names the repository "acme/not-public" in the compose converter
+    Then the page's address keeps "acme/not-public" in its fragment alone
+    And no request carried "not-public"
+
+  Scenario: A paste far larger than any compose file is turned away before it is read
+    When a visitor pastes 5 MB into the compose converter
+    Then the compose converter says "compose files of up to 256 KB"
+
+  Scenario: A .env file is checked line by line, and no value it holds is written on a command line
+    When a visitor pastes into the .env checker on a desktop:
+      """
+      PORT=3000
+      DATABASE_URL=postgres://shop:hunter2@localhost:5432/shop
+      SESSION_SECRET=keyboard-cat
+      LOG_LEVEL=info
+      """
+    Then the .env checker says "Left out" of "PORT"
+    And the .env checker says "whatever machine the app runs on" of "DATABASE_URL"
+    And the .env checker says "12 characters long" of "SESSION_SECRET"
+    And its commands set "DATABASE_URL, SESSION_SECRET, LOG_LEVEL" and hold none of "PORT, hunter2, keyboard-cat"
+    And neither the page's address nor any request holds "hunter2"
+    And every visible button uses Weft's button styles, not the browser default
+    And the page fits without scrolling sideways
+    When they paste the same .env on a phone
+    Then the .env checker says "Left out" of "PORT"
+    And every visible button uses Weft's button styles, not the browser default
+    And the page fits without scrolling sideways
+
+  Scenario: A cron schedule is read back in words, with its next runs and the file that keeps it
+    When a visitor writes the schedule "30 6 * * 1-5" on a desktop
+    Then the schedule reads "At 06:30, Monday to Friday."
+    And its next 5 runs are at "06:30", from Monday to Friday
+    And its platform.json calls "/api/nightly" on "30 6 * * 1-5"
+    And the check asks "https://shop.example.com/health" for 200 within 5 seconds
+    And every visible button uses Weft's button styles, not the browser default
+    And the page fits without scrolling sideways
+    When they write the schedule "0 0 * * MON" there
+    Then the schedule is refused, naming "MON"
+    When they open the same schedule on a phone
+    Then the schedule is refused, naming "MON"
     And every visible button uses Weft's button styles, not the browser default
     And the page fits without scrolling sideways
 

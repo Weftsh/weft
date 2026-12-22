@@ -1,6 +1,8 @@
 //! What the CLI prints: short text for people, the API's own JSON for programs.
 
-use weft_contracts::{ApiError, LogLineView, MemberList, ServerConnected, ServerInstalled};
+use weft_contracts::{
+    ApiError, LogLineView, MemberAdded, MemberList, MemberView, ServerConnected, ServerInstalled,
+};
 
 use crate::Done;
 use crate::tables::{deployments, servers, table};
@@ -13,12 +15,20 @@ fn people(done: &Done) -> String {
         Done::LoggedOut(false) => "There was no token for this control plane to forget.".to_owned(),
         Done::WhoAmI(who, now) => match (&who.agent, &who.login) {
             (Some(agent), _) => crate::tokens::agent(who, agent, *now),
-            (None, Some(login)) => format!("{login} (a member of this team)"),
+            // Which team, where the control plane says: someone may be on several, and acts for the first they joined.
+            (None, Some(login)) => match &who.team {
+                Some(team) => format!("{login} (a member of the team {team})"),
+                None => format!("{login} (a member of this team)"),
+            },
             (None, None) => "the operator's token (WEFT_TOKEN)".to_owned(),
         },
         Done::TokenCreated(created, now) => crate::tokens::created(created, *now),
         Done::Tokens(list, now) => crate::tokens::listed(list, *now),
         Done::TokenRevoked(revoked) => crate::tokens::revoked(revoked),
+        Done::MemberAdded(MemberAdded { login, added, join_at: Some(at) }) => {
+            let asked = if *added { "is asked" } else { "has been asked, and has not said yes yet," };
+            format!("{login} {asked} onto your team: they are on it once they say yes at {at}")
+        }
         Done::MemberAdded(added) if added.added => {
             format!("Added {}: they can sign in with GitHub, use the API and open previews.", added.login)
         }
@@ -352,7 +362,11 @@ fn members(list: &MemberList) -> String {
     if list.members.is_empty() {
         return "No members yet. Add one by GitHub login with `weft members add <login>`.".to_owned();
     }
-    list.members.iter().map(|m| m.login.clone()).collect::<Vec<_>>().join("\n")
+    let shown = |member: &MemberView| match &member.invited_by {
+        Some(by) => format!("{} (asked by {by}, not on the team yet)", member.login),
+        None => member.login.clone(),
+    };
+    list.members.iter().map(shown).collect::<Vec<_>>().join("\n")
 }
 
 #[cfg(test)]
@@ -363,7 +377,7 @@ mod tests;
 fn deleted(gone: &weft_contracts::ProjectDeleted) -> String {
     let mut lines = vec![format!(
         "Deleted {}. Its deployments, variables and domains are gone, its apps stop within seconds, and its servers \
-         get their memory back.",
+         get their memory back. Builds, caches and files it kept in a bucket of the team's own stay there.",
         gone.name
     )];
     for domain in &gone.domains {

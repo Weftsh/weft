@@ -6,10 +6,16 @@
 //! - `:name` matches one segment; `:name?` an optional one; `:name*` zero or more; `:name+` one or more.
 //! - `:name(\\d+)` gives the parameter its own pattern; `(.*)` is an unnamed parameter, filled as `$1`.
 //! - Everything else is literal. `{...}` groups are not supported and are refused.
+//!
+//! It reads the canonical path, and what it says of a path is read in the canonical spelling too (`CanonicalPath`):
+//! `/caf%c3%a9` in a source is `/caf%C3%A9`.
 
 use std::collections::BTreeMap;
 
 use fancy_regex::Regex;
+
+use crate::canonical_path::{self, CanonicalPath};
+use crate::filled::Filled;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PatternError {
@@ -50,7 +56,8 @@ impl PathPattern {
         while let Some(c) = chars.next() {
             match c {
                 '\\' => {
-                    body.push_str(&fancy_regex::escape(&chars.next().map(String::from).unwrap_or_default()));
+                    let escaped = chars.next().map(String::from).unwrap_or_default();
+                    body.push_str(&fancy_regex::escape(&canonical_path::literal(&escaped)));
                 }
                 '{' | '}' => return Err(fail("`{...}` groups are not supported")),
                 ':' if chars.peek().is_some_and(|n| n.is_ascii_alphanumeric() || *n == '_') => {
@@ -72,7 +79,13 @@ impl PathPattern {
                     keys.push(Key::Unnamed);
                     push_param(&mut body, &pattern, chars.next_if(|m| matches!(m, '?' | '*' | '+')));
                 }
-                _ => body.push_str(&fancy_regex::escape(&c.to_string())),
+                _ => {
+                    let mut literal = String::from(c);
+                    while let Some(n) = chars.next_if(|n| !matches!(n, '\\' | '{' | '}' | ':' | '(')) {
+                        literal.push(n);
+                    }
+                    body.push_str(&fancy_regex::escape(&canonical_path::literal(&literal)));
+                }
             }
         }
         body.push('$');
@@ -103,13 +116,13 @@ impl PathPattern {
         })
     }
 
-    /// What `path` captured, or `None` if the pattern does not match it, or gives up on it (a pattern that
-    /// backtracks without end on a path a visitor chose stops after a million steps).
-    pub fn captures(&self, path: &str) -> Option<Captures> {
-        let found = self.regex.captures(path).ok().flatten()?;
+    /// What `path` captured, as the visitor wrote it, or `None` if the pattern does not match it, or gives up on it (a
+    /// pattern that backtracks without end on a path a visitor chose stops after a million steps).
+    pub fn captures(&self, path: &CanonicalPath) -> Option<Captures> {
+        let found = self.regex.captures(path.as_str()).ok().flatten()?;
         let mut captures = Captures::default();
         for (index, key) in self.keys.iter().enumerate() {
-            let value = found.get(index + 1).map_or("", |m| m.as_str()).to_owned();
+            let value = found.get(index + 1).map(|m| path.as_written(m.range())).unwrap_or_default();
             if let Key::Named(name) = key {
                 captures.named.insert(name.clone(), value.clone());
             }
@@ -152,6 +165,7 @@ fn push_param(body: &mut String, pattern: &str, modifier: Option<char>) {
     } else {
         ""
     };
+    let pattern = canonical_path::pattern(pattern);
     let repeated = format!("((?:{pattern})(?:{prefix}(?:{pattern}))*)");
     let piece = match modifier {
         Some('?') => format!("(?:{prefix}({pattern}))?"),
@@ -166,14 +180,13 @@ fn push_param(body: &mut String, pattern: &str, modifier: Option<char>) {
 /// so `https://api.example.com:8443/:path*` keeps its port. A modifier after a name (`:path*`) is dropped.
 #[must_use]
 pub fn fill(destination: &str, captures: &Captures) -> String {
-    fill_with(destination, captures, &[])
+    fill_with(destination, captures, &[]).into_text()
 }
 
 /// `fill`, with each `$NAME` of `env` (longest name first) replaced by its value as well (decision 0154), unless
 /// the route captured a name of its own that is the same: all in one pass, so what a value brings in is never read.
-#[must_use]
-pub fn fill_with(destination: &str, captures: &Captures, env: &[(String, String)]) -> String {
-    let mut out = String::with_capacity(destination.len());
+pub(crate) fn fill_with(destination: &str, captures: &Captures, env: &[(String, String)]) -> Filled {
+    let mut out = Filled::default();
     let mut chars = destination.char_indices().peekable();
     let is_name = |n: &(usize, char)| n.1.is_ascii_alphanumeric() || n.1 == '_';
     while let Some((at, c)) = chars.next() {
@@ -185,7 +198,7 @@ pub fn fill_with(destination: &str, captures: &Captures, env: &[(String, String)
             }
             match captures.named.get(&name) {
                 Some(value) => {
-                    out.push_str(value);
+                    out.push_asked(value);
                     // `*` and `+` mark a repeated name; a `?` starts the query, as when Vercel reads the
                     // destination as a URL, and marks the name optional only when nothing follows it.
                     chars.next_if(|(_, m)| matches!(m, '*' | '+'));
@@ -194,8 +207,8 @@ pub fn fill_with(destination: &str, captures: &Captures, env: &[(String, String)
                     }
                 }
                 None => {
-                    out.push(':');
-                    out.push_str(&name);
+                    out.push_own(":");
+                    out.push_own(&name);
                 }
             }
         } else if c == '$' && chars.peek().is_some_and(|(_, d)| d.is_ascii_digit()) {
@@ -208,17 +221,20 @@ pub fn fill_with(destination: &str, captures: &Captures, env: &[(String, String)
                 .ok()
                 .and_then(|n| n.checked_sub(1))
                 .and_then(|i| captures.positional.get(i));
-            out.push_str(value.map_or("", String::as_str));
+            out.push_asked(value.map_or("", String::as_str));
         } else if let Some((name, value)) =
             (c == '$').then(|| crate::route_env::variable(after, env)).flatten()
         {
-            out.push_str(captures.named.get(name).unwrap_or(value));
+            match captures.named.get(name) {
+                Some(captured) => out.push_asked(captured),
+                None => out.push_own(value),
+            }
             // A variable's name is ASCII, a byte a character.
             for _ in 0..name.len() {
                 chars.next();
             }
         } else {
-            out.push(c);
+            out.push_own(c.encode_utf8(&mut [0; 4]));
         }
     }
     out

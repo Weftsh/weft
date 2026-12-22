@@ -1,18 +1,22 @@
 //! What `weft deploy --folder` sends (decision 0096): the folder's files as a gzipped tar under `build/`. In a git
 //! checkout they are what `git add -A` would commit (the tracked files as they are on disk and the untracked ones git
 //! does not ignore); anywhere else, or where git would take nothing (a build's output it ignores), every file but
-//! `.git`, `node_modules`, `.weft` and `.env` files. Links are packed as links; anything that is not a file or a link
+//! `.git`, `node_modules`, `.weft` and `.env` files. A checkout git cannot read is refused, as nothing else knows what
+//! it ignores. Links are packed as links, and nothing is packed from behind one; anything that is not a file or a link
 //! is left out. A folder that packs to more than 100 MB is refused before anything is sent.
 
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::path::{Component, Path, PathBuf};
+use std::process::Stdio;
 
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use weft_contracts::{ApiError, ErrorCode};
 use weft_domain::upload::MOST_PACKED;
+
+use crate::git::git;
 
 /// Where the files are in the archive, as Weft packs a build (decision 0079).
 const BUILD: &str = "build";
@@ -37,9 +41,10 @@ fn pack_within(folder: &Path, most: u64) -> Result<Packed, ApiError> {
     if !found.is_dir() {
         return Err(invalid(format!("{} is not a folder", folder.display())));
     }
-    let files = match git_files(folder) {
+    let listed = git_files(folder)?.map(|listed| packable(folder, listed));
+    let files = match listed {
         Some(files) if !files.is_empty() => files,
-        _ => walk(folder).map_err(|error| unreadable(folder, &error))?,
+        _ => packable(folder, walk(folder).map_err(|error| unreadable(folder, &error))?),
     };
     if files.is_empty() {
         return Err(invalid(format!("there is nothing to deploy in {}", folder.display())));
@@ -56,25 +61,38 @@ fn pack_within(folder: &Path, most: u64) -> Result<Packed, ApiError> {
     Ok(Packed { archive: capped.bytes, files: files.len() })
 }
 
-/// What `git add -A` would commit in `folder`, by paths under it; none when it is not in a git checkout or git
-/// cannot be run.
-fn git_files(folder: &Path) -> Option<Vec<PathBuf>> {
-    let listed = Command::new("git")
-        .arg("-C")
-        .arg(folder)
+/// What `git add -A` would commit in `folder`, by paths under it, those gone from the disk among them; none outside a
+/// git checkout. In one, git has to answer: packing by another rule would send what `.gitignore` leaves out.
+fn git_files(folder: &Path) -> Result<Option<Vec<PathBuf>>, ApiError> {
+    let listed = git(folder)
         .args(["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
         .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()
-        .filter(|listed| listed.status.success())?;
-    let mut files: Vec<PathBuf> =
-        listed.stdout.split(|byte| *byte == 0).filter(|path| !path.is_empty()).map(path_of).collect();
-    files.sort();
-    files.dedup();
-    // A tracked file deleted on disk is listed still, and a submodule as its folder: neither is packed.
-    files.retain(|file| packable(&folder.join(file)));
-    Some(files)
+        .output();
+    let why = match listed {
+        Ok(listed) if listed.status.success() => {
+            let paths = listed.stdout.split(|byte| *byte == 0).filter(|path| !path.is_empty());
+            let mut files: Vec<PathBuf> = paths.map(path_of).collect();
+            files.sort();
+            files.dedup();
+            return Ok(Some(files));
+        }
+        Ok(refused) => String::from_utf8_lossy(&refused.stderr).trim().to_owned(),
+        Err(error) => format!("git did not run: {error}"),
+    };
+    if !in_a_checkout(folder) {
+        return Ok(None);
+    }
+    Err(invalid(format!(
+        "cannot pack {}: it is in a git checkout, and git could not say which files it ignores, which are not to be \
+         sent: {why}",
+        folder.display()
+    )))
+}
+
+/// Whether `folder`, or a folder above it, holds a `.git`: a repository, or the file that names a worktree's.
+fn in_a_checkout(folder: &Path) -> bool {
+    let whole = folder.canonicalize().unwrap_or_else(|_| folder.to_path_buf());
+    whole.ancestors().any(|above| std::fs::symlink_metadata(above.join(".git")).is_ok())
 }
 
 #[cfg(unix)]
@@ -87,9 +105,29 @@ fn path_of(bytes: &[u8]) -> PathBuf {
     PathBuf::from(String::from_utf8_lossy(bytes).into_owned())
 }
 
-/// A file or a link, never followed.
-fn packable(path: &Path) -> bool {
-    std::fs::symlink_metadata(path).is_ok_and(|found| found.is_file() || found.is_symlink())
+/// Of `files`, each a path under `folder`, the files and links that are there, none of them behind a link: a folder on
+/// the way that is one may lead anywhere on this machine, whatever git's index says was in it. A tracked file deleted on
+/// disk is not there, and a submodule is a folder: neither is packed.
+fn packable(folder: &Path, files: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut folders = HashMap::new();
+    let mut there = |file: &Path| {
+        file.components().all(|part| matches!(part, Component::Normal(_)))
+            && file.parent().is_some_and(|within| real_folder(folder, within, &mut folders))
+            && std::fs::symlink_metadata(folder.join(file)).is_ok_and(|it| it.is_file() || it.is_symlink())
+    };
+    files.into_iter().filter(|file| there(file)).collect()
+}
+
+/// Whether `inside` is a folder under `folder` with no link on the way; `known` holds those asked for before.
+fn real_folder(folder: &Path, inside: &Path, known: &mut HashMap<PathBuf, bool>) -> bool {
+    let Some(above) = inside.parent() else { return true };
+    if let Some(known) = known.get(inside) {
+        return *known;
+    }
+    let real = real_folder(folder, above, known)
+        && std::fs::symlink_metadata(folder.join(inside)).is_ok_and(|it| it.is_dir());
+    known.insert(inside.to_path_buf(), real);
+    real
 }
 
 /// Every file and link under `folder` but what `LEFT_OUT` and `.env` files name, by paths under it, in order.

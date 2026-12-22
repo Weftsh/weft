@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { connected, headroom, limited, made, money, most, providerName, scaled } from "./cloud-words.ts";
+import { connected, headroom, limited, made, mayLeaveServers, money, providerName, scaled } from "./cloud-words.ts";
 
 const hetzner = {
   provider: "hetzner",
@@ -12,6 +12,7 @@ const hetzner = {
   headroom: "room",
   price_cents: 451,
   currency: "EUR",
+  most_a_month: "€9.02",
 };
 
 test("says each change to a cloud account as the CLI does", () => {
@@ -20,12 +21,21 @@ test("says each change to a cloud account as the CLI does", () => {
     /^Connected hetzner in fsn1: Weft may run up to 2 servers there, about €9\.02 a month at most: €4\.51 each\./,
   );
   assert.equal(
-    limited({ ...hetzner, max_servers: 1 }),
+    limited({ ...hetzner, max_servers: 1, most_a_month: "€4.51" }),
     "hetzner may now run 1 server, about €4.51 a month at most: €4.51 each.",
   );
   assert.match(scaled(hetzner), /^Autoscaling is on in hetzner:/);
   assert.match(scaled({ ...hetzner, scaling: "dry-run" }), /^Autoscaling in hetzner is a dry run:/);
   assert.match(scaled({ ...hetzner, scaling: "off" }), /^Autoscaling is off in hetzner:/);
+});
+
+test("offers to leave servers behind only where the token does not see them", () => {
+  const held = { ...hetzner, servers: ["srv_1", "srv_2"] };
+  assert.equal(mayLeaveServers("conflict", "2", held), true);
+  assert.equal(mayLeaveServers("conflict", "3", undefined), true, "the edge address alone may be what is not seen");
+  assert.equal(mayLeaveServers("conflict", "1", held), false, "refused for its limit, below the servers it has");
+  assert.equal(mayLeaveServers("invalid_input", "2", held), false);
+  assert.equal(mayLeaveServers("unavailable", "2", held), false);
 });
 
 test("says where a new server is, and leaves out an address the provider did not give", () => {
@@ -43,10 +53,20 @@ test("writes prices as the CLI does, and says when the provider named none", () 
   assert.equal(money(2400, "USD"), "$24.00");
   assert.equal(money(5, "GBP"), "£0.05");
   assert.equal(money(699, "CHF"), "6.99 CHF");
-  assert.equal(most(hetzner, 4), "€18.04");
-  const unpriced = { ...hetzner, price_cents: undefined, currency: undefined };
-  assert.equal(most(unpriced), undefined);
+  const unpriced = { ...hetzner, price_cents: undefined, currency: undefined, most_a_month: undefined };
   assert.equal(limited(unpriced), "hetzner may now run up to 2 servers; hetzner did not say what one costs a month.");
+});
+
+test("says the most a month that the control plane worked out, whatever a new server costs", () => {
+  // One it runs is of a larger size, at €16.49: it is billed at that whatever the next one costs.
+  assert.equal(
+    limited({ ...hetzner, servers: ["srv_1"], most_a_month: "€21.00" }),
+    "hetzner may now run up to 2 servers, about €21.00 a month at most: €4.51 for each new one.",
+  );
+  assert.equal(
+    limited({ ...hetzner, servers: ["srv_1"], most_a_month: undefined }),
+    "hetzner may now run up to 2 servers, €4.51 a month for each new one; what those it runs cost is not known.",
+  );
 });
 
 test("says what happens next near and at the limit, and nothing with room to spare", () => {
