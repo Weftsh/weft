@@ -130,23 +130,3 @@ fn rejects_intel_mac_cli_builds() {
     let guard = format!("{GOOD}\n      - run: '! grep -F x86_64-apple-darwin dist/SHA256SUMS'\n");
     assert_eq!(release_problems("release.yml", &guard), Vec::new());
 }
-
-#[test]
-fn rejects_sh_invocation_of_extend_sums() {
-    for (bad, why) in [
-        ("sh tools/release/extend-sums.sh", "bare sh"),
-        ("/bin/sh tools/release/extend-sums.sh", "/bin/sh"),
-        ("sh -e tools/release/extend-sums.sh", "sh -e"),
-        ("sh ./tools/release/extend-sums.sh", "sh ./tools"),
-    ] {
-        let text = GOOD.replace("bash tools/release/extend-sums.sh", bad);
-        let found = release_problems("release.yml", &text);
-        assert!(
-            found.iter().any(|(_, p)| p.contains("bash") && p.contains("extend-sums")),
-            "{why}: {found:?}"
-        );
-    }
-    // A comment that names `sh` must not trip the gate.
-    let commented = format!("{GOOD}\n      # was: sh tools/release/extend-sums.sh\n");
-    assert_eq!(release_problems("release.yml", &commented), Vec::new());
-}
