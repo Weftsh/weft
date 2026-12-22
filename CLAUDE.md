@@ -649,6 +649,10 @@ down gets paid for again.
   step that fails a server holds its router's port before the router stops (`fails` in `steps/failover.rs`, each router
   a `shared_listener`). Found by running the feature beside a script holding 13,900 listeners on `127.0.0.1:0` that
   answer 404, nearly every odd ephemeral port (port 0 hands out odd ones): it failed every run, and passes with the hold.
+- A features scenario failed once on CI, "srv_2's router cannot listen at 127.0.0.2: Address already in use": a pool's
+  routers share one port, each at an address of its own, and the kernel had picked it as free at srv_1's, 127.0.0.1. The
+  router's own tests, run beside it, bind their visitors to 127.0.0.2 on port 0, and such a port stays taken at that address
+  alone, for a minute after the visitor left too. The pool's port comes from `weft_testkit::free_port`, below that range.
 - A features scenario under load had a function answer 502 "This app is not answering" between two answered requests,
   the router logging "connection closed before message completed": its pool handed the request a connection the app
   (Node, which closes one idle five seconds) closed as it arrived. A bodyless request whose method may be repeated is
