@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use tokio::sync::watch;
-use weft_domain::TeamId;
+use weft_domain::{Listening, TeamId};
 use weft_ports::{ChangeFeed, ChangeFeedError, Heard};
 
 /// The change feed as the control plane holds it: whichever adapter, behind one object-safe trait.
@@ -74,7 +74,7 @@ impl Counters {
     }
 }
 
-/// What a held claim waits on, and how a change is made known.
+/// What a held claim waits on, how a change is made known, and since when claims are heard here.
 #[derive(Clone, Default)]
 pub struct Changes {
     counters: Arc<Counters>,
@@ -82,6 +82,8 @@ pub struct Changes {
     feed: Option<Arc<dyn Announce>>,
     /// Set as the control plane stops: held claims are answered, so they do not hold up the shutdown.
     closing: Arc<AtomicBool>,
+    /// When the claims this control plane hears began: how long it was there to be called (decision 0069).
+    pub(crate) listening: Arc<Mutex<Listening>>,
 }
 
 impl std::fmt::Debug for Changes {
@@ -103,7 +105,7 @@ impl Changes {
             }
         }))
         .await?;
-        Ok(Self { counters, feed: Some(feed), closing: Arc::default() })
+        Ok(Self { counters, feed: Some(feed), closing: Arc::default(), listening: Arc::default() })
     }
 
     /// A team's counter, to wait on. Subscribe before reading what the wait is about.

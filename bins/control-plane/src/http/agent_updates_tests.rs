@@ -42,10 +42,10 @@ async fn tells_nothing_to_an_agent_that_cannot_update_itself_or_says_no_version(
     let unnamed = claim(&app, json!({"server": "srv_2", "updates_itself": true})).await;
     assert_eq!(unnamed.get("update"), None, "{unnamed}");
     let (_, view) = call(&app, Method::GET, "/v1/agents/rollout", None, Some(TOKEN)).await;
-    assert_eq!(
-        view["cannot_update"],
-        json!([{"server": "srv_1", "team": "team_default", "version": "1.3.0"}])
-    );
+    // Nothing waits for either to take the release, so the operator is told of both: installed again, they move.
+    let stuck =
+        |server: &str, version: &str| json!({"server": server, "team": "team_default", "version": version});
+    assert_eq!(view["cannot_update"], json!([stuck("srv_1", "1.3.0"), stuck("srv_2", "unknown")]));
     assert_eq!(view.get("stage"), None, "nothing has moved: {view}");
 }
 

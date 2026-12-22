@@ -23,7 +23,7 @@ struct Body {
     read: fn(Value) -> Option<Value>,
 }
 
-fn body<T: Serialize + DeserializeOwned>(route: (Method, &'static str), said: T) -> Body {
+fn body<T: Serialize + DeserializeOwned>(route: (Method, &'static str), said: &T) -> Body {
     let read = |body: Value| serde_json::from_value::<T>(body).ok().map(|read| json!(read));
     Body { route, said: json!(said), read }
 }
@@ -144,34 +144,34 @@ fn bodies() -> Vec<Body> {
     let one = |line| Batch::split([line]).remove(0);
     let post = |path| (Method::Post, path);
     vec![
-        body(post("/v1/agent/claim"), hello()),
-        body(post("/v1/agent/jobs/{id}/renew"), hello()),
-        body(post("/v1/agent/jobs/{id}/report"), report()),
+        body(post("/v1/agent/claim"), &hello()),
+        body(post("/v1/agent/jobs/{id}/renew"), &hello()),
+        body(post("/v1/agent/jobs/{id}/report"), &report()),
         body(
             post("/v1/agent/deliveries/claim"),
-            DeliveryClaim { server: "srv_a".into(), most: 8, wait_seconds: Some(1) },
+            &DeliveryClaim { server: "srv_a".into(), most: 8, wait_seconds: Some(1) },
         ),
         body(
             post("/v1/agent/deliveries/{id}/report"),
-            DeliveryReport { server: "srv_a".into(), attempt: 1, status: Some(500), why: Some("no".into()) },
+            &DeliveryReport { server: "srv_a".into(), attempt: 1, status: Some(500), why: Some("no".into()) },
         ),
-        body(post("/v1/agent/logs"), LogBatch { server: "srv_a".into(), lines: one(line) }),
+        body(post("/v1/agent/logs"), &LogBatch { server: "srv_a".into(), lines: one(line) }),
         body(
             post("/v1/agent/metrics"),
-            MetricBatch { server: "srv_a".into(), minutes: Batch::split([minute]).remove(0) },
+            &MetricBatch { server: "srv_a".into(), minutes: Batch::split([minute]).remove(0) },
         ),
         body(
             post("/v1/agent/disk"),
-            DiskReport { server: "srv_a".into(), apps: Batch::split([wrote]).remove(0) },
+            &DiskReport { server: "srv_a".into(), apps: Batch::split([wrote]).remove(0) },
         ),
-        body(HYGIENE_ROUTE, hygiene()),
+        body(HYGIENE_ROUTE, &hygiene()),
         body(
             app_states::APPS_ROUTE,
-            AppsReport { server: "srv_a".into(), apps: vec![app].into(), tls: certificates() },
+            &AppsReport { server: "srv_a".into(), apps: vec![app].into(), tls: certificates() },
         ),
-        body(post("/v1/agent/smoke-tests"), smoke),
-        body(challenges::KEEP_ROUTE, challenge()),
-        body(challenges::TAKE_BACK_ROUTE, challenge()),
+        body(post("/v1/agent/smoke-tests"), &smoke),
+        body(challenges::KEEP_ROUTE, &challenge()),
+        body(challenges::TAKE_BACK_ROUTE, &challenge()),
     ]
 }
 
@@ -186,7 +186,7 @@ fn places(of: &Value, wanted: fn(&Value) -> bool) -> Vec<String> {
         match value {
             Value::Object(fields) => left.extend(fields.iter().map(|(name, v)| (format!("{at}/{name}"), v))),
             Value::Array(items) => {
-                left.extend(items.iter().enumerate().map(|(n, v)| (format!("{at}/{n}"), v)))
+                left.extend(items.iter().enumerate().map(|(n, v)| (format!("{at}/{n}"), v)));
             }
             _ => {}
         }
