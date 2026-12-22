@@ -25,11 +25,12 @@ One day's work on this repository, 17,010 calls of the model, counted from its t
   few words a crate; `cargo xtask map` prints it in full.
 - `cargo xtask check` refuses `CLAUDE.md` over that size or sending its reader to a file that is not there, an agent in
   `.claude/agents/` with every tool or a long brief, and a decision from this one on over 4,000 bytes.
-- `.claude/agents/` has the three this repository needs, each with two to four tools: `fix`, `review` and `walk`.
+- `.claude/agents/` has three that begin small, each with two to four tools, for where one fits: `fix`, `review` and `walk`.
 - `.claude/settings.json`: what a command prints is cut at 10,000 characters, the rest kept in a file to search (27% of
-  what tools printed was past that); a session is compacted at 200,000 tokens; workflows start small.
-- How to work is in `CLAUDE.md`, "Spending few tokens": one small pull request at a time, one review on its diff, CI
-  compiles, and nothing waits inside an agent.
+  what tools printed was past that), seen to work, as were the agents' own `model` and `tools`. `autoCompactWindow` (200,000
+  tokens) and `workflowSizeGuideline` (small) are set as documented, and nobody has seen them take effect yet.
+- How to work is in `CLAUDE.md`, "Spending few tokens": one small pull request at a time, its diff read once and then
+  what came after, the gates run in the background before a push, and nothing waits inside an agent.
 
 ## What it does not do
 
