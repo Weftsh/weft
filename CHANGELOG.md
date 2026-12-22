@@ -53,7 +53,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   in full still earns their referrer a free month, one who paid $1 with a code earns them $1. The dashboard's Referrals
   tab and `weft referrals` say what was earned in dollars.
 - A team can pay again when Stripe no longer has the customer or the plan kept of it (deleted in Stripe's dashboard, or
-  an operator who moved from test keys to live ones). Before, every try was refused.
+  an operator who moved from test keys to live ones), once its plan is off. Before, every try was refused.
 - One app at a time is free without a card, and that is now held to however the deploys arrive: of several asked for before any is live
   (a push to a repository three projects build), the first to go live is the free one, and the others end saying they
   need a card, in `weft deployments` and the activity log. Deleting that app makes room for another, as before.
