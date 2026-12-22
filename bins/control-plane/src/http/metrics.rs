@@ -48,8 +48,8 @@ pub(super) async fn get<S: Stores>(
 
 /// Keeps an agent's minutes, grouped by project, each as from the server the agent runs on. Minutes of a
 /// project that is not its team's (decision 0041), or of a revision that is not one of the project's
-/// deployments, are not kept, so an agent cannot fill the store with made-up rows; the answer counts the
-/// minutes that were.
+/// deployments, or whose time is not of the last day by this clock, are not kept, so an agent cannot fill the store with
+/// made-up rows nor have true ones forgotten; the answer counts the minutes that were.
 pub(super) async fn record<S: Stores>(
     State(state): State<AppState<S>>,
     Extension(agent): Extension<AgentCaller>,
@@ -76,8 +76,7 @@ pub(super) async fn record<S: Stores>(
         };
         let known = known_deployments(&state, &project, rows.iter().map(|row| row.revision.as_str())).await?;
         let rows: Vec<MetricRow> = rows.into_iter().filter(|row| known.contains(&row.revision)).collect();
-        kept += rows.len();
-        metrics.record(&project, rows).await?;
+        kept += metrics.record(&project, rows, state.clock.now()).await?;
     }
     Ok(Json(serde_json::json!({ "kept": kept })))
 }

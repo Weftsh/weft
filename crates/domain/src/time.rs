@@ -2,6 +2,9 @@
 
 use std::time::Duration;
 
+/// How far a server's clock may be ahead of the control plane's and be believed.
+pub const CLOCK_AHEAD: Duration = Duration::from_secs(5 * 60);
+
 /// Milliseconds since the Unix epoch, and a plain number of them on the wire.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, serde::Serialize, serde::Deserialize,
@@ -33,6 +36,12 @@ impl Timestamp {
     /// How long after `earlier` this is; zero if `earlier` is later.
     pub fn since(self, earlier: Self) -> Duration {
         Duration::from_millis(self.0.saturating_sub(earlier.0))
+    }
+
+    /// When something a server reports at `now` happened, by the `millis` its own clock said: taken at its word up to
+    /// `CLOCK_AHEAD` ahead, and `now` past that, since nothing it reports has yet to happen.
+    pub fn told(millis: u64, now: Self) -> Self {
+        if millis > now.plus(CLOCK_AHEAD).0 { now } else { Self(millis) }
     }
 
     /// `2026-12-02T14:03:05.123Z`: ISO 8601 in UTC, to the millisecond (the proleptic Gregorian calendar).
@@ -67,6 +76,19 @@ mod tests {
         assert_eq!(t.since(Timestamp::from_millis(4_000)), Duration::ZERO);
         assert_eq!(t.minus(Duration::from_millis(400)).as_millis(), 600);
         assert_eq!(t.minus(Duration::from_secs(2)).as_millis(), 0);
+    }
+
+    #[test]
+    fn believes_a_servers_clock_a_few_minutes_ahead_and_no_further() {
+        let now = Timestamp::from_millis(1_796_220_185_123);
+        let told = |ms| Timestamp::told(ms, now);
+        let ahead = now.plus(CLOCK_AHEAD);
+        assert_eq!((told(ahead.as_millis()), told(ahead.as_millis() + 1)), (ahead, now));
+        assert_eq!(
+            (told(u64::MAX), told(0)),
+            (now, Timestamp::from_millis(0)),
+            "a line may be told of long after"
+        );
     }
 
     #[test]

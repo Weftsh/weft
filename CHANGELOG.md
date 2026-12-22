@@ -114,6 +114,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   control plane refuses, with a line in the project's logs that says so; the server's whole log still has it.
 - What a server says is held to what is kept of it: an id, a reason or a warning past its length is cut, and a list past
   its length is read as far as it goes. A server's whole log still keeps every line whole.
+- A server whose clock is wrong no longer wipes its project's metrics: what is kept is judged by the control plane's
+  clock. A minute that has not come yet, or is more than a day old, is not kept, and a log line from the future is dated
+  when it arrives. The dashboard's logs page opens whatever time a line has.
 
 ## 0.1.9 (2026-12-21)
 

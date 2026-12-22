@@ -118,7 +118,9 @@ pub use logs::{
 };
 pub use mailer::{Mailer, MailerError};
 pub use marketplace::{MarketplaceStore, MarketplaceStoreError};
-pub use metrics::{KEPT_METRIC_MINUTES, MINUTE_MS, MetricRow, MetricStore, MetricStoreError};
+pub use metrics::{
+    KEPT_METRIC_MINUTES, MINUTE_MS, MetricRow, MetricStore, MetricStoreError, kept_metric_minutes,
+};
 pub use moves::MoveStore;
 pub use networks::{NetworkStore, NetworkStoreError};
 pub use object_store::{ObjectStore, StoreError, StoreOperation};

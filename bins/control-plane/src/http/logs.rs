@@ -87,12 +87,12 @@ pub(super) async fn record<S: Stores>(
             text: line.text.into(),
         });
     }
-    let ours = state.projects().list(&agent.team).await?;
+    let (ours, now) = (state.projects().list(&agent.team).await?, state.clock.now());
     for (project, lines) in by_project {
         let project = ProjectId::parse(&project).ok().filter(|id| ours.iter().any(|p| p.id == *id));
         if let Some(project) = project {
             count += lines.len();
-            state.logs().record(&project, lines).await?;
+            state.logs().record(&project, lines, now).await?;
         }
     }
     Ok(Json(serde_json::json!({ "kept": count })))

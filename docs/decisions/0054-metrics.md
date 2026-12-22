@@ -46,8 +46,10 @@ does the control plane keep?
   stacked by how they were answered over the slowest answers' p95, on one time axis (two charts, never two
   scales on one), and every minute in a table, over the last hour, six hours or day (60, 72 or 96 bars), read
   again every 20 seconds. Its colours are checked for colour-blind separation and contrast in both themes.
-- **Kept a day**: rows older than 24 hours before the project's newest are deleted as new ones are written
-  (`KEPT_METRIC_MINUTES`).
+- **Kept a day**: rows older than 24 hours by the control plane's clock are deleted as new ones are written
+  (`KEPT_METRIC_MINUTES`), with any dated more than five minutes ahead of it, which are not taken either.
+  (Changed 21 December 2026: it was 24 hours before the project's newest minute, whose time a server says, so one
+  minute dated a year ahead deleted the project's and every true one that followed.)
 
 ## Why
 

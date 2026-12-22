@@ -8,7 +8,7 @@
 use std::path::Path;
 
 /// What a dashboard page may not contain, and what to use instead.
-const DASHBOARD_FORBIDDEN: [(&str, &str); 8] = [
+const DASHBOARD_FORBIDDEN: [(&str, &str); 9] = [
     ("<button", "use `Button` from @weft/ui"),
     ("<input", "use `TextField` (or another control) from @weft/ui"),
     ("<select", "use a control from @weft/ui"),
@@ -16,6 +16,10 @@ const DASHBOARD_FORBIDDEN: [(&str, &str); 8] = [
     ("<dialog", "use `Confirm` from @weft/ui"),
     ("fetch(", "call the API with `call` from @weft/sdk"),
     ("/v1/", "call the API with `call` from @weft/sdk (sign-in and sign-out paths are in it too)"),
+    (
+        ".toISOString(",
+        "use `iso` from when.ts: toISOString throws for a time no Date holds, and the page draws nothing",
+    ),
     ("@ui-sdk/", "import controls from @weft/ui, which alone wraps the UI SDK"),
 ];
 
@@ -26,6 +30,9 @@ const READS_THE_ADDRESS: [&str; 5] =
 /// Where it is read and checked, and where links are written.
 const ADDRESS_HOMES: [&str; 3] =
     ["web/dashboard/src/asked.ts", "web/dashboard/src/use-asked.ts", "web/dashboard/src/links.ts"];
+
+/// Where a time is written, the one place that may call `toISOString`.
+const WHEN: &str = "web/dashboard/src/when.ts";
 
 const PAGES: [&str; 2] = ["web/dashboard/app/", "web/dashboard/src/"];
 
@@ -41,8 +48,10 @@ pub(crate) fn violations(root: &Path, files: &[String]) -> Vec<String> {
         for (number, line) in text.lines().enumerate() {
             let code = without_comment(line);
             // Outside the dashboard's pages, only the UI SDK's import is refused (the last rule).
-            let rules = if page { &DASHBOARD_FORBIDDEN[..] } else { &DASHBOARD_FORBIDDEN[7..] };
-            for (needle, instead) in rules.iter().filter(|(needle, _)| appears(code, needle)) {
+            let rules = if page { &DASHBOARD_FORBIDDEN[..] } else { &DASHBOARD_FORBIDDEN[8..] };
+            let refused =
+                |needle: &str| !(file == WHEN && needle == ".toISOString(") && appears(code, needle);
+            for (needle, instead) in rules.iter().filter(|(needle, _)| refused(needle)) {
                 found.push(format!("{file}:{}: `{needle}`: {instead} (decision 0042)", number + 1));
             }
             let reads_it = page && !file.ends_with(".test.ts") && !ADDRESS_HOMES.contains(&file.as_str());
@@ -159,6 +168,14 @@ mod tests {
         ]);
         assert_eq!(found.len(), 2, "{found:?}");
         assert!(found.iter().all(|f| f.contains("@ui-sdk/")), "{found:?}");
+    }
+
+    #[test]
+    fn refuses_a_time_written_where_one_no_date_holds_stops_the_page() {
+        let line = "        dateTime={new Date(line.at).toISOString()}\n";
+        let found = scan(&[("web/dashboard/src/logs.tsx", line), (WHEN, "return date.toISOString();\n")]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with("web/dashboard/src/logs.tsx:1: `.toISOString(`"), "{found:?}");
     }
 
     #[test]

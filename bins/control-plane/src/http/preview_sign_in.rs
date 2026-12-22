@@ -191,7 +191,7 @@ async fn log_refusal<S: Stores>(state: &AppState<S>, project: &Project, host: &s
             "refused {login} (GitHub) at {host} as they signed in: the project's policy keeps them out"
         ),
     };
-    if let Err(error) = state.logs().record(&project.id, vec![line]).await {
+    if let Err(error) = state.logs().record(&project.id, vec![line], now).await {
         eprintln!("{host}: refusing {login} was not logged: {error}");
     }
 }

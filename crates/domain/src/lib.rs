@@ -348,7 +348,7 @@ pub use smoke::{InvalidScreenshotToken, LONGEST_SMOKE_NOTE, SCREENSHOT_PATH, Scr
 pub use spreads::{LEAVE_WINDOW, NoSpread, Spread, SpreadEvent, SpreadPhase};
 pub use storage::{BucketArea, KeyError, ObjectKey};
 pub use text::{Text, kept, kept_chars, without_nul};
-pub use time::Timestamp;
+pub use time::{CLOCK_AHEAD, Timestamp};
 pub use toolchain::{
     DEFAULT_NODE_MAJOR, ManagerAsk, ManagerTool, ManagerVersion, NodeAsk, NodeRelease, NodeWanted, Toolchain,
     ToolchainAsk, choose_node, node_platform, pnpm_for_lockfile,
