@@ -13,7 +13,7 @@ use weft_ports::{
     DomainStore, EdgeStore, EnvStore, HygieneStore, IdempotencyStore, Ids, InstallKeyStore, JobQueue,
     KeyedRevisions, KeyedServers, LogStore, MarketplaceStore, MetricStore, MoveStore, NetworkStore,
     ProjectStore, ReferralStore, RolloutStore, SealedValues, Sealer, ServerStore, ShareLinkStore,
-    SpreadStore, StorageStore, UploadStore, UptimeStore,
+    SpreadStore, StorageStore, UploadStore, UptimeStore, WebhookStore,
 };
 
 pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::DeleteProject {
@@ -71,6 +71,8 @@ pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::Delet
     type Referrals: ReferralStore + 'static;
     /// Server Hygiene & Patch Status reports (decision 0212).
     type Hygiene: HygieneStore + 'static;
+    /// Outbound Standard Webhooks (decision 0209).
+    type Webhooks: WebhookStore + SealedValues + 'static;
 }
 
 /// Everything in memory: tests, and a control plane started without a database (lost when it stops).
@@ -107,6 +109,7 @@ impl Stores for InMemory {
     type AppKeys = weft_adapter_fakes::MemoryAppKeys;
     type Referrals = weft_adapter_fakes::MemoryReferrals;
     type Hygiene = weft_adapter_fakes::MemoryHygiene;
+    type Webhooks = weft_adapter_fakes::MemoryWebhooks;
 }
 
 /// Everything in Postgres, over one connection pool: what survives a restart, and what several control-plane
@@ -144,6 +147,7 @@ impl Stores for Postgres {
     type AppKeys = PgStores;
     type Referrals = PgStores;
     type Hygiene = PgStores;
+    type Webhooks = PgStores;
 }
 
 /// The autoscaler over this control plane's stores.
@@ -215,4 +219,5 @@ pub type StoreSet<S> = (
     <S as Stores>::AppKeys,
     <S as Stores>::Referrals,
     <S as Stores>::Hygiene,
+    <S as Stores>::Webhooks,
 );

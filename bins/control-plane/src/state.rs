@@ -8,7 +8,7 @@ use weft_adapter_ssh::SshShell;
 use weft_application::BuildPolicy;
 use weft_contracts::Domains;
 use weft_domain::CloudKind;
-use weft_ports::{Clock, Ids, MessageAuth, Sealer, Signer, SshKeys, Tokens};
+use weft_ports::{Clock, Ids, MessageAuth, Sealer, Signer, SshKeys, Tokens, WebhookSigner};
 
 use crate::cloud::Cloud;
 use crate::config::Config;
@@ -66,6 +66,12 @@ pub struct AppState<S: Stores> {
     pub referrals: Arc<S::Referrals>,
     /// Server Hygiene & Patch Status (decision 0212).
     pub hygiene: Arc<S::Hygiene>,
+    /// Outbound Standard Webhooks (decision 0209).
+    pub webhooks: Arc<S::Webhooks>,
+    /// POSTs signed deliveries to public addresses only.
+    pub(crate) webhook_poster: Arc<dyn crate::hooks::PostWebhook>,
+    /// Signs those deliveries (`whsec_` secrets).
+    pub(crate) webhook_signer: Arc<dyn WebhookSigner>,
     /// What a hosted control plane holds back (decision 0088): nothing, self-hosted.
     pub abuse: crate::config::AbuseSettings,
     /// When each caller, team and server may next call the API (decision 0184): this control plane's own count.
@@ -193,6 +199,9 @@ impl<S: Stores> AppState<S> {
             production_keys: Arc::new(stores.26),
             referrals: Arc::new(stores.27),
             hygiene: Arc::new(stores.28),
+            webhooks: Arc::new(stores.29),
+            webhook_poster: crate::hooks::poster(),
+            webhook_signer: crate::hooks::signer(),
             abuse: config.abuse,
             api_counts: Arc::default(),
             refusals_written: Arc::default(),
@@ -213,11 +222,7 @@ impl<S: Stores> AppState<S> {
             mailer: None,
             analytics: None,
             ssh_keys: Arc::new(Ed25519SshKeys),
-            shell: Shell(Arc::new(if config.private_ssh {
-                SshShell::default()
-            } else {
-                SshShell::default().only_to(weft_domain::is_public)
-            })),
+            shell: shell_of(config),
             releases_url: config.releases_url.clone(),
             release_version: config.release_version.clone(),
             freeze_previews_after: config.freeze_previews_after,
@@ -243,6 +248,14 @@ impl<S: Stores> AppState<S> {
             stranded: Arc::default(),
         }
     }
+}
+
+fn shell_of(config: &Config) -> Shell {
+    Shell(Arc::new(if config.private_ssh {
+        SshShell::default()
+    } else {
+        SshShell::default().only_to(weft_domain::is_public)
+    }))
 }
 
 impl<S: Stores> Clone for AppState<S> {
@@ -277,6 +290,9 @@ impl<S: Stores> Clone for AppState<S> {
             production_keys: Arc::clone(&self.production_keys),
             referrals: Arc::clone(&self.referrals),
             hygiene: Arc::clone(&self.hygiene),
+            webhooks: Arc::clone(&self.webhooks),
+            webhook_poster: Arc::clone(&self.webhook_poster),
+            webhook_signer: Arc::clone(&self.webhook_signer),
             abuse: self.abuse,
             api_counts: Arc::clone(&self.api_counts),
             refusals_written: Arc::clone(&self.refusals_written),

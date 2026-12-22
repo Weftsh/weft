@@ -24,26 +24,28 @@ pub async fn standing<S: Stores>(
     state: &AppState<S>,
     ring: &KeyRing<dyn Sealer>,
 ) -> Result<Standing, SealedStoreError> {
-    use SealedKind::{Answers, BucketSecrets, CloudTokens, SshKeys, Variables};
+    use SealedKind::{Answers, BucketSecrets, CloudTokens, SshKeys, Variables, WebhookSecrets};
     Ok(vec![
         (Variables, Rekey { values: state.env.as_ref(), ring }.tally(Variables).await?),
         (SshKeys, Rekey { values: state.servers.as_ref(), ring }.tally(SshKeys).await?),
         (CloudTokens, Rekey { values: state.clouds.as_ref(), ring }.tally(CloudTokens).await?),
         (BucketSecrets, Rekey { values: state.storage.as_ref(), ring }.tally(BucketSecrets).await?),
         (Answers, Rekey { values: state.idempotency.as_ref(), ring }.tally(Answers).await?),
+        (WebhookSecrets, Rekey { values: state.webhooks.as_ref(), ring }.tally(WebhookSecrets).await?),
     ])
 }
 
 /// One pass over every kind: what is under the key before, sealed again under the new one. A kind that cannot be read
 /// is said and left for the next pass.
 pub async fn pass<S: Stores>(state: &AppState<S>, ring: &KeyRing<dyn Sealer>) -> Vec<(SealedKind, Pass)> {
-    use SealedKind::{Answers, BucketSecrets, CloudTokens, SshKeys, Variables};
+    use SealedKind::{Answers, BucketSecrets, CloudTokens, SshKeys, Variables, WebhookSecrets};
     let passes = [
         (Variables, Rekey { values: state.env.as_ref(), ring }.pass(Variables).await),
         (SshKeys, Rekey { values: state.servers.as_ref(), ring }.pass(SshKeys).await),
         (CloudTokens, Rekey { values: state.clouds.as_ref(), ring }.pass(CloudTokens).await),
         (BucketSecrets, Rekey { values: state.storage.as_ref(), ring }.pass(BucketSecrets).await),
         (Answers, Rekey { values: state.idempotency.as_ref(), ring }.pass(Answers).await),
+        (WebhookSecrets, Rekey { values: state.webhooks.as_ref(), ring }.pass(WebhookSecrets).await),
     ];
     let mut done = Vec::new();
     for (kind, passed) in passes {
