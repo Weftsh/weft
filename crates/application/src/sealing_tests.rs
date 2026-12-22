@@ -107,6 +107,8 @@ fn a_build_server_keeps_what_its_own_build_made_while_it_builds_and_for_a_day() 
         assert!(world.may_keep(own, "srv_build", Some(&ahead)), "done, its cache is sent after: {own:?}");
         assert!(!world.may_keep(own, "srv_other", Some(&ahead)), "{own:?}");
     }
+    let deploy = world.asks("srv_app").job.unwrap();
+    world.report(&deploy, "srv_app", BuildEnd::Ready);
     let later = world.live("main").0;
     assert!(!world.may_keep(&build(&later), "srv_build", Some(&ahead)), "that job built another revision");
     world.wait(KEEPS_WITHIN.as_secs());
@@ -131,6 +133,7 @@ fn a_build_that_failed_or_whose_lease_ran_out_keeps_nothing() {
 #[test]
 fn a_server_an_app_moves_or_spreads_to_keeps_the_apps_while_it_does() {
     let world = World::new();
+    world.wait(1);
     world.calls_in("srv_next", "prod", false);
     let (revision, _) = world.live("main");
     assert!(!world.may_keep(&caches(&revision), "srv_next", None));

@@ -328,3 +328,22 @@ fn next_js_caches_are_at_its_root_directory_and_an_image_app_has_only_the_router
 
 #[path = "caches_planted_tests.rs"]
 mod planted;
+
+/// An app's caches come back several files at a time, into folders none of which is there yet: two that both found one
+/// missing both made it, and the later of them counted its file as one that could not be put back.
+#[test]
+fn files_put_back_at_once_share_the_folders_they_make() {
+    let data = TempDir::new("caches-at-once");
+    for round in 0..200 {
+        let start = std::sync::Barrier::new(4);
+        std::thread::scope(|scope| {
+            for file in ["a.html", "a.rsc", "a.meta", "a.body"] {
+                let (start, at, base) = (&start, format!("{round}/server/app/{file}"), data.path());
+                scope.spawn(move || {
+                    start.wait();
+                    crate::caches_files::write_within(base, &at, b"x", 1).unwrap();
+                });
+            }
+        });
+    }
+}

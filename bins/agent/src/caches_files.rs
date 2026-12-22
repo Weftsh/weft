@@ -116,11 +116,14 @@ fn folder_within<'a>(base: &Path, path: &'a str) -> std::io::Result<(std::path::
     let mut at = base.to_path_buf();
     for folder in folders {
         at.push(folder);
-        match std::fs::symlink_metadata(&at) {
-            Ok(meta) if meta.is_dir() => {}
-            Ok(_) => return Err(refused("a part of it is a link or a file")),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => std::fs::create_dir(&at)?,
+        match std::fs::create_dir(&at) {
+            Ok(()) => continue,
+            // It was there, or another file's writer has just made it.
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error),
+        }
+        if !std::fs::symlink_metadata(&at)?.is_dir() {
+            return Err(refused("a part of it is a link or a file"));
         }
     }
     Ok((at, name))

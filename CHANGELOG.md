@@ -72,6 +72,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   is built from its commit, or a build starts with an empty cache, and the deployment's log says why. The builds of live
   apps are sent again once, sealed, and each project's next build starts from nothing once (decision 0227).
 - Of a Next.js app's `.next/server`, only the pages it rendered go to the bucket and come back, never its code.
+- An app started on another server finds every page and image it had cached. They come back several at a time, and two
+  that both had to make the same folder lost one of them, to be rendered again.
 - A server's agent removes, as it starts, the archives an agent stopped mid-way left behind, up to 5 GB each, which
   nothing removed before; and it uses nothing in your bucket larger than it may be.
 - `weft servers remove` and `weft servers destroy` (the dashboard and MCP too) name the bucket's key the server was handed,
