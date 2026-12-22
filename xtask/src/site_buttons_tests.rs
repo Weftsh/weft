@@ -43,6 +43,51 @@ fn button_with_unrelated_class_is_rejected() {
 }
 
 #[test]
+fn data_class_alone_does_not_satisfy_the_gate() {
+    // Bypass: substring `class` inside `data-class` must not count as the class attribute.
+    let text = "<button data-class=\"btn\">Run</button>\n";
+    let bad = problems_in(text);
+    assert_eq!(bad.len(), 1, "{bad:?}");
+    assert!(bad[0].1.contains("missing class"), "{bad:?}");
+}
+
+#[test]
+fn class_after_aria_label_containing_class_word_passes() {
+    let text = "<button aria-label=\"first class\" class=\"btn\">Go</button>\n";
+    assert_eq!(problems_in(text), Vec::<(usize, &str)>::new());
+}
+
+#[test]
+fn class_after_data_class_passes() {
+    let text = "<button data-class=\"x\" class=\"btn\">Go</button>\n";
+    assert_eq!(problems_in(text), Vec::<(usize, &str)>::new());
+}
+
+#[test]
+fn class_list_directive_with_btn_passes() {
+    let text = "<button class:list={[\"btn\"]}>Go</button>\n";
+    assert_eq!(problems_in(text), Vec::<(usize, &str)>::new());
+}
+
+#[test]
+fn class_ternary_expression_with_allowed_tokens_passes() {
+    let text = "<button class={ok ? \"btn-primary\" : \"btn-secondary\"}>Go</button>\n";
+    assert_eq!(problems_in(text), Vec::<(usize, &str)>::new());
+}
+
+#[test]
+fn greater_than_inside_onclick_expression_does_not_end_the_tag() {
+    let text = "<button onclick={() => go()} class=\"btn\">Go</button>\n";
+    assert_eq!(problems_in(text), Vec::<(usize, &str)>::new());
+}
+
+#[test]
+fn greater_than_inside_backtick_attribute_does_not_end_the_tag() {
+    let text = "<button data-x={`a > b`} class=\"btn\">Go</button>\n";
+    assert_eq!(problems_in(text), Vec::<(usize, &str)>::new());
+}
+
+#[test]
 fn html_comment_and_frontmatter_are_skipped() {
     let text = r#"
 ---
@@ -62,7 +107,6 @@ fn multi_line_button_tag_is_read_through_quotes() {
 
 #[test]
 fn unmatched_quote_inside_html_comment_does_not_hide_a_real_button() {
-    // Adversarial parser boundary: a `"` inside a comment must not leave the scanner in a string.
     let text = "<!-- \" <button class=\"cta\"> -->\n<button type=\"button\">bare</button>\n";
     let bad = problems_in(text);
     assert_eq!(bad.len(), 1, "{bad:?}");
@@ -71,7 +115,6 @@ fn unmatched_quote_inside_html_comment_does_not_hide_a_real_button() {
 
 #[test]
 fn escaped_quote_inside_class_does_not_end_the_attribute_early() {
-    // class="btn \"odd\"" still contains the btn token.
     let text = "<button class=\"btn \\\"odd\\\"\">Go</button>\n";
     assert_eq!(problems_in(text), Vec::<(usize, &str)>::new());
 }

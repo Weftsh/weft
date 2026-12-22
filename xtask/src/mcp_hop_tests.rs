@@ -48,7 +48,50 @@ fn rustfmt_wrapped_disjunctive_contains_is_rejected() {
 "#;
     let bad = disjunctive_error_contains("mcp_http_tests.rs", text);
     assert!(!bad.is_empty(), "{bad:?}");
-    assert!(bad.iter().any(|p| p.contains("disjunctive") || p.contains("PR #78")), "{bad:?}");
+    assert!(bad.iter().any(|p| p.contains("PR #78")), "{bad:?}");
+}
+
+#[test]
+fn wrapped_reverse_order_disjunctive_contains_is_rejected() {
+    // Line 1 has no error-code needle; line 2 starts with `||` and the error code.
+    let text = r#"
+    assert!(
+        text.contains("too many")
+            || text.contains("(rate_limited)"),
+        "{text}"
+    );
+"#;
+    let bad = disjunctive_error_contains("mcp_http_tests.rs", text);
+    assert!(!bad.is_empty(), "{bad:?}");
+    assert!(bad.iter().any(|p| p.contains("PR #78")), "{bad:?}");
+}
+
+#[test]
+fn trailing_or_wrap_disjunctive_contains_is_rejected() {
+    // `||` at end of line 1; second contains on the next line without a leading `||`.
+    let text = r#"
+    assert!(
+        text.contains("(rate_limited)") ||
+            text.contains("(internal)"),
+        "{text}"
+    );
+"#;
+    let bad = disjunctive_error_contains("mcp_http_tests.rs", text);
+    assert!(!bad.is_empty(), "{bad:?}");
+    assert!(bad.iter().any(|p| p.contains("PR #78")), "{bad:?}");
+}
+
+#[test]
+fn semicolon_bounds_statements_so_adjacent_or_is_not_a_false_positive() {
+    let text = r#"
+    assert!(text.contains("(rate_limited)"));
+    if a
+        || b.contains("x")
+    {
+        let _ = 1;
+    }
+"#;
+    assert_eq!(disjunctive_error_contains("mcp_http_tests.rs", text), Vec::<String>::new());
 }
 
 #[test]
@@ -77,7 +120,6 @@ fn missing_forwarded_header_is_flagged() {
     ));
     let path = root.join(MCP_HTTP);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    // Missing x-real-ip on purpose.
     std::fs::write(
         &path,
         r#"
@@ -116,5 +158,32 @@ async fn perform_keyless() {
     .unwrap();
     let bad = oneshot_forwards_client_headers(&root);
     assert!(bad.len() >= 3, "{bad:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn url_string_with_slashes_does_not_strip_a_later_header_literal() {
+    // `"https://…"` must not be treated as `//` or `/*` and erase `"x-forwarded-for"`.
+    let root = std::env::temp_dir().join(format!(
+        "xtask-mcp-hop-url-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    ));
+    let path = root.join(MCP_HTTP);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(
+        &path,
+        r#"
+async fn perform_keyless() {
+    let _ = "https://weft.sh/*";
+    for name in ["x-forwarded-for", "x-real-ip", "user-agent"] {
+        let _ = name;
+    }
+    let _ = tools.oneshot(request).await;
+}
+"#,
+    )
+    .unwrap();
+    assert_eq!(oneshot_forwards_client_headers(&root), Vec::<String>::new());
     let _ = std::fs::remove_dir_all(&root);
 }

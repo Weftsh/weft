@@ -79,3 +79,48 @@ fn block_comment_with_unmatched_quote_and_etc_is_ignored() {
     assert_eq!(shape(&root), Vec::<String>::new());
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn slash_slash_inside_block_comment_does_not_hide_a_real_etc_literal() {
+    // `line_code` before block-strip would truncate at `//` inside `/* … */` and miss the path.
+    let root = temp_dir("nested-slash");
+    let path = root.join(COLLECT);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(
+        &path,
+        "fn collect_from(root: &Path) {}\n/* // note */ let p = \"/etc/ssh/sshd_config\";\n",
+    )
+    .unwrap();
+    let bad = shape(&root);
+    assert!(bad.iter().any(|p| p.contains("hardcoded")), "{bad:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn multi_line_block_comment_with_etc_is_ignored() {
+    let root = temp_dir("multi-block");
+    let path = root.join(COLLECT);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(
+        &path,
+        "fn collect_from(root: &Path) {}\n/*\n \"/etc/ssh/sshd_config\"\n */\nlet _ = root.join(\"etc/ssh\");\n",
+    )
+    .unwrap();
+    assert_eq!(shape(&root), Vec::<String>::new());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn string_containing_block_comment_opener_does_not_swallow_a_later_etc_literal() {
+    let root = temp_dir("string-opener");
+    let path = root.join(COLLECT);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(
+        &path,
+        "fn collect_from(root: &Path) {}\nlet s = \"/*\"; let p = \"/etc/ssh/sshd_config\";\n",
+    )
+    .unwrap();
+    let bad = shape(&root);
+    assert!(bad.iter().any(|p| p.contains("hardcoded")), "{bad:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}

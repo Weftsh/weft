@@ -54,37 +54,25 @@ fn error_assert_scan(file: &str) -> bool {
         && file.ends_with(".rs")
 }
 
-/// Finds `contains("error_code") || contains(...)` (and the reverse) in assert expressions.
+/// Finds `contains("error_code") || contains(...)` (any operand order / wrap) in one statement.
 pub(crate) fn disjunctive_error_contains(file: &str, text: &str) -> Vec<String> {
     let mut problems = Vec::new();
-    let lines: Vec<&str> = text.lines().collect();
-    let mut i = 0usize;
-    while i < lines.len() {
-        let Some(raw) = lines.get(i).copied() else {
-            break;
-        };
-        let code = line_without_line_comment(raw);
-        if !code.contains("contains(") || !has_error_code_contains(code) {
-            i += 1;
-            continue;
-        }
-        let same_line = code.contains("||") && count_contains(code) >= 2;
-        let wrapped = !same_line
-            && lines.iter().skip(i + 1).take(3).any(|line| {
-                let next = line_without_line_comment(line).trim_start();
-                next.starts_with("||") && next.contains("contains(")
-            });
-        if same_line || wrapped {
+    // Preserve newlines so statement start lines stay accurate; drop comments with string awareness.
+    let code = strip_rust_comments_preserving_newlines(text);
+    for (start_line, stmt) in statements(&code) {
+        if is_disjunctive_error_contains(&stmt) {
             problems.push(format!(
-                "{file}:{}: assert on a parsed error code (e.g. `(rate_limited)` / `(invalid_input)`) alone; \
+                "{file}:{start_line}: assert on a parsed error code (e.g. `(rate_limited)` / `(invalid_input)`) alone; \
                  do not use disjunctive `contains(…) || contains(…)` that can pass against `(internal)` \
-                 fallback text (PR #78)",
-                i + 1
+                 fallback text (PR #78)"
             ));
         }
-        i += 1;
     }
     problems
+}
+
+fn is_disjunctive_error_contains(stmt: &str) -> bool {
+    stmt.contains("||") && count_contains(stmt) >= 2 && has_error_code_contains(stmt)
 }
 
 fn has_error_code_contains(code: &str) -> bool {
@@ -99,22 +87,63 @@ fn count_contains(code: &str) -> usize {
     code.match_indices("contains(").count()
 }
 
-fn line_without_line_comment(line: &str) -> &str {
-    let mut from = 0;
-    while let Some(at) = line.get(from..).and_then(|rest| rest.find("//")) {
-        let at = from + at;
-        if line.get(..at).is_some_and(|before| before.ends_with(':')) {
-            from = at + 2;
-            continue;
+/// Split `code` into statements on `;` outside strings/chars; each carries its 1-based start line.
+fn statements(code: &str) -> Vec<(usize, String)> {
+    let bytes = code.as_bytes();
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    let mut start_line = 1usize;
+    let mut line = 1usize;
+    let mut i = 0usize;
+    let mut quote: Option<u8> = None;
+    while i < bytes.len() {
+        let Some(c) = bytes.get(i).copied() else {
+            break;
+        };
+        if c == b'\n' {
+            line += 1;
         }
-        return line.get(..at).unwrap_or(line);
+        match quote {
+            Some(q) => {
+                if c == b'\\' && matches!(q, b'"' | b'\'') {
+                    i += 1;
+                    if bytes.get(i).copied() == Some(b'\n') {
+                        line += 1;
+                    }
+                } else if c == q {
+                    quote = None;
+                }
+            }
+            None => {
+                if c == b'"' || c == b'\'' {
+                    quote = Some(c);
+                } else if c == b';' {
+                    let stmt = String::from_utf8_lossy(bytes.get(start..=i).unwrap_or_default()).into_owned();
+                    if stmt.chars().any(|ch| !ch.is_whitespace()) {
+                        out.push((start_line, stmt));
+                    }
+                    start = i + 1;
+                    start_line = if bytes.get(i + 1).copied() == Some(b'\n') { line + 1 } else { line };
+                }
+            }
+        }
+        i += 1;
     }
-    line
+    if start < bytes.len() {
+        let stmt = String::from_utf8_lossy(bytes.get(start..).unwrap_or_default()).into_owned();
+        if stmt.chars().any(|ch| !ch.is_whitespace()) {
+            out.push((start_line, stmt));
+        }
+    }
+    out
 }
 
-/// Drops `//` and `/* */` comments so header needles are only matched in real code. String
-/// literals that name the headers stay — they are the signal this gate wants.
+/// Drops `//` and `/* */` comments; keeps string/char literal contents and newlines.
 fn strip_rust_comments_for_needles(text: &str) -> String {
+    strip_rust_comments_preserving_newlines(text)
+}
+
+fn strip_rust_comments_preserving_newlines(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = String::with_capacity(text.len());
     let mut i = 0usize;
@@ -122,7 +151,16 @@ fn strip_rust_comments_for_needles(text: &str) -> String {
         let Some(b) = bytes.get(i).copied() else {
             break;
         };
+        // Char literals (`'/'`, `b'/'`, `'"'`) before comment checks.
+        if skip_char_lit(bytes, &mut i, &mut out) {
+            continue;
+        }
+        // String / byte-string / raw-string: keep contents (headers live here).
+        if take_string_literal(bytes, &mut i, &mut out) {
+            continue;
+        }
         if b == b'/' && bytes.get(i + 1).copied() == Some(b'/') {
+            i += 2;
             while bytes.get(i).copied().is_some_and(|c| c != b'\n') {
                 i += 1;
             }
@@ -133,6 +171,9 @@ fn strip_rust_comments_for_needles(text: &str) -> String {
             while i + 1 < bytes.len()
                 && !(bytes.get(i).copied() == Some(b'*') && bytes.get(i + 1).copied() == Some(b'/'))
             {
+                if bytes.get(i).copied() == Some(b'\n') {
+                    out.push('\n');
+                }
                 i += 1;
             }
             i = (i + 2).min(bytes.len());
@@ -142,6 +183,131 @@ fn strip_rust_comments_for_needles(text: &str) -> String {
         i += 1;
     }
     out
+}
+
+fn skip_char_lit(bytes: &[u8], i: &mut usize, out: &mut String) -> bool {
+    let mut j = *i;
+    if bytes.get(j).copied() == Some(b'b') {
+        j += 1;
+    }
+    if bytes.get(j).copied() != Some(b'\'') {
+        return false;
+    }
+    let after = j + 1;
+    let Some(&n0) = bytes.get(after) else {
+        return false;
+    };
+    // Lifetime `'foo` — not a char lit; leave for the main loop.
+    if (n0.is_ascii_alphabetic() || n0 == b'_') && bytes.get(after + 1).copied() != Some(b'\'') {
+        return false;
+    }
+    while *i < after {
+        if let Some(c) = bytes.get(*i).copied() {
+            out.push(c as char);
+        }
+        *i += 1;
+    }
+    out.push('\'');
+    *i = after;
+    if bytes.get(*i).copied() == Some(b'\\') {
+        out.push('\\');
+        *i += 1;
+        if let Some(next) = bytes.get(*i).copied() {
+            out.push(next as char);
+            *i += 1;
+        }
+    } else if let Some(next) = bytes.get(*i).copied() {
+        out.push(next as char);
+        *i += 1;
+    }
+    if bytes.get(*i).copied() == Some(b'\'') {
+        out.push('\'');
+        *i += 1;
+    }
+    true
+}
+
+fn take_string_literal(bytes: &[u8], i: &mut usize, out: &mut String) -> bool {
+    let mut j = *i;
+    if bytes.get(j).copied() == Some(b'b') {
+        j += 1;
+    }
+    // Raw strings `r"…"`, `r#"…"#"`, `br#"…"#"`.
+    if bytes.get(j).copied() == Some(b'r') {
+        let mut k = j + 1;
+        let mut hashes = 0usize;
+        while bytes.get(k).copied() == Some(b'#') {
+            hashes += 1;
+            k += 1;
+        }
+        if bytes.get(k).copied() == Some(b'"') {
+            while *i <= k {
+                if let Some(c) = bytes.get(*i).copied() {
+                    out.push(c as char);
+                }
+                *i += 1;
+            }
+            while *i < bytes.len() {
+                let c = bytes.get(*i).copied();
+                if c == Some(b'"') {
+                    let mut ok = true;
+                    for h in 0..hashes {
+                        if bytes.get(*i + 1 + h).copied() != Some(b'#') {
+                            ok = false;
+                            break;
+                        }
+                    }
+                    if ok {
+                        out.push('"');
+                        *i += 1;
+                        for _ in 0..hashes {
+                            out.push('#');
+                            *i += 1;
+                        }
+                        return true;
+                    }
+                }
+                if let Some(c) = c {
+                    out.push(c as char);
+                }
+                *i += 1;
+            }
+            return true;
+        }
+    }
+    // Normal `"…"` / `b"…"`.
+    let mut k = *i;
+    if bytes.get(k).copied() == Some(b'b') && bytes.get(k + 1).copied() == Some(b'"') {
+        out.push('b');
+        k += 1;
+    }
+    if bytes.get(k).copied() != Some(b'"') {
+        return false;
+    }
+    while *i <= k {
+        if let Some(c) = bytes.get(*i).copied() {
+            out.push(c as char);
+        }
+        *i += 1;
+    }
+    while *i < bytes.len() {
+        let Some(c) = bytes.get(*i).copied() else {
+            break;
+        };
+        out.push(c as char);
+        *i += 1;
+        if c == b'\\' {
+            if let Some(next) = bytes.get(*i).copied() {
+                out.push(next as char);
+                *i += 1;
+            }
+            continue;
+        }
+        if c == b'"' {
+            return true;
+        }
+    }
+    true
 }
 
 #[cfg(test)]

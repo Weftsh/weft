@@ -18,6 +18,9 @@ Keep this file short. When a bullet gains a gate, delete the prose here and poin
 - **Host-file collector unknowns (#80):** keep `Unknown` reachable when every probe misses (do not count
   always-present defaults as “known”). Prefer Weft lockdown files over conflicting Ubuntu defaults in
   tests (`hygiene_collect_tests`); OpenSSH `*.conf` first-match-wins is held there too.
+- **Marketing / landing copy readiness:** never merge marketing or landing copy ahead of its backing
+  feature PR. (`Available` templates requiring a `RuntimeSpec` is gated in domain tests; the copy-ahead
+  rule is still a review call.)
 
 ## Static gates already on
 
