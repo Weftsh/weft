@@ -67,7 +67,7 @@ impl BillingProvider for Stripe {
 
     async fn takes_code(&self, code: &str) -> Result<(), BillingError> {
         let code = code.trim().to_owned();
-        self.call(move |api| promotion(&api, &code).map(|_| ())).await
+        self.call(move |api| promotion(api, &code).map(|_| ())).await
     }
 
     async fn start_checkout(&self, checkout: &NewCheckout) -> Result<CheckoutSession, BillingError> {
@@ -78,7 +78,7 @@ impl BillingProvider for Stripe {
                 .as_deref()
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-                .map(|code| promotion(&api, code))
+                .map(|code| promotion(api, code))
                 .transpose()?;
             let team = checkout.team.as_str();
             let quantity = checkout.quantity.to_string();
