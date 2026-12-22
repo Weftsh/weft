@@ -302,6 +302,7 @@ async fn serve<S: Stores>(state: AppState<S>, config: &Config, telemetry: Events
     let (state, relay) = mail(check_domains(check_reputation(bill(state, config).await?, config))?)?;
     let env = |key: &str| std::env::var(key).ok();
     let proxies = weft_control_plane::visitors::trusted_proxies(env).map_err(anyhow::Error::msg)?;
+    let callers = weft_control_plane::callers::Callers::behind(proxies.clone());
     let state = state.with_trusted_proxies(proxies);
     eprintln!("{}", weft_control_plane::egress::said(config, relay.as_deref(), &env));
     eprintln!("{}", weft_control_plane::cookie_reach::said(config));
@@ -343,7 +344,7 @@ async fn serve<S: Stores>(state: AppState<S>, config: &Config, telemetry: Events
         // Names are answered for as long as anything is.
         drop(stopped.send((ended, name_server)));
     };
-    weft_control_plane::serving::serve(listener, router(state), stopping).await;
+    weft_control_plane::serving::serve(listener, router(state), callers, stopping).await;
     if let Ok((Some(ended), _)) = how.await {
         // What runs the control plane starts it again once it ends: one that served on without the loop never was.
         anyhow::bail!("{ended}, so the control plane stops, to be started again");

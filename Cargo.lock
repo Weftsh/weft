@@ -5053,6 +5053,7 @@ dependencies = [
  "weft-application",
  "weft-contracts",
  "weft-domain",
+ "weft-os",
  "weft-ports",
  "weft-testkit",
 ]
@@ -5194,6 +5195,7 @@ dependencies = [
  "weft-adapter-images",
  "weft-contracts",
  "weft-domain",
+ "weft-os",
  "weft-ports",
  "weft-testkit",
 ]

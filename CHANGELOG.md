@@ -10,6 +10,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - One caller can no longer take the control plane's memory or connections from the rest: an upload is read a
   piece at a time, only once its deploy is known to be the caller's team's, and a connection that sends
   nothing is closed. An upload that keeps moving works as before, however long it takes.
+- One address holds at most an eighth of the connections a control plane can take, 8,192 on a server Weft installed it on.
+  A proxy on another machine has everyone's: name it in `WEFT_TRUSTED_PROXIES`, and it is held to nothing (decision 0204).
 ### Deploys and previews
 
 - A repository whose Dockerfile, `package.json` or other file Weft reads is a link out of it fails its deploy and names the

@@ -26,7 +26,8 @@ plain HTTP until it is put behind HTTPS and `WEFT_PUBLIC_URL` names that address
 answer tells browsers to come back to it over HTTPS alone (decision 0183). Name the proxy in front of it too, by the
 address it calls from (`WEFT_TRUSTED_PROXIES=127.0.0.1` for one on the same server, ranges split by commas): only a
 proxy named there is believed about who a visitor is, and without it everyone who comes through it counts as one
-visitor where visitors with no account are held to a rate.
+visitor where visitors with no account are held to a rate. One on another server also counts as one address until it is
+named, and an address may hold an eighth of the control plane's connections: 8,192 at once.
 
 ## Upgrading, and going back
 

@@ -1,8 +1,8 @@
 //! Serving the API's connections with a limit on each thing a caller could make the control plane wait for: a
 //! request's head, the next piece of its body, and an answer it does not read. Without them, a caller that opens
 //! connections and sends nothing holds every file descriptor the process has, and agents, people and Postgres get
-//! none. Work the control plane itself does before it answers has no limit here: a claim is held for as long as the
-//! server asked (decision 0043).
+//! none. How many connections one address has at once is [`Callers`]' to say. Work the control plane itself does before
+//! it answers has no limit here: a claim is held for as long as the server asked (decision 0043).
 
 use std::net::SocketAddr;
 use std::pin::Pin;
@@ -20,6 +20,8 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Notify, watch};
 use tokio::time::{Instant, Sleep};
 use tower::ServiceExt;
+
+use crate::callers::Callers;
 
 /// How long a connection has for its first request's head, from the moment it is taken.
 const FIRST_HEAD: Duration = Duration::from_secs(30);
@@ -51,9 +53,9 @@ pub fn raise_open_files() {
     }
 }
 
-/// Serves `app` on `listener` until `stopping` ends, then lets the listener go, answers what is in flight and returns
-/// once every connection has closed.
-pub async fn serve(listener: TcpListener, app: Router, stopping: impl Future<Output = ()>) {
+/// Serves `app` on `listener` to those `callers` lets in until `stopping` ends, then lets the listener go, answers what
+/// is in flight and returns once every connection has closed.
+pub async fn serve(listener: TcpListener, app: Router, callers: Callers, stopping: impl Future<Output = ()>) {
     let (stop, stopped) = watch::channel(false);
     let mut connections = tokio::task::JoinSet::new();
     let mut stopping = std::pin::pin!(stopping);
@@ -64,7 +66,12 @@ pub async fn serve(listener: TcpListener, app: Router, stopping: impl Future<Out
         };
         while connections.try_join_next().is_some() {}
         let Some((stream, peer)) = taken(accepted).await else { continue };
-        connections.spawn(connection(stream, peer, app.clone(), stopped.clone()));
+        let Some(place) = callers.let_in(peer.ip()) else { continue };
+        let served = connection(stream, peer, app.clone(), stopped.clone());
+        connections.spawn(async move {
+            served.await;
+            drop(place);
+        });
     }
     drop(listener);
     stop.send_replace(true);
