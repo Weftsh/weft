@@ -9,12 +9,32 @@ note: |
   use `weft_testkit::TempDir`.
 rule:
   any:
-    - pattern: std::env::temp_dir()
-    - pattern: env::temp_dir()
-    - pattern: temp_dir()
+    # Asked of the system, called or handed on, by its full name or brought in by a `use`.
+    - kind: scoped_identifier
+      regex: ^(::)?(std::)?env::temp_dir$
+    - kind: use_declaration
+      regex: \benv::\{[^;]*\btemp_dir\b
     # A name spelled out under it: `create_dir_all("/tmp/weft-x")`, `Path::new("/var/tmp/x")`, `format!("/tmp/{id}")`.
     - kind: string_content
       regex: ^/(var/)?tmp/.
+    # The folder itself, made a path or given a name, for one to be joined to: `Path::new("/tmp").join("weft.lock")`. What
+    # a program is told of a container's own `/tmp` is neither.
+    - kind: string_literal
+      regex: ^"/(var/)?tmp/?"$
+      any:
+        - inside: { kind: arguments, inside: { kind: call_expression, not: { has: { field: function, kind: field_expression } } } }
+        - inside: { any: [ { kind: const_item }, { kind: static_item }, { kind: let_declaration } ] }
+      # Handed to `PrivateDir::in_folder` as it is, for a folder nobody can foresee to be made in it.
+      not:
+        inside:
+          kind: arguments
+          inside:
+            kind: call_expression
+            has: { field: function, regex: ^Path::new$ }
+            nthChild: 1
+            inside:
+              kind: arguments
+              inside: { kind: call_expression, has: { field: function, regex: '(^|::)PrivateDir::in_folder$' } }
   not:
     any:
       - inside:
