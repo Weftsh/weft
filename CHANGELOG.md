@@ -342,6 +342,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - Signing in reads every organisation and team GitHub lists for you, not the first hundred, so a preview that lets in one
   of the others opens. Weft also finds its own comment on a pull request however many comments came before it, and edits it
   where it added another at every deploy.
+- A project has at most 100 bypass tokens, 750 share links and 200 names in its access policy. One more is refused,
+  saying what to do; a project that has more keeps them. A share link counts until a day after it runs out, revoked or
+  not: revoking one makes no room, and the refusal says from when the next can be made. An agent token for previews can
+  now revoke a bypass token that opens previews alone, so a script can clear up the ones it made.
 - Keyless MCP (`/v1/mcp/keyless`) surfaces `/api/tools/*` validation and rate-limit errors as
   `(invalid_input)` / `(rate_limited)` with field details, not a generic `(internal)` fallback.
 - **`mcp.weft.sh` MCP server** (decision 0213): Streamable HTTP at `/v1/mcp` (OAuth 2.1 / bearer; 401 on connect)
