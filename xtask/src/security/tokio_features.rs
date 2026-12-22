@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use super::{Code, line_of};
+use crate::scan::strip_toml_comments;
 
 /// What code says of tokio, and the feature that has it there.
 const PARTS: [(&str, &str); 19] = [
@@ -132,8 +133,8 @@ fn first(path: &str) -> String {
 fn features(manifest: &str, section: &str) -> Option<Vec<String>> {
     let mut within = false;
     let mut said = String::new();
-    for line in manifest.lines() {
-        let line = line.split('#').next().unwrap_or_default().trim();
+    for line in strip_toml_comments(manifest).lines() {
+        let line = line.trim();
         if let Some(name) = line.strip_prefix('[').and_then(|line| line.strip_suffix(']'))
             && said.is_empty()
         {
