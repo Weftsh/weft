@@ -130,9 +130,6 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   removed server, and what earlier removals left is deleted (decision 0212).
 - Weft's own name server answers a malformed query with no more than was sent, and one host holds at most eight of its
   TCP connections, a minute each, so that there is always room for others (decision 0050).
-- `weft servers destroy` never loses a server you pay for: where your cloud has not said yet whether it made the server,
-  it says so and to try again in up to ten minutes, and then finds the server and removes it; one still booting goes at
-  once, and no app is placed on it as it does (decision 0038).
 - A name Weft publishes in an operator's DigitalOcean domain is never left behind, pointing at a server that is gone,
   when a change is cut off half way. The operator's token needs **domain:delete** besides `domain:read` and
   `domain:create`, or no name moves or goes (decision 0195).

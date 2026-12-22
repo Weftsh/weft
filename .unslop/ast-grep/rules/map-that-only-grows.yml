@@ -8,6 +8,7 @@ note: |
   again after twenty seconds. Let go of what is too old to be used where the map is written (`retain`, as
   `DomainChecking::keep` does), take entries out as they end, or replace the whole map each pass. One whose keys are few
   and fixed takes `// ast-grep-ignore: map-that-only-grows` on a line of its own above, with what they are above that.
+  It looks for anything taken out in the file at all: a second map there is for whoever reviews it.
 files:
   - bins/control-plane/src/**/*.rs
 ignores:

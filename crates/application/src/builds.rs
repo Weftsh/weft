@@ -338,7 +338,11 @@ impl<
                         return Err(JobQueueError::Lease(LeaseError::Finished).into());
                     }
                     if job.kind.is_deploy() && self.jobs.is_told(id).await? {
-                        return Ok(self.deployments().find(job.kind.app().0, job.kind.revision()).await?);
+                        let stands = self.deployments().find(job.kind.app().0, job.kind.revision()).await?;
+                        // Still building, it was ended by the release before this one, which marks no job.
+                        if stands.status != RevisionStatus::Building {
+                            return Ok(stands);
+                        }
                     }
                     job
                 }

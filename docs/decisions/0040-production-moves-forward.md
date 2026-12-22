@@ -33,7 +33,8 @@ rollback. Until now every ready build of the production branch was promoted as i
   production stand as it left them (`JobQueue::told`, `jobs.untold_since`). While it is held, a repeated report finishes
   what the first left, and one that failed is handed out again a minute later to whichever control plane looks. Once it
   is told, a repeated report changes nothing, so an answer lost on its way never takes production back from where a
-  person has put it since. One build that cannot be ended holds up no other, and no server's claim.
+  person has put it since; a promote made while a build is still untold, the store failing between, gives way to that
+  build as it would have had the store not failed. One build that cannot be ended holds up no other, and no server's claim.
 - **A person's promote and rollback are unchanged**: any ready deployment, older or newer, without rebuilding.
 
 ## Why

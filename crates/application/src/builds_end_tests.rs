@@ -72,6 +72,20 @@ fn a_build_reported_again_goes_live_when_the_store_failed_as_production_was_to_m
     assert_eq!(world.production(), Some(newer.id));
 }
 
+/// The release before this one ended the job and stopped before its deployment, marking nothing: the job reads as told.
+#[test]
+fn a_build_the_release_before_left_half_ended_ends_as_its_server_reports_again() {
+    let world = World::new();
+    let (deploy, _) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
+    let job = claimed(&world);
+    world.deployments.lose_write(1);
+    report(&world, &job, BuildEnd::Ready).unwrap_err();
+    block_on(world.jobs.told(&job.id)).unwrap();
+    assert_eq!(world.status(&deploy.id), RevisionStatus::Building);
+    assert_eq!(report(&world, &job, BuildEnd::Ready).unwrap().status, RevisionStatus::Ready);
+    assert_eq!(world.production(), Some(deploy.id));
+}
+
 #[test]
 fn a_report_repeated_once_it_was_answered_leaves_production_where_a_person_put_it() {
     let world = World::new();
