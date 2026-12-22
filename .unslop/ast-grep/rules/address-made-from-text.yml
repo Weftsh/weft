@@ -5,12 +5,18 @@ message: The router makes an address to ask out of text, where a path can name t
 note: |
   `format!("http://{app}{path}")` is the app's address only while the path starts with a slash, and a rewrite's
   destination or a visitor's path need not. Read the path with `OriginForm::new` and give it the app's address with `at`
-  (bins/router/src/origin_form.rs), which puts the parts together and never parses the whole.
+  (bins/router/src/origin_form.rs), which puts the parts together and never parses the whole. A `.parse()` or
+  `.try_into()` whose type is inferred is found where `Uri` is written beside it: on the binding, as what the function
+  returns, or where `uri_mut()` is set.
 files:
   - bins/router/src/**/*.rs
 ignores:
   - bins/router/src/**/*_tests.rs
   - bins/router/src/origin_form.rs
+utils:
+  # Read as whatever type its place asks for.
+  inferred: { any: [{ pattern: $TEXT.parse() }, { pattern: $TEXT.try_into() }] }
+  names-uri: { regex: '(^|\W)Uri($|\W)' }
 rule:
   any:
     - pattern: $TEXT.parse::<Uri>()
@@ -18,5 +24,13 @@ rule:
     - pattern: $REQUEST.uri($TEXT)
     - kind: call_expression
       has: { field: function, kind: scoped_identifier, regex: '(^|::)Uri::(try_from|from_str|from_maybe_shared|from_parts|builder)$' }
+    - matches: inferred
+      inside: { kind: let_declaration, stopBy: end, has: { field: type, matches: names-uri } }
+    - matches: inferred
+      inside: { kind: assignment_expression, stopBy: end, has: { field: left, pattern: '*$REQUEST.uri_mut()' } }
+    - all:
+        - matches: inferred
+        - inside: { kind: function_item, stopBy: end, has: { field: return_type, matches: names-uri } }
+        - not: { inside: { kind: let_declaration, stopBy: end, has: { field: type, regex: '' } } }
   not:
     inside: { kind: mod_item, has: { field: name, regex: '^tests$' }, stopBy: end }
