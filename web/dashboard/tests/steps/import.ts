@@ -10,7 +10,7 @@ import { advanced, asOperator, reveal, test } from "./fixtures.ts";
 
 const { When, Then } = createBdd(test);
 
-// A token the stand-in takes, fresh each import; one that starts with `bad` it refuses.
+// A token the stand-in takes, fresh each import; one that starts with `bad-` it refuses.
 let token = "";
 
 async function importFromVercel(page: Page, project: string, into: string, secret: string): Promise<void> {

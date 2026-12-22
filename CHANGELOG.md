@@ -158,9 +158,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   otherwise, as a preview would share production's data; unlinking and deleting take away only what the service itself
   wrote; and each deploys again what it changed, or says what it would change with `--dry-run`.
 - **Marketplace** is in the dashboard's main nav, all four of its links on a phone too. Its page has your team's services
-  first, then the catalog, each app in one line, and says that none of them can be provisioned yet.
+  first, then the catalog, a line each, and says that none of it can be installed yet and what to do until then.
 - Public SEO landing page at **weft.sh/marketplace**: every catalog app rendered from the same domain
-  catalog (held JSON, drift-checked in CI), with search, category filter, and deploy CTAs.
+  catalog (held JSON, drift-checked in CI).
 
 ### Docs
 
