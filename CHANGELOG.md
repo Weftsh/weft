@@ -104,7 +104,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   Discovery at `/.well-known/mcp.json`. Directory submission pack: `docs/mcp-directory-submissions.md`.
 - A Dockerfile's build has a network and a view of the disk of its own (decision 0220): like an app, it reaches the
   internet and not the server's own ports, its other apps or its cloud's metadata service. A project's production and its
-  previews each keep their own layers and `RUN --mount=type=cache` folders on the server, so a branch cannot change what
+  previews each keep their own layers and `RUN --mount=type=cache` folders on the server. A base image is still pulled
+  once for the server, and a build is given those its own project's Dockerfiles name: by no name does it find one that
+  another project's brought there, nor production's build one that a preview's did. So a branch cannot change what
   production's next build starts from. Each project's first build after the upgrade starts with nothing cached, once.
 - A project's Dockerfile path may not end in `.in`, a name buildah puts through a preprocessor first; the setting says so
   when it is refused.

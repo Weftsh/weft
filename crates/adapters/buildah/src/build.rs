@@ -56,7 +56,7 @@ impl Buildah {
         let log = build.output.unwrap_or(&scratch);
         let left = || build.timeout.saturating_sub(started.elapsed());
         for image in bases::bases(&dockerfile, &declared) {
-            self.pull(&image, left(), log)?;
+            self.pull(&store, &image, left(), log)?;
         }
 
         // The network is the wall's: buildah's own way to one, where it has any, would lead around it.
@@ -81,7 +81,7 @@ impl Buildah {
             Task {
                 label: format!("buildah build --file {} {}", build.dockerfile, build.context.display()),
                 args,
-                seen: vec![self.stores.base().map_err(unavailable("base images"))?.dir().to_owned(), rootfs],
+                seen: store.bases().iter().map(|base| base.dir().to_owned()).chain([rootfs]).collect(),
                 tmp: store.tmp(),
                 cwd: &context,
                 timeout: left(),
@@ -100,34 +100,40 @@ impl Buildah {
         config
     }
 
-    /// Pulls `image` into the store of images every project's builds start from, unless it was. What goes wrong is in
-    /// the log and otherwise left to the build, which asks for the image again and says what became of it.
-    pub(crate) fn pull(&self, image: &str, timeout: Duration, log: &Path) -> Result<(), ImageBuildError> {
-        let base = self.stores.base().map_err(unavailable("base images"))?;
-        let pulled = base.pulled().join(image.replace('/', "+"));
-        if pulled.exists() {
-            return Ok(());
-        }
+    /// Has the builds of `store` start from `image`, pulled into its own store of base images unless it was. Nothing but
+    /// what the registry has by that name ever goes there, so buildah has no other image to take for it. What goes wrong
+    /// is in the log and otherwise left to the build, which asks for the image again and says what became of it.
+    pub(crate) fn pull(
+        &self,
+        store: &Store,
+        image: &str,
+        timeout: Duration,
+        log: &Path,
+    ) -> Result<(), ImageBuildError> {
+        let base = self.stores.base(image).map_err(unavailable("base images"))?;
+        // Held until the project's store says that it reads it.
         let _building = base.building().map_err(unavailable("base images"))?;
-        // An empty folder to run in: nothing `image` could name on a disk is there.
-        let tmp = PrivateDir::in_folder(&base.tmp(), "pull").map_err(unavailable("base images"))?;
-        let outcome = self.behind_the_wall(
-            &base,
-            Task {
-                label: format!("buildah pull {image}"),
-                args: ["pull", "--retry", "0", image].map(OsString::from).to_vec(),
-                seen: Vec::new(),
-                tmp: tmp.path().to_owned(),
-                cwd: tmp.path(),
-                timeout,
-                log,
-            },
-        )?;
-        if outcome.succeeded {
-            // Without the mark the next build asks again, and buildah finds that it has it.
-            let _ = std::fs::write(pulled, "");
+        if !base.pulled().exists() {
+            // An empty folder to run in: nothing `image` could name on a disk is there.
+            let tmp = PrivateDir::in_folder(&base.tmp(), "pull").map_err(unavailable("base images"))?;
+            let outcome = self.behind_the_wall(
+                &base,
+                Task {
+                    label: format!("buildah pull {image}"),
+                    args: ["pull", "--retry", "0", image].map(OsString::from).to_vec(),
+                    seen: Vec::new(),
+                    tmp: tmp.path().to_owned(),
+                    cwd: tmp.path(),
+                    timeout,
+                    log,
+                },
+            )?;
+            // Without the mark the next build asks again, and buildah finds what it has of it.
+            if !outcome.succeeded || std::fs::write(base.pulled(), "").is_err() {
+                return Ok(());
+            }
         }
-        Ok(())
+        store.starts_from(&base).map_err(unavailable("base images"))
     }
 
     /// Runs buildah on `store` behind the wall, under the server's build caps so a heavy build cannot starve the agent

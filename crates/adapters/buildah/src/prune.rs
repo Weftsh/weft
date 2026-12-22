@@ -18,7 +18,8 @@ use std::time::{Duration, Instant};
 use weft_os::PrivateDir;
 
 use super::Buildah;
-use super::store::{Store, UNUSED_FOR};
+use super::index::Index;
+use super::store::{Held, Store, UNUSED_FOR};
 use super::wall::Behind;
 
 /// How long one prune command may take before it is stopped.
@@ -53,12 +54,15 @@ impl Buildah {
         for left in store.left_in_tmp() {
             self.remove(&left);
         }
-        if let Some(left) = self.containers(store).filter(|left| !left.is_empty()) {
+        let containers = self.containers(store);
+        let mut none_left = containers.as_ref().is_some_and(Vec::is_empty);
+        if let Some(left) = containers.filter(|left| !left.is_empty()) {
             let mut rm = self.command(store);
             rm.arg("rm").args(&left);
             match run(rm) {
                 Ok((true, _)) => {
                     eprintln!("buildah: removed {} working container(s) a stopped build left", left.len());
+                    none_left = true;
                 }
                 Ok((false, why)) | Err(why) => eprintln!("buildah: working containers not removed: {why}"),
             }
@@ -72,6 +76,9 @@ impl Buildah {
                     eprintln!("buildah: pruned {removed} image(s) earlier builds left unused");
                 }
                 store.pruned(&alone);
+                if none_left {
+                    leave_bases(store, &alone);
+                }
             }
             Ok((false, why)) | Err(why) => eprintln!("buildah: unused images not pruned: {why}"),
         }
@@ -85,13 +92,16 @@ impl Buildah {
         ok.then(|| said.lines().map(str::trim).filter(|id| !id.is_empty()).map(str::to_owned).collect())
     }
 
-    /// Removes what pulls stopped under way left; the images stay, for the next build of any project.
+    /// Removes what pulls stopped under way left, and what was left for a name no image was ever pulled by; the images
+    /// stay, for the next build of any project.
     fn clear_base_images(&self) {
-        let Ok(base) = self.stores.base() else { return };
-        if base.unpruned()
-            && let Some(alone) = base.alone()
-        {
-            base.left_in_tmp().iter().for_each(|left| self.remove(left));
+        for base in self.stores.bases().into_iter().filter(Store::unpruned) {
+            let Some(alone) = base.alone() else { continue };
+            if base.pulled().exists() {
+                base.left_in_tmp().iter().for_each(|left| self.remove(left));
+            } else {
+                self.remove(base.dir());
+            }
             base.pruned(&alone);
         }
     }
@@ -119,6 +129,19 @@ impl Buildah {
         rm.args(entry).args(["rm", "-rf", "--"]).arg(path);
         if let Ok((false, why)) | Err(why) = run(rm) {
             eprintln!("buildah: {} not removed: {why}", path.display());
+        }
+    }
+}
+
+/// Has `store`, just pruned, leave the base images nothing in it is made from any more, so that a build is given those its
+/// Dockerfile names, those what it may start from needs, and no other. All stay where that cannot be told.
+fn leave_bases(store: &Store, alone: &Held) {
+    let Some(needs) = Index::of(store).map(|index| index.stands_on()) else { return };
+    for base in store.bases() {
+        // Two base images may hold the same layer: which of the two one here was made on is not told, and both stay.
+        let unneeded = |held: Index| !needs.iter().any(|layer| held.layers.contains_key(layer));
+        if Index::of(&base).is_some_and(unneeded) {
+            store.leaves(&base, alone);
         }
     }
 }

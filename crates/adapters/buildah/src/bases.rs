@@ -1,10 +1,12 @@
 //! The base images a Dockerfile's builds share. Each project's builds keep what they make in stores of their own
-//! (`store`), and a base image is the same for every one of them: pulled once into a store all of them read and no
-//! build writes to, so a project's first build on `node:22`, or its first preview, pulls nothing the server has.
+//! (`store`), and a base image is the same for every one of them: pulled once, into a store of its own that the builds
+//! which name it read and none writes to, so a project's first build on `node:22`, or its first preview, pulls nothing
+//! the server has.
 //!
-//! Only a base the Dockerfile names as an image in a registry goes there, by the registry's word for it: every other
+//! Only a base the Dockerfile names as an image in a registry has one, by the registry's word for it: every other
 //! `FROM` (an archive in the checkout, which says itself what it is called, a platform of its own, a name put together
-//! in ways not read here) is the build's own to bring, in its own store.
+//! in ways not read here) is the build's own to bring, in its own store. Read otherwise than buildah reads it, a
+//! Dockerfile gets a store it has no use for, or none: no other project's either way.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -82,6 +84,9 @@ const TRANSPORTS: [&str; 11] = [
     "tarball",
 ];
 
+/// The longest name an image is given a store by: a file's may be 255.
+const LONGEST: usize = 200;
+
 /// Whether `image` can only be an image's name in a registry: `node:22`, `ghcr.io/acme/base@sha256:...`,
 /// `registry.example:5000/base`; not `oci:/a/path` or `docker-archive:base.tar`, which buildah reads from its disk,
 /// nor what only this server has (`localhost/...`).
@@ -97,7 +102,8 @@ fn in_a_registry(image: &str) -> bool {
     let mut parts = path.split('/');
     let host = parts.next().unwrap_or_default();
     let (host, port) = host.split_once(':').unwrap_or((host, "443"));
-    plain(host)
+    image.len() <= LONGEST
+        && plain(host)
         && host != "localhost"
         && !from_a_transport
         && port.parse::<u16>().is_ok()
@@ -115,6 +121,15 @@ mod tests {
         let args: Vec<(String, String)> =
             args.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
         bases(text, &args).into_iter().collect()
+    }
+
+    #[test]
+    fn leaves_a_name_too_long_for_a_file_to_the_build() {
+        let named = |length: usize| format!("ghcr.io/{}", "a".repeat(length - 8));
+        assert_eq!(
+            of(&format!("FROM {}\nFROM {}", named(LONGEST), named(LONGEST + 1)), &[]),
+            [named(LONGEST)]
+        );
     }
 
     #[test]

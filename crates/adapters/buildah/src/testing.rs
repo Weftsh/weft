@@ -14,6 +14,9 @@ use weft_testkit::TempDir;
 use super::Buildah;
 use super::store::Store;
 
+/// What the image with a shell is called in the tests' Dockerfiles.
+const BASE: &str = "localhost/base";
+
 /// The production of the project most of these tests build.
 pub(crate) const SHOP: ImageCache<'static> = ImageCache::Project("prj_shop", CacheKind::Production);
 
@@ -26,10 +29,24 @@ for program in bash:sh sleep:sleep setsid:setsid; do
   done
 done"#;
 
+/// Plays the registries in buildah's place, behind the wall: a name buildah finds among the images it has is answered as
+/// buildah does, and any other is an image of the folder `registry`, by its full name. A build asks none at all. A run
+/// that starts otherwise raises the wall.
+const REGISTRIES: &str = r#"case "$*" in
+--root*' pull '*)
+  for image; do :; done
+  buildah "$1" "$2" "$3" "$4" pull --policy never "$image" && exit
+  case "$image" in *.*/*) ;; *) image="docker.io/library/$image";; esac
+  exec buildah "$1" "$2" "$3" "$4" build --quiet --tag "$image" "${0%/*}/registry/$image";;
+--root*' build '*) for arg; do shift; [ "$arg" != --pull=false ] || arg=--pull=never; set -- "$@" "$arg"; done;;
+esac"#;
+
 /// A builder with a data folder of its own, which goes with it.
 pub(crate) struct Own {
     pub(crate) dir: TempDir,
     pub(crate) buildah: Buildah,
+    /// The store of `localhost/base`, where the test has one.
+    base: Option<Store>,
 }
 
 /// How a build differs from the shop's production, built from its `Dockerfile`.
@@ -65,7 +82,7 @@ pub(crate) struct Built {
 impl Built {
     pub(crate) fn file(&self, path: &str) -> String {
         std::fs::read_to_string(self.rootfs.join(path))
-            .unwrap_or_else(|e| panic!("{path}: {e}\n{}", self.log))
+            .unwrap_or_else(|e| panic!("{path}: {e}\n{:?}\n{}", self.config, self.log))
     }
 }
 
@@ -81,7 +98,7 @@ impl Own {
         let dir = TempDir::new(&format!("buildah-{what}"));
         let data = dir.path().join("data");
         std::fs::create_dir(&data).unwrap();
-        Self { buildah: Buildah::with_program(program(dir.path()), &data), dir }
+        Self { buildah: Buildah::with_program(program(dir.path()), &data), dir, base: None }
     }
 
     /// With a wrapper that runs `first`, shell, and then buildah as it was asked to.
@@ -93,29 +110,46 @@ impl Own {
         })
     }
 
+    /// With registries that hold `images`, by their full names: in each a file `who` that says that name.
+    pub(crate) fn with_registries(what: &str, images: &[&str]) -> Self {
+        let own = Self::wrapped(what, REGISTRIES);
+        for image in images {
+            let context = own.dir.path().join("registry").join(image);
+            std::fs::create_dir_all(&context).unwrap();
+            std::fs::write(context.join("who"), image).unwrap();
+            std::fs::write(context.join("Dockerfile"), "FROM scratch\nCOPY who /who\n").unwrap();
+        }
+        own
+    }
+
     pub(crate) fn data(&self) -> PathBuf {
         self.dir.path().join("data")
     }
 
+    /// `cache`'s store, which reads `localhost/base` where there is one: no registry has it, so no build pulls it.
     pub(crate) fn store(&self, cache: ImageCache<'_>) -> Store {
-        self.buildah.stores.of(&cache.folder().unwrap()).unwrap()
+        let store = self.buildah.stores.of(&cache.folder().unwrap()).unwrap();
+        self.base.iter().for_each(|base| store.starts_from(base).unwrap());
+        store
     }
 
-    /// Puts `localhost/base`, which has a shell, among the images every build may start from.
-    pub(crate) fn with_base(self) -> Self {
+    /// Has every build here start from `localhost/base`, which has a shell, if its Dockerfile says so.
+    pub(crate) fn with_base(mut self) -> Self {
         let context = self.data().join("shell");
         let shell = Command::new("sh").args(["-c", SHELL, "sh"]).arg(context.join("root")).output().unwrap();
         assert!(shell.status.success(), "{}", String::from_utf8_lossy(&shell.stderr));
         std::fs::write(context.join("Dockerfile"), "FROM scratch\nCOPY root /\n").unwrap();
-        let base = self.buildah.stores.base().unwrap();
+        let base = self.buildah.stores.base(BASE).unwrap();
         let made = self
             .buildah
             .command(&base)
-            .args(["build", "--quiet", "--tag", "localhost/base"])
+            .args(["build", "--quiet", "--tag", BASE])
             .arg(&context)
             .output()
             .unwrap();
         assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+        std::fs::write(base.pulled(), "").unwrap();
+        self.base = Some(base);
         self
     }
 
@@ -140,6 +174,7 @@ impl Own {
         let log = out.path().join("build.log");
         let rootfs = with.rootfs.map_or_else(|| checkout.with_extension("rootfs"), Path::to_owned);
         let _ = std::fs::remove_dir_all(&rootfs);
+        self.store(with.cache);
         let config = self.buildah.build(&ImageBuild {
             context: checkout,
             dockerfile: with.dockerfile,

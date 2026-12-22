@@ -5,7 +5,7 @@
 //! buildah is run behind a wall (`wall`): a network, mounts and processes of the build's own, so that nothing a
 //! Dockerfile says (an `ADD` or a `FROM` that buildah itself fetches, a step that asks for the host's network) reaches
 //! the server's loopback, its cloud's metadata service or the agent's files. And each project's production and its
-//! previews keep their layers and cache mounts apart (`store`), the images they start from shared (`bases`).
+//! previews keep their layers and cache mounts apart (`store`), and share the images they name to start from (`bases`).
 //!
 //! The export is staged in a fresh folder beside the checkout and moved into place (the revision's
 //! `.weft-image/rootfs`) only after the build: a Dockerfile that `COPY . .` never sees it, and a link the repository
@@ -22,6 +22,7 @@ mod args;
 mod bases;
 mod build;
 mod capped;
+mod index;
 mod nofile;
 mod prune;
 mod registries;

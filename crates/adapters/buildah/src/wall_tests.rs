@@ -13,7 +13,7 @@ use weft_os::PrivateDir;
 use weft_ports::ImageBuildError;
 use weft_testkit::TempDir;
 
-use super::super::testing::{Own, With};
+use super::super::testing::{Own, SHOP, With};
 use super::{Behind, pasta};
 
 /// A page only the server's own programs may read, on its loopback, as an app's port or the agent's is; and how often
@@ -69,7 +69,8 @@ fn no_base_image_is_pulled_from_the_servers_loopback() {
     let own = Own::new("wall-from");
     let (port, asked) = secret();
     let log = own.dir.path().join("log");
-    own.buildah.pull(&format!("127.0.0.1:{port}/a/b"), Duration::from_secs(60), &log).unwrap();
+    let image = format!("127.0.0.1:{port}/a/b");
+    own.buildah.pull(&own.store(SHOP), &image, Duration::from_secs(60), &log).unwrap();
     let said = std::fs::read_to_string(&log).unwrap();
     assert!(said.contains("connection refused"), "{said}");
     assert_eq!(asked.load(Ordering::SeqCst), 0);

@@ -5,6 +5,7 @@ use std::os::unix::fs::PermissionsExt;
 use super::super::testing::{Own, SHOP, With};
 use super::*;
 use weft_domain::build_cache::{CacheKind, ImageCache};
+use weft_ports::ImageBuilder;
 
 /// A project's variables the Dockerfile does not declare as ARG are not handed to buildah, so its warning
 /// "one or more build args were not consumed: [...]" never names a secret variable in the build log; the
@@ -112,6 +113,47 @@ fn starts_from_what_builds_like_it_left_and_nothing_another_did() {
     assert!(again.log.contains("Using cache"), "{}", again.log);
 }
 
+/// buildah takes a short name for any image it has whose name ends in it, before it asks a registry: in a `FROM`, in a
+/// `COPY --from`, in a step's mount.
+#[test]
+fn is_given_no_image_another_projects_dockerfile_named_whose_name_ends_like_one_of_its_own() {
+    let (theirs, official) = ("x.example/a/node:22", "docker.io/library/node:22");
+    let own = Own::with_registries("bases-apart", &[theirs, official]).with_base();
+    let build = |dockerfile: &str, cache: ImageCache<'_>| {
+        own.build_as(&own.checkout("shop", &[("Dockerfile", dockerfile)]), With { cache, ..With::default() })
+    };
+    let others = ImageCache::Project("prj_other", CacheKind::Production);
+    assert_eq!(build(&format!("FROM {theirs}\nCOPY Dockerfile /\n"), others).file("who"), theirs);
+    let mount = "RUN --mount=type=bind,from=node:22,target=/node read -r who </node/who; echo $who >/who";
+    let mut found = vec![mount, "COPY --from=node:22 /who /who"];
+    found.retain(|step| build(&format!("FROM localhost/base\n{step}\n"), SHOP).config.is_ok());
+    let built = build("FROM node:22\nCOPY Dockerfile /\n", SHOP);
+    assert_eq!((built.file("who").as_str(), found), (official, vec![]), "{}", built.log);
+}
+
+/// buildah stops at a layer made on an image it is not given, whatever the Dockerfile says by now: a project's last build
+/// left some on the one its Dockerfile named before.
+#[test]
+fn builds_on_after_moving_to_another_base_image_and_leaves_the_one_before() {
+    let (before, after) = ("a.example/one:1", "b.example/two:1");
+    let own = Own::with_registries("bases-moved", &[before, after]);
+    let build = |from: &str, copies: &str| {
+        let dockerfile = format!("FROM {from}\nCOPY {copies} /\n");
+        own.build(&own.checkout("shop", &[("Dockerfile", &dockerfile)]))
+    };
+    let reads = || -> Vec<PathBuf> { own.store(SHOP).bases().iter().map(Store::pulled).collect() };
+    let pulled = |image: &str| own.buildah.stores.base(image).unwrap().pulled();
+    assert_eq!(build(before, "Dockerfile").file("who"), before);
+    assert!(
+        matches!(build(after, "missing").config, Err(ImageBuildError::Failed(why)) if why.contains("missing"))
+    );
+    assert_eq!(reads(), [pulled(before)], "its last image is made from it");
+    assert_eq!(build(after, "Dockerfile").file("who"), after);
+    assert_eq!(reads(), [pulled(after)], "nothing is made from the one before any more");
+    let again = build(after, "Dockerfile").log;
+    assert!(again.contains("Using cache") && !again.contains("$ buildah pull"), "{again}");
+}
+
 /// A base image is pulled once for the server, by the registry's word for it alone.
 #[test]
 fn marks_a_base_image_it_pulled_and_leaves_one_it_could_not_to_the_build() {
@@ -120,17 +162,25 @@ fn marks_a_base_image_it_pulled_and_leaves_one_it_could_not_to_the_build() {
         "case \"$*\" in --root*' pull --retry 0 '*) exit $(cat \"${0%/*}/pull\");; esac",
     );
     let answer = |status: &str| std::fs::write(own.dir.path().join("pull"), status).unwrap();
-    let log = own.dir.path().join("log");
-    let pulled = own.data().join("image-builds/base/pulled/ghcr.io+acme+base:1");
-    let pull = || own.buildah.pull("ghcr.io/acme/base:1", Duration::from_secs(60), &log).unwrap();
+    let (log, store) = (own.dir.path().join("log"), own.store(SHOP));
+    let pull = |store: &Store| {
+        own.buildah.pull(store, "ghcr.io/acme/base:1", Duration::from_secs(60), &log).unwrap();
+    };
     answer("1");
-    pull();
-    assert!(!pulled.exists());
+    pull(&store);
+    assert!(store.bases().is_empty());
+    own.buildah.prune_unused();
+    assert!(own.buildah.stores.bases().is_empty(), "nothing stays for a name no image was pulled by");
     answer("0");
-    pull();
-    assert!(pulled.exists());
+    pull(&store);
+    let base = own.data().join("image-builds/base/ghcr~io+acme+base=1");
+    assert!(base.join("pulled").exists());
+    assert_eq!(store.bases().iter().map(Store::dir).collect::<Vec<_>>(), [base]);
     let lines = std::fs::read_to_string(&log).unwrap();
-    pull();
-    assert_eq!(std::fs::read_to_string(&log).unwrap(), lines, "not asked for again");
+    let previews = own.store(ImageCache::Project("prj_shop", CacheKind::Previews));
+    pull(&store);
+    pull(&previews);
+    assert_eq!(previews.bases().len(), 1);
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), lines, "not asked for again, by any");
     assert_eq!(lines.matches("$ buildah pull ghcr.io/acme/base:1").count(), 2, "{lines}");
 }

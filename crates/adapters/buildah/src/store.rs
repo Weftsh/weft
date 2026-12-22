@@ -2,8 +2,13 @@
 //! agent's data folder, so a build reads and changes only what builds like it left. Its layers are there, the
 //! images it may name, and the folders its steps mount as caches (`RUN --mount=type=cache`), which buildah keeps in
 //! `TMPDIR` by their target alone: with one store for the server, any branch's Dockerfile wrote the `npm` cache the
-//! next production build of every project read. One more store holds the images builds start from, which every one of
-//! them reads and none writes (`bases`).
+//! next production build of every project read.
+//!
+//! And a store for each image builds start from, by the name a Dockerfile gives it (`bases`), which they read and never
+//! write. A store reads only those its own builds named, as buildah takes a short name (`node:22`) for whichever image it
+//! has whose name ends in it, before it asks a registry. Which they are is kept with the store, and passed to buildah
+//! whatever the next Dockerfile says: the layers made on an image are of no use to buildah without it, and it stops at
+//! them.
 //!
 //! Each has a lock beside it: shared by the builds under way on it, and had alone by what prunes or removes it, which
 //! never waits. In the data folder, where only the agent's user may open anything: in `/tmp`, any user of the server
@@ -17,8 +22,8 @@ use std::time::{Duration, SystemTime};
 
 use rustix::fs::{FlockOperation, flock};
 
-/// The folder of the store of images builds start from: no project's, whose names all hold a dot.
-const BASE: &str = "base";
+/// The folder of the stores of images builds start from: no project's, whose names all hold a dot.
+const BASES: &str = "base";
 
 /// How long a project's store is kept with no build on it: as long as a Node release nothing uses.
 pub(crate) const UNUSED_FOR: Duration = Duration::from_secs(30 * 86_400);
@@ -31,8 +36,8 @@ pub(crate) struct Stores(PathBuf);
 #[derive(Debug, Clone)]
 pub(crate) struct Store {
     dir: PathBuf,
-    /// The store of images it may start from beside its own.
-    base: Option<PathBuf>,
+    /// Where the stores of the images builds start from are.
+    bases: PathBuf,
 }
 
 /// A store's lock, held until this is dropped.
@@ -45,35 +50,59 @@ impl Stores {
         Self(data.join("image-builds"))
     }
 
-    /// The store of images builds start from.
-    pub(crate) fn base(&self) -> std::io::Result<Store> {
-        let store = Store { dir: self.0.join(BASE), base: None };
+    /// The store of the image a Dockerfile calls `image`, a name as `bases` finds them, made when there is none.
+    pub(crate) fn base(&self, image: &str) -> std::io::Result<Store> {
+        let store = self.at(self.0.join(BASES).join(folder_of(image)));
         store.make()?;
-        folder(&store.pulled())?;
         Ok(store)
+    }
+
+    /// The store of every image builds started from.
+    pub(crate) fn bases(&self) -> Vec<Store> {
+        folders(&self.0.join(BASES)).into_iter().map(|dir| self.at(dir)).collect()
     }
 
     /// The store named `folder` (`ImageCache::folder`), made when there is none.
     pub(crate) fn of(&self, folder: &str) -> std::io::Result<Store> {
-        let store = self.named(folder);
+        let store = self.at(self.0.join(folder));
         store.make()?;
         Ok(store)
     }
 
     /// Every store builds have made but the base images'.
     pub(crate) fn all(&self) -> Vec<Store> {
-        let entries = std::fs::read_dir(&self.0).into_iter().flatten().flatten();
-        entries
-            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
-            .filter_map(|entry| entry.file_name().into_string().ok())
-            .filter(|name| name != BASE)
-            .map(|name| self.named(&name))
-            .collect()
+        let mut stores = folders(&self.0);
+        stores.retain(|dir| !dir.ends_with(BASES));
+        stores.into_iter().map(|dir| self.at(dir)).collect()
     }
 
-    fn named(&self, folder: &str) -> Store {
-        Store { dir: self.0.join(folder), base: Some(self.0.join(BASE)) }
+    fn at(&self, dir: PathBuf) -> Store {
+        Store { dir, bases: self.0.join(BASES) }
     }
+}
+
+/// What the store of the base image `image` is called: its name, with what is more than a letter to a path, or to the
+/// lists of paths buildah and the kernel are handed, in characters no image's name holds, so that no two images share
+/// one. The dots too: `<folder>.lock` is no image's.
+fn folder_of(image: &str) -> String {
+    let plain = |c: char| match c {
+        '/' => '+',
+        ':' => '=',
+        '.' => '~',
+        c => c,
+    };
+    image.chars().map(plain).collect()
+}
+
+/// The folders in `dir`, in the order of their names.
+fn folders(dir: &Path) -> Vec<PathBuf> {
+    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    let mut folders: Vec<PathBuf> = entries
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .map(|entry| entry.path())
+        .collect();
+    folders.sort();
+    folders
 }
 
 impl Store {
@@ -86,7 +115,8 @@ impl Store {
         &self.dir
     }
 
-    fn root(&self) -> PathBuf {
+    /// Where buildah keeps its images and layers.
+    pub(crate) fn root(&self) -> PathBuf {
         self.dir.join("store")
     }
 
@@ -99,18 +129,44 @@ impl Store {
         self.dir.join("tmp")
     }
 
-    /// A file for each image that was pulled into it (`bases`).
+    /// The file a base image's store has once its image was pulled into it.
     pub(crate) fn pulled(&self) -> PathBuf {
         self.dir.join("pulled")
+    }
+
+    /// Has it read the images in `base`, one of the base images' stores, from now on.
+    pub(crate) fn starts_from(&self, base: &Store) -> std::io::Result<()> {
+        folder(&self.dir.join("bases"))?;
+        std::fs::write(self.named(base), "")
+    }
+
+    /// The base images' stores its builds have started from, and may have made what it holds from. Not one that is gone:
+    /// buildah does nothing at all where a store it is told of is not there.
+    pub(crate) fn bases(&self) -> Vec<Store> {
+        let names = std::fs::read_dir(self.dir.join("bases")).into_iter().flatten().flatten();
+        let mut dirs: Vec<PathBuf> = names.map(|name| self.bases.join(name.file_name())).collect();
+        dirs.retain(|dir| dir.is_dir());
+        dirs.sort();
+        dirs.into_iter().map(|dir| Self { dir, bases: self.bases.clone() }).collect()
+    }
+
+    /// Has it no longer read the images in `base`: nothing it holds is made from them.
+    pub(crate) fn leaves(&self, base: &Store, _alone: &Held) {
+        let _ = std::fs::remove_file(self.named(base));
+    }
+
+    /// The file that says it reads the images in `base`.
+    fn named(&self, base: &Store) -> PathBuf {
+        self.dir.join("bases").join(base.dir.file_name().unwrap_or_default())
     }
 
     /// What tells buildah to use it, before its command.
     pub(crate) fn args(&self) -> Vec<OsString> {
         let mut args: Vec<OsString> =
             vec!["--root".into(), self.root().into(), "--runroot".into(), self.run().into()];
-        if let Some(base) = &self.base {
+        for base in self.bases() {
             let mut option = OsString::from("additionalimagestore=");
-            option.push(base.join("store"));
+            option.push(base.root());
             args.extend(["--storage-opt".into(), option]);
         }
         args
@@ -212,10 +268,44 @@ mod tests {
     fn names_every_store_but_the_base_images() {
         let data = TempDir::new("buildah-stores");
         let stores = Stores::new(data.path());
-        stores.base().unwrap();
+        let base = stores.base("node:22").unwrap();
         drop(stores.of("prj_a.production").unwrap().building().unwrap());
         let all: Vec<PathBuf> = stores.all().into_iter().map(|store| store.dir).collect();
         assert_eq!(all, [data.path().join("image-builds/prj_a.production")]);
+        let bases: Vec<PathBuf> = stores.bases().into_iter().map(|store| store.dir).collect();
+        assert_eq!(bases, [base.dir]);
+    }
+
+    /// Nor is any the lock of another, which would hold up every build from that one.
+    #[test]
+    fn keeps_every_base_image_apart_from_the_others() {
+        let data = TempDir::new("buildah-stores");
+        let stores = Stores::new(data.path());
+        let names =
+            ["node:22", "node/22", "node.22", "node_22", "node:22.lock", "a.b/node:22", "a/b/node@sha256:22"];
+        for name in names {
+            let base = stores.base(name).unwrap();
+            assert!(!base.pulled().exists(), "{name} is another's");
+            std::fs::write(base.pulled(), "").unwrap();
+            drop(base.building().unwrap());
+        }
+        assert_eq!(stores.bases().len(), names.len());
+    }
+
+    #[test]
+    fn reads_the_base_images_its_own_builds_started_from_alone() {
+        let data = TempDir::new("buildah-stores");
+        let stores = Stores::new(data.path());
+        let (shop, other) = (stores.of("prj_a.production").unwrap(), stores.of("prj_a.previews").unwrap());
+        let node = stores.base("node:22").unwrap();
+        shop.starts_from(&node).unwrap();
+        other.starts_from(&stores.base("x.example/node:22").unwrap()).unwrap();
+        let option = format!("additionalimagestore={}", node.root().display());
+        assert_eq!(shop.args().get(4..), Some(&["--storage-opt".into(), option.into()][..]));
+        shop.leaves(&node, &shop.alone().unwrap());
+        assert_eq!((shop.args().len(), other.args().len()), (4, 6));
+        std::fs::remove_dir_all(data.path().join("image-builds/base")).unwrap();
+        assert_eq!(other.args().len(), 4, "gone, and builds that need none go on");
     }
 
     #[test]

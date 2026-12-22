@@ -29,10 +29,24 @@ and buildah that hands a step the network it asks for. The wall is raised around
 
 **Each project's production and its previews have a store of their own**, `image-builds/<project>.<kind>` in the agent's
 data folder: layers, the images a Dockerfile may name, and cache mounts, which buildah keeps in `TMPDIR` by their target
-alone. They are apart as the build cache is (0079), and warm from one build to the next as before. Beside them one
-store holds base images, pulled once for the server, which every build reads and none writes. Only an image named as a
-registry's goes there, asked of the registry alone (`crates/adapters/buildah/src/bases.rs`): an archive in a checkout says
-itself what it is called, and would have been every project's `node:22`.
+alone. They are apart as the build cache is (0079), and warm from one build to the next as before.
+
+**Each base image has a store of its own**, `image-builds/base/<name>`, by the name a Dockerfile gives it. It is pulled
+once for the server, and the builds that read it never write it. buildah takes a short name for whichever image it has
+whose name ends in it, before it asks a registry, in a `FROM`, a `COPY --from` and a step's mount alike, so what a build
+is given decides what its names mean:
+
+- **A build is given the stores of the base images its own Dockerfile names**, and of those that what its project's and
+  kind's builds left is made from. No other is in its sight, by any name.
+- **Nothing but what the registry has by a name ever goes in that name's store.** The pull runs on that store alone, so
+  buildah has no other image to take for it either.
+- **No reading of a Dockerfile decides what is safe.** One that Weft reads otherwise than buildah does gets a store it
+  has no use for, or none. What has none (an archive in the checkout, which says itself what it is called, an image that
+  is only copied from, a base image that could not be pulled) the build brings into its project's own store, or fails to
+  (`crates/adapters/buildah/src/bases.rs`).
+- **Which base images a store reads is kept in it** until a prune leaves nothing made from them. buildah stops at a layer
+  whose base image it is not given, whatever the Dockerfile says by then, so a project that moves to another base image
+  needs both for a build.
 
 **A build is held to its limits whole, and stopped whole.** To the CPU share and soft memory ceiling of 0194 come a hard
 memory limit (`memory.max`, half-way from the soft one to all the server has) and 4,096 processes (`pids.max`), as a
@@ -52,6 +66,10 @@ as the adapter does, not through the adapter:
 - **Once, after the upgrade, a project's next production build and its next preview's start with no layers kept**, and
   the first of them on each base image pulls it. The store everything shared before is removed from the agent's data
   folder; where the agent's home is elsewhere, `buildah rmi --all` clears it by hand.
+- **Two base images that share layers keep them twice**, and two spellings of one name (`node:22` and
+  `docker.io/library/node:22`) are two. Of the 398 MB the registry sends for `node:20`, 348 MB are the Debian and the
+  build tools below Node, and of the 71 MB of `node:20-slim`, 28 MB are Debian (22 December 2026, compressed): that is
+  what each further image made on the same ones takes again, once for the server, and pulls again, once.
 - The layers of production's build are not lent to previews: they hold what its build arguments made, secrets among
   them.
 
@@ -65,6 +83,12 @@ A store no build has used for 30 days is removed whole.
   whole of buildah's tree copied or mounted in.
 - **Separate stores without hiding the data folder**: an image can be named by the path of the store or the folder that
   holds it, whichever store a build is given.
+- **One store for every base image, each pulled by its full name**: an image one Dockerfile names is still what another's
+  short name finds, in what Weft does not read (`COPY --from`, a mount) or while the registry is out of reach.
+- **Base images by their full names** (`docker.io/library/node:22` for `node:22`), so that two spellings share a store:
+  Weft would say what a short name means, where buildah does. Ubuntu's own list has `fedora` and `centos` in registries of
+  their own (`/etc/containers/registries.conf.d/shortnames.conf`), and a project that builds on one of them would start
+  from another image from one deploy to the next.
 - **buildah's `id=` on every cache mount, by project**: Weft would have to rewrite Dockerfiles, and one line it read
   otherwise than buildah would open it again.
 
@@ -73,7 +97,9 @@ A store no build has used for 30 days is removed whole.
 `crates/adapters/buildah/src/wall_tests.rs`, from inside real builds: a step that asks for the host's network reaches
 neither a page on the server's loopback nor the metadata addresses, an `ADD` and a `FROM` of the loopback are not
 fetched, another project's image cannot be named by its path, and nothing starts where the wall does not stand.
-`build_tests.rs`: a Dockerfile reads no file but its project's, and a project's caches are its own and warm.
+`build_tests.rs`: a Dockerfile reads no file but its project's, and a project's caches are its own and warm; a short name
+in a `FROM`, a `COPY --from` or a mount never finds an image another project's Dockerfile named, or a preview's; a base
+image is pulled once for the server; and a project builds on after it moves to another.
 `capped_tests.rs`: every controller a build is given has a hard limit, buildah starts one cgroup down, and what a gone
 agent left is stopped. `prune_tests.rs`: a build stopped at its time leaves nothing running, not even a step in a
 session of its own. The `ImageBuilder` contract: no builder reads what another project's or kind's builds left.
