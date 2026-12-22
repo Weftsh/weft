@@ -56,3 +56,20 @@ Feature: MCP from the control plane, signed in in the browser
     Then the MCP client's "whoami" tool says "octocat"
     When I run `weft members remove octocat`
     Then the MCP client is told to sign in again
+
+  Scenario: Modern clients discover 2026-07-28 while legacy initialize keeps working
+    When octocat lets the MCP client in from the browser
+    And the MCP client exchanges its code
+    When the MCP client calls server/discover
+    Then discover lists protocol "2026-07-28" and "2025-11-25"
+    When the MCP client initializes with protocol "2025-11-25"
+    Then initialize answers with protocol "2025-11-25"
+
+  Scenario: Resources, skills and ui apps are listed for a signed-in client
+    When octocat lets the MCP client in from the browser
+    And the MCP client exchanges its code
+    When the MCP client lists resources
+    Then resources include "ui://weft/vercel-savings.html"
+    And resources include a skill URI
+    When the MCP client gets skill "skill://deploy-to-weft/SKILL.md"
+    Then the skill is named "deploy-to-weft"

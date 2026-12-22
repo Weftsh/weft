@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 
 use super::*;
-use crate::ErrorCode;
+use crate::{ErrorCode, Method};
 
 /// Records what each call asked for and answers with it, as the API would answer with the resource.
 fn echo<'a>(
@@ -169,10 +169,98 @@ fn passes_on_what_the_api_said_when_it_refuses() {
 fn speaks_json_rpc_for_notifications_unknown_methods_and_garbage() {
     let log = RefCell::new(Vec::new());
     assert_eq!(handle(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#, &echo(&log)), None);
-    let unknown = ask(&json!({"jsonrpc": "2.0", "id": 6, "method": "resources/list"}), &echo(&log));
+    let unknown = ask(&json!({"jsonrpc": "2.0", "id": 6, "method": "prompts/list"}), &echo(&log));
     assert_eq!(unknown["error"]["code"], -32601);
     let garbage = handle("{not json", &echo(&log)).unwrap();
     assert_eq!(garbage["error"]["code"], -32700);
+}
+
+#[test]
+fn stdio_task_methods_return_method_not_found() {
+    let log = RefCell::new(Vec::new());
+    for method in ["tasks/get", "tasks/result", "tasks/cancel"] {
+        let answered = ask(
+            &json!({"jsonrpc": "2.0", "id": 7, "method": method, "params": {"taskId": "task_x"}}),
+            &echo(&log),
+        );
+        assert_eq!(answered["error"]["code"], -32601, "{method}");
+        assert!(
+            answered["error"]["message"].as_str().unwrap_or_default().contains("HTTP MCP"),
+            "{method}: {}",
+            answered["error"]["message"]
+        );
+    }
+}
+
+#[test]
+fn stdio_does_not_defer_required_region_for_connect_cloud() {
+    let log = RefCell::new(Vec::new());
+    let answered = ask(
+        &json!({
+            "jsonrpc": "2.0", "id": 8, "method": "tools/call",
+            "params": {
+                "name": "connect_cloud",
+                "arguments": {
+                    "provider": "hetzner",
+                    "max_servers": "3",
+                    "token": "hcloud-token-for-test"
+                },
+                "_meta": {
+                    "io.modelcontextprotocol/clientCapabilities": {
+                        "elicitation": { "form": {} }
+                    }
+                }
+            }
+        }),
+        &echo(&log),
+    );
+    assert_eq!(answered["result"]["isError"], true, "{answered}");
+    assert!(
+        answered["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("`region` is required"),
+        "{answered}"
+    );
+    assert!(log.borrow().is_empty(), "must not call the API without region");
+}
+
+#[test]
+fn discover_advertises_2026_07_28_while_initialize_stays_legacy_compatible() {
+    let log = RefCell::new(Vec::new());
+    let discover = ask(&json!({"jsonrpc": "2.0", "id": 1, "method": "server/discover"}), &echo(&log));
+    let versions = discover["result"]["supportedVersions"].as_array().unwrap();
+    assert!(versions.iter().any(|v| v == "2026-07-28"));
+    assert!(versions.iter().any(|v| v == "2025-11-25"));
+    let legacy = ask(
+        &json!({"jsonrpc": "2.0", "id": 2, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}}),
+        &echo(&log),
+    );
+    assert_eq!(legacy["result"]["protocolVersion"], "2025-11-25");
+    assert!(legacy["result"]["capabilities"]["tools"].is_object());
+    assert!(legacy["result"]["capabilities"]["extensions"].is_null());
+}
+
+#[test]
+fn lists_and_reads_resources_and_skills() {
+    let log = RefCell::new(Vec::new());
+    let resources = ask(&json!({"jsonrpc": "2.0", "id": 1, "method": "resources/list"}), &echo(&log));
+    assert_eq!(resources["result"]["resultType"], "complete");
+    assert!(resources["result"]["resources"].as_array().unwrap().len() > 4);
+    let read = ask(
+        &json!({"jsonrpc": "2.0", "id": 2, "method": "resources/read",
+            "params": {"uri": "ui://weft/vercel-savings.html"}}),
+        &echo(&log),
+    );
+    assert_eq!(read["result"]["contents"][0]["mimeType"], "text/html;profile=mcp-app");
+    let skills = ask(&json!({"jsonrpc": "2.0", "id": 3, "method": "skills/list"}), &echo(&log));
+    assert!(skills["result"]["skills"].as_array().unwrap().len() >= 5);
+    let skill = ask(
+        &json!({"jsonrpc": "2.0", "id": 4, "method": "skills/get",
+            "params": {"uri": "skill://deploy-to-weft/SKILL.md"}}),
+        &echo(&log),
+    );
+    assert_eq!(skill["result"]["skill"]["frontmatter"]["name"], "deploy-to-weft");
 }
 
 #[test]

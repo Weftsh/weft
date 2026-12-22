@@ -178,6 +178,8 @@ down gets paid for again.
 
 ### Known fixes
 
+- Agent `towards("http://weft.invalid")` expected `None` but got `Some(172.30.0.2)` in the cloud sandbox:
+  the resolver answers every name. Hold "does not resolve" to a host that fails before DNS (`http://[`).
 - Optional JSON request fields that used `.and_then(Value::as_str).unwrap_or("…")` (vps-size `database`,
   nextjs-dockerfile `package_manager`) accepted `123`/`null` as the default: match `object.get(...)`
   directly (`None` / `Some(Value::String)` / `_`), held by unit tests and `json-as-unwrap-or`.
