@@ -1,0 +1,211 @@
+# Who may ask for each operation, and what each of them is answered: written by hand, never made from the contract's
+# guards, which it is here to catch out. `callers_tests.rs` asks every row as everyone in `callers_table.rs`'s `Who`,
+# in this order, in the world `callers_world.rs` makes: whoever may not first, then whoever may, from who reaches least.
+#
+# operation | who may ask | what they are answered | what a member of the other team is answered | what it says
+#
+# Who may: `anyone` (any token or browser of a team member or an agent), `previews` (an agent's token for this project
+# and up), `production` (an agent's token that reaches production and up), `blog's production` (the same, for blog),
+# `the app` (its production's own key, and `production`), `people` (a member, by token or browser, and the operator),
+# `members` (a member alone), `operator` alone. `, no browser` leaves out a signed-in browser.
+# Answers: a status, whose error code follows from it, and `field=true` where the status does not say whether anything
+# was done; `, then` is for whoever asks the same after the first. The other team's `own` answer is about itself alone.
+# What it says: `$new` is a name nothing has yet, `$shop_live` and its like what the world named itself.
+# `...` is something that happens before the rows below it.
+#
+# An operation has a row for each thing it can say that changes who may ask, and one that names what another project or
+# team has, wherever it names a thing at all.
+
+auth.whoami | anyone | 200 | own 200 | {}
+# Before anyone is refused anything: what the other team asked for by name is in their own log.
+activity.list | people | 200 | own 200 | {}
+
+# The operator's own
+abuse.list | operator | 200 | 403 | {}
+abuse.takedown | operator | 200 | 403 | {"project":"acme-blog","reason":"phishing"}
+abuse.restore | operator | 200, then 409 | 403 | {"project":"acme-blog"}
+abuse.dismiss | operator | 200, then 404 | 403 | {"report":"$report"}
+agents.rollout | operator | 200 | 403 | {}
+agents.halt | operator | 200 | 403 | {}
+secret_key.status | operator | 200 | 403 | {}
+
+# The team's: its members, and what it pays
+members.list | people | 200 | own 200 | {}
+members.add | people | 201 | own 201 | {"login":"$new"}
+members.remove | people | 200 removed=true, then 200 removed=false | 200 removed=false | {"login":"acme-bea"}
+referrals.show | members | 200 | own 200 | {}
+referrals.copied | members | 200 | own 200 | {}
+billing.show | people | 200 | own 200 | {}
+billing.checkout | people | 200 | own 200 | {}
+... the team pays at Stripe
+billing.portal | people | 200 | 409 | {}
+
+# Projects
+projects.list | people | 200 | own 200 | {}
+projects.create | people | 201 | own 201 | {"name":"$new","repo":"octo/$new"}
+projects.get | previews | 200 | 404 | {"name":"acme-shop"}
+projects.update | production | 200 | 404 | {"name":"acme-shop","freeze_previews":"never"}
+import.vercel | people | 200 | own 200 | {"vercel_project":"storefront","vercel_token":"vercel-token","name":"$new"}
+github.repositories | people | 200 | own 200 | {}
+
+# Variables: production's are for whoever reaches production, however the environment is said
+env.list | previews | 200 | 404 | {"name":"acme-shop"}
+env.set | previews | 200 | 404 | {"name":"acme-shop","key":"ONE","value":"1","environments":"preview"}
+env.set | production | 200 | 404 | {"name":"acme-shop","key":"TWO","value":"2","environments":"production"}
+env.set | production | 200 | 404 | {"name":"acme-shop","key":"TWO","value":"2","environments":"production","dry_run":true}
+env.set | production | 200 | 404 | {"name":"acme-shop","key":"SIX","value":"6"}
+env.set | production | 200 | 404 | {"name":"acme-shop","key":"SIX","value":"6","environments":""}
+env.set | production | 200 | 404 | {"name":"acme-shop","key":"SIX","value":"6","environments":"preview,production"}
+# With no value given, each environment keeps its own, and one with none is given the other's: production's here.
+env.set | previews | 200 | 404 | {"name":"acme-shop","key":"ONE","value":"","environments":"preview"}
+env.set | production | 200 | 404 | {"name":"acme-shop","key":"TWO","value":"","environments":"preview"}
+# For previews only takes production's value away.
+env.set | production | 200 | 404 | {"name":"acme-shop","key":"SIX","value":"6","environments":"preview","only":true}
+env.set | production | 400 | 404 | {"name":"acme-shop","key":"ONE","value":"1","environments":"staging"}
+env.pull | previews, no browser | 200 | 404 | {"name":"acme-shop","environment":"preview"}
+env.pull | production, no browser | 200 | 404 | {"name":"acme-shop","environment":"production"}
+env.export | previews | 200 | 404 | {"name":"acme-shop","environment":"preview"}
+env.export | production | 200 | 404 | {"name":"acme-shop","environment":"production"}
+env.copy_from | people | 200 | 404 | {"name":"acme-shop","from":"acme-blog","environment":"preview"}
+env.copy_from | people | 200 | 404 | {"name":"acme-shop","from":"acme-blog","environment":"production"}
+env.copy_from | people | 200 | 404 | {"name":"acme-blog","from":"acme-shop","environment":"preview"}
+env.copy_from | previews | 200 | 404 | {"name":"acme-shop","from":"acme-shop","environment":"preview"}
+env.copy_from | production | 200 | 404 | {"name":"acme-shop","from":"acme-shop","environment":"production"}
+env.unset | production | 200 removed=true, then 200 removed=false | 404 | {"name":"acme-shop","key":"SIX"}
+env.unset | production | 200 removed=true | 404 | {"name":"acme-shop","key":"ONE","dry_run":true}
+
+# Deployments
+deployments.list | previews | 200 | 404 | {"name":"acme-shop"}
+deployments.logs | previews | 200 | 404 | {"name":"acme-shop","id":"$shop_live"}
+deployments.logs | previews | 404 | 404 | {"name":"acme-shop","id":"$blog_live"}
+deployments.create | previews | 202 | 404 | {"name":"acme-shop","branch":"feature"}
+deployments.create | production | 202 | 404 | {"name":"acme-shop","branch":"main"}
+deployments.create | production | 202 | 404 | {"name":"acme-shop"}
+deployments.create | previews | 200 | 404 | {"name":"acme-shop","branch":"feature","dry_run":true}
+deployments.create | production | 200 | 404 | {"name":"acme-shop","dry_run":true}
+deployments.create | previews | 202, then 409 | 404 | {"name":"acme-shop","branch":"feature","upload":"$shop_upload"}
+deployments.create | previews | 404 | 404 | {"name":"acme-shop","branch":"feature","upload":"$blog_upload"}
+deployments.promote | production | 200, then 409 | 404 | {"name":"acme-shop","id":"$shop_preview"}
+deployments.promote | production | 404 | 404 | {"name":"acme-shop","id":"$blog_preview"}
+projects.rollback | production | 200, then 409 | 404 | {"name":"acme-shop"}
+uploads.create | previews | 201 | 404 | {"name":"acme-shop","bytes":"3","sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}
+
+# What a project's visitors, logs and jobs are read by
+logs.get | previews | 200 | 404 | {"name":"acme-shop"}
+logs.whole | previews | 200 | 404 | {"name":"acme-shop"}
+metrics.get | previews | 200 | 404 | {"name":"acme-shop"}
+metrics.get | previews | 404 | 404 | {"name":"acme-shop","deployment":"$blog_live"}
+metrics.full | previews | 200 | 404 | {"name":"acme-shop"}
+uptime.get | previews | 200 | 404 | {"name":"acme-shop"}
+runs.create | production | 200 | 404 | {"name":"acme-shop","command":"ls"}
+runs.create | production | 200 | 404 | {"name":"acme-shop","command":"ls","deployment":"$shop_live"}
+runs.create | previews | 200 | 404 | {"name":"acme-shop","command":"ls","deployment":"$shop_preview"}
+runs.create | production | 404 | 404 | {"name":"acme-shop","command":"ls","deployment":"$blog_preview"}
+runs.get | previews | 200 | 404 | {"name":"acme-shop","id":"$shop_run"}
+runs.get | previews | 404 | 404 | {"name":"acme-shop","id":"$blog_run"}
+jobs.list | previews | 200 | 404 | {"name":"acme-shop"}
+jobs.enqueue | the app | 200 | 404 | {"name":"acme-shop","path":"/api/work"}
+jobs.enqueue | blog's production | 200 | 404 | {"name":"acme-blog","path":"/api/work"}
+blobs.upload | the app | 200 | 404 | {"name":"acme-shop","path":"photos/one.png"}
+blobs.list | the app | 200 | 404 | {"name":"acme-shop"}
+blobs.url | the app | 200 | 404 | {"name":"acme-shop","path":"photos/one.png"}
+blobs.delete | the app | 200 | 404 | {"name":"acme-shop","path":"photos/one.png"}
+
+# Who gets in
+access.show | previews | 200 | 404 | {"name":"acme-shop"}
+access.allow | production | 200 | 404 | {"name":"acme-shop","who":"user:octocat"}
+access.deny | production | 200 | 404 | {"name":"acme-shop","who":"user:octocat"}
+access.protect_production | production | 200 | 404 | {"name":"acme-shop","protect":"off"}
+access.private | production | 200 | 404 | {"name":"acme-shop","private":"off"}
+bypass.list | previews | 200 | 404 | {"name":"acme-shop"}
+bypass.create | previews | 201 | 404 | {"name":"acme-shop"}
+bypass.create | previews | 201 | 404 | {"name":"acme-shop","scope":"previews"}
+bypass.create | production | 201 | 404 | {"name":"acme-shop","scope":"previews-and-production"}
+bypass.revoke | production | 200 revoked=false | 404 | {"name":"acme-shop","id":"$blog_bypass"}
+bypass.revoke | production | 200 revoked=true, then 200 revoked=false | 404 | {"name":"acme-shop","id":"$shop_bypass"}
+share.create | production | 201 | 404 | {"name":"acme-shop","branch":"feature"}
+share_links.list | previews | 200 | 404 | {"name":"acme-shop"}
+share_links.revoke | production | 404 | 404 | {"name":"acme-shop","id":"$blog_share"}
+share_links.revoke | production | 200 revoked_now=true, then 200 revoked_now=false | 404 | {"name":"acme-shop","id":"$shop_share"}
+domains.list | previews | 200 | 404 | {"name":"acme-shop"}
+domains.add | production | 201 | 404 | {"name":"acme-shop","domain":"www.$new.com"}
+domains.add | production | 409 | 404 | {"name":"acme-shop","domain":"www.acme-blog.com"}
+domains.remove | production | 200 removed=false | 404 | {"name":"acme-shop","domain":"www.acme-blog.com"}
+domains.remove | production | 200 removed=true, then 200 removed=false | 404 | {"name":"acme-shop","domain":"www.acme-shop.com"}
+firewall.show | previews | 200 | 404 | {"name":"acme-shop"}
+firewall.block | production | 200 | 404 | {"name":"acme-shop","range":"198.51.100.0/24"}
+firewall.allow | production | 200 | 404 | {"name":"acme-shop","range":"192.0.2.0/24"}
+firewall.remove | production | 200 | 404 | {"name":"acme-shop","range":"198.51.100.0/24"}
+firewall.limit | production | 200 | 404 | {"name":"acme-shop","requests":"100"}
+firewall.cloudflare | production | 200 | 404 | {"name":"acme-shop","state":"off"}
+
+# Where alerts go, and the team's bucket
+alerts.list | people | 200 | own 200 | {}
+alerts.add | people | 201 | own 201 | {"address":"$new@example.com"}
+alerts.settings.get | people | 200 | own 200 | {}
+alerts.settings.update | people | 200 | own 200 | {"pause_alerts_during_deploy":"off"}
+alerts.remove | people | 200 removed=true, then 200 removed=false | 200 removed=false | {"address":"ops@acme.example"}
+storage.show | people | 200 | own 200 | {}
+storage.policy | people | 200 | own 200 | {"bucket":"any-files"}
+storage.connect | people | 200 | own 200 | {"endpoint":"https://s3.example","region":"auto","bucket":"new-files","access_key_id":"AKIANEW","secret_access_key":"new-bucket-secret"}
+storage.disconnect | people | 200, then 404 | own 200 | {}
+
+# Private networks, and the databases beside them
+networks.list | people | 200 | own 200 | {}
+networks.show | people | 200 | 404 | {"network":"acme-net"}
+networks.create | people | 201 | own 201 | {"name":"$new"}
+networks.previews_reach_production | people | 200 | 404 | {"network":"acme-net","state":"on"}
+networks.add | people | 200 | 404 | {"network":"acme-net","project":"acme-shop"}
+networks.add | people | 404 | 404 | {"network":"their-net","project":"acme-shop"}
+networks.remove | people | 404 | 404 | {"network":"their-net","project":"acme-shop"}
+networks.remove | people | 200 | 404 | {"network":"acme-net","project":"acme-shop"}
+networks.delete | people | 200 deleted=true, then 200 deleted=false | 200 deleted=false | {"network":"acme-net"}
+marketplace.catalog | people | 200 | own 200 | {}
+marketplace.list | people | 200 | own 200 | {}
+marketplace.show | people | 200 | 404 | {"service":"acme-db"}
+# Nothing in the catalog can be made yet: a row that makes one is asked for once something can.
+marketplace.provision | people | 400 | 400 | {"template":"neon","name":"$new"}
+marketplace.link | people | 200 | 404 | {"service":"acme-db","project":"acme-shop"}
+marketplace.link | people | 404 | 404 | {"service":"their-db","project":"acme-shop"}
+marketplace.unlink | people | 404 | 404 | {"service":"their-db","project":"acme-shop"}
+marketplace.unlink | people | 200 | 404 | {"service":"acme-db","project":"acme-shop"}
+marketplace.backup_config | people | 200 | 404 | {"service":"acme-db","endpoint":"https://s3.example","region":"auto","bucket":"new-files","access_key":"AKIANEW","secret":"new-bucket-secret"}
+marketplace.backups | people | 200 | 404 | {"service":"acme-db"}
+marketplace.backup | people | 201 | 404 | {"service":"acme-db"}
+marketplace.restore | people | 404 | 404 | {"service":"their-db","backup":"$backup"}
+marketplace.restore | people | 200 | 404 | {"service":"acme-db","backup":"$backup"}
+marketplace.delete | people | 200 deleted=true, then 200 deleted=false | 200 deleted=false | {"service":"acme-db"}
+
+# Servers, the clouds Weft makes them in, and the address they share
+clouds.list | people | 200 | own 200 | {}
+clouds.sizes_for_token | people | 200 | own 200 | {"provider":"hetzner","region":"fra1","token":"provider-token"}
+clouds.sizes | people | 200 | 404 | {"provider":"hetzner"}
+clouds.limit | people | 200 | 404 | {"provider":"hetzner","max_servers":"9"}
+clouds.scaling | people | 200 | 404 | {"provider":"hetzner","mode":"dry-run"}
+clouds.size | people | 200 | 404 | {"provider":"hetzner","size":""}
+servers.create | people | 201 | 404 | {"provider":"hetzner"}
+edge.show | people | 200 | own 200 | {}
+edge.enable | people | 201, then 409 | 404 | {"cloud":"hetzner"}
+edge.disable | people | 200 | 404 | {}
+clouds.disconnect | people | 200, then 404 | 404 | {"provider":"digitalocean"}
+clouds.connect | people | 201 | own 201 | {"provider":"vultr","region":"fra1","max_servers":"3","token":"provider-token"}
+servers.list | people | 200 | own 200 | {}
+servers.connect | people | 201 | own 201 | {"host":"$new.example.com"}
+servers.label | people | 200 | 404 | {"id":"srv_acme2","labels":"build"}
+servers.drain | people | 200 | 404 | {"id":"srv_acme2"}
+servers.undrain | people | 200 | 404 | {"id":"srv_acme2"}
+servers.install | people | 200 | 404 | {"id":"$ssh","password":"once"}
+servers.install_script | people | 200 | 404 | {"id":"$ssh"}
+servers.diagnose | people | 200 | 404 | {"id":"$ssh"}
+servers.rotate_key | people | 200 | 404 | {"id":"$ssh"}
+servers.revoke_key | people | 200 | 404 | {"id":"$ssh"}
+servers.destroy | people | 200, then 404 | 404 | {"id":"$made"}
+servers.remove | people | 200, then 409 | 404 | {"id":"srv_acme2"}
+
+# Tokens, and what ends the walk: blog's key and blog itself
+tokens.list | people | 200 | own 200 | {}
+tokens.create | people | 201 | 404 | {"name":"ci","project":"acme-shop"}
+tokens.revoke | people | 200 revoked=true, then 200 revoked=false | 200 revoked=false | {"id":"$token"}
+app_key.get | previews | 200 | 404 | {"name":"acme-shop"}
+app_key.rotate | blog's production | 200 | 404 | {"name":"acme-blog"}
+projects.delete | people | 200, then 404 | 404 | {"name":"acme-blog"}

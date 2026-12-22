@@ -44,7 +44,7 @@ async fn gives_each_build_its_apps_key_where_the_api_is_and_its_projects_name() 
 }
 
 #[tokio::test]
-async fn refuses_an_apps_key_every_operation_with_why() {
+async fn tells_whoever_holds_an_apps_key_why_it_may_not_do_what_a_persons_token_may() {
     let (app, env) = claimed_env("main").await;
     let key = key_in(&env);
     for (method, path) in [
