@@ -30,12 +30,70 @@ fn has_every_flag_the_contract_gives_an_operation() {
     }
 }
 
-/// What the contract calls one thing and the command line another: a project by its name, a list given one at a time.
-const CALLED: &[(&str, &str)] =
-    &[("name", "project"), ("id", "deployment"), ("environments", "environment"), ("events", "event")];
+/// What the contract calls one thing and an operation's command another: a project by its name, a list given one at a
+/// time. Each operation it is so of is named, as in another the same word may be something else: `weft tokens create`
+/// takes a token's name and the project it reaches.
+const CALLED: &[(&str, &str, &[&str])] = &[
+    ("name", "project", OF_A_PROJECT),
+    ("id", "deployment", &["deployments.logs", "deployments.promote"]),
+    ("environments", "environment", &["env.set"]),
+    ("events", "event", &["webhooks.create", "webhooks.update"]),
+    ("vercel_team", "team", &["import.vercel"]),
+];
+
+const OF_A_PROJECT: &[&str] = &[
+    "access.allow",
+    "access.deny",
+    "access.private",
+    "access.protect_production",
+    "access.show",
+    "app_key.get",
+    "app_key.rotate",
+    "blobs.delete",
+    "blobs.list",
+    "blobs.upload",
+    "blobs.url",
+    "bypass.create",
+    "bypass.list",
+    "bypass.revoke",
+    "deployments.create",
+    "deployments.list",
+    "deployments.logs",
+    "deployments.promote",
+    "domains.add",
+    "domains.list",
+    "domains.remove",
+    "env.copy_from",
+    "env.export",
+    "env.list",
+    "env.pull",
+    "env.set",
+    "env.unset",
+    "firewall.allow",
+    "firewall.block",
+    "firewall.cloudflare",
+    "firewall.limit",
+    "firewall.remove",
+    "firewall.show",
+    "jobs.enqueue",
+    "jobs.list",
+    "logs.get",
+    "logs.whole",
+    "metrics.full",
+    "metrics.get",
+    "projects.rollback",
+    "runs.create",
+    "runs.get",
+    "share.create",
+    "share_links.list",
+    "share_links.revoke",
+    "uploads.create",
+    "uptime.get",
+];
 
 /// Inputs no command takes as an argument, since anyone on the machine can read a command's arguments: each is read
-/// from the environment or from standard input.
+/// from the environment or from standard input. This list is kept by hand, as nothing in the contract says which inputs are secrets:
+/// one that a command takes as an argument and that is not listed here is found by whoever reviews it, not by a test.
 const NEVER_ARGUMENTS: &[(&str, &str)] = &[
     ("clouds.connect", "token"),
     ("clouds.sizes_for_token", "token"),
@@ -53,12 +111,10 @@ fn takes_every_input_the_contract_gives_an_operation() {
         let command = command_for(&root, op.cli).unwrap();
         let takes = |name: &str| command.get_arguments().any(|arg| arg.get_id() == name);
         for input in op.inputs {
-            let called = CALLED.iter().any(|(contract, here)| *contract == input.name && takes(here));
-            // `--team` of an import is Vercel's: `vercel_team` beside Weft's own.
-            let vendors = input.name.strip_prefix("vercel_").is_some_and(&takes);
+            let called = CALLED.iter().find(|(name, _, ops)| *name == input.name && ops.contains(&op.id));
             let never = NEVER_ARGUMENTS.contains(&(op.id, input.name));
             assert!(
-                takes(input.name) || called || vendors || never,
+                takes(called.map_or(input.name, |(_, here, _)| here)) || never,
                 "`weft {}` has no `{}`",
                 op.cli.join(" "),
                 input.name
@@ -70,10 +126,11 @@ fn takes_every_input_the_contract_gives_an_operation() {
             );
         }
     }
-    for (id, input) in NEVER_ARGUMENTS {
-        let op = OPERATIONS.iter().find(|op| op.id == *id);
+    let called = CALLED.iter().flat_map(|(input, _, ops)| ops.iter().map(move |id| (*id, *input)));
+    for (id, input) in NEVER_ARGUMENTS.iter().copied().chain(called) {
+        let op = OPERATIONS.iter().find(|op| op.id == id);
         assert!(
-            op.is_some_and(|op| op.inputs.iter().any(|i| i.name == *input)),
+            op.is_some_and(|op| op.inputs.iter().any(|i| i.name == input)),
             "{id} has no {input} any more"
         );
     }
