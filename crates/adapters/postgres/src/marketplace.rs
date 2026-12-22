@@ -137,6 +137,52 @@ pub(super) async fn write_standing(
     Ok(())
 }
 
+/// Writes a new service, one at a time for each team, so none counts the others before another is written. The lock's key is
+/// hashed by Postgres, as every other is: two releases of the control plane side by side take the same one.
+async fn insert(
+    tx: &mut Transaction<'_, Postgres>,
+    service: &MarketplaceService,
+) -> Result<(), MarketplaceStoreError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('marketplace:' || $1, 0))")
+        .bind(service.team.as_str())
+        .execute(&mut **tx)
+        .await
+        .map_err(unavailable)?;
+    let (taken, count): (bool, i64) = sqlx::query_as(
+        "SELECT bool_or(name = $2) IS TRUE, count(*) FROM marketplace_services WHERE team = $1",
+    )
+    .bind(service.team.as_str())
+    .bind(service.name.as_str())
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(unavailable)?;
+    if taken {
+        return Err(MarketplaceStoreError::NameTaken(service.name.clone()));
+    }
+    if usize::try_from(count).unwrap_or(usize::MAX) >= MAX_SERVICES {
+        return Err(MarketplaceStoreError::TooMany);
+    }
+    sqlx::query(
+        "INSERT INTO marketplace_services \
+         (id, team, name, template, status, server, port, sealed_password, detail, created_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+    )
+    .bind(service.id.as_str())
+    .bind(service.team.as_str())
+    .bind(service.name.as_str())
+    .bind(service.template.as_str())
+    .bind(service.status.as_str())
+    .bind(service.server.as_ref().map(ServerId::as_str))
+    .bind(service.port.map(i32::from))
+    .bind(&service.sealed_password)
+    .bind(&service.detail)
+    .bind(millis(service.created_at)?)
+    .execute(&mut **tx)
+    .await
+    .map_err(unavailable)?;
+    Ok(())
+}
+
 impl MarketplaceStore for PgStores {
     async fn of_team(&self, team: &TeamId) -> Result<Vec<MarketplaceService>, MarketplaceStoreError> {
         let rows: Vec<ServiceRow> = sqlx::query_as(concat!(
@@ -215,48 +261,8 @@ impl MarketplaceStore for PgStores {
 
     async fn create(&self, service: MarketplaceService) -> Result<(), MarketplaceStoreError> {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        let lock_key: i64 = {
-            use std::hash::{Hash, Hasher};
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            service.team.hash(&mut h);
-            (h.finish() as i64) ^ 0x6d_6b_74_70 // "mktp"
-        };
-        sqlx::query("SELECT pg_advisory_xact_lock($1)")
-            .bind(lock_key)
-            .execute(&mut *tx)
-            .await
-            .map_err(unavailable)?;
-        let count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM marketplace_services WHERE team = $1")
-            .bind(service.team.as_str())
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(unavailable)?;
-        if count.0 as usize >= MAX_SERVICES {
-            return Err(MarketplaceStoreError::TooMany);
-        }
-        let inserted = sqlx::query(
-            "INSERT INTO marketplace_services \
-             (id, team, name, template, status, server, port, sealed_password, detail, created_at) \
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (team, name) DO NOTHING",
-        )
-        .bind(service.id.as_str())
-        .bind(service.team.as_str())
-        .bind(service.name.as_str())
-        .bind(service.template.as_str())
-        .bind(service.status.as_str())
-        .bind(service.server.as_ref().map(ServerId::as_str))
-        .bind(service.port.map(i32::from))
-        .bind(&service.sealed_password)
-        .bind(&service.detail)
-        .bind(millis(service.created_at)?)
-        .execute(&mut *tx)
-        .await
-        .map_err(unavailable)?;
-        if inserted.rows_affected() == 0 {
-            return Err(MarketplaceStoreError::NameTaken(service.name));
-        }
-        tx.commit().await.map_err(unavailable)?;
-        Ok(())
+        let made = insert(&mut tx, &service).await;
+        ended(tx, made.map(Some)).await.map(|_| ())
     }
 
     async fn change(

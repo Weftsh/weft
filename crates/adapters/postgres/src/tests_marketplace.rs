@@ -1,5 +1,5 @@
-//! A marketplace service's links on Postgres while the project they are to is deleted, each interleaving forced from a
-//! second connection that holds the deletion open.
+//! A marketplace service on Postgres beside what another control plane does: its links while their project is deleted, and
+//! the team's last service, each interleaving forced from a second connection.
 
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -93,5 +93,36 @@ fn a_status_change_while_the_project_is_deleted_brings_no_link_back() {
         .await;
         changing.unwrap().await.unwrap().unwrap().unwrap();
         assert_eq!(stores.find(&team(), &db()).await.unwrap().unwrap().links, BTreeSet::new());
+    });
+}
+
+/// Another control plane holds the team's lock and makes its last service. The key was hashed by the program, with a hasher
+/// Rust may change between releases: two of them side by side in an upgrade held two locks, and both made the last one.
+#[test]
+fn a_service_made_beside_another_control_planes_waits_and_is_counted_after_it() {
+    use weft_domain::marketplace::MAX_SERVICES;
+    run(async {
+        let (stores, ()) = fresh().await;
+        let service = |n: usize| {
+            weft_testkit::marketplace_store::service("team_a", &format!("s{n}"), &format!("svc_{n}"))
+        };
+        for n in 2..=MAX_SERVICES {
+            MarketplaceStore::create(&stores, service(n)).await.unwrap();
+        }
+        let mut tx = stores.pool.begin().await.unwrap();
+        let held = "SELECT pg_advisory_xact_lock(hashtextextended('marketplace:' || $1, 0))";
+        sqlx::query(held).bind("team_a").execute(&mut *tx).await.unwrap();
+        let of = stores.clone();
+        let making = tokio::spawn(async move { MarketplaceStore::create(&of, service(0)).await });
+        while !making.is_finished() && !waiting_on_a_lock(&stores).await {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+        let last = "INSERT INTO marketplace_services (id, team, name, template, status, sealed_password, created_at) \
+                    SELECT 'svc_1', team, 's1', template, status, sealed_password, created_at \
+                    FROM marketplace_services WHERE id = 'svc_2'";
+        sqlx::query(last).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(making.await.unwrap(), Err(MarketplaceStoreError::TooMany));
+        assert_eq!(stores.of_team(&team()).await.unwrap().len(), MAX_SERVICES);
     });
 }
