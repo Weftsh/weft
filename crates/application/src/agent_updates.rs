@@ -41,6 +41,8 @@ pub struct RolloutOverview {
     pub rollout: Option<Rollout>,
     pub moved: Vec<ServerId>,
     pub cannot_update: Vec<ServerRecord>,
+    /// Servers whose router serves by another release than their agent runs, with that release.
+    pub routers_apart: Vec<(ServerRecord, String)>,
 }
 
 #[derive(Debug)]
@@ -106,12 +108,22 @@ impl<R: RolloutStore + ?Sized, S: ServerStore + ?Sized, C: Clock + ?Sized> Agent
         let rollout = started.clone().unwrap_or_else(|| Rollout::new(self.release, self.seconds()));
         let fleet = self.servers.fleet(self.since()).await?;
         let moved = rollout.moves(movable(&fleet, &rollout));
+        // A server told to take a release moves its agent first and its router after: it is given the same time for both.
+        let moving = |r: &ServerRecord| {
+            rollout.taken().get(&r.id).is_some_and(|t| t.at + TAKE_WITHIN_SECONDS > self.seconds())
+        };
+        let routers_apart = fleet
+            .iter()
+            .filter(|r| !moving(r))
+            .filter_map(|r| Some((r.clone(), r.router_apart()?.to_owned())))
+            .collect();
         let cannot_update = fleet
             .into_iter()
             .filter(|r| !r.updates_itself && r.agent_version != self.release)
             .filter(|r| !rollout.taken().contains_key(&r.id))
             .collect();
-        Ok(RolloutOverview { release: self.release.to_owned(), rollout: started, moved, cannot_update })
+        let release = self.release.to_owned();
+        Ok(RolloutOverview { release, rollout: started, moved, cannot_update, routers_apart })
     }
 
     /// The rollout to the release and the revision it was read at: the stored one, or a new one in its place

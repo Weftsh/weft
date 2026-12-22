@@ -112,6 +112,10 @@ pub struct AgentHello {
         deserialize_with = "weft_domain::cut_to::<128, _, _>"
     )]
     pub router_key: Option<String>,
+    /// The release the server's router runs, as its last report says (decision 0115): a router that cannot move to its
+    /// agent's release serves on by the one before. Absent while the router has not said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub router_version: Option<SaidVersion>,
     /// Why the team's bucket does not answer this server (decision 0169): the last call of some kind (writing,
     /// reading, deleting, listing) failed, and none of that kind has been answered since. Absent while it answers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -329,6 +333,9 @@ pub struct RouterLoad {
     pub generation: u64,
     /// When it wrote this, in milliseconds since the Unix epoch.
     pub at: u64,
+    /// The release this router is; absent from one before it said so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<SaidVersion>,
     /// For each app (`<project>/<revision>`), the most requests it had in flight at once since the last report.
     #[serde(default)]
     pub peaks: std::collections::BTreeMap<String, u32>,

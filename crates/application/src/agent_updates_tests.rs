@@ -103,6 +103,34 @@ fn moves_no_server_installed_on_the_release_nor_one_that_cannot_update_itself() 
     assert_eq!(stuck, ["srv_2"], "to be installed again");
 }
 
+/// A release that fixes the router is not on a server whose router could not move to it, though its agent runs it: that
+/// server read as healthy, and nothing said otherwise. One still moving is given the time to.
+#[test]
+fn names_the_servers_whose_router_did_not_move_with_their_agent() {
+    let world = world();
+    let calls = |server: &ServerId, router: Option<&str>| {
+        let router_version = router.map(str::to_owned);
+        let report = AgentReport { updates_itself: true, router_version, ..AgentReport::new("1.4.0", None) };
+        block_on(world.servers.seen(server, &TeamId::first(), &report, world.clock.now())).unwrap();
+    };
+    let apart = || -> Vec<(String, String)> {
+        let overview = block_on(world.updates().overview()).unwrap();
+        overview.routers_apart.into_iter().map(|(server, router)| (server.id.to_string(), router)).collect()
+    };
+    assert_eq!(world.claim(&server(1), "1.3.0", None), Some(Instruction::Take));
+    calls(&server(1), Some("1.3.0"));
+    calls(&server(2), Some("1.4.0"));
+    calls(&server(3), None);
+    assert!(apart().is_empty(), "it has only just taken the release");
+    world.clock.advance(Duration::from_secs(TAKE_WITHIN_SECONDS));
+    for (n, router) in [(1, Some("1.3.0")), (2, Some("1.4.0")), (3, None)] {
+        calls(&server(n), router);
+    }
+    assert_eq!(apart(), [("srv_1".to_owned(), "1.3.0".to_owned())]);
+    calls(&server(1), Some("1.4.0"));
+    assert!(apart().is_empty(), "it moved");
+}
+
 #[test]
 fn halts_when_a_server_goes_back_from_the_release_and_sends_back_those_that_took_it() {
     let world = world();

@@ -95,6 +95,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A cloud account with more servers than one page of its provider's list holds is read whole. A server on a
   later page was taken for one never made, so Weft made another in its place while its owner went on paying
   for both.
+- `weft servers list` and `weft agents rollout` say when a server's router runs another release than its agent: a router
+  that could not move to a new release served on by the old one, and the server read as updated.
 - A server whose agent is older than its control plane no longer goes offline for good over a routing table it
   cannot read: its apps serve on as they were, and it is still told of the release that reads it and moves to it
   by itself. One new word in the table costs the app it is about, and never every app on the server.

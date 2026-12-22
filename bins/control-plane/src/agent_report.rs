@@ -21,6 +21,7 @@ pub(crate) fn report(hello: &AgentHello) -> AgentReport {
         takes_spreads: hello.spreads,
         plain_processes: hello.plain_processes,
         router_key: hello.router_key.clone(),
+        router_version: hello.router_version.clone().map(String::from),
         ..AgentReport::new(hello.version.as_deref().unwrap_or("unknown"), hello.memory_mb)
     }
 }
@@ -34,7 +35,7 @@ mod tests {
         let hello: AgentHello = serde_json::from_value(serde_json::json!({
             "server": "srv_a", "version": "0.3.0", "memory_mb": 2048, "cpus": 4, "address": "203.0.113.7",
             "updates_itself": true, "router_down": true, "edge_ready": true, "builds_ahead": true,
-            "plain_processes": true, "router_key": "ed25519:0f0e", "spreads": true,
+            "plain_processes": true, "router_key": "ed25519:0f0e", "spreads": true, "router_version": "0.2.9",
         }))
         .unwrap();
         let report = report(&hello);
@@ -47,6 +48,7 @@ mod tests {
         assert!(report.plain_processes, "it runs apps as plain processes");
         assert!(report.takes_spreads, "it runs a production as a spread");
         assert_eq!(report.router_key.as_deref(), Some("ed25519:0f0e"));
+        assert_eq!(report.router_version.as_deref(), Some("0.2.9"), "its router did not move with it");
     }
 
     #[test]

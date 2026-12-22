@@ -61,6 +61,7 @@ pub(super) async fn ask_for_work(world: &mut Weft, server: &str) -> Claimed {
         plain_processes: false,
         router_key: None,
         bucket_away: None,
+        router_version: None,
         routes_unread: None,
     };
     let body =

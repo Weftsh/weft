@@ -325,6 +325,7 @@ impl RouterState {
             let _choosing = self.choosing.lock().unwrap_or_else(PoisonError::into_inner);
             let generation = self.upstreams.held().generation;
             let mut report = self.load.report(generation, at_ms, routed);
+            report.version = Some(weft_contracts::VERSION.into());
             report.minutes = self.meter.report(self.clock.now().as_millis());
             if let Some(lifecycle) = &self.lifecycle {
                 report.apps = lifecycle.seen();

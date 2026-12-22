@@ -137,6 +137,7 @@ impl Client {
             routes: None,
             updates_itself: self.updates_itself,
             router_down: crate::edge::router_down(&self.data_dir, self.started_ms, now_ms()),
+            router_version: crate::edge::router_version(&self.data_dir),
             edge_ready: crate::edge::ready(std::path::Path::new(crate::edge::TOOL)),
             went_back: None,
             moves: Vec::new(),

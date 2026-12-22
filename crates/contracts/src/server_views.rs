@@ -7,6 +7,10 @@ use serde::{Deserialize, Serialize};
 pub struct ServerView {
     pub id: String,
     pub agent_version: String,
+    /// The release its router runs, as its agent last said. Not its agent's for a few minutes after the agent takes a
+    /// release, and for longer only where the router could not move with it (decision 0115).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub router_version: Option<String>,
     /// `online`, `offline` when its agent has not called for a minute, `not installed` for a server
     /// connected over SSH whose agent has never called, `draining` while it is being taken out, or `removed`.
     pub status: String,

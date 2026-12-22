@@ -8,7 +8,7 @@ fn what_an_agent_says_of_itself_is_cut_as_it_is_read() {
     let long = "é".repeat(100_000);
     let hello: AgentHello = serde_json::from_value(json!({
         "server": "srv_a", "version": long, "folder": long, "router_key": long, "bucket_away": long,
-        "went_back": { "version": long, "why": long }, "routes_unread": long,
+        "went_back": { "version": long, "why": long }, "routes_unread": long, "router_version": long,
     }))
     .unwrap();
     let went_back = hello.went_back.as_ref().unwrap();
@@ -18,6 +18,7 @@ fn what_an_agent_says_of_itself_is_cut_as_it_is_read() {
         (hello.router_key.as_deref(), 128),
         (hello.bucket_away.as_deref(), 300),
         (hello.routes_unread.as_deref(), 300),
+        (hello.router_version.as_deref(), 64),
         (Some(&*went_back.version), 64),
         (Some(&*went_back.why), 300),
     ] {
