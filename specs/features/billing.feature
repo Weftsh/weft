@@ -70,6 +70,7 @@ Feature: Hosted billing: $5 a month with two servers, $3 for each after
     When I run `weft billing checkout --promo-code FIRSTMONTH`
     Then it prints a Stripe Checkout link
     And that checkout takes the promotion code "FIRSTMONTH"
+    And the link given before it can no longer be paid at
 
   Scenario: A mistyped promotion code is refused, and the link given before still works
     Given the control plane bills through Stripe

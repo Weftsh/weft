@@ -9,7 +9,7 @@ use weft_adapter_crypto::HmacSha256;
 use weft_adapter_fakes::FakeStripe;
 use weft_application::Rereads;
 use weft_domain::TeamId;
-use weft_ports::{Clock, MessageAuth};
+use weft_ports::{CheckoutState, Clock, MessageAuth};
 
 use super::projects::{start_control_plane, weft};
 use crate::world::{TOKEN, Weft};
@@ -104,6 +104,14 @@ fn that_checkout_takes_the_code(world: &mut Weft, code: String) {
     let session = stripe(world).sessions_for(&TeamId::first()).pop().expect("no checkout was made").id;
     let asked = stripe(world).asked_for(&session).expect("Stripe was asked for no such checkout");
     assert_eq!(asked.promo_code.as_deref(), Some(code.as_str()));
+}
+
+#[then("the link given before it can no longer be paid at")]
+fn the_link_before_is_over(world: &mut Weft) {
+    let sessions = stripe(world).sessions_for(&TeamId::first());
+    let [before, now] = sessions.as_slice() else { panic!("not one link before it: {sessions:?}") };
+    assert_eq!((before.state, now.state), (CheckoutState::Expired, CheckoutState::Open));
+    assert_eq!(before.url, None);
 }
 
 #[then("Stripe holds one checkout session for the team")]
