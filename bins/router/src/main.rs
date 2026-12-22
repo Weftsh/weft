@@ -29,6 +29,7 @@ const LOAD_REPORT: Duration = Duration::from_secs(1);
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    weft_router::serving::raise_open_files();
     let config = Config::from_env(|key| std::env::var(key).ok())?;
     // Started to take over from the router before it (decision 0115): its sockets first, before anything else.
     let taken = match std::env::var_os(handover::TAKE_OVER) {

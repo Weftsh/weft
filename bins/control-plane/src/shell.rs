@@ -6,6 +6,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
+use weft_adapter_ssh::SshShell;
 use weft_domain::SshTarget;
 use weft_ports::{Credential, Ran, Remote, RemoteError, RemoteShell};
 
@@ -78,6 +79,14 @@ impl<T: RemoteShell> RunRemote for T {
 /// Whichever shell the control plane was given, shared by every request.
 #[derive(Clone)]
 pub struct Shell(pub Arc<dyn RunRemote>);
+
+impl Shell {
+    /// SSH to servers at public addresses alone, or to any where the operator lets private ones in.
+    pub(crate) fn over_ssh(private: bool) -> Self {
+        let ssh = SshShell::default();
+        Self(Arc::new(if private { ssh } else { ssh.only_to(weft_domain::is_public) }))
+    }
+}
 
 impl std::fmt::Debug for Shell {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

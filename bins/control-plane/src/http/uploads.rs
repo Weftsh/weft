@@ -5,32 +5,30 @@
 
 use axum::Json;
 use axum::Router;
-use axum::body::Bytes;
+use axum::body::Body;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{DefaultBodyLimit, Extension, Path, State};
-use axum::http::{StatusCode, header};
+use axum::extract::{Extension, Path, State};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{post, put};
+use http_body_util::BodyExt;
 use weft_application::{FetchFrom, SendTo, UploadsError};
 use weft_contracts::{CreateUpload, ErrorCode, FolderArchive, UploadReceived, UploadView};
-use weft_domain::upload::MOST_PACKED;
-use weft_domain::{Project, ProjectId, RevisionId, TeamId, UploadId, UploadRefused};
+use weft_domain::upload::SEND_WITHIN;
+use weft_domain::{Project, ProjectId, RevisionId, TeamId, Upload, UploadId, UploadRefused};
 use weft_ports::UploadStore;
 
 use super::Team;
 use super::agent_caller::AgentCaller;
 use super::failure::Failure;
+use crate::archives::answered;
 use crate::state::{AppState, Stores};
-
-/// What a request may carry beside the archive itself.
-const SLACK: usize = 64 * 1024;
 
 /// `uploads.create` and the archive's own route, merged into the API's under its token and scope checks.
 pub(super) fn routes<S: Stores>() -> Router<AppState<S>> {
-    let most = usize::try_from(MOST_PACKED).unwrap_or(usize::MAX).saturating_add(SLACK);
     Router::new()
         .route("/v1/projects/{name}/uploads", post(create::<S>))
-        .route(weft_contracts::uploads::SEND_ROUTE.1, put(receive::<S>).layer(DefaultBodyLimit::max(most)))
+        .route(weft_contracts::uploads::SEND_ROUTE.1, put(receive::<S>))
 }
 
 impl From<UploadsError> for Failure {
@@ -42,7 +40,8 @@ impl From<UploadsError> for Failure {
                 | UploadRefused::Deployed(..)
                 | UploadRefused::Arrived(_)
                 | UploadRefused::Late(_)
-                | UploadRefused::Expired(_) => ErrorCode::Conflict,
+                | UploadRefused::Expired(_)
+                | UploadRefused::TooManyHeld => ErrorCode::Conflict,
                 UploadRefused::TooLarge(_)
                 | UploadRefused::Digest
                 | UploadRefused::Empty
@@ -89,23 +88,31 @@ async fn create<S: Stores>(
     Ok((StatusCode::CREATED, Json(view)))
 }
 
-/// The archive of an upload the control plane keeps, checked against its size and SHA-256 as it is taken.
+/// The archive of an upload the control plane keeps, checked against its size and SHA-256 as it is taken. The upload
+/// is looked up before a byte of the archive is read, no more is read than it was made for, and only once there is
+/// room for it, so what a sender makes the control plane hold is what it was told it may.
 async fn receive<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
     Path((name, id)): Path<(String, String)>,
-    archive: Bytes,
+    headers: HeaderMap,
+    body: Body,
 ) -> Result<Json<UploadReceived>, Failure> {
     let project = state.projects().get(&team, &name).await?;
     let id = upload_id(&id)?;
-    let found = state.uploads.get(&team, &id).await.map_err(UploadsError::from)?;
-    if found.is_none_or(|upload| upload.project != project.id) {
-        return Err(UploadsError::from(UploadRefused::NotFound(id.to_string())).into());
+    let upload = state.uploads().awaited(&team, &project.id, &id).await?;
+    let said = headers.get(header::CONTENT_LENGTH).and_then(|length| length.to_str().ok()?.parse().ok());
+    if said.is_some_and(|said: u64| said != upload.bytes) {
+        return Err(UploadsError::from(UploadRefused::Mismatch(id.to_string())).into());
     }
+    let _room = state.archives.room(&team, upload.bytes).await.ok_or_else(no_room)?;
+    // Its room is held no longer than the archive could still be taken: one sent a byte at a time is let go.
+    let late = |_| UploadsError::from(UploadRefused::Late(id.to_string()));
+    let archive = tokio::time::timeout(SEND_WITHIN, whole(&upload, body)).await.map_err(late)??;
     // Up to 100 MB to hash: on a thread of its own, never one that answers requests.
     let (archive, digest) = tokio::task::spawn_blocking(move || {
         let digest = weft_adapter_crypto::sha256_hex(&archive);
-        (archive.to_vec(), digest)
+        (archive, digest)
     })
     .await
     .map_err(|error| Failure::new(ErrorCode::Internal, format!("hashing the upload stopped: {error}")))?;
@@ -113,21 +120,50 @@ async fn receive<S: Stores>(
     Ok(Json(UploadReceived { id: taken.id.to_string(), bytes: taken.bytes }))
 }
 
-/// The archive the control plane holds, for a server of the upload's own team.
+/// All of `upload`'s archive from `body`, refused at the first byte past its size.
+async fn whole(upload: &Upload, mut body: Body) -> Result<Vec<u8>, Failure> {
+    let most = usize::try_from(upload.bytes).unwrap_or(usize::MAX);
+    let mut archive = Vec::new();
+    while let Some(piece) = body.frame().await {
+        let piece = piece.map_err(|error| {
+            Failure::new(ErrorCode::InvalidInput, format!("the folder's archive stopped on its way: {error}"))
+        })?;
+        let Ok(piece) = piece.into_data() else { continue };
+        if archive.len().saturating_add(piece.len()) > most {
+            return Err(UploadsError::from(UploadRefused::Mismatch(upload.id.to_string())).into());
+        }
+        archive.extend_from_slice(&piece);
+    }
+    Ok(archive)
+}
+
+fn no_room() -> Failure {
+    Failure::new(
+        ErrorCode::Unavailable,
+        "the control plane is passing on as many folders as it has room for: send it again in a minute",
+    )
+}
+
+/// The archive the control plane holds, for a server of the upload's own team, read once there is room for it.
 pub(super) async fn fetch<S: Stores>(
     State(state): State<AppState<S>>,
     Extension(agent): Extension<AgentCaller>,
     Path(id): Path<String>,
 ) -> Result<Response, Failure> {
     let id = upload_id(&id)?;
-    let Some(archive) = state.uploads().archive(&agent.team, &id).await? else {
-        let gone = format!(
-            "the folder uploaded as {id} is not here: it went once its build ended or after an hour, or it was kept \
-             in a bucket the team has let go of; deploy the folder again"
-        );
-        return Err(Failure::new(ErrorCode::NotFound, gone));
-    };
-    Ok(([(header::CONTENT_TYPE, "application/gzip")], archive).into_response())
+    let upload = state.uploads.get(&agent.team, &id).await.map_err(UploadsError::from)?;
+    let upload = upload.filter(|upload| upload.arrived).ok_or_else(|| gone(&id))?;
+    let room = state.archives.room(&agent.team, upload.bytes).await.ok_or_else(no_room)?;
+    let archive = state.uploads().archive(&agent.team, &id).await?.ok_or_else(|| gone(&id))?;
+    Ok(([(header::CONTENT_TYPE, "application/gzip")], answered(archive, room)).into_response())
+}
+
+fn gone(id: &UploadId) -> Failure {
+    let why = format!(
+        "the folder uploaded as {id} is not here: it went once its build ended or after an hour, or it was kept in a \
+         bucket the team has let go of; deploy the folder again"
+    );
+    Failure::new(ErrorCode::NotFound, why)
 }
 
 /// A deploy of `branch` from the folder uploaded as `upload`.
@@ -179,3 +215,7 @@ pub(super) async fn ended<S: Stores>(
         eprintln!("uploads: {revision}'s folder is left for the sweep: {error}");
     }
 }
+
+#[cfg(test)]
+#[path = "uploads_intake_tests.rs"]
+mod intake_tests;
