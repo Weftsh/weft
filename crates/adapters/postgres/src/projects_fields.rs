@@ -1,6 +1,8 @@
 //! How a project's freeze, build settings and access grantees are kept in the projects table.
 
-use weft_domain::{AccessPolicy, FreezeAfter, Grantee, ProjectBuild, RootDirectory};
+use sqlx::PgConnection;
+use weft_domain::{AccessPolicy, FreezeAfter, Grantee, ProjectBuild, ProjectId, RootDirectory};
+use weft_ports::Settings;
 
 /// When an environment freezes, as kept: a week of minutes fits an `integer` many times over.
 pub(crate) fn stored(after: FreezeAfter) -> Option<i32> {
@@ -42,4 +44,20 @@ pub(crate) fn access(grantees: Option<&str>, protect_production: bool, private: 
 /// Who `access` lets in, as kept.
 pub(crate) fn grantees(access: &AccessPolicy) -> String {
     access.grantees().iter().map(ToString::to_string).collect::<Vec<_>>().join(" ")
+}
+
+/// Keeps a project's settings in place of those it had, whose row `tx` holds.
+pub(crate) async fn keep(
+    tx: &mut PgConnection,
+    project: &ProjectId,
+    settings: &Settings,
+) -> sqlx::Result<()> {
+    let Settings { access, freeze, build } = settings;
+    let kept = sqlx::query(
+        "UPDATE projects SET access_grantees = $2, protect_production = $3, private = $4, freeze_previews_minutes = $5, \
+         freeze_production_minutes = $6, build_settings = $7 WHERE id = $1",
+    );
+    let kept = kept.bind(project.as_str()).bind(grantees(access)).bind(access.protect_production);
+    let kept = kept.bind(access.private).bind(stored(freeze.previews)).bind(stored(freeze.production));
+    kept.bind(build_settings(build)).execute(tx).await.map(|_| ())
 }

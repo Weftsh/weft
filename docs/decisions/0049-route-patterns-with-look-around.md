@@ -38,7 +38,9 @@ engine should read them, and what happens to a pattern none can read?
   it encoded: `^/100%$` matches `/100%`, whose one spelling is `/100%25` (22 December 2026). What a character class lists
   is matched as it is written, and a `%` whose digits the pattern matches itself (`%[0-9A-F]{2}`) is a byte's. A slash
   inside a name (`%2F`) stays part of the name. What a route captures is filled as the visitor wrote it, so `/tags/a%26b`
-  into a query stays `a%26b`, and an app or a function is sent the visitor's own path, as on Vercel. `cleanUrls`' and
+  into a query stays `a%26b`, and an app or a function is sent the visitor's own path, as on Vercel, but for its `.`,
+  `..` and backslashes, resolved as the request comes in: an app may take `/admin/../x` for a page under `/admin`, past
+  the rules in front of it, which read `/x`. `cleanUrls`' and
   `trailingSlash`' redirects lead to the canonical path, which starts with one slash, so each is on the site.
 
 Checked by tests on the route Next.js 14 writes for a matcher (its pages call the middleware; `/_next/static/`

@@ -9,7 +9,7 @@
 //! again changes nothing.
 //!
 //! What a route captures is given back as the visitor wrote it, for `/a%26b` captured into a query is not `/a&b`; and
-//! the app is sent the visitor's own path, as Vercel sends it.
+//! the app is sent the visitor's own path, as Vercel sends it, its steps taken first (`CanonicalPath::stepped`).
 
 use std::ops::Range;
 
@@ -65,6 +65,18 @@ impl CanonicalPath {
             canonical.push("/", "/");
         }
         canonical
+    }
+
+    /// `path` with its `.` and `..` resolved and a backslash that splits names written as the slash it is read as, and
+    /// otherwise as the visitor wrote it; `None` where it has neither. An app that reads `/admin/../x` as a page under
+    /// `/admin` would be sent past the rules in front of `/admin`, which read it as `/x`.
+    #[must_use]
+    pub fn stepped(path: &str) -> Option<String> {
+        let steps = path.contains('\\') || path.split(SLASHES).any(|name| steps(name).is_some());
+        steps.then(|| {
+            let read = Self::of(path);
+            read.as_written(0..read.text.len())
+        })
     }
 
     /// The path, in its one spelling.

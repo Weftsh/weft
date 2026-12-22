@@ -100,6 +100,23 @@ fn a_percent_sign_that_starts_no_byte_is_matched_as_a_path_spells_one() {
     }
 }
 
+#[test]
+fn takes_the_steps_of_a_path_and_leaves_the_rest_as_it_was_written() {
+    for (path, sent) in [
+        ("/admin/../x", "/x"),
+        ("/admin/%2E%2e/x", "/x"),
+        ("/admin/..\\x", "/x"),
+        ("/./files/a%2Fb//%63/", "/files/a%2Fb//%63/"),
+        ("/a/b/..", "/a/"),
+        ("/..", "/"),
+    ] {
+        assert_eq!(CanonicalPath::stepped(path).as_deref(), Some(sent), "{path}");
+    }
+    for path in ["/", "/files/a%2Fb/%63%26d", "/proxy/https://example.com//x", "/.well-known/x", "/a...b/..c"] {
+        assert_eq!(CanonicalPath::stepped(path), None, "{path}");
+    }
+}
+
 proptest! {
     /// What a deploy writes for one path, every character standing for itself, matches the path.
     #[test]
@@ -118,5 +135,9 @@ proptest! {
         prop_assert!(one.split('/').all(|name| name != "." && name != ".."), "{} is {}", path, one);
         prop_assert!(one.bytes().all(|b| b.is_ascii_graphic()), "{} is {}", path, one);
         let _ = CanonicalPath::of(&path).as_written(0..one.len());
+        // What an app is sent reads as what the rules read, and steps nowhere from there.
+        let sent = CanonicalPath::stepped(&path).unwrap_or_else(|| path.clone());
+        prop_assert_eq!(&canonical(&sent), &one, "{} sent as {}", path, sent);
+        prop_assert_eq!(CanonicalPath::stepped(&sent), None, "{} sent as {}", path, sent);
     }
 }

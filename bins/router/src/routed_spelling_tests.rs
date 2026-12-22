@@ -84,6 +84,10 @@ async fn an_app_is_sent_the_path_as_its_visitor_wrote_it() {
     for path in ["/files/a%2Fb/%63%26d?x=%2F", "/proxy/https://example.com//x", "/caf%c3%a9/"] {
         assert_eq!(get(&dir, path).await.2, format!("the app at {path}"));
     }
+    // An app may read each of these as a page under `/admin`, which the redirect in front of it did not.
+    for path in ["/admin/../x?y=%2F", "/admin/%2e%2E/x?y=%2F", "/admin/..\\x?y=%2F", "/./x?y=%2F"] {
+        assert_eq!(get(&dir, path).await.2, "the app at /x?y=%2F", "{path}");
+    }
 }
 
 #[tokio::test]

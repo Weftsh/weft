@@ -2,10 +2,9 @@ use sqlx::Row as _;
 use sqlx::postgres::PgRow;
 use weft_domain::FirewallChange;
 use weft_domain::{
-    AccessPolicy, FreezeAfter, FreezePolicy, Project, ProjectBuild, ProjectId, ProjectSlug, RepoRef,
-    RootDirectory, TeamId,
+    FreezeAfter, FreezePolicy, Project, ProjectId, ProjectSlug, RepoRef, RootDirectory, TeamId,
 };
-use weft_ports::{FirewallChanged, ProjectStore, ProjectStoreError};
+use weft_ports::{FirewallChanged, ProjectStore, ProjectStoreError, Settings};
 
 use crate::projects_fields::{access, build, root};
 use crate::{PgStores, corrupt, is_unique_violation, millis, readable, timestamp};
@@ -295,45 +294,26 @@ impl ProjectStore for PgStores {
         Ok(updated.rows_affected() > 0)
     }
 
-    async fn set_access(
+    async fn change_settings(
         &self,
-        project: &ProjectId,
-        access: &AccessPolicy,
-    ) -> Result<bool, ProjectStoreError> {
-        let updated = sqlx::query(
-            "UPDATE projects SET access_grantees = $2, protect_production = $3, private = $4 WHERE id = $1",
-        )
-        .bind(project.as_str())
-        .bind(crate::projects_fields::grantees(access))
-        .bind(access.protect_production)
-        .bind(access.private)
-        .execute(&self.pool)
-        .await
-        .map_err(unavailable)?;
-        Ok(updated.rows_affected() > 0)
-    }
-
-    async fn set_freeze(&self, project: &ProjectId, freeze: FreezePolicy) -> Result<bool, ProjectStoreError> {
-        let updated = sqlx::query(
-            "UPDATE projects SET freeze_previews_minutes = $2, freeze_production_minutes = $3 WHERE id = $1",
-        )
-        .bind(project.as_str())
-        .bind(crate::projects_fields::stored(freeze.previews))
-        .bind(crate::projects_fields::stored(freeze.production))
-        .execute(&self.pool)
-        .await
-        .map_err(unavailable)?;
-        Ok(updated.rows_affected() > 0)
-    }
-
-    async fn set_build(&self, project: &ProjectId, build: &ProjectBuild) -> Result<bool, ProjectStoreError> {
-        let updated = sqlx::query("UPDATE projects SET build_settings = $2 WHERE id = $1")
-            .bind(project.as_str())
-            .bind(crate::projects_fields::build_settings(build))
-            .execute(&self.pool)
-            .await
-            .map_err(unavailable)?;
-        Ok(updated.rows_affected() > 0)
+        id: &ProjectId,
+        change: &mut (dyn FnMut(&mut Settings) -> bool + Send),
+    ) -> Result<Option<Project>, ProjectStoreError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        let row: Option<PgRow> =
+            sqlx::query(concat!("SELECT ", columns!(), " FROM projects WHERE id = $1 FOR UPDATE"))
+                .bind(id.as_str())
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(unavailable)?;
+        let Some(mut found) = row.as_ref().map(project).transpose()? else { return Ok(None) };
+        let mut settings = Settings::of(&found);
+        if change(&mut settings) {
+            crate::projects_fields::keep(&mut tx, id, &settings).await.map_err(unavailable)?;
+            settings.set(&mut found);
+        }
+        tx.commit().await.map_err(unavailable)?;
+        Ok(Some(found))
     }
 
     async fn set_imported_from(&self, project: &ProjectId, vercel: &str) -> Result<bool, ProjectStoreError> {

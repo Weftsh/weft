@@ -131,7 +131,7 @@ pub use metrics::{KEPT_METRIC_MINUTES, MINUTE_MS, MetricRow, MetricStore, Metric
 pub use moves::MoveStore;
 pub use networks::{NetworkStore, NetworkStoreError};
 pub use object_store::{MOST_HELD, ObjectStore, StoreError, StoreOperation};
-pub use projects::{FirewallChanged, ProjectStore, ProjectStoreError};
+pub use projects::{FirewallChanged, ProjectStore, ProjectStoreError, Settings};
 pub use pull_requests::{PullRequestError, PullRequests};
 pub use referrals::{ReferralStore, ReferralStoreError};
 pub use remote::{Credential, MOST_SAID, Ran, Remote, RemoteError, RemoteShell};

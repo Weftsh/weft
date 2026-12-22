@@ -199,6 +199,29 @@ fn hands_each_job_to_one_of_many_servers_claiming_at_once() {
     });
 }
 
+/// Real concurrency: ten people each given a preview at the same moment are all let in. Each change was made to what its
+/// request had read before it, so the last one written undid the others: two people taken off at once left one on.
+#[test]
+fn keeps_every_change_to_who_may_open_a_project_when_many_are_made_at_once() {
+    run(async {
+        let (stores, project) = with_a_project().await;
+        let changes = (0..10).map(|n| {
+            let (stores, project) = (stores.clone(), project.clone());
+            tokio::spawn(async move {
+                let grantee = weft_domain::Grantee::User(format!("person-{n}"));
+                let mut allow = |settings: &mut weft_ports::Settings| settings.access.allow(&grantee);
+                weft_ports::ProjectStore::change_settings(&stores, &project, &mut allow).await.unwrap();
+            })
+        });
+        let changes: Vec<_> = changes.collect();
+        for change in changes {
+            change.await.unwrap();
+        }
+        let kept = weft_ports::ProjectStore::by_id(&stores, &project).await.unwrap().unwrap();
+        assert_eq!(kept.access.allowed().count(), 10);
+    });
+}
+
 /// Real concurrency again: ten creates reserving at once against a limit of three keep exactly three, which is
 /// what stops a person and the autoscaler (or two control planes) passing the limit together.
 #[test]
