@@ -133,6 +133,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   need a card, in `weft deployments` and the activity log. Deleting that app makes room for another, as before.
   Everything a team has live stays live, and a team on the plan notices nothing.
 
+### Servers
+
+- `weft servers drain` finishes where a project's production runs a promoted preview, and production stays up while the
+  two move: before, the drain stood still and production was not started again if it stopped (decision 0071).
+
 ### Marketplace
 
 - Browse the curated **Marketplace** catalog (Available and Coming Soon) in the dashboard, CLI, and MCP:

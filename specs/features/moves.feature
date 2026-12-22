@@ -64,6 +64,30 @@ Feature: Moving apps between servers
     Then `weft activity` says the move of shop to srv_2 stopped, and why
     And shop's production is still served by srv_1
 
+  Scenario: Production that runs a promoted preview is drained after the previews, and no request fails
+    Given srv_1 with 1024 MB runs shop's production
+    And shop's production on srv_1 runs the preview of branch idea, promoted
+    And srv_2 with 1024 MB is connected
+    And requests for shop keep arriving at srv_1
+    When I run `weft servers drain srv_1`
+    Then shop's previews run on srv_2
+    And shop's production is still served by srv_1
+    When Weft takes its moves a step
+    Then shop's production is served by srv_2
+    And no request for shop failed
+
+  Scenario: Production that runs a promoted preview stays up as the previews leave its server, and starts again after a crash
+    Given srv_1 with 1024 MB runs shop's production
+    And shop's production on srv_1 runs the preview of branch idea, promoted
+    And srv_2 with 1024 MB is connected
+    And requests for shop keep arriving at srv_1
+    When the autoscaler moves shop's previews from srv_1 to srv_2
+    Then shop's previews run on srv_2
+    And shop's production is still served by srv_1
+    And no request for shop failed
+    When shop's processes on srv_1 die
+    Then shop's production is still served by srv_1
+
   Scenario: A drain stops where an app fits nowhere, and says so
     Given srv_1 with 1024 MB runs shop's production
     When I run `weft servers drain srv_1`

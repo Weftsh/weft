@@ -362,6 +362,11 @@ pub struct RouterLoad {
     /// published until the router has let go of it (`specs/tla/Replicas.tla`).
     #[serde(default)]
     pub routed: std::collections::BTreeSet<String>,
+    /// The moves, by id, whose apps are leaving this server in the router's routing table (decision 0071): it holds
+    /// what comes for them. `routed` cannot say so of an app whose revision another route still runs here
+    /// (`specs/tla/SharedMoves.tla`).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub holding: std::collections::BTreeSet<String>,
     /// Each app's minute in progress and the four before it, as the router counted them (decision 0054).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub minutes: Vec<crate::RouterMinute>,
