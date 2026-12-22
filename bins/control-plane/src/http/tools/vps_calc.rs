@@ -115,10 +115,10 @@ pub(super) fn calculate(input: NormalizedInput) -> VpsResult {
     let platform_usd = round_cents(weft_platform_usd(count));
     let database_kind = input.database;
     let (db_usd, db_note) = match database_kind {
-        Database::None => (0.0, "No managed database — apps use their own.".to_owned()),
+        Database::None => (0.0, "No managed database: apps use their own.".to_owned()),
         Database::ManagedPostgres => (
             DO_MANAGED_POSTGRES_USD,
-            "DigitalOcean Managed Postgres (starter list price). Tag droplets weft-team-<slug> so the DB trusts them (decision 0201)."
+            "DigitalOcean Managed Postgres (starter list price). Tag droplets weft-team-<slug> so the DB trusts them."
                 .to_owned(),
         ),
     };

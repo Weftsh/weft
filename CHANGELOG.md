@@ -150,6 +150,17 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - Deployed with Weft badge at `/badge.svg` and `/tools/badge` (Markdown and HTML copy helpers).
 - `/llms.txt` documents every keyless tool API; PostHog events tag `source: agent-api | web-widget` and
   `user_agent`.
+- The domain checker, its API and its MCP tool name the address an app answers at, `<project>-<scope>.weft.cx`, for a
+  custom domain's CNAME. They named `<project>.weft.sh`, where no app answers: if you made that record, `weft domains
+  list <project>` prints the right one (decision 0195).
+- weft.sh says only what you can use today: the Marketplace's page says none of its apps can be installed yet, Pricing
+  that SAML sign-in and SCIM are not built and Teams has no price, Move from Vercel that a sensitive variable has to be
+  set again. The push on the home page is one Weft really answered, and the starter's commands deploy all three of its
+  apps, the worker with no port to wait for.
+- A first visit to weft.sh on a home or office network is set in all four of the site's faces: its italic and its medium
+  came too late to be used, and the browser stood others in for them.
+- `weft projects create`, `get` and `update` print a Dockerfile's path apart from its label (they said
+  `dockerfileapps/web/Dockerfile`).
 
 ### CLI
 
