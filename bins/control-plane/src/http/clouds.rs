@@ -20,6 +20,7 @@ use super::failure::Failure;
 use super::servers::release;
 use crate::cloud::Cloud;
 use crate::state::{AppState, Stores};
+use crate::writing::writing;
 
 pub(super) fn kind_and_provider<'a, S: Stores>(
     state: &'a AppState<S>,
@@ -164,7 +165,7 @@ pub(super) async fn create_server<S: Stores>(
     state.may_add_server(&team).await?;
     let release = release(&state, &team);
     let create = clouds.create_server(cloud, kind, &release);
-    let (server, machine) = super::allowance::within(&state, &team, Added::Server, create).await?;
+    let (server, machine) = writing(super::allowance::within(&state, &team, Added::Server, create)).await?;
     Ok((
         StatusCode::CREATED,
         Json(CloudServerCreated {

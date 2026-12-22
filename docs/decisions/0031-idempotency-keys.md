@@ -58,7 +58,21 @@ arrive at once?
   digest. A body may hold a variable's value or a password someone chose, and a digest of one is found by guessing by
   whoever has a copy of the database.
 - **A day is a day for everybody.** Keys past it were forgotten only when their own caller used another; one that never
-  came back left its answers, some with a token shown once, for good. A sweep every ten minutes takes them all.
+  came back left its answers, some with a token shown once, for good. A sweep every ten minutes takes them all, and the
+  sessions that are over, which a browser that never signs out left the same way.
+- **A failure gives the key back only when nothing was written.** Every 5xx did, where "such a request is taken to have
+  changed nothing" was wrong of a write that was done and could not be read back for its answer: an agent that sent its
+  rollback again, as the guide says it may, moved production back twice. Now:
+  - What comes after a write no longer fails its answer: a deploy, a promotion, a rollback, a change of variables and a
+    rotated key answer with what is known, leaving out what could not be read. The Rust rule pack refuses a `?` after a
+    handler's write (`fails-after-the-write`).
+  - A handler makes the one write that must not be done twice inside `writing` (`bins/control-plane/src/writing.rs`): a
+    deploy, a promotion or a rollback, a job, a one-off command, a server made or connected. A failure from there on (the
+    store's reply lost, a cloud that did not answer) leaves the key in flight, and the retry is told `409`: see what it
+    did, then send it again with a new key. A debug build stops on a handler of one of these that succeeds without it,
+    and `specs/tla/Idempotency.tla` has the old rule as a version that must fail.
+  - Every other write gives its key back on a 5xx as before, because asked again it finishes what it began (a variable's
+    value, a server's install) or hands out what nobody received (a token, a link, an export).
 - **Across the upgrade that brings this**, once: the same request sent again under a key answered before it is refused
   (`400`, use a new key), as a plain digest says nothing to the new check; a person's key is under a new name, so the
   same request runs again. Both last a day.

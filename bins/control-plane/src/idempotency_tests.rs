@@ -6,12 +6,15 @@ use axum::http::{Request, header};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
+use weft_adapter_fakes::{MemoryCertificates, MemoryResolver};
 use weft_contracts::{OPERATIONS, Operation};
-use weft_domain::TeamId;
+use weft_domain::{BuildEnd, RevisionId, TeamId};
 
 use super::*;
 use crate::http::router;
 use crate::http::tests::{TOKEN, method, path, state};
+use crate::state::InMemory;
+use crate::writing::writing;
 
 struct Answer {
     status: StatusCode,
@@ -124,4 +127,98 @@ async fn a_retry_across_a_change_of_the_secret_key_never_runs_twice() {
     let ended = router(state.with_secret_keys(holding(&new, None)));
     let refused = send(&ended, Method::POST, "/v1/projects", Some(&create), TOKEN).await;
     assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{}", refused.body);
+}
+
+/// `shop` with three builds in production, one after the other, and whose own domain cannot be read from now on.
+async fn shop_half_out_of_reach() -> (AppState<InMemory>, Router, Vec<String>) {
+    let checking = crate::domain_checks::DomainChecking::new(
+        MemoryResolver::default(),
+        MemoryCertificates::default(),
+        false,
+    );
+    let state = state().with_domain_checks(checking);
+    let app = router(state.clone());
+    let create = json!({"name": "shop", "repo": "acme/shop"});
+    send(&app, Method::POST, "/v1/projects", Some(&create), TOKEN).await;
+    let project = state.projects().get(&TeamId::first(), "shop").await.unwrap();
+    let mut ids = Vec::new();
+    for build in ["b1", "b2", "b3"] {
+        let uri = "/v1/projects/shop/deployments";
+        let made = keyed(&app, Method::POST, uri, None, TOKEN, build).await;
+        let id = made.body["id"].as_str().unwrap().to_owned();
+        let revision = RevisionId::parse(&id).unwrap();
+        let deployments = state.deployments();
+        deployments.finish(&project.id, &revision, BuildEnd::Ready, Vec::new(), None, None).await.unwrap();
+        ids.push(id);
+    }
+    state.custom_domains.fail(true);
+    (state, app, ids)
+}
+
+/// What production serves, once everything can be read again.
+async fn production(state: &AppState<InMemory>) -> (Option<String>, usize) {
+    let project = state.projects().get(&TeamId::first(), "shop").await.unwrap();
+    let all = state.deployments().list(&project.id).await.unwrap();
+    (all.production.map(|id| id.to_string()), all.revisions.len())
+}
+
+/// A write that is done answers that it is, whatever cannot be read about it, so the retry the guide tells an agent to
+/// send is a replay: production steps back once, and one deploy builds.
+#[tokio::test]
+async fn a_write_that_cannot_be_read_back_is_answered_and_done_once() {
+    let (state, app, ids) = shop_half_out_of_reach().await;
+    let uri = "/v1/projects/shop/rollback";
+    let first = keyed(&app, Method::POST, uri, None, TOKEN, "back").await;
+    let again = keyed(&app, Method::POST, uri, None, TOKEN, "back").await;
+    assert_eq!(production(&state).await, (Some(ids[1].clone()), 3), "{} {}", first.body, again.body);
+    assert_eq!((first.status, again.status, again.replayed), (StatusCode::OK, StatusCode::OK, true));
+    assert_eq!((&first.body["id"], &first.body["production"]), (&json!(ids[1]), &json!(true)));
+    assert_eq!(first.body["rolled_back"], json!(true), "{}", first.body);
+
+    let uri = "/v1/projects/shop/deployments";
+    let first = keyed(&app, Method::POST, uri, None, TOKEN, "deploy").await;
+    let again = keyed(&app, Method::POST, uri, None, TOKEN, "deploy").await;
+    assert_eq!(production(&state).await.1, 4, "{} {}", first.body, again.body);
+    assert_eq!((first.status, again.replayed), (StatusCode::ACCEPTED, true), "{}", first.body);
+
+    let uri = "/v1/projects/shop/app-key/rotate";
+    let first = keyed(&app, Method::POST, uri, None, TOKEN, "rotate").await;
+    let again = keyed(&app, Method::POST, uri, None, TOKEN, "rotate").await;
+    assert_eq!((first.status, again.replayed), (StatusCode::OK, true), "{}", first.body);
+    assert_eq!(again.body["key"]["rotations"], json!(1), "{}", again.body);
+}
+
+/// The layer around `handler` alone, at the rollback's path.
+fn only(handler: axum::routing::MethodRouter) -> Router {
+    Router::new()
+        .route("/v1/projects/{name}/rollback", handler)
+        .route_layer(axum::middleware::from_fn_with_state(state(), once_per_key))
+        .layer(axum::Extension(Team(TeamId::first())))
+        .layer(axum::Extension(Caller::Operator))
+}
+
+async fn unavailable_after(write: bool) -> Failure {
+    if write {
+        writing(async {}).await;
+    }
+    Failure::new(ErrorCode::Unavailable, "the store went away")
+}
+
+#[tokio::test]
+async fn a_failure_gives_its_key_back_only_before_the_write() {
+    let uri = "/v1/projects/shop/rollback";
+    for (write, then) in [(false, StatusCode::SERVICE_UNAVAILABLE), (true, StatusCode::CONFLICT)] {
+        let app = only(axum::routing::post(move || unavailable_after(write)));
+        let first = send(&app, Method::POST, uri, None, TOKEN).await;
+        assert_eq!(first.status, StatusCode::SERVICE_UNAVAILABLE);
+        let again = send(&app, Method::POST, uri, None, TOKEN).await;
+        assert_eq!(again.status, then, "after a write: {write}: {}", again.body);
+    }
+}
+
+#[tokio::test]
+#[should_panic(expected = "projects.rollback did what must not be done twice outside `writing`")]
+async fn a_handler_that_does_not_say_where_its_write_begins_is_found() {
+    let app = only(axum::routing::post(|| async { StatusCode::OK }));
+    send(&app, Method::POST, "/v1/projects/shop/rollback", None, TOKEN).await;
 }
