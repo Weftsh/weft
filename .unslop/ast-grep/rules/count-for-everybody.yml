@@ -1,0 +1,17 @@
+id: count-for-everybody
+language: Rust
+severity: error
+message: A count the whole process shares holds everybody to one limit, which any one caller can spend for the rest
+note: |
+  Exports, feedback and browser errors were each counted in one `static` for the control plane, so one team, person or
+  visitor could use up everybody's minute, and tests could not run beside each other (decision 0200, changed 21
+  December 2026). What is limited is counted against whoever asks, in the state (`crate::quotas`, `crate::api_limits`),
+  with a higher count for all of them behind it. A `static` that changes as the program runs and limits nobody takes
+  `// ast-grep-ignore: count-for-everybody` on the line before, with why.
+files:
+  - bins/control-plane/src/**/*.rs
+ignores:
+  - '**/*_tests.rs'
+rule:
+  kind: static_item
+  regex: \b(Atomic[A-Z]\w*|Mutex|RwLock|RefCell|Cell)\b

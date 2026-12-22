@@ -95,6 +95,8 @@ const MIGRATIONS: &[(i32, &str, &str)] = &[
     (88, "server_hygiene", include_str!("../migrations/0088_server_hygiene.sql")),
     (89, "marketplace", include_str!("../migrations/0089_marketplace.sql")),
     (90, "webhooks", include_str!("../migrations/0090_webhooks.sql")),
+    (91, "words_of_removed_servers", include_str!("../migrations/0091_words_of_removed_servers.sql")),
+    (92, "token_clients", include_str!("../migrations/0092_token_clients.sql")),
 ];
 
 /// An arbitrary, fixed key for `pg_advisory_xact_lock`: "weft" in ASCII.
@@ -126,6 +128,10 @@ pub(crate) async fn migrate(pool: &PgPool) -> Result<(), sqlx::Error> {
     }
     tx.commit().await
 }
+
+#[cfg(test)]
+#[path = "ends_tests.rs"]
+mod ends_tests;
 
 #[cfg(test)]
 mod tests {

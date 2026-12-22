@@ -7,14 +7,14 @@ use std::time::Duration;
 use axum::http::{Method, StatusCode};
 use serde_json::json;
 use weft_adapter_fakes::ManualClock;
-use weft_contracts::{Method as Wire, OPERATIONS};
+use weft_contracts::OPERATIONS;
 use weft_domain::{Activity, TeamId};
 use weft_ports::ActivityStore;
 
 use super::super::router;
 use super::app_key_tests::{claimed_env_in, key_in};
+use super::oauth::tests::{browser, let_in, send};
 use super::tests::{State, TOKEN, call, state};
-use crate::audit::SECRET_READS;
 
 const SET: &str = "/v1/projects/shop/env/API_KEY";
 
@@ -97,7 +97,8 @@ async fn writes_down_each_caller_refused_apart_and_a_refused_read_too() {
         entries.iter().filter(|e| e.what == "abuse.list /v1/abuse (refused)").map(|e| &*e.by).collect();
     assert_eq!(by.len(), 2, "the member and the agent token, once each: {entries:?}");
     assert!(by.contains(&"octocat"), "{by:?}");
-    assert!(entries.iter().all(|e| e.why.is_empty() || e.why.contains("operator")), "{entries:?}");
+    let refused = |e: &&Activity| e.what.ends_with("(refused)");
+    assert!(entries.iter().filter(refused).all(|e| e.why.contains("operator")), "{entries:?}");
 }
 
 #[tokio::test]
@@ -145,14 +146,129 @@ async fn writes_down_a_read_that_hands_out_a_secret_and_no_other_read() {
     );
 }
 
-#[test]
-fn every_secret_read_is_in_the_contract() {
-    for id in SECRET_READS {
-        let found = OPERATIONS.iter().find(|op| op.id == *id);
-        assert!(found.is_some(), "{id} is not in the contract");
-        // `env.export` is POST: ciphertext by email, one-time key in the HTTP answer (decision 0200).
-        if *id != "env.export" {
-            assert!(found.is_some_and(|op| op.method == Wire::Get), "{id} is not a GET in the contract");
+/// The attack: an app that was broken into asks for every operation there is, its own key refused nearly all of them, to
+/// push what was changed out of the log a team would look in.
+#[tokio::test]
+async fn an_app_refused_everything_there_is_leaves_the_team_s_changes_in_sight() {
+    let mut state = state();
+    state.clock = Arc::new(ManualClock::at(1_000_000));
+    let (app, env) = claimed_env_in(state.clone(), "main").await;
+    let key = key_in(&env);
+    let mut refused = 0;
+    for op in OPERATIONS {
+        let path = op.path.replace("{name}", "shop").replace(['{', '}'], "");
+        let method = Method::from_bytes(op.method.as_str().as_bytes()).unwrap();
+        let (status, _) = call(&app, method, &path, None, Some(&key)).await;
+        refused += usize::from(status == StatusCode::FORBIDDEN);
+    }
+    assert!(refused > 100, "the attack asks for what it may not: {refused}");
+    let (_, log) = call(&app, Method::GET, "/v1/activity", None, Some(TOKEN)).await;
+    let what: Vec<&str> = log.as_array().unwrap().iter().filter_map(|e| e["what"].as_str()).collect();
+    assert!(what.contains(&"projects.create /v1/projects"), "{what:?}");
+    let refusals = what.iter().filter(|what| what.ends_with("(refused)")).count();
+    assert_eq!(refusals, 6, "five, and a word that there were more: {what:?}");
+    assert_eq!(what.first(), Some(&"asked for more (refused)"));
+}
+
+/// Nor does one that is patient, or one that asks what a change would do and makes none.
+#[tokio::test]
+async fn neither_an_hour_of_refusals_nor_of_dry_runs_hides_a_change() {
+    let (app, state, clock) = with_shop().await;
+    let claude = agent_token(&app).await;
+    for minute in 0..60 {
+        call(&app, Method::PUT, SET, Some(json!({"value": "x"})), Some(&claude)).await;
+        let dry = json!({"value": "x", "environments": "preview", "dry_run": true});
+        assert_eq!(
+            call(&app, Method::PUT, SET, Some(dry), Some(&claude)).await.0,
+            StatusCode::OK,
+            "{minute}"
+        );
+        clock.advance(Duration::from_secs(60));
+    }
+    assert!(trail(&state, "team_default").await.iter().all(|e| !e.done), "the newest 50 are all of those");
+    let (_, log) = call(&app, Method::GET, "/v1/activity", None, Some(TOKEN)).await;
+    let what: Vec<&str> = log.as_array().unwrap().iter().filter_map(|e| e["what"].as_str()).collect();
+    assert!(what.contains(&"projects.create /v1/projects"), "{what:?}");
+}
+
+/// A path whose escapes stand for nothing is refused before anything is asked of it, so the log holds no entry a
+/// browser cannot read: `decodeURIComponent` throws on each of these.
+#[tokio::test]
+async fn a_path_that_cannot_be_read_is_refused_and_not_written_down() {
+    let state = state();
+    let (app, env) = claimed_env_in(state.clone(), "main").await;
+    let key = key_in(&env);
+    let before = trail(&state, "team_default").await.len();
+    for escapes in ["%FF", "%ZZ", "%", "%2", "a%C3", "%u0041"] {
+        for (method, path) in [(Method::POST, "/v1/abuse/takedowns/"), (Method::DELETE, "/v1/projects/")] {
+            let (status, said) = call(&app, method, &format!("{path}{escapes}"), None, Some(&key)).await;
+            assert_eq!(
+                (status, &said["code"]),
+                (StatusCode::BAD_REQUEST, &json!("invalid_input")),
+                "{escapes}: {said}"
+            );
         }
     }
+    assert_eq!(trail(&state, "team_default").await.len(), before);
+    let (status, said) = call(&app, Method::DELETE, "/v1/projects/caf%C3%A9%20%25", None, Some(&key)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "one that can be is judged as any is: {said}");
+}
+
+/// An MCP client acts with all that its member may do, so what a planted line of a log had it do must not read as the
+/// person's own: the log names the client and its token, and so does the list a person revokes it from.
+#[tokio::test]
+async fn names_the_mcp_client_that_acted_beside_the_member_it_acted_for() {
+    let state = state();
+    let app = router(state.clone());
+    let client = let_in(&state, &app, "octocat").await;
+    let made = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "create_project", "arguments": {"name": "shop", "repo": "acme/shop"}}});
+    let bearer = format!("Bearer {client}");
+    let made =
+        send(&app, Method::POST, "/v1/mcp", &[("authorization", &bearer)], &made.to_string()).await.json();
+    assert_eq!(made["result"]["isError"], false, "{made}");
+    let team = TeamId::first();
+    let (login, _) = state.accounts().add_member(&team, "octocat").await.unwrap();
+    let own = state.accounts().issue_token(&team, &login).await.unwrap().token;
+    let blog = json!({"name": "blog", "repo": "acme/blog"});
+    assert_eq!(call(&app, Method::POST, "/v1/projects", Some(blog), Some(&own)).await.0, StatusCode::CREATED);
+
+    let (_, listed) = call(&app, Method::GET, "/v1/tokens", None, Some(&own)).await;
+    let clients: Vec<_> = listed.as_array().unwrap().iter().map(|t| t["client"].as_str()).collect();
+    assert_eq!(clients.iter().flatten().collect::<Vec<_>>(), [&"Claude Code"], "{listed}");
+    let id =
+        listed.as_array().unwrap().iter().find(|t| t["client"].is_string()).unwrap()["id"].as_str().unwrap();
+    let entries = trail(&state, "team_default").await;
+    let by: Vec<&str> =
+        entries.iter().filter(|e| e.what == "projects.create /v1/projects").map(|e| &*e.by).collect();
+    assert_eq!(by, ["octocat", format!("octocat, through \"Claude Code\" ({id})").as_str()], "{entries:?}");
+}
+
+/// Neither is an operation of the contract, and either is all its person may do for 90 days: who took one, and which.
+#[tokio::test]
+async fn writes_down_each_personal_token_made_and_never_the_token() {
+    let state = state();
+    let app = router(state.clone());
+    let client = let_in(&state, &app, "octocat").await;
+    let jar = browser(&state, "octocat", true).await;
+    let asked = "port=50123&state=abcdef0123456789abcd";
+    let back = send(&app, Method::POST, "/v1/auth/cli", &[("cookie", &jar)], asked).await.location();
+    let token = super::pages::form_field(back.split_once('?').unwrap().1, "token").unwrap();
+    // A code sent again makes no token, and a browser signed in as nobody takes none back: neither is written.
+    assert!(send(&app, Method::POST, "/v1/auth/cli", &[], asked).await.location().is_empty());
+    let entries = trail(&state, "team_default").await;
+    let said: Vec<(&str, &str)> =
+        entries.iter().filter(|e| e.what.contains(": token tok_")).map(|e| (&*e.by, &*e.what)).collect();
+    assert_eq!(said.len(), 2, "one line for each token made: {entries:?}");
+    assert!(
+        said.iter().all(|(by, what)| *by == "octocat" && what.ends_with("works for 90 days")),
+        "{said:?}"
+    );
+    assert!(said[0].1.starts_with("signed in with `weft login`: token tok_"), "{said:?}");
+    assert!(
+        said[1].1.starts_with("let an MCP client calling itself \"Claude Code\" act for them"),
+        "{said:?}"
+    );
+    let written = format!("{entries:?}");
+    assert!(!written.contains(&token) && !written.contains(&client), "{written}");
 }

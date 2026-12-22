@@ -3,7 +3,7 @@
 
 use std::future::Future;
 
-use weft_domain::{ApiToken, GitHubLogin, Member, SignedIn, TeamId};
+use weft_domain::{ApiToken, GitHubLogin, Member, SignedIn, TeamId, Timestamp};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum AccountStoreError {
@@ -53,6 +53,13 @@ pub trait AccountStore: Send + Sync {
 
     /// Ends a session (signing out): its cookie stops working at once. Ending one that is not there is fine.
     fn end_session(&self, digest: &str) -> impl Future<Output = Result<(), AccountStoreError>> + Send;
+
+    /// Forgets every session over by `now`, whoever's: one nobody signed out of would otherwise leave who it was, with
+    /// their organisations and teams, for good. How many went.
+    fn forget_ended_sessions(
+        &self,
+        now: Timestamp,
+    ) -> impl Future<Output = Result<u64, AccountStoreError>> + Send;
 
     fn add_token(&self, token: ApiToken) -> impl Future<Output = Result<(), AccountStoreError>> + Send;
 

@@ -6,7 +6,6 @@
 
 use std::collections::BTreeMap;
 use std::panic::PanicHookInfo;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use axum::body::Bytes;
@@ -20,6 +19,7 @@ use weft_adapter_posthog::{
 };
 use weft_domain::{Captured, Timestamp};
 
+use crate::quotas::Quota;
 use crate::state::{AppState, Stores};
 
 /// Where the dashboard posts its browser errors: same origin, so the dashboard's strict policy allows it.
@@ -27,10 +27,12 @@ pub(crate) const CLIENT_ERRORS: &str = "/v1/client-errors";
 
 /// The largest browser error report read: a type, a message, a stack and a page, each held to its own length.
 const LARGEST_REPORT: usize = 16 * 1024;
-/// How many browser errors one control plane forwards a minute, so a flood of them costs PostHog little.
-const CLIENT_ERRORS_A_MINUTE: u32 = 60;
-/// How many 5xx answers one control plane reports a minute.
-const SERVER_ERRORS_A_MINUTE: u32 = 60;
+/// How many browser errors are forwarded a minute, so a flood of them costs PostHog little: from each address, and
+/// from all of them on one control plane, which is all that holds one sending from a new address each time.
+const BROWSER_ERRORS: Quota = Quota { what: "client-errors", each: 60, together: 300 };
+/// How many 5xx answers one control plane reports a minute: of each route, so that one that fails for everybody hides
+/// no other's, and of all of them.
+const SERVER_ERRORS: Quota = Quota { what: "server-errors", each: 60, together: 300 };
 /// How long a panic's report may take: the process is dying, and its own panic message must still be printed.
 const PANIC_LIMIT: Duration = Duration::from_secs(3);
 
@@ -38,33 +40,6 @@ const TYPE_MAX: usize = 200;
 const VALUE_MAX: usize = 1000;
 const STACK_MAX: usize = 8000;
 const PATH_MAX: usize = 200;
-
-/// A count of events in the minute under way.
-#[derive(Debug, Default)]
-struct PerMinute {
-    minute: AtomicU32,
-    count: AtomicU32,
-}
-
-// The minute is kept in seconds / 60 modulo 2^32, which only has to tell one minute from the next.
-#[allow(clippy::cast_possible_truncation)]
-fn minute_of(now: Timestamp) -> u32 {
-    ((now.as_millis() / 60_000) % (1 << 32)) as u32
-}
-
-impl PerMinute {
-    /// Counts one more at `now`; answers whether it is within `most` this minute.
-    fn allow(&self, most: u32, now: Timestamp) -> bool {
-        let minute = minute_of(now);
-        if self.minute.swap(minute, Ordering::Relaxed) != minute {
-            self.count.store(0, Ordering::Relaxed);
-        }
-        self.count.fetch_add(1, Ordering::Relaxed) < most
-    }
-}
-
-static CLIENT_ERRORS_SEEN: PerMinute = PerMinute { minute: AtomicU32::new(0), count: AtomicU32::new(0) };
-static SERVER_ERRORS_SEEN: PerMinute = PerMinute { minute: AtomicU32::new(0), count: AtomicU32::new(0) };
 
 fn cut(text: &str, most: usize) -> String {
     text.chars().take(most).collect()
@@ -176,14 +151,14 @@ pub(crate) async fn report_server_errors<S: Stores>(
     }
     let Some(analytics) = state.analytics.clone() else { return response };
     let now = state.clock.now();
-    if !SERVER_ERRORS_SEEN.allow(SERVER_ERRORS_A_MINUTE, now) {
-        return response;
-    }
     // Contract template first, then Axum's matched template (internal `/v1/...` agent routes), then a coarse kind.
     let route = weft_contracts::operations::operation_for(&method, &path)
         .map(|op| op.path.to_owned())
         .or(matched)
         .unwrap_or_else(|| route_kind(&path).to_owned());
+    if state.quotas.take(&SERVER_ERRORS, &format!("{method} {route}"), now).is_err() {
+        return response;
+    }
     let code = status.as_u16();
     let event = exception(
         BACKEND,
@@ -243,6 +218,13 @@ pub(crate) fn same_origin(headers: &HeaderMap, public_url: &str) -> bool {
         || origin.trim_end_matches('/').eq_ignore_ascii_case(public_url.trim_end_matches('/'))
 }
 
+/// The address a browser's request came from, as the proxy in front of this control plane wrote it: the last of
+/// `X-Forwarded-For`, since what stands before it is what the browser itself sent.
+fn sent_from(headers: &HeaderMap) -> String {
+    let forwarded = headers.get_all("x-forwarded-for").iter().next_back().and_then(|said| said.to_str().ok());
+    forwarded.and_then(|said| said.rsplit(',').next()).unwrap_or_default().trim().to_owned()
+}
+
 /// `POST /v1/client-errors`: one unhandled error from the dashboard's browser, forwarded to PostHog as an
 /// `$exception` labeled `source: weft-frontend` and `surface: dashboard`. No credential: an error can happen on
 /// any page. Answers 204 when taken, 403 from another site, 413 when too large, 400 when not a report, and 429
@@ -265,7 +247,7 @@ pub(crate) async fn client_error<S: Stores>(
         return StatusCode::BAD_REQUEST.into_response();
     }
     let now = state.clock.now();
-    if !CLIENT_ERRORS_SEEN.allow(CLIENT_ERRORS_A_MINUTE, now) {
+    if state.quotas.take(&BROWSER_ERRORS, &sent_from(&headers), now).is_err() {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     }
     if let Some(analytics) = state.analytics.clone() {

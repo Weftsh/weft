@@ -14,6 +14,7 @@ use weft_ports::{Clock, Ids, JobQueueError};
 use super::Team;
 use super::failure::Failure;
 use crate::state::{AppState, Stores};
+use crate::writing::writing;
 
 /// The two operations' routes, merged into the API's under its token and idempotency checks.
 pub(super) fn routes<S: Stores>() -> Router<AppState<S>> {
@@ -49,11 +50,12 @@ async fn create<S: Stores>(
         Some(id) => Some(RevisionId::parse(id).map_err(|_| unknown_deployment(id))?),
         None => None,
     };
-    let run = runs(&state).start(&project, deployment.as_ref(), command).await?;
+    let run = writing(runs(&state).start(&project, deployment.as_ref(), command)).await?;
     Ok(Json(view(&project, &run)))
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RunQuery {
     after: Option<u64>,
 }

@@ -1409,8 +1409,22 @@
               "null"
             ]
           },
+          "removed_from": {
+            "description": "The environments whose value was taken away, as the change was for the others only.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "replaced": {
             "description": "Of those, the environments that had a value already, which the new one replaces.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "unchanged": {
+            "description": "Of the environments set, those that keep the value they had: no new one was given.",
             "items": {
               "type": "string"
             },
@@ -1729,6 +1743,7 @@
             ]
           },
           "firewall_active": {
+            "description": "Whether a firewall is configured on the server (Weft's own table, or ufw enabled), read from its files: the\nagent is not root, so it cannot see whether the rules are loaded.",
             "type": [
               "boolean",
               "null"
@@ -1758,7 +1773,11 @@
             ]
           },
           "standing": {
-            "description": "`ok`, `attention`, or `unknown`.",
+            "description": "`attention` when a check found something; `ok` only when every check it rests on was answered and answered\nwell; `unknown` when one could not be read, which `unknown` names.",
+            "type": "string"
+          },
+          "summary": {
+            "description": "The report in one line, as `weft servers list` and the dashboard say it: what needs attention, then what is\nnot known.",
             "type": "string"
           },
           "target_version": {
@@ -1776,6 +1795,13 @@
           },
           "unattended_upgrades": {
             "type": "string"
+          },
+          "unknown": {
+            "description": "The checks nobody could read on this server, each by the name of its field here: they are not known to be\ngood. Left out when there are none.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "updates_pending": {
             "format": "int32",
@@ -3321,6 +3347,10 @@
             },
             "type": "array"
           },
+          "no_site": {
+            "description": "Nothing of it answers visitors: it runs only workers or crons, and its address answers 404.",
+            "type": "boolean"
+          },
           "site": {
             "$ref": "#/components/schemas/Site"
           },
@@ -4588,6 +4618,13 @@
       "TokenView": {
         "description": "A token as listed: what it is and reaches, never the token.",
         "properties": {
+          "client": {
+            "description": "The MCP client a member's token was given to, by the name that client gave itself (decision 0161); absent for\n`weft login`'s own and for an agent's.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "created_at": {
             "description": "Milliseconds since the Unix epoch.",
             "format": "int64",
@@ -10208,7 +10245,7 @@
         ],
         "x-weft-cli": "weft env copy-from",
         "x-weft-mcp-tool": "copy_env_from",
-        "x-weft-token": "one that reaches the project; production's when it sets production"
+        "x-weft-token": "one that reaches the project; production's for production's values"
       }
     },
     "/v1/projects/{name}/env/export": {
@@ -10468,8 +10505,12 @@
                     "description": "Change the variable only: what runs keeps its values until its next deploy",
                     "type": "boolean"
                   },
+                  "only": {
+                    "description": "Take the value away from every environment not named",
+                    "type": "boolean"
+                  },
                   "value": {
-                    "description": "The value, kept encrypted; empty keeps the sealed value when editing scopes",
+                    "description": "The value, kept encrypted; empty, each environment named keeps the one it has",
                     "type": "string"
                   }
                 },

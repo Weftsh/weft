@@ -39,7 +39,8 @@ pub mod domain_records;
 pub mod domains;
 pub mod edge;
 mod edge_addresses;
-pub mod env_vars;
+pub mod env_edit;
+mod env_vars;
 pub mod failover;
 pub mod firewall;
 pub mod github_app;
@@ -105,7 +106,7 @@ pub mod whereabouts;
 pub use abuse::{Abuse, AbuseError, AbuseOverview, RawReport, ReportOf, TakedownOf, takedown_refusal};
 pub use abuse_check::{REPUTATION_CHECK, ReputationCheck, ReputationPass};
 pub use accounts::{AccountError, Accounts, Issued, SessionCaller};
-pub use agent_tokens::NewAgentToken;
+pub use agent_tokens::{Holder, NewAgentToken};
 pub use agent_updates::{AgentUpdateError, AgentUpdates, Calling, RolloutOverview, waiting_on};
 pub use allowances::{AllowanceError, Allowances, Slot};
 pub use app_keys::{AppKeys, app_key};
@@ -120,13 +121,16 @@ pub use challenges::{CHALLENGE_LEASE, ChallengeError, ChallengeRequests, Challen
 pub use cloud_sizes::SizesOffered;
 pub use clouds::{CLOUD_TAG, CloudError, Clouds};
 pub use connect::{Connect, ConnectError, ssh_key_context};
-pub use crons::{DueCron, LONGEST_LOOK_BACK, Production, due_crons, minute_of, window};
+pub use crons::{
+    CLOCK_SLIP, DueCron, LONGEST_LOOK_BACK, Production, clock_was_ahead, due_crons, minute_of, window,
+};
 pub use deploy_config::{resolve_config, resolve_deploy};
 pub use deployments::{DeployError, DeploymentList, Deployments};
 pub use domain_checks::DomainChecks;
 pub use domain_records::DomainRecords;
 pub use domains::{Domains, DomainsError};
 pub use edge::{EDGE, Edge, EdgeError};
+pub use env_edit::{EnvEdit, EnvEdited};
 pub use env_vars::{EnvListing, EnvSet, EnvVarError, EnvVars};
 pub use failover::{FailedOver, FailingOver, FailoverError};
 pub use github_app::{AppError, AppRepositories, GitHubApps};

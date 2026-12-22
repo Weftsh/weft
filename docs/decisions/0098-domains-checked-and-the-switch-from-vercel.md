@@ -66,6 +66,11 @@ switch, and where do Vercel's dashboard settings go?
   development command, each set or not. They are used where the repository's own configuration leaves the same setting
   unset, and the framework's preset fills what both leave unset (decision 0011): `vercel.json` (or `platform.json`)
   wins over the project's settings, as on Vercel, where a `vercel.json` key overrides the dashboard's.
+  Changed 21 December 2026: the output directory a deploy follows, from here, a configuration or a preset, is read once,
+  as a folder of the project's (`OutputDirectory`). A configuration may write it as Vercel lets it (`./dist`, `dist/`,
+  `/dist`); one that leaves the project (`../dist`), is in `.git`, or has a backslash or a control character stops the
+  deploy and says so. A deploy kept with such a spelling is read the same way: `./dist` serves `dist`, and `../dist`
+  serves nothing.
 - **The importer carries Vercel's dashboard settings into them** (`buildCommand`, `installCommand`, `outputDirectory`,
   `devCommand`) and says so, instead of naming them as a `vercel.json` edit. Vercel's `framework` setting stays a
   warning: Weft detects the framework from the repository (decision 0011), so nothing is lost when detection agrees.

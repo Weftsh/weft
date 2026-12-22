@@ -15,6 +15,7 @@ pub struct AlertAddressView {
 
 /// The body of `weft alerts add`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AddAlertAddress {
     pub address: String,
 }
@@ -47,6 +48,7 @@ pub struct AlertSettingsView {
 
 /// Body of `weft alerts settings` (PUT): each field optional; omitted leaves the current value.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema, Default)]
+#[serde(deny_unknown_fields)]
 pub struct UpdateAlertSettings {
     /// Continuous downtime before a production-down mail, in seconds (60–3600), as digits.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -10,11 +10,12 @@ use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use weft_contracts::{HostRoute, Upstreams};
 
+use crate::admitted::{Admitted, Who};
+use crate::calls::Internal;
 use crate::challenges::First;
 use crate::files::{self, Site};
 use crate::firewall::{self, Visitor};
 use crate::https::Secure;
-use crate::identity;
 use crate::images;
 use crate::lifecycle::{Admission, CheckAdmission};
 use crate::load::Matched;
@@ -22,22 +23,20 @@ use crate::meter::ForApp;
 use crate::moving;
 use crate::output;
 use crate::preview;
-use crate::proxy::{self, Via, plain as text};
+use crate::proxy::{self, plain as text};
 use crate::routed;
 use crate::state::RouterState;
 use crate::waking;
 
-pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Request) -> Response {
+pub(crate) async fn handle(State(state): State<Arc<RouterState>>, mut request: Request) -> Response {
+    let host = match crate::entry::enter(&mut request) {
+        Ok(host) => host,
+        Err(refused) => return refused,
+    };
     // An app's call inside its team's networks (decision 0167), which came in on its caller port.
     if let Some(caller) = request.extensions().get::<crate::calls::Caller>().cloned() {
         return crate::calls::answer(&state, &caller, request).await;
     }
-    let host = request
-        .headers()
-        .get(header::HOST)
-        .and_then(|h| h.to_str().ok())
-        .map(|h| h.split(':').next().unwrap_or(h).to_ascii_lowercase())
-        .unwrap_or_default();
     // An edge server sends on a request for an app on another of the team's servers, challenges and all (decision 0086).
     if let Some(to) = crate::edge::to_pass(&state, &host, &request) {
         return crate::edge::send_on(&state, to, &host, request).await;
@@ -49,7 +48,7 @@ pub(crate) async fn handle(State(state): State<Arc<RouterState>>, request: Reque
     firewall::note_visitor(&mut request, &state.trusted());
     let ours = firewall::from_ourselves(&state, &host, &request);
     let Some((route, matched, guard)) = state.match_route(&host, ours) else {
-        return text(StatusCode::NOT_FOUND, &format!("No app is deployed at {host}."));
+        return moving::not_here(&host);
     };
     let app = Upstreams::key(&route.project, &route.revision);
     // The project's firewall first (decision 0056): before sign-in, the build's routes or a wake, or a move's hold.
@@ -97,7 +96,7 @@ pub(crate) async fn for_route(
     let (method, uri) = (request.method().clone(), request.uri().clone());
     let address = request.extensions().get::<Visitor>().map(|visitor| visitor.0);
     let this_server = request.extensions().get::<firewall::ThisServer>().is_some();
-    let call = request.extensions_mut().remove::<crate::calls::Internal>();
+    let call = request.extensions_mut().remove::<Internal>();
     let internal = call.as_ref().map(|call| call.label.as_str());
     let asked =
         preview::Asked { method: &method, uri: &uri, headers: request.headers(), this_server, internal };
@@ -105,11 +104,10 @@ pub(crate) async fn for_route(
         Ok(passed) => passed,
         Err(answered) => return answered,
     };
-    // Before the build's middleware, routes or app see it: the identity the app reads is the server's or none.
-    identity::tell_app(state, host, passed.person.as_deref(), request.headers_mut());
-    if let Some(call) = call {
-        call.tell(request.headers_mut());
-    }
+    // Before the build's middleware, routes or app see it: what of it is theirs to see, and no more.
+    let secure = request.extensions().get::<Secure>().is_some();
+    let who = Who { host, secure, person: passed.person.as_deref(), call };
+    let request = Admitted::of(state, who, request);
     let compiled = match state.compiled(&route) {
         Ok(compiled) => compiled,
         // The reason (a path on this server) is for the operator's log, never for a visitor.
@@ -121,18 +119,17 @@ pub(crate) async fn for_route(
             );
         }
     };
-    let app = compiled.spec.web().is_some();
-    if !app && method != Method::GET && method != Method::HEAD {
+    let (app, api) = (compiled.spec.web().is_some(), compiled.spec.api.is_some());
+    let nothing = compiled.spec.serves() == weft_domain::Serves::Nothing;
+    if !app && !nothing && method != Method::GET && method != Method::HEAD {
         return text(StatusCode::METHOD_NOT_ALLOWED, "static deployments answer GET and HEAD only");
     }
     let site = state.site(&route, &compiled.spec);
     if let Some(settings) = compiled.spec.images.as_ref().filter(|_| uri.path() == images::IMAGE_PATH) {
         return images::answer(state, &route, settings, site.as_ref(), &uri, request.headers()).await;
     }
-    let secure = request.extensions().get::<Secure>().is_some();
-    let api = compiled.spec.api.is_some();
-    let target =
-        Target { state, route: &route, matched: &matched, site: site.as_ref(), app, api, host, secure };
+    let (route, matched, site) = (&route, &matched, site.as_ref());
+    let target = Target { state, route, matched, site, app, api, nothing, host };
     let (mut response, headers) = match &compiled.output {
         Some(routes) => output::answer(&target, routes, request).await,
         None => routed::answer(&target, &compiled, request).await,
@@ -181,9 +178,9 @@ pub(crate) struct Target<'a> {
     pub(crate) app: bool,
     /// Its functions are in `api/` (decision 0135): the app answers only the functions the routes name.
     pub(crate) api: bool,
+    /// It answers no visitors: it runs only workers or crons (decision 0206).
+    nothing: bool,
     pub(crate) host: &'a str,
-    /// Whether the visitor came over HTTPS.
-    pub(crate) secure: bool,
 }
 
 impl<'a> Target<'a> {
@@ -192,14 +189,14 @@ impl<'a> Target<'a> {
         state: &'a Arc<RouterState>,
         route: &'a HostRoute,
         matched: &'a Matched,
-        (host, secure): (&'a str, bool),
+        host: &'a str,
         app: bool,
     ) -> Self {
-        Self { state, route, matched, site: None, app, api: false, host, secure }
+        Self { state, route, matched, site: None, app, api: false, nothing: false, host }
     }
 
     /// A file if one is there (Vercel's filesystem phase), else the app, else the build's 404.
-    pub(crate) async fn respond(&self, path: &str, query: Option<&str>, request: Request) -> Response {
+    pub(crate) async fn respond(&self, path: &str, query: Option<&str>, request: Admitted) -> Response {
         let readable = matches!(*request.method(), Method::GET | Method::HEAD);
         if let Some(site) = self.site.filter(|_| readable)
             && let Some(found) = site.resolve(path)
@@ -214,10 +211,11 @@ impl<'a> Target<'a> {
         if self.api && !readable && self.site.is_some_and(|site| site.resolve(path).is_some()) {
             return text(StatusCode::METHOD_NOT_ALLOWED, "static files answer GET and HEAD only");
         }
-        if !self.app || self.api {
-            return not_found(self.site).await;
+        match (self.nothing, !self.app || self.api) {
+            (true, _) => moving::not_here(self.host),
+            (false, true) => not_found(self.site).await,
+            (false, false) => self.to_app(path, query, request).await,
         }
-        self.to_app(path, query, request).await
     }
 
     /// The function `name`, run by the host the agent writes beside the build, given `path` and `query`.
@@ -226,22 +224,19 @@ impl<'a> Target<'a> {
         name: &str,
         path: &str,
         query: Option<&str>,
-        mut request: Request,
+        request: Admitted,
     ) -> Response {
         if !self.app {
             return text(StatusCode::BAD_GATEWAY, "This build's functions are not running.");
         }
         match HeaderValue::try_from(name) {
-            Ok(name) => {
-                request.headers_mut().insert(output::FUNCTION_HEADER, name);
-                self.to_app(path, query, request).await
-            }
+            Ok(name) => self.to_app(path, query, request.calling(name)).await,
             Err(_) => text(StatusCode::BAD_GATEWAY, "This build names a function the router cannot call."),
         }
     }
 
     /// The app, with `path` and `query`.
-    pub(crate) async fn to_app(&self, path: &str, query: Option<&str>, request: Request) -> Response {
+    pub(crate) async fn to_app(&self, path: &str, query: Option<&str>, request: Admitted) -> Response {
         // An app stopped for filling the disk stays stopped, whoever asks (decision 0185).
         if self.state.filled_disk(self.route) {
             return waking::filled_disk();
@@ -282,17 +277,9 @@ impl<'a> Target<'a> {
         let Some((upstream, at_replica)) = found else {
             return moving::not_started(self.host, self.route, wants_a_page(&request));
         };
-        let visitor = request.extensions().get::<Visitor>().map(|visitor| visitor.0);
         let path_and_query = query.map_or_else(|| path.to_owned(), |query| format!("{path}?{query}"));
-        proxy::forward(
-            Via::App(&self.state.client, &upstream),
-            &path_and_query,
-            (self.host, self.secure),
-            visitor,
-            request,
-            (in_flight, at_replica),
-        )
-        .await
+        let app = (&self.state.client, upstream.as_str());
+        proxy::to_app(app, &path_and_query, self.host, request, (in_flight, at_replica)).await
     }
 }
 

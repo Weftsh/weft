@@ -28,6 +28,8 @@ pub enum Taken {
 /// - `answer` records what the holder answered; later takes find it `Answered`.
 /// - `give_back` frees a key whose request has not answered (it failed before changing anything).
 /// - Keys are per scope: the same key in two scopes is two keys.
+/// - `forget_before` drops every record taken before a time, whoever's: an answer is kept its day and no longer, also
+///   for a caller that never comes back. It says how many went.
 pub trait IdempotencyStore: Send + Sync {
     fn take(
         &self,
@@ -51,4 +53,7 @@ pub trait IdempotencyStore: Send + Sync {
         scope: &str,
         key: &str,
     ) -> impl Future<Output = Result<(), IdempotencyStoreError>> + Send;
+
+    fn forget_before(&self, at: Timestamp)
+    -> impl Future<Output = Result<u64, IdempotencyStoreError>> + Send;
 }

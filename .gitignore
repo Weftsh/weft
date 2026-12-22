@@ -12,3 +12,6 @@ states/
 # insta's proposed snapshots, written beside a snapshot that differs; accepted by INSTA_UPDATE=always or removed.
 *.snap.new
 *.pending-snap
+
+# Names of customers and incidents no commit may hold (xtask/src/public_leaks.rs)
+/.weft-private-names

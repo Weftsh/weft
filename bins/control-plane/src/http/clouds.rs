@@ -20,6 +20,7 @@ use super::failure::Failure;
 use super::servers::release;
 use crate::cloud::Cloud;
 use crate::state::{AppState, Stores};
+use crate::writing::writing;
 
 pub(super) fn kind_and_provider<'a, S: Stores>(
     state: &'a AppState<S>,
@@ -100,14 +101,15 @@ pub(super) async fn scaling<S: Stores>(
     Ok(Json(account_view(&state, &team, kind).await?))
 }
 
-/// The newest 50 entries of the caller's team's activity log.
+/// The newest 50 changes made, and the newest 50 of what was not done, from the caller's team's activity log: a caller
+/// refused again and again, or trying things out, cannot push what was changed out of sight (decision 0190).
 pub(super) async fn activity<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
 ) -> Result<Json<Vec<ActivityView>>, Failure> {
     let entries = state
         .activity
-        .recent(&team, 50)
+        .recent_done_and_not(&team, 50)
         .await
         .map_err(|e| Failure::new(ErrorCode::Unavailable, e.to_string()))?;
     Ok(Json(
@@ -163,7 +165,7 @@ pub(super) async fn create_server<S: Stores>(
     state.may_add_server(&team).await?;
     let release = release(&state, &team);
     let create = clouds.create_server(cloud, kind, &release);
-    let (server, machine) = super::allowance::within(&state, &team, Added::Server, create).await?;
+    let (server, machine) = writing(super::allowance::within(&state, &team, Added::Server, create)).await?;
     Ok((
         StatusCode::CREATED,
         Json(CloudServerCreated {

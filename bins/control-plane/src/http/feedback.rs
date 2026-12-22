@@ -4,7 +4,6 @@
 //! name or address.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU32, Ordering};
 
 use axum::body::Bytes;
 use axum::extract::State;
@@ -13,10 +12,11 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use weft_adapter_posthog::{APP, FRONTEND};
 use weft_application::SessionCaller;
-use weft_domain::{Caller, Captured, TeamId, Timestamp};
+use weft_domain::{Caller, Captured, TeamId};
 
 use super::auth;
 use super::cookies::{self, SESSION};
+use crate::quotas::Quota;
 use crate::state::{AppState, Stores};
 
 /// Where the dashboard posts in-app feedback: same origin, so the dashboard's strict policy allows it.
@@ -27,48 +27,12 @@ pub(super) const LARGEST_FEEDBACK_BODY: usize = 16 * 1024;
 
 /// The largest feedback payload accepted.
 const LARGEST_FEEDBACK: usize = 8 * 1024;
-/// How many feedback submissions one control plane forwards a minute.
-const FEEDBACK_A_MINUTE: u32 = 20;
+/// How much of it is forwarded a minute: from each person, and from all of them on one control plane.
+const SUBMISSIONS: Quota = Quota { what: "feedback", each: 20, together: 200 };
 
 const MESSAGE_MAX: usize = 2000;
 const PATH_MAX: usize = 200;
 const EVENT_NAME: &str = "weft_feedback_submitted";
-
-#[derive(Debug, Default)]
-struct PerMinute {
-    minute: AtomicU32,
-    count: AtomicU32,
-}
-
-#[allow(clippy::cast_possible_truncation)]
-fn minute_of(now: Timestamp) -> u32 {
-    ((now.as_millis() / 60_000) % (1 << 32)) as u32
-}
-
-impl PerMinute {
-    fn allow(&self, most: u32, now: Timestamp) -> bool {
-        let minute = minute_of(now);
-        if self.minute.swap(minute, Ordering::Relaxed) != minute {
-            self.count.store(0, Ordering::Relaxed);
-        }
-        self.count.fetch_add(1, Ordering::Relaxed) < most
-    }
-
-    /// Clears the minute's count so each feedback test starts from a free quota (tests share one process).
-    #[cfg(test)]
-    fn reset(&self) {
-        self.minute.store(0, Ordering::Relaxed);
-        self.count.store(0, Ordering::Relaxed);
-    }
-}
-
-static FEEDBACK_SEEN: PerMinute = PerMinute { minute: AtomicU32::new(0), count: AtomicU32::new(0) };
-
-/// Free the process-wide feedback quota before a test that posts, so parallel cases do not share a spent minute.
-#[cfg(test)]
-fn clear_feedback_quota() {
-    FEEDBACK_SEEN.reset();
-}
 
 fn cut(text: &str, most: usize) -> String {
     text.chars().take(most).collect()
@@ -99,7 +63,7 @@ async fn caller_for<S: Stores>(
     headers: &HeaderMap,
 ) -> Result<(TeamId, Caller), Response> {
     if let Some(token) = auth::bearer(headers) {
-        return auth::by_token(state, token).await;
+        return auth::by_token(state, token).await.map(|held| (held.team, held.caller));
     }
     let Some(session) = cookies::read(headers, SESSION, &state.public_url) else {
         return Err(StatusCode::UNAUTHORIZED.into_response());
@@ -144,7 +108,7 @@ pub(super) async fn submit<S: Stores>(
         return StatusCode::BAD_REQUEST.into_response();
     }
     let now = state.clock.now();
-    if !FEEDBACK_SEEN.allow(FEEDBACK_A_MINUTE, now) {
+    if state.quotas.take(&SUBMISSIONS, &caller.identity(), now).is_err() {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
     }
     if let Some(analytics) = state.analytics.clone() {
