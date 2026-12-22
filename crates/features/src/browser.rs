@@ -224,13 +224,7 @@ impl Browser {
                 continue;
             }
             if status == 200 && body.contains("action=\"/v1/auth/cli\"") {
-                let field = |name: &str| {
-                    let marker = format!("name=\"{name}\" value=\"");
-                    body.split_once(&marker)
-                        .and_then(|(_, rest)| rest.split_once('"'))
-                        .map(|(v, _)| v.to_owned())
-                };
-                form = Some(format!("port={}&state={}", field("port").unwrap(), field("state").unwrap()));
+                form = Some(hidden_fields(&body));
                 method = "POST";
                 url = format!("{}/v1/auth/cli", url.split_once("/v1/").unwrap().0);
                 continue;

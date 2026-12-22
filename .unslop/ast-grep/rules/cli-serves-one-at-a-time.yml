@@ -1,0 +1,35 @@
+id: cli-serves-one-at-a-time
+language: Rust
+severity: error
+message: A listener reads each connection before it takes the next, so one that says nothing holds up all the others
+note: |
+  A browser opens a connection ahead of its request and leaves it idle: `weft login` waited on such a one while the
+  answer it was there for stood in line. Serve each connection on a thread of its own, or read it under a time limit
+  (`set_read_timeout`).
+files:
+  - bins/cli/src/**/*.rs
+ignores:
+  - bins/cli/src/**/*_tests.rs
+rule:
+  any:
+    - kind: for_expression
+      has:
+        field: value
+        regex: \.incoming\(\)
+    # `listener.incoming().flatten().find_map(|stream| ...)`
+    - kind: call_expression
+      has:
+        field: function
+        regex: \.incoming\(\)
+        kind: field_expression
+        has: { field: field, regex: "^(find_map|for_each|try_for_each|map|filter_map|any|all|find)$" }
+  not:
+    any:
+      - has:
+          stopBy: end
+          kind: call_expression
+          has: { field: function, regex: "(thread::spawn|set_read_timeout)$" }
+      - inside:
+          stopBy: end
+          kind: mod_item
+          follows: { kind: attribute_item, regex: "^#\\[cfg\\(test\\)\\]$" }

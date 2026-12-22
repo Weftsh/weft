@@ -27,6 +27,11 @@ impl IdempotencyScope {
         Self("oauth-code".to_owned())
     }
 
+    /// The codes `weft login` signs in with (decision 0013), used once in the same way.
+    pub fn used_cli_codes() -> Self {
+        Self("cli-code".to_owned())
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -59,6 +64,7 @@ mod tests {
         assert_ne!(of("team_a", &ada), of("team_b", &ada));
         assert_ne!(of("team_a", &ada), of("team_a", &bob));
         assert_ne!(of("team_a", &ada), of("team_a", &Caller::Operator));
+        assert_ne!(IdempotencyScope::used_codes(), IdempotencyScope::used_cli_codes());
     }
 
     #[test]

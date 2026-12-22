@@ -46,6 +46,7 @@ mod catalog_tokens;
 mod catalog_uploads;
 mod catalog_webhooks;
 pub mod challenges;
+pub mod cli_login;
 pub mod clouds;
 mod conform;
 pub mod deployments;
@@ -133,6 +134,7 @@ pub use bypass::{
 };
 pub use caller::{CALLER_HEADER, CallerClaims};
 pub use catalog::OPERATIONS;
+pub use cli_login::{CLI_TOKEN_PATH, CliCodeUse, CliSignedIn};
 pub use clouds::{
     CloudDisconnected, CloudServerCreated, CloudServerDestroyed, CloudView, ConnectCloud, ListSizes,
     SetLimit, SetScaling, SetSize, SizeView, SizesView, token_variable,

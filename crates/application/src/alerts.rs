@@ -96,6 +96,7 @@ where
             AddedAddress::AlreadyConfirmed => Ok(Named::AlreadyConfirmed),
             AddedAddress::TooMany => Err(AlertsError::TooMany),
             AddedAddress::Waiting => {
+                // ast-grep-ignore: secret-in-an-address (mailed to the address it proves, which it is good for alone)
                 let link = format!("{}/alerts/confirm?token={token}", self.public_url.trim_end_matches('/'));
                 let mail = confirmation_mail(&address, team, &link);
                 mailer.send(&mail).await.map_err(|e| AlertsError::NotMailed(address, e))?;
