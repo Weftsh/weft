@@ -217,7 +217,7 @@ accepted before the first is live, so what a team with no card has live is now j
 - **As a server asks for work**, before a deploy's app has a place or anything of it is built, and **as it ends built**.
   There the team's deploys take turns, by the lock its billing is written under: each is judged by what is live, and goes
   live, before the next is judged, so of two that end at once on two servers one goes live. A team on the plan takes no
-  turns.
+  turns, and neither does a report of a deploy that has ended: there is nothing left to judge.
 - **A deploy held back ends as failed**, saying what `weft deploy` says ("Your first app is live. Add a card to keep
   deploying: ..."), and the activity log says it was held back. It does not wait for the card: what waits unseen would go
   live on the day someone pays, whatever was meant by then.

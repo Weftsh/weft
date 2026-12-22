@@ -6,7 +6,7 @@
 
 use weft_domain::billing::may_go_on;
 use weft_domain::{
-    Activity, BranchApp, BuildEnd, Job, JobKind, NeedsPlan, Revision, RevisionStatus, ServerId, TeamId,
+    Activity, BranchApp, BuildEnd, Job, JobId, JobKind, NeedsPlan, Revision, RevisionStatus, ServerId, TeamId,
 };
 use weft_ports::{
     ActivityStore, BillingProvider, BillingStore, Clock, CloudStore, DeploymentStore, Ids, JobQueue,
@@ -229,7 +229,42 @@ impl<
         Ok(on)
     }
 
-    /// Ends the deployment of a deploy's own build. One that was built is judged and goes live in its team's turn.
+    /// An agent's report on a job it holds. Safe to retry: a repeated report of the outcome already accepted
+    /// is applied again (idempotently); a report from an agent that lost the lease is refused. A deploy that was built
+    /// goes live in its team's turn.
+    pub async fn report(
+        &self,
+        id: &JobId,
+        server: &ServerId,
+        end: BuildEnd,
+        warnings: Vec<String>,
+        built: Option<String>,
+        commit_message: Option<String>,
+    ) -> Result<Revision, BuildError> {
+        let turn = self.turn_for(id, &end).await?;
+        let taken = self.take_report(id, server, end, warnings, built, commit_message).await;
+        if let Some(turn) = turn {
+            self.gate.over(turn).await;
+        }
+        taken
+    }
+
+    /// The turn a report of the job `id` is taken in: that of a deploy's team, while the deploy that was built is still
+    /// building. One that has ended has nothing left to judge, and takes none however often it is reported.
+    async fn turn_for(&self, id: &JobId, end: &BuildEnd) -> Result<Option<G::Turn>, BuildError> {
+        if *end != BuildEnd::Ready {
+            return Ok(None);
+        }
+        let Some(job) = self.jobs.get(id).await? else { return Ok(None) };
+        let Some(app) = deploy_of(&job) else { return Ok(None) };
+        let found = self.deployments().get(&app.project, job.kind.revision()).await?;
+        if found.is_none_or(|revision| revision.status != RevisionStatus::Building) {
+            return Ok(None);
+        }
+        self.gate.turn(&app).await.map_err(gate_failed)
+    }
+
+    /// Ends the deployment of a deploy's own build. One that was built is judged first: `report` holds its team's turn.
     pub(crate) async fn end(
         &self,
         job: &Job,
@@ -243,12 +278,7 @@ impl<
                 (self.deployments(), job.kind.app().0, job.kind.revision());
             return Ok(deployments.finish(project, revision, end, warnings, built, commit_message).await?);
         };
-        let turn = self.gate.turn(&app).await.map_err(gate_failed)?;
-        let ended = self.goes_live(job, &app, warnings, built, commit_message).await;
-        if let Some(turn) = turn {
-            self.gate.over(turn).await;
-        }
-        ended
+        self.goes_live(job, &app, warnings, built, commit_message).await
     }
 
     /// Puts a deploy that was built live where the plan lets its app be, and otherwise ends it failed for want of one. A

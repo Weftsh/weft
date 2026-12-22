@@ -304,11 +304,10 @@ impl<
         Ok(!production_live && !list.revisions.iter().any(|r| ready(&r)))
     }
 
-    /// An agent's report on a job it holds. Safe to retry: a repeated report of the outcome already accepted
-    /// is applied again (idempotently); a report from an agent that lost the lease is refused.
+    /// Ends the job a server reported on and what it was a job of, in its team's turn where it needs one (`report`).
     /// A skipped build's job succeeded: it did what it was asked (decision 0068). A prebuild that failed says which
     /// build server it failed on (decision 0094).
-    pub async fn report(
+    pub(crate) async fn take_report(
         &self,
         id: &JobId,
         server: &ServerId,
