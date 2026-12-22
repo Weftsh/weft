@@ -51,6 +51,17 @@ pub async fn takes_a_key_afresh_once_its_record_expired(store: &impl Idempotency
     assert_eq!(store.take("alice", "k1", "fp-2", at(1_001), at(11)).await.unwrap(), Taken::InFlight);
 }
 
+pub async fn forgets_what_is_past_its_time_though_its_caller_never_asks_again(store: &impl IdempotencyStore) {
+    store.take("gone", "old", "fp", at(10), NONE_EXPIRED).await.unwrap();
+    store.answer("gone", "old", 201, b"a token shown once".to_vec()).await.unwrap();
+    store.take("cut off", "old", "fp", at(10), NONE_EXPIRED).await.unwrap();
+    store.take("alice", "new", "fp", at(20), NONE_EXPIRED).await.unwrap();
+    assert_eq!(store.forget_before(at(20)).await.unwrap(), 2, "answered or cut off, whoever's");
+    assert_eq!(store.forget_before(at(20)).await.unwrap(), 0);
+    assert_eq!(store.take("gone", "old", "fp", at(21), NONE_EXPIRED).await.unwrap(), Taken::Fresh);
+    assert_eq!(store.take("alice", "new", "fp", at(21), NONE_EXPIRED).await.unwrap(), Taken::InFlight);
+}
+
 #[macro_export]
 macro_rules! idempotency_store_contract {
     (async $make:expr, $run:path) => {
@@ -62,7 +73,8 @@ macro_rules! idempotency_store_contract {
                 gives_back_the_answer_recorded_under_a_key,
                 keeps_keys_apart_by_scope,
                 frees_a_key_given_back_but_never_an_answered_one,
-                takes_a_key_afresh_once_its_record_expired);
+                takes_a_key_afresh_once_its_record_expired,
+                forgets_what_is_past_its_time_though_its_caller_never_asks_again);
         }
     };
     ($make:expr) => {
@@ -74,7 +86,8 @@ macro_rules! idempotency_store_contract {
                 gives_back_the_answer_recorded_under_a_key,
                 keeps_keys_apart_by_scope,
                 frees_a_key_given_back_but_never_an_answered_one,
-                takes_a_key_afresh_once_its_record_expired);
+                takes_a_key_afresh_once_its_record_expired,
+                forgets_what_is_past_its_time_though_its_caller_never_asks_again);
         }
     };
 }

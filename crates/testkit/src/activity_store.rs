@@ -40,6 +40,27 @@ pub async fn gives_one_authors_newest_entries_alone(store: &impl ActivityStore) 
     assert!(store.recent_by(&ours(), "nobody", 10).await.unwrap().is_empty());
 }
 
+/// However many of what was not done were written since, what was done is still among them, and the other way round.
+pub async fn gives_what_was_done_and_what_was_not_each_its_share(store: &impl ActivityStore) {
+    store.record(entry(1, "added srv_a", true)).await.unwrap();
+    store.record(entry(2, "added srv_b", true)).await.unwrap();
+    for at in 3..6 {
+        store.record(entry(at, "would add a server", false)).await.unwrap();
+    }
+    store.record(entry(6, "added srv_c", true)).await.unwrap();
+    let theirs = TeamId::parse("team_b").unwrap();
+    store.record(Activity { team: theirs, ..entry(7, "added srv_d", true) }).await.unwrap();
+    assert_eq!(
+        store.recent_done_and_not(&ours(), 2).await.unwrap(),
+        [
+            entry(6, "added srv_c", true),
+            entry(5, "would add a server", false),
+            entry(4, "would add a server", false),
+            entry(2, "added srv_b", true)
+        ]
+    );
+}
+
 /// Each team reads its own log: another team's entries, the autoscaler's included, are never in it.
 pub async fn keeps_each_teams_log_apart(store: &impl ActivityStore) {
     let theirs = TeamId::parse("team_b").unwrap();
@@ -60,6 +81,7 @@ macro_rules! activity_store_contract {
             $crate::__contract_cases!(activity_store; async $make, $run;
                 keeps_every_entry_and_gives_the_newest_first,
                 gives_one_authors_newest_entries_alone,
+                gives_what_was_done_and_what_was_not_each_its_share,
                 keeps_each_teams_log_apart);
         }
     };
@@ -70,6 +92,7 @@ macro_rules! activity_store_contract {
             $crate::__contract_cases!(activity_store; sync $make;
                 keeps_every_entry_and_gives_the_newest_first,
                 gives_one_authors_newest_entries_alone,
+                gives_what_was_done_and_what_was_not_each_its_share,
                 keeps_each_teams_log_apart);
         }
     };

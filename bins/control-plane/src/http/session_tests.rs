@@ -236,3 +236,31 @@ async fn says_how_to_turn_the_dashboard_on_when_it_is_not_installed() {
     assert!(String::from_utf8_lossy(&home.body).contains("WEFT_DASHBOARD_DIR"));
     assert_eq!(send(&app, Method::GET, "/project/", &[], None).await.status, StatusCode::NOT_FOUND);
 }
+
+/// A page's script holds the browser's session as long as it runs, so what a session may be answered is what a
+/// script on the page may take away: never a project's variables whole (decision 0200).
+#[tokio::test]
+async fn a_browser_s_session_is_not_answered_a_project_s_variables() {
+    let state = state();
+    state.accounts().add_member(&TeamId::first(), "octocat").await.unwrap();
+    let jar = cookie(&signed_in(&state, "octocat").await);
+    let app = router(state.clone());
+    let headers = [(header::COOKIE, jar.as_str()), (header::ORIGIN, HERE)];
+    send(&app, Method::POST, "/v1/projects", &headers, Some(json!({"name": "shop", "repo": "acme/shop"})))
+        .await;
+    let set = json!({"value": "super-secret"});
+    let set = send(&app, Method::PUT, "/v1/projects/shop/env/API_KEY", &headers, Some(set)).await;
+    assert_eq!(set.status, StatusCode::OK, "{}", set.json());
+    for environment in ["production", "preview"] {
+        let path = format!("/v1/projects/shop/env/values/{environment}");
+        let pulled = send(&app, Method::GET, &path, &headers, None).await;
+        assert_eq!(pulled.status, StatusCode::FORBIDDEN, "{}", pulled.json());
+        assert!(pulled.json()["message"].as_str().unwrap().contains("run `weft env pull`"));
+        assert!(!pulled.json().to_string().contains("super-secret"));
+        let token =
+            state.accounts().issue_token(&TeamId::first(), &GitHubLogin::parse("octocat").unwrap()).await;
+        let bearer = format!("Bearer {}", token.unwrap().token);
+        let theirs = send(&app, Method::GET, &path, &[(header::AUTHORIZATION, &bearer)], None).await;
+        assert_eq!(theirs.json()["values"]["API_KEY"], "super-secret", "the CLI's own token still pulls");
+    }
+}

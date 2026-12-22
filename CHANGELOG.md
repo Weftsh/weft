@@ -25,6 +25,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Dashboard
 
+- Long webhook URLs wrap inside the one-time secret panel and Remove/Rotate confirm dialogs on a phone, with
+  no sideways scroll.
 - Buttons look like buttons again: since 21 December each one was plain text, with no colour or edge, and the
   checkboxes and radio buttons could not be seen, ticked or not. Nothing they did had changed.
 - An AI agent in the browser is told which of the dashboard's buttons are a person's: giving access,
@@ -129,6 +131,25 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   binaries once and share them with conformance/load/cost; Deploy builds the dashboard, site and musl control
   plane together; Linux jobs honour `WEFT_LINUX_RUNNER` for larger runners (decision 0208). Weft remains
   open-code / source-available under FSL-1.1-ALv2.
+- A token held to one project's previews reaches that and no more however its request is written: a request
+  with a field its operation does not take, one said twice or one in the wrong place is refused, and says
+  which (decision 0030). Limits on exports and feedback count each caller apart.
+- An app reads its visitor's address in `x-real-ip` and `x-vercel-forwarded-for` as well as `x-forwarded-for`, and none
+  of them can be made up by the visitor. Headers only a platform or a proxy would say (`x-vercel-ip-country`,
+  `x-middleware-subrequest`, `forwarded`, `cf-connecting-ip` from anyone but Cloudflare) no longer reach an app from a
+  visitor. If a proxy of yours in front of Weft sends its own `x-forwarded-*` headers, name it in
+  `WEFT_TRUSTED_PROXIES`, or your app stops seeing them.
+- A branch's routes and middleware never see a preview's bypass token, a share link or a visitor's sign-in, so a
+  `vercel.json` cannot send one elsewhere. In a build that leaves `.vercel/output`, `x-weft-identity` goes to its
+  functions and no longer to its middleware, nor to a prerendered page unless its `allowHeader` lists it. If
+  somebody you do not trust could push a branch, replace the bypass tokens used on its previews.
+- A request that names no host, two, or something that is not one is refused with a 400, and a connection switches to a
+  WebSocket and to no other protocol.
+- A visitor with a cookie holding a letter outside ASCII is no longer sent to sign in again and again, and their app is
+  sent its cookies.
+- While an app moves between servers its crons run on one of the two, not on both; and on an edge server that is home
+  to an app spread across several, none of its cron or job calls is lost to another server.
+- A day of a project's metrics takes at most 64 MB of a server's disk, whatever a visitor sends as a request's method.
 - A team can name HTTPS endpoints that receive Standard Webhooks when a deploy starts, succeeds or fails,
   or when a server goes offline: `weft webhooks create --url https://… --event deploy.succeeded`. The
   signing secret is shown once, at create and when it is rotated (`weft webhooks rotate`). A private or

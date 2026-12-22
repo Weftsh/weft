@@ -79,6 +79,7 @@ impl TakedownView {
 
 /// `abuse.takedown`'s body: why, which the project's team is shown.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct TakeDown {
     pub reason: String,
 }
