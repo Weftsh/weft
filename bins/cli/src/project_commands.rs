@@ -106,7 +106,7 @@ pub(crate) fn env(
         }
         EnvCommand::Set { project, key, value, environment, dry_run, no_redeploy } => {
             let value = match value {
-                Some(value) => value,
+                Some(typed) => typed.0,
                 None => read_value(input)?,
             };
             let path = format!("/v1/projects/{}/env/{}", segment(&project), segment(&key));

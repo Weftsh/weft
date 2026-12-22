@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 /// The body of `env.set`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct SetEnv {
     /// The value; empty keeps the sealed plaintext when the name already exists (edit scopes only).
     pub value: String,
@@ -20,6 +20,18 @@ pub struct SetEnv {
     /// Change the variable only: what runs keeps the values it was built with until its next deploy.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_redeploy: bool,
+}
+
+/// Without the value: a variable is a secret.
+impl std::fmt::Debug for SetEnv {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self { value: _, environments, dry_run, no_redeploy } = self;
+        f.debug_struct("SetEnv")
+            .field("environments", environments)
+            .field("dry_run", dry_run)
+            .field("no_redeploy", no_redeploy)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The query of `env.unset`.
@@ -86,10 +98,19 @@ pub struct RedeployView {
 }
 
 /// Every value of one environment, as `env pull` prints them.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct EnvValues {
     pub environment: String,
     pub values: BTreeMap<String, String>,
+}
+
+/// The names alone.
+impl std::fmt::Debug for EnvValues {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self { environment, values } = self;
+        let names: Vec<&String> = values.keys().collect();
+        f.debug_struct("EnvValues").field("environment", environment).field("names", &names).finish()
+    }
 }
 
 /// The body of `env.copy_from`: copy sealed variables from another project on the same team.
@@ -143,7 +164,7 @@ pub struct ExportEnv {
 }
 
 /// What `env.export` answered: the one-time key and where the ciphertext was mailed — never the blob or values.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct EnvExported {
     /// One-time passphrase: shown once, never stored or emailed.
     pub key: String,
@@ -154,4 +175,47 @@ pub struct EnvExported {
     pub variable_count: u32,
     /// Suggested filename for the emailed ciphertext (for the decrypt command).
     pub filename: String,
+}
+
+/// Without the key, nor the command, which holds it: with the mail, either opens every value.
+impl std::fmt::Debug for EnvExported {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self { key: _, decrypt_command: _, sent_to_masked_email, variable_count, filename } = self;
+        f.debug_struct("EnvExported")
+            .field("sent_to_masked_email", sent_to_masked_email)
+            .field("variable_count", variable_count)
+            .field("filename", filename)
+            .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{BypassCreated, ImportVercel, TokenCreated, WebhookCreated, WebhookSecretRotated};
+
+    /// Every wire type that holds a secret, read as it arrives and printed as a log line or a failed assertion would.
+    #[test]
+    fn prints_no_secret_a_wire_type_holds() {
+        fn printed<T: std::fmt::Debug + serde::de::DeserializeOwned>(json: &str) -> String {
+            format!("{:?}", serde_json::from_str::<T>(json).unwrap())
+        }
+        let view = r#""id":"t","kind":"agent","created_at":0"#;
+        for shown in [
+            printed::<SetEnv>(r#"{"value":"s3cret"}"#),
+            printed::<EnvValues>(r#"{"environment":"preview","values":{"API":"s3cret"}}"#),
+            printed::<EnvExported>(
+                r#"{"key":"s3cret","decrypt_command":"openssl -k s3cret","sent_to_masked_email":"a","variable_count":1,"filename":"f"}"#,
+            ),
+            printed::<BypassCreated>(r#"{"id":"b","token":"s3cret","scope":"previews"}"#),
+            printed::<TokenCreated>(&format!(r#"{{"token":"s3cret",{view}}}"#)),
+            printed::<ImportVercel>(r#"{"vercel_project":"shop","vercel_token":"s3cret"}"#),
+            printed::<WebhookCreated>(
+                r#"{"id":"w","url":"u","events":[],"enabled":true,"created_at":0,"updated_at":0,"secret":"s3cret"}"#,
+            ),
+            printed::<WebhookSecretRotated>(r#"{"id":"w","secret":"s3cret"}"#),
+        ] {
+            assert!(!shown.contains("s3cret"), "{shown}");
+        }
+    }
 }

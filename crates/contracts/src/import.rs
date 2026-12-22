@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{DomainView, ProjectView};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ImportVercel {
     /// The Vercel project's name or id.
     pub vercel_project: String,
@@ -16,6 +16,18 @@ pub struct ImportVercel {
     /// The Weft project to make or add to; the Vercel project's name when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+}
+
+/// Without the token: whoever reads a log would hold it.
+impl std::fmt::Debug for ImportVercel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self { vercel_project, vercel_token: _, vercel_team, name } = self;
+        f.debug_struct("ImportVercel")
+            .field("vercel_project", vercel_project)
+            .field("vercel_team", vercel_team)
+            .field("name", name)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]

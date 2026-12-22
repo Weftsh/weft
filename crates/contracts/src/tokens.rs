@@ -41,11 +41,19 @@ pub struct TokenView {
 }
 
 /// The answer to `tokens.create`: the token, shown this once, and what it is.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct TokenCreated {
     pub token: String,
     #[serde(flatten)]
     pub view: TokenView,
+}
+
+/// Without the token: whoever reads a log would hold it.
+impl std::fmt::Debug for TokenCreated {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self { token: _, view } = self;
+        f.debug_struct("TokenCreated").field("view", view).finish_non_exhaustive()
+    }
 }
 
 /// The answer to `tokens.revoke`.

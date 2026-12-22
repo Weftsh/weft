@@ -3,6 +3,24 @@
 
 use clap::{Args, Subcommand};
 
+/// A variable's value given as an argument: a secret, so the command prints without it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct TypedValue(pub String);
+
+impl std::str::FromStr for TypedValue {
+    type Err = std::convert::Infallible;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Ok(Self(value.to_owned()))
+    }
+}
+
+impl std::fmt::Debug for TypedValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("(not shown)")
+    }
+}
+
 #[derive(Debug, Subcommand)]
 pub enum BypassCommand {
     /// Make a token that opens the project's previews; it is shown this once
@@ -64,7 +82,7 @@ pub enum EnvCommand {
         /// The variable's name, such as DATABASE_URL
         key: String,
         /// The value; read from standard input when left out, so it stays out of shell history
-        value: Option<String>,
+        value: Option<TypedValue>,
         /// production, preview, or both comma-separated [default: both]
         #[arg(long)]
         environment: Option<String>,

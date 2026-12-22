@@ -22,8 +22,8 @@ rule. Which rules does the Rust pack hold, how do they run, and where does a rul
     `ensure!`, `panic!`), as an argument or inline in the format string. `format!` and `write!` are left alone: they
     build an `Authorization` header or an agent's settings file, which is where a token belongs. Test code (`*_tests.rs`,
     `tests/`, `#[cfg(test)]` modules, `#[test]` functions, the testkit and the features) is left out. What a derived
-    `Debug` would print is Semgrep's rule (decision 0119), and what reaches a build's or an app's log the agent's
-    redaction at run time.
+    `Debug` would print has rules of its own (Semgrep's, decision 0119, and since 21 December 2026 two here, below), and
+    what reaches a build's or an app's log the agent's redaction at run time.
   - `lock-taken-twice`: a lock taken in the condition of an `if let`, a `while let` or a `match` and taken again on the
     same value inside its block, where the first guard still lives: the hang written down under "Known fixes".
 - **It runs with the static checks**, the whole tree each time (a third of a second for every Rust file), the rules
@@ -47,3 +47,17 @@ rule. Which rules does the Rust pack hold, how do they run, and where does a rul
   it or says, line by line, why not.
 - `.unslop/` is a global input (`xtask/src/affected.rs`): a change to a rule runs every Rust gate, as a change to
   clippy's settings does.
+
+## Changed 21 December 2026: seven rules more
+
+Each holds a hole a review found that day, has the code as it was among its cases, and found it in the tree before the
+fix. The seven add less to a run than one run differs from the next.
+
+- `secret-in-derived-debug` and `variable-in-derived-debug`: a type that derives `Debug` and holds a secret, or a
+  project's variable (decision 0119, changed the same day, says what Semgrep's rule cannot see).
+- For the CLI, which runs in folders and answers servers that may be someone else's (decisions 0033 and 0096, changed
+  the same day): `cli-runs-git-plainly` (git is started in one place, told to run nothing the folder names),
+  `cli-gives-a-program-variables` (only `weft dev` gives a program a project's variables, less those that steer it),
+  `cli-writes-in-place` (a file is written beside its place and renamed over it, never through a link),
+  `cli-reads-an-error-as-nothing` (a file that cannot be read is not one that is not there) and
+  `cli-serves-one-at-a-time` (no connection waits on another that says nothing).
