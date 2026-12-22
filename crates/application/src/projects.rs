@@ -24,6 +24,12 @@ pub enum ProjectError {
     InvalidBranch(#[from] weft_domain::RefError),
     #[error("{0}")]
     InvalidGrantee(#[from] weft_domain::GranteeError),
+    #[error(
+        "this project's access policy names {} already, the most it may: take one off with `weft access deny`, or let in a \
+         GitHub organisation or team, which counts as one",
+        weft_domain::MAX_GRANTEES
+    )]
+    TooManyGrantees,
     #[error("{0}")]
     InvalidFreeze(#[from] weft_domain::FreezeAfterError),
     #[error("{0}")]
@@ -212,7 +218,8 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
         Ok(project)
     }
 
-    /// Changes who may open the project (decision 0019): `change` gets its policy, and what it leaves is kept.
+    /// Changes who may open the project (decision 0019): `change` gets its policy, and what it leaves is kept. Nobody is
+    /// added past `MAX_GRANTEES`, and a policy that names more already keeps them.
     pub async fn change_access(
         &self,
         team: &TeamId,
@@ -220,7 +227,11 @@ impl<S: ProjectStore, I: Ids + ?Sized, C: Clock + ?Sized> Projects<'_, S, I, C> 
         change: impl FnOnce(&mut weft_domain::AccessPolicy),
     ) -> Result<Project, ProjectError> {
         let mut project = self.get(team, name).await?;
+        let named = project.access.grantees().len();
         change(&mut project.access);
+        if project.access.grantees().len() > named.max(weft_domain::MAX_GRANTEES) {
+            return Err(ProjectError::TooManyGrantees);
+        }
         if !self.store.set_access(&project.id, &project.access).await? {
             return Err(ProjectError::NotFound(name.to_owned()));
         }

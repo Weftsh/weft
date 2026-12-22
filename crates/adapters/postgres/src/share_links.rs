@@ -36,7 +36,31 @@ fn read(
 }
 
 impl ShareLinkStore for PgStores {
-    async fn add(&self, project: &ProjectId, link: ShareLinkRecord) -> Result<(), ShareLinkStoreError> {
+    /// Counts and writes in one transaction, under an advisory lock on the project's links.
+    async fn add(
+        &self,
+        project: &ProjectId,
+        link: ShareLinkRecord,
+        (most, ends_after): (usize, Timestamp),
+    ) -> Result<(), ShareLinkStoreError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('share_links:' || $1, 0))")
+            .bind(project.as_str())
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        let kept: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM share_links WHERE project = $1 AND expires_at > $2")
+                .bind(project.as_str())
+                .bind(millis(ends_after))
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(unavailable)?;
+        let kept = usize::try_from(kept).unwrap_or(usize::MAX);
+        if kept >= most {
+            tx.rollback().await.map_err(unavailable)?;
+            return Err(ShareLinkStoreError::Full(kept));
+        }
         sqlx::query(
             "INSERT INTO share_links (id, project, branch, made_by, made_at, expires_at) \
              VALUES ($1, $2, $3, $4, $5, $6)",
@@ -47,10 +71,10 @@ impl ShareLinkStore for PgStores {
         .bind(&link.made_by)
         .bind(millis(link.made_at))
         .bind(millis(link.expires_at))
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await
         .map_err(unavailable)?;
-        Ok(())
+        tx.commit().await.map_err(unavailable)
     }
 
     async fn list(

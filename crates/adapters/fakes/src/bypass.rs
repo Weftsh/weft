@@ -11,8 +11,18 @@ pub struct MemoryBypass {
 }
 
 impl BypassStore for MemoryBypass {
-    async fn add(&self, project: &ProjectId, token: BypassToken) -> Result<(), BypassStoreError> {
-        lock(&self.tokens).push((project.clone(), token));
+    async fn add(
+        &self,
+        project: &ProjectId,
+        token: BypassToken,
+        most: usize,
+    ) -> Result<(), BypassStoreError> {
+        let mut tokens = lock(&self.tokens);
+        let kept = tokens.iter().filter(|(of, _)| of == project).count();
+        if kept >= most {
+            return Err(BypassStoreError::Full(kept));
+        }
+        tokens.push((project.clone(), token));
         Ok(())
     }
 

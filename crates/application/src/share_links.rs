@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use weft_domain::{ProjectId, REVOKED_NAMED_FOR, ShareLinkRecord};
+use weft_domain::{MAX_SHARE_LINKS, ProjectId, REVOKED_NAMED_FOR, ShareLinkRecord};
 use weft_ports::{Clock, Ids, ShareLinkStore, ShareLinkStoreError};
 
 /// The ports the share-link use cases need.
@@ -41,7 +41,7 @@ impl<S: ShareLinkStore, I: Ids + ?Sized, C: Clock + ?Sized> ShareLinks<'_, S, I,
             expires_at: now.plus(lasts),
             revoked: None,
         };
-        self.store.add(project, link.clone()).await?;
+        self.store.add(project, link.clone(), (MAX_SHARE_LINKS, now.minus(REVOKED_NAMED_FOR))).await?;
         Ok(link)
     }
 

@@ -95,6 +95,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A cloud account with more servers than one page of its provider's list holds is read whole. A server on a
   later page was taken for one never made, so Weft made another in its place while its owner went on paying
   for both.
+- A project has at most 100 bypass tokens, 750 share links that have not run out and 200 names in its access policy.
+  One more is refused, saying what to do; a project that has more keeps them. An agent token for previews can now
+  revoke a bypass token that opens previews alone, so a script can clear up the ones it made.
 - Keyless MCP (`/v1/mcp/keyless`) surfaces `/api/tools/*` validation and rate-limit errors as
   `(invalid_input)` / `(rate_limited)` with field details, not a generic `(internal)` fallback.
 - **`mcp.weft.sh` MCP server** (decision 0213): Streamable HTTP at `/v1/mcp` (OAuth 2.1 / bearer; 401 on connect)
