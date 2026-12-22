@@ -4,9 +4,9 @@
 //! `deploy.started` is queued when a deploy is handed to a server (`http::agent::claim_one`). `deploy.succeeded`
 //! and `deploy.failed` are queued by `deploy_ended`, wherever a deploy ends: its build reported or past its time
 //! limit (`http::agent`), its variables not opening or its prebuild failed as it is claimed, and its server quiet on
-//! every attempt, as whoever looks next finds (a claim, a run being read, this loop). `server.offline` is queued when
-//! a server is told offline (`offline::look_at_every_server`). A rebuild and a run queue nothing. An event is queued
-//! once for each endpoint however often it is told (decision 0236).
+//! every attempt, as whoever looks next finds (a claim, a run being read, this loop). `server.offline` is queued by
+//! `servers_offline`, from what the store holds, after each look at the servers and each failover that told a team. A
+//! rebuild and a run queue nothing. An event is queued once for each endpoint however often it is told (decision 0236).
 
 use std::future::Future;
 use std::pin::Pin;
@@ -18,7 +18,7 @@ use weft_adapter_fetch::HttpWebhooks;
 use weft_application::{DeliveryPass, Ended, Webhooks, WebhooksError};
 use weft_domain::{JobId, Project, Revision, RevisionStatus, ServerId, TeamId, Timestamp, WebhookEventType};
 use weft_ports::{
-    Clock, Ids, JobQueue, ProjectStore, Sealer, WebhookPostError, WebhookPoster, WebhookSigner,
+    Clock, Ids, JobQueue, ProjectStore, Sealer, ServerStore, WebhookPostError, WebhookPoster, WebhookSigner,
 };
 
 use crate::state::{AppState, Stores};
@@ -28,6 +28,10 @@ pub const EVERY: Duration = Duration::from_secs(30);
 
 /// How many passes one look makes at most, while each is full: what is due goes out at once, and a look still ends.
 const MOST_PASSES: usize = 10;
+
+/// How long after a server's last call a look that did not tell its team still queues `server.offline`: the one that did
+/// tell them may have stopped, or its store failed, before it queued any.
+const OUTAGE_IS_NEWS: Duration = Duration::from_secs(60 * 60);
 
 /// The poster, behind one object-safe trait. [`WebhookPoster`] is not object-safe.
 pub trait PostWebhook: Send + Sync {
@@ -155,16 +159,24 @@ async fn note<S: Stores>(
     }
 }
 
-/// `server.offline` for `server`, told `at`.
-pub(crate) async fn server_went_offline<S: Stores>(
-    state: &AppState<S>,
-    team: &TeamId,
-    server: &ServerId,
-    at: Timestamp,
-) {
-    let data = serde_json::json!({ "server": server.as_str() }).to_string();
-    let about = format!("{server}_{}", at.as_millis());
-    note(state, team, WebhookEventType::ServerOffline, &about, &data).await;
+/// `server.offline` for each server the store holds as offline that `told` names, its team told just now, or that went
+/// offline in the last hour. Read from the store rather than passed on, since a failover tells a team before any look
+/// does, and what told them may have failed on the way: an outage has one id, so asking again queues it once.
+pub(crate) async fn servers_offline<S: Stores>(state: &AppState<S>, told: &[ServerId]) {
+    let event = WebhookEventType::ServerOffline;
+    let now = state.clock.now();
+    let fleet = match state.servers.fleet(Timestamp::from_millis(0)).await {
+        Ok(fleet) => fleet,
+        Err(error) => return eprintln!("webhooks: {event}: {error}"),
+    };
+    for server in &fleet {
+        let Some(since) = server.offline_since else { continue };
+        if told.contains(&server.id) || now.since(since) <= OUTAGE_IS_NEWS {
+            let data = serde_json::json!({ "server": server.id.as_str() }).to_string();
+            let about = format!("{}_{}", server.id, since.as_millis());
+            note(state, &server.team, event, &about, &data).await;
+        }
+    }
 }
 
 /// `deploy.started` for a deploy of `project` just handed to a server.

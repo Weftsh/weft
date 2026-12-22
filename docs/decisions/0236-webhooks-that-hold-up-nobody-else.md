@@ -16,6 +16,8 @@ arrive though the control plane is told of it twice, or by some way other than a
 - **What waits is bounded.** 1,000 deliveries wait for one endpoint at most. Past that a test is refused, with why, and
   an event is not queued, which the control plane logs. A team's 20 endpoints are counted in the transaction that adds
   one, so adding many at once never passes the limit.
+- **What ended is bounded too.** Each delivery that ends forgets its endpoint's oldest ended ones past 100, and removing
+  an endpoint removes them all. So an endpoint keeps 1,100 rows at most, and nothing has to sweep them by age.
 - **A row that cannot be read is left out, not fatal.** A list, a claim or an event goes on without it. A claimed
   delivery this release cannot read keeps its lease, for the release that wrote it, and is given up after a day as any
   other. An endpoint that names an event this release does not know listens for the rest.
@@ -26,6 +28,11 @@ arrive though the control plane is told of it twice, or by some way other than a
 - **Every way a deploy ends is told**: its report, its time limit, its variables not opening, its prebuild failing, and
   its server quiet on every attempt, which the outbox's own loop looks for too, so that a team whose only server is gone
   still hears of it.
+- **A server's outage is read from the store**, not passed on by whoever told the team. A failover tells a team its server
+  is gone before any look at the servers does, and a control plane may stop between telling the team and queueing the
+  event. So after each look, and each failover that told a team, `server.offline` is queued for every server the store
+  holds as offline that was told just now or went offline in the last hour. An outage has one id, its server's and when
+  the server last called, so asking again queues it once. A webhook added in that hour hears of it too.
 - **The status is the answer.** A receiver that answers 2xx has taken the event, whatever its body does after that. The
   body is never read.
 - **A change writes only the fields it names**, so that one person turning a webhook off and another changing its events
@@ -39,8 +46,9 @@ arrive though the control plane is told of it twice, or by some way other than a
 
 ## What is left
 
-- An event is queued after what it tells of is kept, not in the same transaction: a control plane that stops between
-  the two, or a store that fails there, loses the event unless the agent's report is sent again.
+- A deploy's event is queued after its end is kept, not in the same transaction: a control plane that stops between the
+  two, or a store that fails there, loses the event unless the agent's report is sent again.
+- An outage over before a look could queue its event is not told, as when the store fails for just that long.
 - A webhook may name any public host and port, as an uptime check may.
 - A rotated secret stops at once. Standard Webhooks allows signing with the old one beside it for a while; that waits
   for someone to ask.
@@ -51,5 +59,6 @@ arrive though the control plane is told of it twice, or by some way other than a
 - The store's contract, run on Postgres and the fake: the teams' turns, a message queued once, the two limits, a change
   that writes only what it names, an endpoint's deliveries gone with it.
 - On Postgres, many connections at once and rows another release wrote (`tests_webhooks.rs`).
-- Each way a deploy ends, through the agents' own calls (`hooks_events_tests.rs`).
+- Each way a deploy ends, a server failed over, and an outage told with its event not queued, through the agents' own
+  calls and the loops' own passes (`hooks_events_tests.rs`).
 - A test reads which events the control plane raises and holds the list of those not sent yet to it.

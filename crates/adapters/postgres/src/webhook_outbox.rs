@@ -145,12 +145,13 @@ pub(crate) async fn claim(
     .fetch_all(pool)
     .await
     .map_err(unavailable)?;
-    let taken: Vec<(i64, String)> = rows.iter().map(|row| (row.0, row.2.clone())).collect();
+    let taken: Vec<_> = rows.iter().map(|row| (row.0, row.2.clone(), row.1.clone())).collect();
     let mut claimed = readable(rows, delivery);
     claimed.sort_by_key(|row| row.id);
-    for (id, team) in taken {
+    for (id, team, endpoint) in taken {
         if !claimed.iter().any(|row| row.id == id) {
             give_up_unread(pool, &team, id, now).await?;
+            prune_oldest(pool, &team, &endpoint).await?;
         }
     }
     Ok(claimed)
@@ -216,7 +217,7 @@ pub(crate) async fn end(
     }
     .map_err(unavailable)?;
     if done.rows_affected() == 1 {
-        prune_oldest(pool, &row.team, &row.endpoint_id).await?;
+        prune_oldest(pool, row.team.as_str(), row.endpoint_id.as_str()).await?;
         return Ok(true);
     }
     Ok(false)
@@ -242,18 +243,16 @@ pub(crate) async fn deliveries(
     Ok(readable(rows, delivery))
 }
 
-async fn prune_oldest(
-    pool: &PgPool,
-    team: &TeamId,
-    endpoint: &WebhookEndpointId,
-) -> Result<(), WebhookStoreError> {
+/// Every end forgets the endpoint's oldest ended deliveries past the hundred it keeps, and what waits is bounded as it is
+/// queued: so an endpoint's rows are, with nothing that sweeps them by age.
+async fn prune_oldest(pool: &PgPool, team: &str, endpoint: &str) -> Result<(), WebhookStoreError> {
     sqlx::query(
         "DELETE FROM webhook_deliveries WHERE team = $1 AND endpoint_id = $2 AND id IN (\
          SELECT id FROM webhook_deliveries WHERE team = $1 AND endpoint_id = $2 \
          AND status IN ('succeeded', 'gave_up') ORDER BY id DESC OFFSET $3)",
     )
-    .bind(team.as_str())
-    .bind(endpoint.as_str())
+    .bind(team)
+    .bind(endpoint)
     .bind(limit(WEBHOOK_DELIVERIES_KEPT))
     .execute(pool)
     .await
