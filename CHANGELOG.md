@@ -79,8 +79,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   visitor. If a proxy of yours in front of Weft sends its own `x-forwarded-*` headers, name it in
   `WEFT_TRUSTED_PROXIES`, or your app stops seeing them.
 - A branch's routes and middleware never see a preview's bypass token, a share link or a visitor's sign-in, so a
-  `vercel.json` cannot send one elsewhere. If somebody you do not trust could push a branch, replace the bypass tokens
-  used on its previews.
+  `vercel.json` cannot send one elsewhere. In a build that leaves `.vercel/output`, `x-weft-identity` goes to its
+  functions and no longer to its middleware, nor to a prerendered page unless its `allowHeader` lists it. If
+  somebody you do not trust could push a branch, replace the bypass tokens used on its previews.
 - A request that names no host, two, or something that is not one is refused with a 400, and a connection switches to a
   WebSocket and to no other protocol.
 - A visitor with a cookie holding a letter outside ASCII is no longer sent to sign in again and again, and their app is

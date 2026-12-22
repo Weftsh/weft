@@ -127,6 +127,8 @@ fn page(
     let group = prerender.group.map(|group| routes.grouped_with(name, group).map(str::to_owned).collect());
     // Only a revalidation that opens the cache is told it is one.
     let passed = |name: &str| prerender.header_passed(name) && name != REVALIDATE_HEADER;
+    // Who signed in only where the build asks for it by name: what is rendered for them is kept for everyone.
+    let asked = |name: &str| prerender.allow_header.is_some() && prerender.header_passed(name);
     Page {
         name: name.to_owned(),
         prerender: prerender.clone(),
@@ -136,7 +138,7 @@ fn page(
         group: group.unwrap_or_default(),
         path: path.to_owned(),
         query: prerender.query_passed(query),
-        head: request.head().passing(passed),
+        head: request.head().passing(passed).naming(request, asked),
         behind: false,
     }
 }

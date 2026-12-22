@@ -49,6 +49,9 @@ How does the router keep what it says and what a visitor says apart?
   app take only that type, so code that hands one of them the visitor's own request does not compile.
 - **What the router says goes on last**, as the request leaves for the app. The build's transforms and middleware
   cannot change it. A middleware's `x-middleware-override-headers` no longer takes `x-weft-identity` from the app.
+- **Who asked is for the code that answers them.** `x-weft-identity` and `x-weft-caller` go to the app and its functions.
+  A request the router makes itself leaves them out: to a build output's middleware, which may answer with a redirect
+  to anywhere, and to render a page kept for everyone (decision 0148), unless its `allowHeader` names them.
 
 ## Why
 

@@ -3,7 +3,7 @@
 
 use axum::body::Body;
 use axum::extract::Request;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, Method, StatusCode};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -17,6 +17,8 @@ use weft_domain::{
 use weft_ports::{Signer, Tokens};
 use weft_testkit::TempDir;
 
+use super::{Admitted, Head, Who};
+use crate::calls::Internal;
 use crate::told_app::{SHOP, data, telling, values};
 use crate::{RouterState, router};
 
@@ -156,4 +158,30 @@ async fn an_open_production_is_sent_no_credential_of_wefts_either() {
         assert!(!String::from_utf8_lossy(&app).contains("weft_"), "{app:?}");
         assert!(!String::from_utf8_lossy(&app).contains("x-weft-"), "{app:?}");
     }
+}
+
+/// Who signed in and which app called are for the app's own code: a middleware may answer with a redirect to anywhere,
+/// and a page kept for everyone is nobody's.
+#[test]
+fn a_request_of_the_routers_own_names_who_asked_only_where_it_is_told_to() {
+    let dir = TempDir::new("router-admitted");
+    let state = RouterState::new(dir.path());
+    let call = Internal { label: "web's production".to_owned(), header: Some("signed".parse().unwrap()) };
+    let who = Who { host: SHOP, secure: true, person: Some("octocat"), call: Some(call) };
+    let request = Request::builder().header("host", SHOP).header("x-weft-caller", "forged");
+    let admitted = Admitted::of(&state, who, request.body(Body::empty()).unwrap());
+    let sent = |request: Admitted| {
+        let headers = request.into_request().headers().clone();
+        ["x-weft-identity", "x-weft-caller", "x-weft-function", "x-forwarded-host"]
+            .map(|name| headers.contains_key(name))
+    };
+    let made = |head: Head| sent(head.request(Method::GET, "/".parse().unwrap()));
+    let calling = |head: Head| {
+        sent(head.request(Method::GET, "/".parse().unwrap()).calling("_middleware".parse().unwrap()))
+    };
+    assert_eq!(calling(admitted.head()), [false, false, true, true], "to a middleware");
+    assert_eq!(made(admitted.head().passing(|_| true)), [false, false, false, true], "for a kept page");
+    let asked = |name: &str| name == "x-weft-identity";
+    assert_eq!(made(admitted.head().naming(&admitted, asked)), [true, false, false, true], "asked by name");
+    assert_eq!(sent(admitted), [true, true, false, true], "to its app");
 }

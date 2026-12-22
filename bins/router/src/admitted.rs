@@ -35,8 +35,17 @@ pub(crate) struct Who<'a> {
 /// what the router says is in none of them until [`Admitted::into_request`].
 pub(crate) struct Admitted {
     request: Request,
-    /// What the router says to the app.
-    told: HeaderMap,
+    told: Told,
+}
+
+/// What the router says itself on a request that leaves for the app.
+#[derive(Clone)]
+struct Told {
+    /// Of the request: the address that asked, the host and scheme it asked by, the function to run.
+    asked: HeaderMap,
+    /// Who made it, in Weft's name: the person who signed in, or the app that called. Apart, as it is for the app's own
+    /// code answering them, and a request of the router's own ([`Head`]) leaves it out.
+    who: HeaderMap,
 }
 
 impl Deref for Admitted {
@@ -56,10 +65,8 @@ impl Admitted {
         strip_credentials(headers);
         remove(headers, |whose| !kept.keeps(whose));
         // The build's routes and middleware read these as its app does; who signed in is for its app's code alone.
-        for (name, value) in &told {
-            if names::whose(name.as_str()) == Some(Whose::Router) {
-                headers.insert(name, value.clone());
-            }
+        for (name, value) in &told.asked {
+            headers.insert(name, value.clone());
         }
         Self { request, told }
     }
@@ -78,7 +85,7 @@ impl Admitted {
 
     /// For the function `name`, which the host that runs a build's functions reads.
     pub(crate) fn calling(mut self, name: HeaderValue) -> Self {
-        self.told.insert(names::FUNCTION_HEADER, name);
+        self.told.asked.insert(names::FUNCTION_HEADER, name);
         self
     }
 
@@ -88,12 +95,15 @@ impl Admitted {
         self
     }
 
-    /// What a request of the router's own, made for this one, says: to a build's middleware, or to render a page.
+    /// What a request of the router's own, made for this one, says: to a build's middleware, or to render a page. It
+    /// names nobody unless [`Head::naming`] has it: a middleware may answer with a redirect to anywhere, and a page
+    /// kept for everyone is nobody's.
     pub(crate) fn head(&self) -> Head {
         let mut headers = self.headers().clone();
         // The switch it may ask for is its own to make.
         headers.remove(header::UPGRADE);
-        Head { headers, told: self.told.clone(), visitor: self.extensions().get::<Visitor>().copied() }
+        let told = Told { asked: self.told.asked.clone(), who: HeaderMap::new() };
+        Head { headers, told, visitor: self.extensions().get::<Visitor>().copied() }
     }
 
     /// The request as its app is sent it: what the router says in place of whatever else it carries by those names.
@@ -102,7 +112,8 @@ impl Admitted {
         let headers = request.headers_mut();
         remove(headers, |whose| matches!(whose, Whose::Weft | Whose::Router));
         // Each of the router's names is there once, so a map's own order serves.
-        headers.extend(told);
+        headers.extend(told.asked);
+        headers.extend(told.who);
         request
     }
 }
@@ -111,25 +122,24 @@ impl Admitted {
 #[derive(Clone)]
 pub(crate) struct Head {
     headers: HeaderMap,
-    told: HeaderMap,
+    told: Told,
     visitor: Option<Visitor>,
 }
 
 impl Head {
-    /// The same with the headers `passed` passes, who signed in among them: a page kept for everyone is rendered for
-    /// nobody unless its build asks to be told.
+    /// The same with the headers `passed` passes.
     pub(crate) fn passing(mut self, passed: impl Fn(&str) -> bool) -> Self {
-        let gone = |headers: &HeaderMap| -> Vec<HeaderName> {
-            headers.keys().filter(|name| !passed(name.as_str())).cloned().collect()
-        };
-        for name in gone(&self.headers) {
+        let gone = self.headers.keys().filter(|name| !passed(name.as_str()));
+        for name in gone.cloned().collect::<Vec<HeaderName>>() {
             self.headers.remove(name);
         }
-        for name in gone(&self.told) {
-            if names::whose(name.as_str()) == Some(Whose::Weft) {
-                self.told.remove(name);
-            }
-        }
+        self
+    }
+
+    /// The same, naming who made `request` by each header `asked` for by its name.
+    pub(crate) fn naming(mut self, request: &Admitted, asked: impl Fn(&str) -> bool) -> Self {
+        let who = request.told.who.iter().filter(|(name, _)| asked(name.as_str()));
+        self.told.who.extend(who.map(|(name, value)| (name.clone(), value.clone())));
         self
     }
 
@@ -179,18 +189,18 @@ impl Kept {
 
 /// What the router says to the app of `who` made `request`: who they are, by sign-in or as an app that called, the
 /// address they asked from, by each name an app moved from Vercel reads it by, and what they asked and how.
-fn told(state: &RouterState, who: Who<'_>, request: &Request) -> HeaderMap {
+fn told(state: &RouterState, who: Who<'_>, request: &Request) -> Told {
     let Who { host, secure, person, call } = who;
-    let mut told = HeaderMap::new();
+    let mut told = Told { asked: HeaderMap::new(), who: HeaderMap::new() };
     if let Some(identity) = person.and_then(|login| crate::identity::person(state, host, login)) {
-        told.insert(IDENTITY_HEADER, identity);
+        told.who.insert(IDENTITY_HEADER, identity);
     }
     if let Some(caller) = call.and_then(|call| call.header) {
-        told.insert(CALLER_HEADER, caller);
+        told.who.insert(CALLER_HEADER, caller);
     }
     let mut say = |name: &'static str, value: String| {
         if let Ok(value) = HeaderValue::try_from(value) {
-            told.insert(name, value);
+            told.asked.insert(name, value);
         }
     };
     if let Some(Visitor(address)) = request.extensions().get::<Visitor>() {

@@ -581,10 +581,12 @@ The app is told who opened it (decision 0059). A request the router let in by Gi
 EdDSA by a key of the server's own; every app process is given its public half as a JWK in `WEFT_IDENTITY_KEY`, so
 with `jose`: `jwtVerify(header, await importJWK(JSON.parse(process.env.WEFT_IDENTITY_KEY)), { issuer: "weft",
 audience: host })`. A share link, a bypass token or a production that asks nobody names nobody, and the header a
-visitor sends is dropped on every request, so the one an app reads is its server's or none. Who was let in and who
-was not is in the project's logs from the process `access`, a line a minute for each person or credential and address
-(`allowed octocat (GitHub) from 203.0.113.9 at feature-login--shop.preview.weft.sh: 14 requests`), and never a path:
-`weft logs shop`, its MCP tool and the dashboard show them with the app's own lines.
+visitor sends is dropped on every request, so the one an app reads is its server's or none. In a build that leaves
+`.vercel/output`, its functions are told, its middleware is not, and a prerendered page, kept for everyone, only
+where its `allowHeader` lists `x-weft-identity`. Who was let in and who was not is in the project's logs from the
+process `access`, a line a minute for each person or credential and address (`allowed octocat (GitHub) from
+203.0.113.9 at feature-login--shop.preview.weft.sh: 14 requests`), and never a path: `weft logs shop`, its MCP tool
+and the dashboard show them with the app's own lines.
 
 What else a request says of its visitor is the router's word too. The address that asked is in `x-forwarded-for`,
 `x-real-ip` and `x-vercel-forwarded-for`, the host, scheme and port in `x-forwarded-host`, `x-forwarded-proto` and
