@@ -234,29 +234,31 @@ await step("a caller that asks nothing, stops half way or reads nothing is let g
   wentOn();
 }, { timeout: 200_000 });
 await step("an address that asks too much of the tools anyone may use waits, told for how long; others and signed-in people do not", async () => {
-  const size = (from, tool = "vps-size", body = { framework: "next", productions: 1, previews: 2, monthly_bandwidth_gb: 50, database: "none" }) =>
-    ask(`${CP}/api/tools/${tool}`, { method: "POST", who: "anyone", body: JSON.stringify(body), headers: { "content-type": "application/json", "x-forwarded-for": from } });
-  const first = await size("203.0.113.61");
+  const size = (from, tool = "vps-size", body = { framework: "next", productions: 1, previews: 2, monthly_bandwidth_gb: 50, database: "none" }, headers = {}) =>
+    ask(`${CP}/api/tools/${tool}`, { method: "POST", who: "anyone", from, body: JSON.stringify(body), headers: { "content-type": "application/json", ...headers } });
+  const first = await size("127.0.0.33");
   check(first.status < 500 && first.status !== 429, `the first answered ${first.status}`);
   let refused;
   let count = 1;
   await quietly(async () => {
     while (!refused && count < 200) {
-      const answer = await size("203.0.113.61");
+      const answer = await size("127.0.0.33");
       if (answer.status === 429) refused = answer;
       else count += 1;
     }
   });
   write(`one address asks again and again: refused after ${count >= 30 && count < 40 ? "30 or a few more" : count}`);
   check(refused && count >= 30 && count < 40, `refused after ${count}`);
-  const again = await size("203.0.113.61", "domain-check", { domain: "example.com" });
+  const forged = await quietly(() => Promise.all(Array.from({ length: 12 }, (_, i) => size("127.0.0.33", undefined, undefined, { "x-forwarded-for": `203.0.113.${61 + i}` }))));
+  check(forged.filter((a) => a.status === 429).length > 6, `of twelve that say they come from elsewhere, ${forged.filter((a) => a.status === 200).length} were answered`);
+  const again = await size("127.0.0.33", "domain-check", { domain: "example.com" });
   equal(again.status, 200, "another tool, which counts for itself, from the same address");
   const wait = Number(refused.headers["retry-after"]);
   check(wait >= 1 && wait <= 60, `it says to wait ${refused.headers["retry-after"]}`);
-  check((await size("203.0.113.62")).status !== 429, "another address is refused too");
+  check((await size("127.0.0.34")).status !== 429, "another address is refused too");
   equal((await ada.api("GET", "/v1/me")).status, 200, "someone signed in");
   await sleep((wait + 1) * 1000);
-  check((await size("203.0.113.61")).status !== 429, "it is refused after it waited as told");
+  check((await size("127.0.0.33")).status !== 429, "it is refused after it waited as told");
 });
 const feedback = (who, message = "it works", more = {}) => who.api("POST", "/v1/feedback", { category: "idea", message, page: "/projects?x=1" }, more);
 await step("feedback is taken from someone signed in, on the dashboard, 20 a minute; what else they do goes on", async () => {

@@ -237,8 +237,8 @@ await step("a client that would send the code to another machine cannot register
 });
 
 const KEYLESS = "/v1/mcp/keyless";
-/** A message to the tools that need no key, from an address as the proxy in front of a hosted control plane says it. */
-const anyone = (body, options = {}) => message(body, { at: KEYLESS, who: "anyone", headers: { "x-forwarded-for": "203.0.113.41" }, ...options });
+/** A message to the tools that need no key, from an address of its own: each is held to a rate by where it is. */
+const anyone = (body, options = {}) => message(body, { at: KEYLESS, who: "anyone", from: "127.0.0.30", ...options });
 const tool = (name, args, options) => anyone({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name, arguments: args } }, options);
 await step("the tools that need no key are listed and answer; what they refuse is said in their own words", async () => {
   const listed = (await anyone({ jsonrpc: "2.0", id: 2, method: "tools/list" })).json().result.tools;
@@ -263,17 +263,20 @@ await step("no message larger than its route takes is read: over 80 KB with no k
   write(`a value of 40 KB: ${long.error ? long.text : "taken"}`);
 });
 await step("an address that asks too much of the tools with no key waits, told for how long, and everyone else goes on", async () => {
-  const from = { "x-forwarded-for": "203.0.113.42" };
+  const from = "127.0.0.31";
   let last;
   for (let i = 0; i < 900; i += 1) {
-    last = await quietly(() => anyone(ping, { headers: from }));
+    last = await quietly(() => anyone(ping, { from }));
     if (last.status !== 200) break;
   }
   equal(last.status, 429, "a message past three hundred in a minute");
   check(Number(last.headers["retry-after"]) >= 1, "no Retry-After");
   includes(last.text, "300 a minute");
-  equal((await anyone(ping, { headers: { "x-forwarded-for": "203.0.113.43" } })).status, 200, "another address");
-  equal((await new Client(octavia.token, "cl-octavia's own token").say(ping, { headers: from })).status, 200, "someone signed in, from the same address");
+  // Its next is let through a fifth of a second later, so many are sent at once, each saying it comes from elsewhere.
+  const forged = await quietly(() => Promise.all(Array.from({ length: 60 }, (_, i) => anyone(ping, { from, headers: { "x-forwarded-for": `203.0.113.${100 + i}` } }))));
+  check(forged.filter((a) => a.status === 429).length > 20, `of sixty that say they come from elsewhere, ${forged.filter((a) => a.status === 200).length} were answered`);
+  equal((await anyone(ping, { from: "127.0.0.32" })).status, 200, "another address");
+  equal((await new Client(octavia.token, "cl-octavia's own token").say(ping, { from })).status, 200, "someone signed in, from the same address");
 });
 
 // The hosted control plane is reached at two names, app.weft.sh and mcp.weft.sh, the second for MCP alone. Caddy, in
