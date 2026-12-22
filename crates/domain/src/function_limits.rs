@@ -4,7 +4,8 @@
 //! names it, over what its own `.vc-config.json` says, and the function host answers 504 once it runs past it.
 
 use crate::build_output::BuildOutput;
-use crate::deploy_spec::{FunctionRule, glob_matches};
+use crate::deploy_spec::FunctionRule;
+use crate::glob::glob_matches;
 
 /// The folders a framework's function names leave out of the files they were built from, outermost first.
 const SOURCE_FOLDERS: [&str; 3] = ["src/", "app/", "pages/"];

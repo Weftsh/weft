@@ -51,3 +51,8 @@ worked. How do customer apps get a dedicated default domain, collision-free host
   too. Preview sign-in, abuse reports and Vercel-compat env URLs are among them.
 - Long branch names that fitted in 31 characters and not in 22 get a new truncated label (with the same
   short-hash rule as before); their preview URLs change with the domain cutover.
+- Changed 21 December 2026: a branch name of two characters (`qa`, `v2`) gets the short hash too: `qa-<hash>--shop-<scope>`.
+  As `qa--shop-<scope>` it had hyphens third and fourth, where RFC 5890 reserves a label for `xn--` and its like, and
+  public authorities refuse to certify it: with a certificate for each preview by HTTP-01, that preview never got HTTPS.
+  The address Weft gives out for it changes once; the one it had goes on answering, as it did (over HTTPS where a
+  wildcard certificate covers the previews domain).

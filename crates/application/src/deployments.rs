@@ -216,27 +216,29 @@ impl<S: DeploymentStore, I: Ids + ?Sized, C: Clock + ?Sized> Deployments<'_, S, 
         })
     }
 
-    /// Points production at `revision`. Nothing is rebuilt.
-    pub async fn promote(&self, project: &ProjectId, revision: &RevisionId) -> Result<(), DeployError> {
-        let status = self.find(project, revision).await?.status;
+    /// Points production at `revision`, and returns it. Nothing is rebuilt.
+    pub async fn promote(&self, project: &ProjectId, revision: &RevisionId) -> Result<Revision, DeployError> {
+        let found = self.find(project, revision).await?;
         for _ in 0..ATTEMPTS {
             let mut alias = self.store.alias(project).await?;
             let read = alias.version();
-            alias.promote(revision, status, read)?;
+            alias.promote(revision, found.status, read)?;
             match self.store.save_alias(project, &alias, read).await {
                 Err(DeploymentStoreError::Conflict) => continue,
-                other => return Ok(other?),
+                other => return other.map(|()| found).map_err(Into::into),
             }
         }
         Err(DeployError::Busy)
     }
 
-    /// Moves production back to the revision it served before, and returns it.
-    pub async fn rollback(&self, project: &ProjectId) -> Result<RevisionId, DeployError> {
+    /// Moves production back to the revision it served before, and returns it, read before the move: once production
+    /// has moved, nothing is left to fail.
+    pub async fn rollback(&self, project: &ProjectId) -> Result<Revision, DeployError> {
         for _ in 0..ATTEMPTS {
             let mut alias = self.store.alias(project).await?;
             let read = alias.version();
             let target = alias.rollback(read)?;
+            let target = self.find(project, &target).await?;
             match self.store.save_alias(project, &alias, read).await {
                 Err(DeploymentStoreError::Conflict) => continue,
                 other => return other.map(|()| target).map_err(Into::into),

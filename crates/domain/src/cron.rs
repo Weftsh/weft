@@ -86,6 +86,9 @@ impl fmt::Display for CronSchedule {
     }
 }
 
+/// The values one field names. Its numbers are whatever a deploy file says, so none is added to: a step near the largest a
+/// number can be wrapped round, and the cron fired at minutes it does not name.
+#[deny(clippy::arithmetic_side_effects)]
 fn field(text: &str, low: u32, high: u32) -> Result<Field, String> {
     let mut allowed = 0_u64;
     let mut any = false;
@@ -110,11 +113,9 @@ fn field(text: &str, low: u32, high: u32) -> Result<Field, String> {
         if from < low || to > high || from > to {
             return Err(format!("`{part}` is outside {low}-{high}"));
         }
-        let step = step.unwrap_or(1);
-        let mut value = from;
-        while value <= to {
-            allowed |= 1 << value;
-            value += step;
+        let step = usize::try_from(step.unwrap_or(1)).unwrap_or(usize::MAX);
+        for value in (from..=to).step_by(step) {
+            allowed |= 1_u64.checked_shl(value).unwrap_or(0);
         }
     }
     Ok(Field { allowed, any })
