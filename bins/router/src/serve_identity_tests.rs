@@ -203,8 +203,7 @@ async fn functions_told(path: &str) -> Vec<(String, String)> {
     let state = RouterState::new(dir.path()).with_clock(ManualClock::at(NOW + 5_000));
     let answer = router(Arc::new(state)).oneshot(request.unwrap()).await.unwrap();
     assert_eq!(answer.status(), StatusCode::OK);
-    let told = told.lock().unwrap().clone();
-    told
+    told.lock().unwrap().clone()
 }
 
 fn pairs(told: &[(&str, &str)]) -> Vec<(String, String)> {
