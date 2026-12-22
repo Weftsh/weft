@@ -17,9 +17,13 @@ pub struct MemoryUploads {
 }
 
 impl UploadStore for MemoryUploads {
-    async fn create(&self, upload: &Upload) -> Result<(), UploadStoreError> {
-        lock(&self.uploads).insert(upload.id.clone(), (upload.clone(), None));
-        Ok(())
+    async fn create(&self, upload: &Upload) -> Result<bool, UploadStoreError> {
+        let mut uploads = lock(&self.uploads);
+        if !upload.fits_beside(uploads.values().map(|(u, _)| u).filter(|u| u.team == upload.team)) {
+            return Ok(false);
+        }
+        uploads.insert(upload.id.clone(), (upload.clone(), None));
+        Ok(true)
     }
 
     async fn get(&self, team: &TeamId, id: &UploadId) -> Result<Option<Upload>, UploadStoreError> {

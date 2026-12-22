@@ -64,8 +64,8 @@ pub struct Uploads<'a, U: ?Sized, I: ?Sized, C: ?Sized> {
 
 impl<U: UploadStore + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Uploads<'_, U, I, C> {
     /// A new upload of `bytes` whose SHA-256 is `sha256` for `project`, kept where the team keeps its data: its
-    /// `bucket` when it has one, or else the control plane. Its record is kept before anything may be sent to it, so
-    /// whatever arrives has a record to be found and removed by.
+    /// `bucket` when it has one, or else the control plane, which keeps only so much of one team's at once. Its record
+    /// is kept before anything may be sent to it, so whatever arrives has a record to be found and removed by.
     pub async fn create<B: BlobStore>(
         &self,
         project: &Project,
@@ -88,12 +88,42 @@ impl<U: UploadStore + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Uploads<'_, U,
             deployed: None,
             created_at: now,
         };
-        self.store.create(&upload).await?;
+        if !self.store.create(&upload).await? {
+            return Err(UploadRefused::TooManyHeld.into());
+        }
         let to = match bucket {
             Some(bucket) => SendTo::Bucket(bucket.sign(SignedFor::Put, &upload.key(), SEND_WITHIN, now)),
             None => SendTo::ControlPlane { until: now.plus(SEND_WITHIN) },
         };
         Ok((upload, to))
+    }
+
+    /// `team`'s upload `id` for `project`, when the control plane may still be sent its archive: one it keeps, made
+    /// within its 15 minutes and not sent yet. Asked before a byte of an archive is read, which is as much as anyone
+    /// with a token can make the control plane do for an upload that is not theirs, or is not there.
+    pub async fn awaited(
+        &self,
+        team: &TeamId,
+        project: &ProjectId,
+        id: &UploadId,
+    ) -> Result<Upload, UploadsError> {
+        let upload = self.unsent(team, id).await?;
+        if &upload.project != project {
+            return Err(UploadRefused::NotFound(id.to_string()).into());
+        }
+        Ok(upload)
+    }
+
+    async fn unsent(&self, team: &TeamId, id: &UploadId) -> Result<Upload, UploadsError> {
+        let found = self.store.get(team, id).await?.filter(|u| u.place == UploadPlace::ControlPlane);
+        let upload = found.ok_or_else(|| UploadRefused::NotFound(id.to_string()))?;
+        if upload.arrived {
+            return Err(UploadRefused::Arrived(id.to_string()).into());
+        }
+        if self.clock.now().since(upload.created_at) >= SEND_WITHIN {
+            return Err(UploadRefused::Late(id.to_string()).into());
+        }
+        Ok(upload)
     }
 
     /// Takes `archive` as the whole of `team`'s upload `id`, one the control plane keeps: within its 15 minutes, once,
@@ -105,14 +135,7 @@ impl<U: UploadStore + ?Sized, I: Ids + ?Sized, C: Clock + ?Sized> Uploads<'_, U,
         archive: Vec<u8>,
         digest: &str,
     ) -> Result<Upload, UploadsError> {
-        let found = self.store.get(team, id).await?.filter(|u| u.place == UploadPlace::ControlPlane);
-        let upload = found.ok_or_else(|| UploadRefused::NotFound(id.to_string()))?;
-        if upload.arrived {
-            return Err(UploadRefused::Arrived(id.to_string()).into());
-        }
-        if self.clock.now().since(upload.created_at) >= SEND_WITHIN {
-            return Err(UploadRefused::Late(id.to_string()).into());
-        }
+        let upload = self.unsent(team, id).await?;
         let length = u64::try_from(archive.len()).unwrap_or(u64::MAX);
         if length != upload.bytes || digest != upload.sha256 {
             return Err(UploadRefused::Mismatch(id.to_string()).into());

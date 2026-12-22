@@ -722,6 +722,9 @@ down gets paid for again.
 - The marketing site's gate failed on unrelated pushes, "Axe finds nothing wrong" cut at 30 s: it read 16 pages at two
   widths one after another, 18 to 30 s on the runner, so each new page brought it nearer Playwright's fixed limit. It
   reads them in three tabs, and a scenario's limit grows with the pages (`web/site/playwright.config.ts`).
+- `main` went red on a merge of two pull requests that were both green and conflicted in no line (#105 on top of #115, 22
+  December 2026): #105 brought the check that lists what reads a request's body, and #115 had raised four such limits
+  since #105's CI ran. Seconds of `cargo xtask check` on the two together find it: see "From a feature to main", step 10.
 
 ## Map
 
@@ -875,6 +878,8 @@ in this order, every time. None is optional because a change feels small or urge
 10. **Walk what will land, not only the branch.** Put the newest `main` and every pull request about to be merged
     together in one tree, build the real binaries, and use what each one adds or changes in full: the way it is meant to
     go, each way it can be refused, and what stood beside it before. A feature that cannot be walked yet does not go out.
+    Run `cargo xtask check` on that tree again right before each merge, joined with `main` as it is then: a pull request's
+    CI read `main` as it was when it ran, and a check one brings may refuse what the other did.
 11. **Merge**, by squash, with the review passed, CI green on the newest commit and `main` green. A merge to `main`
     deploys the control plane, the dashboard and weft.sh once its CI passes (`deploy.yml`): `tools/ci-wait.sh` waits for
     that run, then see that the deploy is green and its feature answers there. A red `main` is fixed or reverted before

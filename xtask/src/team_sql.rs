@@ -20,7 +20,7 @@ use crate::migrations;
 #[path = "team_sql_parse.rs"]
 mod parse;
 #[path = "team_sql_rust.rs"]
-mod rust;
+pub(crate) mod rust;
 
 use parse::{Mutation, NOT_WRITTEN_HERE, is_team, mutations, read_migration, tokens};
 use rust::written;
