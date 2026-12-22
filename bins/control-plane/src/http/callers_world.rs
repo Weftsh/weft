@@ -226,7 +226,8 @@ impl World {
         post(&app, &format!("{path}/domains"), domain).await;
     }
 
-    /// A network and a database blog is in, with a backup; a bucket; a confirmed alert address; and a report of abuse.
+    /// A network and a database blog is in, with a backup; a bucket; a webhook; a confirmed alert address; and a
+    /// report of abuse.
     async fn make_what_is_the_teams(&mut self, mailer: &MemoryMailer) {
         let app = self.app.clone();
         post(&app, "/v1/networks", json!({"name": "acme-net"})).await;
@@ -244,6 +245,8 @@ impl World {
         let bucket = json!({"endpoint": "https://s3.example", "region": "auto", "bucket": "acme-files",
             "access_key_id": "AKIAACME", "secret_access_key": "acme-bucket-secret"});
         done(&app, TOKEN, Method::PUT, "/v1/storage", bucket).await;
+        let hook = json!({"url": "https://hooks.acme.example/weft", "events": ["deploy.succeeded"]});
+        self.name("webhook", id_of(&post(&app, "/v1/hooks", hook).await));
         post(&app, "/v1/alerts", json!({"address": "ops@acme.example"})).await;
         let mail = mailer.sent().pop().unwrap().text;
         let link = mail.split_once("/alerts/confirm?token=").unwrap().1;

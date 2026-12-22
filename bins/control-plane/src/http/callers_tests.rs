@@ -141,15 +141,15 @@ const NAMES_A_THING: [&str; 7] = ["id", "from", "project", "deployment", "upload
 
 /// The inputs that name nothing another project could have by that name. A new input goes in one list or another.
 const SAYS_SOMETHING: &str = "
-    access_key access_key_id address after attempts auto_deploy branch branch_previews_enabled bucket
-    build_command bytes cloud command commit days delay dev_command dockerfile_path
-    downtime_alert_delay_seconds dry_run endpoint environment environments expires freeze_previews
-    freeze_production host install_command key keys labels lines login max_servers minutes mode
-    no_redeploy node_version only output_directory overwrite password path pause_alerts_during_deploy
-    payload per port prefix private production_branch promo_code protect provider range reach reason
-    region repo report requests root_directory schedule scope secret secret_access_key sha256 size
-    state template token uptime_alerts_enabled uptime_recovery_alerts user value vercel_project
-    vercel_team vercel_token who worker_only";
+    access_key access_key_id address after attempts auto_deploy branch branch_previews_enabled
+    bucket build_command bytes cloud command commit days delay dev_command dockerfile_path
+    downtime_alert_delay_seconds dry_run enabled endpoint environment environments event events
+    expires freeze_previews freeze_production host install_command key keys labels lines login
+    max_servers minutes mode no_redeploy node_version only output_directory overwrite password path
+    pause_alerts_during_deploy payload per port prefix private production_branch promo_code protect
+    provider range reach reason region repo report requests root_directory schedule scope secret
+    secret_access_key sha256 size state template token uptime_alerts_enabled uptime_recovery_alerts
+    url user value vercel_project vercel_team vercel_token who worker_only";
 
 #[test]
 fn an_operation_that_names_a_second_thing_has_a_row_where_it_is_anothers() {

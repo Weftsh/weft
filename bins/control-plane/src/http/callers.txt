@@ -139,6 +139,18 @@ firewall.remove | production | 200 | 404 | {"name":"acme-shop","range":"198.51.1
 firewall.limit | production | 200 | 404 | {"name":"acme-shop","requests":"100"}
 firewall.cloudflare | production | 200 | 404 | {"name":"acme-shop","state":"off"}
 
+# Where the team is told of what happens: the secret that signs it is said once, as it is made
+webhooks.list | people | 200 | own 200 | {}
+webhooks.create | people | 201 | own 201 | {"url":"https://$new.example.com/weft","events":"deploy.succeeded"}
+webhooks.show | people | 200 | 404 | {"id":"$webhook"}
+webhooks.update | people | 200 | 404 | {"id":"$webhook","url":"https://hooks.acme.example/moved"}
+webhooks.update | people | 200 | 404 | {"id":"$webhook","enabled":"off"}
+webhooks.update | people | 200 | 404 | {"id":"$webhook","events":"deploy.failed","enabled":"on"}
+webhooks.rotate | people | 200 | 404 | {"id":"$webhook"}
+webhooks.test | people | 200 | 404 | {"id":"$webhook","event":"deploy.failed"}
+webhooks.deliveries | people | 200 | 404 | {"id":"$webhook"}
+webhooks.delete | people | 200, then 404 | 404 | {"id":"$webhook"}
+
 # Where alerts go, and the team's bucket
 alerts.list | people | 200 | own 200 | {}
 alerts.add | people | 201 | own 201 | {"address":"$new@example.com"}
@@ -172,7 +184,7 @@ marketplace.unlink | people | 200 | 404 | {"service":"acme-db","project":"acme-s
 marketplace.backup_config | people | 200 | 404 | {"service":"acme-db","endpoint":"https://s3.example","region":"auto","bucket":"new-files","access_key":"AKIANEW","secret":"new-bucket-secret"}
 marketplace.backups | people | 200 | 404 | {"service":"acme-db"}
 marketplace.backup | people | 201 | 404 | {"service":"acme-db"}
-marketplace.restore | people | 404 | 404 | {"service":"their-db","backup":"$backup"}
+marketplace.restore | people | 404 | 400 | {"service":"their-db","backup":"$backup"}
 marketplace.restore | people | 200 | 404 | {"service":"acme-db","backup":"$backup"}
 marketplace.delete | people | 200 deleted=true, then 200 deleted=false | 200 deleted=false | {"service":"acme-db"}
 

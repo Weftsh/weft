@@ -13,6 +13,10 @@ use super::super::tests::{call, method};
 use super::table::{Line, Row, Who, rows};
 use super::world::{World, post};
 
+/// Reads the first team is answered differently each time by itself alone: its activity log, which a secret read here is
+/// written in (decision 0190), and what is made anew for whoever asks, a signed address and an install script's token.
+const TOLD_ANEW: [&str; 3] = ["activity.list", "blobs.url", "servers.install_script"];
+
 impl World {
     /// Something that happens between two rows of the table.
     pub(super) async fn meanwhile(&self, what: &str) {
@@ -67,13 +71,18 @@ impl World {
     }
 
     /// Every answer the first team's operator is given to a row that only reads: all there is to see of the team, but
-    /// for its activity log, which a secret read here is itself written in (decision 0190).
+    /// for what is never told the same way twice.
     pub(super) async fn as_the_first_team_reads_it(&self, table: &[Line]) -> Vec<String> {
         let mut read = Vec::new();
-        let reads = |row: &&Row| row.op.method == weft_contracts::Method::Get && row.op.id != "activity.list";
+        let reads =
+            |row: &&Row| row.op.method == weft_contracts::Method::Get && !TOLD_ANEW.contains(&row.op.id);
         for row in rows(table).filter(reads) {
             let says = self.filled(Who::Operator, &row.says);
-            read.push(format!("{} {}", row.op.id, self.ask(Who::Operator, row.op, &says).await.1));
+            let mut answer = self.ask(Who::Operator, row.op, &says).await.1;
+            if row.op.id == "servers.diagnose" {
+                answer["activity"].take();
+            }
+            read.push(format!("{} {answer}", row.op.id));
         }
         read
     }
@@ -93,7 +102,7 @@ impl World {
     pub(super) async fn kept(&self) -> String {
         let kept = &self.state;
         let mut text = String::new();
-        let stores: [&dyn Debug; 27] = [
+        let stores: [&dyn Debug; 28] = [
             &kept.projects,
             &kept.deployments,
             &kept.jobs,
@@ -121,6 +130,7 @@ impl World {
             &kept.production_keys,
             &kept.referrals,
             &kept.hygiene,
+            &kept.webhooks,
         ];
         for store in stores {
             text.push_str(&format!("{store:?}\n"));
