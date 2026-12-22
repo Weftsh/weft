@@ -52,8 +52,10 @@ impl World {
 
     /// What `on` is handed when it asks for work, as an agent that takes runs or one from before them.
     fn claim(&self, on: &str, takes_runs: bool) -> Option<Job> {
-        block_on(self.builds().claim(&server(on), &TeamId::first(), |job| takes_runs || !job.kind.is_run()))
+        let builds = self.builds();
+        block_on(builds.claim_for(&server(on), &TeamId::first(), false, &[project().id], takes_runs))
             .unwrap()
+            .job
     }
 
     fn wait(&self, seconds: u64) {

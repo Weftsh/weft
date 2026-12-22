@@ -242,6 +242,9 @@ through its router and takes a screenshot of it in headless Chrome, and the comm
 keeps how it answered (decision 0084). `WEFT_SCREENSHOT_IMAGE` on the agent names another Chrome image, or none
 when empty.
 
+A project has at most 100 deploys and one-off commands waiting for a server or running at once (decision 0184). One more
+is refused, saying so, until one of them ends; a push past it deploys nothing, which the team's activity says.
+
 ### From your own machine
 
 On your own machine, `weft link shop` ties a folder to a project (or `weft link` finds it from the git remote), so

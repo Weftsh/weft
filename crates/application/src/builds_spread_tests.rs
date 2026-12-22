@@ -6,7 +6,7 @@ use weft_domain::{AgentReport, EnvTarget, Spread, SpreadEvent, SpreadPhase, Team
 use weft_ports::{ServerStore, SpreadStore};
 use weft_testkit::block_on;
 
-use super::{World, live_on_s1, project, server};
+use super::{World, live_on_s1, project, server, shop};
 
 fn called_in(world: &World, id: &str) {
     let report = AgentReport::new("0.1.0", Some(4096));
@@ -60,7 +60,7 @@ fn builds_no_preview_for_a_server_its_production_spreads_to() {
     assert!(spread_to(&world, "s2"));
     let (preview, _) = block_on(world.builds().deploy(&project(), "feature", None)).unwrap();
     assert_eq!(preview.environment, EnvTarget::Preview);
-    let job = block_on(world.builds().claim(&server("s1"), &TeamId::first(), |_| true)).unwrap().unwrap();
+    let job = block_on(world.builds().claim(&server("s1"), &TeamId::first(), &shop())).unwrap().unwrap();
     block_on(world.builds().report(
         &job.id,
         &server("s1"),

@@ -7,8 +7,6 @@
 //! account's limit (`CloudStore::reserve`, a compare-and-set), so two control planes ticking at once, or the
 //! autoscaler and a person, never pass the limit (`specs/tla/Autoscaler.tla`).
 
-use std::collections::BTreeSet;
-
 use weft_domain::autoscale::decide;
 use weft_domain::{
     Activity, CloudAccount, CloudKind, CloudServer, EnvTarget, Headroom, HoldReason, Job, MoveCause,
@@ -25,7 +23,6 @@ use weft_ports::{
 use crate::clouds::{CloudError, Clouds};
 use crate::edge::guarded;
 use crate::moving::{MoveError, Moving};
-use crate::placing::app_of;
 use crate::pool::{Waiting, pool_of};
 use crate::pool_load::{Minutes, add_loads};
 use crate::server_install::Release;
@@ -307,9 +304,8 @@ where
     /// The jobs waiting for a server that are the team's: another team's apps are never placed on its servers,
     /// so they are no reason to add one (`specs/tla/Placement.tla`).
     async fn waiting(&self, projects: &[Project], now: Timestamp) -> Result<Vec<Job>, AutoscaleError> {
-        let ours: BTreeSet<&ProjectId> = projects.iter().map(|project| &project.id).collect();
-        let waiting = self.jobs.waiting(now).await?;
-        Ok(waiting.into_iter().filter(|job| ours.contains(&&app_of(job).0)).collect())
+        let ours: Vec<ProjectId> = projects.iter().map(|project| project.id.clone()).collect();
+        Ok(self.jobs.waiting(&ours, now).await?)
     }
 
     /// Writes an entry, unless it is a hold or a dry run that says what the newest entry says already.

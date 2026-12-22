@@ -28,6 +28,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   was; before, none ran until the time had passed the wrong one (decision 0012).
 - What one team is waiting for, a cloud or Stripe, no longer holds up every other team. A request that cannot be served
   within ten seconds says that Weft is unavailable rather than hanging.
+- A project has at most a hundred deploys and commands waiting or running. One more is refused and says so, and a push
+  past it is skipped with an entry in the activity log (decision 0184).
 
 ### Dashboard
 ### Releases

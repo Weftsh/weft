@@ -198,8 +198,8 @@ fn hands_each_job_to_one_of_many_servers_claiming_at_once() {
             let stores = stores.clone();
             tokio::spawn(async move {
                 let server = ServerId::parse(&format!("srv_{s}")).unwrap();
-                let any = |_: &weft_domain::Job| true;
-                stores.claim(&server, Timestamp::from_millis(0), Duration::from_secs(30), &any).await.unwrap()
+                let (mine, now) = (weft_testkit::job_queue::mine(), Timestamp::from_millis(0));
+                stores.claim(&server, &mine, now, Duration::from_secs(30), &|_| true).await.unwrap()
             })
         });
         let claims: Vec<_> = claims.collect();

@@ -76,9 +76,8 @@ async fn claim_one<S: Stores>(
 ) -> Result<Option<AssignedJob>, Failure> {
     let projects: std::collections::BTreeMap<_, _> =
         state.projects().list(team).await?.into_iter().map(|p| (p.id.clone(), p)).collect();
-    let ours =
-        |job: &weft_domain::Job| projects.contains_key(job.kind.app().0) && (runs || !job.kind.is_run());
-    let claim = state.builds().claim_for(server, team, bucket, ours).await?;
+    let ids: Vec<_> = projects.keys().cloned().collect();
+    let claim = state.builds().claim_for(server, team, bucket, &ids, runs).await?;
     if claim.queued_ahead {
         state.changes.announce(Some(team)).await;
     }

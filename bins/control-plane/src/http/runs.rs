@@ -134,7 +134,7 @@ impl From<RunError> for Failure {
             RunError::Queue(JobQueueError::UnknownJob(_))
             | RunError::NoProduction { .. }
             | RunError::Unknown(_) => ErrorCode::NotFound,
-            RunError::Queue(JobQueueError::Lease(_))
+            RunError::Queue(JobQueueError::Lease(_) | JobQueueError::Full(_))
             | RunError::NotReady { .. }
             | RunError::NotPlaced { .. } => ErrorCode::Conflict,
             RunError::Queue(JobQueueError::Unavailable(_)) | RunError::Servers(_) => ErrorCode::Unavailable,

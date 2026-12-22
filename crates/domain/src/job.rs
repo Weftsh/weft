@@ -71,6 +71,10 @@ pub const RAN_TOO_LONG: &str = "the job ran longer than its time limit";
 /// How long a rebuild that gave up waits before it is asked for again: a round of the clock.
 pub const REBUILD_ROUND: Duration = Duration::from_secs(600);
 
+/// The most deploys and runs of one project that wait for a server, or run, at once. One more is refused until one of
+/// them has ended, so a team whose servers are away never queues without end on a control plane it shares.
+pub const MOST_WAITING_JOBS: usize = 100;
+
 impl Rebuild {
     /// The round of the clock `now` falls in.
     pub fn round_at(now: Timestamp) -> u64 {
@@ -137,6 +141,12 @@ impl JobKind {
             Self::Build { .. } => "build",
             Self::Run { .. } => "run",
         }
+    }
+
+    /// Whether a person, a program or a push asked for the job, and so may ask for any number
+    /// (`MOST_WAITING_JOBS`): a deploy or a run. A rebuild or a prebuild is Weft's own, one for what needs it.
+    pub const fn is_asked_for(&self) -> bool {
+        self.is_deploy() || self.is_run()
     }
 
     pub const fn is_run(&self) -> bool {
