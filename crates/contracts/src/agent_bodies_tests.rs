@@ -5,7 +5,9 @@
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use weft_domain::{Cron, DiskWrites, MinuteTotals, Running, ScreenshotToken, Site, SmokeTest, Worker};
+use weft_domain::{
+    Cron, DiskWrites, MinuteTotals, Running, SaidTls, ScreenshotToken, ServerTls, Site, SmokeTest, Worker,
+};
 
 use super::*;
 use crate::*;
@@ -92,6 +94,26 @@ fn hygiene() -> HygieneReport {
     HygieneReport { server: "srv_a".into(), hygiene }
 }
 
+/// A host in each state, each with all that state says.
+fn certificates() -> ServerTls {
+    let host = |host: &str, state: &str| SaidTls {
+        host: host.into(),
+        state: state.into(),
+        detail: Some("no".into()),
+        retry_at: Some(1),
+        ..SaidTls::default()
+    };
+    ServerTls::held([
+        SaidTls { not_after: Some(1), detail: None, retry_at: None, ..host("a.example.com", "active") },
+        SaidTls { failures: Some(1), ..host("b.example.com", "refused") },
+        SaidTls {
+            observed: vec!["203.0.113.7".into()],
+            expected: vec!["203.0.113.8".into()],
+            ..host("c.example.com", "waiting_dns")
+        },
+    ])
+}
+
 fn bodies() -> Vec<Body> {
     let id = || ("prj_1".into(), "rev_1".into());
     let (project, revision) = id();
@@ -108,16 +130,6 @@ fn bodies() -> Vec<Body> {
         state: "running".into(),
         last_visit: Some(1),
         freeze_after_seconds: Some(1),
-    };
-    let host = TlsHostStatus {
-        host: "shop.example.com".into(),
-        state: "refused".into(),
-        detail: Some("no".into()),
-        not_after: Some(1),
-        failures: Some(1),
-        retry_at: Some(1),
-        observed: vec!["203.0.113.7".into()],
-        expected: vec!["203.0.113.8".into()],
     };
     let (project, revision) = id();
     let screenshot = ScreenshotToken::parse(&"0f".repeat(16)).ok();
@@ -154,7 +166,7 @@ fn bodies() -> Vec<Body> {
         body(HYGIENE_ROUTE, hygiene()),
         body(
             app_states::APPS_ROUTE,
-            AppsReport { server: "srv_a".into(), apps: vec![app].into(), tls: vec![host].into() },
+            AppsReport { server: "srv_a".into(), apps: vec![app].into(), tls: certificates() },
         ),
         body(post("/v1/agent/smoke-tests"), smoke),
         body(challenges::KEEP_ROUTE, challenge()),
@@ -231,7 +243,7 @@ fn a_report_that_says_too_much_is_cut_and_not_refused() {
     said["detail"] = json!("x".repeat(100_000));
     said["warnings"] = json!(vec!["regions: ignored"; 10_000]);
     let read: Report = serde_json::from_value(said).unwrap();
-    assert_eq!(read.detail.map(|why| why.len()), Some(4_096));
+    assert_eq!(read.detail.map(|why| why.len()), Some(8_192));
     assert_eq!(read.warnings.len(), agent::MOST_NAMED);
-    assert_eq!(read.server, "srv_a");
+    assert_eq!(read.server.as_str(), "srv_a");
 }

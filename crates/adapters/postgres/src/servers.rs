@@ -143,6 +143,15 @@ impl ServerStore for PgStores {
         Ok(standing.as_deref() == Some(Standing::Retired.as_str()))
     }
 
+    async fn team_of(&self, server: &ServerId) -> Result<Option<TeamId>, ServerStoreError> {
+        let team: Option<String> = sqlx::query_scalar("SELECT team FROM servers WHERE id = $1")
+            .bind(server.as_str())
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(unavailable)?;
+        team.map(|team| TeamId::parse(&team).map_err(|e| unavailable(corrupt("servers", e)))).transpose()
+    }
+
     async fn connect(&self, connection: ServerConnection) -> Result<(), ServerStoreError> {
         sqlx::query(concat!(
             "INSERT INTO server_connections (",

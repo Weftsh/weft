@@ -1,8 +1,10 @@
-//! How much an agent may say: every text and list in the body of a route in `AGENT_ROUTES` is one of these, so no
+//! How much an agent may say: every text and list in the body of a route in `AGENT_ROUTES` is held as it is read, so no
 //! server fills the store, nor has the control plane ask it a question for each of a million made-up names. A test
-//! holds every body to it (`agent_bodies_tests`). Text too long is cut (`Text`, `weft_domain::text`) and a list too long
-//! read as far as it goes (`First`), rather than refuse all that came with it: the agent may be of another release than
-//! this control plane. Only a list its sender splits (`Batch`) is refused when it is too long.
+//! holds every body to it (`agent_bodies_tests`). An id, a word or a line is a `weft_domain::OneLine`; text that keeps
+//! its lines is read by `weft_domain::cut_to`, or is a `Text` where its room is counted in bytes; and the lists are here.
+//! Text too long is cut and a list too long read as far as it goes (`First`), rather than refuse all that came with it:
+//! the agent may be of another release than this control plane. Only a list its sender splits (`Batch`) is refused when
+//! it is too long.
 
 use std::fmt;
 use std::marker::PhantomData;
@@ -10,16 +12,13 @@ use std::ops::Deref;
 
 use serde::de::{Error, IgnoredAny, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
+use weft_domain::OneLine;
 pub use weft_domain::Text;
 
 /// An id or a digest: longer than any of Weft's (64 characters, `weft_domain::ids`), so one cut here names nothing.
-pub type Name = Text<160>;
+pub type Name = OneLine<160>;
 /// A host name: longer than DNS allows one to be.
-pub type Host = Text<300>;
-/// A word of a few: a state, a version.
-pub type Word = Text<64>;
-/// Why something is as it is, for a person to read.
-pub type Why = Text<4_096>;
+pub type Host = OneLine<300>;
 /// The longest line of a log kept, in bytes; longer ones are cut.
 pub const LONGEST_LINE: usize = 4_096;
 /// The most entries of a batch one call carries.
@@ -113,14 +112,6 @@ impl<'de, T: Deserialize<'de>, const MOST: usize, const CUT: bool> Deserialize<'
     }
 }
 
-/// Hosts' TLS standings as an agent says them, each held as it is kept.
-pub(crate) fn tls<'de, D: Deserializer<'de>, const MOST: usize>(
-    from: D,
-) -> Result<First<crate::TlsHostStatus, MOST>, D::Error> {
-    let said = First::<crate::TlsHostStatus, MOST>::deserialize(from)?;
-    Ok(List(said.into_iter().map(crate::TlsHostStatus::bounded).collect()))
-}
-
 /// `running` as an agent says it, held as a deployment keeps it.
 pub(crate) fn running<'de, D: Deserializer<'de>>(from: D) -> Result<Option<weft_domain::Running>, D::Error> {
     Ok(Option::<weft_domain::Running>::deserialize(from)?.map(weft_domain::Running::bounded))
@@ -129,16 +120,6 @@ pub(crate) fn running<'de, D: Deserializer<'de>>(from: D) -> Result<Option<weft_
 /// A smoke test as an agent says it, held as a deployment keeps it.
 pub(crate) fn smoke<'de, D: Deserializer<'de>>(from: D) -> Result<weft_domain::SmokeTest, D::Error> {
     weft_domain::SmokeTest::deserialize(from).map(weft_domain::SmokeTest::bounded)
-}
-
-/// What an app wrote to its disk as an agent says it, held as it is measured.
-pub(crate) fn writes<'de, D: Deserializer<'de>>(from: D) -> Result<weft_domain::DiskWrites, D::Error> {
-    weft_domain::DiskWrites::deserialize(from).map(weft_domain::DiskWrites::bounded)
-}
-
-/// A server's hygiene report as its agent says it, held as it is kept.
-pub(crate) fn hygiene<'de, D: Deserializer<'de>>(from: D) -> Result<crate::HygienePayload, D::Error> {
-    crate::HygienePayload::deserialize(from).map(crate::HygienePayload::bounded)
 }
 
 #[cfg(test)]
@@ -160,8 +141,8 @@ mod tests {
 
     #[test]
     fn a_list_read_as_far_as_it_goes_keeps_its_first_and_reads_over_the_rest() {
-        let read: First<Text<3>, 2> = serde_json::from_str(r#"["one", "two", "three", "four"]"#).unwrap();
-        assert_eq!(read, First::from(vec![Text::from("one"), Text::from("two")]));
+        let read: First<OneLine<3>, 2> = serde_json::from_str(r#"["one", "two", "three", "four"]"#).unwrap();
+        assert_eq!(read, First::from(vec![OneLine::from("one"), OneLine::from("two")]));
         assert_eq!(First::<_, 2>::from(vec![1, 2, 3]).to_vec(), [1, 2]);
     }
 }

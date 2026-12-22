@@ -15,8 +15,10 @@ pub const ACCESS_PROCESS: &str = "access";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentLogLine {
     pub project: String,
+    #[serde(deserialize_with = "weft_domain::cut_to::<200, _, _>")]
     pub revision: String,
     /// The process that printed it: `web`, `worker`.
+    #[serde(deserialize_with = "weft_domain::cut_to::<200, _, _>")]
     pub process: String,
     /// Milliseconds since the Unix epoch.
     pub at: u64,

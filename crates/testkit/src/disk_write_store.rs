@@ -1,6 +1,6 @@
 //! The `DiskWriteStore` contract: `weft_testkit::disk_write_store_contract!((store, guard))`.
 
-use weft_domain::{DiskWrites, ProjectId};
+use weft_domain::{DiskWrites, OneLine, ProjectId};
 use weft_ports::DiskWriteStore;
 
 fn project(id: &str) -> ProjectId {
@@ -75,12 +75,12 @@ pub async fn keeps_projects_apart(store: &impl DiskWriteStore) {
     assert!(store.read(&blog, 0).await.unwrap().is_empty());
 }
 
-/// A folder's name is whatever the app gave it.
+/// A folder's name is whatever the app gave it, as the wire reads it.
 pub async fn takes_text_whatever_a_program_put_in_it(store: &impl DiskWriteStore) {
     let shop = project("prj_shop");
-    let measured = vec![("rev_1".to_owned(), wrote(1, 10, crate::HOSTILE))];
-    store.record(&shop, "srv_a", measured, NOW).await.unwrap();
-    assert_eq!(store.read(&shop, NOW).await.unwrap()["rev_1"], wrote(1, 10, crate::HOSTILE));
+    let writes = wrote(1, 10, &OneLine::<512>::from(crate::HOSTILE));
+    store.record(&shop, "srv_a", vec![("rev_1".to_owned(), writes.clone())], NOW).await.unwrap();
+    assert_eq!(store.read(&shop, NOW).await.unwrap()["rev_1"], writes);
 }
 
 #[macro_export]

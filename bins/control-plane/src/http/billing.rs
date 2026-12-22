@@ -113,6 +113,7 @@ fn off() -> Failure {
 }
 
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct CheckoutRequest {
     #[serde(default)]
     promo_code: Option<String>,
@@ -123,13 +124,13 @@ pub(super) async fn checkout<S: Stores>(
     Team(team): Team,
     body: Bytes,
 ) -> Result<Json<CheckoutLink>, Failure> {
-    let plan = state.plan().ok_or_else(off)?;
     let request: CheckoutRequest = if body.is_empty() {
         CheckoutRequest::default()
     } else {
         serde_json::from_slice(&body)
             .map_err(|e| Failure::new(ErrorCode::InvalidInput, format!("invalid checkout request: {e}")))?
     };
+    let plan = state.plan().ok_or_else(off)?;
     let link = match plan.checkout(&team, request.promo_code.as_deref()).await? {
         Checkout::Pay(url) => CheckoutLink { url: Some(url), on: false },
         Checkout::On => {

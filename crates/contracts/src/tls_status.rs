@@ -2,7 +2,7 @@
 //! the control plane, and what diagnose and domain status show.
 
 use serde::{Deserialize, Serialize};
-use weft_domain::kept;
+use weft_domain::{HostTls, SaidTls};
 
 /// One host's TLS/ACME standing, as the router last said.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
@@ -30,49 +30,33 @@ pub struct TlsHostStatus {
     pub expected: Vec<String>,
 }
 
-impl TlsHostStatus {
-    /// Held to what is kept of a server's word: a host as long as DNS allows, a few lines of why, and the addresses a
-    /// name has.
-    #[must_use]
-    pub fn bounded(self) -> Self {
-        let addresses = |all: Vec<String>| all.iter().take(32).map(|address| kept(address, 64)).collect();
+impl From<TlsHostStatus> for SaidTls {
+    fn from(said: TlsHostStatus) -> Self {
         Self {
-            host: kept(&self.host, 300),
-            state: kept(&self.state, 64),
-            detail: self.detail.map(|why| kept(&why, 2_000)),
-            observed: addresses(self.observed),
-            expected: addresses(self.expected),
-            ..self
+            host: said.host,
+            state: said.state,
+            detail: said.detail,
+            not_after: said.not_after,
+            failures: said.failures,
+            retry_at: said.retry_at,
+            observed: said.observed,
+            expected: said.expected,
         }
     }
 }
 
-impl From<TlsHostStatus> for weft_domain::HostTls {
-    fn from(status: TlsHostStatus) -> Self {
+impl From<HostTls> for TlsHostStatus {
+    fn from(host: HostTls) -> Self {
+        let said = SaidTls::from(host);
         Self {
-            host: status.host,
-            state: status.state,
-            detail: status.detail,
-            not_after: status.not_after,
-            failures: status.failures,
-            retry_at: status.retry_at,
-            observed: status.observed,
-            expected: status.expected,
-        }
-    }
-}
-
-impl From<weft_domain::HostTls> for TlsHostStatus {
-    fn from(status: weft_domain::HostTls) -> Self {
-        Self {
-            host: status.host,
-            state: status.state,
-            detail: status.detail,
-            not_after: status.not_after,
-            failures: status.failures,
-            retry_at: status.retry_at,
-            observed: status.observed,
-            expected: status.expected,
+            host: said.host,
+            state: said.state,
+            detail: said.detail,
+            not_after: said.not_after,
+            failures: said.failures,
+            retry_at: said.retry_at,
+            observed: said.observed,
+            expected: said.expected,
         }
     }
 }

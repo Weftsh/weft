@@ -78,6 +78,7 @@ pub mod upload_store;
 pub mod uptime_probe;
 pub mod uptime_store;
 pub mod url_reputation;
+pub mod webhook_store;
 
 pub use hostile::{HOSTILE, HOSTILE_KEPT};
 pub use local_ports::{free_port, free_ports};

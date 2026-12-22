@@ -8,7 +8,7 @@
 use std::path::Path;
 
 /// What a dashboard page may not contain, and what to use instead.
-const DASHBOARD_FORBIDDEN: [(&str, &str); 9] = [
+const DASHBOARD_FORBIDDEN: [(&str, &str); 10] = [
     ("<button", "use `Button` from @weft/ui"),
     ("<input", "use `TextField` (or another control) from @weft/ui"),
     ("<select", "use a control from @weft/ui"),
@@ -19,6 +19,11 @@ const DASHBOARD_FORBIDDEN: [(&str, &str); 9] = [
     (
         ".toISOString(",
         "use `iso` from when.ts: toISOString throws for a time no Date holds, and the page draws nothing",
+    ),
+    (
+        "decodeURIComponent(",
+        "read it with `decoded` from @weft/sdk: the browser's own throws on what is no encoding, and takes the page \
+         with it",
     ),
     ("@ui-sdk/", "import controls from @weft/ui, which alone wraps the UI SDK"),
 ];
@@ -48,7 +53,7 @@ pub(crate) fn violations(root: &Path, files: &[String]) -> Vec<String> {
         for (number, line) in text.lines().enumerate() {
             let code = without_comment(line);
             // Outside the dashboard's pages, only the UI SDK's import is refused (the last rule).
-            let rules = if page { &DASHBOARD_FORBIDDEN[..] } else { &DASHBOARD_FORBIDDEN[8..] };
+            let rules = if page { &DASHBOARD_FORBIDDEN[..] } else { &DASHBOARD_FORBIDDEN[9..] };
             let refused =
                 |needle: &str| !(file == WHEN && needle == ".toISOString(") && appears(code, needle);
             for (needle, instead) in rules.iter().filter(|(needle, _)| refused(needle)) {
@@ -156,6 +161,17 @@ mod tests {
         assert_eq!(at("web/dashboard/src/team-page.tsx:1:"), 1, "{found:?}");
         assert_eq!(at("web/dashboard/src/preload.ts:1:"), 1, "{found:?}");
         assert_eq!(found.len(), 4, "{found:?}");
+    }
+
+    #[test]
+    fn refuses_decoding_that_throws_as_the_activity_page_did() {
+        let found = scan(&[
+            ("web/dashboard/src/f.ts", "if (placeholder) found[placeholder] = decodeURIComponent(value);\n"),
+            ("web/dashboard/src/g.ts", "if (placeholder) found[placeholder] = decoded(value);\n"),
+            ("web/sdk/src/decoded.ts", "return decodeURIComponent(text);\n"),
+        ]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with("web/dashboard/src/f.ts:1: `decodeURIComponent(`"), "{found:?}");
     }
 
     #[test]

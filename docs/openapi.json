@@ -1409,8 +1409,22 @@
               "null"
             ]
           },
+          "removed_from": {
+            "description": "The environments whose value was taken away, as the change was for the others only.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "replaced": {
             "description": "Of those, the environments that had a value already, which the new one replaces.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "unchanged": {
+            "description": "Of the environments set, those that keep the value they had: no new one was given.",
             "items": {
               "type": "string"
             },
@@ -1729,6 +1743,7 @@
             ]
           },
           "firewall_active": {
+            "description": "Whether a firewall is configured on the server (Weft's own table, or ufw enabled), read from its files: the\nagent is not root, so it cannot see whether the rules are loaded.",
             "type": [
               "boolean",
               "null"
@@ -1758,7 +1773,11 @@
             ]
           },
           "standing": {
-            "description": "`ok`, `attention`, or `unknown`.",
+            "description": "`attention` when a check found something; `ok` only when every check it rests on was answered and answered\nwell; `unknown` when one could not be read, which `unknown` names.",
+            "type": "string"
+          },
+          "summary": {
+            "description": "The report in one line, as `weft servers list` and the dashboard say it: what needs attention, then what is\nnot known.",
             "type": "string"
           },
           "target_version": {
@@ -1776,6 +1795,13 @@
           },
           "unattended_upgrades": {
             "type": "string"
+          },
+          "unknown": {
+            "description": "The checks nobody could read on this server, each by the name of its field here: they are not known to be\ngood. Left out when there are none.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "updates_pending": {
             "format": "int32",
@@ -4842,6 +4868,207 @@
         ],
         "type": "object"
       },
+      "WebhookCreated": {
+        "description": "A subscription just created. `secret` is the plaintext `whsec_…`, shown only in this answer.",
+        "properties": {
+          "created_at": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "events": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "secret": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "url",
+          "events",
+          "enabled",
+          "created_at",
+          "updated_at",
+          "secret"
+        ],
+        "type": "object"
+      },
+      "WebhookDeleted": {
+        "description": "A subscription removed.",
+        "properties": {
+          "deleted": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "deleted"
+        ],
+        "type": "object"
+      },
+      "WebhookDeliveryView": {
+        "description": "One queued or finished delivery.",
+        "properties": {
+          "created_at": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "delivered_at": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "due": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "event": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_status_code": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "msg_id": {
+            "type": "string"
+          },
+          "status": {
+            "description": "`pending`, `delivering`, `succeeded`, `failed` or `gave_up`.",
+            "type": "string"
+          },
+          "tries": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "event",
+          "msg_id",
+          "status",
+          "tries",
+          "created_at",
+          "due"
+        ],
+        "type": "object"
+      },
+      "WebhookSecretRotated": {
+        "description": "A signing secret just replaced. The previous secret stops working.",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "secret": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "secret"
+        ],
+        "type": "object"
+      },
+      "WebhookTested": {
+        "description": "A test delivery just queued.",
+        "properties": {
+          "delivery": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "event": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "delivery",
+          "event"
+        ],
+        "type": "object"
+      },
+      "WebhookView": {
+        "description": "One subscription, with no signing secret.",
+        "properties": {
+          "created_at": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "events": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "url",
+          "events",
+          "enabled",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
       "WhoAmI": {
         "description": "Who the API took a request to be from.",
         "properties": {
@@ -6400,6 +6627,461 @@
         ],
         "x-weft-cli": "weft github repos",
         "x-weft-mcp-tool": "list_github_repositories",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      }
+    },
+    "/v1/hooks": {
+      "get": {
+        "operationId": "webhooks.list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WebhookView"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "List the team's outbound webhooks: each HTTPS address and the events it receives. The signing secret is not in this list",
+        "tags": [
+          "webhooks"
+        ],
+        "x-weft-cli": "weft webhooks",
+        "x-weft-mcp-tool": "list_webhooks",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      },
+      "post": {
+        "operationId": "webhooks.create",
+        "parameters": [
+          {
+            "description": "The same key on a retry gets the first answer back, and the write happens once",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "events": {
+                    "description": "Event types, separated by commas: deploy.started, deploy.succeeded, deploy.failed, server.offline, server.hygiene_alert, backup.completed",
+                    "type": "string"
+                  },
+                  "url": {
+                    "description": "The HTTPS address to POST events to, with no username or password and not a private or local address",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "url",
+                  "events"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookCreated"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Name an HTTPS address that receives Standard Webhooks when a deploy ends or a server goes offline. The signing secret is shown once, in this answer",
+        "tags": [
+          "webhooks"
+        ],
+        "x-weft-cli": "weft webhooks create",
+        "x-weft-mcp-tool": "create_webhook",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      }
+    },
+    "/v1/hooks/{id}": {
+      "delete": {
+        "operationId": "webhooks.delete",
+        "parameters": [
+          {
+            "description": "The webhook's id, from `weft webhooks`",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The same key on a retry gets the first answer back, and the write happens once",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookDeleted"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Remove an outbound webhook. Deliveries already queued are not sent",
+        "tags": [
+          "webhooks"
+        ],
+        "x-weft-cli": "weft webhooks delete",
+        "x-weft-mcp-tool": "delete_webhook",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      },
+      "get": {
+        "operationId": "webhooks.show",
+        "parameters": [
+          {
+            "description": "The webhook's id, from `weft webhooks`",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookView"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Show one outbound webhook. The signing secret is not in this answer",
+        "tags": [
+          "webhooks"
+        ],
+        "x-weft-cli": "weft webhooks show",
+        "x-weft-mcp-tool": "get_webhook",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      },
+      "put": {
+        "operationId": "webhooks.update",
+        "parameters": [
+          {
+            "description": "The webhook's id, from `weft webhooks`",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The same key on a retry gets the first answer back, and the write happens once",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "enabled": {
+                    "description": "Whether the webhook receives events: on or off",
+                    "type": "string"
+                  },
+                  "events": {
+                    "description": "Event types, separated by commas, replacing the ones it receives",
+                    "type": "string"
+                  },
+                  "url": {
+                    "description": "The HTTPS address to POST events to, with no username or password and not a private or local address",
+                    "type": "string"
+                  }
+                },
+                "required": [],
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookView"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Change an outbound webhook's address, the events it receives, or whether it is on. A field left out stays as it is",
+        "tags": [
+          "webhooks"
+        ],
+        "x-weft-cli": "weft webhooks update",
+        "x-weft-mcp-tool": "update_webhook",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      }
+    },
+    "/v1/hooks/{id}/deliveries": {
+      "get": {
+        "operationId": "webhooks.deliveries",
+        "parameters": [
+          {
+            "description": "The webhook's id, from `weft webhooks`",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WebhookDeliveryView"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "List an outbound webhook's recent deliveries, newest first: the event, whether it was sent, and the last error",
+        "tags": [
+          "webhooks"
+        ],
+        "x-weft-cli": "weft webhooks deliveries",
+        "x-weft-mcp-tool": "list_webhook_deliveries",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      }
+    },
+    "/v1/hooks/{id}/rotate": {
+      "post": {
+        "operationId": "webhooks.rotate",
+        "parameters": [
+          {
+            "description": "The webhook's id, from `weft webhooks`",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The same key on a retry gets the first answer back, and the write happens once",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookSecretRotated"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Replace an outbound webhook's signing secret. The new secret is shown once, and the previous one stops working",
+        "tags": [
+          "webhooks"
+        ],
+        "x-weft-cli": "weft webhooks rotate",
+        "x-weft-mcp-tool": "rotate_webhook_secret",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      }
+    },
+    "/v1/hooks/{id}/test": {
+      "post": {
+        "operationId": "webhooks.test",
+        "parameters": [
+          {
+            "description": "The webhook's id, from `weft webhooks`",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The same key on a retry gets the first answer back, and the write happens once",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "event": {
+                    "description": "The event to send; deploy.succeeded when left out",
+                    "type": "string"
+                  }
+                },
+                "required": [],
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookTested"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Queue a test delivery to an outbound webhook. It is deploy.succeeded when no event is named",
+        "tags": [
+          "webhooks"
+        ],
+        "x-weft-cli": "weft webhooks test",
+        "x-weft-mcp-tool": "test_webhook",
         "x-weft-token": "a person's or the operator's; never an agent token"
       }
     },
@@ -9567,7 +10249,7 @@
         ],
         "x-weft-cli": "weft env copy-from",
         "x-weft-mcp-tool": "copy_env_from",
-        "x-weft-token": "one that reaches the project; production's when it sets production"
+        "x-weft-token": "one that reaches the project; production's for production's values"
       }
     },
     "/v1/projects/{name}/env/export": {
@@ -9827,8 +10509,12 @@
                     "description": "Change the variable only: what runs keeps its values until its next deploy",
                     "type": "boolean"
                   },
+                  "only": {
+                    "description": "Take the value away from every environment not named",
+                    "type": "boolean"
+                  },
                   "value": {
-                    "description": "The value, kept encrypted; empty keeps the sealed value when editing scopes",
+                    "description": "The value, kept encrypted; empty, each environment named keeps the one it has",
                     "type": "string"
                   }
                 },

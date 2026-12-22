@@ -11,7 +11,6 @@ use crate::bounded::{Batch, Name};
 pub struct AppDiskWrites {
     pub project: Name,
     pub revision: Name,
-    #[serde(deserialize_with = "crate::bounded::writes")]
     pub writes: DiskWrites,
 }
 

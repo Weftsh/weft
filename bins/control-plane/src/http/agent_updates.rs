@@ -33,8 +33,7 @@ pub(super) async fn update_for<S: Stores>(
     hello: &AgentHello,
 ) -> Option<Update> {
     let runs = hello.version.as_deref()?;
-    let why: Option<String> =
-        hello.went_back.as_ref().map(|w| weft_domain::kept_chars(&w.why, LONGEST_REASON));
+    let why: Option<String> = hello.went_back.as_ref().map(|w| w.why.chars().take(LONGEST_REASON).collect());
     let went_back = hello.went_back.as_ref().zip(why.as_deref()).map(|(w, why)| (w.version.as_str(), why));
     let unanswered = hello.went_back.as_ref().is_some_and(|w| w.unanswered);
     let calling = Calling { server, team, runs, updates_itself: hello.updates_itself, went_back, unanswered };

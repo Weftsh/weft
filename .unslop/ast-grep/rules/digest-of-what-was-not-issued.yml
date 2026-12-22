@@ -1,0 +1,21 @@
+id: digest-of-what-was-not-issued
+language: Rust
+severity: error
+message: A plain digest is taken of something that is no token Weft issued
+note: |
+  `Tokens::digest` is a plain SHA-256. That keeps a token, which holds 128 random bits or more, and nothing else: a
+  digest of a request, a password or a value someone chose is found by guessing, by anyone with a copy of the store
+  (decision 0031, changed 21 December 2026). Anything else that is kept to be compared later is signed by a
+  `MessageAuth` whose key is derived from the secret key, as idempotency keys' fingerprints are. A digest that is not
+  kept takes `// ast-grep-ignore: digest-of-what-was-not-issued` on the line before, with why.
+files:
+  - bins/control-plane/src/**/*.rs
+  - crates/application/src/**/*.rs
+ignores:
+  - '**/*_tests.rs'
+rule:
+  pattern: $OWNER.tokens.digest($WHAT)
+constraints:
+  WHAT:
+    not:
+      regex: ^&?token$

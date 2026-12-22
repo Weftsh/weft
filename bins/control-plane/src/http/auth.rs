@@ -13,6 +13,11 @@ use super::cookies::{self, SESSION};
 use super::{Failure, Team, same};
 use crate::state::{AppState, Stores};
 
+/// Marks a request a browser's session asks, in its extensions: a secret no session is given is refused it further in
+/// (`weft_contracts::secrets`).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct BySession;
+
 /// The operator's token, the personal token of someone still on its team, an agent token that has not run
 /// out (held to its scope further in), or the session of a browser signed in as a member. A bearer token wins
 /// over a cookie.
@@ -24,7 +29,11 @@ pub(super) async fn require_token<S: Stores>(
     let found = match bearer(request.headers()) {
         Some(token) => by_token(&state, token).await,
         None => match cookies::read(request.headers(), SESSION, &state.public_url) {
-            Some(session) => by_session(&state, request.method(), request.headers(), session).await,
+            Some(session) => {
+                let found = by_session(&state, request.method(), request.headers(), session).await;
+                request.extensions_mut().insert(BySession);
+                found
+            }
             None => Err(unauthorized()),
         },
     };

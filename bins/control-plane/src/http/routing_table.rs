@@ -45,8 +45,10 @@ pub(super) async fn routes<S: Stores>(
 /// The table as it is sent, and its `ETag`: a SHA-256 of those bytes, quoted.
 pub(super) fn tagged<S: Stores>(state: &AppState<S>, table: &RoutingTable) -> (Vec<u8>, String) {
     let body = serde_json::to_vec(table).unwrap_or_default();
-    let etag = format!("\"{}\"", state.tokens.digest(&String::from_utf8_lossy(&body)));
-    (body, etag)
+    // Not kept: whoever is sent the digest was sent the table.
+    // ast-grep-ignore: digest-of-what-was-not-issued
+    let digest = state.tokens.digest(&String::from_utf8_lossy(&body));
+    (body, format!("\"{digest}\""))
 }
 
 /// Production for every project, on its own host and every custom domain, and the newest ready build of

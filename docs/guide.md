@@ -7,7 +7,7 @@ it.
 
 ## Install the CLI
 
-The `weft` command installs from a release on Linux or macOS, x86-64 or arm64, checked against the release's
+The `weft` command installs from a release on Linux (x86-64 or arm64) or Apple Silicon macOS, checked against the release's
 `SHA256SUMS` and put in `/usr/local/bin`, or `~/.local/bin` (decision 0060):
 
 ```sh
@@ -485,9 +485,14 @@ and given to builds and apps (decision 0006):
 ```sh
 weft env set hello DATABASE_URL postgres://...     # or pipe the value in, out of shell history
 weft env set hello DATABASE_URL x --dry-run        # what it would replace and deploy again; nothing changes
+weft env set hello DATABASE_URL "" --environment production --only   # keep production's value, remove previews'
 weft env list hello                                # names and environments, never values
 weft env pull hello --environment preview > .env
 ```
+
+With an empty value, each environment named keeps the value it has, and one that has none takes the other's (a token held
+to previews is refused production's). `--only` takes the variable away from the environment not named, as unticking it
+in the dashboard's Edit does.
 
 A deploy keeps the values it was built with, so `env set` and `env unset` deploy again what each environment they
 touch runs, at the same commit (decision 0109): production, and the preview of each branch deployed in the last 14
@@ -584,10 +589,21 @@ The app is told who opened it (decision 0059). A request the router let in by Gi
 EdDSA by a key of the server's own; every app process is given its public half as a JWK in `WEFT_IDENTITY_KEY`, so
 with `jose`: `jwtVerify(header, await importJWK(JSON.parse(process.env.WEFT_IDENTITY_KEY)), { issuer: "weft",
 audience: host })`. A share link, a bypass token or a production that asks nobody names nobody, and the header a
-visitor sends is dropped on every request, so the one an app reads is its server's or none. Who was let in and who
-was not is in the project's logs from the process `access`, a line a minute for each person or credential and address
-(`allowed octocat (GitHub) from 203.0.113.9 at feature-login--shop.preview.weft.sh: 14 requests`), and never a path:
-`weft logs shop`, its MCP tool and the dashboard show them with the app's own lines.
+visitor sends is dropped on every request, so the one an app reads is its server's or none. In a build that leaves
+`.vercel/output`, its functions are told, its middleware is not, and a prerendered page, kept for everyone, only
+where its `allowHeader` lists `x-weft-identity`. Who was let in and who was not is in the project's logs from the
+process `access`, a line a minute for each person or credential and address (`allowed octocat (GitHub) from
+203.0.113.9 at feature-login--shop.preview.weft.sh: 14 requests`), and never a path: `weft logs shop`, its MCP tool
+and the dashboard show them with the app's own lines.
+
+What else a request says of its visitor is the router's word too. The address that asked is in `x-forwarded-for`,
+`x-real-ip` and `x-vercel-forwarded-for`, the host, scheme and port in `x-forwarded-host`, `x-forwarded-proto` and
+`x-forwarded-port`, each in place of whatever the visitor wrote there. Headers only a platform or a proxy would say
+reach your app from nobody else: Vercel's (`x-vercel-ip-country` and the rest, which Weft does not set, as it does not
+know where an address is), Next.js's own `x-middleware-*`, `forwarded`, any other `x-forwarded-*` unless a proxy the
+server trusts sent it (`WEFT_TRUSTED_PROXIES`), and Cloudflare's `cf-*` unless Cloudflare did. Nor does a build's route
+or middleware ever see a bypass token, a share link or a visitor's sign-in. A connection switches to a WebSocket and to
+no other protocol, and a request that names no host, or two, is refused with a 400.
 
 ## Freezing idle apps
 
@@ -821,7 +837,8 @@ it answering again.
 
 A browser signed in with GitHub uses the API with its session, as the dashboard does (decision 0042): a member's
 session acts for their team, a change it asks for must come from the control plane's own pages (another site's
-is refused with 403), and `POST /v1/auth/sign-out` ends it everywhere. Point `WEFT_DASHBOARD_DIR` at the
+is refused with 403), it is not given variables' values (`weft env pull` reads them, with a token), and
+`POST /v1/auth/sign-out` ends it everywhere. Point `WEFT_DASHBOARD_DIR` at the
 dashboard's built files (`pnpm --dir web/dashboard build` makes `web/dashboard/out`) and the control plane serves
 them at every path the API does not answer: a member signs in with GitHub and sees and makes their team's
 projects, through the same operations as the CLI and MCP. Someone signed in but on no team is told who can add
@@ -833,7 +850,7 @@ prints it once (`--reach production`, `--days 7`). With it the agent can deploy 
 variables and make preview bypass tokens; deploying the production branch, rolling back or touching another
 project is refused with exit code 4. `weft tokens list` shows what each token reaches and until when, `weft
 tokens revoke <id>` stops one at once, and `weft activity` names the agent token behind every change, and behind
-every request refused, with why (once a minute for each token and operation; decision 0190).
+every request refused, with why (once a minute for each token and operation, five in all; decision 0190).
 
 Any write can be sent again safely with an idempotency key (decision 0031): `weft deploy shop --idempotency-key
 deploy-42` run twice deploys once and answers the same both times; MCP tools take `idempotency_key`, and the API

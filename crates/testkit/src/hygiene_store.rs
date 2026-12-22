@@ -78,7 +78,7 @@ pub async fn keeps_teams_apart(store: &impl HygieneStore) {
 
 pub async fn takes_text_whatever_a_program_put_in_it(store: &impl HygieneStore) {
     let mut word = said("srv_a", NOW, None);
-    word.runtime_version = Some(crate::HOSTILE.to_owned());
+    word.runtime_version = Some(crate::HOSTILE.into());
     store.record(&team("team_a"), word).await.unwrap();
     assert_eq!(store.read(&team("team_a"), NOW).await.unwrap().len(), 1);
 }

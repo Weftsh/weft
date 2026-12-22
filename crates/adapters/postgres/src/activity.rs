@@ -45,6 +45,25 @@ impl ActivityStore for PgStores {
         entries(rows)
     }
 
+    async fn recent_done_and_not(
+        &self,
+        team: &TeamId,
+        limit: usize,
+    ) -> Result<Vec<Activity>, ActivityStoreError> {
+        let rows: Vec<Row> = sqlx::query_as(
+            "SELECT team, at, by_whom, what, why, done FROM ( \
+             (SELECT * FROM activity WHERE team = $1 AND done ORDER BY seq DESC LIMIT $2) UNION ALL \
+             (SELECT * FROM activity WHERE team = $1 AND NOT done ORDER BY seq DESC LIMIT $2)) AS both_kinds \
+             ORDER BY seq DESC",
+        )
+        .bind(team.as_str())
+        .bind(i64::try_from(limit).unwrap_or(i64::MAX))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        entries(rows)
+    }
+
     async fn recent(&self, team: &TeamId, limit: usize) -> Result<Vec<Activity>, ActivityStoreError> {
         let rows: Vec<Row> = sqlx::query_as(
             "SELECT team, at, by_whom, what, why, done FROM activity WHERE team = $1 ORDER BY seq DESC LIMIT $2",

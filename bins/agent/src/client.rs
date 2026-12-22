@@ -6,6 +6,7 @@ use weft_contracts::{
     AgentHello, AgentMinute, AgentStorage, ApiError, Batch, Claimed, Deliveries, DeliveryClaim,
     DeliveryReport, ErrorCode, LogBatch, MetricBatch, MissingBuild, Report, RoutingTable, SentLine, WentBack,
 };
+use weft_domain::{SaidTls, ServerTls};
 
 #[derive(Clone)]
 pub(crate) struct Client {
@@ -146,7 +147,7 @@ impl Client {
             // what its own replicas cannot serve yet (decision 0178).
             spreads: true,
             plain_processes: self.plain_processes,
-            router_key: self.router_key.as_deref().map(Into::into),
+            router_key: self.router_key.clone(),
             bucket_away: self.bucket.away().map(Into::into),
         }
     }
@@ -186,7 +187,7 @@ impl Client {
         let report = Report {
             server: self.server.as_str().into(),
             succeeded: outcome.is_ok() && skipped.is_none(),
-            detail: outcome.as_ref().err().or(skipped.as_ref()).map(Into::into),
+            detail: outcome.as_ref().err().or(skipped.as_ref()).cloned(),
             warnings: warnings.into_iter().map(Into::into).collect::<Vec<_>>().into(),
             commit: commit.map(Into::into),
             commit_message: commit_message.map(Into::into),
@@ -257,7 +258,7 @@ impl Client {
         let report = weft_contracts::AppsReport {
             server: self.server.as_str().into(),
             apps: apps.into(),
-            tls: tls.into(),
+            tls: ServerTls::held(tls.into_iter().map(SaidTls::from)),
         };
         let _: serde_json::Value = self.post(weft_contracts::APPS_ROUTE.1, &report)?;
         Ok(())

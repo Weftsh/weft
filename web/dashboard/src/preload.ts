@@ -21,6 +21,7 @@ import {
   TeamStorage,
   Tokens,
   Variables,
+  Webhooks,
 } from "./tab-code.ts";
 import { metricsRead } from "./metrics-periods.ts";
 import { preload } from "./use-operation.ts";
@@ -75,6 +76,15 @@ function team({ teamTab }: Asked): void {
       preload("projects.list", {});
       Tokens.preload();
       break;
+    case "webhooks":
+      preload("webhooks.list", {});
+      Webhooks.preload();
+      break;
+    case "alerts":
+    case "plan":
+    case "referrals":
+      // The team page loads these, and only where the control plane mails or bills.
+      break;
     case "activity":
       preload("activity.list", {});
       Activity.preload();
@@ -83,6 +93,10 @@ function team({ teamTab }: Asked): void {
       preload("storage.show", {});
       TeamStorage.preload();
       break;
+    default: {
+      const unreachable: never = teamTab;
+      return unreachable;
+    }
   }
 }
 
@@ -108,6 +122,7 @@ export function tabsOf(url: URL): void {
   } else if (url.pathname === "/team/") {
     Members.preload();
     Tokens.preload();
+    Webhooks.preload();
     Activity.preload();
   }
 }

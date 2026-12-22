@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use weft_domain::Member;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AddMember {
     /// A GitHub login.
     pub login: String,

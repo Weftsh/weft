@@ -8,7 +8,7 @@ use weft_adapter_ssh::SshShell;
 use weft_application::BuildPolicy;
 use weft_contracts::Domains;
 use weft_domain::CloudKind;
-use weft_ports::{Clock, Ids, MessageAuth, Sealer, Signer, SshKeys, Tokens};
+use weft_ports::{Clock, Ids, MessageAuth, Sealer, Signer, SshKeys, Tokens, WebhookSigner};
 
 use crate::cloud::Cloud;
 use crate::config::Config;
@@ -66,10 +66,18 @@ pub struct AppState<S: Stores> {
     pub referrals: Arc<S::Referrals>,
     /// Server Hygiene & Patch Status (decision 0212).
     pub hygiene: Arc<S::Hygiene>,
+    /// Outbound Standard Webhooks (decision 0209).
+    pub webhooks: Arc<S::Webhooks>,
+    /// POSTs signed deliveries to public addresses only.
+    pub(crate) webhook_poster: Arc<dyn crate::hooks::PostWebhook>,
+    /// Signs those deliveries (`whsec_` secrets).
+    pub(crate) webhook_signer: Arc<dyn WebhookSigner>,
     /// What a hosted control plane holds back (decision 0088): nothing, self-hosted.
     pub abuse: crate::config::AbuseSettings,
     /// When each caller, team and server may next call the API (decision 0184): this control plane's own count.
     pub(crate) api_counts: Arc<crate::api_limits::ApiCounts>,
+    /// What each caller, team and visitor has had it do this minute, beside its calls (`crate::quotas`).
+    pub(crate) quotas: Arc<crate::quotas::Quotas>,
     /// Which callers' refusals of which operations went into the activity log in the last minute (decision 0190).
     pub(crate) refusals_written: Arc<crate::api_limits::ApiCounts>,
     /// Stripe and its settings, when the operator bills (decision 0087); `None` charges, asks for and refuses nothing.
@@ -133,6 +141,8 @@ pub struct AppState<S: Stores> {
     pub app_keys: Arc<dyn MessageAuth>,
     /// Signs the record a team publishes to prove a custom domain is its own (decision 0182).
     pub domain_proofs: Arc<dyn MessageAuth>,
+    /// Makes the fingerprints idempotency keys are kept with, of requests that may hold a secret (decision 0031).
+    pub fingerprints: Arc<dyn MessageAuth>,
     /// The keys `WEFT_SECRET_KEY` and the key beside it while it changes derive (decision 0176), which the sealer, the
     /// signer and the keys of servers and apps stand in; `None` without a secret key.
     pub secret_keys: Option<Arc<crate::secret_keys::SecretKeys>>,
@@ -195,8 +205,12 @@ impl<S: Stores> AppState<S> {
             production_keys: Arc::new(stores.26),
             referrals: Arc::new(stores.27),
             hygiene: Arc::new(stores.28),
+            webhooks: Arc::new(stores.29),
+            webhook_poster: crate::hooks::poster(),
+            webhook_signer: crate::hooks::signer(),
             abuse: config.abuse,
             api_counts: Arc::default(),
+            quotas: Arc::default(),
             refusals_written: Arc::default(),
             listening: Arc::default(),
             stripe: None,
@@ -216,11 +230,7 @@ impl<S: Stores> AppState<S> {
             mailer: None,
             analytics: None,
             ssh_keys: Arc::new(Ed25519SshKeys),
-            shell: Shell(Arc::new(if config.private_ssh {
-                SshShell::default()
-            } else {
-                SshShell::default().only_to(weft_domain::is_public)
-            })),
+            shell: shell_of(config),
             releases_url: config.releases_url.clone(),
             release_version: config.release_version.clone(),
             freeze_previews_after: config.freeze_previews_after,
@@ -236,6 +246,7 @@ impl<S: Stores> AppState<S> {
             server_keys: Arc::new(HmacSha256::ephemeral()),
             app_keys: Arc::new(HmacSha256::ephemeral()),
             domain_proofs: Arc::new(HmacSha256::ephemeral()),
+            fingerprints: Arc::new(HmacSha256::ephemeral()),
             secret_keys: None,
             build_policy: BuildPolicy::default(),
             changes: crate::changes::Changes::default(),
@@ -280,8 +291,12 @@ impl<S: Stores> Clone for AppState<S> {
             production_keys: Arc::clone(&self.production_keys),
             referrals: Arc::clone(&self.referrals),
             hygiene: Arc::clone(&self.hygiene),
+            webhooks: Arc::clone(&self.webhooks),
+            webhook_poster: Arc::clone(&self.webhook_poster),
+            webhook_signer: Arc::clone(&self.webhook_signer),
             abuse: self.abuse,
             api_counts: Arc::clone(&self.api_counts),
+            quotas: Arc::clone(&self.quotas),
             refusals_written: Arc::clone(&self.refusals_written),
             listening: Arc::clone(&self.listening),
             stripe: self.stripe.clone(),
@@ -317,6 +332,7 @@ impl<S: Stores> Clone for AppState<S> {
             server_keys: Arc::clone(&self.server_keys),
             app_keys: Arc::clone(&self.app_keys),
             domain_proofs: Arc::clone(&self.domain_proofs),
+            fingerprints: Arc::clone(&self.fingerprints),
             secret_keys: self.secret_keys.clone(),
             build_policy: self.build_policy,
             changes: self.changes.clone(),
@@ -338,4 +354,13 @@ impl<S: Stores> std::fmt::Debug for AppState<S> {
 /// Weft's own domains, as the operator set them.
 fn domains_of(config: &Config) -> Domains {
     Domains { platform: config.platform_domain.clone(), previews: config.previews_domain.clone() }
+}
+
+/// SSH to servers people connect: to public addresses alone, unless the operator says otherwise.
+fn shell_of(config: &Config) -> Shell {
+    Shell(Arc::new(if config.private_ssh {
+        SshShell::default()
+    } else {
+        SshShell::default().only_to(weft_domain::is_public)
+    }))
 }

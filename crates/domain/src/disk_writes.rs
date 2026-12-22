@@ -4,13 +4,12 @@
 //! `.next`, `node_modules` or `__pycache__`) do not count, nor, in an image's root, the folders every system writes as
 //! it runs.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+
+use crate::OneLine;
 
 /// The most places a measure names; its files and bytes count every one.
 pub const MOST_PLACES: usize = 5;
-
-/// The longest a place is named, in characters: two folders' names, as Linux lets them be.
-const LONGEST_PLACE: usize = 520;
 
 /// Folders, by name at any depth, whose files a runtime makes again by itself wherever it runs.
 const CACHES: [&str; 3] = [".next", "node_modules", "__pycache__"];
@@ -27,8 +26,18 @@ pub struct DiskWrites {
     pub bytes: u64,
     /// Where they are, as a person looks for them: each file's folder under the app's own root cut to two levels
     /// (`data/uploads/`), or the file itself at the root (`db.sqlite3`). Sorted, at most `MOST_PLACES`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "said_places")]
     pub places: Vec<String>,
+}
+
+/// The places a server said, held to what a measure made here names: `MOST_PLACES` of them, each a line of the two
+/// longest names a folder can have.
+fn said_places<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
+    let mut held = DiskWrites::default();
+    for place in Vec::<OneLine<512>>::deserialize(deserializer)? {
+        held.name(place.into());
+    }
+    Ok(held.places)
 }
 
 impl DiskWrites {
@@ -69,16 +78,6 @@ impl DiskWrites {
             self.name(place);
         }
         self
-    }
-
-    /// Held to what is kept of a server's word: `MOST_PLACES` places, each named no longer than one can be.
-    #[must_use]
-    pub fn bounded(self) -> Self {
-        let mut held = Self { places: Vec::new(), ..self };
-        for place in self.places.into_iter().take(MOST_PLACES) {
-            held.name(crate::text::kept_chars(&place, LONGEST_PLACE));
-        }
-        held
     }
 
     /// Adds `place` to the places named, keeping the first `MOST_PLACES` in order, whatever order they come in.

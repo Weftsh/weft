@@ -104,14 +104,14 @@ pub(crate) fn env(
             let project = named(project)?;
             client.get(&format!("/v1/projects/{}/env", segment(&project))).map(|l| Done::EnvList(project, l))
         }
-        EnvCommand::Set { project, key, value, environment, dry_run, no_redeploy } => {
+        EnvCommand::Set { project, key, value, environment, only, dry_run, no_redeploy } => {
             let value = match value {
                 Some(value) => value,
                 None => read_value(input)?,
             };
             let path = format!("/v1/projects/{}/env/{}", segment(&project), segment(&key));
             client
-                .put(&path, &SetEnv { value, environments: environment, dry_run, no_redeploy })
+                .put(&path, &SetEnv { value, environments: environment, only, dry_run, no_redeploy })
                 .map(|c| Done::EnvChanged(project, c))
         }
         EnvCommand::Unset { project, key, dry_run, no_redeploy } => {
@@ -178,6 +178,12 @@ pub(crate) fn uptime(client: &Client, project: String) -> Result<Done, ApiError>
 pub(crate) fn promote(client: &Client, project: String, deployment: &str) -> Result<Done, ApiError> {
     let path = format!("/v1/projects/{}/deployments/{}/promote", segment(&project), segment(deployment));
     client.post(&path, &serde_json::json!({})).map(|d| Done::Live(project, d))
+}
+
+pub(crate) fn rollback(client: &Client, project: String) -> Result<Done, ApiError> {
+    client
+        .post(&format!("/v1/projects/{}/rollback", segment(&project)), &serde_json::json!({}))
+        .map(|d| Done::Live(project, d))
 }
 
 pub(crate) fn build_log(

@@ -45,6 +45,7 @@ mod catalog_servers;
 mod catalog_storage;
 mod catalog_tokens;
 mod catalog_uploads;
+mod catalog_webhooks;
 pub mod challenges;
 pub mod clouds;
 mod conform;
@@ -82,6 +83,7 @@ pub mod router_grant;
 pub mod runs;
 mod schemas;
 pub mod secret_key;
+pub mod secrets;
 mod server_views;
 pub mod share;
 pub mod site_marketplace_catalog;
@@ -95,6 +97,7 @@ pub mod uploads;
 pub mod uptime;
 mod version;
 pub mod wake;
+pub mod webhooks;
 pub mod whole_log;
 mod work;
 
@@ -205,4 +208,8 @@ pub use uploads::{CreateUpload, FolderArchive, UploadReceived, UploadView};
 pub use uptime::{CheckView, OutageView, UptimeView};
 pub use version::VERSION;
 pub use wake::{AGENT_SOCKET, AgentAnswer, AgentCommand, LOCAL_KEY_FILE, LOCAL_KEY_HEADER};
+pub use webhooks::{
+    CreateWebhook, TestWebhook, UpdateWebhook, WebhookCreated, WebhookDeleted, WebhookDeliveryView,
+    WebhookSecretRotated, WebhookTested, WebhookView,
+};
 pub use whole_log::{WHOLE_LOG_DIR, WHOLE_LOG_PATH, whole_log_line};

@@ -2,9 +2,9 @@
 //! agent's to the control plane, and what each deployment and server shows of it.
 
 use serde::{Deserialize, Serialize};
-use weft_domain::{ServerApp, ServerId, StateCounts, Timestamp};
+use weft_domain::{OneLine, ServerApp, ServerId, ServerTls, StateCounts, Timestamp};
 
-use crate::bounded::{First, Name, Word};
+use crate::bounded::{First, Name};
 
 /// Where agents send what their server serves.
 pub const APPS_ROUTE: (crate::operations::Method, &str) = (crate::operations::Method::Post, "/v1/agent/apps");
@@ -29,7 +29,7 @@ pub struct ReportedApp {
     /// `running`, `idle`, `frozen`, `waking` or `stopped` (for filling the server's disk, decision 0185), when the
     /// agent said it.
     #[schema(value_type = String)]
-    pub state: Word,
+    pub state: OneLine<64>,
     /// When someone last opened it, as its router says; absent when its router has not seen it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_visit: Option<u64>,
@@ -45,13 +45,13 @@ pub struct AppsReport {
     pub server: Name,
     #[schema(value_type = Vec<ReportedApp>)]
     pub apps: First<ReportedApp, MOST_SERVED>,
-    /// Each host's TLS/ACME standing from the router beside it (decision 0210).
-    #[serde(default, skip_serializing_if = "First::is_empty", deserialize_with = "crate::bounded::tls")]
+    /// Each host's TLS/ACME standing from the router beside it (decision 0210), held as it is kept.
+    #[serde(default, skip_serializing_if = "ServerTls::is_empty")]
     #[schema(value_type = Vec<crate::TlsHostStatus>)]
-    pub tls: First<crate::TlsHostStatus, MOST_SERVED>,
+    pub tls: ServerTls,
 }
 
-/// The most apps, and hosts, one server's word is read for: more than one server holds, and few enough to keep.
+/// The most apps one server's word is read for: more than one server holds, and few enough to keep.
 pub const MOST_SERVED: usize = 5_000;
 
 /// What a deployment's app is doing, as the server serving it last said (decision 0097).

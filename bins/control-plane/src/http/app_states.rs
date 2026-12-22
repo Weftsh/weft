@@ -9,7 +9,8 @@ use axum::extract::{Extension, State};
 use weft_application::SpreadsServed;
 use weft_contracts::{AppView, AppsReport, ErrorCode, StatesView};
 use weft_domain::{
-    Awake, HostTls, ProjectId, ServerApp, ServerApps, ServerId, TeamId, Timestamp, failover, most_awake,
+    Awake, ProjectId, ServerApp, ServerApps, ServerId, ServerRecord, Standing, TeamId, Timestamp, failover,
+    most_awake,
 };
 use weft_ports::{AppStateStore, AppStateStoreError, Clock};
 
@@ -37,7 +38,7 @@ pub(super) async fn record<S: Stores>(
     body: Result<Json<AppsReport>, JsonRejection>,
 ) -> Result<Json<serde_json::Value>, Failure> {
     let Json(report) = body?;
-    let server = agent.as_server(&report.server)?;
+    let server = agent.speaking_for(&state, &report.server).await?;
     let mut by_project: BTreeMap<String, Vec<weft_contracts::ReportedApp>> = BTreeMap::new();
     for app in report.apps {
         by_project.entry(app.project.to_string()).or_default().push(app);
@@ -62,8 +63,7 @@ pub(super) async fn record<S: Stores>(
         }
     }
     let kept = apps.len();
-    let tls: Vec<HostTls> = report.tls.into_iter().map(HostTls::from).collect();
-    let said = ServerApps { server, at: state.clock.now(), apps, tls };
+    let said = ServerApps { server, at: state.clock.now(), apps, tls: report.tls };
     state.app_states.record(&agent.team, said.clone()).await?;
     // A spread starting here serves once its production's current revision runs here (decision 0178): the names and
     // the app's other routers then send to it, so every server of the team reads its table again.
@@ -78,15 +78,16 @@ pub(super) async fn record<S: Stores>(
 
 /// What `team`'s servers said of their apps in the last three minutes, but for servers whose agent has been quiet as
 /// long as a failover waits, offline or not: their word is older than their silence, and a failed one's apps may
-/// have started on another by then (decision 0177).
+/// have started on another by then (decision 0177). Nor for a server that was removed, which serves nothing.
 pub(super) async fn fresh<S: Stores>(state: &AppState<S>, team: &TeamId) -> Result<Vec<ServerApps>, Failure> {
     let now = state.clock.now();
     let since = now.as_millis().saturating_sub(FRESH_MS);
     let words = state.app_states.read(team, Timestamp::from_millis(since)).await?;
     let servers = state.servers().list(team).await.map_err(super::agent::unavailable)?;
     let cutoff = failover::cutoff(now);
-    let quiet = |id: &ServerId| servers.iter().any(|(s, _)| s.id == *id && s.last_seen <= cutoff);
-    Ok(words.into_iter().filter(|word| !quiet(&word.server)).collect())
+    let past = |s: &ServerRecord| s.standing == Standing::Retired || s.last_seen <= cutoff;
+    let gone = |id: &ServerId| servers.iter().any(|(s, _)| s.id == *id && past(s));
+    Ok(words.into_iter().filter(|word| !gone(&word.server)).collect())
 }
 
 /// What each of `project`'s deployments is doing, by revision, as the servers serving it last said: the most awake

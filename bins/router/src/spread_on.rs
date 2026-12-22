@@ -10,19 +10,15 @@
 use std::net::IpAddr;
 use std::sync::Arc;
 
-use axum::body::Body;
 use axum::extract::Request;
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use weft_contracts::HostRoute;
 
 use crate::load::Matched;
-use crate::proxy::{Via, plain as text};
+use crate::names::CHALLENGE_SENT_ON;
+use crate::proxy::plain as text;
 use crate::state::RouterState;
-
-/// Marks an authority's challenge another of the app's routers sent on here, which goes no further: forged, it only
-/// keeps a challenge where it landed.
-pub(crate) const CHALLENGE_SENT_ON: &str = "x-weft-challenge-sent-on";
 
 /// The answer for a request whose host is `route`'s, matched to its app here: from another of the app's servers when
 /// this router's own replicas cannot serve it now and one of those servers takes it, else from this one; and whether
@@ -77,10 +73,9 @@ fn serves(state: &RouterState, route: &HostRoute) -> bool {
 /// Whether this router's table names the server `id` among those running the app the host in `headers` is for: its
 /// home or a spread of it, which sends on here what its own replicas cannot serve.
 pub(crate) fn sends_here(state: &RouterState, headers: &HeaderMap, id: &str) -> bool {
-    let Some(host) = headers.get(header::HOST).and_then(|host| host.to_str().ok()) else { return false };
-    let host = host.split(':').next().unwrap_or(host);
+    let Some(host) = crate::entry::asked_host(headers) else { return false };
     let names = |table: &crate::firewall::Loaded| {
-        let route = table.routes.iter().find(|route| route.host.eq_ignore_ascii_case(host));
+        let route = table.routes.iter().find(|route| route.host.eq_ignore_ascii_case(host.name()));
         route.is_some_and(|route| route.servers.iter().any(|server| server.id == id))
     };
     // A server the table does not name is looked for again in a change another caller is reading, which may name it.
@@ -88,36 +83,22 @@ pub(crate) fn sends_here(state: &RouterState, headers: &HeaderMap, id: &str) -> 
 }
 
 /// An authority's challenge for `host` this router has no answer to: tried on each of its app's other servers in turn,
-/// over plain HTTP as the authority sends it, marked so that none sends it on again. The first answer that is not
-/// "No such challenge." is the authority's; one that came marked is not sent on.
+/// marked so that none sends it on again. The first answer that is not "No such challenge." is the authority's; one that
+/// came marked is not sent on.
 pub(crate) async fn challenge(state: &RouterState, host: &str, request: Request) -> Response {
     let none = || text(StatusCode::NOT_FOUND, "No such challenge.");
     if request.headers().contains_key(CHALLENGE_SENT_ON) {
         return none();
     }
-    let path = request.uri().path_and_query().map_or("/", |path| path.as_str()).to_owned();
     let servers: Vec<IpAddr> = state.table(|table| {
         let route = table.routes.iter().find(|route| route.host.eq_ignore_ascii_case(host));
         route.map(|route| route.servers.iter().map(|server| server.address).collect()).unwrap_or_default()
     });
     for to in servers {
-        let sender = match state.forwarder.connect(to, host, true).await {
-            Ok(sender) => sender,
-            Err(why) => {
-                eprintln!("{host}: cannot pass a challenge on to the app's server at {to}: {why}");
-                continue;
-            }
-        };
-        let Ok(asked) = Request::get(&path)
-            .header(header::HOST, host)
-            .header(CHALLENGE_SENT_ON, HeaderValue::from_static("1"))
-            .body(Body::empty())
-        else {
-            return none();
-        };
-        let answered = crate::moving::send_on(Via::Router(sender), host, asked).await;
-        if answered.status() != StatusCode::NOT_FOUND {
-            return answered;
+        match crate::challenges::asked_there(state, to, host, request.uri().path(), true).await {
+            Ok(answered) if answered.status() != StatusCode::NOT_FOUND => return answered,
+            Ok(_) => {}
+            Err(why) => eprintln!("{host}: cannot pass a challenge on to the app's server at {to}: {why}"),
         }
     }
     none()

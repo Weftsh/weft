@@ -1048,8 +1048,9 @@ Set an environment variable for production, previews or both, and deploy again w
 | --- | --- | --- |
 | `name` | required | The project's name |
 | `key` | required | The variable's name: letters, digits and `_`, such as DATABASE_URL |
-| `value` | required | The value, kept encrypted; empty keeps the sealed value when editing scopes |
+| `value` | required | The value, kept encrypted; empty, each environment named keeps the one it has |
 | `environments` | optional | production, preview, or both comma-separated (default: both) |
+| `only` | flag | Take the value away from every environment not named |
 | `dry_run` | flag | Say what would happen, and change nothing |
 | `no_redeploy` | flag | Change the variable only: what runs keeps its values until its next deploy |
 
@@ -1087,7 +1088,7 @@ Copy variables from another project on the same team, resealing server-side (nev
 
 - HTTP: `POST /v1/projects/{name}/env/copy-from`
 - MCP tool: `copy_env_from`
-- Token: one that reaches the project; production's when it sets production
+- Token: one that reaches the project; production's for production's values
 
 | Input | | What it is |
 | --- | --- | --- |
@@ -1526,6 +1527,103 @@ Change the team's defaults for production uptime mail (projects may override eac
 | --- | --- | --- |
 | `downtime_alert_delay_seconds` | optional | Continuous downtime before a production-down mail, in seconds (60–3600; default 300) |
 | `pause_alerts_during_deploy` | optional | Whether deploys and promotions pause uptime mail: on or off (default on) |
+
+## `weft webhooks`
+
+List the team's outbound webhooks: each HTTPS address and the events it receives. The signing secret is not in this list.
+
+- HTTP: `GET /v1/hooks`
+- MCP tool: `list_webhooks`
+- Token: a person's or the operator's; never an agent token
+
+## `weft webhooks create`
+
+Name an HTTPS address that receives Standard Webhooks when a deploy ends or a server goes offline. The signing secret is shown once, in this answer.
+
+- HTTP: `POST /v1/hooks`
+- MCP tool: `create_webhook`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `url` | required | The HTTPS address to POST events to, with no username or password and not a private or local address |
+| `events` | required | Event types, separated by commas: deploy.started, deploy.succeeded, deploy.failed, server.offline, server.hygiene_alert, backup.completed |
+
+## `weft webhooks show`
+
+Show one outbound webhook. The signing secret is not in this answer.
+
+- HTTP: `GET /v1/hooks/{id}`
+- MCP tool: `get_webhook`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `id` | required | The webhook's id, from `weft webhooks` |
+
+## `weft webhooks update`
+
+Change an outbound webhook's address, the events it receives, or whether it is on. A field left out stays as it is.
+
+- HTTP: `PUT /v1/hooks/{id}`
+- MCP tool: `update_webhook`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `id` | required | The webhook's id, from `weft webhooks` |
+| `url` | optional | The HTTPS address to POST events to, with no username or password and not a private or local address |
+| `events` | optional | Event types, separated by commas, replacing the ones it receives |
+| `enabled` | optional | Whether the webhook receives events: on or off |
+
+## `weft webhooks delete`
+
+Remove an outbound webhook. Deliveries already queued are not sent.
+
+- HTTP: `DELETE /v1/hooks/{id}`
+- MCP tool: `delete_webhook`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `id` | required | The webhook's id, from `weft webhooks` |
+
+## `weft webhooks rotate`
+
+Replace an outbound webhook's signing secret. The new secret is shown once, and the previous one stops working.
+
+- HTTP: `POST /v1/hooks/{id}/rotate`
+- MCP tool: `rotate_webhook_secret`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `id` | required | The webhook's id, from `weft webhooks` |
+
+## `weft webhooks test`
+
+Queue a test delivery to an outbound webhook. It is deploy.succeeded when no event is named.
+
+- HTTP: `POST /v1/hooks/{id}/test`
+- MCP tool: `test_webhook`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `id` | required | The webhook's id, from `weft webhooks` |
+| `event` | optional | The event to send; deploy.succeeded when left out |
+
+## `weft webhooks deliveries`
+
+List an outbound webhook's recent deliveries, newest first: the event, whether it was sent, and the last error.
+
+- HTTP: `GET /v1/hooks/{id}/deliveries`
+- MCP tool: `list_webhook_deliveries`
+- Token: a person's or the operator's; never an agent token
+
+| Input | | What it is |
+| --- | --- | --- |
+| `id` | required | The webhook's id, from `weft webhooks` |
 
 ## On this machine only
 

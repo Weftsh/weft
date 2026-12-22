@@ -56,6 +56,22 @@ impl ActivityStore for MemoryActivity {
         Ok(lock(&self.0).entries.iter().rev().filter(|e| &e.team == team).take(limit).cloned().collect())
     }
 
+    async fn recent_done_and_not(
+        &self,
+        team: &TeamId,
+        limit: usize,
+    ) -> Result<Vec<Activity>, ActivityStoreError> {
+        let (mut done, mut not) = (0, 0);
+        let log = lock(&self.0);
+        let newest = log.entries.iter().rev().filter(|e| &e.team == team);
+        let among = newest.filter(|entry| {
+            let seen = if entry.done { &mut done } else { &mut not };
+            *seen += 1;
+            *seen <= limit
+        });
+        Ok(among.cloned().collect())
+    }
+
     async fn recent_by(
         &self,
         team: &TeamId,

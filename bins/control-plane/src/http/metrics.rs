@@ -17,6 +17,7 @@ use super::failure::Failure;
 use crate::state::{AppState, Stores};
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct MetricsQuery {
     deployment: Option<String>,
     minutes: Option<u64>,

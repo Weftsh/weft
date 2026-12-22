@@ -54,6 +54,7 @@ async fn create<S: Stores>(
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RunQuery {
     after: Option<u64>,
 }
@@ -95,8 +96,8 @@ pub(super) async fn report<S: Stores>(
         (Some(code), _) => RunEnd::Exited(code),
         (None, true) => RunEnd::Exited(0),
         (None, false) => {
-            let why = report.detail.as_deref().unwrap_or("the command did not run");
-            RunEnd::Stopped(weft_domain::kept_chars(why, 500))
+            let why = report.detail.unwrap_or_else(|| "the command did not run".to_owned());
+            RunEnd::Stopped(why.chars().take(500).collect())
         }
     };
     let run = runs(state).report(job, server, &end).await?;

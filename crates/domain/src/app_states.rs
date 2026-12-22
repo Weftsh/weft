@@ -111,7 +111,7 @@ pub struct ServerApps {
     pub at: Timestamp,
     pub apps: Vec<ServerApp>,
     /// Each host's TLS/ACME standing from its router (decision 0210).
-    pub tls: Vec<crate::HostTls>,
+    pub tls: crate::ServerTls,
 }
 
 impl ServerApps {

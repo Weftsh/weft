@@ -7,6 +7,7 @@ use crate::{
     catalog_clouds, catalog_edge, catalog_env, catalog_firewall, catalog_github, catalog_jobs, catalog_logs,
     catalog_marketplace, catalog_members, catalog_networks, catalog_projects, catalog_referrals,
     catalog_runs, catalog_secret_key, catalog_servers, catalog_storage, catalog_tokens, catalog_uploads,
+    catalog_webhooks,
 };
 
 const PROJECT: Input = Input { name: "name", summary: "The project's name", required: true, flag: false };
@@ -154,7 +155,7 @@ pub const OPERATIONS: &[Operation] = &[
     catalog_projects::DELETE,
     Operation {
         id: "deployments.create",
-        guard: Guard::Branch,
+        guard: Guard::Branch("branch"),
         method: Method::Post,
         path: "/v1/projects/{name}/deployments",
         cli: &["deploy"],
@@ -263,7 +264,7 @@ pub const OPERATIONS: &[Operation] = &[
     },
     Operation {
         id: "bypass.create",
-        guard: Guard::BypassScope,
+        guard: Guard::BypassScope("scope"),
         method: Method::Post,
         path: "/v1/projects/{name}/bypass-tokens",
         cli: &["bypass", "create"],
@@ -336,6 +337,14 @@ pub const OPERATIONS: &[Operation] = &[
     catalog_alerts::REMOVE,
     catalog_alerts::SETTINGS_GET,
     catalog_alerts::SETTINGS_UPDATE,
+    catalog_webhooks::LIST,
+    catalog_webhooks::CREATE,
+    catalog_webhooks::SHOW,
+    catalog_webhooks::UPDATE,
+    catalog_webhooks::DELETE,
+    catalog_webhooks::ROTATE,
+    catalog_webhooks::TEST,
+    catalog_webhooks::DELIVERIES,
 ];
 
 #[cfg(test)]

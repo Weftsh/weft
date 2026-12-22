@@ -1,7 +1,8 @@
 //! Text from outside Weft (what an agent says, what a program printed, what a vendor answered), held to what Weft keeps:
 //! no NUL, which Postgres refuses to store, so one in a line would stop every line sent with it, and no more than its
 //! place holds, so nobody fills the store. Every other control character stays: it is what was said, and each surface
-//! that shows it makes it harmless there (the CLI's screen, the browser's text nodes).
+//! that shows it makes it harmless there (the CLI's screen, the browser's text nodes). An id, or a line a person reads in
+//! a list, is a [`crate::OneLine`], which has none of them.
 
 use std::fmt;
 use std::ops::Deref;
@@ -34,8 +35,9 @@ pub fn without_nul(text: impl Into<String>) -> String {
     text
 }
 
-/// Text held to `MOST` bytes with no NUL (see the module), however it was made: there is no way to one that is longer,
-/// and reading one from the wire cuts it rather than refuse all that came with it.
+/// Text whose room is counted in bytes (a log's line, a commit's message), held to `MOST` of them with no NUL (see the
+/// module), however it was made: there is no way to one that is longer, and reading one from the wire cuts it rather
+/// than refuse all that came with it.
 #[derive(Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(transparent)]
 pub struct Text<const MOST: usize>(String);
@@ -56,12 +58,6 @@ impl<const MOST: usize> From<String> for Text<MOST> {
     fn from(text: String) -> Self {
         let fits = text.len() <= MOST && !text.contains('\0');
         Self(if fits { text } else { kept(&text, MOST) })
-    }
-}
-
-impl<const MOST: usize> From<&String> for Text<MOST> {
-    fn from(text: &String) -> Self {
-        Self::from(text.as_str())
     }
 }
 
@@ -94,12 +90,6 @@ impl<const MOST: usize> fmt::Display for Text<MOST> {
 impl<const MOST: usize> PartialEq<str> for Text<MOST> {
     fn eq(&self, other: &str) -> bool {
         self.0 == other
-    }
-}
-
-impl<const MOST: usize> PartialEq<&str> for Text<MOST> {
-    fn eq(&self, other: &&str) -> bool {
-        self.0 == *other
     }
 }
 

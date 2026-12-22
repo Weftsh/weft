@@ -49,6 +49,9 @@ pub async fn look_at_every_server<S: Stores, U: UptimeProbe>(
             Tell::CameBack => SERVER_BACK,
         };
         state.capture(&entry.team, event, BTreeMap::from([("server".to_owned(), server.to_string())]));
+        if matches!(tell, Tell::WentOffline) {
+            crate::hooks::server_went_offline(state, &entry.team, server).await;
+        }
     }
     Ok(told)
 }

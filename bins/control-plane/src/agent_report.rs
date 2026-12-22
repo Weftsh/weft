@@ -1,7 +1,7 @@
 //! What an agent's call says of its server, as the server store keeps it.
 
 use weft_contracts::AgentHello;
-use weft_domain::{AgentReport, kept_chars};
+use weft_domain::AgentReport;
 
 /// The most of why the team's bucket does not answer a server that is kept: enough to read, never enough to fill the
 /// store (decision 0169).
@@ -11,7 +11,7 @@ const LONGEST_REASON: usize = 300;
 /// does not say its version is "unknown".
 pub(crate) fn report(hello: &AgentHello) -> AgentReport {
     AgentReport {
-        bucket_away: hello.bucket_away.as_deref().map(|why| kept_chars(why, LONGEST_REASON)),
+        bucket_away: hello.bucket_away.as_ref().map(|why| why.chars().take(LONGEST_REASON).collect()),
         cpus: hello.cpus,
         // As a router reads the address a connection comes from: an IPv4 one said as IPv6 is no other address.
         address: hello.address.map(|address| address.to_canonical()),

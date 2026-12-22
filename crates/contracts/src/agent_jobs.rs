@@ -2,8 +2,9 @@
 //! due deliveries, held while there are none, and a report of how each went. Agent routes, not user operations.
 
 use serde::{Deserialize, Serialize};
+use weft_domain::OneLine;
 
-use crate::bounded::{Name, Why};
+use crate::bounded::Name;
 
 /// The most deliveries one server makes at once; a claim asks for what it has room for.
 pub const MOST_DELIVERING: usize = 8;
@@ -49,5 +50,5 @@ pub struct DeliveryReport {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub why: Option<Why>,
+    pub why: Option<OneLine<500>>,
 }

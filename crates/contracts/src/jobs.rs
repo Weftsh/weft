@@ -7,6 +7,7 @@ use weft_domain::{BackgroundJob, DeliveryState, Outcome};
 /// A job to queue. The CLI and MCP send every input as text; an app calling the API from its own code may send
 /// `payload` as any JSON value and `delay` and `attempts` as numbers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct EnqueueJob {
     pub path: String,
     /// Text is sent as it is; any other JSON value as its JSON text.
