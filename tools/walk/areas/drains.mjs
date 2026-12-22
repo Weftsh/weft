@@ -42,7 +42,9 @@ async function moves({ who, from, to, ask, revision }, moved, begin) {
       if (/"part": ?"leaving"/.test(table)) {
         const state = `${from.data}/containers/state`;
         const [web] = (await quietly(() => run("runc", ["--root", state, "list", "-q"]))).out.split("\n").filter((id) => id.includes(revision));
-        if (web) { await quietly(() => run("runc", ["--root", state, "kill", web, "KILL"])); killed = Date.now(); }
+        // From before the kill is asked for: a visitor may be cut off by it before `runc kill` has ended.
+        const at = Date.now();
+        if (web) { await quietly(() => run("runc", ["--root", state, "kill", web, "KILL"])); killed = at; }
       }
       await sleep(20);
     }

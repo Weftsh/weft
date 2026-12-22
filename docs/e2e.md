@@ -58,7 +58,8 @@ WALK_TREE=../weft-before WALK_OUT=/tmp/before tools/walk.sh; tools/walk.sh compa
 ```
 
 It takes fifteen to twenty-five minutes on four processors, by what else they do, one area one to six, and needs root,
-runc, buildah, Postgres, `pasta`, and what `gates` needs for the web; built first: the four debug binaries
+runc, buildah, Postgres, `ip` (iproute2), a `pasta` as new as Weft's install puts on a server (on Ubuntu 24.04 an agent
+replaces its own, decision 0202, which it cannot during a walk), and what `gates` needs for the web; built first: the four debug binaries
 (`cargo build -p weft-control-plane -p weft-agent -p weft-router -p weft-cli`) and the dashboard
 (`pnpm --dir web/dashboard build`). It builds the marketing site when `web/site/dist` is missing, installs moto in
 `~/.cache/weft-walk` once, and makes Chrome's image for previews' screenshots, kept in `~/.cache/weft-walk/images` or the

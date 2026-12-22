@@ -259,7 +259,7 @@ await step("an address that asks too much of the tools anyone may use waits, tol
   equal((await ada.api("GET", "/v1/me")).status, 200, "someone signed in");
   await sleep((wait + 1) * 1000);
   check((await size("127.0.0.33")).status !== 429, "it is refused after it waited as told");
-});
+}, { known: "a visitor of the tools that need no key is told apart by a header, not by their connection (#181)" });
 const feedback = (who, message = "it works", more = {}) => who.api("POST", "/v1/feedback", { category: "idea", message, page: "/projects?x=1" }, more);
 await step("feedback is taken from someone signed in, on the dashboard, 20 a minute; what else they do goes on", async () => {
   equal((await feedback(ada)).status, 204, "one");

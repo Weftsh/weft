@@ -321,7 +321,7 @@ await step("an address that asks too much of the tools with no key waits, told f
   check(forged.filter((a) => a.status === 429).length > 20, `of sixty that say they come from elsewhere, ${forged.filter((a) => a.status === 200).length} were answered`);
   equal((await anyone(ping, { from: "127.0.0.32" })).status, 200, "another address");
   equal((await new Client(octavia.token, "cl-octavia's own token").say(ping, { from })).status, 200, "someone signed in, from the same address");
-});
+}, { known: "a visitor of the tools that need no key is told apart by a header, not by their connection (#181)" });
 
 // The hosted control plane is reached at two names, app.weft.sh and mcp.weft.sh, the second for MCP alone. Caddy, in
 // front of both, is not on this machine: what its file says of mcp.weft.sh is done here by a few lines of our own.

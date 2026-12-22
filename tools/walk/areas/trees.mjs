@@ -97,7 +97,12 @@ await step("a server whose disk is under its floor builds nothing new and keeps 
   check(left.length > 0, "the deleted project's build is not where it was looked for");
   box.env = { WEFT_DISK_FLOOR: "50" };
   const free = (await quietly(() => run("df", ["--output=pcent", box.data]))).out.match(/(\d+)%/)?.[1];
-  if (Number(free) < 52) notHere(`the disk is ${100 - Number(free)}% free, above any floor an agent takes`);
+  if (Number(free) < 52) {
+    // Up again for the steps after this one.
+    box.env = {};
+    box.agent(box.key);
+    notHere(`the disk is ${100 - Number(free)}% free, above any floor an agent takes`);
+  }
   box.agent(box.key);
   await until("the agent to say its floor", async () => /keeps 50% of the space/.test(box.said()), { timeout: 20_000 });
   await repo("heavy", { "package.json": pkg(), "server.js": page, "page.txt": "built once there was room\n" });
