@@ -55,6 +55,9 @@ export function runningSummary(running: Running, queues = false): string {
     queues ? "background jobs" : undefined,
   ].filter((part): part is string => part !== undefined);
   const site = running.site;
+  // It runs only workers or crons (decision 0206): an image is still named, as what runs them.
+  if (running.no_site && site.kind !== "image") return counts.length ? `Runs ${list(counts)}` : "Answers no visitors";
   if (site.kind === "files") return counts.length ? `Serves static files, with ${list(counts)}` : "Serves static files";
-  return `Runs ${list([processShort(site), ...counts])}`;
+  const runs = `Runs ${list([processShort(site), ...counts])}`;
+  return running.no_site ? `${runs}, answering no visitors` : runs;
 }

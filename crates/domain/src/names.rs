@@ -68,7 +68,9 @@ impl fmt::Display for ProjectSlug {
 /// A git branch reduced to a DNS-safe label: `feature/Login_v2` becomes `feature-login-v2`.
 ///
 /// Long names are cut and given a short hash of the full branch name, so two long branches that share a
-/// prefix still get different preview URLs.
+/// prefix still get different preview URLs. A name of two characters gets the hash too: before the `--` that ends it
+/// in a preview's host, `qa` would put hyphens third and fourth, where they mark a label as reserved (`xn--`), and
+/// public authorities refuse to certify those.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BranchLabel(String);
 
@@ -87,16 +89,27 @@ impl BranchLabel {
         if label.is_empty() {
             return Self(format!("b-{}", short_hash(branch)));
         }
+        let hash = short_hash(branch);
+        if label.len() == 2 {
+            return Self(format!("{label}-{hash}"));
+        }
         if label.len() <= MAX_BRANCH_LEN {
             return Self(label.to_owned());
         }
-        let hash = short_hash(branch);
         let keep = MAX_BRANCH_LEN - hash.len() - 1;
         let prefix = label.get(..keep).unwrap_or(label).trim_end_matches('-');
         Self(format!("{prefix}-{hash}"))
     }
 
-    /// Accepts a label exactly as `from_branch` produces it; used when parsing a hostname back.
+    /// The label a branch of two characters had before it got its hash (`qa`): its preview answers there too, so an
+    /// address given out before still leads to it. `None` for every other branch.
+    pub fn given_before(branch: &str) -> Option<Self> {
+        let label = Self::from_branch(branch);
+        let short = label.0.strip_suffix(&short_hash(branch))?.strip_suffix('-')?;
+        (short.len() == 2).then(|| Self(short.to_owned()))
+    }
+
+    /// Accepts a label as `from_branch` or `given_before` produces it; used when parsing a hostname back.
     pub fn parse_label(label: &str) -> Option<Self> {
         let valid = !label.is_empty()
             && label.len() <= MAX_BRANCH_LEN

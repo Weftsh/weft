@@ -1,0 +1,64 @@
+id: fails-after-the-write
+valid:
+  # The write itself may fail, and so may whatever is read before it.
+  - |
+    async fn enqueue(state: State) -> Result<Json<JobView>, Failure> {
+        let project = state.projects().get(&team, &name).await?;
+        let job = writing(jobs(&state).enqueue(&project, asked)).await?;
+        Ok(Json(JobView::of(&job)))
+    }
+  # A read after it that the answer does without.
+  - |
+    async fn start(state: State) -> Result<Response, Failure> {
+        let revision = writing(state.builds().deploy(&project)).await?;
+        if let Ok(Some(domain)) = verified_domain(&state, &project).await {
+            view.url = domain;
+        }
+        Ok(live(&state, &project, &revision).await)
+    }
+  # The next function is another request's.
+  - |
+    async fn start(state: State) -> Result<(), Failure> {
+        writing(state.builds().deploy(&project)).await?;
+        Ok(())
+    }
+    async fn list(state: State) -> Result<(), Failure> {
+        views(&state).await?;
+        Ok(())
+    }
+  # Nor is the other arm's or branch's.
+  - |
+    async fn start(state: State) -> Result<(), Failure> {
+        let revision = match &input.upload {
+            Some(upload) => writing(super::uploads::deploy(&state, upload)).await?,
+            None => writing(state.builds().deploy(&project)).await?.0,
+        };
+        Ok(())
+    }
+    async fn plan_or_start(state: State) -> Result<(), Failure> {
+        if input.start {
+            writing(state.builds().redeploy(&project)).await?;
+        } else {
+            plan(&state).await?;
+        }
+        Ok(())
+    }
+invalid:
+  # As the rollback was: production had moved, and the reads for its answer could still say 503.
+  - |
+    async fn rollback(state: State) -> Result<Json<DeploymentView>, Failure> {
+        let project = state.projects().get(&team, &name).await?;
+        writing(state.deployments().rollback(&project.id)).await?;
+        live(&state, &project).await
+    }
+  # As the deploy was.
+  - |
+    async fn start(state: State) -> Result<Response, Failure> {
+        let revision = writing(state.builds().deploy(&project)).await?.0;
+        if branch == project.production_branch
+            && let Some(domain) = super::canonical::verified_domain(&state, &project).await?
+        {
+            view.url = domain;
+        }
+        Ok(view)
+    }

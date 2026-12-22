@@ -37,7 +37,7 @@ pub(crate) fn without_package(files: &dyn RepoFiles, named: Option<&str>) -> Opt
         install_command: install(site.system, files, None),
         build_command: Some(site.build.to_owned()),
         framework: Some(site.id.to_owned()),
-        output_directory: Some(output(site, files)),
+        output_directory: Some(output(site, files).into()),
         ..BuildSettings::default()
     };
     Some(Preset { build, services: Vec::new(), warnings: Vec::new() })

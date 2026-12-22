@@ -24,6 +24,23 @@ fn turns_a_branch_into_a_readable_label() {
 }
 
 #[test]
+fn gives_a_branch_of_two_characters_a_hash_and_leaves_its_neighbours_as_they_are() {
+    for (branch, name) in [("qa", "qa"), ("v2", "v2"), ("QA", "qa"), ("xn/", "xn")] {
+        let label = BranchLabel::from_branch(branch);
+        let (kept, hash) = label.as_str().rsplit_once('-').unwrap();
+        assert_eq!((kept, hash.len()), (name, 6), "{label}");
+        assert_eq!(BranchLabel::given_before(branch).unwrap().as_str(), name);
+    }
+    for branch in ["q", "dev", "qa1", "q-a"] {
+        assert_eq!(BranchLabel::from_branch(branch).as_str(), branch);
+    }
+    for branch in ["q", "dev", "qa1", "q-a", "", "///", &"a-long-branch-name".repeat(3)] {
+        assert_eq!(BranchLabel::given_before(branch), None, "{branch}");
+    }
+    assert_eq!(BranchLabel::parse_label("qa").unwrap().as_str(), "qa", "a host given out before");
+}
+
+#[test]
 fn gives_a_branch_with_no_usable_characters_a_stable_label() {
     let label = BranchLabel::from_branch("///");
     assert_eq!(label, BranchLabel::from_branch("///"));
