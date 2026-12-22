@@ -1,9 +1,6 @@
 //! Signing in with GitHub through an OAuth app (decision 0013): GitHub's web flow, then its REST API for who
 //! signed in, their organisations, the ones they are an admin of, and their teams (`read:org`). Calls run on
-//! tokio's blocking pool, since `ureq` blocks.
-//!
-//! Organisations and teams are read from the first page of 100: a person in more than 100 is matched on the
-//! first 100, which a preview policy naming one of the others would miss.
+//! tokio's blocking pool, since `ureq` blocks. Organisations and teams are read whole, however many (`pages.rs`).
 
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -65,12 +62,12 @@ impl GitHubOAuth {
     fn identify_blocking(&self, code: &str, redirect_uri: &str) -> Result<GitHubUser, GitHubError> {
         let token = self.exchange(code, redirect_uri)?;
         let user: User = self.get(&token, "/user")?;
-        let orgs: Vec<Org> = self.get(&token, "/user/orgs?per_page=100")?;
-        let teams: Vec<Team> = self.get(&token, "/user/teams?per_page=100")?;
+        let orgs: Vec<Org> = self.list(&token, "/user/orgs")?;
+        let teams: Vec<Team> = self.list(&token, "/user/teams")?;
         // Only linking the App needs the admin role (decision 0045): a GitHub that will not say leaves it empty
         // rather than refuse the sign-in.
         let memberships: Vec<Membership> =
-            self.get(&token, "/user/memberships/orgs?state=active&per_page=100").unwrap_or_default();
+            self.list(&token, "/user/memberships/orgs?state=active").unwrap_or_default();
         let login = GitHubLogin::parse(&user.login)
             .map_err(|e| GitHubError::Unavailable(format!("GitHub sent an odd login: {e}")))?;
         Ok(GitHubUser {
@@ -111,6 +108,10 @@ impl GitHubOAuth {
             (Some(token), None) => Ok(token),
             (_, error) => Err(GitHubError::Refused(error.unwrap_or_else(|| "no access token".to_owned()))),
         }
+    }
+
+    fn list<T: DeserializeOwned>(&self, token: &str, path: &str) -> Result<Vec<T>, GitHubError> {
+        pages::every_page(path, |page| self.get(token, page), GitHubError::Unavailable)
     }
 
     fn get<T: DeserializeOwned>(&self, token: &str, path: &str) -> Result<T, GitHubError> {
@@ -200,6 +201,7 @@ impl GitHubSignIn for GitHubOAuth {
 }
 
 mod app;
+mod pages;
 mod pull_requests;
 mod rfc3339;
 

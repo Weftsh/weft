@@ -122,6 +122,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   the autoscaler started just then was made, and billed, in an account whose token Weft had forgotten.
 - What a cloud account costs a month at most counts each server at its own price. After you picked a smaller size, Weft
   counted the larger servers it still ran at the smaller one's price, and named less than you were already paying.
+- Signing in reads every organisation and team GitHub lists for you, not the first hundred, so a preview that lets in one
+  of the others opens. Weft also finds its own comment on a pull request however many comments came before it, and edits it
+  where it added another at every deploy.
 - Keyless MCP (`/v1/mcp/keyless`) surfaces `/api/tools/*` validation and rate-limit errors as
   `(invalid_input)` / `(rate_limited)` with field details, not a generic `(internal)` fallback.
 - **`mcp.weft.sh` MCP server** (decision 0213): Streamable HTTP at `/v1/mcp` (OAuth 2.1 / bearer; 401 on connect)
