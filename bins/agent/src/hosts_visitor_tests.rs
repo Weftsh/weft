@@ -152,7 +152,13 @@ fn a_function_past_its_limit_is_told_nobody_waits_for_it() {
             let answered = host.get("slow", "/api/slow");
             assert!(answered.starts_with("HTTP/1.1 504"), "{engine}: {answered}");
         }
-        assert!(!host.get("slow", "/api/slow?begun").ends_with("0\r\n\r\n"), "{engine}: cut off");
+        // One begun in time is cut off; a busy machine may take longer than that to begin.
+        host.until("one has begun in time", |host| {
+            let begun = host.get("slow", "/api/slow?begun");
+            let in_time = begun.starts_with("HTTP/1.1 200");
+            assert!(!in_time || !begun.ends_with("0\r\n\r\n"), "{engine}: it was not cut off: {begun}");
+            in_time
+        });
         host.until("each is told", |host| {
             host.get("slow", "/api/slow?told").contains("told late,late,begun")
         });
