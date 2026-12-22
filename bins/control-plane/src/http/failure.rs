@@ -123,7 +123,8 @@ impl From<CloudError> for Failure {
             | CloudError::HasServers(_)
             | CloudError::InEdge { .. }
             | CloudError::HoldsEdge { .. }
-            | CloudError::NotSaidYet { .. } => ErrorCode::Conflict,
+            | CloudError::NotSaidYet { .. }
+            | CloudError::CallsInUnlisted { .. } => ErrorCode::Conflict,
             CloudError::Provider(ProviderError::Unavailable(_))
             | CloudError::Unsafe(_)
             | CloudError::TokenDoesNotOpen

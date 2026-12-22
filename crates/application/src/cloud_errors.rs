@@ -67,6 +67,11 @@ pub enum CloudError {
          Weft asks {kind} what it holds"
     )]
     NotSaidYet { kind: &'static str, server: String, minutes: u64 },
+    #[error(
+        "{server} still calls in, and {kind} shows no such server in this account, so Weft cannot remove it: delete it \
+         in {kind}'s console, then run this again once it has been quiet for a minute"
+    )]
+    CallsInUnlisted { kind: &'static str, server: String },
 }
 
 impl From<CloudStoreError> for CloudError {

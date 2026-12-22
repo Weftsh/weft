@@ -159,8 +159,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   removed server, and what earlier removals left is deleted (decision 0212).
 - `weft servers destroy` never loses a server you pay for: where your cloud has not said yet whether it made the server,
   it says so and to try again in up to ten minutes, and then finds the server and removes it; one still booting goes at
-  once, and no app is placed on it as it does; and one your cloud no longer has is refused while an app is still placed
-  on it, as any other is (decision 0038).
+  once, and no app is placed on it as it does; one your cloud does not show while its agent still
+  calls in is refused, with what to do; and one your cloud no longer has is refused while an app is still placed on it,
+  as any other is (decision 0038).
 - CI's rust leg no longer flake-timeouts a full-workspace run that already finished every gate: the gates-step
   budget is eighteen minutes when crate tests run (fourteen otherwise), the `rust` job has twenty-five minutes so
   checkout/toolchain/caches keep headroom, and `cargo xtask check` holds both floors (decision 0208; run
