@@ -76,6 +76,10 @@ builders that make one (`@vercel/next`, `@vercel/gatsby-plugin-vercel-builder`):
   keeps at most 10,000 answers and 512 MB of them, none over 8 MB. Past that, answers are served and not kept, and the
   router's log says so once. Through the agent, the team's bucket keeps them under `isr/<project>/<revision>/router/`,
   by decision 0106's rules, so an app that moves keeps its rendered pages.
+- **Going back a release** to one before 22 December 2026 leaves these files where they are. That release counts them
+  towards the same 10,000 and 512 MB and finds none by its own names, so it keeps new answers only in the room they
+  leave: a revision whose cache was full is served uncached there, each page rendered for each visitor, until the app
+  is deployed again or the server is on this release again, which finds them as they were.
 - The deploy no longer warns "not cached yet". It warns about the keys of a config Weft does not apply
   (`experimentalBypassFor`, `chain`, `onMiss`, `partialFallback`, `experimentalStreamingLambdaPath`), each by name.
 
