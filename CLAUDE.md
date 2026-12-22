@@ -883,11 +883,12 @@ in this order, every time. None is optional because a change feels small or urge
 10. **Walk what will land, not only the branch.** Put the newest `main` and every pull request about to be merged
     together in one tree, build the real binaries, and use what each one adds or changes in full: the way it is meant to
     go, each way it can be refused, and what stood beside it before. A feature that cannot be walked yet does not go out.
-11. **Merge**, by squash, with `agent-gate` passed, CI green on the newest commit and `main` green: whoever tested the
-    change turns on auto-merge, then stays until it is live. A merge to `main`
+11. **Merge**, by squash, with the review passed, CI green on the newest commit and `main` green. A merge to `main`
     deploys the control plane, the dashboard and weft.sh once its CI passes (`deploy.yml`): `tools/ci-wait.sh` waits for
     that run, then see that the deploy is green and its feature answers there. A red `main` is fixed or reverted before
     anything else lands. A gate is never bypassed; the only override is a logged break-glass by two maintainers.
+    `agent-gate` says when agents that did not write the change have checked it (decision 0225): whoever tested it turns
+    on auto-merge, then stays until it is live.
 12. **Release.** Servers get the agent and the router from a release and not from `main`, so what they run goes out here
     for the first time. On the commit to be released: the core flows in `docs/e2e.md` and every line under
     `## Unreleased` in `CHANGELOG.md` used by hand, the heavy suites a release waits on (decision 0174), and a rehearsal
