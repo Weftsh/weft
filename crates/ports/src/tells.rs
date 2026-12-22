@@ -130,15 +130,24 @@ pub trait TellsOfUptime<A>: UptimeStore {
     ) -> impl Future<Output = Result<Recorded, UptimeStoreError>> + Send;
 }
 
-/// A project taken down by the reputation check and put back by the operator (`specs/tla/Takedown.tla`), each with the
-/// word that tells its team, in one step, both or neither: a pass that finds the project down, and an operator who asks
-/// again and hears that it is not, tell nobody. `A` is the activity log, kept in the same store.
+/// A project taken down by the operator or the reputation check, and put back by the operator (`specs/tla/Takedown.tla`),
+/// each with the word that tells its team, in one step, both or neither: a pass that finds the project down, and an
+/// operator who asks again and hears that it is not, tell nobody. `A` is the activity log, kept in the same store.
 ///
+/// - `take_down` is the operator's: the project is down from now, however it stood, and its open reports close as taken
+///   down.
 /// - `take_down_unless_cleared` is the check's: made only while the project is up and the operator has not restored it
-///   (`OperatorHasTheLastWord`), judged as it is written; it closes the project's open reports as
-///   `AbuseStore::take_down` does. True when it took the project down.
+///   (`OperatorHasTheLastWord`), judged as it is written; it closes the project's open reports as `take_down` does. True
+///   when it took the project down.
 /// - `restore` puts a project back, and from then the check leaves it alone; false when it was not down.
 pub trait TellsOfTakedowns<A: ?Sized>: AbuseStore {
+    fn take_down(
+        &self,
+        activity: &A,
+        takedown: &Takedown,
+        word: &Word,
+    ) -> impl Future<Output = Result<(), AbuseStoreError>> + Send;
+
     fn take_down_unless_cleared(
         &self,
         activity: &A,

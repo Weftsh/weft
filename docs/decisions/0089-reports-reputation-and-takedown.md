@@ -101,8 +101,9 @@ takedown does and how fast, and what a reputation check looks at?
   app again under its name in a minute with nothing against it. A project taken down is not deleted until the operator puts
   it back, and open reports of a deleted project stay, with the name it had, until the operator closes them.
 
-Changed 22 December 2026: the check's takedown, and putting a project back, are written with the word that tells the
+Changed 22 December 2026: every takedown, and putting a project back, are written with the word that tells the
 team, its entry and its alert, both or neither (`TellsOfTakedowns` in `crates/ports/src/tells.rs`,
 `TakedownMC.must-fail-split.cfg`). Told in a step after, a store that failed between the two left an app down whose team
 was never told why, since the next pass finds it down and says nothing. The check asks again about an app whose takedown
-failed at the next pass. The operator's own takedown is still told after it: asked again, it does both again.
+failed at the next pass. The operator is told that theirs did not happen, the app's reports stay open, and asking again
+does it. No store takes a project down any other way: the plain write is gone from the port.

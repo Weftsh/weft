@@ -34,7 +34,8 @@ impl Log {
 }
 
 impl MemoryActivity {
-    /// The next word is not written, nor the change it tells of made: as when Postgres goes away before it has all.
+    /// The next word is not written, nor the change it tells of made: as when Postgres goes away before it has all. An
+    /// entry written on its own is refused as well, whatever was changed before it.
     pub fn fail_next_word(&self) {
         self.1.store(true, Ordering::Relaxed);
     }

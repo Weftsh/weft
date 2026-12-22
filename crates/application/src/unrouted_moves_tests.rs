@@ -5,7 +5,7 @@ use std::time::Duration;
 use weft_adapter_fakes::{MemoryAbuse, MemoryDeployments};
 use weft_domain::BuildEnd;
 use weft_domain::abuse::{Takedown, TakenDownBy};
-use weft_ports::AbuseStore;
+use weft_ports::TellsOfTakedowns;
 
 use super::*;
 use crate::deployments::Deployments;
@@ -58,7 +58,9 @@ impl Apps {
     fn take_down(&self, name: &str) {
         let project = ProjectId::parse(name).unwrap();
         let (by, at) = (TakenDownBy::Operator, self.world.clock.now());
-        block_on(self.abuse.take_down(&Takedown { project, by, reason: "phishing".to_owned(), at })).unwrap();
+        let down = Takedown { project, by, reason: "phishing".to_owned(), at };
+        let took = weft_testkit::tells_of_servers::word(1, "took it down");
+        block_on(self.abuse.take_down(&MemoryActivity::default(), &down, &took)).unwrap();
     }
 
     /// One turn of the loop, as the control plane takes it.

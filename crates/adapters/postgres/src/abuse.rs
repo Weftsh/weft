@@ -1,7 +1,7 @@
 //! `AbuseStore` on Postgres (decision 0089). A report made again is counted on the open one by an upsert on the
 //! partial unique index of open reports; the reputation check's takedown is one conditional upsert, so a restore
-//! that lands while it runs is never undone (`specs/tla/Takedown.tla`, whose must-fail config reads first). It and a
-//! restore are made in one transaction with the word that tells the project's team.
+//! that lands while it runs is never undone (`specs/tla/Takedown.tla`, whose must-fail config reads first). It, the
+//! operator's takedown and a restore are each made in one transaction with the word that tells the project's team.
 
 use sqlx::postgres::PgRow;
 use sqlx::{FromRow, Postgres, Row, Transaction};
@@ -204,25 +204,6 @@ impl AbuseStore for PgStores {
         Ok(done.rows_affected() == 1)
     }
 
-    async fn take_down(&self, takedown: &Takedown) -> Result<(), AbuseStoreError> {
-        let mut tx = self.pool.begin().await.map_err(unavailable)?;
-        Self::hold(&mut tx, &takedown.project).await?;
-        sqlx::query(
-            "INSERT INTO takedowns (project, down, cleared, taken_by, reason, taken_at) \
-             VALUES ($1, true, false, $2, $3, $4) ON CONFLICT (project) DO UPDATE SET down = true, cleared = false, \
-             taken_by = EXCLUDED.taken_by, reason = EXCLUDED.reason, taken_at = EXCLUDED.taken_at",
-        )
-        .bind(takedown.project.as_str())
-        .bind(takedown.by.as_str())
-        .bind(&takedown.reason)
-        .bind(millis(takedown.at))
-        .execute(&mut *tx)
-        .await
-        .map_err(unavailable)?;
-        Self::close_reports_of(&mut tx, &takedown.project).await?;
-        tx.commit().await.map_err(unavailable)
-    }
-
     async fn taken_down(&self) -> Result<Vec<Takedown>, AbuseStoreError> {
         let rows: Vec<(String, String, String, i64)> = sqlx::query_as(
             "SELECT project, taken_by, reason, taken_at FROM takedowns WHERE down ORDER BY taken_at DESC, project",
@@ -259,6 +240,30 @@ impl AbuseStore for PgStores {
 }
 
 impl TellsOfTakedowns<PgStores> for PgStores {
+    async fn take_down(
+        &self,
+        _activity: &PgStores,
+        takedown: &Takedown,
+        word: &Word,
+    ) -> Result<(), AbuseStoreError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        Self::hold(&mut tx, &takedown.project).await?;
+        sqlx::query(
+            "INSERT INTO takedowns (project, down, cleared, taken_by, reason, taken_at) \
+             VALUES ($1, true, false, $2, $3, $4) ON CONFLICT (project) DO UPDATE SET down = true, cleared = false, \
+             taken_by = EXCLUDED.taken_by, reason = EXCLUDED.reason, taken_at = EXCLUDED.taken_at",
+        )
+        .bind(takedown.project.as_str())
+        .bind(takedown.by.as_str())
+        .bind(&takedown.reason)
+        .bind(millis(takedown.at))
+        .execute(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        Self::close_reports_of(&mut tx, &takedown.project).await?;
+        told(tx, word).await
+    }
+
     async fn take_down_unless_cleared(
         &self,
         _activity: &PgStores,

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use weft_domain::{Activity, AlertAddress, EmailAddress, TeamAlertSettings, TeamId, Timestamp, without_nul};
 use weft_ports::{ActivityStore, ActivityStoreError};
@@ -40,6 +40,11 @@ impl MemoryActivity {
     pub fn refuse_for(&self, team: &TeamId) {
         lock(&self.0).refusing = Some(team.clone());
     }
+
+    /// Whether an entry of `team`'s written on its own, by `record` or `record_alert`, is one a test has refused.
+    pub(crate) fn refuses(&self, log: &Log, team: &TeamId) -> bool {
+        self.1.swap(false, Ordering::Relaxed) || log.refusing.as_ref() == Some(team)
+    }
 }
 
 impl Log {
@@ -71,7 +76,7 @@ pub(crate) struct Outboxed {
 impl ActivityStore for MemoryActivity {
     async fn record(&self, entry: Activity) -> Result<(), ActivityStoreError> {
         let mut log = lock(&self.0);
-        if log.refusing.as_ref() == Some(&entry.team) {
+        if self.refuses(&log, &entry.team) {
             return Err(ActivityStoreError::Unavailable("the fake log was told to refuse them".to_owned()));
         }
         log.keep(entry);

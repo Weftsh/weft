@@ -18,9 +18,9 @@
 (* project is neither down nor restored. "stale": the check reads the      *)
 (* project, then writes in a later step whatever happened between.         *)
 (* "imperative": a takedown removes the name from DNS once, and the zone   *)
-(* is worked out from where apps run alone. "split": the check's takedown, *)
-(* and a restore, are told to the team after they are made, by a store     *)
-(* that may fail between the two.                                          *)
+(* is worked out from where apps run alone. "split": a takedown and a      *)
+(* restore are told to the team after they are made, by a store that may   *)
+(* fail between the two.                                                   *)
 (***************************************************************************)
 EXTENDS Naturals
 
@@ -56,11 +56,10 @@ Wanted == live /\ (Mode = "imperative" \/ ~down)
 \* What the team is told of a change whose word is kept with it: always, but in mode "split".
 Says(what) == told' \in (IF Mode = "split" THEN {what, told} ELSE {what})
 
-\* The operator takes it down: in mode "imperative", its name is removed from DNS there and then. The word is written
-\* after the change: where that fails the operator hears so, and asks again, which takes it down however it stands.
+\* The operator takes it down, however it stands: in mode "imperative", its name is removed from DNS there and then.
 TakeDown ==
     /\ down' = TRUE /\ by' = "operator" /\ cleared' = FALSE
-    /\ told' \in {TRUE, told}
+    /\ Says(TRUE)
     /\ published' = IF Mode = "imperative" THEN FALSE ELSE published
     /\ UNCHANGED <<listed, live, seen, npc, saw, cpc>>
 
@@ -139,10 +138,10 @@ SaysWho == down <=> by # "none"
 \* The check never takes down a project the operator restored: only the operator does that.
 OperatorHasTheLastWord == cleared => ~down
 
-\* A team whose app the check took down was told so, and one whose app was put back was told that. No later look or
-\* repeated request finds the change still to be made, so nothing else would tell it.
+\* A team whose app was taken down was told so, and one whose app was put back was told that. No later look finds the
+\* change still to be made, so nothing else would tell it.
 TeamIsTold ==
-    /\ by = "check" => told
+    /\ down => told
     /\ cleared /\ ~down => ~told
 
 \* A project taken down leaves DNS, however passes and deploys interleave with the takedown.

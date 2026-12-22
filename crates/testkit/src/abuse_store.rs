@@ -1,5 +1,5 @@
 //! The `AbuseStore` contract: `weft_testkit::abuse_store_contract!((store, guard))`, or `(async make(), run)`.
-//! The check's takedown, and putting a project back, are `tells_of_takedowns`'s.
+//! Taking a project down, and putting it back, are `tells_of_takedowns`'s.
 
 use weft_domain::abuse::{
     NewReport, ReportReason, ReportState, ReportedAddress, Reporter, Said, Takedown, TakenDownBy,
@@ -102,33 +102,6 @@ pub async fn dismisses_an_open_report_and_counts_the_next_one_afresh(store: &imp
     assert_eq!((next.id.as_str(), next.times), ("abr_2", 1));
 }
 
-pub async fn an_operator_takedown_closes_the_projects_open_reports(store: &impl AbuseStore) {
-    let shop = report("prj_shop", ReportReason::Phishing, "https://shop.weft.test/", "My bank's page");
-    store.report(shop, "abr_1", at(10)).await.unwrap();
-    let blog = report("prj_blog", ReportReason::Phishing, "https://blog.weft.test/", "Another");
-    store.report(blog, "abr_2", at(11)).await.unwrap();
-    let down = takedown("prj_shop", TakenDownBy::Operator, "Phishing for a bank's customers", 20);
-    store.take_down(&down).await.unwrap();
-    assert_eq!(open_ids(store).await, ["abr_2"]);
-    assert_eq!(store.takedown_of(&project("prj_shop")).await.unwrap(), Some(down.clone()));
-    assert_eq!(store.takedown_of(&project("prj_blog")).await.unwrap(), None);
-    assert_eq!(store.taken_down().await.unwrap(), vec![down]);
-    let again = takedown("prj_shop", TakenDownBy::Operator, "Phishing, and malware too", 30);
-    store.take_down(&again).await.unwrap();
-    assert_eq!(store.taken_down().await.unwrap(), vec![again], "taken down again: the latest reason");
-}
-
-pub async fn lists_the_projects_taken_down_most_recent_first(store: &impl AbuseStore) {
-    let shop = takedown("prj_shop", TakenDownBy::Operator, "Phishing", 10);
-    let blog = takedown("prj_blog", TakenDownBy::Check, "Listed", 20);
-    store.take_down(&shop).await.unwrap();
-    store.take_down(&blog).await.unwrap();
-    assert_eq!(store.taken_down().await.unwrap(), vec![blog, shop.clone()]);
-    let asked = [project("prj_shop"), project("prj_up")];
-    assert_eq!(store.taken_down_of(&asked).await.unwrap(), vec![shop], "of those asked about alone");
-    assert_eq!(store.taken_down_of(&[]).await.unwrap(), vec![]);
-}
-
 /// Anyone may write to the abuse form.
 pub async fn takes_text_whatever_a_program_put_in_it(store: &impl AbuseStore) {
     let made = report("prj_shop", ReportReason::Spam, "https://shop.weft.test/", crate::HOSTILE);
@@ -151,9 +124,7 @@ macro_rules! abuse_store_contract {
                 keeps_a_report_as_it_was_made_and_lists_it_open,
                 takes_text_whatever_a_program_put_in_it, counts_reports_of_one_project_for_one_reason_as_one,
                 keeps_what_later_reporters_say_beside_the_first,
-                dismisses_an_open_report_and_counts_the_next_one_afresh,
-                an_operator_takedown_closes_the_projects_open_reports,
-                lists_the_projects_taken_down_most_recent_first);
+                dismisses_an_open_report_and_counts_the_next_one_afresh);
         }
     };
     ($make:expr) => {
@@ -164,9 +135,7 @@ macro_rules! abuse_store_contract {
                 keeps_a_report_as_it_was_made_and_lists_it_open,
                 takes_text_whatever_a_program_put_in_it, counts_reports_of_one_project_for_one_reason_as_one,
                 keeps_what_later_reporters_say_beside_the_first,
-                dismisses_an_open_report_and_counts_the_next_one_afresh,
-                an_operator_takedown_closes_the_projects_open_reports,
-                lists_the_projects_taken_down_most_recent_first);
+                dismisses_an_open_report_and_counts_the_next_one_afresh);
         }
     };
 }

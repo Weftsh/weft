@@ -2,6 +2,7 @@ use weft_adapter_fakes::{
     ManualClock, MemoryAbuse, MemoryActivity, MemoryDomains, MemoryProjects, SequentialIds,
 };
 use weft_domain::{AccessPolicy, CustomDomain, RepoRef, Timestamp, project_scope};
+use weft_ports::ActivityStore;
 use weft_testkit::block_on;
 
 use super::*;
@@ -144,6 +145,26 @@ fn says_why_a_deploy_of_a_project_taken_down_is_refused_until_it_is_put_back() {
     assert_eq!(block_on(takedown_refusal(&world.store, &shop)), Ok(None));
     let logged = block_on(world.activity.recent(&shop.team, 10)).unwrap();
     assert_eq!(logged[0].what, "put shop back");
+}
+
+/// Taken down first and told after, a store that failed between the two left an app off the web and nothing in its team's
+/// activity to say when, by whom or why.
+#[test]
+fn takes_nothing_down_that_it_cannot_tell_of_and_asked_again_does_both() {
+    let world = World::default();
+    let shop = world.project("prj_shop", "team_a", "shop");
+    let shop_url = format!("https://shop-{}.weft.app/", project_scope(&shop.id));
+    world.report(&shop_url, "phishing").unwrap();
+    world.activity.fail_next_word();
+    let failed = block_on(world.abuse().take_down("shop", "Phishing")).unwrap_err();
+    assert!(matches!(failed, AbuseError::Unavailable(_)), "{failed:?}");
+    assert_eq!(block_on(takedown_refusal(&world.store, &shop)), Ok(None), "still up");
+    assert_eq!(block_on(world.abuse().overview()).unwrap().reports.len(), 1, "its report is still open");
+    block_on(world.abuse().take_down("shop", "Phishing")).unwrap();
+    assert!(block_on(takedown_refusal(&world.store, &shop)).unwrap().is_some());
+    let logged = block_on(world.activity.recent(&shop.team, 10)).unwrap();
+    let said: Vec<_> = logged.iter().map(|entry| entry.what.as_str()).collect();
+    assert_eq!(said, ["took shop down"], "told once");
 }
 
 /// Put back first and told after, asking again found nothing to put back, and its team was never told.

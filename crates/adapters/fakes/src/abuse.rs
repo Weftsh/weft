@@ -41,12 +41,22 @@ impl Held {
         down
     }
 
-    fn close_reports_of(&mut self, project: &ProjectId) {
+    /// Takes a project down and closes its open reports, once `word` is written.
+    fn take_down(
+        &mut self,
+        activity: &MemoryActivity,
+        takedown: &Takedown,
+        word: &Word,
+    ) -> Result<(), AbuseStoreError> {
+        activity.say(word).map_err(AbuseStoreError::Unavailable)?;
         for report in &mut self.reports {
-            if report.project == *project && report.state == ReportState::Open {
+            if report.project == takedown.project && report.state == ReportState::Open {
                 report.state = ReportState::TakenDown;
             }
         }
+        let standing = Standing { takedown: takedown.clone(), down: true, cleared: false };
+        self.standings.insert(takedown.project.clone(), standing);
+        Ok(())
     }
 }
 
@@ -100,14 +110,6 @@ impl AbuseStore for MemoryAbuse {
         Ok(open.map(|report| report.state = ReportState::Dismissed).is_some())
     }
 
-    async fn take_down(&self, takedown: &Takedown) -> Result<(), AbuseStoreError> {
-        let mut held = lock(&self.0);
-        held.close_reports_of(&takedown.project);
-        let standing = Standing { takedown: takedown.clone(), down: true, cleared: false };
-        held.standings.insert(takedown.project.clone(), standing);
-        Ok(())
-    }
-
     async fn taken_down(&self) -> Result<Vec<Takedown>, AbuseStoreError> {
         self.1.one_more();
         Ok(lock(&self.0).down(|_| true))
@@ -123,6 +125,15 @@ impl AbuseStore for MemoryAbuse {
 }
 
 impl TellsOfTakedowns<MemoryActivity> for MemoryAbuse {
+    async fn take_down(
+        &self,
+        activity: &MemoryActivity,
+        takedown: &Takedown,
+        word: &Word,
+    ) -> Result<(), AbuseStoreError> {
+        lock(&self.0).take_down(activity, takedown, word)
+    }
+
     async fn take_down_unless_cleared(
         &self,
         activity: &MemoryActivity,
@@ -133,11 +144,7 @@ impl TellsOfTakedowns<MemoryActivity> for MemoryAbuse {
         if held.standings.get(&takedown.project).is_some_and(|s| s.down || s.cleared) {
             return Ok(false);
         }
-        activity.say(word).map_err(AbuseStoreError::Unavailable)?;
-        held.close_reports_of(&takedown.project);
-        let standing = Standing { takedown: takedown.clone(), down: true, cleared: false };
-        held.standings.insert(takedown.project.clone(), standing);
-        Ok(true)
+        held.take_down(activity, takedown, word).map(|()| true)
     }
 
     async fn restore(

@@ -115,6 +115,9 @@ impl AlertStore for MemoryActivity {
 
     async fn record_alert(&self, entry: Activity) -> Result<(), AlertStoreError> {
         let mut log = lock(&self.0);
+        if self.refuses(&log, &entry.team) {
+            return Err(AlertStoreError::Unavailable("the fake log was told to refuse them".to_owned()));
+        }
         log.mail(&entry, entry.at);
         log.entries.push(entry);
         Ok(())

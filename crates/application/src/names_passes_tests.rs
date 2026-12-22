@@ -1,7 +1,7 @@
 //! What a pass does first, and when the next has nothing to ask the provider for.
 
 use weft_domain::abuse::{Takedown, TakenDownBy};
-use weft_ports::{Allowance, DnsListing, StoredChallenge};
+use weft_ports::{Allowance, DnsListing, StoredChallenge, TellsOfTakedowns};
 
 use super::edge::edge_on;
 use super::*;
@@ -35,7 +35,11 @@ impl Dns for RemovesOnly<'_> {
 fn taken_down(world: &World, project: &ProjectId) {
     let (by, reason) = (TakenDownBy::Operator, "Phishing".to_owned());
     let takedown = Takedown { project: project.clone(), by, reason, at: NOW };
-    block_on(world.abuse.take_down(&takedown)).unwrap();
+    let (log, took) = (
+        weft_adapter_fakes::MemoryActivity::default(),
+        weft_testkit::tells_of_servers::word(1, "took it down"),
+    );
+    block_on(world.abuse.take_down(&log, &takedown, &took)).unwrap();
 }
 
 /// A takedown's names, `shop`'s, sort after the hundreds another team may be making at the same time.

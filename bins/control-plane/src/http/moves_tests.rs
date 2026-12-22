@@ -9,7 +9,7 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use weft_adapter_fakes::ManualClock;
 use weft_domain::{MoveId, MovePhase, ServerId, Standing, TeamId};
-use weft_ports::{AbuseStore, Clock, MoveStore, ServerStore};
+use weft_ports::{Clock, MoveStore, ServerStore, TellsOfTakedowns};
 
 use super::router;
 use super::routing_table::challenges_passed_tests::passed_among;
@@ -294,7 +294,8 @@ async fn the_loop_takes_the_move_of_an_app_taken_down_to_its_end() {
     let (by, reason) = (weft_domain::abuse::TakenDownBy::Operator, "phishing".to_owned());
     let project = weft_domain::ProjectId::parse("prj_1").unwrap();
     let down = weft_domain::abuse::Takedown { project, by, reason, at: plane.clock.now() };
-    plane.state.reports.take_down(&down).await.unwrap();
+    let took = weft_testkit::tells_of_servers::word(1, "took it down");
+    plane.state.reports.take_down(&*plane.state.activity, &down, &took).await.unwrap();
     for server in ["srv_1", "srv_2"] {
         assert!(!plane.routed(server, "shop-1757ems0.weft.test").await);
     }

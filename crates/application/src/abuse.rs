@@ -10,8 +10,8 @@ use weft_domain::abuse::{
 };
 use weft_domain::{Activity, CustomDomain, OurDomains, Project, ProjectId, ProjectSlug, TeamId};
 use weft_ports::{
-    AbuseStore, AbuseStoreError, ActivityStore, ActivityStoreError, AlertStore, Clock, DomainStore,
-    DomainStoreError, Ids, ProjectStore, ProjectStoreError, ReputationError, TellsOfTakedowns, Word,
+    AbuseStore, AbuseStoreError, Clock, DomainStore, DomainStoreError, Ids, ProjectStore, ProjectStoreError,
+    ReputationError, TellsOfTakedowns, Word,
 };
 
 /// Who the activity log names for a takedown or a restore the operator made.
@@ -55,7 +55,7 @@ macro_rules! unavailable_from {
         })+
     };
 }
-unavailable_from!(AbuseStoreError, ProjectStoreError, DomainStoreError, ActivityStoreError);
+unavailable_from!(AbuseStoreError, ProjectStoreError, DomainStoreError);
 
 /// A report as the form or a program sent it, read by [`Abuse::report`].
 #[derive(Debug, Clone, Copy)]
@@ -104,7 +104,7 @@ where
     A: TellsOfTakedowns<V>,
     P: ProjectStore,
     D: DomainStore,
-    V: ActivityStore + AlertStore,
+    V: Send + Sync,
     C: Clock + ?Sized,
     I: Ids + ?Sized,
 {
@@ -163,16 +163,16 @@ where
     }
 
     /// The operator takes a project down: its names leave DNS and its routes every routing table from the next pass,
-    /// its open reports close, and its team sees why in its activity. The takedown, with the project's name and team.
+    /// its open reports close, and its team sees why in its activity, or, where it could not be told, nothing is done and
+    /// the operator asks again. The takedown, with the project's name and team.
     /// `said` is how the operator names it: see [`Self::meant`].
     pub async fn take_down(&self, said: &str, reason: &str) -> Result<TakedownOf, AbuseError> {
         let reason = takedown_reason(reason)?;
         let project = self.meant(said).await?;
         let takedown =
             Takedown { project: project.id.clone(), by: TakenDownBy::Operator, reason, at: self.clock.now() };
-        self.store.take_down(&takedown).await?;
         let entry = self.entry(&project, format!("took {} down", project.name), takedown.said());
-        self.activity.record_alert(entry).await.map_err(ActivityStoreError::from)?;
+        self.store.take_down(self.activity, &takedown, &Word::mailed(entry)).await?;
         Ok(TakedownOf { takedown, project: project.name, team: project.team })
     }
 

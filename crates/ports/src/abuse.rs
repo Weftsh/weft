@@ -19,10 +19,7 @@ pub enum AbuseStoreError {
 ///   (`Report::keep`); either way, the report as it now stands.
 /// - `open_reports`: every open report, the most recently made first.
 /// - `dismiss` closes an open report with nothing done; false when no open report has that id.
-/// - `take_down` is the operator's: the project is down from now, however it stood, and its open reports close as
-///   taken down. Its team is told after it, and an operator told that either failed asks again, which does both again.
-/// - The reputation check's takedown, and putting a project back, are made with the word that tells its team:
-///   `TellsOfTakedowns`.
+/// - A project is taken down, and put back, with the word that tells its team: `TellsOfTakedowns`.
 /// - `taken_down`: every project down now, the most recent first; `taken_down_of`: those of some projects;
 ///   `takedown_of`: one project's.
 pub trait AbuseStore: Send + Sync {
@@ -36,8 +33,6 @@ pub trait AbuseStore: Send + Sync {
     fn open_reports(&self) -> impl Future<Output = Result<Vec<Report>, AbuseStoreError>> + Send;
 
     fn dismiss(&self, id: &str) -> impl Future<Output = Result<bool, AbuseStoreError>> + Send;
-
-    fn take_down(&self, takedown: &Takedown) -> impl Future<Output = Result<(), AbuseStoreError>> + Send;
 
     fn taken_down(&self) -> impl Future<Output = Result<Vec<Takedown>, AbuseStoreError>> + Send;
 

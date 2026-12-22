@@ -32,7 +32,7 @@ fn the_check_never_undoes_a_restore_made_while_it_runs() {
                     check.take_down_unless_cleared(&check, &listed, &took).await.unwrap()
                 });
                 let restoring = tokio::spawn(async move {
-                    operator.take_down(&phishing).await.unwrap();
+                    operator.take_down(&operator, &phishing, &word(1, "took it down")).await.unwrap();
                     operator.restore(&operator, &project, &word(2, "put it back")).await.unwrap()
                 });
                 (checking, restoring)

@@ -237,7 +237,7 @@ fn a_project_taken_down_is_deleted_only_once_it_is_put_back_and_its_reports_stay
         let shop = ProjectId::parse("prj_shop").unwrap();
         let reason = "Phishing".to_owned();
         let takedown = Takedown { project: shop.clone(), by: TakenDownBy::Check, reason, at: NOW };
-        stores.take_down(&takedown).await.unwrap();
+        stores.take_down(&stores, &takedown, &word(1, "took it down")).await.unwrap();
         assert_eq!(stores.delete_project(&team(), &named("shop"), NOW).await.unwrap(), Deletion::TakenDown);
         assert_eq!(stores.taken_down().await.unwrap(), [takedown]);
         stores.restore(&stores, &shop, &word(2, "put it back")).await.unwrap();
