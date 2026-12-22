@@ -3,15 +3,6 @@
 
 import type { Method, OperationSpec } from "./operations.ts";
 
-/** The events a webhook may ask for (`WebhookEventType::OFFERED`). */
-export const WEBHOOK_EVENTS = [
-  "deploy.started",
-  "deploy.succeeded",
-  "deploy.failed",
-  "server.offline",
-  "server.hygiene_alert",
-] as const;
-
 /** What each webhook operation takes. */
 export interface WebhookInputs {
   "webhooks.list": Record<string, never>;
