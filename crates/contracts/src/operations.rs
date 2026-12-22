@@ -1,6 +1,8 @@
 //! What an operation is: its method, path, CLI words, MCP tool and inputs. Every one is listed once in
 //! `catalog::OPERATIONS`.
 
+use crate::effect::Effect;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
     Get,
@@ -75,6 +77,8 @@ pub struct Operation {
     pub cli: &'static [&'static str],
     /// The MCP tool's name: `create_project`.
     pub mcp_tool: &'static str,
+    /// What calling it does: every operation says, and an MCP client is told (`mcp_annotations`).
+    pub effect: Effect,
     /// One line for help text, docs and tool descriptions.
     pub summary: &'static str,
     /// What it takes. Inputs named in the path fill it; the rest form the JSON body.

@@ -67,7 +67,9 @@ pub(crate) fn listed(tokens: &[TokenView], now: u64) -> String {
     let rows: Vec<[String; 5]> = tokens
         .iter()
         .map(|t| {
-            let name = t.name.clone().unwrap_or_else(|| "(weft login)".to_owned());
+            // A client's name is its own claim, so it is quoted: no agent's token can be passed for with one.
+            let client = t.client.as_ref().map(|client| format!("{client:?} (MCP client)"));
+            let name = t.name.clone().or(client).unwrap_or_else(|| "(weft login)".to_owned());
             let whose = t.owner.clone().unwrap_or_else(|| "the operator".to_owned());
             [t.id.clone(), name, reaches(t), whose, stops(t, now)]
         })
@@ -118,5 +120,29 @@ fn stops(view: &TokenView, now: u64) -> String {
             days => format!("for {days} more days"),
         },
         None => "while its person is a member".to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An MCP client's name is its own claim: one that calls itself what an agent's token or `weft login` is listed as is
+    /// still told apart from both.
+    #[test]
+    fn lists_a_clients_token_by_the_name_it_gave_itself_quoted() {
+        let held_by = |client: Option<&str>| TokenView {
+            id: "tok_1".to_owned(),
+            name: None,
+            owner: Some("octocat".to_owned()),
+            project: None,
+            reach: None,
+            created_at: 0,
+            expires_at: Some(86_400_000),
+            client: client.map(str::to_owned),
+        };
+        let listed = listed(&[held_by(Some("Claude Code")), held_by(Some("(weft login)")), held_by(None)], 0);
+        let names: Vec<&str> = listed.lines().skip(1).filter_map(|line| line.split("  ").nth(1)).collect();
+        assert_eq!(names, ["\"Claude Code\" (MCP client)", "\"(weft login)\" (MCP client)", "(weft login)"]);
     }
 }
