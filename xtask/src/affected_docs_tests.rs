@@ -277,7 +277,10 @@ fn every_licence_copy_path_is_read_by_the_static_checks_and_is_in_ci_paths() {
     for dir in &copy_dirs {
         for kind in &kinds {
             let path = format!("{dir}/a/example.{kind}");
-            assert!(crate::licence_words::read(&path), "{path} is copy in licence.ts, unread by licence_words.rs");
+            assert!(
+                crate::licence_words::read(&path),
+                "{path} is copy in licence.ts, unread by licence_words.rs"
+            );
         }
     }
 
