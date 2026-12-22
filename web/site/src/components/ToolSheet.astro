@@ -1,0 +1,24 @@
+---
+// A tool's answer to copy: a sheet of paper with its name, its text (which the page's script writes) and one button
+// that copies it all. `sheets` in `scripts/tool-parts.ts` makes the button work.
+interface Props {
+  /** The text's own id. */
+  id: string;
+  /** What the sheet is, as its head says it. */
+  name: string;
+  /** What the button copies, for a screen reader: "the commands". */
+  copies: string;
+}
+
+const { id, name, copies } = Astro.props;
+---
+
+<div class="tool-sheet">
+  <div class="tool-sheet-head">
+    <p>{name}</p>
+    <button type="button" class="button-quiet tool-copy" data-copies={id} aria-label={`Copy ${copies}`}>
+      Copy
+    </button>
+  </div>
+  <pre tabindex="0"><code id={id} /></pre>
+</div>
