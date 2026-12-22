@@ -51,4 +51,12 @@ pub trait ImageBuilder: Send + Sync {
     /// project's, so its next build starts from its layers, and the base images those builds start from) and
     /// anything a build under way uses. Does nothing where the builder keeps no store of its own.
     fn prune_unused(&self) {}
+
+    /// Gives up the images it keeps only for a build to come (one builds started from, which nothing it holds is made
+    /// from any more), the one used longest ago first, until `enough` says that there is room, and nothing a build
+    /// under way uses. A build that needs one fetches it again. Whether it gave up anything: never where the builder
+    /// keeps no store of its own.
+    fn make_room(&self, _enough: &dyn Fn() -> bool) -> bool {
+        false
+    }
 }

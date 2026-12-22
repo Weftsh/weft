@@ -111,7 +111,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   production's next build starts from. An image a private registry keeps still builds as before, but for one for another
   platform than the server's or named in a way Weft does not read (decision 0220). Each project's first build after the
   upgrade starts with nothing cached, once. On a server whose agent Weft's script did not install, clear the store every
-  project shared, once, as that agent's user: `buildah rmi --all` (docs/self-hosting.md).
+  project shared, once, as that agent's user: `buildah rmi --all` (docs/self-hosting.md). A base image no project is
+  built from any more goes a month after its last build, or sooner where the disk is short.
 - A project's Dockerfile path may not end in `.in`, a name buildah puts through a preprocessor first; the setting says so
   when it is refused.
 - A Dockerfile or an ignore file larger than 32 MB fails the deploy, which says so.

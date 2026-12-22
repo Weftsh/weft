@@ -150,8 +150,9 @@ impl Agent {
             }
             Standing::Short(what, refusal) => (what, refusal),
         };
-        // What buildah's store holds that no build uses goes before any build kept here (decision 0192).
-        let pruned = self.prune_images();
+        // What buildah's stores hold that no build uses goes before any build kept here (decision 0192), and before that
+        // the base images nothing there is made from any more (0220).
+        let pruned = self.prune_images() | self.free_images();
         let freed = self.free_builds();
         if pruned || freed {
             let Some(still) = watch.short() else { return };

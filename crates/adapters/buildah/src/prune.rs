@@ -9,8 +9,10 @@
 //! base images too, and every build would pull them again.
 //!
 //! A store is pruned only while no build uses it, of this agent or another, and only when one has since it last was:
-//! a server may hold a hundred. One no build has used for a month goes whole, its cache mounts with it.
+//! a server may hold a hundred. One no build has used for a month goes whole, its cache mounts with it. So does a base
+//! image's, once no project's store reads it, or sooner where the disk is short.
 
+use std::cmp::Reverse;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -32,18 +34,56 @@ const SHARED_BEFORE: &str = ".local/share/containers/storage";
 impl Buildah {
     /// Prunes the stores builds have used since they last were, and removes those none has used for a month.
     pub(crate) fn prune_stores(&self) {
+        let unused = |store: &Store| store.unused_for().is_some_and(|unused| unused >= UNUSED_FOR);
         for store in self.stores.all() {
-            if store.unused_for().is_some_and(|unused| unused >= UNUSED_FOR) {
+            if unused(&store) {
                 if let Some(alone) = store.alone() {
-                    self.remove(store.dir());
-                    store.pruned(&alone);
+                    self.remove_store(&store, alone);
                 }
             } else if store.unpruned() {
                 self.prune(&store);
             }
         }
-        self.clear_base_images();
+        // After the projects', which may have been the last to read one.
+        for base in self.stores.bases() {
+            if !(unused(&base) && self.remove_base(&base)) && base.unpruned() {
+                self.clear_base(&base);
+            }
+        }
+        self.stores.left_aside().iter().for_each(|left| self.remove(left));
         self.remove_shared_store();
+    }
+
+    /// Removes base images that no project's store reads, the one unused longest first, until there is `enough` room:
+    /// whether it removed any.
+    pub(crate) fn remove_unread_bases(&self, enough: &dyn Fn() -> bool) -> bool {
+        let mut bases = self.stores.bases();
+        bases.sort_by_key(|base| Reverse(base.unused_for()));
+        bases.iter().filter(|base| !enough() && self.remove_base(base)).count() > 0
+    }
+
+    /// Removes `base`, the store of a base image, unless a build uses it or a project's store reads it: whether it did.
+    /// Which do is looked at while it is had alone: a build notes that its project's store reads one before it lets go.
+    fn remove_base(&self, base: &Store) -> bool {
+        let Some(alone) = base.alone() else { return false };
+        !self.stores.all().iter().any(|store| store.reads(base)) && self.remove_store(base, alone)
+    }
+
+    /// Removes `store` whole, had `alone`: whether it did.
+    fn remove_store(&self, store: &Store, alone: Held) -> bool {
+        let aside = match self.stores.set_aside(store.dir()) {
+            Ok(aside) => aside,
+            Err(why) => {
+                eprintln!("buildah: {} not removed: {why}", store.dir().display());
+                return false;
+            }
+        };
+        store.pruned(&alone);
+        // The next build starts in a new one, and waits for none of this.
+        drop(alone);
+        self.remove(&aside);
+        eprintln!("buildah: removed {}, which no build used", store.dir().display());
+        true
     }
 
     /// Removes the working containers a stopped build left in `store`, then the images with no name that nothing uses,
@@ -88,17 +128,15 @@ impl Buildah {
         ok.then(|| said.lines().map(str::trim).filter(|id| !id.is_empty()).map(str::to_owned).collect())
     }
 
-    /// Removes what pulls stopped under way left, and what was left for a name no image was ever pulled by; the images
-    /// stay, for the next build of any project.
-    fn clear_base_images(&self) {
-        for base in self.stores.bases().into_iter().filter(Store::unpruned) {
-            let Some(alone) = base.alone() else { continue };
-            if base.pulled().exists() {
-                base.left_in_tmp().iter().for_each(|left| self.remove(left));
-            } else {
-                self.remove(base.dir());
-            }
+    /// Removes what pulls stopped under way left in `base`, and all of it where no image was ever pulled by its name; an
+    /// image stays, for the next build of any project.
+    fn clear_base(&self, base: &Store) {
+        let Some(alone) = base.alone() else { return };
+        if base.pulled().exists() {
+            base.left_in_tmp().iter().for_each(|left| self.remove(left));
             base.pruned(&alone);
+        } else {
+            self.remove_store(base, alone);
         }
     }
 

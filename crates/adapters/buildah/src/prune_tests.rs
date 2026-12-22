@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime};
 use weft_domain::build_cache::{CacheKind, ImageCache};
 use weft_ports::{ImageBuildError, ImageBuilder};
 
-use super::store::UNUSED_FOR;
+use super::store::{Store, UNUSED_FOR};
 use super::testing::{Built, Own, SHOP, With, script};
 
 /// The project's production, built from a Dockerfile that copies `version`, so each version is a new image, and then
@@ -140,22 +140,90 @@ fn a_store_no_build_has_used_for_a_month_goes_whole() {
     let step = "RUN --mount=type=cache,target=/npm,uid=1000 echo >/npm/a";
     build(&own, 1, step, LONG).config.unwrap();
     let store = own.store(SHOP);
-    let lock = own.data().join("image-builds/prj_shop.production.lock");
-    let last = |ago: Duration| {
-        std::fs::File::options().write(true).open(&lock).unwrap().set_modified(SystemTime::now() - ago)
-    };
-    last(UNUSED_FOR - Duration::from_secs(60)).unwrap();
+    last_used(&store, UNUSED_FOR - Duration::from_secs(60));
     own.buildah.prune_unused();
     assert!(named(&own, "localhost/weft-prj_shop"));
-    last(UNUSED_FOR + Duration::from_secs(60)).unwrap();
     let building = store.building().unwrap();
-    last(UNUSED_FOR + Duration::from_secs(60)).unwrap();
+    last_used(&store, UNUSED_FOR + Duration::from_secs(60));
     own.buildah.prune_unused();
     assert!(store.dir().exists(), "never while a build uses it");
     drop(building);
     own.buildah.prune_unused();
     assert!(!store.dir().exists());
     build(&own, 2, "", LONG).config.expect("starts afresh, from the base image that was kept");
+}
+
+/// `store` as though no build had used it for `ago`.
+fn last_used(store: &Store, ago: Duration) {
+    let lock = std::fs::File::options().write(true).open(format!("{}.lock", store.dir().display()));
+    lock.unwrap().set_modified(SystemTime::now() - ago).unwrap();
+}
+
+/// A builder that has built the shop from `localhost/base`, and the store of a base image that nothing is made from.
+fn with_an_unread_base(what: &str) -> (Own, Store) {
+    let own = Own::new(what).with_base();
+    build(&own, 1, "", LONG).config.unwrap();
+    let left = own.buildah.stores.base("node:20").unwrap();
+    std::fs::write(left.pulled(), "").unwrap();
+    drop(left.building().unwrap());
+    (own, left)
+}
+
+#[test]
+fn a_base_image_goes_once_no_build_has_used_it_for_a_month_and_no_projects_store_reads_it() {
+    let (own, left) = with_an_unread_base("prune-base");
+    let read = own.buildah.stores.base("localhost/base").unwrap();
+    own.buildah.prune_unused();
+    assert!(left.dir().exists(), "the next build that names it pulls nothing");
+    for base in [&left, &read] {
+        drop(base.building().unwrap());
+        last_used(base, UNUSED_FOR + Duration::from_secs(60));
+    }
+    let building = left.building().unwrap();
+    last_used(&left, UNUSED_FOR + Duration::from_secs(60));
+    own.buildah.prune_unused();
+    assert!(left.dir().exists(), "never while a build uses it");
+    drop(building);
+    own.buildah.prune_unused();
+    assert!(!left.dir().exists());
+    assert!(read.dir().exists(), "what the shop's builds left is made from it");
+    build(&own, 2, "", LONG).config.expect("builds as before");
+    // With the project's own store goes the last that read it.
+    for store in [&own.store(SHOP), &read] {
+        last_used(store, UNUSED_FOR + Duration::from_secs(60));
+    }
+    own.buildah.prune_unused();
+    assert!(!own.data().join("image-builds/prj_shop.production").exists() && !read.dir().exists());
+}
+
+#[test]
+fn a_base_image_nothing_reads_goes_sooner_where_the_disk_is_short_and_no_more_than_that_takes() {
+    let (own, left) = with_an_unread_base("prune-room");
+    let older = own.buildah.stores.base("node:18").unwrap();
+    drop(older.building().unwrap());
+    last_used(&older, Duration::from_secs(60));
+    assert!(!own.buildah.make_room(&|| true));
+    assert!(own.buildah.make_room(&|| !older.dir().exists()));
+    assert!(left.dir().exists(), "there was room once the one unused longest was gone");
+    let building = left.building().unwrap();
+    assert!(!own.buildah.make_room(&|| false), "a build uses it");
+    drop(building);
+    assert!(own.buildah.make_room(&|| false) && !left.dir().exists());
+    assert!(!own.buildah.make_room(&|| false), "what the shop's builds left is made from the other");
+    build(&own, 2, "", LONG).config.expect("builds as before");
+}
+
+/// The agent stopped as it removes a store, once it has set it aside.
+#[test]
+fn what_a_removal_cut_short_leaves_is_no_store_and_goes_the_next_time() {
+    let (own, left) = with_an_unread_base("prune-cut");
+    let aside = own.buildah.stores.set_aside(left.dir()).unwrap();
+    let another = own.buildah.stores.set_aside(own.store(SHOP).dir()).unwrap();
+    assert_eq!(own.buildah.stores.left_aside(), [aside, another]);
+    assert!(own.buildah.stores.all().is_empty());
+    build(&own, 2, "", LONG).config.expect("starts afresh");
+    own.buildah.prune_unused();
+    assert!(own.buildah.stores.left_aside().is_empty());
 }
 
 #[test]

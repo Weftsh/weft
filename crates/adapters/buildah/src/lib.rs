@@ -173,6 +173,10 @@ impl ImageBuilder for Buildah {
     fn prune_unused(&self) {
         self.prune_stores();
     }
+
+    fn make_room(&self, enough: &dyn Fn() -> bool) -> bool {
+        self.remove_unread_bases(enough)
+    }
 }
 
 /// What `buildah inspect --type image` says, as far as Weft reads it.

@@ -25,7 +25,10 @@ use rustix::fs::{FlockOperation, flock};
 /// The folder of the stores of images builds start from: no project's, whose names all hold a dot.
 const BASES: &str = "base";
 
-/// How long a project's store is kept with no build on it: as long as a Node release nothing uses.
+/// What a folder set aside to be removed is called, with a number: no store's name, as a project's all hold a dot.
+const ASIDE: &str = "removed-";
+
+/// How long a project's store, or a base image's, is kept with no build on it: as long as a Node release nothing uses.
 pub(crate) const UNUSED_FOR: Duration = Duration::from_secs(30 * 86_400);
 
 /// Every store of this agent's.
@@ -72,8 +75,27 @@ impl Stores {
     /// Every store builds have made but the base images'.
     pub(crate) fn all(&self) -> Vec<Store> {
         let mut stores = folders(&self.0);
-        stores.retain(|dir| !dir.ends_with(BASES));
+        stores.retain(|dir| !dir.ends_with(BASES) && !is_aside(dir));
         stores.into_iter().map(|dir| self.at(dir)).collect()
+    }
+
+    /// Takes the store folder `dir` to where no build looks for it, and says where: what is removed goes from there.
+    /// Removed in its place and cut short (the agent stopped, the server restarted), what was left would pass for a
+    /// whole one.
+    pub(crate) fn set_aside(&self, dir: &Path) -> std::io::Result<PathBuf> {
+        let mut names = (0_u32..).map(|number| self.0.join(format!("{ASIDE}{number}")));
+        let moved = names.find_map(|aside| match std::fs::rename(dir, &aside) {
+            Ok(()) => Some(Ok(aside)),
+            // Another is still there by that name.
+            Err(_) if aside.symlink_metadata().is_ok() => None,
+            Err(error) => Some(Err(error)),
+        });
+        moved.unwrap_or_else(|| Err(std::io::ErrorKind::AlreadyExists.into()))
+    }
+
+    /// What was set aside and is still there: its removal was cut short.
+    pub(crate) fn left_aside(&self) -> Vec<PathBuf> {
+        folders(&self.0).into_iter().filter(|dir| is_aside(dir)).collect()
     }
 
     fn at(&self, dir: PathBuf) -> Store {
@@ -92,6 +114,10 @@ fn folder_of(image: &str) -> String {
         c => c,
     };
     image.chars().map(plain).collect()
+}
+
+fn is_aside(dir: &Path) -> bool {
+    dir.file_name().is_some_and(|name| name.to_string_lossy().starts_with(ASIDE))
 }
 
 /// The folders in `dir`, in the order of their names.
@@ -153,6 +179,11 @@ impl Store {
         dirs.retain(|dir| dir.is_dir());
         dirs.sort();
         dirs.into_iter().map(|dir| Self { dir, bases: self.bases.clone() }).collect()
+    }
+
+    /// Whether it reads the images in `base`; so too where that cannot be told.
+    pub(crate) fn reads(&self, base: &Store) -> bool {
+        self.named(base).try_exists().unwrap_or(true)
     }
 
     /// Has it no longer read the images in `base`: nothing it holds is made from them.

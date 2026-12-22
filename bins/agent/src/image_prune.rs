@@ -19,6 +19,12 @@ impl Agent {
         true
     }
 
+    /// Has the image builder give up what it keeps only for a build to come, until the disk is above its floor. Whether it
+    /// gave up anything.
+    pub(crate) fn free_images(&self) -> bool {
+        self.images.as_deref().is_some_and(|images| images.make_room(&|| self.floor.refusal().is_none()))
+    }
+
     /// Prunes the image builder's store when it was not pruned in the last hour, while no job is worked on.
     pub(crate) fn prune_images_if_due(&self) {
         if self.images.is_none() {
