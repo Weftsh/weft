@@ -89,6 +89,7 @@ pub async fn names_the_revoked_links_of_the_projects_asked_until_they_run_out(st
 /// Revoked or not: a routing table may name each that has not run out.
 pub async fn keeps_as_many_as_it_may_and_one_more_once_one_runs_out(store: &impl ShareLinkStore) {
     let shop = project("prj_shop");
+    let full = |kept, ends| Err(ShareLinkStoreError::Full { kept, ends: Timestamp::from_millis(ends) });
     let add = |id: &'static str, ends_after| {
         store.add(&shop, link(id, 1, 100), (2, Timestamp::from_millis(ends_after)))
     };
@@ -96,14 +97,20 @@ pub async fn keeps_as_many_as_it_may_and_one_more_once_one_runs_out(store: &impl
     store.add(&shop, link("shl_short", 1, 50), ANY).await.unwrap();
     add("shl_a", 0).await.unwrap();
     store.revoke(&shop, "shl_a", "octocat", Timestamp::from_millis(5)).await.unwrap();
-    assert_eq!(add("shl_b", 0).await, Err(ShareLinkStoreError::Full(2)));
+    assert_eq!(add("shl_b", 0).await, full(2, 50), "until the first of them runs out");
+    let one = (1, Timestamp::from_millis(0));
+    assert_eq!(
+        store.add(&shop, link("shl_b", 1, 100), one).await,
+        full(2, 100),
+        "both must, where one is the most"
+    );
     assert_eq!(
         store.list(&shop, Timestamp::from_millis(0)).await.unwrap().len(),
         2,
         "a refused link is not kept"
     );
     add("shl_b", 50).await.unwrap();
-    assert_eq!(add("shl_c", 50).await, Err(ShareLinkStoreError::Full(2)));
+    assert_eq!(add("shl_c", 50).await, full(2, 100));
 }
 
 #[macro_export]
