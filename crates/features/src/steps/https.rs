@@ -19,16 +19,30 @@ const ANSWERED_WITHIN: Duration = Duration::from_secs(60);
 
 /// `GET /` for `host` on the server's HTTPS listener, trusting only the test authority.
 pub(super) async fn https_get(world: &Weft, host: &str) -> String {
-    let mut got = Vec::new();
-    let mut stage = "no TCP connection";
-    match tokio::time::timeout(ANSWERED_WITHIN, get(world, host, &mut got, &mut stage)).await {
-        Ok(()) => String::from_utf8(got).expect("the answer is not UTF-8"),
-        Err(_) => panic!(
-            "GET https://{host}/ had {stage} after {} s; read so far: {:?}",
-            ANSWERED_WITHIN.as_secs(),
-            String::from_utf8_lossy(&got)
-        ),
+    // Under a full features run the peer sometimes FINs before any plaintext arrives
+    // (UnexpectedEof / missing close_notify with an empty buffer). Retry a fresh connection
+    // rather than treat that as a permanent failure of the scenario.
+    let mut last = String::new();
+    for _ in 0..3 {
+        let mut got = Vec::new();
+        let mut stage = "no TCP connection";
+        match tokio::time::timeout(ANSWERED_WITHIN, get(world, host, &mut got, &mut stage)).await {
+            Ok(()) if !got.is_empty() => {
+                return String::from_utf8(got).expect("the answer is not UTF-8");
+            }
+            Ok(()) => {
+                last = format!("empty answer after {stage}");
+            }
+            Err(_) => {
+                last = format!(
+                    "{stage} after {} s; read so far: {:?}",
+                    ANSWERED_WITHIN.as_secs(),
+                    String::from_utf8_lossy(&got)
+                );
+            }
+        }
     }
+    panic!("GET https://{host}/ failed after 3 attempts: {last}");
 }
 
 /// The request `https_get` makes, saying in `stage` how far it got and keeping in `got` what it has read.
@@ -57,17 +71,52 @@ async fn get(world: &Weft, host: &str, got: &mut Vec<u8>, stage: &mut &'static s
     loop {
         match stream.read(&mut buffer).await {
             Ok(0) => return,
-            Ok(read) => got.extend_from_slice(buffer.get(..read).expect("read past buffer")),
-            Err(error) if answer_ended(&error, got) => return,
-            Err(error) => panic!("GET https://{host}/ failed after {stage}: {error}"),
+            Ok(read) => {
+                got.extend_from_slice(buffer.get(..read).expect("read past buffer"));
+                // Stop once Content-Length is satisfied so we never wait on the peer's TLS
+                // close_notify (often missing after `Connection: close`).
+                if response_complete(got) {
+                    return;
+                }
+            }
+            Err(error) if missing_close_notify(&error) => return,
+            Err(error) => panic!(
+                "GET https://{host}/ failed after {stage}: {error}; read so far ({} bytes): {:?}",
+                got.len(),
+                String::from_utf8_lossy(got)
+            ),
         }
     }
 }
 
 /// `Connection: close` often ends with a TCP FIN and no TLS close_notify; rustls then reports UnexpectedEof
-/// after the HTTP answer is already in `got` (CI run 50895617272 under load).
+/// (CI run 50895617272 under load; again on PR #109). When `got` already has the answer, that is the end;
+/// when it is still empty, `https_get` retries a fresh connection.
+fn missing_close_notify(error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::UnexpectedEof || error.to_string().contains("TLS close_notify")
+}
+
+/// Kept for the unit tests that pin the close_notify-after-bytes case.
 fn answer_ended(error: &std::io::Error, got: &[u8]) -> bool {
-    error.kind() == std::io::ErrorKind::UnexpectedEof && !got.is_empty()
+    missing_close_notify(error) && !got.is_empty()
+}
+
+/// True once `got` holds a full HTTP response whose body matches `Content-Length`.
+fn response_complete(got: &[u8]) -> bool {
+    let Some(header_end) = got.windows(4).position(|w| w == b"\r\n\r\n") else {
+        return false;
+    };
+    let headers = got.get(..header_end).unwrap_or_default();
+    let Ok(headers) = std::str::from_utf8(headers) else {
+        return false;
+    };
+    let Some(length) = headers.lines().find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.eq_ignore_ascii_case("content-length").then(|| value.trim().parse::<usize>().ok())?
+    }) else {
+        return false;
+    };
+    got.len() >= header_end + 4 + length
 }
 
 #[cfg(test)]
