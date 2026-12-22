@@ -47,29 +47,6 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - Deleting a project leaves none of its deployments, variables, domains or keys behind, and a new project of its name takes
   none of them; the control plane keeps its name and when it went, and the operator's reports of it. One the operator has
   taken down is deleted only once it is put back (decision 0193).
-### Dashboard
-### Releases
-
-- A tagged release publishes signed Linux agent, router, control-plane and CLI binaries as soon as those builds
-  finish — it no longer waits on macOS runners — so live servers can auto-upgrade without a `macos-latest` queue
-  stall (decision 0216; run 50930661479). The Apple Silicon (`aarch64-apple-darwin`) `weft` CLI attaches afterward
-  with the same `SHA256SUMS` re-signed and every Linux digest unchanged; Intel Mac CLI builds are not shipped.
-
-### Servers
-
-- `weft servers drain` finishes where a project's production runs a promoted preview, and production stays up while the
-  two move: before, the drain stood still and production was not started again if it stopped (decision 0071).
-
-### Marketplace
-
-- Browse the curated **Marketplace** catalog (Available and Coming Soon) in the dashboard, CLI, and MCP:
-  Self-Hosted Neon (Postgres 16) is listed as **Coming soon** until the agent runtime and live BYO-S3
-  `pg_dump`/`pg_restore` land in Phase 2; this release ships the catalog, Postgres schema, API/CLI/MCP/SDK/
-  dashboard, and BYO-S3 backup **config** contracts. Coming Soon entries (auth, cache, object storage,
-  billing, **Svix** for webhooks, analytics, errors/uptime, search, jobs, realtime utilities, and
-  self-hosted Actions runners) are listed for the roadmap and cannot be provisioned yet (decision 0214).
-- Public SEO landing page at **weft.sh/marketplace**: every catalog app rendered from the same domain
-  catalog (held JSON, drift-checked in CI), with search, category filter, and deploy CTAs.
 
 ### Dashboard
 
@@ -454,6 +431,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Apps on several servers
 
+- `weft servers drain` finishes where a project's production runs a promoted preview, and production stays up while the
+  two move: before, the drain stood still and production was not started again if it stopped (decision 0071).
 - A promoted preview of a commit is built on the server production runs on, so production no longer answers 503 after
   promoting one. Promoting or going back in a project that never deployed production places it, so its background jobs
   are sent to it and its crons run. A preview deployed from a folder has no commit to build again: production placed for

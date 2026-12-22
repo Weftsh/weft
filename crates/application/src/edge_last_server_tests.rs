@@ -81,7 +81,7 @@ fn a_server_that_took_the_address_again_waits_anew() {
     world.names_left();
     let other = world.add("fra1", 4096);
     world.look(true);
-    assert_eq!((world.pair(), world.routed_to()), ((Some(other.clone()), None), Some(other.clone())));
+    assert_eq!((world.pair(), world.routed_to()), ((Some(other.clone()), None), Some(other)));
     world.destroy(&last).unwrap();
     let other = world.made().remove(0);
     world.after(3_600).look(true);
