@@ -33,6 +33,14 @@ describe("lintEnv", () => {
     assert.ok(result.issues.some((i) => /Weak placeholder/.test(i.message)));
   });
 
+  it("gives no command for a key with no value, which `weft env set` refuses, and says so", () => {
+    const result = lintEnv('SENTRY_DSN=\nQUOTED=""\nMODE=live\n', "shop");
+    assert.deepEqual(result.weft_commands, ["weft env set shop MODE live"]);
+    for (const key of ["SENTRY_DSN", "QUOTED"]) {
+      assert.ok(result.issues.some((i) => i.key === key && i.severity === "warning" && /no value/.test(i.message)));
+    }
+  });
+
   it("accepts a clean minimal file", () => {
     const result = lintEnv("NODE_ENV=production\nPORT=8080\nSESSION_SECRET=abcdefghijklmnopqrstuvwxyz012345\n");
     assert.equal(result.summary.errors, 0);

@@ -88,9 +88,14 @@ export function convertCompose(file: ComposeFile, nameOverride?: string): WeftCo
   const name = nameOverride?.trim() || projectName(file.services);
   const commands: string[] = [`weft projects create ${shellQuote(name)} --repo ${REPO_PLACEHOLDER}`];
   const seenEnvKeys = new Set<string>();
+  const withoutValue = new Set<string>();
 
   const pushEnv = (key: string, value: string) => {
     if (seenEnvKeys.has(key)) return;
+    if (value === "") {
+      withoutValue.add(key);
+      return;
+    }
     seenEnvKeys.add(key);
     commands.push(`weft env set ${shellQuote(name)} ${key} ${shellQuote(value)}`);
   };
@@ -142,6 +147,12 @@ export function convertCompose(file: ComposeFile, nameOverride?: string): WeftCo
 
     return { name: service.name, role, ports, notes: serviceNotes };
   });
+
+  // `weft env set` refuses a new variable with an empty value.
+  for (const key of withoutValue) {
+    if (!seenEnvKeys.has(key))
+      notes.push(`${key} has no value in compose, so there is no command for it: set it yourself.`);
+  }
 
   const lowest = lowestExposedPort(file.services);
   if (lowest !== null) {

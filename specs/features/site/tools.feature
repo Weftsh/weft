@@ -206,6 +206,28 @@ Feature: weft.sh tools: savings calculator, vercel.json checker, VPS sizing, dom
     And every visible button uses Weft's button styles, not the browser default
     And the page fits without scrolling sideways
 
+  Scenario Outline: What a visitor types into a browser-only tool stays out of what analytics is told
+    When a visitor types "<typed>" into "<field>" on "<page>"
+    Then the page's address holds "<typed>" in its fragment at most
+    And everything on the page that shows "<typed>" is kept out of analytics
+
+    Examples:
+      | page                    | field            | typed                       |
+      | /tools/compose-to-weft  | #compose-project | not-public-yet              |
+      | /tools/compose-to-weft  | #compose-source  | not-public-yet: {}          |
+      | /tools/env-linter       | #env-project     | not-public-yet              |
+      | /tools/env-linter       | #env-source      | HIDDEN_KEY=not-public-yet   |
+      | /tools/cron-healthcheck | #cron-expression | 7 4 * * 2                   |
+      | /tools/cron-healthcheck | [name=host]      | https://not-public-yet.test |
+
+  Scenario: A link to a browser-only tool opens what it names
+    When a visitor types "not-public-yet" into "#compose-project" on "/tools/compose-to-weft"
+    And another visitor opens the link to that page
+    Then the page's "#compose-commands" says "weft projects create not-public-yet"
+    When a visitor types "7 4 * * 2" into "#cron-expression" on "/tools/cron-healthcheck"
+    And another visitor opens the link to that page
+    Then the page's "#health-platform" says "7 4 * * 2"
+
   Scenario: llms.txt documents every keyless tool for agents
     When an agent reads "/llms.txt"
     Then it documents "POST https://weft.sh/api/tools/vercel-savings"

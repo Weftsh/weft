@@ -164,6 +164,15 @@ export function lintEnv(text: string, project?: string): LintResult {
       });
     }
 
+    if (parsed.value === "") {
+      issues.push({
+        severity: "warning",
+        line: lineNo,
+        key: parsed.key,
+        message: "This key has no value, and weft env set needs one, so there is no command for it.",
+      });
+    }
+
     for (const pattern of LEAKED_PATTERNS) {
       if (pattern.re.test(parsed.value) || pattern.re.test(parsed.raw)) {
         issues.push({
@@ -244,7 +253,10 @@ export function lintEnv(text: string, project?: string): LintResult {
 
   // Matches `EnvCommand::Set`: `weft env set <project> <key> [value]` (no --project / KEY=VALUE).
   const projectArg = shellQuote(project?.trim() || "<project>");
-  const weft_commands = entries.map((entry) => `weft env set ${projectArg} ${entry.key} ${shellQuote(entry.value)}`);
+  // It refuses a new variable with an empty value.
+  const weft_commands = entries
+    .filter((entry) => entry.value !== "")
+    .map((entry) => `weft env set ${projectArg} ${entry.key} ${shellQuote(entry.value)}`);
 
   const summary = {
     errors: issues.filter((i) => i.severity === "error").length,

@@ -2,6 +2,7 @@
 
 import { COMPOSE_EXAMPLES, convertCompose } from "../tools/compose-to-weft/convert.ts";
 import { parseCompose } from "../tools/compose-to-weft/parse.ts";
+import { keepInAddress, typedInAddress } from "./typed-address.ts";
 
 function root(): HTMLElement | null {
   return document.querySelector("[data-compose-to-weft]");
@@ -78,30 +79,26 @@ function boot(): void {
   const project = el.querySelector("#compose-project") as HTMLInputElement;
   const presets = el.querySelector("#compose-preset") as HTMLSelectElement;
 
-  const url = new URL(location.href);
-  const preset = url.searchParams.get("preset");
+  const preset = new URLSearchParams(location.search).get("preset");
   if (preset && COMPOSE_EXAMPLES[preset]) {
     presets.value = preset;
     source.value = COMPOSE_EXAMPLES[preset]!;
   } else if (!source.value.trim()) {
     source.value = COMPOSE_EXAMPLES["node-api"]!;
   }
-  const name = url.searchParams.get("project");
-  if (name) project.value = name;
-
-  const syncUrl = () => {
-    const next = new URL(location.href);
-    if (presets.value) next.searchParams.set("preset", presets.value);
-    else next.searchParams.delete("preset");
-    if (project.value.trim()) next.searchParams.set("project", project.value.trim());
-    else next.searchParams.delete("project");
-    history.replaceState(null, "", next);
+  const nameFromAddress = () => {
+    const name = typedInAddress("project");
+    if (name) project.value = name;
   };
+  nameFromAddress();
 
   presets.addEventListener("change", () => {
     const example = COMPOSE_EXAMPLES[presets.value];
     if (example) source.value = example;
-    syncUrl();
+    const next = new URL(location.href);
+    if (presets.value) next.searchParams.set("preset", presets.value);
+    else next.searchParams.delete("preset");
+    history.replaceState(null, "", next);
     render();
   });
   source.addEventListener("input", () => {
@@ -109,7 +106,12 @@ function boot(): void {
     render();
   });
   project.addEventListener("input", () => {
-    syncUrl();
+    keepInAddress("project", project.value.trim());
+    render();
+  });
+  // A link opened over this page changes the fragment alone, which loads nothing.
+  window.addEventListener("hashchange", () => {
+    nameFromAddress();
     render();
   });
 

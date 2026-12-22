@@ -2,6 +2,7 @@
 
 import { CRON_PRESETS, fieldsToExpression, parseCron, type CronFields } from "../tools/cron-healthcheck/cron.ts";
 import { buildHealthcheck } from "../tools/cron-healthcheck/healthcheck.ts";
+import { keepInAddress, typedInAddress } from "./typed-address.ts";
 
 function root(): HTMLElement | null {
   return document.querySelector("[data-cron-health]");
@@ -57,9 +58,7 @@ function renderCron(el: HTMLElement): void {
     }),
   );
 
-  const url = new URL(location.href);
-  url.searchParams.set("cron", result.expression);
-  history.replaceState(null, "", url);
+  keepInAddress("cron", result.expression ?? "");
   renderHealth(el);
 }
 
@@ -105,12 +104,18 @@ function boot(): void {
   const preset = el.querySelector("#cron-preset") as HTMLSelectElement;
   const healthForm = el.querySelector("#health-form") as HTMLFormElement;
 
-  const url = new URL(location.href);
-  const cronParam = url.searchParams.get("cron");
-  if (cronParam) {
-    expressionInput.value = cronParam;
-    applyExpressionToFields(cronForm, cronParam);
-  }
+  const cronFromAddress = () => {
+    const named = typedInAddress("cron");
+    if (!named) return;
+    expressionInput.value = named;
+    applyExpressionToFields(cronForm, named);
+  };
+  cronFromAddress();
+  // A link opened over this page changes the fragment alone, which loads nothing.
+  window.addEventListener("hashchange", () => {
+    cronFromAddress();
+    renderCron(el);
+  });
 
   preset.addEventListener("change", () => {
     const found = CRON_PRESETS.find((p) => p.id === preset.value);

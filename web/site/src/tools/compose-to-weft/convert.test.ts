@@ -44,6 +44,16 @@ describe("parseCompose + convertCompose", () => {
     assert.ok(!result.commands.some((c) => c.includes("POSTGRES_PASSWORD")));
   });
 
+  it("gives no command for a variable with no value, which `weft env set` refuses, and says so", () => {
+    const parsed = parseCompose(
+      "services:\n  web:\n    build: .\n    environment:\n      SENTRY_DSN:\n      MODE: live\n",
+    );
+    const result = convertCompose(parsed, "shop");
+    assert.ok(result.commands.includes("weft env set shop MODE live"));
+    assert.ok(!result.commands.some((c) => c.includes("SENTRY_DSN")), result.commands.join("\n"));
+    assert.ok(result.notes.some((n) => /SENTRY_DSN has no value/.test(n)));
+  });
+
   it("shellQuote quotes empty values as ''", () => {
     assert.equal(shellQuote(""), "''");
     assert.equal(shellQuote("plain"), "plain");

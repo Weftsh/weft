@@ -1,6 +1,6 @@
 // Wave 2 client-side tools (paas bill, compose→Weft, env linter, cron/healthcheck).
 
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 import { DESKTOP, PHONE, Then, When } from "./common";
 
@@ -81,7 +81,7 @@ Then("the page says nothing was uploaded", async ({ page }) => {
 
 When("a visitor opens the cron healthcheck tool on a desktop", async ({ page }) => {
   await page.setViewportSize(DESKTOP);
-  await page.goto("/tools/cron-healthcheck?cron=0%203%20*%20*%20*");
+  await page.goto("/tools/cron-healthcheck#cron=0+3+*+*+*");
   await expect(page.locator("#cron-summary")).not.toBeEmpty({ timeout: 15_000 });
 });
 
@@ -101,4 +101,46 @@ Then("the healthcheck curl snippet is visible", async ({ page }) => {
   await expect(page.locator("#health-curl")).toContainText("curl");
   await expect(page.locator("#health-platform")).toContainText("/health");
   await expect(page.locator("#health-platform")).toContainText("0 3 * * *");
+});
+
+When(
+  "a visitor types {string} into {string} on {string}",
+  async ({ page }, typed: string, field: string, at: string) => {
+    await page.goto(at);
+    await page.locator(field).fill(typed);
+  },
+);
+
+/** The address as the page has it now: Playwright's own `page.url()` hears of a `replaceState` a moment later. */
+const addressOf = (page: Page) => page.evaluate(() => location.href);
+
+When("another visitor opens the link to that page", async ({ page }) => {
+  const link = await addressOf(page);
+  // By way of another page: an address that differs in its fragment alone loads nothing.
+  await page.goto("about:blank");
+  await page.goto(link);
+});
+
+Then("the page's {string} says {string}", async ({ page }, part: string, words: string) => {
+  await expect(page.locator(part)).toContainText(words);
+});
+
+Then("the page's address holds {string} in its fragment at most", async ({ page }, typed: string) => {
+  const { pathname, searchParams } = new URL(await addressOf(page));
+  expect([pathname, ...searchParams.keys(), ...searchParams.values()].join("\n")).not.toContain(typed);
+});
+
+// PostHog records no click and draws no replay of what is inside `ph-no-capture` (decision 0211).
+Then("everything on the page that shows {string} is kept out of analytics", async ({ page }, typed: string) => {
+  const shown = await page.evaluate((words) => {
+    const holds = (el: Element) =>
+      [...el.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.includes(words)) ||
+      [...el.attributes].some((attribute) => attribute.value.includes(words)) ||
+      ("value" in el && String(el.value).includes(words));
+    return [...document.body.querySelectorAll("*")]
+      .filter((el) => holds(el))
+      .map((el) => ({ el: `${el.tagName.toLowerCase()}#${el.id}`, kept: el.closest(".ph-no-capture") !== null }));
+  }, typed);
+  expect(shown.length, "places that show it, the field itself among them").toBeGreaterThan(0);
+  expect(shown.filter(({ kept }) => !kept).map(({ el }) => el)).toEqual([]);
 });
