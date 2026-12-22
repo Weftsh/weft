@@ -1,6 +1,7 @@
 //! Cloudflare's API v4: each call made with the operator's token, and its envelope read (`success`, `errors`,
 //! `result`, `result_info`). Calls block (`ureq`), so they run on tokio's blocking pool.
 
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use serde_json::Value;
@@ -17,6 +18,8 @@ pub(crate) struct Api {
     base: String,
     token: String,
     http: ureq::Agent,
+    /// How many calls it has made, by which a listing says what it cost.
+    made: AtomicU32,
 }
 
 impl std::fmt::Debug for Api {
@@ -49,12 +52,22 @@ impl Api {
             .user_agent("weft-control-plane")
             .build()
             .into();
-        Self { base: base.trim_end_matches('/').to_owned(), token: token.to_owned(), http }
+        Self {
+            base: base.trim_end_matches('/').to_owned(),
+            token: token.to_owned(),
+            http,
+            made: AtomicU32::new(0),
+        }
+    }
+
+    pub(crate) fn calls(&self) -> u32 {
+        self.made.load(Ordering::Relaxed)
     }
 
     /// The call's answer when Cloudflare says it succeeded; otherwise the error it gave, with the codes of
     /// what it said (`allow` lists codes that count as success, as when a record is already as wanted).
     pub(crate) fn call(&self, call: Call<'_>, path: &str, allow: &[i64]) -> Result<Answer, DnsError> {
+        self.made.fetch_add(1, Ordering::Relaxed);
         let url = format!("{}{path}", self.base);
         let auth = format!("Bearer {}", self.token);
         let sent = match call {
@@ -89,7 +102,8 @@ impl Api {
             401 | 403 => DnsError::Refused(format!(
                 "Cloudflare refused the token: {said}. It needs Zone → DNS → Edit on the zones that hold Weft's domains"
             )),
-            429 | 500..=599 => DnsError::Unavailable(format!("Cloudflare: {said}")),
+            429 => DnsError::limited(format!("Cloudflare: {said}"), retry_after(&response)),
+            500..=599 => DnsError::Unavailable(format!("Cloudflare: {said}")),
             _ => DnsError::Refused(format!("Cloudflare: {said}")),
         })
     }
@@ -108,6 +122,11 @@ fn errors(body: &Value) -> Vec<(i64, String)> {
             (code, message.to_owned())
         })
         .collect()
+}
+
+/// How long the answer says to wait before another call, as it says it.
+fn retry_after(response: &ureq::http::Response<ureq::Body>) -> Option<&str> {
+    response.headers().get("retry-after")?.to_str().ok()
 }
 
 /// Runs a blocking call off the async executor.

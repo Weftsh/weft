@@ -8,6 +8,7 @@
 
 pub mod agent;
 pub mod config;
+pub mod nameserver;
 pub mod router;
 pub mod values;
 
@@ -18,6 +19,7 @@ pub type Target = fn(&[u8]);
 pub const TARGETS: &[(&str, Target)] = &[
     ("proxy_header", router::proxy_header),
     ("url_path", router::url_path),
+    ("name_server", nameserver::name_server),
     ("query", router::query),
     ("route_pattern", values::route_pattern),
     ("request_values", values::request_values),

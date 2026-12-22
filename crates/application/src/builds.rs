@@ -209,7 +209,7 @@ impl<
                     .await
                 {
                     Ok(finished) => {
-                        self.apply(&finished, None, Vec::new(), None, None).await?;
+                        self.end(&finished, None, Vec::new(), None, None).await?;
                     }
                     Err(JobQueueError::Lease(LeaseError::Finished | LeaseError::NotHolder)) => {}
                     Err(error) => return Err(error.into()),
@@ -278,7 +278,7 @@ impl<
     }
 
     /// An agent's report on a job it holds. Safe to retry: a repeated report of the outcome already accepted
-    /// is applied again (idempotently); a report from an agent that lost the lease is refused.
+    /// finishes what the first left undone, or changes nothing; one from an agent that lost the lease is refused.
     /// A skipped build's job succeeded: it did what it was asked (decision 0068). A prebuild that failed says which
     /// build server it failed on (decision 0094).
     pub async fn report(
@@ -306,6 +306,13 @@ impl<
                     if end.succeeded() != (job.lease.state == JobState::Succeeded) {
                         return Err(JobQueueError::Lease(LeaseError::Finished).into());
                     }
+                    if job.kind.is_deploy() && self.jobs.is_told(id).await? {
+                        let stands = self.deployments().find(job.kind.app().0, job.kind.revision()).await?;
+                        // Still building, it was ended by the release before this one, which marks no job.
+                        if stands.status != RevisionStatus::Building {
+                            return Ok(stands);
+                        }
+                    }
                     job
                 }
                 Err(error) => return Err(error.into()),
@@ -314,30 +321,12 @@ impl<
             BuildEnd::Skipped(reason) => Some(reason),
             BuildEnd::Ready | BuildEnd::Failed(_) => None,
         };
-        self.apply(&job, skipped, warnings, built, commit_message).await
-    }
-
-    /// Fails the builds whose last attempt ran out of lease, and returns the revisions that failed with them.
-    pub async fn expire(&self) -> Result<Vec<RevisionId>, BuildError> {
-        let mut failed = Vec::new();
-        // A rebuild that ran out fails nothing: the deployment stands, and the server asks again.
-        for job in crate::traced_jobs::Traced(self.jobs)
-            .expire(self.clock.now())
-            .await?
-            .into_iter()
-            .filter(|j| j.kind.only_for().is_none())
-        {
-            let revision = self.apply(&job, None, Vec::new(), None, None).await?;
-            if revision.status == RevisionStatus::Failed {
-                failed.push(revision.id);
-            }
-        }
-        Ok(failed)
+        self.end(&job, skipped, warnings, built, commit_message).await
     }
 
     /// Ends a job's revision as its job ended: ready, or `skipped` when its server said the project's rules
     /// skipped it, if it succeeded; failed if not.
-    async fn apply(
+    pub(crate) async fn apply(
         &self,
         job: &Job,
         skipped: Option<String>,
@@ -363,6 +352,8 @@ impl<
     }
 }
 
+#[path = "builds_end.rs"]
+mod end;
 #[cfg(test)]
 #[path = "builds_tests.rs"]
 mod tests;

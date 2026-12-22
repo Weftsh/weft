@@ -87,48 +87,6 @@ impl ServerStore for MemoryServers {
         Ok(lock(&self.0).get(server).map(|s| s.team.clone()))
     }
 
-    async fn went_offline(
-        &self,
-        server: &ServerId,
-        cutoff: Timestamp,
-    ) -> Result<Option<Timestamp>, ServerStoreError> {
-        let mut servers = lock(&self.0);
-        let Some(record) = servers.get_mut(server) else { return Ok(None) };
-        if record.offline_since.is_some() || record.standing == Standing::Retired || record.last_seen > cutoff
-        {
-            return Ok(None);
-        }
-        record.offline_since = Some(record.last_seen);
-        Ok(record.offline_since)
-    }
-
-    async fn failed(
-        &self,
-        server: &ServerId,
-        last: Timestamp,
-    ) -> Result<Option<Timestamp>, ServerStoreError> {
-        let mut servers = lock(&self.0);
-        let Some(record) = servers.get_mut(server) else { return Ok(None) };
-        if record.offline_since.is_some() || record.standing == Standing::Retired {
-            return Ok(None);
-        }
-        record.offline_since = Some(last);
-        Ok(record.offline_since)
-    }
-
-    async fn came_back(
-        &self,
-        server: &ServerId,
-        cutoff: Timestamp,
-    ) -> Result<Option<Timestamp>, ServerStoreError> {
-        let mut servers = lock(&self.0);
-        let Some(record) = servers.get_mut(server) else { return Ok(None) };
-        if record.last_seen <= cutoff || record.offline_since.is_some_and(|since| record.last_seen <= since) {
-            return Ok(None);
-        }
-        Ok(record.offline_since.take())
-    }
-
     async fn connect(&self, connection: ServerConnection) -> Result<(), ServerStoreError> {
         lock(&self.1).insert(connection.id.clone(), connection);
         Ok(())

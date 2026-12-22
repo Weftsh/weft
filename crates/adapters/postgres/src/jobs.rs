@@ -23,6 +23,11 @@ macro_rules! columns {
     };
 }
 
+#[path = "jobs_run.rs"]
+mod run;
+#[path = "jobs_told.rs"]
+mod told;
+
 /// The rebuild a row is, if it is one: the server it is for, the data folder that asked and the round it
 /// asked in (0 for one queued before rounds).
 fn again(row: &PgRow) -> Result<Option<Rebuild>, JobQueueError> {
@@ -131,8 +136,10 @@ fn readable(row: &PgRow) -> Option<Job> {
         .ok()
 }
 
-/// Writes a job's lease back, inside the transaction that read it.
-async fn write(tx: &mut Transaction<'_, Postgres>, job: &Job) -> Result<(), JobQueueError> {
+/// Writes a job's lease back, inside the transaction that read it. A deploy's build that has ended is untold from now on
+/// (`jobs_told.rs`).
+async fn write(tx: &mut Transaction<'_, Postgres>, job: &Job, now: Timestamp) -> Result<(), JobQueueError> {
+    let untold = job.kind.is_deploy() && job.lease.outcome().is_some();
     let (state, holder, until, reason) = match &job.lease.state {
         JobState::Queued => ("queued", None, None, None),
         JobState::Leased { server, until } => {
@@ -142,8 +149,8 @@ async fn write(tx: &mut Transaction<'_, Postgres>, job: &Job) -> Result<(), JobQ
         JobState::Failed { reason } => ("failed", None, None, Some(reason.clone())),
     };
     sqlx::query(
-        "UPDATE jobs SET state = $2, holder = $3, lease_until = $4, reason = $5, attempts = $6, renewals = $7 \
-         WHERE id = $1",
+        "UPDATE jobs SET state = $2, holder = $3, lease_until = $4, reason = $5, attempts = $6, renewals = $7, \
+         untold_since = $8 WHERE id = $1",
     )
     .bind(job.id.as_str())
     .bind(state)
@@ -152,6 +159,7 @@ async fn write(tx: &mut Transaction<'_, Postgres>, job: &Job) -> Result<(), JobQ
     .bind(reason)
     .bind(number(job.lease.attempts))
     .bind(number(job.lease.renewals))
+    .bind(untold.then(|| millis(now)))
     .execute(&mut **tx)
     .await
     .map_err(unavailable)?;
@@ -163,6 +171,7 @@ impl PgStores {
     async fn change(
         &self,
         id: &JobId,
+        now: Timestamp,
         change: impl FnOnce(&mut Job) -> Result<(), JobQueueError>,
     ) -> Result<Job, JobQueueError> {
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
@@ -182,7 +191,7 @@ impl PgStores {
                 return Err(refused);
             }
         };
-        write(&mut tx, &found).await?;
+        write(&mut tx, &found, now).await?;
         tx.commit().await.map_err(unavailable)?;
         Ok(found)
     }
@@ -253,7 +262,7 @@ impl JobQueue for PgStores {
             let mut job = read_job(&row)?;
             if job.lease.claimable(now) {
                 job.lease.claim(server, now, lease)?;
-                write(&mut tx, &job).await?;
+                write(&mut tx, &job, now).await?;
                 tx.commit().await.map_err(unavailable)?;
                 return Ok(Some(job));
             }
@@ -289,7 +298,7 @@ impl JobQueue for PgStores {
         now: Timestamp,
         lease: Duration,
     ) -> Result<(), JobQueueError> {
-        self.change(id, |job| Ok(job.lease.renew(server, now, lease)?)).await.map(|_| ())
+        self.change(id, now, |job| Ok(job.lease.renew(server, now, lease)?)).await.map(|_| ())
     }
 
     async fn finish(
@@ -299,7 +308,7 @@ impl JobQueue for PgStores {
         now: Timestamp,
         outcome: Result<(), String>,
     ) -> Result<Job, JobQueueError> {
-        self.change(id, |job| Ok(job.lease.finish(server, now, outcome)?)).await
+        self.change(id, now, |job| Ok(job.lease.finish(server, now, outcome)?)).await
     }
 
     async fn expire(&self, now: Timestamp) -> Result<Vec<Job>, JobQueueError> {
@@ -317,12 +326,24 @@ impl JobQueue for PgStores {
         for row in &rows {
             let Some(mut candidate) = readable(row) else { continue };
             if candidate.lease.expire(now) {
-                write(&mut tx, &candidate).await?;
+                write(&mut tx, &candidate, now).await?;
                 expired.push(candidate);
             }
         }
         tx.commit().await.map_err(unavailable)?;
         Ok(expired)
+    }
+
+    async fn untold(&self, now: Timestamp) -> Result<Vec<Job>, JobQueueError> {
+        self.untold_jobs(now).await
+    }
+
+    async fn is_told(&self, id: &JobId) -> Result<bool, JobQueueError> {
+        self.is_job_told(id).await
+    }
+
+    async fn told(&self, id: &JobId) -> Result<(), JobQueueError> {
+        self.job_told(id).await
     }
 
     async fn get(&self, id: &JobId) -> Result<Option<Job>, JobQueueError> {

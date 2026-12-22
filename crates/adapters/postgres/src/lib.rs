@@ -54,6 +54,7 @@ mod servers;
 mod share_links;
 mod spreads;
 mod storage;
+mod tells;
 mod uploads;
 mod uptime;
 mod webhooks;
@@ -171,13 +172,13 @@ mod pool_tests {
         tests::run(async {
             let url = fresh_url().await;
             let stores = PgStores::connect_with_max_connections(&url, 2).await.unwrap();
-            stores.change_feed().listen(Arc::new(|_| {})).await.unwrap();
+            let _listening = stores.change_feed().listen(Arc::new(|_| {})).await.unwrap();
             let one: (i32,) = sqlx::query_as("SELECT 1").fetch_one(&stores.pool).await.unwrap();
             assert_eq!(one.0, 1);
             assert_eq!(stores.pool.size(), 2, "listening holds one connection, the query opened the other");
 
             let stores = PgStores::connect_with_max_connections(&url, 1).await.unwrap();
-            stores.change_feed().listen(Arc::new(|_| {})).await.unwrap();
+            let _listening = stores.change_feed().listen(Arc::new(|_| {})).await.unwrap();
             let query = sqlx::query("SELECT 1").execute(&stores.pool);
             assert!(
                 tokio::time::timeout(Duration::from_secs(2), query).await.is_err(),

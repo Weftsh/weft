@@ -70,10 +70,6 @@ const SWEEPS: &[(&str, &str)] = &[
         "tokens held to projects just deleted, each project's by the team it was in",
     ),
     (
-        "UPDATE servers AS s SET offline_since = NULL FROM (SELECT id, offline_since FROM servers WHERE id = $1",
-        "one server's, by the id of the row locked in its `FROM`",
-    ),
-    (
         "UPDATE moves SET phase = 'cancelled', changed_at = $4, why = $5 \
          WHERE project = $1 AND environment = $2 AND to_server = $3 AND ",
         "one project's; what ends its `WHERE` is a macro's, one condition",

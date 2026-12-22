@@ -1,5 +1,6 @@
 //! The adapter against the stand-in for Route 53's API (`stand_in`): no test reaches AWS.
 
+use weft_domain::Zone;
 use weft_ports::Dns;
 
 use super::*;
@@ -12,6 +13,16 @@ async fn contract() -> (weft_testkit::dns::Domain<Route53>, super::stand_in::Sha
 }
 
 weft_testkit::dns_contract!(async contract(), run);
+
+#[test]
+fn a_pass_finishes_what_a_change_cut_off_left() {
+    run(async {
+        let (domain, account) = contract().await;
+        let writes_left = |left| account.lock().unwrap().writes_left = left;
+        let held = || account.lock().unwrap().sets.iter().filter(|r| r.name == "shop.weft.test.").count();
+        weft_testkit::dns::a_pass_finishes_what_a_change_cut_off_left(&domain, writes_left, held).await;
+    });
+}
 
 /// The contract under a domain of its own inside the zone, as a run against a real zone has it (decision 0125).
 mod under_a_domain_deep_in_its_zone {
@@ -210,7 +221,7 @@ fn waits_for_the_next_pass_when_route_53_is_busy_or_changed_meanwhile() {
         let (dns, account) = make().await;
         dns.publish("shop.weft.test", &at(&["198.51.100.7"])).await.unwrap();
         account.lock().unwrap().throttled = true;
-        assert!(matches!(dns.published().await, Err(DnsError::Unavailable(_))));
+        assert!(matches!(dns.published().await, Err(DnsError::Limited { .. })));
         account.lock().unwrap().throttled = false;
         // Another control plane moved the name after this one read it: its deletion no longer matches.
         let stale = RecordSet { ttl: "60".into(), values: vec!["198.51.100.1".into()] };
@@ -305,5 +316,25 @@ fn never_follows_a_redirect_off_its_api_and_so_never_hands_a_session_token_there
         let dns = Route53::at(&vendor.url, credentials, &["weft.test"]);
         assert!(dns.publish("shop.weft.test", &at(&["203.0.113.7"])).await.is_err());
         vendor.assert_nothing_followed();
+    });
+}
+
+/// A control plane lists it again and again, so each call of a listing costs the provider's allowance thousands an hour.
+#[test]
+fn a_pass_lists_its_zone_once_for_the_names_and_the_challenges_both() {
+    run(async {
+        let (dns, account) = make().await;
+        for n in 1..=4 {
+            dns.publish(&format!("app{n}.weft.test"), &at(&["198.51.100.7"])).await.unwrap();
+        }
+        dns.add_challenge("_acme-challenge.weft.test", &digest('a')).await.unwrap();
+        {
+            let mut account = account.lock().unwrap();
+            (account.page_size, account.pages_asked) = (2, 0);
+        }
+        let listing = dns.listed().await.unwrap();
+        assert_eq!((listing.names.len(), listing.challenges.len()), (4, 1));
+        // Four names of an address set and a mark set each, a value's set, and the zone's own SOA and NS: eleven, two a page.
+        assert_eq!((account.lock().unwrap().pages_asked, listing.calls), (6, 6));
     });
 }

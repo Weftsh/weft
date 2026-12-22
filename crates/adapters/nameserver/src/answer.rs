@@ -59,7 +59,9 @@ pub(crate) fn answer(
     if bytes.len() <= limit {
         return Some(bytes);
     }
-    reply.truncate().to_vec().ok()
+    // Truncating leaves out the records, not the question, so what is left is measured too.
+    let cut = reply.truncate().to_vec().ok()?;
+    (cut.len() <= limit).then_some(cut)
 }
 
 /// FORMERR for a query whose header can be read but whose body cannot.
@@ -75,7 +77,11 @@ fn form_error(request: &[u8]) -> Option<Vec<u8>> {
 fn reply(query: &Message, authority: &Authority, snapshot: &Snapshot<'_>) -> Message {
     let mut reply = Message::response(query.metadata.id, query.metadata.op_code);
     reply.metadata.recursion_desired = query.metadata.recursion_desired;
-    reply.queries.clone_from(&query.queries);
+    // Only a query of one question, which is all any resolver sends, has it said back. Many are a query to refuse, and
+    // said back they come to more than what asked them.
+    if let [question] = query.queries.as_slice() {
+        reply.queries.push(question.clone());
+    }
     if let Some(theirs) = &query.edns {
         let mut ours = Edns::new();
         ours.set_max_payload(UDP_PAYLOAD);

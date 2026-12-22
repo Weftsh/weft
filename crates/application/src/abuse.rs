@@ -11,7 +11,7 @@ use weft_domain::abuse::{
 use weft_domain::{Activity, CustomDomain, OurDomains, Project, ProjectId, ProjectSlug, TeamId};
 use weft_ports::{
     AbuseStore, AbuseStoreError, ActivityStore, ActivityStoreError, AlertStore, Clock, DomainStore,
-    DomainStoreError, Ids, ProjectStore, ProjectStoreError, ReputationError,
+    DomainStoreError, Ids, ProjectStore, ProjectStoreError, ReputationError, TellsOfTakedowns, Word,
 };
 
 /// Who the activity log names for a takedown or a restore the operator made.
@@ -101,7 +101,7 @@ pub struct Abuse<'a, A, P, D, V, C: ?Sized, I: ?Sized> {
 
 impl<A, P, D, V, C, I> Abuse<'_, A, P, D, V, C, I>
 where
-    A: AbuseStore,
+    A: TellsOfTakedowns<V>,
     P: ProjectStore,
     D: DomainStore,
     V: ActivityStore + AlertStore,
@@ -171,19 +171,19 @@ where
         let takedown =
             Takedown { project: project.id.clone(), by: TakenDownBy::Operator, reason, at: self.clock.now() };
         self.store.take_down(&takedown).await?;
-        let what = format!("took {} down", project.name);
-        self.log(&project, what, takedown.said()).await?;
+        let entry = self.entry(&project, format!("took {} down", project.name), takedown.said());
+        self.activity.record_alert(entry).await.map_err(ActivityStoreError::from)?;
         Ok(TakedownOf { takedown, project: project.name, team: project.team })
     }
 
     /// The operator puts a project back; from then the reputation check leaves it alone. The project put back.
     pub async fn restore(&self, said: &str) -> Result<Project, AbuseError> {
         let project = self.meant(said).await?;
-        if !self.store.restore(&project.id).await? {
+        let what = format!("put {} back", project.name);
+        let entry = self.entry(&project, what, "this control plane's operator restored it".to_owned());
+        if !self.store.restore(self.activity, &project.id, &Word::mailed(entry)).await? {
             return Err(AbuseError::NotDown(project.name.to_string()));
         }
-        let what = format!("put {} back", project.name);
-        self.log(&project, what, "this control plane's operator restored it".to_owned()).await?;
         Ok(project)
     }
 
@@ -223,16 +223,9 @@ where
         of_name.pop().ok_or_else(missing)
     }
 
-    async fn log(&self, project: &Project, what: String, why: String) -> Result<(), AbuseError> {
-        let entry = Activity {
-            team: project.team.clone(),
-            at: self.clock.now(),
-            by: OPERATOR.to_owned(),
-            what,
-            why,
-            done: true,
-        };
-        Ok(self.activity.record_alert(entry).await.map_err(ActivityStoreError::from)?)
+    fn entry(&self, project: &Project, what: String, why: String) -> Activity {
+        let (team, at) = (project.team.clone(), self.clock.now());
+        Activity { team, at, by: OPERATOR.to_owned(), what, why, done: true }
     }
 }
 

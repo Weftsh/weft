@@ -49,7 +49,7 @@ impl<S: Stores> AppState<S> {
             properties,
             at: self.clock.now(),
         };
-        tokio::spawn(async move {
+        crate::loops::aside(async move {
             if let Err(error) = analytics.capture_boxed(vec![captured]).await {
                 eprintln!("analytics: {error}");
             }

@@ -1,0 +1,106 @@
+//! What a store that failed between a build's end and its deployment's leaves is finished later (`specs/tla/Deploys.tla`).
+
+use weft_domain::{JobState, RevisionStatus, TeamId};
+use weft_testkit::block_on;
+
+use super::*;
+
+fn claimed(world: &World) -> Job {
+    block_on(world.builds().claim(&server("s1"), &TeamId::first(), |_| true)).unwrap().unwrap()
+}
+
+fn report(world: &World, job: &Job, end: BuildEnd) -> Result<Revision, BuildError> {
+    block_on(world.builds().report(&job.id, &server("s1"), end, Vec::new(), None, None))
+}
+
+/// `n` deploys whose server took each and went quiet, on its last try, all out of lease now.
+fn ran_out(world: &World, n: usize) -> Vec<RevisionId> {
+    let policy = BuildPolicy { max_attempts: 1, ..POLICY };
+    let builds = Builds { policy, ..world.builds() };
+    let deploys: Vec<_> =
+        (0..n).map(|_| block_on(builds.deploy(&project(), "main", None)).unwrap().0.id).collect();
+    deploys.iter().for_each(|_| drop(claimed(world)));
+    world.wait(31);
+    deploys
+}
+
+#[test]
+fn ends_every_build_that_ran_out_though_the_store_fails_on_the_first() {
+    let world = World::new();
+    let deploys = ran_out(&world, 3);
+    let failed = || deploys.iter().filter(|id| world.status(id) == RevisionStatus::Failed).count();
+    world.deployments.lose_write(1);
+    // Another server's claim, which its own team waits for, is what looks for them.
+    let claim = block_on(world.builds().claim(&server("s2"), &TeamId::first(), |_| true));
+    assert_eq!(claim, Ok(None), "no server is refused work for a build it never had");
+    assert_eq!(failed(), 2, "the other two are ended");
+    world.wait(60);
+    assert_eq!(block_on(world.builds().expire()).unwrap(), deploys[..1], "and the one the store lost, next");
+    assert_eq!(failed(), 3);
+    world.wait(60);
+    assert_eq!(block_on(world.builds().expire()).unwrap(), Vec::new(), "each once");
+}
+
+#[test]
+fn lets_go_of_a_build_whose_deployment_is_gone_or_ended_already() {
+    let world = World::new();
+    let deploys = ran_out(&world, 2);
+    let skipped = BuildEnd::Skipped("nothing changed".to_owned());
+    let project = project().id;
+    block_on(world.builds().deployments().finish(&project, &deploys[0], skipped, Vec::new(), None, None))
+        .unwrap();
+    assert_eq!(block_on(world.builds().expire()).unwrap(), deploys[1..]);
+    assert_eq!(world.status(&deploys[0]), RevisionStatus::Skipped, "it stands as it ended");
+    ran_out(&world, 1);
+    world.deployments.forget_project(&project);
+    assert_eq!(block_on(world.builds().expire()).unwrap(), Vec::new(), "its project was deleted");
+    world.wait(60);
+    assert_eq!(block_on(world.jobs.untold(world.clock.now())).unwrap(), Vec::new(), "nothing is left to end");
+}
+
+#[test]
+fn a_build_reported_again_goes_live_when_the_store_failed_as_production_was_to_move() {
+    let world = World::new();
+    let (older, _) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
+    report(&world, &claimed(&world), BuildEnd::Ready).unwrap();
+    let (newer, _) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
+    let job = claimed(&world);
+    world.deployments.lose_write(2);
+    report(&world, &job, BuildEnd::Ready).unwrap_err();
+    assert_eq!((world.status(&newer.id), world.production()), (RevisionStatus::Ready, Some(older.id)));
+    assert_eq!(report(&world, &job, BuildEnd::Ready).unwrap().id, newer.id, "its server reports again");
+    assert_eq!(world.production(), Some(newer.id));
+}
+
+/// The release before this one ended the job and stopped before its deployment, marking nothing: the job reads as told.
+#[test]
+fn a_build_the_release_before_left_half_ended_ends_as_its_server_reports_again() {
+    let world = World::new();
+    let (deploy, _) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
+    let job = claimed(&world);
+    world.deployments.lose_write(1);
+    report(&world, &job, BuildEnd::Ready).unwrap_err();
+    block_on(world.jobs.told(&job.id)).unwrap();
+    assert_eq!(world.status(&deploy.id), RevisionStatus::Building);
+    assert_eq!(report(&world, &job, BuildEnd::Ready).unwrap().status, RevisionStatus::Ready);
+    assert_eq!(world.production(), Some(deploy.id));
+}
+
+#[test]
+fn a_report_repeated_once_it_was_answered_leaves_production_where_a_person_put_it() {
+    let world = World::new();
+    let (older, _) = block_on(world.builds().deploy(&project(), "main", None)).unwrap();
+    report(&world, &claimed(&world), BuildEnd::Ready).unwrap();
+    block_on(world.builds().deploy(&project(), "main", None)).unwrap();
+    let job = claimed(&world);
+    report(&world, &job, BuildEnd::Ready).unwrap();
+    block_on(world.builds().deployments().promote(&project().id, &older.id)).unwrap();
+    let again = report(&world, &job, BuildEnd::Ready).unwrap();
+    assert_eq!(
+        (again.status, world.production()),
+        (RevisionStatus::Ready, Some(older.id)),
+        "promoted by hand"
+    );
+    let ended = block_on(world.jobs.get(&job.id)).unwrap().unwrap();
+    assert_eq!(ended.lease.state, JobState::Succeeded);
+}

@@ -146,6 +146,22 @@ fn says_why_a_deploy_of_a_project_taken_down_is_refused_until_it_is_put_back() {
     assert_eq!(logged[0].what, "put shop back");
 }
 
+/// Put back first and told after, asking again found nothing to put back, and its team was never told.
+#[test]
+fn puts_a_project_back_and_tells_of_it_when_asked_again_after_it_could_not_tell() {
+    let world = World::default();
+    let shop = world.project("prj_shop", "team_a", "shop");
+    block_on(world.abuse().take_down("shop", "Phishing")).unwrap();
+    world.activity.fail_next_word();
+    let failed = block_on(world.abuse().restore("shop")).unwrap_err();
+    assert!(matches!(failed, AbuseError::Unavailable(_)), "{failed:?}");
+    assert!(block_on(takedown_refusal(&world.store, &shop)).unwrap().is_some(), "still down");
+    block_on(world.abuse().restore("shop")).unwrap();
+    let logged = block_on(world.activity.recent(&shop.team, 10)).unwrap();
+    let said: Vec<_> = logged.iter().map(|entry| entry.what.as_str()).collect();
+    assert_eq!(said, ["put shop back", "took shop down"]);
+}
+
 #[test]
 fn names_what_it_cannot_find_or_change() {
     let world = World::default();

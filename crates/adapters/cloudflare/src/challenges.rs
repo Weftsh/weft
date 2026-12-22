@@ -3,10 +3,8 @@
 //! record at the name as it is. Several control planes may add values at once: each value is a record of its
 //! own, so adding one never touches another's.
 
-use std::collections::BTreeSet;
-
 use serde_json::{Value, json};
-use weft_domain::{Challenges, RECORD_TTL_SECONDS, is_challenge_name, is_challenge_value};
+use weft_domain::{RECORD_TTL_SECONDS, is_challenge_name, is_challenge_value};
 use weft_ports::DnsError;
 
 use crate::Inner;
@@ -16,30 +14,13 @@ use crate::api::{Call, IDENTICAL_RECORD, NO_SUCH_RECORD};
 pub const CHALLENGE_MARK: &str = "Kept by Weft: proves a certificate's name to its authority";
 
 /// One of Weft's challenge records.
-struct Challenge {
+pub(crate) struct Challenge {
     id: String,
-    name: String,
-    value: String,
+    pub(crate) name: String,
+    pub(crate) value: String,
 }
 
 impl Inner {
-    pub(crate) fn challenges(&self) -> Result<Challenges, DnsError> {
-        let mut challenges = Challenges::new();
-        let mut listed = BTreeSet::new();
-        for domain in &self.domains {
-            let id = self.zone(domain)?;
-            if !listed.insert(id.clone()) {
-                continue; // Another of Weft's domains is in the same zone, and its records are listed already.
-            }
-            for challenge in self.challenge_records(&id, None)? {
-                if self.domain_of(&challenge.name).is_some() {
-                    challenges.entry(challenge.name).or_default().insert(challenge.value);
-                }
-            }
-        }
-        Ok(challenges)
-    }
-
     /// A record of its own for the value: Cloudflare says a record the same as one there is there already.
     pub(crate) fn add_challenge(&self, name: &str, value: &str) -> Result<(), DnsError> {
         let zone = self.challenge_zone(name, value)?;
@@ -52,7 +33,7 @@ impl Inner {
     /// Removes every record of Weft's at `name` that holds the value, and nothing else.
     pub(crate) fn remove_challenge(&self, name: &str, value: &str) -> Result<(), DnsError> {
         let zone = self.challenge_zone(name, value)?;
-        for challenge in self.challenge_records(&zone, Some(name))? {
+        for challenge in self.challenge_records(&zone, name)? {
             if challenge.value == value {
                 let path = format!("/zones/{zone}/dns_records/{}", challenge.id);
                 self.api.call(Call::Delete, &path, &[NO_SUCH_RECORD])?;
@@ -73,17 +54,16 @@ impl Inner {
         self.zone(domain)
     }
 
-    /// Weft's challenge records in `zone`, at `name` alone when given.
-    fn challenge_records(&self, zone: &str, name: Option<&str>) -> Result<Vec<Challenge>, DnsError> {
-        let listed = self.marked(zone, CHALLENGE_MARK, Some("TXT"), name)?;
-        let records = listed.iter().filter_map(Challenge::read);
-        Ok(records.filter(|challenge| name.is_none_or(|name| challenge.name == name)).collect())
+    /// Weft's challenge records in `zone` at `name`.
+    fn challenge_records(&self, zone: &str, name: &str) -> Result<Vec<Challenge>, DnsError> {
+        let listed = self.marked(zone, CHALLENGE_MARK, Some("TXT"), Some(name))?;
+        Ok(listed.iter().filter_map(Challenge::read).filter(|challenge| challenge.name == name).collect())
     }
 }
 
 impl Challenge {
     /// A challenge record of Weft's: a TXT record carrying the mark, at a challenge name, holding one value.
-    fn read(record: &Value) -> Option<Self> {
+    pub(crate) fn read(record: &Value) -> Option<Self> {
         let text = |key: &str| record.get(key).and_then(Value::as_str);
         let content = text("content")?;
         // Cloudflare gives TXT content as quoted strings, and older records as they were written.

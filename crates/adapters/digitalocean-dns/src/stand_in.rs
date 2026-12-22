@@ -6,8 +6,10 @@ use std::sync::{Arc, Mutex};
 
 use axum::Json;
 use axum::Router;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode};
+use axum::middleware::{Next, from_fn_with_state};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get};
 use serde_json::{Value, json};
 
@@ -33,6 +35,12 @@ pub(crate) struct Account {
     pub(crate) made: u64,
     /// The most records a page holds, whatever is asked for.
     pub(crate) page_size: usize,
+    /// How many more records can be made or removed before the API is down; no end with none.
+    pub(crate) writes_left: Option<usize>,
+    /// How many pages of records it was asked for.
+    pub(crate) pages_asked: usize,
+    /// The `Retry-After` it refuses every call with, having taken all the calls it takes for now.
+    pub(crate) limited: Option<&'static str>,
 }
 
 pub(crate) type Shared = Arc<Mutex<Account>>;
@@ -58,6 +66,18 @@ fn known(account: &Account, zone: &str) -> Result<(), Answer> {
     match account.domains.iter().any(|name| name == zone) {
         true => Ok(()),
         false => Err(failed(StatusCode::NOT_FOUND, &format!("Domain `{zone}` not found."))),
+    }
+}
+
+/// One of the writes the API has left before it is down.
+fn up(account: &mut Account) -> Result<(), Answer> {
+    match &mut account.writes_left {
+        Some(0) => Err(failed(StatusCode::SERVICE_UNAVAILABLE, "Server Error")),
+        Some(left) => {
+            *left -= 1;
+            Ok(())
+        }
+        None => Ok(()),
     }
 }
 
@@ -111,7 +131,8 @@ async fn list(
     if let Err(refused) = allowed(&headers) {
         return refused;
     }
-    let account = account.lock().unwrap();
+    let mut account = account.lock().unwrap();
+    account.pages_asked += 1;
     if let Err(unknown) = known(&account, &zone) {
         return unknown;
     }
@@ -146,8 +167,8 @@ async fn create(
         return refused;
     }
     let mut account = account.lock().unwrap();
-    if let Err(unknown) = known(&account, &zone) {
-        return unknown;
+    if let Err(refused) = known(&account, &zone).and_then(|()| up(&mut account)) {
+        return refused;
     }
     let field = |key: &str| body[key].as_str().unwrap_or_default().to_owned();
     let (kind, relative, data) = (field("type"), field("name"), field("data"));
@@ -182,8 +203,8 @@ async fn remove(
         return refused;
     }
     let mut account = account.lock().unwrap();
-    if let Err(unknown) = known(&account, &zone) {
-        return unknown;
+    if let Err(refused) = known(&account, &zone).and_then(|()| up(&mut account)) {
+        return refused;
     }
     let before = account.records.len();
     account.records.retain(|r| !(r.zone == zone && r.id == id));
@@ -193,11 +214,24 @@ async fn remove(
     }
 }
 
+/// Its answer to every call once it has taken as many as it takes for now.
+async fn rate(State(account): State<Shared>, request: Request, next: Next) -> Response {
+    let limited = account.lock().unwrap().limited;
+    match limited {
+        Some(wait) => {
+            let (status, said) = failed(StatusCode::TOO_MANY_REQUESTS, "API rate limit exceeded.");
+            (status, [("retry-after", wait)], said).into_response()
+        }
+        None => next.run(request).await,
+    }
+}
+
 pub(crate) async fn serve(account: Shared) -> String {
     let app = Router::new()
         .route("/v2/domains", get(domains))
         .route("/v2/domains/{zone}/records", get(list).post(create))
         .route("/v2/domains/{zone}/records/{id}", delete(remove))
+        .layer(from_fn_with_state(Arc::clone(&account), rate))
         .with_state(account);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}/v2", listener.local_addr().unwrap());

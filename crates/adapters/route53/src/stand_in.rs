@@ -36,6 +36,10 @@ pub(crate) struct Account {
     pub(crate) throttled: bool,
     /// Another control plane's set, landing just before the next batch arrives, in place of any at its name.
     pub(crate) elsewhere: Option<Stored>,
+    /// How many more batches are taken before the API is down; no end with none.
+    pub(crate) writes_left: Option<usize>,
+    /// How many pages of record sets it was asked for.
+    pub(crate) pages_asked: usize,
 }
 
 pub(crate) type Shared = Arc<Mutex<Account>>;
@@ -129,7 +133,8 @@ async fn list(
     Path(zone): Path<String>,
     Query(q): Query<HashMap<String, String>>,
 ) -> Answer {
-    let account = account.lock().unwrap();
+    let mut account = account.lock().unwrap();
+    account.pages_asked += 1;
     if let Err(refused) = allowed(&account, &headers) {
         return refused;
     }
@@ -169,6 +174,13 @@ async fn change(
             &format!("No hosted zone found with ID: {zone}"),
         );
     };
+    match &mut account.writes_left {
+        Some(0) => {
+            return error(StatusCode::SERVICE_UNAVAILABLE, "ServiceUnavailable", "Service is unavailable");
+        }
+        Some(left) => *left -= 1,
+        None => {}
+    }
     if let Some(landed) = account.elsewhere.take() {
         account.sets.retain(|s| !(s.zone == landed.zone && s.name == landed.name && s.kind == landed.kind));
         account.sets.push(landed);

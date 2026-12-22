@@ -132,7 +132,7 @@ pub(super) async fn submit<S: Stores>(
         ]);
         let event =
             Captured { event: EVENT_NAME.to_owned(), distinct_id: team.to_string(), properties, at: now };
-        tokio::spawn(async move {
+        crate::loops::aside(async move {
             if let Err(error) = analytics.capture_boxed(vec![event]).await {
                 eprintln!("feedback tracking: {error}");
             }

@@ -81,6 +81,14 @@ fn leaves_a_published_name_outside_its_domains_alone() {
     assert_eq!(zone_changes(&published, &Zone::new(), OURS), []);
 }
 
+#[test]
+fn finishes_or_removes_a_name_published_at_no_address() {
+    let published = zone(&[("shop.weft.app", &[]), ("gone.weft.app", &[]), ("mail.weft.app.example", &[])]);
+    let changes = zone_changes(&published, &zone(&[("shop.weft.app", &["1.1.1.1"])]), OURS);
+    let said: Vec<(&str, usize)> = changes.iter().map(|c| (c.name.as_str(), c.addresses.len())).collect();
+    assert_eq!(said, [("gone.weft.app", 0), ("shop.weft.app", 1)]);
+}
+
 fn address() -> impl Strategy<Value = IpAddr> {
     prop_oneof![any::<[u8; 4]>().prop_map(IpAddr::from), any::<[u16; 8]>().prop_map(IpAddr::from)]
 }
@@ -91,7 +99,7 @@ fn any_zone() -> impl Strategy<Value = Zone> {
         "[a-z]{1,4}--[a-z]{1,3}\\.weft\\.page",
         "[a-z]{1,4}\\.example\\.com"
     ];
-    proptest::collection::btree_map(name, proptest::collection::btree_set(address(), 1..3), 0..6)
+    proptest::collection::btree_map(name, proptest::collection::btree_set(address(), 0..3), 0..6)
 }
 
 proptest! {

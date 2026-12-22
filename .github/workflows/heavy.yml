@@ -201,7 +201,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [agent_protocol, config_files, proxy_header, query, request_values, route_pattern, upload_archive, url_path]
+        target: [agent_protocol, config_files, name_server, proxy_header, query, request_values, route_pattern, upload_archive, url_path]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:

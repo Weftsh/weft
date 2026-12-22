@@ -3,7 +3,8 @@
 
 use weft_domain::abuse::{Takedown, TakenDownBy};
 use weft_domain::{ProjectId, ProjectSlug, TeamId, Timestamp};
-use weft_ports::{AbuseStore, ProjectStore};
+use weft_ports::{AbuseStore, ProjectStore, TellsOfTakedowns};
+use weft_testkit::tells_of_servers::word;
 
 use super::{fresh, run};
 use crate::PgStores;
@@ -216,7 +217,7 @@ fn a_project_taken_down_is_deleted_only_once_it_is_put_back_and_its_reports_stay
         stores.take_down(&takedown).await.unwrap();
         assert_eq!(stores.delete_project(&team(), &named("shop"), NOW).await.unwrap(), Deletion::TakenDown);
         assert_eq!(stores.taken_down().await.unwrap(), [takedown]);
-        stores.restore(&shop).await.unwrap();
+        stores.restore(&stores, &shop, &word(2, "put it back")).await.unwrap();
         sqlx::query("UPDATE abuse_reports SET state = 'open'").execute(&stores.pool).await.unwrap();
         assert!(matches!(
             stores.delete_project(&team(), &named("shop"), NOW).await.unwrap(),
