@@ -4,7 +4,7 @@
 //! the API answers, or for `put` and `get` what was moved.
 
 use std::fs::File;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::Serialize;
 use weft_contracts::{ApiError, BlobList, BlobRemoved, ErrorCode, SignedBlob, UploadBlob};
@@ -16,6 +16,7 @@ use crate::client::{Client, segment};
 use crate::link;
 use crate::tables::{bytes, columns};
 use crate::uptime::span;
+use crate::whole;
 
 /// A file moved between here and the bucket.
 #[derive(Debug, Serialize)]
@@ -137,11 +138,9 @@ fn get(project: &str, signed: &SignedBlob, out: &Path) -> Result<Moved, ApiError
         return Err(ApiError::new(ErrorCode::Unavailable, why));
     }
     // Written beside the file first, so a download cut off half-way never replaces it.
-    let part = PathBuf::from(format!("{}.weft-part", out.display()));
     let written =
-        File::create(&part).and_then(|mut file| std::io::copy(&mut answer.body_mut().as_reader(), &mut file));
-    let size = written.and_then(|size| std::fs::rename(&part, out).map(|()| size)).map_err(|error| {
-        let _gone = std::fs::remove_file(&part);
+        whole::write_with(out, whole::SHARED, |file| std::io::copy(&mut answer.body_mut().as_reader(), file));
+    let size = written.map_err(|error| {
         ApiError::new(ErrorCode::Internal, format!("cannot write {}: {error}", out.display()))
     })?;
     // The caller says where it was written, in the words it was given.

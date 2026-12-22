@@ -4,10 +4,13 @@
 //! so it is the same code, and the deployment is left as it is. Only a ready revision of an app placed on that
 //! server, moving to it with room held there, or of a production whose spread runs there, is rebuilt, and only that
 //! server may take the job, so `specs/tla/Placement.tla`'s "built where placed" still holds: the move places it
-//! there once it switches, and a spread runs only what its home was built from.
+//! there once it switches, and a spread runs only what its home was built from. A revision production serves is
+//! production's app whatever it was made as, so a promoted preview is built again wherever production runs
+//! (`specs/tla/Promotion.tla`), with the variables it was made with (decision 0065).
 
 use weft_domain::{
-    EnvTarget, Job, JobId, JobKind, Lease, Project, Rebuild, RevisionId, RevisionStatus, ServerId,
+    EnvTarget, Job, JobId, JobKind, Lease, Move, Placement, Project, Rebuild, Revision, RevisionId,
+    RevisionStatus, ServerId,
 };
 use weft_ports::{Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore, ServerStore, SpreadStore};
 
@@ -27,12 +30,14 @@ impl<
 {
     /// A build of `revision` again, for `server` alone, which lacks it in the data folder `folder`. None when
     /// it is not a ready revision of an app placed on `server`, moving to it with room held there or, for production,
-    /// spread to it, its commit is not known (a deploy from before
+    /// spread to it, its commit is not known (a deploy from a folder, or from before
     /// commits were kept: deploy again), or `folder` is not a plain name. Asking again from the same folder
     /// yields the same job while it is queued or running, and in the round it gave up in; a rebuild that gave
-    /// up is queued again in the next round (decision 0039).
+    /// up is queued again in the next round (decision 0039). `ours` are its team's projects: an agent asks every few
+    /// seconds, so nothing here reads another team's rows (decision 0162).
     pub async fn rebuild(
         &self,
+        ours: &[Project],
         project: &Project,
         revision: &RevisionId,
         server: &ServerId,
@@ -43,34 +48,10 @@ impl<
         }
         let found = self.deployments.revision(&project.id, revision).await.map_err(DeployError::from)?;
         let Some(found) = found.filter(|r| r.status == RevisionStatus::Ready) else { return Ok(None) };
-        let Some(commit) = found.commit.clone() else { return Ok(None) };
-        let environment = found.environment;
-        let placed_here = self
-            .servers
-            .placements()
-            .await?
-            .iter()
-            .any(|p| p.project == project.id && p.environment == environment && &p.server == server);
-        let arriving = || async {
-            let moving = self.servers.moving().await?;
-            Ok::<_, BuildError>(moving.iter().any(|m| {
-                m.phase.holds_room()
-                    && m.project == project.id
-                    && m.environment == environment
-                    && &m.to == server
-            }))
-        };
-        // A production spread to `server` runs its web processes there (decision 0178): that server builds it too.
-        let spread_here = || async {
-            let spreads = self.servers.spreads_of(std::slice::from_ref(&project.id)).await?;
-            Ok::<_, BuildError>(
-                environment == EnvTarget::Production
-                    && spreads.iter().any(|s| &s.server == server && s.phase.runs()),
-            )
-        };
-        if !placed_here && !arriving().await? && !spread_here().await? {
+        if !self.runs_there(ours, project, &found, server).await? {
             return Ok(None);
         }
+        let Some(commit) = found.commit else { return Ok(None) };
         let id =
             JobId::parse(&self.ids.next("job")).map_err(|e| JobQueueError::Unavailable(e.to_string()))?;
         let kind = JobKind::Build {
@@ -78,7 +59,7 @@ impl<
             revision: found.id,
             repo: project.repo.clone(),
             branch: found.branch,
-            environment,
+            environment: found.environment,
             commit: Some(commit),
             root: project.root.clone(),
             pushed: false,
@@ -95,6 +76,50 @@ impl<
                 .enqueue(Job { id, kind, lease, created_at: self.clock.now() })
                 .await?,
         ))
+    }
+
+    /// Whether an app `revision` of `project` runs as is placed on `server`, moving to it with room held there, or,
+    /// production's, spread to it. Production placed nowhere (one promoted before promotes placed it) is placed first:
+    /// until it is, every server's table routes it.
+    async fn runs_there(
+        &self,
+        ours: &[Project],
+        project: &Project,
+        revision: &Revision,
+        server: &ServerId,
+    ) -> Result<bool, BuildError> {
+        let apps = self.deployments().runs_as(revision).await?;
+        let of = std::slice::from_ref(&project.id);
+        let production = EnvTarget::Production;
+        // A production spread to `server` runs its web processes there (decision 0178): that server builds it too.
+        let spread_here =
+            self.servers.spreads_of(of).await?.iter().any(|s| &s.server == server && s.phase.runs());
+        let mut placed = self.servers.placements_of(of).await?;
+        if apps.contains(&production) && !placed.iter().any(|p| p.environment == production) {
+            self.place_production(ours, project, revision).await?;
+            placed = self.servers.placements_of(of).await?;
+        }
+        let placed_here = placed.iter().any(|p| apps.contains(&p.environment) && &p.server == server);
+        if placed_here || (spread_here && apps.contains(&production)) {
+            return Ok(true);
+        }
+        let moving = self.servers.moving_in(&project.team).await?;
+        // A promoted preview that leaves a server its previews stay on: the agent there takes the two for one app and
+        // would stop neither, its router holding production's visitors meanwhile. The move waits for the build as it
+        // did before promoted previews were built elsewhere, and is called off with production where it is.
+        // ast-grep-ignore: app-by-what-a-deploy-was-made-as -- where its previews are, beside every app it runs as below.
+        let previews = |p: &&Placement| p.environment == revision.environment;
+        let shares_what_it_leaves = |m: &Move| {
+            m.environment != revision.environment
+                && placed.iter().filter(previews).any(|p| p.server == m.from)
+        };
+        Ok(moving.iter().any(|m| {
+            m.phase.holds_room()
+                && m.project == project.id
+                && apps.contains(&m.environment)
+                && &m.to == server
+                && !shares_what_it_leaves(m)
+        }))
     }
 }
 

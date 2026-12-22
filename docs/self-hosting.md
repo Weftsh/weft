@@ -326,12 +326,13 @@ On a control plane open to sign-up, anyone can report an app by its address, wit
 or JSON from a program); reports of one app for one reason count as one, and an address the control plane does not
 serve is refused (decision 0089). The operator reads them with `weft abuse`, takes a project down with
 `weft abuse takedown <address> --reason "..."` (its names leave DNS and its servers stop serving it within a minute,
-deploys are refused, its team sees why and cannot delete it) and puts it back with `weft abuse restore <team>/<project>`.
-A project name that reads like a brand's sign-in page (`paypal-login`) is refused. Given `WEFT_WEB_RISK_KEY`, a Google
-Cloud key for the Web Risk API, each production's address is asked about every half hour in its first week and daily
-after, and one Google lists as phishing, malware or unwanted software is taken down at once; one the operator restored
-is left alone. Web Risk bills each lookup past its free tier to the key's project. The e2e stack runs it against a
-stand-in with `WEFT_E2E_WEB_RISK=1 tools/e2e/up.sh` (`tools/e2e/webrisk.mjs`).
+deploys are refused, its background jobs wait, its team sees why and cannot delete it) and puts it back with
+`weft abuse restore <team>/<project>`. A project name that reads like a brand's sign-in page (`paypal-login`) is
+refused. Given `WEFT_WEB_RISK_KEY`, a Google Cloud key for the Web Risk API, each production's address is asked about
+every half hour in its first week and daily after, and one Google lists as phishing, malware or unwanted software is
+taken down at once; one the operator restored is left alone. Web Risk bills each lookup past its free tier to the
+key's project. The e2e stack runs it against a stand-in with `WEFT_E2E_WEB_RISK=1 tools/e2e/up.sh`
+(`tools/e2e/webrisk.mjs`).
 
 ## When something goes wrong
 
@@ -343,10 +344,11 @@ said last, and systemd starts each again whenever it stops.
 
 ### A deploy breaks production
 
-`weft rollback <project>` puts production back on the deployment it served before, and `weft promote <project> <id>`
-on any ready one, without building anything; production then stays put until someone promotes
-([going back](guide.md#going-back)). `weft uptime <project>` says whether production answers from outside, and when it
-went down.
+`weft rollback <project>` puts production back on the deployment it served before, and `weft promote <project> <id>` on
+any ready one, without building anything where the server still has that deployment's build. Where it does not, visitors
+go on getting the broken one until it is built again: `weft logs <project>` says so. Production then stays put until
+someone promotes ([going back](guide.md#going-back)). `weft uptime <project>` says whether production answers from
+outside, and when it went down.
 
 ### A release of Weft breaks it
 

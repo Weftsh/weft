@@ -24,7 +24,23 @@ struct Held {
     standings: BTreeMap<ProjectId, Standing>,
 }
 
+impl MemoryAbuse {
+    /// How often every takedown was read at once, which no call a server makes every few seconds may do (decision
+    /// 0162).
+    pub fn whole_reads(&self) -> usize {
+        self.1.so_far()
+    }
+}
+
 impl Held {
+    /// The takedowns that stand of the projects `asked` takes, the most recent first.
+    fn down(&self, asked: impl Fn(&ProjectId) -> bool) -> Vec<Takedown> {
+        let standing = self.standings.values().filter(|s| s.down && asked(&s.takedown.project));
+        let mut down: Vec<Takedown> = standing.map(|s| s.takedown.clone()).collect();
+        down.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.project.cmp(&b.project)));
+        down
+    }
+
     fn close_reports_of(&mut self, project: &ProjectId) {
         for report in &mut self.reports {
             if report.project == *project && report.state == ReportState::Open {
@@ -35,7 +51,7 @@ impl Held {
 }
 
 #[derive(Debug, Default)]
-pub struct MemoryAbuse(Mutex<Held>);
+pub struct MemoryAbuse(Mutex<Held>, crate::reads::Reads);
 
 impl AbuseStore for MemoryAbuse {
     async fn report(&self, report: NewReport, id: &str, at: Timestamp) -> Result<Report, AbuseStoreError> {
@@ -93,10 +109,12 @@ impl AbuseStore for MemoryAbuse {
     }
 
     async fn taken_down(&self) -> Result<Vec<Takedown>, AbuseStoreError> {
-        let mut down: Vec<Takedown> =
-            lock(&self.0).standings.values().filter(|s| s.down).map(|s| s.takedown.clone()).collect();
-        down.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.project.cmp(&b.project)));
-        Ok(down)
+        self.1.one_more();
+        Ok(lock(&self.0).down(|_| true))
+    }
+
+    async fn taken_down_of(&self, projects: &[ProjectId]) -> Result<Vec<Takedown>, AbuseStoreError> {
+        Ok(lock(&self.0).down(|project| projects.contains(project)))
     }
 
     async fn takedown_of(&self, project: &ProjectId) -> Result<Option<Takedown>, AbuseStoreError> {

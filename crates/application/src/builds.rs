@@ -5,7 +5,7 @@
 
 use weft_domain::{
     BuildEnd, EnvTarget, GitHubIds, Job, JobId, JobState, LeaseError, NoPlacement, Project, ProjectId,
-    Revision, RevisionId, RevisionStatus, ServerId, TeamId, built_on,
+    Revision, RevisionId, RevisionStatus, ServerId, TeamId, built_on, routed_as,
 };
 use weft_ports::{
     Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore, ServerStore, ServerStoreError,
@@ -15,6 +15,7 @@ use weft_ports::{
 use crate::builds_kept::kept_message;
 use crate::deployments::{DeployError, Deployments, check};
 use crate::placing::{Placing, app_of};
+use crate::prebuilds::Claim;
 
 pub use crate::build_policy::BuildPolicy;
 
@@ -36,13 +37,6 @@ pub struct DeployPlan {
     pub replaces: Option<RevisionId>,
     /// The server that would build and serve it, or why it would wait for one.
     pub server: Result<ServerId, NoPlacement>,
-}
-
-/// A claim: the job handed out, if any, and whether it queued a prebuild (decision 0094).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Claim {
-    pub job: Option<Job>,
-    pub queued_ahead: bool,
 }
 
 #[derive(Debug)]
@@ -170,8 +164,12 @@ impl<
         let placing = Placing { servers: self.servers, clock: self.clock };
         // A rebuild is for the one server that asked for it, and a prebuild for any build server: neither places.
         let deploys: Vec<Job> = waiting.iter().filter(|job| job.kind.is_deploy()).cloned().collect();
-        let mut mine = placing.apps_for(server, team, &deploys).await?;
-        self.hand_to_move_target(server, &deploys, &mut mine).await?;
+        let mut mine = std::collections::BTreeSet::new();
+        // Where every team's apps are is read for a deploy alone: another job may wait long for a server that is away.
+        if !deploys.is_empty() {
+            mine = placing.apps_for(server, team, &deploys).await?;
+            self.hand_to_move_target(server, &deploys, &mut mine).await?;
+        }
         let records = self.servers.list(team).await?;
         let here: Vec<&Job> = deploys.iter().filter(|job| mine.contains(&app_of(job))).collect();
         let ahead = self.ahead(server, &records, bucket, &waiting, &here).await?;
@@ -192,10 +190,11 @@ impl<
                 break;
             };
             if let Some(job) = self.settle(server, claimed, &ahead).await? {
-                return Ok(Claim { job: Some(job), queued_ahead: ahead.queued });
+                let built_ahead = ahead.built.contains(&job.id);
+                return Ok(Claim { job: Some(job), queued_ahead: ahead.queued, built_ahead });
             }
         }
-        Ok(Claim { job: None, queued_ahead: ahead.queued })
+        Ok(Claim { queued_ahead: ahead.queued, ..Claim::default() })
     }
 
     pub async fn renew(&self, job: &JobId, server: &ServerId) -> Result<(), BuildError> {
@@ -268,13 +267,11 @@ impl<
         Ok(())
     }
 
-    /// Whether nothing of `project`'s `environment` is routed: no revision of it is ready, so no server's routing
-    /// table names it, and a move of it is seen by neither server.
+    /// Whether nothing of `project`'s `environment` is routed: no server's routing table names it, and a move of it is
+    /// seen by neither server.
     async fn nothing_routed(&self, project: &ProjectId, environment: EnvTarget) -> Result<bool, BuildError> {
         let list = self.deployments().list(project).await?;
-        let ready = |r: &&Revision| r.status == RevisionStatus::Ready && r.environment == environment;
-        let production_live = environment == EnvTarget::Production && list.production.is_some();
-        Ok(!production_live && !list.revisions.iter().any(|r| ready(&r)))
+        Ok(routed_as(environment, list.production.as_ref(), &list.revisions).is_empty())
     }
 
     /// An agent's report on a job it holds. Safe to retry: a repeated report of the outcome already accepted

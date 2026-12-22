@@ -39,6 +39,10 @@ takedown does and how fast, and what a reputation check looks at?
   dashboard's project page), and in its activity. A takedown is a fact the zone and the routing table are derived from,
   never a record removed once: a pass that read where apps run before the takedown may publish its names one last time,
   and the next pass takes them out again (`specs/tla/Takedown.tla`).
+  Changed 21 December 2026: its background jobs wait while it is down, with no attempt spent. They were still handed to
+  its server, whose router has no route for it and answered 404, so each job due in the first half hour or so had used
+  up its attempts and died before a mistaken takedown was restored. Restored, what came due meanwhile is delivered at
+  once.
 - **Reputation checks on new apps, in two parts.**
   - *Its name.* On a control plane open to sign-up, a project whose name joins a brand phishing pages copy (PayPal,
     Apple, Microsoft, Google, a bank, a wallet, a parcel carrier) with a word sign-in pages lure with (login, verify,

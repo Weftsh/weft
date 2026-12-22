@@ -5,6 +5,7 @@ use std::time::Duration;
 use serde_json::Value;
 use weft_domain::{
     Cron, CronSchedule, CronTask, DeploySpec, FunctionRule, ImageSettings, MOST_RELATED, RemotePattern,
+    shown_name,
 };
 use weft_ports::ConfigError;
 
@@ -53,7 +54,8 @@ pub(crate) fn crons(value: &Value, commands: bool) -> Result<Vec<Cron>, ConfigEr
 /// Vercel has no key for and stops a deploy at.
 pub(crate) fn functions(spec: &mut DeploySpec, value: &Value, ours: bool) -> Result<(), ConfigError> {
     for (pattern, settings) in object("functions", value)? {
-        let key = format!("functions.{pattern}");
+        // Shown to a length before each of its settings is named by it: a file may give one pattern thousands.
+        let key = format!("functions.{}", shown_name(pattern));
         let mut rule = FunctionRule { pattern: pattern.clone(), ..FunctionRule::default() };
         for (name, setting) in object(&key, settings)? {
             let at = format!("{key}.{name}");

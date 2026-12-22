@@ -86,7 +86,8 @@ pub struct AgentHello {
     /// checked. Said on every call until the server next takes a release.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub went_back: Option<WentBack>,
-    /// How far this server has got with each move its routing table gives it a part in (decision 0071).
+    /// How far this server has got with each move its routing table gives it a part in (decision 0071): said with
+    /// every claim and, while a job runs and none is made, with a renewal of the job's lease.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub moves: Vec<crate::MoveReport>,
     /// The agent runs one-off commands (decision 0083): only such an agent is handed a run.

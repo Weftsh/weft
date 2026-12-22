@@ -293,8 +293,8 @@ async fn standing<S: Stores>(state: &AppState<S>, projects: &[Project]) -> Resul
     Ok(views)
 }
 
-/// `projects.delete` (decision 0193): the project and everything kept for it go, in one transaction on Postgres. Its
-/// servers stop its apps and get their memory back as they next read their routing table, which no longer has it.
+/// `projects.delete` (decision 0193): the project and everything kept for it here go, in one transaction on Postgres.
+/// Its servers stop its apps and get their memory back as they next read their routing table, which no longer has it.
 pub(super) async fn delete<S: Stores + crate::project_deletion::DeleteProject>(
     State(state): State<AppState<S>>,
     Team(team): Team,
@@ -319,12 +319,27 @@ pub(super) async fn delete<S: Stores + crate::project_deletion::DeleteProject>(
     let done = S::delete_project(&state, &team, &project.name).await.map_err(|e| {
         Failure::new(ErrorCode::Unavailable, format!("projects are unavailable right now: {e}"))
     })?;
-    match done {
-        Deletion::Gone { domains } => Ok(Json(ProjectDeleted { name: project.name.to_string(), domains })),
-        Deletion::NoProject => Err(weft_application::ProjectError::NotFound(name).into()),
-        Deletion::TakenDown => Err(Failure::new(
-            ErrorCode::Conflict,
-            format!("{} was taken down as you deleted it: look at the project for why", project.name),
-        )),
+    let domains = match done {
+        Deletion::Gone { domains } => domains,
+        Deletion::NoProject => return Err(weft_application::ProjectError::NotFound(name).into()),
+        Deletion::TakenDown => {
+            return Err(Failure::new(
+                ErrorCode::Conflict,
+                format!("{} was taken down as you deleted it: look at the project for why", project.name),
+            ));
+        }
+    };
+    // Whatever a bucket that does not answer keeps, the uploads' sweep removes.
+    let _ = tokio::time::timeout(BUCKET_ANSWERS_WITHIN, take_uploads_out(&state, &team, &project.id)).await;
+    Ok(Json(ProjectDeleted { name: project.name.to_string(), domains }))
+}
+
+/// How long the answer to a deletion waits on the team's bucket.
+const BUCKET_ANSWERS_WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The folders sent to the team's bucket to deploy the project go with it.
+async fn take_uploads_out<S: Stores>(state: &AppState<S>, team: &TeamId, project: &ProjectId) {
+    if let Ok(Some(bucket)) = state.storage(team).open(&state.buckets).await {
+        let _ = state.uploads().empty(team, project, &bucket).await;
     }
 }

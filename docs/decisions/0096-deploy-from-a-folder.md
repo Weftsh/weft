@@ -82,6 +82,12 @@ no bucket ("With no S3 connected, deploys, previews and rollback work from local
 - No incremental uploads: each deploy sends the whole archive, as `git push` of a new repository would. Uploading only
   what changed (Vercel hashes each file) is later.
 
+Amended 22 December 2026: what is said above of a bucket, that any server takes such a build, is not so yet. A build is
+taken from the bucket only inside a build job, and a server that lacks a deployment is given one only where the
+deployment has a commit to build again (decision 0036), so a deployment made from a folder runs only on the server it
+was first deployed on, with a bucket or without one. That is a gap, not the intent: a server is to be told to take such
+a build from the bucket, and to refuse the job, never to clone the branch in its place, where the bucket lacks it.
+
 ## Changed 21 December 2026: what folders may take of the control plane
 
 The review of this date found that the control plane read up to 100 MB of any archive before it looked the upload up,
@@ -101,3 +107,18 @@ database, that every team shares.
 - **The next route.** `cargo xtask check` lists every place a program of Weft's raises axum's limit on a request's body
   or reads one whole, with who may call it and what bounds it (`xtask/src/security/body_limits.rs`): a new one fails
   the check until it is listed.
+
+## Changed 21 December 2026: packing runs nothing the folder names, and packs nothing outside it
+
+Three ways a folder from someone else could turn `weft deploy --folder` against the person who runs it:
+
+- **Its git settings ran.** A clone brings no `.git/config`, but a repository can commit a bare repository of its own as
+  ordinary files, and git, asked about that folder, takes its settings, whose `core.fsmonitor` is a program to run.
+  The CLI starts git in one place (`bins/cli/src/git.rs`), told to take no bare repository it was not pointed at and to
+  run no monitor and no hook.
+- **A linked folder led outside.** Git lists the files it tracks in `assets/` though `assets` has since become a link to
+  `~/.ssh`, and each was packed through it. A path with a link on the way to it is not packed; a link itself is still
+  packed as a link.
+- **A failing git packed what `.gitignore` leaves out.** Where git could not read the checkout (an owner it does not
+  trust, a broken `.git`, no git installed), the folder was packed as one outside git, secrets it ignores included. In a
+  checkout, that is now refused with git's own words. A folder outside any checkout is packed as before.

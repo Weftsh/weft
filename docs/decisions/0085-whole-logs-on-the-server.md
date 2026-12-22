@@ -44,8 +44,9 @@ the control plane took keeps one rule for both places: the same lines, redacted 
 
 ## Consequences
 
-- A line reaches the whole log once the control plane takes it. While it cannot be reached, lines wait in both places,
-  and none are lost (decision 0008).
+- A line reaches the whole log once the control plane takes it. While it cannot be reached, or an app prints faster than
+  it is sent, lines wait in the process's own output, as much of them as this log keeps of a project, by the same
+  constant (`weft_os::output::WAITING`): none is lost that this log would have kept (decisions 0008 and 0217).
 - A server with no app routed on it has no host to be reached by, so it has no link: what it kept stays on it until an
   app is routed there again, for 14 days at most.
 - The stream's 5,000 lines and each build's 2,000 stay in the control plane, for `weft logs --follow`, the dashboard

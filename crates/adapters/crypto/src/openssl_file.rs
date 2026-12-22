@@ -45,7 +45,8 @@ pub fn encrypt_aes256_cbc_pbkdf2(plaintext: &[u8], passphrase: &str) -> Result<V
     Ok(out)
 }
 
-/// Decrypt OpenSSL `Salted__` wire bytes with `passphrase`.
+/// Decrypt OpenSSL `Salted__` wire bytes with `passphrase`. The format proves nothing about who made it: a wrong
+/// passphrase is refused only where the padding it finds is not one, and 1 in 256 finds one and answers with noise.
 pub fn decrypt_aes256_cbc_pbkdf2(blob: &[u8], passphrase: &str) -> Result<Vec<u8>, String> {
     let header_len = MAGIC.len() + SALT_LEN;
     if blob.len() < header_len + 16 {
@@ -112,10 +113,18 @@ mod tests {
         assert_eq!(back, plain);
     }
 
+    /// `x=1` as `openssl enc -e -pbkdf2 -iter 600000 -S 0102030405060708 -pass pass:right` writes it, its salt before it.
+    const KEPT: &str = "U2FsdGVkX18BAgMEBQYHCPReKogUx+2zqO5skw4F/zw=";
+
+    /// Of one blob, so that it says the same each time: with a salt of its own each run, 1 run in 256 found padding.
     #[test]
     fn wrong_passphrase_fails() {
-        let blob = encrypt_aes256_cbc_pbkdf2(b"x=1\n", &one_time_passphrase()).expect("encrypt");
+        let blob = decode_blob_base64(KEPT).expect("base64");
+        assert_eq!(decrypt_aes256_cbc_pbkdf2(&blob, "right").expect("decrypt"), b"x=1\n");
         assert!(decrypt_aes256_cbc_pbkdf2(&blob, "wrong").is_err());
+        // One that finds padding by chance answers, and never with what was sealed.
+        let noise = decrypt_aes256_cbc_pbkdf2(&blob, "wrong-70").expect("padding by chance");
+        assert!(!noise.windows(3).any(|three| three == b"x=1"), "{noise:?}");
     }
 
     #[test]

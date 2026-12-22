@@ -12,6 +12,7 @@ doctest = false
 
 [dependencies]
 weft-domain.workspace = true
+weft-os.workspace = true
 weft-ports.workspace = true
 base64.workspace = true
 

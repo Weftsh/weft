@@ -232,6 +232,19 @@ impl AbuseStore for PgStores {
         rows.into_iter().map(takedown).collect()
     }
 
+    async fn taken_down_of(&self, projects: &[ProjectId]) -> Result<Vec<Takedown>, AbuseStoreError> {
+        let ids: Vec<&str> = projects.iter().map(ProjectId::as_str).collect();
+        let rows: Vec<(String, String, String, i64)> = sqlx::query_as(
+            "SELECT project, taken_by, reason, taken_at FROM takedowns
+             WHERE down AND project = ANY($1) ORDER BY taken_at DESC, project",
+        )
+        .bind(&ids)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        rows.into_iter().map(takedown).collect()
+    }
+
     async fn takedown_of(&self, project: &ProjectId) -> Result<Option<Takedown>, AbuseStoreError> {
         let row: Option<(String, String, String, i64)> = sqlx::query_as(
             "SELECT project, taken_by, reason, taken_at FROM takedowns WHERE project = $1 AND down",

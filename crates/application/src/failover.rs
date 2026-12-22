@@ -121,8 +121,8 @@ where
         if quiet.is_empty() {
             return Ok(Vec::new());
         }
-        let (placements, moves) = (self.servers.placements().await?, self.servers.moving().await?);
         let spreads = self.servers.spreads().await?;
+        let (placements, moves) = (self.servers.placements().await?, self.servers.moving().await?);
         let mut passed = Vec::new();
         for server in quiet {
             let holds = placements.iter().any(|p| p.server == server.id)
@@ -152,8 +152,8 @@ where
                 self.stopped(&failed.team, &projects, moving, &cancelled).await?;
             }
         }
-        let (placements, moves) = (self.servers.placements().await?, self.servers.moving().await?);
         let spreads = self.servers.spreads().await?;
+        let (placements, moves) = (self.servers.placements().await?, self.servers.moving().await?);
         let mut done = FailedOver {
             server: failed.id.clone(),
             team: failed.team.clone(),
@@ -166,7 +166,9 @@ where
             match step {
                 Failover::Move { app, to } => {
                     let caught = moves.iter().find(|m| caught_by(m, &app));
-                    let serving = spreads.iter().any(|s| serves(s, &app, &to));
+                    // A spread left over from before its project was private runs nothing (decision 0167).
+                    let open = projects.iter().any(|p| p.id == app.project && !p.access.private);
+                    let serving = open && spreads.iter().any(|s| serves(s, &app, &to));
                     if self.servers.fail_over(&app, &to, failover::cutoff(now), now, &cancelled).await? {
                         if let Some(moving) = caught {
                             self.stopped(&failed.team, &projects, moving, &cancelled).await?;

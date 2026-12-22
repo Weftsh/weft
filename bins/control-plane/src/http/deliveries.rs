@@ -104,13 +104,15 @@ async fn report<S: Stores>(
     Ok(Json(serde_json::json!({ "state": job.delivery.state.word() })))
 }
 
-/// The team's projects whose production is placed on `server`, by name: the jobs it delivers.
+/// The team's projects whose production is placed on `server` and routed there, by name: the jobs it delivers. Those of
+/// a project taken down wait, spending no attempt, until the operator restores it (decision 0089).
 async fn production_here<S: Stores>(
     state: &AppState<S>,
     team: &TeamId,
     server: &ServerId,
 ) -> Result<BTreeMap<ProjectId, ProjectSlug>, Failure> {
-    let placements = state.servers.placements().await.map_err(unavailable)?;
+    let (projects, ids) = super::routing_table::routed_projects(state, team).await?;
+    let placements = state.servers.placements_of(&ids).await.map_err(unavailable)?;
     let placed = |project: &ProjectId| {
         placements.iter().any(|placement| {
             placement.project == *project
@@ -118,7 +120,6 @@ async fn production_here<S: Stores>(
                 && placement.environment == EnvTarget::Production
         })
     };
-    let projects = state.projects().list(team).await?;
     Ok(projects
         .into_iter()
         .filter(|project| placed(&project.id))

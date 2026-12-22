@@ -152,10 +152,7 @@ pub enum Command {
         project: Option<String>,
     },
     /// Run the app here with the project's preview variables, at a local URL named like its preview
-    Dev {
-        /// The project's name [default: the one `weft link` linked this folder to]
-        project: Option<String>,
-    },
+    Dev(crate::dev::DevArgs),
     /// Print every command and MCP tool as Markdown: what each does, its route, inputs and the token it needs
     Reference,
     /// Sign in with GitHub in the browser, and keep a token of your own for this control plane

@@ -1,14 +1,24 @@
 //! The moves of apps between servers, kept beside the placements in `MemoryServers` and changed under the same
 //! locks, servers first, then placements, then moves, then spreads, as one transaction would.
 
+use std::collections::BTreeMap;
+
 use weft_domain::moves::busy;
 use weft_domain::{
-    EnvTarget, Move, MoveEvent, MoveId, MovePhase, Placement, ServerId, SpreadPhase, Standing, Timestamp,
+    EnvTarget, Move, MoveEvent, MoveId, MovePhase, Placement, ServerId, SpreadPhase, Standing, TeamId,
+    Timestamp,
 };
 use weft_ports::{MoveStore, ServerStoreError};
 
 use crate::lock;
 use crate::servers::MemoryServers;
+
+/// The moves in flight that `ours` takes, oldest booking first.
+fn in_flight(moves: &BTreeMap<MoveId, Move>, ours: impl Fn(&Move) -> bool) -> Vec<Move> {
+    let mut moving: Vec<Move> = moves.values().filter(|m| m.phase.in_flight() && ours(m)).cloned().collect();
+    moving.sort_by(|a, b| a.booked_at.cmp(&b.booked_at).then_with(|| a.id.cmp(&b.id)));
+    moving
+}
 
 impl MoveStore for MemoryServers {
     async fn book(&self, booking: Move) -> Result<bool, ServerStoreError> {
@@ -80,9 +90,12 @@ impl MoveStore for MemoryServers {
     }
 
     async fn moving(&self) -> Result<Vec<Move>, ServerStoreError> {
-        let mut moving: Vec<Move> = lock(&self.3).values().filter(|m| m.phase.in_flight()).cloned().collect();
-        moving.sort_by(|a, b| a.booked_at.cmp(&b.booked_at).then_with(|| a.id.cmp(&b.id)));
-        Ok(moving)
+        self.9.one_more();
+        Ok(in_flight(&lock(&self.3), |_| true))
+    }
+
+    async fn moving_in(&self, team: &TeamId) -> Result<Vec<Move>, ServerStoreError> {
+        Ok(in_flight(&lock(&self.3), |moving| &moving.team == team))
     }
 
     async fn find_move(&self, id: &MoveId) -> Result<Option<Move>, ServerStoreError> {

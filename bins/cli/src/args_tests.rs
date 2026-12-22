@@ -36,12 +36,15 @@ fn checks_its_own_definition() {
 }
 
 #[test]
-fn never_shows_the_token_in_debug_output() {
+fn never_shows_the_token_or_a_variable_s_value_in_debug_output() {
     let cli =
         Cli::try_parse_from(["weft", "--token", "a-token-given-as-a-flag", "projects", "list"]).unwrap();
     let shown = format!("{cli:?} {cli:#?}");
     assert!(!shown.contains("a-token-given-as-a-flag"), "{shown}");
     assert!(shown.contains("Projects"), "{shown}");
+    let set = ["weft", "env", "set", "shop", "DATABASE_URL", "postgres://a:s3cret@h"];
+    let shown = format!("{:?}", Cli::try_parse_from(set).unwrap());
+    assert!(shown.contains("DATABASE_URL") && !shown.contains("s3cret"), "{shown}");
 }
 
 /// Asked for a cloud account's token, a person is told first which token to make, each provider's narrowest

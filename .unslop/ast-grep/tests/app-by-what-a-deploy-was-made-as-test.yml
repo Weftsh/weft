@@ -1,0 +1,8 @@
+id: app-by-what-a-deploy-was-made-as
+valid:
+  - 'fn f() { placements.iter().find(|p| apps.contains(&p.environment)); }'
+  - 'fn f() { if found.environment == EnvTarget::Production { go() } }'
+  - 'fn f() { moving.iter().any(|m| m.environment == placement.environment); }'
+invalid:
+  - 'fn f() { placements.iter().find(|p| p.project == project.id && p.environment == revision.environment); }'
+  - 'fn f() { moving.iter().any(|m| found.environment == m.environment); }'
