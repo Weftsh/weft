@@ -46,6 +46,8 @@ async fn call_in(world: &Weft, server: &str, memory_mb: u64, says: Says) {
         plain_processes: false,
         router_key: Some(router_key(memory_mb)),
         bucket_away: None,
+        router_version: None,
+        routes_unread: None,
     };
     agent_call(world, "POST", "/v1/agent/claim".to_owned(), Some(serde_json::to_value(hello).unwrap())).await;
 }

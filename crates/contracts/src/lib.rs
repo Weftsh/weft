@@ -101,6 +101,7 @@ pub mod wake;
 pub mod webhooks;
 pub mod whole_log;
 mod work;
+mod work_needs;
 
 pub use abuse::{AbuseView, ReportDismissed, ReportView, Restored, TakeDown, TakedownView};
 pub use access::{AccessView, ChangeAccess, ProjectAccess, ProtectProduction, SetPrivate};
@@ -117,7 +118,7 @@ pub use agent_calls::{
 pub use agent_jobs::{AssignedDelivery, Deliveries, DeliveryClaim, DeliveryReport, MOST_DELIVERING};
 pub use agent_moves::{MoveReached, MoveReport, RouteMove};
 pub use agent_spreads::RouteServer;
-pub use agents::{RolloutView, StuckView, TookView, Update};
+pub use agents::{RolloutView, RouterApartView, StuckView, TookView, Update};
 pub use alerts::{
     AddAlertAddress, AlertAddressAdded, AlertAddressRemoved, AlertAddressView, AlertSettingsView,
     UpdateAlertSettings,

@@ -11,6 +11,8 @@ export interface Server {
   readonly id: string;
   /** `-` until its agent has called. */
   readonly agent_version: string;
+  /** The release its router runs, as its agent last said: another than its agent's while it has not moved with it. */
+  readonly router_version?: string;
   readonly status: string;
   readonly host?: string;
   readonly first_seen: number;

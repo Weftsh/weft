@@ -180,6 +180,13 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   From each project's next deploy (decision 0233).
 - A visitor answered early by a function on Bun beside others on Node, while still sending, reads that answer: now and then
   they got a 502 in its place. From each project's next deploy (decision 0159).
+- A deploy that asks for something its server's agent is too old to know (a Dockerfile path before 0.1.2, a worker-only
+  project before 0.1.9) fails and says to update the server, where it left that out and could serve the source as files.
+- `weft servers list` and `weft agents rollout` say when a server's router runs another release than its agent: a router
+  that could not move to a new release served on by the old one, and the server read as updated.
+- A server whose agent is older than its control plane no longer goes offline for good over a routing table it
+  cannot read: its apps serve on as they were, and it is still told of the release that reads it and moves to it
+  by itself. One new word in the table costs the app it is about, and never every app on the server.
 - Keyless MCP (`/v1/mcp/keyless`) surfaces `/api/tools/*` validation and rate-limit errors as
   `(invalid_input)` / `(rate_limited)` with field details, not a generic `(internal)` fallback.
 - **`mcp.weft.sh` MCP server** (decision 0213): Streamable HTTP at `/v1/mcp` (OAuth 2.1 / bearer; 401 on connect)

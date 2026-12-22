@@ -59,6 +59,7 @@ impl ServerStore for MemoryServers {
         record.memory_mb = report.memory_mb;
         record.cpus = report.cpus;
         record.router_key.clone_from(&report.router_key);
+        record.router_version.clone_from(&report.router_version);
         record.address = report.address;
         record.updates_itself = report.updates_itself;
         record.router_down = report.router_down;
@@ -275,6 +276,7 @@ impl ServerStore for MemoryServers {
             router_key: None,
             offline_since: None,
             bucket_away: None,
+            router_version: None,
         };
         servers.insert(server.clone(), tombstone);
         Ok(true)

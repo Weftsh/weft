@@ -211,6 +211,8 @@ mod metrics_tests;
 #[cfg(test)]
 mod moves_tests;
 #[cfg(test)]
+mod older_agent_tests;
+#[cfg(test)]
 mod operation_inputs_tests;
 #[cfg(test)]
 mod router_links_tests;

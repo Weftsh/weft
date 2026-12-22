@@ -59,13 +59,14 @@ pub(crate) fn reports(table: &RoutingTable, here: &dyn Here) -> Vec<MoveReport> 
         .collect()
 }
 
-/// The step this server's part leads to; none for forwarding, which is the router's alone.
+/// The step this server's part leads to; none for forwarding, which is the router's alone, nor for a part this
+/// release does not know.
 const fn step_of(part: &RouteMove) -> Option<MoveReached> {
     match part {
         RouteMove::Arriving { .. } => Some(MoveReached::Staged),
         RouteMove::Leaving { .. } => Some(MoveReached::Stopped),
         RouteMove::Arrived { .. } => Some(MoveReached::Running),
-        RouteMove::Forwarding { .. } => None,
+        RouteMove::Forwarding { .. } | RouteMove::Unknown => None,
     }
 }
 

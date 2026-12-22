@@ -82,3 +82,26 @@ what halts it all?
 - Until the release workflow has the signing key, releases cannot be published: the maintainer adds
   `WEFT_RELEASE_SIGNING_KEY` (an Ed25519 private key, PEM) as a secret and `WEFT_RELEASE_PUBLIC_KEY` (its raw public
   key, hex) as a variable.
+
+## Changed 21 December 2026: a server that cannot read its routing table is still told
+
+An agent read its team's routing table before it claimed, and an unread table ended the turn. A table holding one value
+an older release does not know, or one larger than it would read, so stopped every claim its server made, and an update is
+told of only in a claim's answer: the release that reads the table could reach none of the servers that needed it, short of
+installing each again by hand.
+
+- **It asks for a release alone.** An agent that cannot take its table says why in a claim (`routes_unread`), every 20
+  seconds. It is answered with an update or with nothing: no job, as it could put no build live. It is no heartbeat, so the
+  server reads offline as before, its team is told, nothing new is placed there, and its apps serve on by the last table.
+  The control plane logs each one with why.
+- **A release on trial does not ask**, and goes back after five minutes without an answered claim, as above: a release that
+  cannot read its table is what the trial is there to find.
+- **One new word costs what it is about.** A route's environment, a part in a move, a kind of work and an update that a
+  release does not know read as unknown, not as an unreadable message: the route goes on as its host had it, or is not
+  served; the app being moved neither runs nor serves there; the work fails at once and says to update the agent.
+  `cargo xtask check` refuses an enum in these messages that has no such reading (`xtask/src/security/unknown_words.rs`).
+- **A build that asks what its agent does not know is not handed to it.** An agent reads past a field it has never heard
+  of: one before 0.1.2 built a project without its Dockerfile path, found nothing to build, and served the source as
+  files. The claim compares what the build asks with the agent's release (`crates/contracts/src/work_needs.rs`), and fails
+  the build naming both. A field added to a build does not compile until its line there says what an older agent makes of
+  it; one added from now on that changes what is built comes with a flag in the agent's hello, as runs did (0083).

@@ -1,0 +1,158 @@
+use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+use std::net::{Ipv4Addr, TcpListener};
+use std::sync::{Arc, Mutex};
+
+use serde_json::{Value, json};
+use weft_adapter_fakes::MemoryRuntime;
+use weft_contracts::Update;
+use weft_ports::Runtime as _;
+use weft_testkit::TempDir;
+
+use super::*;
+use crate::tests::calling;
+
+/// A control plane that answers the routing table with `routes` and every other call with `rest`; and each call it
+/// took: its path and its body.
+#[derive(Clone, Default)]
+struct Took(Arc<Mutex<Vec<(String, Value)>>>);
+
+impl Took {
+    fn to(&self, path: &str) -> Vec<Value> {
+        let took = self.0.lock().unwrap();
+        took.iter().filter(|(at, _)| at.starts_with(path)).map(|(_, body)| body.clone()).collect()
+    }
+}
+
+fn control_plane(routes: String, rest: Value) -> (String, Took) {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, weft_testkit::free_port())).unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let took = Took::default();
+    let calls = took.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().filter_map(Result::ok) {
+            let mut reader = BufReader::new(&stream);
+            let (mut first, mut length) = (String::new(), 0);
+            reader.read_line(&mut first).unwrap();
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if line.trim_end().is_empty() {
+                    break;
+                }
+                if let Some((name, value)) = line.split_once(':')
+                    && name.eq_ignore_ascii_case("content-length")
+                {
+                    length = value.trim().parse().unwrap();
+                }
+            }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            let path = first.split(' ').nth(1).unwrap_or_default().to_owned();
+            let answer = if path.starts_with("/v1/agent/routes") { routes.clone() } else { rest.to_string() };
+            calls.0.lock().unwrap().push((path, serde_json::from_slice(&body).unwrap_or_default()));
+            let head =
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\nconnection: close\r\ncontent-length:";
+            let _ = (&stream).write_all(format!("{head} {}\r\n\r\n{answer}", answer.len()).as_bytes());
+        }
+    });
+    (url, took)
+}
+
+/// A table with a value of a shape this release does not read, as a later one may send.
+fn unreadable() -> String {
+    json!({ "routes": [], "access": [{ "project": "prj_1", "allowed": { "groups": ["finance"] } }] })
+        .to_string()
+}
+
+fn take() -> Value {
+    json!({ "update": { "action": "take", "version": "9.9.9", "releases": "https://example.com/releases" } })
+}
+
+#[test]
+fn an_agent_that_cannot_read_its_table_is_still_told_of_the_release_that_reads_it() {
+    let data = TempDir::new("agent-unread");
+    let runtime = Arc::new(MemoryRuntime::default());
+    let (url, took) = control_plane(unreadable(), take());
+    let agent = calling(&data, Arc::clone(&runtime), &url);
+    let turn = agent.turn(None, &mut || {});
+    let Ok(Turn::Update(Update::Take { version, .. })) = turn else { panic!("told of no release") };
+    assert_eq!(version, "9.9.9");
+    let [claim] = took.to("/v1/agent/claim").try_into().unwrap();
+    let why = claim["routes_unread"].as_str().unwrap();
+    assert!(why.starts_with("cannot read its routing table: "), "{claim}");
+    assert_eq!(claim.get("wait_seconds"), None, "it is not held: {claim}");
+    assert_eq!(runtime.processes().len(), 1, "its apps run on by the last table");
+    // The table is read again every few seconds; a release is asked for as often as a claim held to its end.
+    assert!(agent.turn(None, &mut || {}).is_err());
+    assert_eq!((took.to("/v1/agent/routes").len(), took.to("/v1/agent/claim").len()), (2, 1));
+}
+
+/// What a trial is for: a release that cannot read its table must not count as healthy, which any claim would make it.
+#[test]
+fn a_release_on_trial_that_cannot_read_its_table_claims_nothing_and_so_goes_back_by_itself() {
+    let data = TempDir::new("agent-unread-trial");
+    let (url, took) = control_plane(unreadable(), take());
+    let agent = calling(&data, Arc::new(MemoryRuntime::default()), &url);
+    let releases = data.path().join("releases");
+    std::fs::create_dir_all(&releases).unwrap();
+    std::fs::write(releases.join(crate::releases::TRIAL), "0.2.0\n1").unwrap();
+    assert!(agent.turn(None, &mut || {}).is_err());
+    assert!(took.to("/v1/agent/claim").is_empty());
+    assert!(
+        agent.releases.on_trial().is_some(),
+        "and is still on trial, to go back once five minutes are up"
+    );
+}
+
+#[test]
+fn a_job_an_older_control_plane_hands_it_all_the_same_is_failed_at_once() {
+    let data = TempDir::new("agent-unread-job");
+    let run = json!({ "kind": "run", "project": "prj_1", "revision": "rev_1", "command": "ls" });
+    let handed = json!({ "job": { "id": "job_1", "work": run, "lease_seconds": 60 } });
+    let (url, took) = control_plane(unreadable(), handed);
+    let agent = calling(&data, Arc::new(MemoryRuntime::default()), &url);
+    assert!(agent.turn(None, &mut || {}).is_err());
+    let [report] = took.to("/v1/agent/jobs/job_1/report").try_into().unwrap();
+    assert_eq!(report["succeeded"], false);
+    let why = report["detail"].as_str().unwrap();
+    assert!(why.starts_with("this server's agent cannot read its routing table"), "{report}");
+}
+
+#[test]
+fn work_of_a_kind_it_does_not_know_is_reported_failed_and_never_left_to_its_lease() {
+    let data = TempDir::new("agent-unknown-work");
+    let work = json!({ "kind": "export", "project": "prj_1", "bucket": "acme" });
+    let handed = json!({ "job": { "id": "job_1", "work": work, "lease_seconds": 60 } });
+    let (url, took) = control_plane(json!({ "routes": [] }).to_string(), handed);
+    let agent = calling(&data, Arc::new(MemoryRuntime::default()), &url);
+    let done = agent.run_once().unwrap().unwrap();
+    assert!(done.outcome.unwrap_err().contains("does not know this kind of job"));
+    assert_eq!(took.to("/v1/agent/jobs/job_1/report").len(), 1);
+}
+
+#[test]
+fn a_route_of_an_environment_it_does_not_know_goes_on_as_it_was_and_a_new_one_is_not_served() {
+    let route = |host: &str, revision: &str, environment: &str| json!({ "host": host, "project": "prj_1", "revision": revision, "environment": environment });
+    let table = |routes: Value| serde_json::from_value::<RoutingTable>(json!({ "routes": routes })).unwrap();
+    let last = table(json!([route("shop.weft.app", "rev_1", "production")]));
+    let sent = table(json!([
+        route("shop.weft.app", "rev_2", "canary"),
+        route("canary.weft.app", "rev_2", "canary"),
+        route("blog.weft.app", "rev_3", "production"),
+    ]));
+    let taken = known(sent, || Some(last));
+    let routes: Vec<(&str, &str)> =
+        taken.routes.iter().map(|r| (r.host.as_str(), r.revision.as_str())).collect();
+    assert_eq!(routes, [("shop.weft.app", "rev_1"), ("blog.weft.app", "rev_3")]);
+}
+
+/// Larger than a client reads unasked (10 MB), as the table of a team with many projects may be.
+#[test]
+fn reads_a_table_of_eleven_megabytes() {
+    let data = TempDir::new("agent-large-table");
+    let bypass = json!({ "project": "prj_1", "digest": "d".repeat(11 << 20), "scope": "previews" });
+    let (url, _) = control_plane(json!({ "routes": [], "bypass": [bypass] }).to_string(), json!({}));
+    let agent = calling(&data, Arc::new(MemoryRuntime::default()), &url);
+    assert_eq!(agent.run_once(), Ok(None));
+    assert_eq!(agent.last_routes().unwrap().bypass.len(), 1);
+}

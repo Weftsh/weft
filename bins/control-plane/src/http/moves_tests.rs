@@ -242,6 +242,24 @@ async fn a_promoted_preview_that_fails_to_build_on_the_target_cancels_production
     assert_eq!(plane.phase(&id).await, MovePhase::Cancelled, "production stays on srv_1");
 }
 
+/// The build again for a move is a build as any other: an agent too old for what the project asks is not given it, and
+/// the app stays where it runs rather than being served there as its source.
+#[tokio::test]
+async fn a_target_whose_agent_is_too_old_for_what_the_app_asks_cancels_the_move() {
+    let plane = plane().await;
+    let setting = json!({"dockerfile_path": "ci_cd/Dockerfile"});
+    authed(&plane.app, Method::PUT, "/v1/projects/shop", Some(setting)).await;
+    let id = plane.drain().await;
+    let missing = json!({"server": "srv_2", "version": "0.1.1", "folder": "f2",
+        "missing": [{"project": "prj_1", "revision": plane.revision}]});
+    let (_, claimed) = agent(&plane.app, "/v1/agent/claim", missing).await;
+    assert!(claimed.get("job").is_none(), "{claimed}");
+    let cancelled = plane.state.servers.find_move(&id).await.unwrap().unwrap();
+    assert_eq!(cancelled.phase, MovePhase::Cancelled);
+    assert!(cancelled.why.unwrap().contains("srv_2's agent is 0.1.1"));
+    assert!(plane.routed("srv_1", "shop-1757ems0.weft.test").await, "shop stays on srv_1");
+}
+
 #[tokio::test]
 async fn the_loop_cancels_a_move_that_never_switched_and_then_has_nothing_to_turn() {
     let plane = plane().await;

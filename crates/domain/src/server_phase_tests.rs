@@ -39,6 +39,7 @@ fn record(standing: Standing) -> ServerRecord {
         router_key: None,
         offline_since: None,
         bucket_away: None,
+        router_version: None,
     }
 }
 
