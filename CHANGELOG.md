@@ -108,8 +108,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   restarts, all of it stops, background processes too (decision 0194).
 - No app, build or one-off command reaches the metadata service of any cloud Weft knows: Azure's, Alibaba Cloud's, and
   the IPv6 ones of Oracle Cloud, Akamai, Scaleway, Hetzner and OpenStack are refused as AWS's and Google's were (decision
-  0179). Running apps are held to it as the agent upgrades, with no restart. And on a server whose kernel has no IPv6, a
-  pasta from 2025 or later makes an app's network, where it refused to.
+  0179). A firewall in each app's and build's own network refuses them all, not its routes alone, which a program could
+  step around. Running apps are held to it as the agent upgrades, with no restart. And on a server whose kernel has no
+  IPv6, a pasta from 2025 or later makes an app's network, where it refused to.
 - The newer pasta an agent installs on a server (decision 0202) is downloaded to a folder made for it alone, closed to
   the server's other users.
 - An MCP client that asks before a tool runs now asks before every one that lets somebody in, hands a secret

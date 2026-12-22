@@ -54,7 +54,7 @@ pub(crate) const INSIDE: &str = "inside-port";
 /// reach (`container_network::refusing`). pasta's AppArmor profile (Ubuntu 26.04) lets it run only a program in
 /// `/usr/bin` or `/bin`, judged by where a link leads, and 26.04's `sleep` is Rust's coreutils, a link into
 /// `/usr/lib/cargo/bin/coreutils`; `sh` (dash) is a file in `/usr/bin`, which the profile runs unconfined, and so free
-/// to run `ip` and `sleep`.
+/// to run `nft`, `ip` and `sleep`.
 fn holding() -> [String; 3] {
     ["sh".to_owned(), "-c".to_owned(), format!("{} && exec sleep infinity", refusing())]
 }

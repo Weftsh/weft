@@ -63,3 +63,11 @@ Azure's WireServer (168.63.129.16), which is not link-local, Alibaba Cloud's met
 IPv6 ones of Oracle Cloud, Akamai, Scaleway, Hetzner and OpenStack's clouds. They are what cloud-init 26.2 asks as a
 server first boots. DNS on Azure, whose resolver is the WireServer's address, still works: pasta asks it from the
 server's side. A Dockerfile's build is refused them too (decision 0220).
+
+Changed 22 December 2026: a firewall in each network (nftables, the table `weft_refused`) drops whatever is sent to those
+addresses, and the routes stay beside it. Routes alone do not hold: the kernel lets a program tie a socket to the
+network's interface, with no capability, and such a socket is not held to them. The firewall sees every packet, however
+its sender chose its way, and the routes still tell whoever only asks at once, where a dropped connection waits. Both are
+in the script `refusing` makes, so apps, builds, one-off commands and a Dockerfile's build have them, and apps that run
+already get them as the next agent takes them over. nftables is on every server Weft installs (decision 0076).
+`an_app_never_reaches_a_clouds_metadata_service` and its like for builds and under gVisor ask every address both ways.

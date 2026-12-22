@@ -54,19 +54,27 @@ fn refuses_every_clouds_metadata_service() {
     assert!(!ranges.iter().any(|range| own.iter().any(|own| range.contains(*own))), "never its own");
 }
 
-/// The script is the table's: each address in it is refused, by the `ip` of its kind.
+/// The script is the table's: each address in it is dropped by the firewall and refused by a route, each by the words
+/// of its kind.
 #[test]
 fn the_script_refuses_what_the_table_names() {
     let script = refusing();
-    let (before, after) = script.split_once("ip -batch -").unwrap();
+    let (firewall, routes) = script.split_once("| nft -f - && ").unwrap();
+    let (four, six) = routes.split_once("ip -batch -").unwrap();
+    let dropped = |kind: &str, address: &str| {
+        let rule = firewall.split('\'').find(|rule| rule.starts_with(&format!("{kind} daddr {{ "))).unwrap();
+        rule.ends_with(" } drop") && rule.split([' ', ',']).any(|word| word == address)
+    };
     for refused in REFUSED {
         assert!(!refused.whose.is_empty() && !refused.why.is_empty());
         for address in refused.addresses.iter().filter(|address| **address != LINK_LOCAL) {
-            let half = if address.contains(':') { after } else { before };
+            let (kind, half) = if address.contains(':') { ("ip6", six) } else { ("ip", four) };
             assert!(half.split(' ').any(|word| word == *address), "{address}: {script}");
+            assert!(dropped(kind, address), "{address}: {script}");
         }
     }
-    assert!(before.contains(" 169.254.128.0/17 ") && after.ends_with("| ip -6 -batch -; }"), "{script}");
+    assert!(four.contains(" 169.254.128.0/17 ") && dropped("ip", "169.254.128.0/17"), "{script}");
+    assert!(six.ends_with("| ip -6 -batch -; }"), "{script}");
 }
 
 #[test]

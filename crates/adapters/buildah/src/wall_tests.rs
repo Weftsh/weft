@@ -46,7 +46,8 @@ fn lets_nothing_in_and_out_to_the_servers_loopback_only_its_proxies() {
 }
 
 /// With the network a Dockerfile may ask for by name, which is the wall's here: neither the loopback of
-/// the server nor its cloud's metadata service.
+/// the server nor its cloud's metadata service. The routes that refuse it are put up last, after the firewall that does
+/// (`container_network::refusing`), so they stand for both.
 #[test]
 fn a_step_that_asks_for_the_hosts_network_reaches_neither_its_loopback_nor_its_metadata() {
     let own = Own::new("wall").with_base();

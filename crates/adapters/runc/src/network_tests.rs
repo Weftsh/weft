@@ -106,16 +106,27 @@ pub(crate) fn reaches_only_its_own_port(fixture: &Fixture) {
 }
 
 /// Tries each `host:port` it is given (an IPv6 host in brackets) and says, a line each, `reached` or the error the
-/// connection ended with; then `done`.
+/// connection ended with; then, as `bound` and the target, what became of a datagram from a socket bound to the
+/// network's interface, for which routes that refuse an address count for nothing; then `done`.
 pub(crate) const ASK: &str = "\
 import errno, socket, sys
-for target in sys.argv[1:]:
-    host, _, port = target.rpartition(':')
+targets = [(t, t.rpartition(':')[0].strip('[]'), int(t.rpartition(':')[2])) for t in sys.argv[1:]]
+for target, host, port in targets:
     try:
-        socket.create_connection((host.strip('[]'), int(port)), timeout=3).close()
+        socket.create_connection((host, port), timeout=3).close()
         print(target, 'reached', flush=True)
     except OSError as error:
         print(target, errno.errorcode.get(error.errno, 'timeout'), flush=True)
+interface = next(name for _, name in socket.if_nameindex() if name != 'lo')
+for target, host, port in targets:
+    try:
+        family = socket.AF_INET6 if ':' in host else socket.AF_INET
+        with socket.socket(family, socket.SOCK_DGRAM) as bound:
+            bound.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, interface.encode())
+            bound.sendto(b'', (host, port))
+        print('bound', target, 'sent', flush=True)
+    except OSError as error:
+        print('bound', target, errno.errorcode.get(error.errno, 'timeout'), flush=True)
 print('done', flush=True)
 ";
 
@@ -134,14 +145,21 @@ pub(crate) fn metadata() -> Vec<String> {
         .collect()
 }
 
-/// Each of `metadata`, as a probe said it: refused by the container's own network (`EACCES`, a route that prohibits
-/// it), so nothing leaves for it, whatever answers there on the server's side. An IPv6 address, on a kernel with no
-/// IPv6 (this cloud sandbox's), is out of reach before any route: no IPv6 socket can be made.
+/// Each of `metadata`, as a probe said it: refused by the container's own network, so nothing leaves for it, whatever
+/// answers there on the server's side. By its routes (`EACCES`; an IPv6 link-local address is no address without its
+/// interface, `EINVAL`), and by its firewall where a socket is bound to the interface (`EPERM`). On a kernel with no
+/// IPv6 (this cloud sandbox's) no IPv6 socket can be made.
 pub(crate) fn refused_every_metadata_address(output: &str) {
     let six = Path::new("/proc/net/if_inet6").exists();
     for target in &metadata() {
-        let refused = if target.starts_with('[') && !six { "EAFNOSUPPORT" } else { "EACCES" };
-        assert_eq!(came_to(output, target).as_deref(), Some(refused), "{target}:\n{output}");
+        let (asked, bound) = match target {
+            target if target.starts_with('[') && !six => ("EAFNOSUPPORT", "EAFNOSUPPORT"),
+            target if target.starts_with("[fe80:") => ("EINVAL", "EPERM"),
+            _ => ("EACCES", "EPERM"),
+        };
+        assert_eq!(came_to(output, target).as_deref(), Some(asked), "{target}:\n{output}");
+        let target = format!("bound {target}");
+        assert_eq!(came_to(output, &target).as_deref(), Some(bound), "{target}:\n{output}");
     }
 }
 
@@ -182,6 +200,17 @@ fn refuses_a_clouds_metadata_service_to_an_app_it_takes_over() {
     refuses_metadata_to_what_it_takes_over(&mut fixture(), |dir, cgroups| RuncRuntime::new(dir, cgroups));
 }
 
+/// Makes the network `holder` holds what an earlier agent's was: nothing refused in it.
+pub(crate) fn refuses_nothing_as_before(holder: u32) {
+    let table = weft_domain::container_network::REFUSED_TABLE;
+    let undone = format!("nft delete table inet {table} && ip route flush type prohibit");
+    let done = std::process::Command::new("nsenter")
+        .args(["--target", &holder.to_string(), "--net", "sh", "-c", &undone])
+        .output()
+        .unwrap();
+    assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+}
+
 /// The app in `fixture` asks the metadata service again and again while its network refuses nothing, as an earlier
 /// agent's did; then the runtime `next` makes takes it over, and it is refused.
 pub(crate) fn refuses_metadata_to_what_it_takes_over(
@@ -193,13 +222,8 @@ pub(crate) fn refuses_metadata_to_what_it_takes_over(
     let id = "prj_1.rev_1.worker";
     fixture.runtime().start(&spec(id, "exec python3 ask.py", &app)).unwrap();
     let kept = std::fs::read_to_string(fixture.runtime().bundle(id).join("holder.pid")).unwrap();
-    let holder = crate::procs::Proc::read(&kept).unwrap().pid.to_string();
-    // As an earlier agent's network was: nothing refused.
-    let flushed = std::process::Command::new("nsenter")
-        .args(["--target", &holder, "--net", "ip", "route", "flush", "type", "prohibit"])
-        .output()
-        .unwrap();
-    assert!(flushed.status.success(), "{}", String::from_utf8_lossy(&flushed.stderr));
+    let holder = crate::procs::Proc::read(&kept).unwrap().pid;
+    refuses_nothing_as_before(holder);
     let last_said = |runtime: &RuncRuntime, since: u64| {
         runtime.read_output(id, since).0.lines().last().map(str::to_owned)
     };

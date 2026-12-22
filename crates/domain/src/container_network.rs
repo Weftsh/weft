@@ -119,15 +119,27 @@ fn around_its_own() -> impl Iterator<Item = String> {
     })
 }
 
-/// The script that refuses, in the network it runs in, what a container may never reach ([`REFUSED`]), by routes that
-/// prohibit it: `replace`, so a network that refuses them already is left as it is; IPv6's only where the kernel has
-/// it. Run as root of the namespaces pasta made, which a container (no capabilities) cannot take them from.
+/// The nftables table in a container's network that refuses [`REFUSED`].
+pub const REFUSED_TABLE: &str = "weft_refused";
+
+/// The script that refuses, in the network it runs in, what a container may never reach ([`REFUSED`]), twice over. A
+/// firewall drops whatever is sent there, however its sender chose its way: a socket tied to an interface
+/// (`SO_BINDTODEVICE`, which no capability guards) is not held to the routes. Then routes prohibit it, so that whoever
+/// only asks is told at once and does not wait. Run in a network that refuses them already, it leaves it as it is, with
+/// no moment between: the table is replaced in one step, each route too. IPv6's routes only where the kernel has it.
+/// Run as root of the namespaces pasta made, which a container (no capabilities) cannot take any of it from.
 #[must_use]
 pub fn refusing() -> String {
     let (four, six) = refused_routes();
+    let table = format!("table inet {REFUSED_TABLE}");
+    let dropped = |kind: &str, ranges: &[String]| format!("{kind} daddr {{ {} }} drop", ranges.join(", "));
     format!(
-        "printf 'route replace prohibit %s\\n' {} | ip -batch - && {{ ! [ -e /proc/net/if_inet6 ] || \
+        "printf '%s\\n' '{table}' 'delete {table}' '{table} {{ chain output {{' \
+         'type filter hook output priority filter; policy accept' '{}' '{}' '}}' '}}' | nft -f - && \
+         printf 'route replace prohibit %s\\n' {} | ip -batch - && {{ ! [ -e /proc/net/if_inet6 ] || \
          printf 'route replace prohibit %s\\n' {} | ip -6 -batch -; }}",
+        dropped("ip", &four),
+        dropped("ip6", &six),
         four.join(" "),
         six.join(" ")
     )

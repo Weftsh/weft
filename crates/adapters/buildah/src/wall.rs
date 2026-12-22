@@ -21,7 +21,7 @@ const SCRIPT: &str = include_str!("wall.sh");
 /// In the run's own folder once the wall stands.
 const UP: &str = "up";
 
-/// Where the wall's programs are (`ip`, `mount`, `pasta`), after whatever the agent's own `PATH` holds.
+/// Where the wall's programs are (`ip`, `nft`, `mount`, `pasta`), after whatever the agent's own `PATH` holds.
 const PROGRAMS: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
 /// One program to run behind the wall.
