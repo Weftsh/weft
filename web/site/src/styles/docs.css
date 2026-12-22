@@ -213,6 +213,7 @@
 
   .docs-ways article {
     padding-right: 0;
+    padding-bottom: 28px;
   }
 
   .docs-ways article + article {
