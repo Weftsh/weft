@@ -195,7 +195,7 @@ impl TeamBucket {
         }
         let mut bytes = match self.shelf.get(&object.key(), LARGEST_LIST)? {
             Held::Whole(bytes) => bytes,
-            Held::Larger => return Err(format!("{TOO_LARGE}: larger than")), // BEFORE
+            Held::Larger => return Ok(Taken::Unsealed(TOO_LARGE)),
             Held::Nothing => return Ok(Taken::Nothing),
         };
         let Some(length) = bytes.len().checked_sub(TRAILER) else { return Ok(Taken::Unsealed(NO_SEAL)) };

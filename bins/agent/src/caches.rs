@@ -177,7 +177,7 @@ impl Agent {
 }
 
 /// One revision's turn of a pass: sends what changed in its caches, and has its build sent again where the bucket's copy
-/// is not sealed as it would be now. Returns what its log hears.
+/// is not sealed as it would be now, whatever became of the caches. Returns what its log hears.
 fn ship(
     bucket: &TeamBucket,
     data_dir: &Path,
@@ -191,7 +191,7 @@ fn ship(
     }
     let outcome = caches_keep::keep(bucket, (project, revision), &places, &mut watched.known);
     // One a minute: each is packed whole.
-    *anew = *anew || outcome.is_ok() && keeping::seal_anew(bucket, data_dir, project, revision);
+    *anew = *anew || keeping::seal_anew(bucket, data_dir, project, revision);
     watched.say(outcome)
 }
 

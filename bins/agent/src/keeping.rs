@@ -6,7 +6,8 @@
 //!
 //! A build kept before the control plane sealed builds, or under a key it no longer signs with, is one no other server
 //! takes (decision 0227). Beside each build whose sealed copy is there, `<revision>.kept` holds the key it is sealed
-//! under; a routed app's build without it is sent again the same way, so long as the app wrote nothing into it since.
+//! under, as it does beside one no server could take back; a routed app's build without it is sent again the same way, so
+//! long as the app wrote nothing into it since.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, TryLockError};
@@ -65,7 +66,8 @@ fn mark(data_dir: &Path, project: &str, revision: &str) -> PathBuf {
     data_dir.join("builds").join(project).join(format!("{revision}.kept"))
 }
 
-/// Marks the build of `project`'s `revision` as one the bucket holds sealed under `key`, if it is sealed.
+/// Marks the build of `project`'s `revision` as one the bucket holds sealed under `key`, if it is sealed, or as one that is
+/// not to be sent again for as long as that is the key.
 pub(crate) fn kept(data_dir: &Path, project: &str, revision: &str, key: Option<&str>) {
     if let Some(key) = key {
         // Not written, it is sent once more: no worse than that.
@@ -99,11 +101,15 @@ pub(crate) fn keep(
 ) -> Result<(), String> {
     let builds = data_dir.join("builds").join(project);
     let object = shelf::build_of(project, revision).ok_or("the revision makes no key in the bucket")?;
+    let key = bucket.as_ref().ok().and_then(|bucket| bucket.key()).map(str::to_owned);
     let sent = bucket.map_err(Unkept::Away).and_then(|bucket| {
         shelf::pack_and_put(bucket, &object, &builds, made.clone(), job)?;
         kept(data_dir, project, revision, bucket.key());
         Ok(())
     });
+    if matches!(sent, Err(Unkept::Unfit(_))) {
+        kept(data_dir, project, revision, key.as_deref());
+    }
     match sent {
         Ok(()) => {
             let _ = std::fs::remove_file(note(data_dir, project, revision));
