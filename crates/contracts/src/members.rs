@@ -1,7 +1,7 @@
 //! The team's members and who is calling, on the wire (decision 0013).
 
 use serde::{Deserialize, Serialize};
-use weft_domain::Member;
+use weft_domain::{Invitation, Member};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -15,19 +15,31 @@ pub struct MemberView {
     pub login: String,
     /// Milliseconds since the Unix epoch.
     pub added_at: u64,
+    /// Who asked them onto the team, while they have not said yes: until then they are not on it, and open nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub invited_by: Option<String>,
 }
 
 impl MemberView {
     pub fn of(member: &Member) -> Self {
-        Self { login: member.login.to_string(), added_at: member.added_at.as_millis() }
+        Self { login: member.login.to_string(), added_at: member.added_at.as_millis(), invited_by: None }
+    }
+
+    pub fn invited(invitation: &Invitation) -> Self {
+        let Invitation { login, by, at, .. } = invitation;
+        Self { login: login.to_string(), added_at: at.as_millis(), invited_by: Some(by.clone()) }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct MemberAdded {
     pub login: String,
-    /// False when they were a member already.
+    /// False when they were a member, or asked to be, already.
     pub added: bool,
+    /// Where they say yes, on a control plane open to sign-up: they are asked, and on the team once they have. Absent
+    /// where they are on it at once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub join_at: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
@@ -38,7 +50,7 @@ pub struct MemberList {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct MemberRemoved {
     pub login: String,
-    /// False when they were not a member.
+    /// False when they were not a member, nor asked to be.
     pub removed: bool,
 }
 
@@ -50,6 +62,9 @@ pub struct WhoAmI {
     pub login: Option<String>,
     /// True for the operator's own token (`WEFT_TOKEN`).
     pub operator: bool,
+    /// The team the request acts for. A control plane from before this said it leaves it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team: Option<String>,
     /// For an agent token: its id, name, and what it reaches, as `tokens.list` shows it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<crate::TokenView>,

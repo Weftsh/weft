@@ -88,7 +88,8 @@ async fn writes_down_each_caller_refused_apart_and_a_refused_read_too() {
     let claude = agent_token(&app).await;
     let team = TeamId::first();
     let (login, _) = state.accounts().add_member(&team, "octocat").await.unwrap();
-    let member = state.accounts().issue_token(&team, &login).await.unwrap().token;
+    let member =
+        state.accounts().issue_token(&team, &weft_testkit::github_account(&login)).await.unwrap().token;
     for token in [&member, &claude, &member] {
         assert_eq!(call(&app, Method::GET, "/v1/abuse", None, Some(token)).await.0, StatusCode::FORBIDDEN);
     }
@@ -229,7 +230,7 @@ async fn names_the_mcp_client_that_acted_beside_the_member_it_acted_for() {
     assert_eq!(made["result"]["isError"], false, "{made}");
     let team = TeamId::first();
     let (login, _) = state.accounts().add_member(&team, "octocat").await.unwrap();
-    let own = state.accounts().issue_token(&team, &login).await.unwrap().token;
+    let own = state.accounts().issue_token(&team, &weft_testkit::github_account(&login)).await.unwrap().token;
     let blog = json!({"name": "blog", "repo": "acme/blog"});
     assert_eq!(call(&app, Method::POST, "/v1/projects", Some(blog), Some(&own)).await.0, StatusCode::CREATED);
 
@@ -252,7 +253,8 @@ async fn writes_down_each_personal_token_made_and_never_the_token() {
     let client = let_in(&state, &app, "octocat").await;
     let jar = browser(&state, "octocat", true).await;
     let asked = "port=50123&state=abcdef0123456789abcd";
-    let back = send(&app, Method::POST, "/v1/auth/cli", &[("cookie", &jar)], asked).await.location();
+    let from_the_page = [("cookie", jar.as_str()), ("origin", "http://cp.weft.test")];
+    let back = send(&app, Method::POST, "/v1/auth/cli", &from_the_page, asked).await.location();
     let token = super::pages::form_field(back.split_once('?').unwrap().1, "token").unwrap();
     // A code sent again makes no token, and a browser signed in as nobody takes none back: neither is written.
     assert!(send(&app, Method::POST, "/v1/auth/cli", &[], asked).await.location().is_empty());

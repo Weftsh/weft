@@ -1,4 +1,4 @@
-export { SIGN_OUT_URL, signInUrl } from "./auth.ts";
+export { JOIN_URL, SIGN_OUT_URL, signInUrl } from "./auth.ts";
 export {
   ApiError,
   GET_BACKOFF_MS,

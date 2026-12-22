@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::json;
 use weft_application::{AccountError, Begun};
 use weft_domain::oauth::{self, ClientRefused, IssuedCode, McpClient, TokenAsk, TokenRefused};
-use weft_domain::{GitHubLogin, IdempotencyScope, TeamId, base64url};
+use weft_domain::{GitHubAccount, GitHubLogin, IdempotencyScope, TeamId, base64url};
 
 use super::pages::form_field;
 use super::personal_tokens;
@@ -277,7 +277,8 @@ async fn exchange_once<S: Stores>(state: &AppState<S>, issued: &IssuedCode) -> R
     else {
         return refused(&TokenRefused::InvalidGrant("the code names no member"));
     };
-    let (status, answer) = match personal_tokens::for_a_client(state, &team, &login, &client).await {
+    let person = GitHubAccount::new(issued.github_id, login);
+    let (status, answer) = match personal_tokens::for_a_client(state, &team, &person, &client).await {
         Ok(issued_token) => {
             let seconds =
                 issued_token.expires_at.as_millis().saturating_sub(state.clock.now().as_millis()) / 1000;

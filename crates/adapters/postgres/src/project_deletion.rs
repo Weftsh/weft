@@ -37,6 +37,7 @@ pub(crate) const BY_ID: &[&str] = &[
     "DELETE FROM share_links WHERE project = $1",
     "DELETE FROM app_key_rotations WHERE project = $1",
     "DELETE FROM app_key_given WHERE project = $1",
+    "DELETE FROM named_accounts WHERE project = $1",
     "DELETE FROM abuse_reports WHERE project = $1",
     "DELETE FROM takedowns WHERE project = $1",
     "DELETE FROM marketplace_links WHERE project = $1",

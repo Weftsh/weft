@@ -90,7 +90,10 @@ pub(crate) async fn capture_operations<S: Stores>(
         .get::<MatchedPath>()
         .and_then(|path| operation_at(request.method().as_str(), path.as_str()));
     let caller = request.extensions().get::<Caller>().cloned().unwrap_or(Caller::Operator);
-    let team = request.extensions().get::<Team>().map_or_else(TeamId::first, |Team(team)| team.clone());
+    // The token check outside this layer names the team of every request it lets in.
+    let Some(Team(team)) = request.extensions().get::<Team>().cloned() else {
+        return next.run(request).await;
+    };
     let through = request.extensions().get::<Through>().cloned();
     let path = request.uri().path().to_owned();
     let response = next.run(request).await;

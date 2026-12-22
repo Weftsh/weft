@@ -2458,8 +2458,15 @@
       "MemberAdded": {
         "properties": {
           "added": {
-            "description": "False when they were a member already.",
+            "description": "False when they were a member, or asked to be, already.",
             "type": "boolean"
+          },
+          "join_at": {
+            "description": "Where they say yes, on a control plane open to sign-up: they are asked, and on the team once they have. Absent\nwhere they are on it at once.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "login": {
             "type": "string"
@@ -2491,7 +2498,7 @@
             "type": "string"
           },
           "removed": {
-            "description": "False when they were not a member.",
+            "description": "False when they were not a member, nor asked to be.",
             "type": "boolean"
           }
         },
@@ -2508,6 +2515,13 @@
             "format": "int64",
             "minimum": 0,
             "type": "integer"
+          },
+          "invited_by": {
+            "description": "Who asked them onto the team, while they have not said yes: until then they are not on it, and open nothing.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "login": {
             "type": "string"
@@ -5197,6 +5211,13 @@
           "operator": {
             "description": "True for the operator's own token (`WEFT_TOKEN`).",
             "type": "boolean"
+          },
+          "team": {
+            "description": "The team the request acts for. A control plane from before this said it leaves it out.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [

@@ -86,6 +86,7 @@ pub mod ip_net;
 pub mod job;
 pub mod lifecycle;
 pub mod limits;
+pub mod local_path;
 pub mod machine_id;
 pub mod marketplace;
 pub mod metric_route;
@@ -162,8 +163,8 @@ pub use access::{
     decide,
 };
 pub use account::{
-    AgentGrant, ApiToken, Caller, Member, PERSONAL_TOKEN_DAYS, REFRESH_WINDOW, SignedIn, Through,
-    personal_token_expires,
+    AgentGrant, ApiToken, Caller, Invitation, Member, Membership, PERSONAL_TOKEN_DAYS, REFRESH_WINDOW,
+    SignedIn, Through, personal_token_expires,
 };
 pub use activity::Activity;
 pub use address::is_public;
@@ -258,7 +259,7 @@ pub use firewall::{
 pub use freeze::{FreezeAfter, FreezeAfterError, FreezePolicy, MAX_IDLE_MINUTES};
 pub use gatsby::{GATSBY_ROUTING, GatsbyRedirect, GatsbyRouting};
 pub use git_ref::{RefError, check_branch, check_commit};
-pub use github::{GitHubLogin, GitHubUser, LoginError};
+pub use github::{GitHubAccount, GitHubLogin, GitHubUser, LoginError};
 pub use github_app::{AccountKind, Installation, InstallationAccount, LinkRefused, RepoToken, may_link};
 pub use github_ids::GitHubIds;
 pub use grantee::{Grantee, GranteeError};
@@ -293,6 +294,7 @@ pub use job::{
 };
 pub use lifecycle::{AppState, IllegalTransition, LifecycleEvent, RequestHandling};
 pub use limits::AppLimits;
+pub use local_path::LocalPath;
 pub use lockdown::{KERNEL_SETTINGS, LOCKDOWN_TABLE, SECURITY_UPDATES, SSH_BY_KEY, lockdown_rules};
 pub use machine_id::{MachineId, MachineIdError};
 pub use metric_route::{OTHER_ROUTES, metric_route, shortened};

@@ -11,7 +11,7 @@ use serde_json::json;
 use tower::ServiceExt;
 use weft_adapter_crypto::{Ed25519Signer, RandomTokens};
 use weft_adapter_fakes::ManualClock;
-use weft_contracts::{PreviewGrant, ShareLink};
+use weft_contracts::{NamedGroups, PreviewGrant, ShareLink};
 use weft_ports::{Signer, Tokens};
 use weft_testkit::TempDir;
 
@@ -52,8 +52,8 @@ fn grant(signer: &impl Signer, verifier: &str) -> String {
         host: HOST.to_owned(),
         project: "prj_shop".to_owned(),
         login: "octocat".to_owned(),
-        orgs: Vec::new(),
-        teams: Vec::new(),
+        github_id: None,
+        groups: NamedGroups::default(),
         issued_at: NOW,
         expires_at: NOW + 60_000,
         challenge: RandomTokens.digest(verifier),

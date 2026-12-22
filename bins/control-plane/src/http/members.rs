@@ -5,6 +5,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use axum::{Extension, Json};
+use weft_application::JOIN_PATH;
 use weft_contracts::{AddMember, ErrorCode, MemberAdded, MemberList, MemberRemoved, MemberView, WhoAmI};
 use weft_domain::Caller;
 
@@ -16,20 +17,25 @@ use crate::state::{AppState, Stores};
 pub(super) async fn add<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
+    Extension(caller): Extension<Caller>,
     body: Result<Json<AddMember>, JsonRejection>,
 ) -> Result<(StatusCode, Json<MemberAdded>), Failure> {
     let Json(input) = body?;
-    let (login, added) = state.accounts().add_member(&team, &input.login).await?;
-    let status = if added { StatusCode::CREATED } else { StatusCode::OK };
-    Ok((status, Json(MemberAdded { login: login.to_string(), added })))
+    let added = state.accounts().add_or_invite(&team, &input.login, &caller).await?;
+    let status = if added.new { StatusCode::CREATED } else { StatusCode::OK };
+    // Where they say yes, to send them: they hear of it nowhere else.
+    let join_at = added.invited.then(|| format!("{}{JOIN_PATH}", state.public_url));
+    Ok((status, Json(MemberAdded { login: added.login.to_string(), added: added.new, join_at })))
 }
 
 pub(super) async fn list<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
 ) -> Result<Json<MemberList>, Failure> {
-    let members = state.accounts().members(&team).await?;
-    Ok(Json(MemberList { members: members.iter().map(MemberView::of).collect() }))
+    let mut members: Vec<MemberView> =
+        state.accounts().members(&team).await?.iter().map(MemberView::of).collect();
+    members.extend(state.accounts().invitations(&team).await?.iter().map(MemberView::invited));
+    Ok(Json(MemberList { members }))
 }
 
 pub(super) async fn remove<S: Stores>(
@@ -46,17 +52,22 @@ pub(super) async fn whoami<S: Stores>(
     Team(team): Team,
     Extension(caller): Extension<Caller>,
 ) -> Result<Json<WhoAmI>, Failure> {
-    let (bills, mails) = (state.stripe.is_some(), state.mails());
+    let on = WhoAmI {
+        login: None,
+        operator: false,
+        team: Some(team.to_string()),
+        agent: None,
+        bills: state.stripe.is_some(),
+        mails: state.mails(),
+    };
     Ok(Json(match caller {
-        Caller::Operator => WhoAmI { login: None, operator: true, agent: None, bills, mails },
-        Caller::Member(login) => {
-            WhoAmI { login: Some(login.to_string()), operator: false, agent: None, bills, mails }
-        }
+        Caller::Operator => WhoAmI { operator: true, ..on },
+        Caller::Member(login) => WhoAmI { login: Some(login.to_string()), ..on },
         // An agent token says what it reaches and until when, as the list shows it.
         Caller::Agent { id, of, .. } => {
             let tokens = state.accounts().tokens(&team).await?;
             let agent = tokens.iter().find(|token| token.id == id).map(super::tokens::view);
-            WhoAmI { login: of.map(|login| login.to_string()), operator: false, agent, bills, mails }
+            WhoAmI { login: of.map(|login| login.to_string()), agent, ..on }
         }
         // Held off before it gets here; said again so no change there can make an app's key say it is someone.
         Caller::App(_) => {

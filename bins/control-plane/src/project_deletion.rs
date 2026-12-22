@@ -62,6 +62,7 @@ impl DeleteProject for InMemory {
         state.production_keys.forget_project(id);
         state.reports.forget_project(id);
         state.accounts.forget_agent_tokens(team, name);
+        state.accounts.forget_named_in(id);
         Ok(Some(domains))
     }
 }

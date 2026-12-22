@@ -173,6 +173,7 @@ impl Transform {
 /// A path as a request line carries it: from the root, with no query, fragment, space or control character.
 fn origin_form(path: &str) -> bool {
     path.starts_with('/')
+        // nosemgrep: path-checked-by-hand -- a request line's path, handed to the app and never to a browser.
         && !path.starts_with("//")
         && !path.chars().any(|c| matches!(c, '?' | '#') || c.is_whitespace() || c.is_control())
 }

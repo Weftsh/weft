@@ -40,3 +40,24 @@ Feature: Signing up with GitHub
     When octocat runs `weft login` and signs in with GitHub in the browser
     Then `weft projects list` with their saved token does not say "shop"
     And `weft members list` with their saved token says "octocat"
+
+  # Anyone here may add anyone, so whoever is added says yes to it first: their browser is shown who asked and who is on
+  # the team, and `weft login` goes on once they have joined.
+  Scenario: Someone a member adds is on the team once they have said yes to it
+    Given monalisa ran `weft login` and signed in with GitHub in the browser
+    And `weft members add octocat` with their saved token succeeds
+    Then `weft members list` with their saved token says "octocat (asked by monalisa, not on the team yet)"
+    And octocat is on 0 teams
+    When octocat runs `weft login` and signs in with GitHub in the browser
+    Then `weft members list` with their saved token says "monalisa"
+    And `weft members list` with their saved token does not say "not on the team yet"
+    And octocat is on 1 team
+
+  Scenario: Whoever starts a team and is removed from it by a member does not get it back
+    Given monalisa ran `weft login` and signed in with GitHub in the browser
+    And `weft members add octocat` with their saved token succeeds
+    And octocat ran `weft login` and signed in with GitHub in the browser
+    And `weft members remove monalisa` with their saved token succeeds
+    When monalisa runs `weft login` and signs in with GitHub in the browser
+    Then `weft members list` with their saved token says "monalisa"
+    And `weft members list` with their saved token does not say "octocat"
