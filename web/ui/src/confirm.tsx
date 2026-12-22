@@ -77,7 +77,7 @@ export function Confirm({
         </div>
         <Field className="grid gap-1.5">
           <FieldLabel className="text-sm font-medium">
-            Type <span className="font-mono">{subject}</span> to confirm
+            Type <span className="break-all font-mono">{subject}</span> to confirm
           </FieldLabel>
           <Input
             className={inputClass}

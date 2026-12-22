@@ -5,11 +5,12 @@
 // its secret is rotated, and never in the list.
 
 import { call, type WebhookCreated, type WebhookDeliveryView, type WebhookView } from "@weft/sdk";
-import { Badge, Button, Card, CheckboxField, Confirm, Notice, TextField, Words, type Tone } from "@weft/ui";
+import { Badge, Button, Card, CheckboxField, Command, Confirm, Notice, TextField, Words, type Tone } from "@weft/ui";
 import { useState, type FormEvent } from "react";
 
 import { Reveal } from "./reveal.tsx";
 import { asApiError, useOperation } from "./use-operation.ts";
+import { ago, at } from "./when.ts";
 
 const EVENTS = [
   "deploy.started",
@@ -27,17 +28,19 @@ function deliveryTone(status: string): Tone {
   return "neutral";
 }
 
+/** Status as a person reads it: `gave_up` → "gave up". */
+function deliveryStatus(status: string): string {
+  return status.replaceAll("_", " ");
+}
+
 function SecretOnce({ url, secret, rotated }: { url: string; secret: string; rotated: boolean }) {
   const words = rotated
     ? `New signing secret for ${url}, shown once. The previous secret has stopped working. Copy it now: it is not listed again.`
     : `Signing secret for ${url}, shown once. Copy it now: it is not listed again.`;
   return (
-    <Notice>
-      {`${words} `}
-      <code data-agent-hidden className="break-all font-mono">
-        {secret}
-      </code>
-    </Notice>
+    <div role="status">
+      <Command secret caption={words} text={secret} what={`the signing secret for ${url}`} />
+    </div>
   );
 }
 
@@ -77,7 +80,7 @@ function AddEndpoint({ onCreated }: { onCreated: (made: WebhookCreated) => void 
         spellCheck={false}
         placeholder="https://hooks.example.com/weft"
         description="HTTPS, with no username or password, and not a private or local address."
-        hint="Say the address."
+        hint="Enter an HTTPS endpoint URL."
       />
       <fieldset className="grid gap-2">
         <legend className="text-sm font-medium">Events</legend>
@@ -127,12 +130,19 @@ function Deliveries({ id }: { id: string }) {
 
 function Delivery({ delivery }: { delivery: WebhookDeliveryView }) {
   const tries = delivery.tries === 1 ? "1 try" : `${delivery.tries} tries`;
+  const when = delivery.delivered_at ?? delivery.created_at;
   return (
     <li className="grid gap-0.5 px-4 py-2 text-xs">
       <p className="flex flex-wrap items-center gap-2">
-        <Badge tone={deliveryTone(delivery.status)}>{delivery.status}</Badge>
+        <Badge tone={deliveryTone(delivery.status)}>{deliveryStatus(delivery.status)}</Badge>
         <span className="font-mono">{delivery.event}</span>
+        {delivery.last_status_code != null ? (
+          <span className="text-muted-foreground">HTTP {delivery.last_status_code}</span>
+        ) : null}
         <span className="text-muted-foreground">{tries}</span>
+        <span className="text-muted-foreground" title={at(when)}>
+          {ago(when)}
+        </span>
       </p>
       {delivery.last_error ? <p className="break-words text-muted-foreground">{delivery.last_error}</p> : null}
     </li>
@@ -195,9 +205,9 @@ function Row({
             {hook.url}
             <Badge tone={hook.enabled ? "good" : "neutral"}>{hook.enabled ? "on" : "off"}</Badge>
           </p>
-          <p className="break-all font-mono text-xs text-muted-foreground">{hook.events.join(", ")}</p>
+          <p className="break-words font-mono text-xs text-muted-foreground">{hook.events.join(", ")}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-1">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             size="sm"
             type="button"
@@ -235,6 +245,7 @@ function Row({
           <Confirm
             verb="Rotate"
             subject={hook.url}
+            confirmLabel="Rotate secret"
             title={`Rotate the secret for ${hook.url}?`}
             consequence={`The signing secret for ${hook.url} stops working at once. Copy the new one when it is shown: it is not shown again.`}
             action={rotate}
@@ -242,6 +253,8 @@ function Row({
           <Confirm
             verb="Remove"
             subject={hook.url}
+            confirmLabel="Remove endpoint"
+            triggerVariant="danger"
             title={`Remove ${hook.url}?`}
             consequence={`${hook.url} receives no more events. Deliveries already queued are not sent.`}
             action={remove}
@@ -284,7 +297,9 @@ export function Webhooks() {
             <h2 id="webhooks-heading" className="text-base font-semibold">
               Webhooks
             </h2>
-            <p className="text-sm text-muted-foreground">HTTPS endpoints Weft POSTs signed events to.</p>
+            <p className="text-sm text-muted-foreground">
+              Signed Standard Webhooks POSTed when deploys run or a server goes offline.
+            </p>
           </div>
         }
         action="Add an endpoint"
