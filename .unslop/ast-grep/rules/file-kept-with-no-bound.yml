@@ -1,0 +1,27 @@
+id: file-kept-with-no-bound
+language: Rust
+severity: error
+message: The router keeps a file on the server's disk with nothing to say how many or how much
+note: |
+  What a visitor asks for names what the router keeps, and a visitor can ask for as many as they like: made images and
+  the originals of remote ones filled the disk. Keep an image through `ImageWork` (bins/router/src/image_work.rs) and a
+  page through `PageCache`, which let the oldest go or stop keeping at a bound. A module that writes one file again and
+  again, as load.rs does, or holds itself to a bound of its own, as access.rs to a day of minutes, is no cache a visitor
+  fills: add it to `ignores` below.
+files:
+  - bins/router/src/**/*.rs
+ignores:
+  - bins/router/src/**/*_tests.rs
+  - bins/router/src/whole.rs
+  - bins/router/src/kept_images.rs
+  - bins/router/src/page_cache.rs
+  - bins/router/src/load.rs
+  - bins/router/src/access.rs
+rule:
+  any:
+    - pattern: whole::write($$$)
+    - pattern: whole::keep($$$)
+    - pattern: crate::whole::write($$$)
+    - pattern: crate::whole::keep($$$)
+  not:
+    inside: { kind: mod_item, has: { field: name, regex: '^tests$' }, stopBy: end }

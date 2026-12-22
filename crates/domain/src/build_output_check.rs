@@ -6,7 +6,7 @@
 
 use super::{Phase, RouteEntry, query::Changes};
 use crate::condition_check::{Check, Judged, bind, why};
-use crate::{ConditionValue, OutputCondition};
+use crate::{CanonicalPath, ConditionValue, OutputCondition, canonical_path};
 
 pub(super) struct Compiled {
     /// Counts `handle`s: a route that does not `continue` ends its own phase only.
@@ -26,8 +26,27 @@ pub(super) struct Compiled {
 /// What a matching route captured: its source's groups, and what its conditions bound (decision 0152), a later
 /// condition's in place of an earlier's of the same name.
 pub(super) struct Captured<'t> {
-    pub(super) source: fancy_regex::Captures<'t, str>,
+    source: fancy_regex::Captures<'t, str>,
+    /// What the source was matched against, which holds how the visitor wrote it.
+    path: &'t CanonicalPath,
     pub(super) named: Vec<(String, String)>,
+}
+
+impl Captured<'_> {
+    /// How many groups the source has, the whole match among them.
+    pub(super) fn groups(&self) -> usize {
+        self.source.len()
+    }
+
+    /// What the source's group `index` captured, as the visitor wrote it: nothing, when it took no part.
+    pub(super) fn group(&self, index: usize) -> String {
+        self.source.get(index).map(|m| self.path.as_written(m.range())).unwrap_or_default()
+    }
+
+    /// What the source's group `name` captured, the same way.
+    pub(super) fn group_named(&self, name: &str) -> String {
+        self.source.name(name).map(|m| self.path.as_written(m.range())).unwrap_or_default()
+    }
 }
 
 /// Whether a route matches a request, and what it captured.
@@ -38,8 +57,9 @@ pub(super) enum Matched<'t> {
     Everything,
 }
 
-/// `src` as a whole-path pattern: Vercel matches it against the whole path.
+/// `src` as a whole-path pattern: Vercel matches it against the whole path, here in its one spelling.
 pub(super) fn anchored(src: &str) -> String {
+    let src = canonical_path::pattern(src);
     let start = if src.starts_with('^') { "" } else { "^" };
     let end = if src.ends_with('$') { "" } else { "$" };
     format!("{start}{src}{end}")
@@ -101,11 +121,11 @@ fn judge(check: &Check, changes: &Changes) -> Judged {
 
 impl Compiled {
     /// Whether the route matches `path`, with the rest of the request as `changes` has it.
-    pub(super) fn matched<'t>(&self, path: &'t str, changes: &Changes) -> Matched<'t> {
+    pub(super) fn matched<'t>(&self, path: &'t CanonicalPath, changes: &Changes) -> Matched<'t> {
         let middleware = self.entry.middleware.is_some();
         let source = match &self.pattern {
             None => None,
-            Some(pattern) => match pattern.captures(path) {
+            Some(pattern) => match pattern.captures(path.as_str()) {
                 Ok(Some(captures)) => Some(captures),
                 // It backtracked past its limit on a path a visitor chose: middleware runs, any other route is passed.
                 Err(_) if middleware => None,
@@ -133,7 +153,7 @@ impl Compiled {
         }
         match source {
             _ if unsure && !middleware => Matched::No,
-            Some(source) if !unsure => Matched::Captured(Captured { source, named }),
+            Some(source) if !unsure => Matched::Captured(Captured { source, path, named }),
             _ => Matched::Everything,
         }
     }

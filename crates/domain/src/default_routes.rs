@@ -6,6 +6,7 @@
 use fancy_regex::Regex;
 use serde::{Deserialize, Serialize};
 
+use crate::canonical_path::{self, CanonicalPath};
 use crate::route_pattern::PatternError;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,7 +61,10 @@ impl DefaultRoutes {
 
 impl Compiled {
     /// The headers for this path, in the order the preset gives them.
-    pub(crate) fn headers<'a>(&'a self, path: &'a str) -> impl Iterator<Item = (String, String)> + 'a {
+    pub(crate) fn headers<'a>(
+        &'a self,
+        path: &'a CanonicalPath,
+    ) -> impl Iterator<Item = (String, String)> + 'a {
         self.headers
             .iter()
             .filter(move |(re, _)| matches(re, path))
@@ -69,7 +73,7 @@ impl Compiled {
 
     /// The page a path that nothing else took falls back to, and the headers that answer carries; none for a path
     /// the preset leaves not found.
-    pub(crate) fn fallback(&self, path: &str) -> Option<&Fallback> {
+    pub(crate) fn fallback(&self, path: &CanonicalPath) -> Option<&Fallback> {
         if self.not_found.iter().any(|re| matches(re, path)) {
             return None;
         }
@@ -77,15 +81,15 @@ impl Compiled {
     }
 }
 
-fn matches(re: &Regex, path: &str) -> bool {
-    re.is_match(path).unwrap_or(false)
+fn matches(re: &Regex, path: &CanonicalPath) -> bool {
+    re.is_match(path.as_str()).unwrap_or(false)
 }
 
 /// `src` over the whole path, as Vercel matches a route's.
 fn pattern(src: &str) -> Result<Regex, PatternError> {
     let start = if src.starts_with('^') { "" } else { "^" };
     let end = if src.ends_with('$') { "" } else { "$" };
-    crate::deploy_regex::compile(&format!("{start}{src}{end}"))
+    crate::deploy_regex::compile(&format!("{start}{}{end}", canonical_path::pattern(src)))
         .map_err(|e| PatternError::Invalid { pattern: src.to_owned(), problem: e.to_string() })
 }
 

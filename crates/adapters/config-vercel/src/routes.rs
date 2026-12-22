@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 use weft_domain::{
-    ConditionField, ConditionValue, Conditions, HeaderRule, Redirect, Rewrite, RouteCondition,
+    ConditionField, ConditionValue, Conditions, DeploySpec, HeaderRule, Redirect, Rewrite, RouteCondition,
 };
 use weft_ports::ConfigError;
 
@@ -23,6 +23,31 @@ pub(crate) fn rewrites(value: &Value) -> Result<Vec<Rewrite>, ConfigError> {
             })
         })
         .collect()
+}
+
+/// A warning for each rewrite whose destination is neither a path from the app's root nor an `http` or `https` URL: the
+/// router reads it as such a path, which is what `index.html` means on Vercel whatever folder the visitor's own path is
+/// in, and what `ftp://..` or the rest of an address (`@host`) can only be here.
+pub(crate) fn rewrites_said(spec: &mut DeploySpec, file: &str) {
+    let said = |rule: &Rewrite| {
+        let text = rule.destination.as_str();
+        let variable =
+            text.strip_prefix('$').is_some_and(|rest| rule.env.iter().any(|name| rest.starts_with(name)));
+        let web = text
+            .split_once("://")
+            .is_some_and(|(scheme, _)| ["http", "https"].iter().any(|web| scheme.eq_ignore_ascii_case(web)));
+        (!text.starts_with('/') && !web && !variable).then(|| {
+            format!(
+                "`{text}` is no `https://` URL and has no `/` at its start, so it is read as a path from the app's \
+                 root: `/{text}`"
+            )
+        })
+    };
+    let warnings: Vec<(usize, String)> =
+        spec.rewrites.iter().enumerate().filter_map(|(i, rule)| Some((i, said(rule)?))).collect();
+    for (i, message) in warnings {
+        spec.warn(file, &format!("rewrites[{i}].destination"), &message);
+    }
 }
 
 pub(crate) fn redirects(value: &Value) -> Result<Vec<Redirect>, ConfigError> {

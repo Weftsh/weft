@@ -403,7 +403,8 @@ destination says none of its parameters hands them on in its query (`/blog/:slug
 `/post.html?slug=hello`), and the visitor's query goes over the destination's (decision 0153). A rewrite's or redirect's
 `env` lists the project's variables its destination fills where it says `$NAME` (`"destination": "$API_ORIGIN/:path*"`,
 `"env": ["API_ORIGIN"]`), each environment's own value; a name it does not list is left as written, and the router is
-given only the variables some route lists (decision 0154).
+given only the variables some route lists (decision 0154). A rewrite's destination is a path of the app's own, from its
+root (`/docs/intro`): one written any other way (`index.html`) is read from there too, with a warning.
 
 A build that leaves `.vercel/output` (Vercel's Build Output API v3, which SvelteKit's `adapter-vercel` and
 `adapter-auto` write, Astro's `@astrojs/vercel`, and Nitro and Nuxt when their config names Vercel's preset) is
@@ -426,7 +427,7 @@ has none (decision 0023). Then, or as soon as they leave where the function's `f
 `"supportsCancellation": true`, `request.signal` aborts and the stream is cancelled. A function with a `.prerender-config.json` (SvelteKit's, Astro's
 and Nuxt's ISR,
 Gatsby's deferred pages) has its answers kept by the router, as Vercel keeps them (decision 0148): a page is rendered
-once (each page of a route by the query its route adds, as SvelteKit's `?__pathname=`), answered again until its
+once for each path and query it is asked by (SvelteKit's routes add a `?__pathname=`), answered again until its
 `expiration`, and rendered again behind the stale page after that, one render at a time; its `bypassToken` skips the cache as a `__prerender_bypass` cookie and renders the page again now as an
 `x-prerender-revalidate` header; every answer says how it was found in `x-vercel-cache` (`HIT`, `STALE`, `MISS`,
 `PRERENDER`, `BYPASS`, `REVALIDATED`). The kept pages go to the team's bucket with its other caches. A route's
@@ -791,10 +792,13 @@ outside Weft with a person's or an agent's token.
 ## Images
 
 A `vercel.json` with `images` gets Vercel's image optimisation from the router (decision 0022):
-`/_vercel/image?url=/photo.png&w=640&q=75` answers the deployment's own image resized to one of its `sizes`, in
-WebP for browsers that take it, kept so each is made once. Images from the hosts its `remotePatterns` or
-`domains` allow are fetched once per deploy and optimised the same way, never from a private or local address
-whatever the patterns say (decision 0026).
+`/_vercel/image?url=/photo.png&w=640&q=75` answers the deployment's own image resized to one of its `sizes`, in WebP
+for browsers that take it, kept so each is made once. An image your redirects or middleware keep from a visitor is
+kept from them here too. Images from the hosts its `remotePatterns` or `domains` allow are fetched once per deploy
+and optimised the same way, never from a private or local address whatever the patterns say (decision 0026).
+A server makes a few images at a time, so a rush of them never takes its apps' processors or memory: past ten
+seconds' wait, your own image is sent as large as it is, and one from another host is answered `503` for the browser
+to ask again. It keeps a gigabyte of them, the oldest let go first.
 
 ## Firewall and rate limits
 
