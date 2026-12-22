@@ -1,5 +1,6 @@
 //! Uploads on Postgres: the contract, and one upload deployed by many requests at once.
 
+use weft_domain::upload::MOST_HELD;
 use weft_domain::{ProjectId, RevisionId, TeamId, Timestamp, Upload, UploadId, UploadPlace};
 use weft_ports::UploadStore;
 
@@ -45,5 +46,36 @@ fn deploys_at_once_make_one_deployment_of_an_upload() {
         assert_eq!(made_from.len(), 1, "of 16 deploys at once, exactly one is made from the upload");
         let kept = stores.get(&team, &id).await.unwrap().unwrap();
         assert_eq!(kept.deployed.as_ref(), made_from.first(), "the one made is the one the upload names");
+    });
+}
+
+#[test]
+fn uploads_made_at_once_never_pass_the_teams_share_together() {
+    run(async {
+        let (stores, ()) = fresh().await;
+        let tasks: Vec<_> = (0..MOST_HELD * 2)
+            .map(|n| {
+                let stores = stores.clone();
+                tokio::spawn(async move {
+                    let upload = Upload {
+                        id: UploadId::parse(&format!("upl_{n}")).unwrap(),
+                        team: TeamId::parse("team_a").unwrap(),
+                        project: ProjectId::parse("prj_shop").unwrap(),
+                        bytes: 4,
+                        sha256: "0".repeat(64),
+                        place: UploadPlace::ControlPlane,
+                        arrived: false,
+                        deployed: None,
+                        created_at: Timestamp::from_millis(1_796_582_400_000),
+                    };
+                    stores.create(&upload).await.unwrap()
+                })
+            })
+            .collect();
+        let mut kept = 0;
+        for task in tasks {
+            kept += u32::from(task.await.unwrap());
+        }
+        assert_eq!(kept, MOST_HELD);
     });
 }
