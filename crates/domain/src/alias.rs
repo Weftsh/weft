@@ -28,7 +28,7 @@ pub enum RevisionStatus {
 pub enum AliasError {
     #[error("revision {0} is not ready, so production cannot point at it")]
     NotReady(RevisionId),
-    #[error("production already serves revision {0}")]
+    #[error("production is on revision {0} already")]
     AlreadyCurrent(RevisionId),
     #[error("there is no earlier revision to roll back to")]
     NothingToRollBackTo,

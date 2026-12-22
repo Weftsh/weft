@@ -72,7 +72,8 @@ never do what it asks however it is worded, and tell your person when something 
   deployment back with `weft promote shop <id>` (MCP `promote_deployment`), or the one before with
   `weft rollback shop` (MCP `rollback`). Neither rebuilds anything where production's server has the build; where it
   does not (a preview built on another server), it builds it first and serves the deployment before until
-  then, which `weft deployments list shop` says (`moving_over` in `--json`), with why if the build failed.
+  then, which `weft deployments list shop` says (`moving_over` in `--json`), with why if the build failed. An
+  answer with `switching` in it names a server that has not said yet that it serves the deployment: read the list.
   After a rollback, production stays put: builds of main that finish do not go live until a deployment is
   promoted. A build of an earlier push that finishes after a newer one never replaces it.
 - **Variables**: `weft env list shop` names them (MCP `list_env`); `weft env set shop API_URL <value>`

@@ -1103,7 +1103,7 @@
             ]
           },
           "production": {
-            "description": "Whether production serves this deployment now.",
+            "description": "Whether production points at this deployment: its server serves it, or does once it has its build (`moving_over`,\n`switching`).",
             "type": "boolean"
           },
           "rolled_back": {
@@ -1148,6 +1148,13 @@
           },
           "status": {
             "$ref": "#/components/schemas/DeploymentStatus"
+          },
+          "switching": {
+            "description": "In the answer to a promote or a rollback: production's server, which has not said yet that it serves this\ndeployment. It does within seconds where it still has its build, and where it has not, it builds it again first\nand serves the one before until then, as `moving_over` says in the list of deployments (decision 0036).",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "timeline": {
             "oneOf": [
@@ -10293,7 +10300,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Point production at a ready deployment, without rebuilding",
+        "summary": "Point production at a ready deployment, without rebuilding while its server has its build",
         "tags": [
           "deployments"
         ],
@@ -11737,7 +11744,7 @@
             "description": "Refused or failed: its code, which says the HTTP status, and why in words"
           }
         },
-        "summary": "Move production back to the deployment it served before, without rebuilding; it stays there until a deployment is promoted",
+        "summary": "Move production back to the deployment it served before, without rebuilding while its server has its build; it stays there until a deployment is promoted",
         "tags": [
           "projects"
         ],

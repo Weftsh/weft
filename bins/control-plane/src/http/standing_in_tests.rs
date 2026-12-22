@@ -102,7 +102,38 @@ async fn a_promote_of_a_preview_built_elsewhere_says_productions_server_builds_i
     shop.says(&shop.preview, Value::Null).await;
     assert_eq!(shop.moving_over().await, []);
     assert_eq!(shop.promote(&shop.first).await.get("moving_over"), None, "built there as production's");
-    assert_eq!(shop.promote(&shop.preview).await.get("moving_over"), None, "srv_1 said it runs it");
+    let back = shop.promote(&shop.preview).await;
+    assert_eq!((back.get("moving_over"), back.get("switching")), (None, None), "srv_1 said it runs it");
+}
+
+/// Whether srv_1 still has the build of what production goes back to, nobody has said: it may have removed it.
+#[tokio::test]
+async fn an_answer_says_production_is_served_by_a_deployment_only_where_its_server_said_so() {
+    let shop = Shop::new().await;
+    let second = built(&shop.app, "srv_1", json!({})).await;
+    shop.says(&second, Value::Null).await;
+    let (status, back) = authed(&shop.app, Method::POST, "/v1/projects/shop/rollback", None).await;
+    assert_eq!((status, back["id"].as_str()), (StatusCode::OK, Some(shop.first.as_str())), "{back}");
+    assert_eq!((&back["switching"], back.get("moving_over")), (&json!("srv_1"), None), "{back}");
+    assert_eq!(shop.promote(&second).await.get("switching"), None, "srv_1 says it serves this one");
+    assert_eq!(shop.promote(&shop.first).await["switching"], "srv_1");
+
+    // srv_1 lacks it, and says what it serves meanwhile; once it has it, it says so, and so does the answer.
+    shop.says(&second, json!({"revision": shop.first})).await;
+    let again = format!("/v1/projects/shop/deployments/{}/promote", shop.first);
+    let (status, refused) = authed(&shop.app, Method::POST, &again, None).await;
+    let on = format!("production is on revision {} already", shop.first);
+    assert_eq!((status, refused["message"].as_str()), (StatusCode::CONFLICT, Some(on.as_str())));
+    shop.promote(&second).await;
+    let waits = shop.promote(&shop.first).await;
+    let over = json!({"server": "srv_1", "serves": second});
+    assert_eq!((&waits["moving_over"], waits.get("switching")), (&over, None), "{waits}");
+    shop.promote(&second).await;
+    shop.says(&shop.first, Value::Null).await;
+    let serves = shop.promote(&shop.first).await;
+    assert_eq!((serves.get("moving_over"), serves.get("switching")), (None, None), "{serves}");
+    let (_, list) = authed(&shop.app, Method::GET, "/v1/projects/shop/deployments", None).await;
+    assert!(list.as_array().unwrap().iter().all(|d| d.get("switching").is_none()), "{list}");
 }
 
 #[tokio::test]

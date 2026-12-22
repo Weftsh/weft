@@ -549,6 +549,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A promoted preview is built on the server production runs on, so production no longer answers 503 after a promotion.
   Promoting or going back in a project that never deployed production places it, so its background jobs are sent to it
   and its crons run (decision 0036).
+- `weft rollback` and `weft promote` say "now serves" only where the server says so. Otherwise they say that it moves over
+  at once if it still has that deployment's build, and builds it again first if not (decision 0036).
 - An app's release command runs once for each deployment. It had run again on every other server that built the
   deployment again, as after a rollback (decision 0036).
 - A server that holds an app with no deployment that worked, or one that was taken down, can be drained; and an app

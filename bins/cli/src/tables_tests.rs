@@ -292,6 +292,11 @@ fn says_what_production_is_served_by_until_its_server_has_the_build() {
         live("shop", &shown(serde_json::json!({"server": "srv_1"}))),
         "shop's production is now rev_2 (feature)\n  url   https://shop.test\n  srv_1 serves it once it has its build: `weft deployments list shop` says when"
     );
+    let pointed = DeploymentView { switching: Some("srv_1".to_owned()), ..shown(serde_json::Value::Null) };
+    assert_eq!(
+        live("shop", &pointed),
+        "shop's production is now rev_2 (feature)\n  url   https://shop.test\n  srv_1 moves over to it at once if it still has its build, and builds it again first if not: `weft deployments list shop` says which"
+    );
     let building = serde_json::json!({"server": "srv_1", "serves": "rev_1"});
     let listed = deployments(&[shown(building.clone())]);
     let line = "srv_1 is building it; until it is ready, it goes on serving rev_1";

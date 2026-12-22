@@ -352,7 +352,8 @@ said last, and systemd starts each again whenever it stops.
 ### A deploy breaks production
 
 `weft rollback <project>` puts production back on the deployment it served before, and `weft promote <project> <id>`
-on any ready one, without building anything; production then stays put until someone promotes
+on any ready one: at once where its server still has the build, else once it has built it again, with the one before
+served meanwhile. Production then stays put until someone promotes
 ([going back](guide.md#going-back)). `weft uptime <project>` says whether production answers from outside, and when it
 went down.
 

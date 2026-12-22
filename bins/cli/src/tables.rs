@@ -208,19 +208,19 @@ pub(crate) fn deployments(list: &[DeploymentView]) -> String {
     lines.join("\n")
 }
 
-/// What `project`'s production was pointed at, and that its server serves it once it has its build where it lacks it
-/// (decision 0036).
+/// What `project`'s production was pointed at, and when its server serves it: now, where it says so; and otherwise once
+/// it has its build, which it may have to make again (decision 0036).
 pub(crate) fn live(project: &str, d: &DeploymentView) -> String {
-    let Some(over) = &d.moving_over else {
-        return format!("{project} now serves {} ({})\n  url   {}", d.id, d.branch, d.url);
+    let (id, branch, url) = (&d.id, &d.branch, &d.url);
+    let once = match (&d.moving_over, &d.switching) {
+        (Some(over), _) => format!("{}: `weft deployments list {project}` says when", moving_over(over)),
+        (None, Some(server)) => format!(
+            "{server} moves over to it at once if it still has its build, and builds it again first if not: `weft \
+             deployments list {project}` says which"
+        ),
+        (None, None) => return format!("{project} now serves {id} ({branch})\n  url   {url}"),
     };
-    format!(
-        "{project}'s production is now {} ({})\n  url   {}\n  {}: `weft deployments list {project}` says when",
-        d.id,
-        d.branch,
-        d.url,
-        moving_over(over)
-    )
+    format!("{project}'s production is now {id} ({branch})\n  url   {url}\n  {once}")
 }
 
 /// What production's server serves until it has the build of the deployment production points at, and why its last

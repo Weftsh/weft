@@ -12,26 +12,35 @@ use crate::state::{AppState, Stores};
 /// Who the activity log says built a deployment again.
 const WEFT: &str = "weft";
 
-/// What the answer to a promote of `moved` says of production's server, which has not said yet what it serves: that it
-/// has no build of it, where `moved` was made as a preview, the previews are built on another server and this one does
-/// not say it serves it. None where the server's own word is on `view` already, or nothing says it lacks the build.
-pub(super) async fn promoted<S: Stores>(
+/// Puts on `view`, the answer to pointing production at `moved`, what is known of production's server, which may not
+/// serve it yet. Its own word that it serves it, or serves another in its place, says all there is. Where it said
+/// neither, it has no build of a preview the project's previews' server built (`moving_over`); and of any other
+/// deployment nobody has said whether its build is still there (`switching`): the server removes builds to keep room on
+/// its disk, and production may have moved to it since.
+pub(super) async fn pointed<S: Stores>(
     state: &AppState<S>,
     project: &Project,
     moved: &Revision,
-    view: &DeploymentView,
-) -> Result<Option<MovingOverView>, Failure> {
-    if view.moving_over.is_some() || moved.environment != EnvTarget::Preview {
-        return Ok(view.moving_over.clone());
+    view: &mut DeploymentView,
+) -> Result<(), Failure> {
+    if view.moving_over.is_some() {
+        return Ok(());
     }
     let placed = state.servers.placements_of(std::slice::from_ref(&project.id)).await.map_err(unavailable)?;
     let on = |side| placed.iter().find(|p| p.environment == side).map(|p| &p.server);
-    let (Some(home), Some(previews)) = (on(EnvTarget::Production), on(EnvTarget::Preview)) else {
-        return Ok(None);
-    };
-    let words = super::app_states::fresh(state, &project.team).await?;
-    let lacks = home != previews && !serves(&words, home, &project.id, moved.id.as_str());
-    Ok(lacks.then(|| MovingOverView { server: home.to_string(), serves: None, failed: None }))
+    let Some(home) = on(EnvTarget::Production) else { return Ok(()) };
+    // Words that cannot be read are words not said: then nobody has said that it serves it.
+    let words = super::app_states::fresh(state, &project.team).await.unwrap_or_default();
+    if serves(&words, home, &project.id, moved.id.as_str()) {
+        return Ok(());
+    }
+    let elsewhere = on(EnvTarget::Preview).is_some_and(|previews| previews != home);
+    if moved.environment == EnvTarget::Preview && elsewhere {
+        view.moving_over = Some(MovingOverView { server: home.to_string(), serves: None, failed: None });
+    } else {
+        view.switching = Some(home.to_string());
+    }
+    Ok(())
 }
 
 /// Whether `server` last said it serves `revision` of `project`.

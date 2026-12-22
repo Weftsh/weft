@@ -123,8 +123,8 @@ pub(super) async fn rollback<S: Stores>(
     Ok(live(&state, &project, &target, true).await)
 }
 
-/// The deployment production serves now that it was pointed at `moved`. It has moved, so an answer there is: where the
-/// rest about it cannot be read, what it was pointed at (decision 0031).
+/// The deployment production points at now that it was moved to `moved`, and whether its server serves it yet. It has
+/// moved, so an answer there is: where the rest about it cannot be read, what it was pointed at (decision 0031).
 async fn live<S: Stores>(
     state: &AppState<S>,
     project: &Project,
@@ -137,9 +137,8 @@ async fn live<S: Stores>(
         view.rolled_back = rolled_back;
         view
     });
-    if let Ok(over) = super::standing_in::promoted(state, project, moved, &view).await {
-        view.moving_over = over;
-    }
+    // What cannot be read of its server is left out, as the rest is.
+    let _ = super::standing_in::pointed(state, project, moved, &mut view).await;
     Json(view)
 }
 
