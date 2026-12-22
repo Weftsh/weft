@@ -11,7 +11,9 @@ use weft_contracts::{
     CreateWebhook, ErrorCode, TestWebhook, UpdateWebhook, WebhookCreated, WebhookDeleted,
     WebhookDeliveryView, WebhookSecretRotated, WebhookTested, WebhookView,
 };
-use weft_domain::{WebhookDelivery, WebhookEndpoint, WebhookEndpointId, WebhookEventType};
+use weft_domain::{
+    WebhookDelivery, WebhookEndpoint, WebhookEndpointId, WebhookEventRefused, WebhookEventType,
+};
 
 use super::Team;
 use super::failure::Failure;
@@ -36,6 +38,12 @@ impl From<WebhooksError> for Failure {
             WebhooksError::Id(_) | WebhooksError::Store(_) => ErrorCode::Unavailable,
         };
         Self::new(code, error.to_string())
+    }
+}
+
+impl From<WebhookEventRefused> for Failure {
+    fn from(refused: WebhookEventRefused) -> Self {
+        Self::new(ErrorCode::InvalidInput, refused.to_string())
     }
 }
 
@@ -121,10 +129,10 @@ async fn test<S: Stores>(
 ) -> Result<Json<WebhookTested>, Failure> {
     let Json(input) = body?;
     let id = endpoint_id(&raw)?;
-    let event = test_event(input.event.as_deref())?;
-    let chosen = event.unwrap_or(WebhookEventType::DeploySucceeded);
-    let delivery = state.hooks().test(&team, &id, event).await?;
-    Ok(Json(WebhookTested { id: id.to_string(), delivery, event: chosen.as_str().to_owned() }))
+    let named = input.event.as_deref().map(str::trim).filter(|name| !name.is_empty());
+    let event = named.map(WebhookEventType::offered).transpose()?;
+    let (delivery, event) = state.hooks().test(&team, &id, event).await?;
+    Ok(Json(WebhookTested { id: id.to_string(), delivery, event: event.as_str().to_owned() }))
 }
 
 async fn deliveries<S: Stores>(
@@ -144,24 +152,10 @@ fn endpoint_id(raw: &str) -> Result<WebhookEndpointId, Failure> {
 
 fn named_events(names: &[String]) -> Result<Vec<WebhookEventType>, Failure> {
     if names.is_empty() {
-        return Err(Failure::new(ErrorCode::InvalidInput, format!("name at least one event: {}", known())));
+        let why = format!("name at least one event: {}", WebhookEventType::names());
+        return Err(Failure::new(ErrorCode::InvalidInput, why));
     }
-    names.iter().map(|name| WebhookEventType::parse(name.trim()).ok_or_else(|| unknown_event(name))).collect()
-}
-
-fn test_event(name: Option<&str>) -> Result<Option<WebhookEventType>, Failure> {
-    match name.map(str::trim).filter(|name| !name.is_empty()) {
-        None => Ok(None),
-        Some(name) => WebhookEventType::parse(name).map(Some).ok_or_else(|| unknown_event(name)),
-    }
-}
-
-fn unknown_event(name: &str) -> Failure {
-    Failure::new(ErrorCode::InvalidInput, format!("`{name}` is not a webhook event: {}", known()))
-}
-
-fn known() -> String {
-    WebhookEventType::ALL.iter().map(|event| event.as_str()).collect::<Vec<_>>().join(", ")
+    names.iter().map(|name| Ok(WebhookEventType::offered(name.trim())?)).collect()
 }
 
 fn view(endpoint: &WebhookEndpoint) -> WebhookView {

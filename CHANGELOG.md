@@ -183,7 +183,11 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - `weft webhooks test` is refused while 1,000 deliveries wait for that webhook. A webhook's address holds at most 2,048
   characters in its path and in its query, and no character a request cannot carry.
 - Turning a webhook off stays, though someone changes its events or address at the same time.
-- `server.hygiene_alert` and `backup.completed` are said not to be sent yet, in the CLI, the API and the dashboard.
+- `server.hygiene_alert` is sent when a server first needs attention, as Server Hygiene & Patch Status says it, and again
+  only after it was well. Until now it could be asked for and was never sent.
+- `backup.completed` is no longer offered to webhooks, since nothing makes a backup yet. A webhook that asked for it stays
+  as it is.
+- `weft webhooks test` sends an event the webhook asked for, where it always sent `deploy.succeeded`.
 
 ## 0.1.9 (2026-12-21)
 

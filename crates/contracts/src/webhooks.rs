@@ -107,7 +107,7 @@ pub struct UpdateWebhook {
     pub enabled: Option<String>,
 }
 
-/// Queue one event. Left out, the delivery is `deploy.succeeded`.
+/// Queue one event. Left out, it is the first the webhook asked for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema, Default)]
 #[serde(deny_unknown_fields)]
 pub struct TestWebhook {

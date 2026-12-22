@@ -24,8 +24,8 @@ pub enum WebhooksCommand {
         /// The HTTPS address to POST events to
         #[arg(long)]
         url: String,
-        /// An event type, repeated for each one: deploy.started, deploy.succeeded, deploy.failed, server.offline.
-        /// server.hygiene_alert and backup.completed can be named too, and are not sent yet
+        /// An event type, repeated for each one: deploy.started, deploy.succeeded, deploy.failed, server.offline,
+        /// server.hygiene_alert
         #[arg(long = "event", required = true)]
         event: Vec<String>,
     },
@@ -58,7 +58,7 @@ pub enum WebhooksCommand {
         /// The webhook's id, from `weft webhooks`
         id: String,
     },
-    /// Queue a test delivery. It is deploy.succeeded when --event is left out
+    /// Queue a test delivery. It is of the first event the webhook asked for when --event is left out
     Test {
         /// The webhook's id, from `weft webhooks`
         id: String,
@@ -174,6 +174,8 @@ fn line(view: &WebhookView) -> String {
 
 #[cfg(test)]
 mod tests {
+    use weft_domain::WebhookEventType;
+
     use super::*;
 
     fn view() -> WebhookView {
@@ -204,6 +206,17 @@ mod tests {
         let listed = text(&WebhooksDone::Listed(vec![view()]));
         assert!(listed.contains("https://hooks.example.com/weft"), "{listed}");
         assert!(!listed.contains("whsec_"), "{listed}");
+    }
+
+    #[test]
+    fn create_lists_every_event_a_webhook_may_ask_for_and_no_other() {
+        let command = WebhooksCommand::augment_subcommands(clap::Command::new("webhooks"));
+        let create = command.find_subcommand("create").unwrap();
+        let event = create.get_arguments().find(|arg| arg.get_id() == "event").unwrap();
+        let help = event.get_help().unwrap().to_string();
+        for event in WebhookEventType::ALL {
+            assert_eq!(help.contains(event.as_str()), WebhookEventType::OFFERED.contains(&event), "{help}");
+        }
     }
 
     #[test]

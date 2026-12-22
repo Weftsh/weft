@@ -27,7 +27,7 @@ pub(crate) const CREATE: Operation = Operation {
     path: "/v1/hooks",
     cli: &["webhooks", "create"],
     mcp_tool: "create_webhook",
-    summary: "Name an HTTPS address that receives Standard Webhooks when a deploy ends or a server goes offline. The signing secret is shown once, in this answer",
+    summary: "Name an HTTPS address that receives Standard Webhooks when a deploy starts or ends, or a server goes offline or needs attention. The signing secret is shown once, in this answer",
     inputs: &[
         Input {
             name: "url",
@@ -37,7 +37,7 @@ pub(crate) const CREATE: Operation = Operation {
         },
         Input {
             name: "events",
-            summary: "Event types, separated by commas: deploy.started, deploy.succeeded, deploy.failed, server.offline. server.hygiene_alert and backup.completed can be named too, and are not sent yet",
+            summary: "Event types, separated by commas: deploy.started, deploy.succeeded, deploy.failed, server.offline, server.hygiene_alert",
             required: true,
             flag: false,
         },
@@ -120,12 +120,12 @@ pub(crate) const TEST: Operation = Operation {
     path: "/v1/hooks/{id}/test",
     cli: &["webhooks", "test"],
     mcp_tool: "test_webhook",
-    summary: "Queue a test delivery to an outbound webhook. It is deploy.succeeded when no event is named",
+    summary: "Queue a test delivery to an outbound webhook. It is of the first event the webhook asked for when none is named",
     inputs: &[
         ID,
         Input {
             name: "event",
-            summary: "The event to send; deploy.succeeded when left out",
+            summary: "The event to send; the first the webhook asked for when left out",
             required: false,
             flag: false,
         },
@@ -143,3 +143,23 @@ pub(crate) const DELIVERIES: Operation = Operation {
     summary: "List an outbound webhook's recent deliveries, newest first: the event, whether it was sent, and the last error",
     inputs: &[ID],
 };
+
+#[cfg(test)]
+mod tests {
+    use weft_domain::WebhookEventType;
+
+    use super::*;
+
+    /// Two events were listed that nothing raised.
+    #[test]
+    fn lists_every_event_a_webhook_may_ask_for_and_no_other() {
+        let events = CREATE.inputs.iter().find(|input| input.name == "events").unwrap().summary;
+        for event in WebhookEventType::ALL {
+            assert_eq!(
+                events.contains(event.as_str()),
+                WebhookEventType::OFFERED.contains(&event),
+                "{event}"
+            );
+        }
+    }
+}

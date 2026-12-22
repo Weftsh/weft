@@ -176,8 +176,9 @@ where
         team: &weft_domain::TeamId,
         id: &WebhookEndpointId,
         event: Option<WebhookEventType>,
-    ) -> Result<i64, WebhooksError> {
-        let event = event.unwrap_or(WebhookEventType::DeploySucceeded);
+    ) -> Result<(i64, WebhookEventType), WebhooksError> {
+        let asked = self.endpoint(team, id).await?.events;
+        let event = event.or(asked.first().copied()).unwrap_or(WebhookEventType::DeploySucceeded);
         let msg_id = self.ids.next("msg");
         if !msg_id_fits(&msg_id) {
             return Err(WebhooksError::Id(format!("`{msg_id}` cannot be a webhook id")));
@@ -186,7 +187,7 @@ where
         let payload = event_payload(event, at, r#"{"test":true}"#);
         let message = WebhookMessage { event, msg_id: &msg_id, payload: &payload, due: at };
         match self.store.enqueue(team, id, &message, MOST_WEBHOOK_DELIVERIES_WAITING).await? {
-            WebhookQueued::Queued(delivery) => Ok(delivery),
+            WebhookQueued::Queued(delivery) => Ok((delivery, event)),
             WebhookQueued::Full => Err(WebhooksError::Full),
             WebhookQueued::Gone => Err(WebhooksError::Missing(id.clone())),
             WebhookQueued::Already => Err(WebhooksError::Id(format!("`{msg_id}` was used before"))),

@@ -5,8 +5,8 @@
 //! and `deploy.failed` are queued by `deploy_ended`, wherever a deploy ends: its build reported or past its time
 //! limit (`http::agent`), its variables not opening or its prebuild failed as it is claimed, and its server quiet on
 //! every attempt, as whoever looks next finds (a claim, a run being read, this loop). `server.offline` is queued by
-//! `servers_offline`, from what the store holds, after each look at the servers and each failover that told a team. A
-//! rebuild and a run queue nothing. An event is queued once for each endpoint however often it is told (decision 0236).
+//! `servers_offline`, from what the store holds, after each look at the servers and each failover that told a team, and
+//! `server.hygiene_alert` as a server's report is kept (`http::hygiene`). A rebuild and a run queue nothing. An event is queued once for each endpoint however often it is told (decision 0236).
 
 use std::future::Future;
 use std::pin::Pin;
@@ -16,7 +16,9 @@ use std::time::Duration;
 use weft_adapter_crypto::StandardWebhooks;
 use weft_adapter_fetch::HttpWebhooks;
 use weft_application::{DeliveryPass, Ended, Webhooks, WebhooksError};
-use weft_domain::{JobId, Project, Revision, RevisionStatus, ServerId, TeamId, Timestamp, WebhookEventType};
+use weft_domain::{
+    HYGIENE_FRESH_MS, JobId, Project, Revision, RevisionStatus, ServerId, TeamId, Timestamp, WebhookEventType,
+};
 use weft_ports::{
     Clock, Ids, JobQueue, ProjectStore, Sealer, ServerStore, WebhookPostError, WebhookPoster, WebhookSigner,
 };
@@ -189,6 +191,22 @@ pub(crate) async fn servers_offline<S: Stores>(state: &AppState<S>, told: &[Serv
     }
 }
 
+/// `server.hygiene_alert` for `server`, which its last report left needing attention, and has since `since`. Asked with
+/// every such report while that is recent, so one whose event was lost on the way is made up for by the next: a turn has
+/// one id, and is queued once. Version drift is no part of it: moving the agent to a new release is Weft's own to do.
+pub(crate) async fn server_needs_attention<S: Stores>(
+    state: &AppState<S>,
+    team: &TeamId,
+    server: &ServerId,
+    since: Timestamp,
+) {
+    if state.clock.now().since(since) <= Duration::from_millis(HYGIENE_FRESH_MS) {
+        let data = serde_json::json!({ "server": server.as_str() }).to_string();
+        let about = format!("{server}_{}", since.as_millis());
+        note(state, team, WebhookEventType::ServerHygieneAlert, &about, &data).await;
+    }
+}
+
 /// `deploy.started` for a deploy of `project` just handed to a server.
 pub(crate) async fn deploy_started<S: Stores>(
     state: &AppState<S>,
@@ -269,16 +287,6 @@ fn said(pass: &DeliveryPass) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Two events were offered that nothing raises: whoever subscribed to them alone heard nothing, and was not told.
-    #[test]
-    fn every_event_a_webhook_may_name_is_raised_here_or_said_not_to_be_sent_yet() {
-        let raised = include_str!("hooks.rs");
-        for event in WebhookEventType::ALL {
-            let here = raised.contains(&format!("WebhookEventType::{event:?}"));
-            assert_eq!(here, !WebhookEventType::NOT_SENT_YET.contains(&event), "{event}");
-        }
-    }
 
     #[test]
     fn says_nothing_of_a_pass_that_did_nothing() {

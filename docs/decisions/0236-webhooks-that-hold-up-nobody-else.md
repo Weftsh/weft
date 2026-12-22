@@ -41,8 +41,16 @@ arrive though the control plane is told of it twice, or by some way other than a
   with a character no request can carry. A refusal never repeats a username or password.
 - **A name that was not found reads as one found at a private address.** A delivery's error is the team's to read, and
   the names on the control plane's own network are not.
-- **An event nothing raises is said not to be sent yet**: `server.hygiene_alert` and `backup.completed` can be named, and
-  tested with, and the CLI, the API and the dashboard say so beside them.
+- **A server that comes to need attention is told once a turn.** `server.hygiene_alert` goes to the server's own team at
+  the first report whose standing is `attention` (decision 0212), and again only after one that was `ok`: a report that
+  could not read a check ends no turn. The store keeps since when the server has needed attention, in the report's own
+  row, and the turn's id is made of it, so each later report asks again for two hours and queues nothing twice. Version
+  drift, which the control plane adds as it lists servers, begins no turn: every release would, and moving the agent is
+  Weft's own to do. A server that needs attention as this release arrives is told once, by its next report.
+- **An event nothing raises is not offered.** `backup.completed` is refused where a webhook is made, changed or tested,
+  with the events it may ask for, and is in no list a person or an agent picks from. A webhook that asked for it before
+  is read, listed and changed as any other. It is offered again with whatever first makes a backup.
+- **A test sends an event the webhook asked for**: the first of them, unless one is named.
 
 ## What is left
 
@@ -63,4 +71,6 @@ arrive though the control plane is told of it twice, or by some way other than a
 - On Postgres, many connections at once and rows another release wrote (`tests_webhooks.rs`).
 - Each way a deploy ends, a server failed over, and an outage told with its event not queued, through the agents' own
   calls and the loops' own passes (`hooks_events_tests.rs`).
-- A test reads which events the control plane raises and holds the list of those not sent yet to it.
+- Every event a webhook may ask for is named in a test beside the place that raises it, and one offered with no such
+  place, or raised and not offered, fails it (`hooks_events_tests.rs`). The contract's words and the CLI's are held to the
+  same list by tests of theirs, and the dashboard's is generated from it (`WEBHOOK_EVENTS` in `web/sdk`).

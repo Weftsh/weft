@@ -14,7 +14,7 @@
 
 use std::fmt::Write as _;
 
-use weft_domain::CloudKind;
+use weft_domain::{CloudKind, WebhookEventType};
 
 use crate::OPERATIONS;
 use crate::operations::{Guard, Input, Operation};
@@ -173,6 +173,12 @@ pub fn webhook_operations_typescript() -> String {
          // `WEFT_WRITE=1 cargo nextest run -p weft-contracts typescript` (a test fails until you do).\n\n\
          import type { Method, OperationSpec } from \"./operations.ts\";\n\n",
     );
+    out.push_str("/** The events a webhook may ask for (`WebhookEventType::OFFERED`). */\n");
+    out.push_str("export const WEBHOOK_EVENTS = [\n");
+    for event in WebhookEventType::OFFERED {
+        let _ = writeln!(out, "  {},", quoted(event.as_str()));
+    }
+    out.push_str("] as const;\n\n");
     out.push_str("/** What each webhook operation takes. */\n");
     out.push_str("export interface WebhookInputs {\n");
     for op in OPERATIONS.iter().filter(|op| webhooks(op)) {

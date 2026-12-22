@@ -17,9 +17,34 @@ fn unsigned(value: i64) -> u64 {
     u64::try_from(value).unwrap_or(0)
 }
 
+/// Since when a kept report says its server has needed attention. One another release wrote, that says nothing of it or
+/// does not read, says none: the next that finds something is then the first.
+fn attention_since(body: &str) -> Option<Timestamp> {
+    serde_json::from_str::<HygieneBody>(body).ok()?.attention_since
+}
+
 impl HygieneStore for PgStores {
-    async fn record(&self, team: &TeamId, said: ServerHygiene) -> Result<(), HygieneStoreError> {
-        let body = serde_json::to_string(&HygieneBody::from(&said)).map_err(unavailable)?;
+    async fn record(
+        &self,
+        team: &TeamId,
+        said: ServerHygiene,
+    ) -> Result<Option<Timestamp>, HygieneStoreError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        // What was kept and what is kept now are one step: two reports at once would each find the server well before.
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('server_hygiene:' || $1, 0))")
+            .bind(said.server.as_str())
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+        let before: Option<(String,)> =
+            sqlx::query_as("SELECT body FROM server_hygiene WHERE team = $1 AND server = $2")
+                .bind(team.as_str())
+                .bind(said.server.as_str())
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(unavailable)?;
+        let since = said.attention_since(before.and_then(|(body,)| attention_since(&body)));
+        let body = HygieneBody { attention_since: since, ..HygieneBody::from(&said) };
         let kept: Option<(String,)> = sqlx::query_as(
             "INSERT INTO server_hygiene (server, team, at, body) VALUES ($1, $2, $3, $4) \
              ON CONFLICT (server) DO UPDATE SET at = EXCLUDED.at, body = EXCLUDED.body \
@@ -28,12 +53,12 @@ impl HygieneStore for PgStores {
         .bind(said.server.as_str())
         .bind(team.as_str())
         .bind(signed(said.at.as_millis()))
-        .bind(body)
-        .fetch_optional(&self.pool)
+        .bind(serde_json::to_string(&body).map_err(unavailable)?)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(unavailable)?;
-        let _ = kept;
-        Ok(())
+        tx.commit().await.map_err(unavailable)?;
+        Ok(since.filter(|_| kept.is_some()))
     }
 
     async fn read(&self, team: &TeamId, since: Timestamp) -> Result<Vec<ServerHygiene>, HygieneStoreError> {
