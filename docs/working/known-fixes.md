@@ -569,3 +569,7 @@ A new one goes at the end, under 600 characters; what takes more goes to `docs/s
 - A scenario's step that stands in for a timer waited out the servers' held claims (20 s) and met its time limit on GitHub's
   runner: it changed what they wait for and told nobody. Such a step announces what it did, as the timer does
   (`state.changes.announce`). Told at once, `moves.feature` then failed every time, on a fault the wait had hidden.
+- `main` went red on a step with a ten-second limit ("the server runs no process of prj_1", run 51108941929) that nothing
+  near it had changed: the scenarios' run had grown to 200 s on the runner and 7.8 GB, and starting a process costs what
+  its parent holds. Every copy of the control plane's `AppState` copied all it held; it is one pointer now. The run fails
+  if it ends holding 2 GB. To see what fills such a process, count the text in its heap (`/proc/<pid>/maps`, then `mem`).
