@@ -11,6 +11,7 @@ mod answer;
 mod authority;
 mod client;
 mod resolver;
+mod seldom;
 mod serve;
 
 use std::collections::BTreeSet;
@@ -19,12 +20,12 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, PoisonError, RwLock};
 
 use weft_domain::{Challenges, Zone, is_challenge_name, is_challenge_value};
-use weft_ports::{Dns, DnsError};
+use weft_ports::{Allowance, Dns, DnsError, DnsListing};
 
 pub use authority::{Authority, AuthorityError};
 pub use client::{Answered, ask, ask_txt};
 pub use resolver::StubResolver;
-pub use serve::Serving;
+pub use serve::{Answers, Serving};
 
 use answer::{Snapshot, Transport};
 
@@ -54,6 +55,12 @@ impl NameServer {
             serial: AtomicU32::new(1),
         };
         Self { inner: Arc::new(inner) }
+    }
+
+    /// What goes back to whoever a datagram holding `request` says it is from, or nothing. The name server's fuzz
+    /// target holds it: anyone may write another's address there, so no query gets back more than it should.
+    pub fn answer_datagram(&self, request: &[u8]) -> Option<Vec<u8>> {
+        self.answer(request, Transport::Udp)
     }
 
     fn answer(&self, request: &[u8], transport: Transport) -> Option<Vec<u8>> {
@@ -86,8 +93,13 @@ impl NameServer {
 }
 
 impl Dns for NameServer {
-    async fn published(&self) -> Result<Zone, DnsError> {
-        Ok(self.inner.zone.read().unwrap_or_else(PoisonError::into_inner).clone())
+    /// Its own, asked of nobody.
+    const ALLOWANCE: Option<Allowance> = None;
+
+    async fn listed(&self) -> Result<DnsListing, DnsError> {
+        let names = self.inner.zone.read().unwrap_or_else(PoisonError::into_inner).clone();
+        let challenges = self.inner.challenges.read().unwrap_or_else(PoisonError::into_inner).clone();
+        Ok(DnsListing { names, challenges, calls: 0 })
     }
 
     /// Refuses a name outside the domains it answers for: it would never be asked for one.
@@ -108,10 +120,6 @@ impl Dns for NameServer {
             self.inner.serial.fetch_add(1, Ordering::SeqCst);
         }
         Ok(())
-    }
-
-    async fn challenges(&self) -> Result<Challenges, DnsError> {
-        Ok(self.inner.challenges.read().unwrap_or_else(PoisonError::into_inner).clone())
     }
 
     async fn add_challenge(&self, name: &str, value: &str) -> Result<(), DnsError> {

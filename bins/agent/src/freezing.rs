@@ -34,6 +34,8 @@ impl Apps {
         if self.is_stopped(project, revision) {
             return Ok(());
         }
+        // Not told what runs, it freezes nothing: an app recorded frozen that ran on would be neither served nor stopped.
+        let processes = self.runtime.processes().map_err(|e| e.to_string())?;
         let to_snapshot = self.to_snapshot(project, revision);
         for id in &to_snapshot {
             self.forget_snapshot(id)?;
@@ -41,7 +43,7 @@ impl Apps {
         self.frozen.change(|apps| {
             apps.insert(app.to_owned());
         })?;
-        for (id, status) in self.runtime.processes() {
+        for (id, status) in processes {
             if !split_id(&id).is_some_and(|(p, r, _)| p == project && r == revision) {
                 continue;
             }
@@ -104,10 +106,11 @@ impl Apps {
     fn start_frozen(&self, app: &str, project: &str, revision: &str) -> Result<(), String> {
         let spec =
             self.spec(project, revision).ok_or_else(|| format!("{app} was not built on this server"))?;
+        // Not told what runs, it starts them all: the freeze stopped each, and one still running is replaced.
         let running: BTreeSet<String> = self
-            .runtime
-            .processes()
+            .listed()
             .into_iter()
+            .flatten()
             .filter(|(_, status)| *status == ProcessStatus::Running)
             .map(|(id, _)| id)
             .collect();
@@ -155,7 +158,7 @@ impl Apps {
     }
 
     /// Writes a line of the agent's own into `<project>/<revision>`'s logs.
-    pub(super) fn note(&self, project: &str, revision: &str, process: &str, text: String) {
+    pub(crate) fn note(&self, project: &str, revision: &str, process: &str, text: String) {
         let line = AgentLogLine {
             project: project.to_owned(),
             revision: revision.to_owned(),

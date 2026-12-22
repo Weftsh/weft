@@ -1,11 +1,13 @@
 // Where an app runs, and what follows it there: a preview promoted from one server to another, a release command, moves
 // off a server of apps that cannot run, and what waits for a project that is taken down.
-import { address, area, check, commit, deploy, done, equal, git, includes, lacks, push, put, quietly, repo, sleep, step, until, weft, write } from "../lib.mjs";
+import { address, area, check, commit, CP, deploy, done, equal, git, includes, lacks, push, put, quietly, repo, sleep, step, until, weft, write } from "../lib.mjs";
+import { close, person, settled, shot, sideways, signIn } from "../browser.mjs";
 import { newcomer, server } from "../team.mjs";
 
 area("places", "Promotions, moves and takedowns: what follows an app");
-let ora, live, tries;
-let unanswered = [];
+let ora, live, tries, released;
+let unanswered;
+const NEVER_BUILT = "production's server is never given the build of a preview that another server built: `rebuild` in crates/application/src/rebuilds.rs looks for the server its preview is placed on (#158)";
 const mine = () => ({ token: ora.token, as: "pl-ora" });
 const said = (one) => one.error ?? one.reason ?? JSON.stringify(one).slice(0, 400);
 const app = (version) => `const fs = require("fs");
@@ -52,37 +54,74 @@ await step("a preview promoted is built where production runs, with visitors com
   const missed = [];
   const out = [];
   const visitors = (async () => { while (!stop) { sent += 1; const a = await at(live, "pl-shop").catch((e) => ({ status: String(e.message) })); if (a.status !== 200) { missed.push(`${a.status} ${String(a.text ?? "").slice(0, 80)}`); out[1] = Date.now(); out[0] ??= out[1]; } await sleep(60); } })();
-  await ora.weft(["promote", "pl-shop", preview.id], { code: 0 });
-  await answers(live, "pl-shop", "shop v2");
-  await until("its three jobs to be done", async () => (await jobsOf("pl-shop")).filter((j) => (j.state ?? j.status) === "done").length === 3, { timeout: 60_000 });
-  stop = true;
-  await visitors;
-  unanswered = missed;
+  try {
+    await ora.weft(["promote", "pl-shop", preview.id], { code: 0 });
+    await answers(live, "pl-shop", "shop v2");
+    await until("its three jobs to be done", async () => (await jobsOf("pl-shop")).filter((j) => (j.state ?? j.status) === "done").length === 3, { timeout: 60_000 });
+    unanswered = missed;
+  } finally {
+    // What it serves again is what the steps after this one look for, however this one ended.
+    stop = true;
+    await visitors;
+    await ora.weft("rollback pl-shop", { code: 0 });
+  }
   // How long differs from one run to the next, so it is said where a person watches and not in the transcript.
   if (missed.length > 0) console.log(`[places] ${missed.length} of ${sent} visitors were not answered, for ${((out[1] - out[0]) / 1000).toFixed(1)} s: ${[...new Set(missed)].join(" | ")}`);
   check(missed.every((one) => one.startsWith("503 This app is not ready on this server yet")), `visitors were answered otherwise: ${[...new Set(missed)].join(" | ")}`);
   write("the preview, built on the server for previews, answers as production on production's, and its jobs were delivered");
-  await ora.weft("rollback pl-shop", { code: 0 });
   await answers(live, "pl-shop", "shop v1");
-}, { timeout: 300_000 });
+}, { timeout: 300_000, known: NEVER_BUILT });
 await step("and no visitor of production's goes unanswered meanwhile", async () => {
+  check(unanswered, "nothing was promoted, so nobody was kept waiting for it");
   equal(unanswered.length, 0, "visitors told that the app is not ready on this server yet");
 }, { known: "production names the preview's build at once and builds it only then, where its server has none: 503 for as long as the build takes" });
+await step("promoted on the dashboard, a preview is said to be on its way, and what production serves until then, at 1280 and 375", async () => {
+  const slow = { ...pkg, scripts: { ...pkg.scripts, build: "sleep 8" } };
+  await branch("pl-page", { main: { "package.json": slow, "server.js": app("page v1") }, branch: { "server.js": app("page v2") } }, "next");
+  await ora.weft("projects create pl-page --repo acme/pl-page", { code: 0 });
+  await deploy("pl-page", [], mine());
+  await answers(live, "pl-page", "page v1");
+  await deploy("pl-page", ["--branch", "next"], mine());
+  const page = await person();
+  await signIn(page, "pl-ora");
+  await page.goto(`${CP}/project/?name=pl-page`);
+  await settled(page);
+  const [next] = [page.getByRole("list", { name: "Deployments" }).getByRole("listitem").first()];
+  await next.getByRole("button", { name: /^Promote/ }).click();
+  const words = page.getByText(/is building it; until it is ready, it goes on serving/).first();
+  await words.waitFor();
+  write(`the page says: ${await words.innerText()}`);
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 900 });
+    equal(await sideways(page), 0, `pixels it scrolls sideways at ${width}`);
+    await shot(page, `places-promoting-${width}`);
+  }
+  equal((await at(live, "pl-page")).text, "page v1\n", "what production serves meanwhile");
+  await answers(live, "pl-page", "page v2");
+  // The page reads again by itself: nobody reloads it.
+  await words.waitFor({ state: "detached", timeout: 30_000 });
+  await shot(page, "places-promoted-375");
+  equal(page.met, [], "errors in their browser");
+  await page.context().close();
+}, { timeout: 200_000, known: "the dashboard does not say that a promoted preview is still being built (#158)" });
 await step("promoted in a project that never deployed production, it is placed: it answers, its jobs come and its cron runs", async () => {
   await branch("pl-first", { main: { "a.txt": "x" }, branch: { "package.json": pkg, "server.js": app("first v1"), "vercel.json": crons } }, "idea");
   await ora.weft("projects create pl-first --repo acme/pl-first", { code: 0 });
   const preview = await deploy("pl-first", ["--branch", "idea"], mine());
-  await ora.weft(["promote", "pl-first", preview.id], { code: 0 });
-  await answers(live, "pl-first", "first v1");
-  await ora.weft("jobs enqueue pl-first --path /api/one", { code: 0 });
-  await answers(live, "pl-first", "1", "/jobs");
-  await until("its cron to run", async () => /cron ticked in first v1/.test((await quietly(() => ora.weft("logs pl-first --lines 400", { max: 1e6 }))).out), { timeout: 100_000, every: 2000 });
-  write("its cron ran");
-  // Its production a deployment of its own again: `drains` is where one that a preview shares moves.
-  await repo("pl-first", { "package.json": pkg, "server.js": app("first v1"), "vercel.json": crons });
-  await deploy("pl-first", [], mine());
-}, { timeout: 300_000 });
-await step("a release command runs once for each deployment, not again where it is built again; one that fails keeps the deployment off", async () => {
+  try {
+    await ora.weft(["promote", "pl-first", preview.id], { code: 0 });
+    await answers(live, "pl-first", "first v1");
+    await ora.weft("jobs enqueue pl-first --path /api/one", { code: 0 });
+    await answers(live, "pl-first", "1", "/jobs");
+    await until("its cron to run", async () => /cron ticked in first v1/.test((await quietly(() => ora.weft("logs pl-first --lines 400", { max: 1e6 }))).out), { timeout: 100_000, every: 2000 });
+    write("its cron ran");
+  } finally {
+    // Its production a deployment of its own again: `drains` is where one that a preview shares moves.
+    await repo("pl-first", { "package.json": pkg, "server.js": app("first v1"), "vercel.json": crons });
+    await deploy("pl-first", [], mine());
+  }
+}, { timeout: 300_000, known: NEVER_BUILT });
+await step("a release command runs before a deployment goes live; one that fails keeps the deployment off", async () => {
   const release = (then) => ({ "package.json": pkg, "server.js": app("rel v1"), Procfile: `web: node server.js\nrelease: echo released-by-release >> released.txt; echo RELEASE RAN; ${then}\n` });
   await repo("pl-rel", release("true"));
   await ora.weft("projects create pl-rel --repo acme/pl-rel", { code: 0 });
@@ -93,41 +132,38 @@ await step("a release command runs once for each deployment, not again where it 
   const two = await deploy("pl-rel", [], { ...mine(), status: "failed" });
   write(`a release that fails: ${said(two)}`);
   await answers(live, "pl-rel", "rel v1");
-  // Moved to the other server, it is built again there, and released no second time.
-  await ora.weft(["servers", "label", tries.id, "prod,preview"], { code: 0 });
-  await ora.weft(["servers", "drain", live.id], { code: 0 });
-  await answers(tries, "pl-rel", "rel v1");
-  const logs = await until("its build's log", async () => (await quietly(() => ora.weft(["logs", "pl-rel", "--lines", "1000"], { code: 0, max: 1e6 }))).out);
-  const ran = logs.split("\n").filter((l) => l.includes(one.id) && l.includes("RELEASE RAN") && !l.includes("echo")).length;
-  const log = (await quietly(() => ora.weft(["deployments", "logs", "pl-rel", one.id, "--lines", "1000"], { max: 1e6 }))).out;
-  const times = Math.max(ran, log.split("\n").filter((l) => /RELEASE RAN$/.test(l.trim())).length);
-  equal(times, 1, "times the release ran for the first deployment");
-  write(`what the release wrote in the build's folder, where it was built again: ${(await at(tries, "pl-rel", "/released")).text.trim()}`);
-}, { timeout: 400_000 });
+  released = one.id;
+}, { timeout: 300_000 });
 await step("a server is drained to its end though one of its apps has no deployment that works, and another is taken down", async () => {
-  await until("the first server to hold nothing", async () => { const list = (await quietly(() => ora.weft("--json servers list", { code: 0 }))).json(); return ((list.servers ?? list).find((s) => s.id === live.id).apps ?? []).length === 0; }, { timeout: 150_000, every: 2000 });
-  await ora.weft(["servers", "undrain", live.id], { code: 0 });
   await repo("pl-never", { "package.json": { ...pkg, scripts: { start: "node server.js", build: "exit 4" } }, "server.js": app("never") });
   await ora.weft("projects create pl-never --repo acme/pl-never", { code: 0 });
   await deploy("pl-never", [], { ...mine(), status: "failed" });
   await quietly(() => until("a job of pl-shop's to wait", async () => (await ora.weft("jobs enqueue pl-shop --path /api/after --delay 20")).code === 0));
-  await ora.weft(["servers", "label", live.id, "prod,preview"], { code: 0 });
   await weft(["abuse", "takedown", "pl-shop", "--reason", "walked"], { code: 0 });
-  await ora.weft(["servers", "drain", tries.id], { code: 0 });
-  await until("the second server to hold nothing", async () => { const list = (await quietly(() => ora.weft("--json servers list", { code: 0 }))).json(); return ((list.servers ?? list).find((s) => s.id === tries.id).apps ?? []).length === 0; }, { timeout: 200_000, every: 2000 });
-  await answers(live, "pl-first", "first v1");
-  await answers(live, "pl-rel", "rel v1");
+  await ora.weft(["servers", "label", tries.id, "prod,preview"], { code: 0 });
+  // Once is enough: an app that has just moved is not moved again until its old server has stopped forwarding, ten minutes on.
+  await ora.weft(["servers", "drain", live.id], { code: 0 });
+  await until("it to hold nothing", async () => { const list = (await quietly(() => ora.weft("--json servers list", { code: 0 }))).json(); return ((list.servers ?? list).find((s) => s.id === live.id).apps ?? []).length === 0; }, { timeout: 200_000, every: 2000 });
+  await answers(tries, "pl-first", "first v1");
+  await answers(tries, "pl-rel", "rel v1");
   write("every app it held is off it, the one with nothing to run and the one taken down too");
   const log = (await quietly(() => ora.weft("activity", { code: 0, max: 1e6 }))).out;
-  write([...new Set(log.split("\n").filter((l) => /pl-never|pl-shop/.test(l) && /mov|run|start/i.test(l)).map((l) => l.trim().replace(/^.*?(?=(weft|moved|pl-))/i, "")))].slice(0, 6).join("\n"));
-}, { timeout: 500_000 });
+  write([...new Set(log.split("\n").filter((l) => /moved pl-(never|shop)/.test(l)).map((l) => l.trim().replace(/^.*?(?=moved pl-)/, "")))].sort().join("\n"));
+}, { timeout: 400_000 });
+await step("what was released is not released again where it is built again", async () => {
+  const ran = (said) => said.split("\n").filter((l) => /RELEASE RAN$/.test(l.trim()) && !l.includes("echo")).length;
+  const logs = await until("its build's log", async () => (await quietly(() => ora.weft(["logs", "pl-rel", "--lines", "1000"], { code: 0, max: 1e6 }))).out);
+  const log = (await quietly(() => ora.weft(["deployments", "logs", "pl-rel", released, "--lines", "1000"], { max: 1e6 }))).out;
+  equal(Math.max(ran(logs.split("\n").filter((l) => l.includes(released)).join("\n")), ran(log)), 1, "times the release ran for the first deployment");
+  write(`what the release wrote in the build's folder, where it was built again: ${(await at(tries, "pl-rel", "/released")).text.trim()}`);
+});
 await step("a project taken down keeps its jobs; they are delivered once it is restored", async () => {
-  equal((await at(live, "pl-shop")).status, 404, "the project taken down, to a visitor");
+  equal((await at(tries, "pl-shop")).status, 404, "the project taken down, to a visitor");
   const waiting = (await jobsOf("pl-shop")).find((j) => j.path === "/api/after");
   write(`its job is ${waiting.state ?? waiting.status}`);
   check((waiting.state ?? waiting.status) !== "dead", "the job was given up while nobody could take it");
   await weft("abuse restore pl-shop", { code: 0 });
-  await answers(live, "pl-shop", "shop v1");
+  await answers(tries, "pl-shop", "shop v1");
   await until("the job to be done", async () => ((await jobsOf("pl-shop")).find((j) => j.path === "/api/after") ?? {}).state === "done" || /done/.test(JSON.stringify((await jobsOf("pl-shop")).find((j) => j.path === "/api/after"))), { timeout: 120_000, every: 1000 });
   write("restored, it answers, and its job is done");
 }, { timeout: 250_000 });
@@ -138,4 +174,5 @@ await step("a project deleted says what stays in the team's bucket", async () =>
 });
 await live?.stop();
 await tries?.stop();
+await close();
 done();

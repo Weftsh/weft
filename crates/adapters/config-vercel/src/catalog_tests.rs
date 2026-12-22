@@ -99,16 +99,21 @@ fn catalog_fatal_services_stops_the_deploy() {
 }
 
 #[test]
-fn catalog_nested_function_memory_is_mapped_and_unknown_is_unsupported() {
+fn catalog_nested_function_keys_are_mapped_and_unknown_is_unsupported() {
     let catalog = catalog();
-    let memory_msg = catalog["nested"]["functions"]["mapped"]["memory"]["message"].as_str().unwrap();
-    let spec =
-        load_doc(r#"{"functions":{"api/*.js":{"maxDuration":10,"memory":1024,"runtime":"edge"}}}"#).unwrap();
-    assert!(
-        spec.warnings.iter().any(|w| w.key == "functions.api/*.js.memory" && w.message == memory_msg),
-        "{:?}",
-        spec.warnings
-    );
+    let mapped = catalog["nested"]["functions"]["mapped"].as_object().unwrap();
+    let spec = load_doc(
+        r#"{"functions":{"api/*.js":{"maxDuration":10,"memory":1024,"maxBodySize":50,"runtime":"edge"}}}"#,
+    )
+    .unwrap();
+    for (name, said) in mapped {
+        let key = format!("functions.api/*.js.{name}");
+        assert!(
+            spec.warnings.iter().any(|w| w.key == key && w.message == said["message"].as_str().unwrap()),
+            "{key}: {:?}",
+            spec.warnings
+        );
+    }
     assert!(
         spec.warnings
             .iter()

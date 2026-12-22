@@ -1,5 +1,5 @@
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use weft_contracts::smoke_grant_holds;
 use weft_ports::{CommandError, CommandOutcome, ImageBuild, ImageBuildError};
@@ -110,7 +110,15 @@ fn take_from(
     host: &str,
 ) -> Result<ScreenshotToken, String> {
     let camera = Camera { data_dir: data.path(), image: "chrome:1", router, images, runner: chrome };
-    camera.take(host, &RevisionId::parse("rev_1").unwrap(), KEY, Timestamp::from_millis(NOW_MS))
+    camera.take(host, &RevisionId::parse("rev_1").unwrap(), KEY, || Timestamp::from_millis(NOW_MS))
+}
+
+/// Whether the grant in the address Chrome was sent to is good at a second of the clock.
+fn grant_holds(ran: &Ran, at: u64) -> bool {
+    let (_, grant) = ran.command.trim_end_matches('\'').rsplit_once("weft-smoke=").unwrap();
+    smoke_grant_holds(grant, HOST, at, |message, tag| {
+        HmacSha256::derived_from(KEY, SMOKE_GRANT_PURPOSE).verify(message, tag)
+    })
 }
 
 #[test]
@@ -152,6 +160,33 @@ fn draws_the_front_page_in_chrome_from_its_own_image_past_sign_in() {
     let second = take(&data, Some(&images), &chrome).unwrap();
     assert_ne!(second, token, "a new name each time");
     assert_eq!(images.built.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_grant_is_good_from_when_chrome_starts_however_long_its_image_took_to_fetch() {
+    /// An image that takes five minutes of the clock to fetch, as the first one on a server may.
+    struct Slow<'a>(Images, &'a AtomicU64);
+    impl ImageBuilder for Slow<'_> {
+        fn build(&self, build: &ImageBuild<'_>) -> Result<ImageConfig, ImageBuildError> {
+            self.1.fetch_add(300_000, Ordering::SeqCst);
+            self.0.build(build)
+        }
+    }
+    let (data, clock) = (TempDir::new("agent-screenshot-slow"), AtomicU64::new(NOW_MS));
+    let (images, chrome) = (Slow(Images::chromedp(), &clock), Chrome::drawing(draws_the_page));
+    let camera = Camera {
+        data_dir: data.path(),
+        image: "chrome:1",
+        router: "http://127.0.0.1:8080",
+        images: Some(&images),
+        runner: &chrome,
+    };
+    let now = || Timestamp::from_millis(clock.load(Ordering::SeqCst));
+    camera.take(HOST, &RevisionId::parse("rev_1").unwrap(), KEY, now).unwrap();
+    let (ran, starts) = (chrome.last(), NOW_MS / 1_000 + 300);
+    assert!(grant_holds(&ran, starts), "as Chrome starts");
+    assert!(grant_holds(&ran, starts + SHOT_LIMIT.as_secs()), "for as long as Chrome is given");
+    assert!(!grant_holds(&ran, starts + 121), "and no longer than any grant");
 }
 
 #[test]

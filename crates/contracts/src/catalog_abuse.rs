@@ -4,7 +4,13 @@
 use crate::effect::Effect;
 use crate::operations::{Guard, Input, Method, Operation};
 
-const PROJECT: Input = Input { name: "project", summary: "The project's name", required: true, flag: false };
+const PROJECT: Input = Input {
+    name: "project",
+    summary: "The project: its address, its team and name (`team_acme/shop`), its id, or its name while one team \
+              alone has it",
+    required: true,
+    flag: false,
+};
 
 pub(crate) const LIST: Operation = Operation {
     id: "abuse.list",

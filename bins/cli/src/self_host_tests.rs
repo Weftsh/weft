@@ -50,7 +50,10 @@ fn writes_the_secret_keys_for_root_alone_and_never_on_a_command_line() {
     let writing = &writing[..in_self_host(writing, "\n}\n")];
     assert!(in_self_host(writing, "umask 077") < in_self_host(writing, "echo \"WEFT_SECRET_KEY=$key\""));
     assert!(writing.contains("mv \"$env_file.new\" \"$env_file\""), "put in place whole");
-    for line in script.lines().filter(|l| ["$key", "$new", "$before", "$next"].iter().any(|v| l.contains(v)))
+    // From here on `$key` is a secret one; before, it is Weft's public release key (`release_key`).
+    let secret = from(&script, "write_secret_keys() {");
+    assert!(secret.contains("rotate_secret_key() {") && !secret.contains("release_key"));
+    for line in secret.lines().filter(|l| ["$key", "$new", "$before", "$next"].iter().any(|v| l.contains(v)))
     {
         let line = line.trim();
         let kept = line.starts_with("echo \"WEFT_SECRET_KEY=$key\"")
@@ -100,4 +103,42 @@ fn rewrites_the_secret_keys_and_keeps_every_other_setting_where_it_was() {
         write("new", ""),
         "# Weft's control plane\nWEFT_TOKEN=t\nWEFT_SECRET_KEY=new\nWEFT_LISTEN=0.0.0.0:4700\n# a line of my own\nMY_NOTE=kept\n"
     );
+}
+
+/// Runs self-host's own install of its server's agent, the control plane and the install script stood in for: what the
+/// install script is told of where the internet reaches the server, `address` being the operator's `WEFT_ADDRESS`.
+fn told_the_install(address: Option<&str>) -> String {
+    let script = script();
+    let function = |name: &str| {
+        let found = from(&script, name);
+        &found[..in_self_host(found, "\n}\n") + 3]
+    };
+    let dir = TempDir::new("self-host-told");
+    std::fs::write(dir.path().join("server"), "srv_1\n").unwrap();
+    let body = format!(
+        "set -euo pipefail\n{}{}api=http://127.0.0.1:1 token=t address=10.0.0.5\nsay() {{ :; }}\nfail() {{ exit 1; }}\n\
+         cli() {{ echo '[{{\"id\":\"srv_1\",\"status\":\"online\"}}]'; }}\n\
+         weft() {{ echo 'echo \"$WEFT_PUBLIC_ADDRESS\"'; }}\ninstall_this_server\n",
+        function("told_address() {"),
+        function("install_this_server() {").replace("/etc/weft", dir.path().to_str().unwrap()),
+    );
+    let mut bash = Command::new("bash");
+    bash.arg("-c").arg(body).env_remove("WEFT_ADDRESS").env_remove("WEFT_PUBLIC_ADDRESS");
+    if let Some(address) = address {
+        bash.env("WEFT_ADDRESS", address);
+    }
+    let out = bash.output().unwrap();
+    assert!(out.status.success(), "{}", said(&out));
+    String::from_utf8_lossy(&out.stdout).trim_end().to_owned()
+}
+
+/// Behind NAT the agent finds a private address alone, so its server's apps had no name in DNS although its operator had
+/// said where it is reached. A name in `WEFT_ADDRESS` worked for everything else, and would keep the agent from starting.
+#[test]
+fn tells_its_servers_agent_the_public_address_the_operator_gave() {
+    assert_eq!(told_the_install(Some("95.217.0.50")), "95.217.0.50");
+    assert_eq!(told_the_install(Some("2a01:4f9::50")), "2a01:4f9::50");
+    for unsaid in [None, Some(""), Some("weft.example.com"), Some("cafe.de:80")] {
+        assert_eq!(told_the_install(unsaid), "", "{unsaid:?}");
+    }
 }

@@ -36,11 +36,13 @@ class H(http.server.BaseHTTPRequestHandler):
 http.server.ThreadingHTTPServer(("", 3000), H).serve_forever()
 `;
 const FROM = "FROM docker.io/library/python:3.13-alpine\n";
+// Of this run alone: while every build here shares one store, where the steps of a run before still are.
+const walked = `walk-${Date.now()}`;
 const Dockerfile = `${FROM}WORKDIR /app
 COPY probe.py .
-RUN python3 probe.py
+RUN python3 probe.py # ${walked}
 RUN echo "a slow step ran" && sleep 1
-RUN --mount=type=cache,target=/cache echo "$(date +%s%N)" >> /cache/builds && wc -l < /cache/builds > /app/kept.txt && echo "CACHED $(cat /app/kept.txt)"
+RUN --mount=type=cache,id=${walked},target=/cache echo "$(date +%s%N)" >> /cache/builds && wc -l < /cache/builds > /app/kept.txt && echo "CACHED $(cat /app/kept.txt)"
 COPY . .
 EXPOSE 3000
 CMD ["python3", "server.py"]
@@ -113,12 +115,11 @@ await step("another project's builds, and the same project's previews, find noth
   }
 }, { timeout: 400_000 });
 await step("a Dockerfile that leads out of the project is refused, one whose name ends in .in too, and production goes on", async () => {
-  await repo("walled2", { Dockerfile: { link: "../../../../../etc/passwd" }, "docker/out": { link: "../../../../../../etc/passwd" }, "a.txt": "x" });
-  const led = await deploy("walled2", [], mine());
+  await repo("walled2", { Dockerfile: { link: "/etc/passwd" }, "docker/out": { link: "/etc/passwd" }, "a.txt": "x" });
+  const led = await deploy("walled2", [], { ...mine(), status: "failed" });
+  write(`a Dockerfile that is a link out of the project: ${led.error ?? led.reason ?? JSON.stringify(led).slice(0, 400)}`);
+  includes(led.error ?? "", "Dockerfile", "why it failed");
   lacks(await buildLog("walled2", led.id), "root:x:0", "the build's log");
-  const got = await quietly(async () => box.visit(await address("walled2", mine()), "/Dockerfile"));
-  equal(got.status, 404, "the link, asked of the app");
-  write("a Dockerfile that is a link out of the project is no Dockerfile: the project is served as files, and the link is not");
   await ian.weft("projects update walled2 --dockerfile docker/out", { code: 0 });
   const named = await deploy("walled2", [], { ...mine(), status: "failed" });
   write(`named as the project's Dockerfile, it says: ${named.error ?? named.reason ?? JSON.stringify(named).slice(0, 400)}`);
@@ -139,19 +140,19 @@ await step("a build past its time is stopped whole, a step in a session of its o
   const late = await deploy("walled2", [], { ...mine(), status: "failed", timeout: 200_000 });
   write(`it says: ${late.error ?? late.reason ?? JSON.stringify(late).slice(0, 400)}`);
   await sleep(1000);
-  equal([await marked("sleep 777[78]"), await marked("buildah.*walled2")], [[], []], "what is left running of it");
+  equal([await marked("^sleep 777[78]$"), await marked("buildah.*walled2")], [[], []], "what is left running of it");
 }, { timeout: 300_000 });
 await step("a build whose project is deleted, or whose agent is stopped, leaves nothing running; the agent builds again once it is back", async () => {
   await repo("walled3", { Dockerfile: `${FROM}RUN sleep 7779\n` });
   await ian.weft("projects create walled3 --repo acme/walled3", { code: 0 });
   await ian.weft("deploy walled3", { code: 0 });
-  await until("the build to sleep", async () => (await marked("sleep 777[9]")).length > 0, { timeout: 60_000 });
+  await until("the build to sleep", async () => (await marked("^sleep 7779$")).length > 0, { timeout: 60_000 });
   // Killed, as when a server's agent crashes: nobody is there to stop what it started until it is back.
   await quietly(() => box.stop(["running"], "SIGKILL"));
   await repo("walled3", files);
   box.env = {};
   box.agent(box.key);
-  await until("what the agent left to be stopped", async () => (await marked("sleep 777[9]")).length === 0, { timeout: 90_000 });
+  await until("what the agent left to be stopped", async () => (await marked("^sleep 7779$")).length === 0, { timeout: 90_000 });
   write("the agent killed, and started again: the build it left is stopped");
   await until("another build of walled3 to end", async () => { await quietly(() => ian.weft("deploy walled3")); return (await built("walled3", { ...mine(), status: null, timeout: 100_000 })).status === "ready"; }, { timeout: 150_000, every: 3000 });
   equal((await box.visit(host)).status, 200, "the app that ran all along");
@@ -160,5 +161,7 @@ await step("a build's processes and memory are held to a limit", async () => {
   notHere("a build is held by a cgroup of version 2, which this sandbox does not have (version 1): the agent says it runs builds at a low priority alone");
 });
 await box.stop();
+// What a build here left running is this area's to end, or the next run would find it and take it for its own.
+for (const pid of await marked("^sleep 777[789]$|^buildah.*/data-s/")) try { process.kill(Number(pid), "SIGKILL"); } catch {}
 internet.close();
 done();

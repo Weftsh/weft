@@ -6,7 +6,7 @@
 
 use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
-use axum::response::{Html, IntoResponse, Response};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
@@ -19,7 +19,8 @@ use weft_domain::{AlertAddress, EmailAddress, TeamAlertSettings};
 
 use super::Team;
 use super::failure::Failure;
-use super::pages::{escape, form_field, page};
+use super::pages::{Page, escape, form_field, page};
+use crate::analytics::removal;
 use crate::state::{AppState, Stores};
 
 /// The team's addresses and settings, behind the token check with the rest of the API.
@@ -35,6 +36,7 @@ impl From<AlertsError> for Failure {
         let code = match &error {
             AlertsError::Address(_) => ErrorCode::InvalidInput,
             AlertsError::TooMany => ErrorCode::Conflict,
+            AlertsError::TooSoon(..) | AlertsError::TeamSpent(..) => ErrorCode::RateLimited,
             AlertsError::NoMail | AlertsError::NotMailed(..) | AlertsError::Store(_) => {
                 ErrorCode::Unavailable
             }
@@ -69,10 +71,10 @@ async fn remove<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
     Path(address): Path<String>,
-) -> Result<Json<AlertAddressRemoved>, Failure> {
+) -> Result<Response, Failure> {
     let removed = state.alerts().remove(&team, &address).await?;
     let address = EmailAddress::parse(&address).map_err(AlertsError::from)?.to_string();
-    Ok(Json(AlertAddressRemoved { address, removed }))
+    Ok(removal(removed, AlertAddressRemoved { address, removed }))
 }
 
 async fn settings<S: Stores>(
@@ -181,7 +183,6 @@ fn unavailable(error: &AlertsError) -> Response {
 }
 
 /// A page nobody keeps and that sends its address, which holds the link's token, nowhere.
-fn private(html: String) -> Response {
-    ([(header::CACHE_CONTROL, "no-store"), (header::REFERRER_POLICY, "no-referrer")], Html(html))
-        .into_response()
+fn private(page: Page) -> Response {
+    ([(header::CACHE_CONTROL, "no-store"), (header::REFERRER_POLICY, "no-referrer")], page).into_response()
 }

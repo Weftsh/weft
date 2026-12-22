@@ -1,23 +1,27 @@
 use std::collections::BTreeMap;
 
 use weft_adapter_fakes::{
-    ManualClock, MemoryEnv, MemoryMarketplace, MemoryProjects, SequentialIds, TestSealer,
+    FakeBuckets, ManualClock, MemoryEnv, MemoryMarketplace, MemoryProjects, SequentialIds, TestSealer,
+    TestTokens,
 };
-use weft_domain::marketplace::{MarketplaceName, MarketplaceService, ServiceStatus, TemplateId};
+use weft_domain::marketplace::{
+    MarketplaceName, MarketplaceService, ServiceStatus, TemplateId, catalog_entry,
+};
 use weft_domain::{EnvTarget, ServiceId, TeamId};
 use weft_ports::{Clock, Ids, MarketplaceStore, Sealer};
 use weft_testkit::block_on;
 
 use crate::projects::{NewProject, Projects};
 
-use super::{Marketplace, password_context};
+use super::{ConfigureBackup, Marketplace, MarketplaceError, TeamMarketplace, password_context};
+
+#[path = "marketplace_backups_tests.rs"]
+mod backups;
+#[path = "marketplace_wiring_tests.rs"]
+mod wiring;
 
 fn team() -> TeamId {
     TeamId::parse("team_a").unwrap()
-}
-
-fn other_team() -> TeamId {
-    TeamId::parse("team_b").unwrap()
 }
 
 struct World {
@@ -27,24 +31,26 @@ struct World {
     sealer: TestSealer,
     clock: ManualClock,
     ids: SequentialIds,
+    tokens: TestTokens,
+    buckets: FakeBuckets,
 }
 
 impl World {
     fn new() -> Self {
+        let (projects, env) = (MemoryProjects::default(), MemoryEnv::default());
         Self {
-            services: MemoryMarketplace::default(),
-            projects: MemoryProjects::default(),
-            env: MemoryEnv::default(),
+            services: MemoryMarketplace::beside(&projects, &env),
+            projects,
+            env,
             sealer: TestSealer::default(),
             clock: ManualClock::at(1_000),
             ids: SequentialIds::default(),
+            tokens: TestTokens::default(),
+            buckets: FakeBuckets::default(),
         }
     }
 
-    fn marketplace(
-        &self,
-    ) -> Marketplace<'_, MemoryMarketplace, MemoryProjects, MemoryEnv, TestSealer, ManualClock, SequentialIds>
-    {
+    fn marketplace(&self) -> TeamMarketplace<'_, MemoryMarketplace, MemoryProjects, MemoryEnv> {
         Marketplace {
             services: &self.services,
             projects: &self.projects,
@@ -52,6 +58,7 @@ impl World {
             sealer: &self.sealer,
             clock: &self.clock,
             ids: &self.ids,
+            tokens: &self.tokens,
         }
     }
 
@@ -74,7 +81,7 @@ impl World {
         .unwrap();
     }
 
-    /// Insert a neon-shaped service even while the catalog marks neon Coming Soon (Phase 1).
+    /// Insert a neon-shaped service even while the catalog has neon Coming Soon.
     fn seed_neon_service(&self, name: &str) -> MarketplaceService {
         let id = ServiceId::parse(&self.ids.next("svc")).unwrap();
         let password = self.ids.next("pw").replace('_', "");
@@ -87,6 +94,7 @@ impl World {
             status: ServiceStatus::Running,
             server: Some(weft_domain::ServerId::parse("srv_1").unwrap()),
             port: Some(5432),
+            work: None,
             sealed_password,
             links: Default::default(),
             created_at: self.clock.now(),
@@ -116,13 +124,57 @@ fn refuses_coming_soon_templates_including_neon() {
     }
 }
 
+/// An id is unique, and made from the clock where the system has no randomness to give; this opens a database to its superuser.
+#[test]
+fn a_services_password_is_a_token_and_no_id() {
+    let world = World::new();
+    let neon = catalog_entry(&TemplateId::parse("neon").unwrap()).unwrap();
+    let name = MarketplaceName::parse("shop-db").unwrap();
+    let begun = world.marketplace().begun(&team(), neon, name, None).unwrap();
+    let password = world.sealer.open(&begun.sealed_password, &password_context(&begun.id)).unwrap();
+    assert_eq!(password, "wbt_test_token_000000", "the first of the platform's tokens");
+}
+
+/// A bucket nobody had tried, and a schedule that was none, were kept and never told of.
+#[test]
+fn keeps_no_bucket_that_does_not_open_and_no_schedule_that_is_none() {
+    let world = World::new();
+    world.seed_neon_service("shop-db");
+    let m = world.marketplace();
+    let set = |secret: &str, schedule: &str| {
+        let input = ConfigureBackup {
+            endpoint: "https://s3.example.com".into(),
+            region: "auto".into(),
+            bucket: "backups".into(),
+            prefix: None,
+            access_key: "AKIAEXAMPLE".into(),
+            secret: secret.into(),
+            schedule: Some(schedule.into()),
+        };
+        block_on(m.configure_backup(&world.buckets, &team(), "shop-db", input))
+    };
+    let store = world.buckets.make("backups", "AKIAEXAMPLE", "secret-key-value");
+    let refused = set("another-secret-value", "").unwrap_err();
+    assert!(matches!(refused, MarketplaceError::Check(_)), "{refused}");
+    let refused = set("secret-key-value", "whenever").unwrap_err().to_string();
+    assert!(refused.contains("`whenever` is not a cron schedule"), "{refused}");
+    assert!(!block_on(m.show(&team(), "shop-db")).unwrap().has_backup_config);
+
+    store.deny(weft_ports::StoreOperation::Delete);
+    let refused = set("secret-key-value", "").unwrap_err().to_string();
+    assert!(refused.contains("cannot delete objects"), "{refused}");
+    store.allow(weft_ports::StoreOperation::Delete);
+    assert!(set("secret-key-value", " 0 4 * * * ").unwrap().has_backup_config);
+    assert!(set("secret-key-value", " ").unwrap().has_backup_config, "left empty, on demand alone");
+}
+
 #[test]
 fn unlink_preview_leaves_production_database_url() {
     let world = World::new();
     world.seed_shop();
     world.seed_neon_service("shop-db");
     let m = world.marketplace();
-    block_on(m.link(&team(), "shop-db", "shop", "production,preview")).unwrap();
+    block_on(m.link(&team(), "shop-db", "shop", Some("production,preview"), false)).unwrap();
 
     let project = block_on(world.projects_api().get(&team(), "shop")).unwrap();
     let vars = crate::EnvVars { store: &world.env, sealer: &world.sealer, clock: &world.clock };
@@ -130,7 +182,7 @@ fn unlink_preview_leaves_production_database_url() {
         block_on(vars.values(&project.id, EnvTarget::Production)).unwrap().remove("DATABASE_URL").unwrap();
     assert!(block_on(vars.values(&project.id, EnvTarget::Preview)).unwrap().contains_key("DATABASE_URL"));
 
-    block_on(m.unlink(&team(), "shop-db", "shop", "preview")).unwrap();
+    block_on(m.unlink(&team(), "shop-db", "shop", Some("preview"), false)).unwrap();
 
     let production_after =
         block_on(vars.values(&project.id, EnvTarget::Production)).unwrap().remove("DATABASE_URL").unwrap();
@@ -144,13 +196,13 @@ fn unlink_without_a_matching_link_does_not_clear_env() {
     world.seed_shop();
     world.seed_neon_service("shop-db");
     let m = world.marketplace();
-    block_on(m.link(&team(), "shop-db", "shop", "production")).unwrap();
+    block_on(m.link(&team(), "shop-db", "shop", Some("production"), false)).unwrap();
     let project = block_on(world.projects_api().get(&team(), "shop")).unwrap();
     let vars = crate::EnvVars { store: &world.env, sealer: &world.sealer, clock: &world.clock };
     let before =
         block_on(vars.values(&project.id, EnvTarget::Production)).unwrap().remove("DATABASE_URL").unwrap();
 
-    block_on(m.unlink(&team(), "shop-db", "shop", "preview")).unwrap();
+    block_on(m.unlink(&team(), "shop-db", "shop", Some("preview"), false)).unwrap();
 
     let after =
         block_on(vars.values(&project.id, EnvTarget::Production)).unwrap().remove("DATABASE_URL").unwrap();
@@ -163,84 +215,27 @@ fn delete_unsets_linked_env_vars() {
     world.seed_shop();
     world.seed_neon_service("shop-db");
     let m = world.marketplace();
-    block_on(m.link(&team(), "shop-db", "shop", "production")).unwrap();
+    block_on(m.link(&team(), "shop-db", "shop", Some("production"), false)).unwrap();
     let project = block_on(world.projects_api().get(&team(), "shop")).unwrap();
     let vars = crate::EnvVars { store: &world.env, sealer: &world.sealer, clock: &world.clock };
     assert!(block_on(vars.values(&project.id, EnvTarget::Production)).unwrap().contains_key("DATABASE_URL"));
 
-    assert!(block_on(m.delete(&team(), "shop-db")).unwrap());
+    assert!(block_on(m.delete(&team(), "shop-db", false)).unwrap().is_some());
 
     assert!(!block_on(vars.values(&project.id, EnvTarget::Production)).unwrap().contains_key("DATABASE_URL"));
 }
 
 #[test]
-fn update_backup_refuses_cross_tenant_mutation() {
-    let world = World::new();
-    let seeded = world.seed_neon_service("shop-db");
-    let m = world.marketplace();
-    let backup = crate::ConfigureBackup {
-        endpoint: "https://s3.example.com".into(),
-        region: "auto".into(),
-        bucket: "backups".into(),
-        prefix: Some("weft".into()),
-        access_key: "AKIAEXAMPLE".into(),
-        secret: "secret-key-value".into(),
-        schedule: None,
-    };
-    block_on(m.configure_backup(&team(), "shop-db", backup)).unwrap();
-    let pending = block_on(m.backup(&team(), "shop-db")).unwrap();
-
-    let patch = weft_domain::marketplace::BackupUpdate {
-        status: weft_domain::marketplace::BackupStatus::Complete,
-        bytes: Some(1),
-        finished_at: Some(world.clock.now()),
-        detail: None,
-    };
-    let crossed =
-        block_on(world.services.update_backup(&other_team(), &seeded.id, &pending.id, patch.clone()))
-            .unwrap();
-    assert!(crossed.is_none(), "wrong team must not mutate another team's backup");
-
-    let wrong_service = block_on(world.services.update_backup(
-        &team(),
-        &ServiceId::parse("svc_nobody").unwrap(),
-        &pending.id,
-        patch,
-    ))
-    .unwrap();
-    assert!(wrong_service.is_none(), "wrong service must not mutate the backup");
-
-    let done = block_on(m.complete_backup(&team(), "shop-db", &pending.id, 42)).unwrap();
-    assert_eq!(done.status.as_str(), "complete");
-}
-
-#[test]
-fn links_database_url_and_starts_backup_for_seeded_service() {
+fn links_database_url() {
     let world = World::new();
     world.seed_shop();
     world.seed_neon_service("shop-db");
     let m = world.marketplace();
-    let linked = block_on(m.link(&team(), "shop-db", "shop", "production")).unwrap();
-    assert_eq!(linked.projects.iter().map(|p| p.to_string()).collect::<Vec<_>>(), ["shop"]);
+    let linked = block_on(m.link(&team(), "shop-db", "shop", Some("production"), false)).unwrap();
+    assert_eq!(linked.service.projects.iter().map(|p| p.to_string()).collect::<Vec<_>>(), ["shop"]);
 
     let project = block_on(world.projects_api().get(&team(), "shop")).unwrap();
     let vars = crate::EnvVars { store: &world.env, sealer: &world.sealer, clock: &world.clock };
     let values = block_on(vars.values(&project.id, EnvTarget::Production)).unwrap();
     assert!(values.get("DATABASE_URL").unwrap().starts_with("postgres://weft:"));
-
-    let backup = crate::ConfigureBackup {
-        endpoint: "https://s3.example.com".into(),
-        region: "auto".into(),
-        bucket: "backups".into(),
-        prefix: Some("weft".into()),
-        access_key: "AKIAEXAMPLE".into(),
-        secret: "secret-key-value".into(),
-        schedule: None,
-    };
-    block_on(m.configure_backup(&team(), "shop-db", backup)).unwrap();
-    let pending = block_on(m.backup(&team(), "shop-db")).unwrap();
-    assert_eq!(pending.status.as_str(), "pending");
-    let done = block_on(m.complete_backup(&team(), "shop-db", &pending.id, 42)).unwrap();
-    assert_eq!(done.status.as_str(), "complete");
-    block_on(m.restore(&team(), "shop-db", pending.id.as_str())).unwrap();
 }

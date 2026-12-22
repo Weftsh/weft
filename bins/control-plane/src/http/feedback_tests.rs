@@ -35,6 +35,10 @@ fn post_feedback(
         .header(header::HOST, "cp.weft.test");
     if let Some(site) = site {
         request = request.header("sec-fetch-site", site);
+        // As a browser says it on every POST from the control plane's own page.
+        if site == "same-origin" {
+            request = request.header(header::ORIGIN, "http://cp.weft.test");
+        }
     }
     if let Some(cookie) = cookie {
         request = request.header(header::COOKIE, cookie);
@@ -161,7 +165,8 @@ async fn one_person_s_feedback_leaves_another_s_alone() {
     let mut tokens = Vec::new();
     for login in ["octocat", "monalisa"] {
         let (login, _) = app_state.accounts().add_member(&TeamId::first(), login).await.unwrap();
-        tokens.push(app_state.accounts().issue_token(&TeamId::first(), &login).await.unwrap().token);
+        let person = weft_testkit::github_account(&login);
+        tokens.push(app_state.accounts().issue_token(&TeamId::first(), &person).await.unwrap().token);
     }
     let app = router(app_state);
     let valid = json!({ "category": "idea", "message": "Add dark mode", "page": "/" }).to_string();

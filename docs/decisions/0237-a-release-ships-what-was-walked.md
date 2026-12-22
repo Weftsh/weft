@@ -1,6 +1,6 @@
 # 0237: A release ships what was walked
 
-Date: 2026-12-22. Status: draft, for the maintainer to judge.
+Date: 2026-12-22. Status: accepted.
 
 ## Question
 

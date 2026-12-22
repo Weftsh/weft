@@ -112,17 +112,33 @@ pub async fn removes_an_upload_and_what_it_held(store: &impl UploadStore) {
     store.remove(&a, &upl).await.unwrap();
 }
 
-pub async fn finds_the_uploads_made_before_a_time_oldest_first(store: &impl UploadStore) {
+pub async fn finds_the_uploads_due_to_go_a_turn_for_each_team(store: &impl UploadStore) {
     for (name, at) in [("upl_3", NOW + 3), ("upl_1", NOW + 1), ("upl_2", NOW + 2), ("upl_4", NOW + 4)] {
         store.create(&upload(name, UploadPlace::Bucket, at)).await.unwrap();
     }
-    let other = Upload { team: team("team_b"), ..upload("upl_0", UploadPlace::Bucket, NOW) };
+    let other = Upload { team: team("team_b"), ..upload("upl_9", UploadPlace::Bucket, NOW + 3) };
     store.create(&other).await.unwrap();
+    // Deployed, and so kept until a day after it was made, its build not over.
+    let building = upload("upl_0", UploadPlace::Bucket, NOW);
+    store.create(&building).await.unwrap();
+    let since = Timestamp::from_millis(0);
+    store
+        .deploy(&building.team, &building.id, &building.project, &revision("rev_1"), since)
+        .await
+        .unwrap()
+        .unwrap();
+    let due = async |undeployed, deployed, each, most| {
+        let (undeployed, deployed) = (Timestamp::from_millis(undeployed), Timestamp::from_millis(deployed));
+        let found = store.due(undeployed, deployed, each, most).await.unwrap();
+        found.into_iter().map(|u| u.id.to_string()).collect::<Vec<_>>()
+    };
+    assert_eq!(due(NOW + 4, NOW, 10, 10).await, ["upl_1", "upl_9", "upl_2", "upl_3"]);
+    assert_eq!(due(NOW + 4, NOW, 10, 2).await, ["upl_1", "upl_9"], "team_a's many leave team_b its turn");
+    assert_eq!(due(NOW + 4, NOW, 1, 10).await, ["upl_1", "upl_9"]);
+    assert_eq!(due(NOW + 1, NOW + 1, 10, 10).await, ["upl_0"], "a deployed one goes by its own time");
     let ids = |found: Vec<Upload>| found.into_iter().map(|u| u.id.to_string()).collect::<Vec<_>>();
-    let before = Timestamp::from_millis(NOW + 4);
-    assert_eq!(ids(store.made_before(before, 10).await.unwrap()), ["upl_0", "upl_1", "upl_2", "upl_3"]);
-    assert_eq!(ids(store.made_before(before, 2).await.unwrap()), ["upl_0", "upl_1"]);
-    assert_eq!(ids(store.list(&team("team_a")).await.unwrap()), ["upl_1", "upl_2", "upl_3", "upl_4"]);
+    let all = ["upl_0", "upl_1", "upl_2", "upl_3", "upl_4"];
+    assert_eq!(ids(store.list(&team("team_a")).await.unwrap()), all);
     assert_eq!(ids(store.list(&team("team_c")).await.unwrap()), Vec::<String>::new());
 }
 
@@ -190,7 +206,7 @@ macro_rules! upload_store_contract {
                 keeps_an_upload_for_its_team_alone, holds_the_whole_archive_of_an_upload_it_keeps_once,
                 holds_nothing_for_an_upload_kept_in_a_bucket, deploys_an_upload_once,
                 deploys_only_a_kept_upload_of_its_project_that_arrived_within_its_window,
-                removes_an_upload_and_what_it_held, finds_the_uploads_made_before_a_time_oldest_first,
+                removes_an_upload_and_what_it_held, finds_the_uploads_due_to_go_a_turn_for_each_team,
                 keeps_only_so_many_uploads_of_one_team_here,
                 counts_an_upload_here_while_it_may_still_arrive_and_once_it_has,
                 keeps_only_so_many_bytes_of_one_teams_uploads_here);
@@ -204,7 +220,7 @@ macro_rules! upload_store_contract {
                 keeps_an_upload_for_its_team_alone, holds_the_whole_archive_of_an_upload_it_keeps_once,
                 holds_nothing_for_an_upload_kept_in_a_bucket, deploys_an_upload_once,
                 deploys_only_a_kept_upload_of_its_project_that_arrived_within_its_window,
-                removes_an_upload_and_what_it_held, finds_the_uploads_made_before_a_time_oldest_first,
+                removes_an_upload_and_what_it_held, finds_the_uploads_due_to_go_a_turn_for_each_team,
                 keeps_only_so_many_uploads_of_one_team_here,
                 counts_an_upload_here_while_it_may_still_arrive_and_once_it_has,
                 keeps_only_so_many_bytes_of_one_teams_uploads_here);

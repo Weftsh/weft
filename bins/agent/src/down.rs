@@ -11,6 +11,7 @@
 use std::collections::BTreeSet;
 use std::net::{SocketAddr, TcpStream};
 use std::path::Path;
+use std::sync::atomic::Ordering;
 use std::sync::{MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -60,6 +61,20 @@ pub(super) fn send(data_dir: &Path, upstreams: &Upstreams) -> Result<(), String>
 }
 
 impl Apps {
+    /// Every process the runtime has, or `None` when it cannot tell, said once until it can again. One failed listing
+    /// (a server short of memory for a moment, a runtime service starting again) once read as every app gone: each was
+    /// taken out of service, stopped and started again on another port, all at once.
+    pub(super) fn listed(&self) -> Option<Vec<(String, ProcessStatus)>> {
+        let listed = self.runtime.processes();
+        let before = self.unlisted.swap(listed.is_err(), Ordering::Relaxed);
+        match &listed {
+            Err(why) if !before => eprintln!("{why}: every app is left as it is until the runtime says"),
+            Ok(_) if before => eprintln!("the runtime says what runs here again"),
+            _ => {}
+        }
+        listed.ok()
+    }
+
     pub(super) fn down(&self) -> MutexGuard<'_, BTreeSet<String>> {
         self.down.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -81,10 +96,10 @@ impl Apps {
     }
 
     /// Sends the router only what runs, before anything else this agent does: the agent before it may have
-    /// remembered apps that went with it.
+    /// remembered apps that went with it. Fails, leaving what the router was sent, when the runtime cannot tell.
     pub(crate) fn publish_what_runs(&self) -> Result<(), String> {
         let _turn = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
-        self.follow_running(&self.runtime.processes());
+        self.follow_running(&self.runtime.processes().map_err(|e| e.to_string())?);
         self.write_upstreams().map(|_| ())
     }
 }
@@ -92,3 +107,7 @@ impl Apps {
 #[cfg(test)]
 #[path = "down_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "unlisted_tests.rs"]
+mod unlisted;

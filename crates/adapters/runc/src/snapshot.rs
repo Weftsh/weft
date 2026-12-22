@@ -14,11 +14,12 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+use weft_os::{output, output_within, status_within};
 use weft_ports::ProcessSpec;
 
 use crate::RuncRuntime;
+use crate::cli;
 use crate::config::fingerprint;
-use crate::log;
 
 /// Why an image app is never snapshotted (decision 0077): it runs in pasta's user namespace.
 const NOT_AN_IMAGE: &str = "an app built from a Dockerfile is not snapshotted: runc snapshots no process in a user namespace it did not make";
@@ -64,7 +65,7 @@ pub(crate) fn probe(root: bool, engine: &crate::Engine) -> Result<(), String> {
     if !missing.is_empty() {
         return Err(format!("runc runs here without {}, which CRIU needs", missing.join(" and ")));
     }
-    let checked = Command::new("criu").arg("check").stdin(Stdio::null()).output();
+    let checked = output_within(Command::new("criu").arg("check"), cli::QUICK);
     match checked {
         Err(_) => Err("CRIU is not installed".to_owned()),
         Ok(output) if output.status.success() => Ok(()),
@@ -100,16 +101,15 @@ impl RuncRuntime {
             .and_then(|()| std::fs::set_permissions(image, std::fs::Permissions::from_mode(0o700)))
             .and_then(|()| std::fs::write(self.bundle(id).join(OPTIONS), SAVING))
             .map_err(|e| format!("cannot prepare its snapshot: {e}"))?;
-        let output = self
-            .runc()
+        let mut checkpoint = self.runc();
+        checkpoint
             .args(["checkpoint", "--image-path"])
             .arg(image)
             .arg(id)
-            .env(NO_PAGEMAP_CACHE.0, NO_PAGEMAP_CACHE.1)
-            .output()
-            .map_err(|e| format!("cannot run runc: {e}"))?;
-        if !output.status.success() {
-            return Err(why(&output.stderr, &image.join("dump.log")));
+            .env(NO_PAGEMAP_CACHE.0, NO_PAGEMAP_CACHE.1);
+        let ran = output_within(&mut checkpoint, cli::MAKING).map_err(|e| format!("cannot run runc: {e}"))?;
+        if !ran.status.success() {
+            return Err(why(&ran.stderr, &image.join("dump.log")));
         }
         self.known().remove(id);
         // Saved without its network (runc leaves out a namespace it was given by path), which `bring_back` makes anew:
@@ -168,7 +168,8 @@ impl RuncRuntime {
         // under its root in the namespace runc runs in, recursively, and takes them away again; where the server's
         // mounts are shared, as systemd makes them, taking away its copy of the server's `/sys` takes the server's
         // own `/sys/fs/cgroup` with it.
-        let ran = Command::new("sh")
+        let mut restore = Command::new("sh");
+        restore
             .args(["-c", "umask 022 && exec unshare --mount --propagation private -- \"$0\" \"$@\""])
             .args(self.oci.words())
             .args(["restore", "--detach", "--image-path"])
@@ -178,9 +179,8 @@ impl RuncRuntime {
             .arg(id)
             .stdin(Stdio::null())
             .stdout(log)
-            .stderr(errors)
-            .status()
-            .map_err(|e| format!("cannot run runc: {e}"))?;
+            .stderr(errors);
+        let ran = status_within(&mut restore, cli::MAKING).map_err(|e| format!("cannot run runc: {e}"))?;
         if !ran.success() {
             drop(self.call(["delete", "--force", id]));
             return Err(why(&[], &image.join("restore.log")));
@@ -197,7 +197,7 @@ fn why(runc_said: &[u8], criu_log: &Path) -> String {
         return errors.join("\n");
     }
     let said = String::from_utf8_lossy(runc_said).trim().to_owned();
-    if said.is_empty() { log::tail(criu_log) } else { said }
+    if said.is_empty() { output::tail(criu_log) } else { said }
 }
 
 #[cfg(test)]

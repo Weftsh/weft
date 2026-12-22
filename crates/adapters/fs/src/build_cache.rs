@@ -1,16 +1,16 @@
 //! `BuildCache` on local disk (decision 0079): one folder per project and kind of build, holding `home`, every
 //! command's home, and `kept`, the framework caches kept as they were left, at the paths they have in a checkout.
 //!
-//! Nothing is followed through a link: each folder on the way from the checkout down is looked at first, and a
-//! link inside a cache is copied as the link. What is put back is owned as the checkout is, so a build run as
-//! another user (`nobody`, where the agent is root) can write to it. Files other than plain files, folders and
-//! links (a pipe, a socket) are left out.
+//! Nothing is followed through a link: each folder is opened from the one above it (`weft_folders`), and a link inside
+//! a cache is copied as the link. What is put back is owned as the checkout is, so a build run as another user
+//! (`nobody`, where the agent is root) can write to it. Files other than plain files, folders and links (a pipe, a
+//! socket) are left out.
 
-use std::io::ErrorKind;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use weft_folders::{Folder, Kind, Next, Owner, remove};
 use weft_ports::{BuildCache, BuildCacheError};
 
 #[derive(Debug, Clone)]
@@ -48,22 +48,25 @@ impl FsBuildCache {
 
     /// What it holds, in bytes: its files' sizes, links counted as themselves.
     pub fn size(&self) -> std::io::Result<u64> {
-        size(&self.root)
+        let mut size = 0u64;
+        Folder::open(&self.root)?.walk(|entry| {
+            if entry.kind() != Kind::Folder {
+                size = size.saturating_add(entry.meta()?.size);
+            }
+            Ok(Next::In)
+        })?;
+        Ok(size)
     }
 
     /// Holds a copy of what `other` holds, in place of its own: a preview's cache started from production's.
     pub fn copy_from(&self, other: &Self) -> std::io::Result<()> {
         remove(&self.root)?;
-        copy(&other.root, &self.root, None)
+        weft_folders::copy(&other.root, &self.root, Owner::Caller)
     }
-}
 
-fn size(path: &Path) -> std::io::Result<u64> {
-    let meta = std::fs::symlink_metadata(path)?;
-    if !meta.is_dir() {
-        return Ok(meta.len());
+    fn kept(&self) -> std::io::Result<Folder> {
+        Folder::open(&self.root.join("kept"))
     }
-    std::fs::read_dir(path)?.try_fold(0, |total, item| Ok(total + size(&item?.path())?))
 }
 
 impl BuildCache for FsBuildCache {
@@ -72,42 +75,37 @@ impl BuildCache for FsBuildCache {
     }
 
     fn restore(&self, checkout: &Path, path: &str) -> Result<bool, BuildCacheError> {
-        let target = walk(checkout, path)?;
-        let kept = self.root.join("kept").join(path);
-        if !std::fs::symlink_metadata(&kept).is_ok_and(|meta| meta.is_dir()) {
-            return Ok(false);
-        }
+        let into = unlinked(checkout, path)?;
+        let Ok(kept) = self.kept().and_then(|kept| kept.folder(path)) else { return Ok(false) };
         let owner = std::fs::metadata(checkout).map(|meta| (meta.uid(), meta.gid())).map_err(|e| io(&e))?;
-        remove(&target).map_err(|e| io(&e))?;
-        make_folders(checkout, path, owner).map_err(|e| io(&e))?;
-        copy(&kept, &target, Some(owner)).map_err(|e| io(&e))?;
-        Ok(true)
+        let (above, name) = beside(path);
+        let put_back = into.make(above, Some(owner)).and_then(|into| {
+            into.remove(name)?;
+            kept.copy_to(&into, name, Owner::Given(owner.0, owner.1))
+        });
+        put_back.map(|()| true).map_err(|e| io(&e))
     }
 
     fn keep(&self, checkout: &Path, path: &str) -> Result<(), BuildCacheError> {
-        let target = walk(checkout, path)?;
-        if !std::fs::symlink_metadata(&target).is_ok_and(|meta| meta.is_dir()) {
-            return Ok(());
-        }
+        let Ok(left) = unlinked(checkout, path)?.folder(path) else { return Ok(()) };
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let kept = self.root.join("kept").join(path);
-        let parent = kept.parent().ok_or_else(|| BuildCacheError::Path(path.to_owned()))?;
-        std::fs::create_dir_all(parent).map_err(|e| io(&e))?;
-        let incoming = parent.join(format!(".incoming-{}", NEXT.fetch_add(1, Ordering::Relaxed)));
-        remove(&incoming).map_err(|e| io(&e))?;
-        let copied = copy(&target, &incoming, None)
-            .and_then(|()| remove(&kept))
-            .and_then(|()| std::fs::rename(&incoming, &kept));
-        if let Err(error) = copied {
-            let _ = remove(&incoming);
-            return Err(io(&error));
+        let incoming = format!(".incoming-{}", NEXT.fetch_add(1, Ordering::Relaxed));
+        let (above, name) = beside(path);
+        let kept = self.kept().and_then(|kept| kept.make(above, None)).map_err(|e| io(&e))?;
+        let copied = kept
+            .remove(&incoming)
+            .and_then(|()| left.copy_to(&kept, &incoming, Owner::Caller))
+            .and_then(|()| kept.remove(name))
+            .and_then(|()| kept.rename(&incoming, name));
+        if copied.is_err() {
+            let _ = kept.remove(&incoming);
         }
-        Ok(())
+        copied.map_err(|e| io(&e))
     }
 }
 
-/// `checkout/path`, once each folder on the way is found not to be a link.
-fn walk(checkout: &Path, path: &str) -> Result<PathBuf, BuildCacheError> {
+/// The checkout, once nothing on the way to `path` in it is found to be a link: which it is, where one is.
+fn unlinked(checkout: &Path, path: &str) -> Result<Folder, BuildCacheError> {
     let parts: Vec<&str> = path.split('/').collect();
     if path.is_empty() || parts.iter().any(|part| matches!(*part, "" | "." | "..")) {
         return Err(BuildCacheError::Path(path.to_owned()));
@@ -119,61 +117,12 @@ fn walk(checkout: &Path, path: &str) -> Result<PathBuf, BuildCacheError> {
             return Err(BuildCacheError::Link(parts.get(..=n).unwrap_or_default().join("/")));
         }
     }
-    Ok(at)
+    Folder::open(checkout).map_err(|e| io(&e))
 }
 
-/// Makes the folders on the way to `path`'s parent that are missing, owned as the checkout is. `walk` found none
-/// of them to be a link.
-fn make_folders(checkout: &Path, path: &str, owner: (u32, u32)) -> std::io::Result<()> {
-    let mut at = checkout.to_path_buf();
-    let parts: Vec<&str> = path.split('/').collect();
-    for part in parts.iter().take(parts.len().saturating_sub(1)) {
-        at.push(part);
-        match std::fs::create_dir(&at) {
-            Ok(()) => std::os::unix::fs::lchown(&at, Some(owner.0), Some(owner.1))?,
-            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(error),
-        }
-    }
-    Ok(())
-}
-
-/// Copies the folder `from` to `to`, which must not exist: links as links, plain files and folders as they are,
-/// nothing else. Each entry made is given to `owner` when there is one.
-fn copy(from: &Path, to: &Path, owner: Option<(u32, u32)>) -> std::io::Result<()> {
-    std::fs::create_dir(to)?;
-    give(to, owner)?;
-    for item in std::fs::read_dir(from)? {
-        let item = item?;
-        let (source, made) = (item.path(), to.join(item.file_name()));
-        let kind = item.file_type()?;
-        if kind.is_symlink() {
-            std::os::unix::fs::symlink(std::fs::read_link(&source)?, &made)?;
-        } else if kind.is_dir() {
-            copy(&source, &made, owner)?;
-            continue;
-        } else if kind.is_file() {
-            std::fs::copy(&source, &made)?;
-        } else {
-            continue;
-        }
-        give(&made, owner)?;
-    }
-    Ok(())
-}
-
-fn give(path: &Path, owner: Option<(u32, u32)>) -> std::io::Result<()> {
-    owner.map_or(Ok(()), |(uid, gid)| std::os::unix::fs::lchown(path, Some(uid), Some(gid)))
-}
-
-/// Removes what is at `path`, a folder with all it holds or anything else; nothing when nothing is there.
-fn remove(path: &Path) -> std::io::Result<()> {
-    match std::fs::symlink_metadata(path) {
-        Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(path),
-        Ok(_) => std::fs::remove_file(path),
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error),
-    }
+/// The folder `path` is in, empty for the top, and its name there.
+fn beside(path: &str) -> (&str, &str) {
+    path.rsplit_once('/').unwrap_or(("", path))
 }
 
 fn io(error: &std::io::Error) -> BuildCacheError {
@@ -226,6 +175,32 @@ mod tests {
             let meta = std::fs::symlink_metadata(next.join(made)).unwrap();
             assert_eq!((meta.uid(), meta.gid()), owner, "{made}");
         }
+    }
+
+    /// A build can leave folders in folders until its disk is full.
+    #[test]
+    fn keeps_and_puts_back_and_drops_a_cache_however_deep_it_is() {
+        let dir = weft_testkit::TempDir::new("fs-build-cache-deep");
+        let cache = FsBuildCache::new(dir.path().join("cache")).unwrap();
+        let checkout = dir.path().join("checkout");
+        std::fs::create_dir(&checkout).unwrap();
+        weft_testkit::deep_tree(&checkout.join("kept"), 2_200);
+        let (work, next) = (checkout.clone(), dir.path().join("next"));
+        let small = std::thread::Builder::new().stack_size(128 << 10);
+        small
+            .spawn(move || {
+                cache.keep(&work, "kept").unwrap();
+                std::fs::create_dir(&next).unwrap();
+                assert_eq!(cache.restore(&next, "kept"), Ok(true));
+                assert_eq!(cache.size().unwrap(), 0);
+                cache.clear().unwrap();
+                assert!(!cache.holds_anything());
+                remove(&next).unwrap();
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+        remove(&checkout).unwrap();
     }
 
     #[test]

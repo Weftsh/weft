@@ -2,7 +2,7 @@
 
 use weft_adapter_cloudflare::Cloudflare;
 use weft_adapter_digitalocean_dns::DigitalOcean;
-use weft_adapter_nameserver::{Authority, NameServer};
+use weft_adapter_nameserver::{Authority, NameServer, Serving};
 use weft_adapter_route53::Route53;
 
 use crate::config::Config;
@@ -13,13 +13,13 @@ use crate::state::{AppState, Stores};
 /// Weft's names in DNS, where the operator says (decision 0050): answered by the control plane itself
 /// (`WEFT_DNS_LISTEN`) or published in their Cloudflare zones (`WEFT_CLOUDFLARE_TOKEN`), Route 53 hosted
 /// zones (`WEFT_ROUTE53_ACCESS_KEY_ID`) or DigitalOcean domains (`WEFT_DIGITALOCEAN_DNS_TOKEN`, decision
-/// 0195), with the loop that keeps them where apps run. What answers, when the control plane does, is kept
-/// until it stops.
+/// 0195), with the loop that keeps them where apps run. What answers, when the control plane does, comes back as
+/// loops of their own, for it to go on until the last request is answered.
 pub async fn publish_names<S: Stores>(
     state: &AppState<S>,
     config: &Config,
     loops: &mut Loops,
-) -> anyhow::Result<Option<weft_adapter_nameserver::Serving>> {
+) -> anyhow::Result<Loops> {
     let settings =
         Settings::from_env(|key| std::env::var(key).ok(), &config.public_url).map_err(anyhow::Error::msg)?;
     let domains = [config.platform_domain.as_str(), config.previews_domain.as_str()];
@@ -30,7 +30,7 @@ pub async fn publish_names<S: Stores>(
              or DigitalOcean zones",
             domains[0], domains[1]
         );
-        return Ok(None);
+        return Ok(Loops::default());
     };
     let (settle, private) = (settings.settle(), settings.private);
     let also = if private { "; private addresses are published too" } else { "" };
@@ -50,7 +50,7 @@ pub async fn publish_names<S: Stores>(
                 nameservers.join(", ")
             );
             loops.start("names", names::run(state.clone(), server, private, settle));
-            Ok(Some(serving))
+            Ok(answering(serving))
         }
         Publisher::Route53 { credentials, api } => {
             eprintln!(
@@ -61,7 +61,7 @@ pub async fn publish_names<S: Stores>(
                 "names",
                 names::run(state.clone(), Route53::at(&api, credentials, &domains), private, settle),
             );
-            Ok(None)
+            Ok(Loops::default())
         }
         Publisher::Cloudflare { token, api } => {
             eprintln!(
@@ -72,7 +72,7 @@ pub async fn publish_names<S: Stores>(
                 "names",
                 names::run(state.clone(), Cloudflare::at(&api, &token, &domains), private, settle),
             );
-            Ok(None)
+            Ok(Loops::default())
         }
         Publisher::DigitalOcean { token, api } => {
             eprintln!(
@@ -83,7 +83,16 @@ pub async fn publish_names<S: Stores>(
                 "names",
                 names::run(state.clone(), DigitalOcean::at(&api, &token, &domains), private, settle),
             );
-            Ok(None)
+            Ok(Loops::default())
         }
     }
+}
+
+/// The name server's two loops, held: one that ended would leave every name with half its answers, or none, and a
+/// control plane that says it is well.
+pub fn answering(serving: Serving) -> Loops {
+    let mut answering = Loops::default();
+    answering.start("name server over UDP", serving.udp);
+    answering.start("name server over TCP", serving.tcp);
+    answering
 }

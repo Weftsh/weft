@@ -1,0 +1,11 @@
+id: removal-unmarked
+valid:
+  - |
+    fn revoke() { Ok(removal(revoked, TokenRevoked { id, revoked })) }
+  - |
+    fn listed() { Ok(Json(TokenList { tokens })) }
+invalid:
+  - |
+    fn remove_network() { Ok(Json(NetworkDeleted { network, deleted })) }
+  - |
+    fn revoke() { Ok(Json(ShareLinkRevoked { link: view(&revoked.link), revoked_now: revoked.now })) }

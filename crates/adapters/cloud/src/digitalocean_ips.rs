@@ -20,13 +20,19 @@ struct ReservedIp {
     droplet: Option<Droplet>,
 }
 
+impl ReservedIp {
+    fn address(self, name: &str) -> Result<FloatingAddress, ProviderError> {
+        Ok(FloatingAddress {
+            address: ip(&self.ip, name)?,
+            id: self.ip,
+            routed_to: self.droplet.map(|d| d.id.to_string()),
+            label: None,
+        })
+    }
+}
+
 fn address(body: &serde_json::Value, name: &str) -> Result<FloatingAddress, ProviderError> {
-    let made: ReservedIp = read(body.get("reserved_ip").cloned().unwrap_or_default(), name)?;
-    Ok(FloatingAddress {
-        address: ip(&made.ip, name)?,
-        id: made.ip,
-        routed_to: made.droplet.map(|d| d.id.to_string()),
-    })
+    read::<ReservedIp>(body.get("reserved_ip").cloned().unwrap_or_default(), name)?.address(name)
 }
 
 /// The address an id names: anything else names no reserved IP, and is never put in a path.
@@ -43,6 +49,12 @@ pub(crate) fn create(
     let body = json!({ "region": region });
     let made = api.ok(api.call("POST", token, "/v2/reserved_ips", Some(&body))?, "reserved IP", message)?;
     address(&made, api.name)
+}
+
+/// IPv4 all of them: its IPv6 ones are listed at another path.
+pub(crate) fn list(api: &Api, token: &str) -> Result<Vec<FloatingAddress>, ProviderError> {
+    let all: Vec<ReservedIp> = api.list(token, "/v2/reserved_ips", "reserved_ips")?;
+    all.into_iter().map(|ip| ip.address(api.name)).collect()
 }
 
 pub(crate) fn get(api: &Api, token: &str, id: &str) -> Result<FloatingAddress, ProviderError> {

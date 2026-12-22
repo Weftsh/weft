@@ -37,11 +37,15 @@
   },
   "nested": {
     "functions": {
-      "supported": ["maxDuration"],
+      "supported": ["maxDuration", "supportsCancellation"],
       "mapped": {
         "memory": {
           "message": "ignored: autoscaling decides memory",
           "weft": "Autoscaling decides memory per app"
+        },
+        "maxBodySize": {
+          "message": "ignored: Weft reads it in platform.json alone",
+          "weft": "Say it in platform.json, whose other keys are read as vercel.json's"
         }
       }
     },

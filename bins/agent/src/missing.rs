@@ -37,14 +37,9 @@ pub(crate) fn missing(data_dir: &Path, table: &RoutingTable) -> Vec<MissingBuild
         .filter(|(project, revision)| {
             ProjectId::parse(project).is_ok() && RevisionId::parse(revision).is_ok()
         })
-        .filter(|(project, revision)| {
-            !data_dir.join("builds").join(project).join(format!("{revision}.deploy.json")).is_file()
-        })
+        .filter(|(project, revision)| !crate::unbuilt::has_build(data_dir, project, revision))
         .take(MOST)
-        .map(|(project, revision)| MissingBuild {
-            project: project.to_owned(),
-            revision: revision.to_owned(),
-        })
+        .map(|(project, revision)| MissingBuild { project: project.into(), revision: revision.into() })
         .collect()
 }
 
@@ -77,7 +72,7 @@ mod tests {
         let built = data.path().join("builds/prj_2");
         std::fs::create_dir_all(&built).unwrap();
         std::fs::write(built.join("rev_2.deploy.json"), "{}").unwrap();
-        let wanted = MissingBuild { project: "prj_1".to_owned(), revision: "rev_1".to_owned() };
+        let wanted = MissingBuild { project: "prj_1".into(), revision: "rev_1".into() };
         assert_eq!(missing(data.path(), &table), [wanted]);
     }
 }

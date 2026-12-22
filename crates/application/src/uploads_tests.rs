@@ -10,6 +10,7 @@ use weft_testkit::block_on;
 
 use super::*;
 use crate::builds::BuildPolicy;
+use crate::free_gate::Unbilled;
 
 const DIGEST: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
 const NO_BUCKET: Option<&Arc<MemoryStore>> = None;
@@ -69,7 +70,9 @@ impl World {
         Uploads { store: &self.uploads, ids: &self.ids, clock: &self.clock }
     }
 
-    fn builds(&self) -> Builds<'_, MemoryJobs, MemoryDeployments, MemoryServers, SequentialIds, ManualClock> {
+    fn builds(
+        &self,
+    ) -> Builds<'_, MemoryJobs, MemoryDeployments, MemoryServers, SequentialIds, ManualClock, Unbilled> {
         Builds {
             jobs: &self.jobs,
             deployments: &self.deployments,
@@ -77,6 +80,7 @@ impl World {
             ids: &self.ids,
             clock: &self.clock,
             policy: BuildPolicy::default(),
+            gate: Unbilled,
         }
     }
 
@@ -99,7 +103,7 @@ impl World {
     }
 
     fn queued(&self) -> usize {
-        block_on(self.jobs.waiting(self.clock.now())).unwrap().len()
+        block_on(self.jobs.waiting(&[shop().id], self.clock.now())).unwrap().len()
     }
 }
 

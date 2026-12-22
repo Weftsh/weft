@@ -1,0 +1,29 @@
+id: spreads-read-after-placements
+valid:
+  - |
+    async fn f() {
+        let team_spreads = team_spreads(state, team, asking, &open).await?;
+        let placements = state.servers.placements_of(&ids).await.map_err(unavailable)?;
+    }
+  - |
+    impl Names {
+        async fn placed(&self) -> Placements { self.servers.placements().await }
+        async fn spread(&self) -> Spreads { self.servers.spreads().await }
+    }
+invalid:
+  - |
+    async fn f() {
+        let placements = state.servers.placements_of(&ids).await.map_err(unavailable)?;
+        let parts = Parts::of(state, team, asking).await?;
+        let team_spreads = team_spreads(state, team, asking, &open).await?;
+    }
+  - |
+    async fn wanted(&self) {
+        let placements = self.servers.placements().await?;
+        let spreads = self.servers.spreads().await?;
+    }
+  - |
+    async fn f(&self) {
+        let (placements, moves) = (self.servers.placements().await?, self.servers.moving().await?);
+        if anything { return Ok(with_spreads(room, &self.servers.spreads_of(&ids).await?)); }
+    }

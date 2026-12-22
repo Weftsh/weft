@@ -27,6 +27,13 @@ pub(crate) fn text(view: &RolloutView, now: u64) -> String {
     if let Some(waiting) = view.waiting.as_deref().filter(|_| !view.halted) {
         lines.push(format!("Waiting: {waiting}."));
     }
+    if !view.halted && !view.held_back.is_empty() {
+        lines.push(format!(
+            "Held back from {}: a server of theirs that took it was unhealthy, so none of theirs takes it and those \
+             that did go back.",
+            view.held_back.join(", ")
+        ));
+    }
     if !view.took.is_empty() {
         lines.push(String::new());
         let rows: Vec<Vec<String>> = view.took.iter().map(|t| took(t, &view.release, now)).collect();
@@ -46,6 +53,21 @@ pub(crate) fn text(view: &RolloutView, now: u64) -> String {
             .collect();
         lines.push(crate::tables::columns(&["SERVER", "TEAM", "AGENT"], &rows));
     }
+    if !view.routers_apart.is_empty() {
+        lines.push(String::new());
+        lines.push(format!(
+            "{} server(s) serve by another release than their agent runs, as their router did not move with it. Its log \
+             there says why (`journalctl -u weft-router`); `systemctl restart weft-router` moves it, and cuts off \
+             whoever it is serving.",
+            view.routers_apart.len(),
+        ));
+        let rows: Vec<Vec<String>> = view
+            .routers_apart
+            .iter()
+            .map(|s| vec![s.server.clone(), s.team.clone(), s.agent.clone(), s.router.clone()])
+            .collect();
+        lines.push(crate::tables::columns(&["SERVER", "TEAM", "AGENT", "ROUTER"], &rows));
+    }
     lines.join("\n")
 }
 
@@ -55,7 +77,8 @@ fn headline(view: &RolloutView) -> String {
         let why = view.halted_because.as_deref().unwrap_or("halted");
         return format!(
             "{release} is halted ({why}). No server takes it from now on, and those that did go back to the \
-             version they ran before."
+             version they ran before.\nTo start it again, have the control plane name the release before \
+             (`WEFT_RELEASE_VERSION`), then {release} once a server has called in. Restarting it alone does not."
         );
     }
     let Some(stage) = view.stage.as_deref() else {
@@ -91,5 +114,32 @@ pub(crate) fn ago(seconds: u64) -> String {
         60..=3599 => format!("{}m ago", seconds / 60),
         3600..=86_399 => format!("{}h ago", seconds / 3600),
         _ => format!("{}d ago", seconds / 86_400),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn halted(why: &str) -> RolloutView {
+        serde_json::from_value(serde_json::json!({
+            "release": "1.4.0", "stage": "canary", "halted": true, "halted_because": why, "started_at": 0,
+            "moving": 1, "took": [], "cannot_update": [],
+        }))
+        .unwrap()
+    }
+
+    /// Restarting a control plane that names it changes nothing, which is what an operator would try first.
+    #[test]
+    fn says_how_a_halted_release_is_started_again() {
+        let said = text(&halted("halted with `weft agents halt`"), 0);
+        assert!(
+            said.starts_with("1.4.0 is halted (halted with `weft agents halt`). No server takes it"),
+            "{said}"
+        );
+        let again = "have the control plane name the release before (`WEFT_RELEASE_VERSION`), then 1.4.0 once a server \
+                     has called in";
+        assert!(said.contains(again), "{said}");
+        assert!(said.contains("Restarting it alone does not"), "{said}");
     }
 }

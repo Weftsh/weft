@@ -5,26 +5,41 @@
 
 use std::future::pending;
 
-use tokio::signal::unix::{SignalKind, signal};
+use tokio::signal::unix::{Signal, SignalKind, signal};
 
-/// Waits for SIGTERM or SIGINT. A handler that cannot be installed waits for ever, so the control plane runs until it
-/// is killed rather than stopping at once.
-pub async fn signalled() {
-    let interrupted = async {
-        if tokio::signal::ctrl_c().await.is_err() {
-            pending::<()>().await;
+/// Waits for SIGTERM or SIGINT, either of them heard from this call on: before the wait is first looked at, and so
+/// before a caller is told where to connect. A handler that cannot be installed waits for ever, so the control plane
+/// runs until it is killed rather than stopping at once.
+pub fn signalled() -> impl Future<Output = ()> {
+    let (terminated, interrupted) = (signal(SignalKind::terminate()), signal(SignalKind::interrupt()));
+    async move {
+        tokio::select! {
+            () = heard(terminated) => {}
+            () = heard(interrupted) => {}
         }
-    };
-    let terminated = async {
-        match signal(SignalKind::terminate()) {
-            Ok(mut terminate) => {
-                terminate.recv().await;
-            }
-            Err(_) => pending::<()>().await,
+    }
+}
+
+async fn heard(signal: std::io::Result<Signal>) {
+    match signal {
+        Ok(mut signal) => {
+            signal.recv().await;
         }
-    };
-    tokio::select! {
-        () = interrupted => {}
-        () = terminated => {}
+        Err(_) => pending().await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rustix::process::{Signal, getpid, kill_process};
+
+    use super::signalled;
+
+    #[tokio::test]
+    async fn hears_a_stop_that_comes_before_it_is_waited_for() {
+        // Heard only once it was waited for, this signal ended the process.
+        let stopping = signalled();
+        kill_process(getpid(), Signal::TERM).unwrap();
+        stopping.await;
     }
 }

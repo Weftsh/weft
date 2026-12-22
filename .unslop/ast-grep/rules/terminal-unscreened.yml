@@ -1,0 +1,28 @@
+id: terminal-unscreened
+language: Rust
+severity: error
+message: The CLI writes to the terminal around `Screen`, so what an app, a server or a visitor put in the text controls it
+note: |
+  Logs, a server's words and an error's message carry text of anyone's choosing, and a terminal obeys the escape
+  sequences in it. `run_with` wraps the output and the errors it is given in `screen::Screen` once, which lets through
+  text, tabs and colours: write to those (`out`, `err`), and never open the terminal anywhere but `main.rs`.
+files:
+  - bins/cli/src/**/*.rs
+ignores:
+  - bins/cli/src/main.rs
+  - bins/cli/src/**/*_tests.rs
+rule:
+  any:
+    - kind: macro_invocation
+      has:
+        field: macro
+        regex: ^(std::)?(print|println|eprint|eprintln|dbg)$
+    - kind: call_expression
+      has:
+        field: function
+        regex: (^|::)(stdout|stderr)$
+        not: { kind: field_expression }
+    # The same in a macro's arguments, which are read as bare tokens.
+    - kind: identifier
+      regex: ^(stdout|stderr)$
+      precedes: { kind: token_tree, regex: ^\(\)$ }

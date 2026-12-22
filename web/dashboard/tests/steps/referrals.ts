@@ -66,6 +66,7 @@ Given("the referrals copied endpoint answers", async ({ page }) => {
         signed_up: 0,
         converted: 0,
         free_months: 0,
+        earned_cents: 0,
       }),
     });
   });

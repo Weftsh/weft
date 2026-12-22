@@ -1,0 +1,70 @@
+//! The revision a job builds here (`specs/tla/AppsWhileBuilding.tla`): its processes start before any routing table
+//! names them, while the loop that keeps house goes on, starting what crashed and stopping what no table routes. That
+//! loop leaves this revision as it is, until a table read after the job's report says whether it is routed.
+
+use std::sync::{PoisonError, TryLockError};
+
+use weft_contracts::Upstreams;
+use weft_ports::ProcessStatus;
+
+use super::{Apps, split_id};
+
+impl Apps {
+    /// A job starts building `key` (`<project>/<revision>`): said before anything of it runs.
+    pub(crate) fn building(&self, key: String) {
+        *self.building.lock().unwrap_or_else(PoisonError::into_inner) = Some(key);
+    }
+
+    pub(super) fn being_built(&self) -> Option<String> {
+        self.building.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    pub(crate) fn builds(&self, key: &str) -> bool {
+        self.being_built().is_some_and(|building| building == key)
+    }
+
+    /// Runs what the last routing table points at and nothing else, beside the revision being built. `settled` says
+    /// that no job runs and the table was read since the last one, so nothing is being built any more. Both are said
+    /// and read in one turn, the table after what is being built: read before it, a table from before the job's
+    /// report could be met with nothing to spare, and stop the revision visitors are about to be sent to.
+    pub(crate) fn keep_routed(&self, settled: bool) -> Vec<String> {
+        let _turn = self.changes.lock().unwrap_or_else(PoisonError::into_inner);
+        if settled {
+            *self.building.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        }
+        self.run_the_routed()
+    }
+
+    /// The same while a job may run, for the loop that sends what every app here prints: it waits for nobody's turn.
+    /// A deploy's launch keeps its own for as long as its app takes to listen, and a wake or a freeze for as long as it
+    /// takes; the apps are looked at again a second later.
+    pub(crate) fn keep_routed_unless_busy(&self) -> Vec<String> {
+        let _turn = match self.changes.try_lock() {
+            Ok(turn) => turn,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => return Vec::new(),
+        };
+        self.run_the_routed()
+    }
+
+    /// Its caller holds `changes`.
+    fn run_the_routed(&self) -> Vec<String> {
+        crate::last_routes(&self.data_dir).map(|table| self.reconcile(&table)).unwrap_or_default()
+    }
+
+    /// `actual` without the processes of the revision being built, which are neither started nor stopped for a table
+    /// that does not name them yet.
+    pub(super) fn beside_the_build(
+        &self,
+        actual: &[(String, ProcessStatus)],
+    ) -> Vec<(String, ProcessStatus)> {
+        let of_the_build = |id: &str| {
+            split_id(id).is_some_and(|(project, revision, _)| self.builds(&Upstreams::key(project, revision)))
+        };
+        actual.iter().filter(|(id, _)| !of_the_build(id)).cloned().collect()
+    }
+}
+
+#[cfg(test)]
+#[path = "building_tests.rs"]
+mod tests;

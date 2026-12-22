@@ -95,7 +95,7 @@ fn read_octet(bytes: &[u8], at: usize) -> Option<(u8, usize)> {
 
 pub(crate) fn ipv4_allowed(ip: &[u8; 4]) -> bool {
     let [a, b, c, d] = *ip;
-    if is_non_public_ipv4(a, b, c, d) {
+    if is_non_public_ipv4(a, b, c) {
         return true;
     }
     let text = format!("{a}.{b}.{c}.{d}");
@@ -109,17 +109,20 @@ pub(crate) fn ipv4_allowed(ip: &[u8; 4]) -> bool {
     })
 }
 
-fn is_non_public_ipv4(a: u8, b: u8, c: u8, d: u8) -> bool {
-    (a == 0 && b == 0 && c == 0 && d == 0)
-        || (a == 255 && b == 255 && c == 255 && d == 255)
-        || a == 255
+/// Where nobody's server is: private, for documentation, or kept by IANA for something else ("this network", protocol
+/// assignments, the old 6to4 relays, benchmarks, multicast, and what is above it), as `weft_domain::is_public` judges.
+fn is_non_public_ipv4(a: u8, b: u8, c: u8) -> bool {
+    a == 0
+        || a >= 224
         || a == 127
         || a == 10
         || (a == 172 && (16..=31).contains(&b))
         || (a == 192 && b == 168)
         || (a == 169 && b == 254)
         || (a == 100 && (64..=127).contains(&b))
-        || (a == 192 && b == 0 && c == 2)
+        || (a == 192 && b == 0 && (c == 0 || c == 2))
+        || (a == 192 && b == 88 && c == 99)
+        || (a == 198 && (b == 18 || b == 19))
         || (a == 198 && b == 51 && c == 100)
         || (a == 203 && b == 0 && c == 113)
 }
@@ -134,7 +137,6 @@ const ALLOWED_PUBLIC_IPV4: &[&str] = &[
     "93.184.216.34",
     "1.2.3.4",
     "22.11.0.1",
-    "0.0.0.1",
     "6.6.6.6",
     "76.76.21.21",
     "76.76.21.98",
@@ -146,6 +148,22 @@ const ALLOWED_PUBLIC_IPV4: &[&str] = &[
     "198.51.101.1",
     // The address Azure's machines ask their host at: what a build must not reach (decision 0179).
     "168.63.129.16",
+    // The addresses right beside a reserved block, and the anycast services inside IANA's list of them, which the
+    // domain's judge of public addresses is tested at (`crates/domain/src/address_tests.rs`).
+    "9.255.255.255",
+    "11.0.0.0",
+    "100.63.255.255",
+    "100.128.0.0",
+    "169.253.255.255",
+    "172.15.255.255",
+    "172.32.0.0",
+    "192.0.1.0",
+    "192.31.196.1",
+    "192.52.193.1",
+    "192.175.48.1",
+    "198.17.255.255",
+    "198.20.0.0",
+    "223.255.255.255",
 ];
 
 /// CIDR ranges of public IPv4 that docs/tests may use: the repo's conventional fake public server block

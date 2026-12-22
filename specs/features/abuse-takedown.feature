@@ -28,6 +28,8 @@ Feature: Hosted abuse controls: a report link, reputation checks on new apps, an
     And someone reports "https://main--shop.preview.test/" as phishing, saying "The same page again"
     And I run `weft abuse`
     Then it prints "reported 3 times"
+    And it prints "Asks for my card"
+    And it prints "The same page again"
 
   Scenario: An address this control plane does not serve cannot be reported
     When someone reports "https://example.com/login" as phishing, saying "Not ours at all"

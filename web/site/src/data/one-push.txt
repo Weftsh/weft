@@ -1,0 +1,11 @@
+# What `weft deployments list` answered after one `git push origin main` of a Next.js 15.5 app whose vercel.json is the
+# one HOME.vercelJson shows (22 December 2026): a control plane with the hosted app domain, one agent and its router,
+# and the push told to it as GitHub tells it, by a signed webhook. Captured, never edited: run it again to change it.
+$ git push origin main
+$ weft deployments list storefront
+  ID                    BRANCH  STATUS    URL
+* rev_p653v0mcrp57yr4q  main    running   https://storefront-71j4erbd.weft.cx
+    runs: Next.js's server, `npx next start`
+    runs: a cron calling /api/digest at 0 8 * * *
+    runs on Node 22.24.0 with npm
+* production

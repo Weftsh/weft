@@ -25,9 +25,9 @@ await step("a client with no token, or one that is not Weft's, is told where to 
     includes(refused.headers["www-authenticate"], "/.well-known/oauth-protected-resource/v1/mcp");
   }
   const resource = (await ask(`${CP}/.well-known/oauth-protected-resource/v1/mcp`)).json();
-  equal([resource.resource, resource.scopes_supported], [`${CP}/v1/mcp`, ["team"]], "the resource, and what it grants");
+  equal([resource.resource, resource.scopes_supported], [`${CP}/v1/mcp`, ["read", "team"]], "the resource, and what it grants");
   const metadata = (await ask(`${CP}/.well-known/oauth-authorization-server`)).json();
-  equal([metadata.code_challenge_methods_supported, metadata.scopes_supported], [["S256"], ["team"]], "the challenges it takes, and what it grants");
+  equal([metadata.code_challenge_methods_supported, metadata.scopes_supported], [["S256"], ["read", "team"]], "the challenges it takes, and what it grants");
   equal((await ask(`${CP}/.well-known/mcp.json`)).status, 200, "what a directory of MCP servers reads");
 });
 await step("a person allows it in their browser, and its code, once, is a token that says it reaches all they do", async () => {
@@ -115,6 +115,50 @@ await step("a client let in, a person's own token and the operator's each read, 
   await readsWritesRemoves(client, "cl-client");
   await readsWritesRemoves(new Client(octavia.token, "cl-octavia's own token"), "cl-person");
   await readsWritesRemoves(op(), "cl-operator");
+});
+await step("Claude on the web is let in to read alone, every project or the ones ticked, and nowhere that looks like it is", async () => {
+  const home = "https://claude.ai/api/mcp/auth_callback";
+  for (const like of ["https://claude.ai.evil.example/api/mcp/auth_callback", `${home}/`, `${home}?next=https://evil.example`, "http://claude.ai/api/mcp/auth_callback"]) equal((await register({ client_name: "Claude", redirect_uris: [like] })).status, 400, `registering ${like}`);
+  const ids = {};
+  for (const name of ["cl-read", "cl-unread"]) ids[name] = (await client.call("create_project", { name, repo: `acme/${name}` })).json().id;
+  const asked = await asking("Claude", { home });
+  const page = await person();
+  await signIn(page, "cl-octavia");
+  await page.goto(asked.page);
+  const said = await words(page);
+  includes(said, "claude.ai asks to reach your team", "the page that asks");
+  equal(await page.getByLabel(/^Read every project/).isChecked(), true, "whether reading is chosen already");
+  await page.getByLabel(/^Read only the projects you choose/).check();
+  await shot(page, "mcp-consent-web");
+  await page.setViewportSize({ width: 375, height: 800 });
+  equal(await sideways(page), 0, "pixels the page scrolls sideways at 375");
+  await shot(page, "mcp-consent-web-phone");
+  equal(page.met, [], "errors in the browser");
+  await page.context().close();
+  // From here on with no window: a browser would take the code to claude.ai itself.
+  const READS = ["get_build_log", "get_logs", "get_metrics", "get_project", "get_uptime", "list_deployments", "list_projects", "whoami"];
+  const every = await letIn(octavia, "Claude", { home, access: "read" });
+  equal([`${every.back.origin}${every.back.pathname}`, every.given.scope], [home, "read"], "where its code went, and what it is told it may do");
+  equal((await every.tools()).map((t) => t.name).sort(), READS, "the tools it is shown");
+  for (const name of Object.keys(ids)) equal((await every.call("get_project", { name })).error, false, `get_project of ${name} is an error`);
+  const one = await letIn(octavia, "Claude", { home, access: "some", projects: [ids["cl-read"]] });
+  includes((await one.call("list_projects")).text, "cl-read");
+  lacks((await one.call("list_projects")).text, "cl-unread", "the projects it is shown");
+  equal([(await one.call("get_logs", { name: "cl-read" })).error, (await one.call("get_logs", { name: "cl-unread" })).error], [false, true], "whether the logs of the one ticked, and of the other, are refused");
+  for (const reader of [every, one]) {
+    for (const [name, args] of [["deploy", { name: "cl-read" }], ["set_env", { name: "cl-read", key: "A", value: "b" }], ["list_env", { name: "cl-read" }], ["pull_env", { name: "cl-read", environment: "preview" }], ["get_whole_log", { name: "cl-read" }], ["delete_project", { name: "cl-read" }], ["list_members", {}], ["create_token", { name: "more", project: "cl-read" }]]) {
+      const answer = await reader.call(name, args);
+      equal([answer.error, /forbidden|let in to read/.test(answer.text)], [true, true], `${name}, refused`);
+    }
+    await api("DELETE", "/v1/projects/cl-read", { token: reader.token, who: reader.who, code: 403 });
+  }
+  const none = await octavia.open(`${CP}/oauth/authorize`, { method: "POST", follow: false, body: new URLSearchParams({ ...asked.query, decision: "allow" }).toString(), headers: { "content-type": "application/x-www-form-urlencoded" } });
+  equal([none.status, none.headers.location], [422, undefined], "a form that does not say what it may do");
+  const listed = (await octavia.weft("tokens list", { code: 0, short: sorted })).out;
+  includes(listed, "cl-read, to read alone");
+  includes(listed, "every project, to read alone");
+  for (const name of Object.keys(ids)) equal((await client.call("delete_project", { name })).error, false, "delete_project is an error");
+  equal((await one.call("list_projects")).json().length, 0, "the projects of a client whose only one is gone");
 });
 await step("an agent's token reads and writes its project's previews, and removes, lets in and reads nothing else", async () => {
   await repo("cl-held", { "index.html": "<h1>put here by a client</h1>\n" });
@@ -237,8 +281,8 @@ await step("a client that would send the code to another machine cannot register
 });
 
 const KEYLESS = "/v1/mcp/keyless";
-/** A message to the tools that need no key, from an address as the proxy in front of a hosted control plane says it. */
-const anyone = (body, options = {}) => message(body, { at: KEYLESS, who: "anyone", headers: { "x-forwarded-for": "203.0.113.41" }, ...options });
+/** A message to the tools that need no key, from an address of its own: each is held to a rate by where it is. */
+const anyone = (body, options = {}) => message(body, { at: KEYLESS, who: "anyone", from: "127.0.0.30", ...options });
 const tool = (name, args, options) => anyone({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name, arguments: args } }, options);
 await step("the tools that need no key are listed and answer; what they refuse is said in their own words", async () => {
   const listed = (await anyone({ jsonrpc: "2.0", id: 2, method: "tools/list" })).json().result.tools;
@@ -263,23 +307,26 @@ await step("no message larger than its route takes is read: over 80 KB with no k
   write(`a value of 40 KB: ${long.error ? long.text : "taken"}`);
 });
 await step("an address that asks too much of the tools with no key waits, told for how long, and everyone else goes on", async () => {
-  const from = { "x-forwarded-for": "203.0.113.42" };
+  const from = "127.0.0.31";
   let last;
   for (let i = 0; i < 900; i += 1) {
-    last = await quietly(() => anyone(ping, { headers: from }));
+    last = await quietly(() => anyone(ping, { from }));
     if (last.status !== 200) break;
   }
   equal(last.status, 429, "a message past three hundred in a minute");
   check(Number(last.headers["retry-after"]) >= 1, "no Retry-After");
   includes(last.text, "300 a minute");
-  equal((await anyone(ping, { headers: { "x-forwarded-for": "203.0.113.43" } })).status, 200, "another address");
-  equal((await new Client(octavia.token, "cl-octavia's own token").say(ping, { headers: from })).status, 200, "someone signed in, from the same address");
+  // Its next is let through a fifth of a second later, so many are sent at once, each saying it comes from elsewhere.
+  const forged = await quietly(() => Promise.all(Array.from({ length: 60 }, (_, i) => anyone(ping, { from, headers: { "x-forwarded-for": `203.0.113.${100 + i}` } }))));
+  check(forged.filter((a) => a.status === 429).length > 20, `of sixty that say they come from elsewhere, ${forged.filter((a) => a.status === 200).length} were answered`);
+  equal((await anyone(ping, { from: "127.0.0.32" })).status, 200, "another address");
+  equal((await new Client(octavia.token, "cl-octavia's own token").say(ping, { from })).status, 200, "someone signed in, from the same address");
 });
 
 // The hosted control plane is reached at two names, app.weft.sh and mcp.weft.sh, the second for MCP alone. Caddy, in
 // front of both, is not on this machine: what its file says of mcp.weft.sh is done here by a few lines of our own.
-const hosted = ownControl(4795);
-const NARROW = "http://localhost:4796";
+const hosted = ownControl(4785);
+const NARROW = "http://localhost:4786";
 function narrow() {
   const site = /^https:\/\/mcp\.weft\.sh \{[\s\S]*?^\}/m.exec(fs.readFileSync(`${TREE}/.github/deploy/Caddyfile`, "utf8"))[0];
   const passes = /@mcp path (.+)/.exec(site)[1].split(" ");
@@ -292,7 +339,7 @@ function narrow() {
     on.on("error", () => r.destroy());
     return q.pipe(on);
   });
-  return new Promise((yes) => server.listen(4796, "localhost", () => yes(server)));
+  return new Promise((yes) => server.listen(4786, "localhost", () => yes(server)));
 }
 await step("a client that knows only mcp.weft.sh signs in at app.weft.sh, which it is led to, and works through mcp.weft.sh", async () => {
   const stop = await hosted.start("hosted-names", { WEFT_MCP_URL: NARROW, WEFT_OPEN_SIGN_UP: "1" });

@@ -57,6 +57,22 @@ pub fn refused_to_a_session(id: &str) -> Option<(&'static HandsOut, &'static str
     })
 }
 
+/// The inputs that are a secret of somebody's: what is put before a person, or kept, of a call never says one.
+const SECRET_INPUTS: &[(&str, &str)] = &[
+    ("clouds.connect", "token"),
+    ("clouds.sizes_for_token", "token"),
+    ("env.set", "value"),
+    ("import.vercel", "vercel_token"),
+    ("marketplace.backup_config", "secret"),
+    ("servers.install", "password"),
+    ("storage.connect", "secret_access_key"),
+];
+
+/// Whether what the operation `id` takes as `input` is a secret.
+pub fn is_secret(id: &str, input: &str) -> bool {
+    SECRET_INPUTS.contains(&(id, input))
+}
+
 #[cfg(test)]
 #[path = "secrets_tests.rs"]
 mod tests;

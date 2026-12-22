@@ -1,0 +1,27 @@
+id: switch-left-in-the-program
+language: Rust
+severity: error
+message: A program reads a variable that is not Weft's and not one of the system's
+note: |
+  A switch set to try a fix with and without it (`OLD196`) was committed with the fix: whoever set that name on a server
+  would have had the fault back. What a program reads is named `WEFT_...` and documented, or is one of the system's
+  own names below. A switch for a try is taken out before the commit; a test hands in what it varies.
+files:
+  - crates/**/*.rs
+  - bins/**/*.rs
+  - xtask/**/*.rs
+ignores:
+  - '**/*_tests.rs'
+  - '**/tests.rs'
+  - '**/tests/**'
+rule:
+  kind: string_literal
+  not:
+    regex: ^"(WEFT_\w+|CARGO|CARGO_MANIFEST_DIR|CARGO_TARGET_DIR|CHROME_PATH|CI|HOME|NOTIFY_SOCKET|OUT_DIR|PATH|USER|XDG_CONFIG_HOME)"$
+  inside:
+    kind: arguments
+    inside:
+      kind: call_expression
+      has:
+        field: function
+        regex: (^|::)(var|var_os)$

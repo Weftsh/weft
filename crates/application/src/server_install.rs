@@ -112,6 +112,12 @@ pub struct Release<'a> {
     pub stamp: u64,
 }
 
+/// What an install says when the control plane has no release key to check with: shown to whoever asked for the install,
+/// not only in the script's own log, since what it did not check now runs as root on their server.
+pub const UNSIGNED: &str = "Weft's signature on this release was not checked: the control plane was built without \
+Weft's release key (WEFT_RELEASE_PUBLIC_KEY), so the release was checked only against sums from the place it came from \
+(decision 0189)";
+
 impl std::fmt::Debug for Release<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Release")
@@ -216,7 +222,10 @@ impl<S: ServerStore, X: Sealer + ?Sized, R: RemoteShell + ?Sized> Install<'_, S,
             self.store.pin_host_key(&server, &asked.host_key).await.map_err(ConnectError::from)?;
         }
         let facts = read_facts(&String::from_utf8_lossy(&asked.stdout));
-        let check = check_server(&facts).map_err(InstallError::Unfit)?;
+        let mut check = check_server(&facts).map_err(InstallError::Unfit)?;
+        if release.release_key.is_none() {
+            check.warnings.push(UNSIGNED.to_owned());
+        }
         let pinned = Remote { host_key: Some(&asked.host_key), ..remote };
         let command = match facts.root {
             RootAccess::Sudo => INSTALL_WITH_SUDO,

@@ -3,9 +3,13 @@
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use weft_contracts::{
-    AgentHello, AgentLogLine, AgentMinute, AgentStorage, ApiError, Claimed, Deliveries, DeliveryClaim,
-    DeliveryReport, ErrorCode, LogBatch, MetricBatch, MissingBuild, Report, RoutingTable, WentBack,
+    AgentHello, AgentStorage, ApiError, Batch, Claimed, Deliveries, DeliveryClaim, DeliveryReport, ErrorCode,
+    MissingBuild, Report, RoutingTable, WentBack,
 };
+use weft_domain::{SaidTls, ServerTls};
+use weft_ports::{MOST_REFUSAL, text_at_most};
+
+use crate::folder::read_at_most;
 
 #[derive(Clone)]
 pub(crate) struct Client {
@@ -39,7 +43,7 @@ pub(crate) struct Client {
 }
 
 /// What a job's report says besides its outcome.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct Ending {
     pub(crate) warnings: Vec<String>,
     /// The commit a build built.
@@ -126,20 +130,21 @@ impl Client {
     /// answer it, while it does not (decision 0169).
     fn hello(&self) -> AgentHello {
         AgentHello {
-            server: self.server.clone(),
+            server: self.server.as_str().into(),
             version: Some(weft_contracts::VERSION.into()),
             memory_mb: self.memory_mb,
             cpus: self.cpus,
             address: self.address,
-            folder: self.folder.clone(),
-            missing: Vec::new(),
+            folder: self.folder.as_deref().map(Into::into),
+            missing: Vec::new().into(),
             wait_seconds: None,
             routes: None,
             updates_itself: self.updates_itself,
             router_down: crate::edge::router_down(&self.data_dir, self.started_ms, now_ms()),
+            router_version: crate::edge::router_version(&self.data_dir),
             edge_ready: crate::edge::ready(std::path::Path::new(crate::edge::TOOL)),
             went_back: None,
-            moves: Vec::new(),
+            moves: Vec::new().into(),
             runs: true,
             builds_ahead: true,
             // It runs a production's web processes as a spread, its router sending on to the app's other servers
@@ -148,6 +153,7 @@ impl Client {
             plain_processes: self.plain_processes,
             router_key: self.router_key.clone(),
             bucket_away: self.bucket.away().map(Into::into),
+            routes_unread: None,
         }
     }
 
@@ -163,13 +169,25 @@ impl Client {
         went_back: Option<WentBack>,
         moves: Vec<weft_contracts::MoveReport>,
     ) -> Result<Claimed, ApiError> {
-        let (wait_seconds, routes) = hold.map_or((None, None), |(seconds, etag)| (Some(seconds), Some(etag)));
+        let (wait_seconds, routes) =
+            hold.map_or((None, None), |(seconds, etag)| (Some(seconds), Some(etag.into())));
+        let (missing, moves) = (missing.into(), moves.into());
         let hello = AgentHello { missing, wait_seconds, routes, went_back, moves, ..self.hello() };
         self.post("/v1/agent/claim", &hello)
     }
 
-    pub(crate) fn renew(&self, job: &str) -> Result<(), ApiError> {
-        let _: serde_json::Value = self.post(&format!("/v1/agent/jobs/{job}/renew"), &self.hello())?;
+    /// A claim for word of a release alone, answered at once, from an agent that could not take its routing table,
+    /// for `why`.
+    pub(crate) fn claim_unread(&self, why: &str, went_back: Option<WentBack>) -> Result<Claimed, ApiError> {
+        let hello = AgentHello { routes_unread: Some(why.into()), went_back, ..self.hello() };
+        self.post("/v1/agent/claim", &hello)
+    }
+
+    /// Keeps the lease of job `job`, and says how far this server has got with each move, as no claim does while a job
+    /// runs.
+    pub(crate) fn renew(&self, job: &str, moves: Vec<weft_contracts::MoveReport>) -> Result<(), ApiError> {
+        let hello = AgentHello { moves: moves.into(), ..self.hello() };
+        let _: serde_json::Value = self.post(&format!("/v1/agent/jobs/{job}/renew"), &hello)?;
         Ok(())
     }
 
@@ -182,13 +200,13 @@ impl Client {
         let Ending { warnings, commit, commit_message, skipped, running, exit_code } = ending;
         // A skipped build is not a succeeded one to a control plane that does not know skipping (decision 0068).
         let report = Report {
-            server: self.server.clone(),
+            server: self.server.as_str().into(),
             succeeded: outcome.is_ok() && skipped.is_none(),
-            detail: outcome.clone().err().or_else(|| skipped.clone()),
-            warnings,
-            commit,
-            commit_message,
-            skipped,
+            detail: outcome.as_ref().err().or(skipped.as_ref()).cloned(),
+            warnings: warnings.into_iter().map(Into::into).collect::<Vec<_>>().into(),
+            commit: commit.map(Into::into),
+            commit_message: commit_message.map(Into::into),
+            skipped: skipped.map(Into::into),
             running,
             exit_code,
         };
@@ -199,7 +217,7 @@ impl Client {
     /// Due background jobs for this server's productions, up to `most`, held up to `hold` seconds while none is
     /// due (decision 0057).
     pub(crate) fn claim_deliveries(&self, most: usize, hold: Option<u64>) -> Result<Deliveries, ApiError> {
-        let claim = DeliveryClaim { server: self.server.clone(), most, wait_seconds: hold };
+        let claim = DeliveryClaim { server: self.server.as_str().into(), most, wait_seconds: hold };
         self.post("/v1/agent/deliveries/claim", &claim)
     }
 
@@ -212,35 +230,17 @@ impl Client {
     ) -> Result<(), ApiError> {
         let (status, why) = match answer {
             Ok(status) => (Some(status), None),
-            Err(why) => (None, Some(why)),
+            Err(why) => (None, Some(why.into())),
         };
-        let report = DeliveryReport { server: self.server.clone(), attempt, status, why };
+        let report = DeliveryReport { server: self.server.as_str().into(), attempt, status, why };
         let _: serde_json::Value = self.post(&format!("/v1/agent/deliveries/{job}/report"), &report)?;
-        Ok(())
-    }
-
-    /// Sends log lines, at most a thousand a call (what the control plane takes at once).
-    pub(crate) fn logs(&self, lines: &[AgentLogLine]) -> Result<(), ApiError> {
-        for chunk in lines.chunks(1_000) {
-            let batch = LogBatch { server: self.server.clone(), lines: chunk.to_vec() };
-            let _: serde_json::Value = self.post("/v1/agent/logs", &batch)?;
-        }
-        Ok(())
-    }
-
-    /// Sends each app's minutes, at most a thousand a call (what the control plane takes at once).
-    pub(crate) fn metrics(&self, minutes: &[AgentMinute]) -> Result<(), ApiError> {
-        for chunk in minutes.chunks(1_000) {
-            let batch = MetricBatch { server: self.server.clone(), minutes: chunk.to_vec() };
-            let _: serde_json::Value = self.post("/v1/agent/metrics", &batch)?;
-        }
         Ok(())
     }
 
     /// Sends what apps wrote to this server's disk (decision 0082).
     pub(crate) fn disk(&self, apps: &[weft_contracts::AppDiskWrites]) -> Result<(), ApiError> {
-        for chunk in apps.chunks(1_000) {
-            let report = weft_contracts::DiskReport { server: self.server.clone(), apps: chunk.to_vec() };
+        for apps in Batch::split(apps.iter().cloned()) {
+            let report = weft_contracts::DiskReport { server: self.server.as_str().into(), apps };
             let _: serde_json::Value = self.post("/v1/agent/disk", &report)?;
         }
         Ok(())
@@ -252,14 +252,19 @@ impl Client {
         apps: Vec<weft_contracts::ReportedApp>,
         tls: Vec<weft_contracts::TlsHostStatus>,
     ) -> Result<(), ApiError> {
-        let report = weft_contracts::AppsReport { server: self.server.clone(), apps, tls };
+        let report = weft_contracts::AppsReport {
+            server: self.server.as_str().into(),
+            apps: apps.into(),
+            tls: ServerTls::held(tls.into_iter().map(SaidTls::from)),
+        };
         let _: serde_json::Value = self.post(weft_contracts::APPS_ROUTE.1, &report)?;
         Ok(())
     }
 
     /// Sends Server Hygiene & Patch Status (decision 0212).
     pub(crate) fn hygiene(&self, hygiene: &weft_contracts::HygienePayload) -> Result<(), ApiError> {
-        let report = weft_contracts::HygieneReport { server: self.server.clone(), hygiene: hygiene.clone() };
+        let report =
+            weft_contracts::HygieneReport { server: self.server.as_str().into(), hygiene: hygiene.clone() };
         let _: serde_json::Value = self.post(weft_contracts::HYGIENE_ROUTE.1, &report)?;
         Ok(())
     }
@@ -291,8 +296,8 @@ impl Client {
         self.read(self.sent(|| self.signed(self.agent.get(&url), "GET", path, b"").call()))
     }
 
-    /// A folder uploaded to deploy that the control plane holds (decision 0096), at `path`: at most `bytes` and one
-    /// more, given as long as 100 MB takes on a slow link.
+    /// A folder uploaded to deploy that the control plane holds (decision 0096), at `path`: at most `bytes`,
+    /// given as long as 100 MB takes on a slow link.
     pub(crate) fn folder(&self, path: &str, bytes: u64) -> Result<Vec<u8>, String> {
         let url = format!("{}{path}", self.base);
         let answer = self.sent(|| {
@@ -304,11 +309,11 @@ impl Client {
         self.heard(answer.headers());
         let status = answer.status().as_u16();
         if !(200..300).contains(&status) {
-            let text = answer.body_mut().read_to_string().unwrap_or_default();
+            let text = text_at_most(answer.body_mut().as_reader(), MOST_REFUSAL).unwrap_or_default();
             let refused = serde_json::from_str::<ApiError>(&text).map(|error| error.message);
             return Err(refused.unwrap_or_else(|_| format!("the control plane answered {status}: {text}")));
         }
-        crate::folder::read_at_most(answer.body_mut().as_reader(), bytes)
+        read_at_most(answer.body_mut().as_reader(), bytes)
     }
 
     /// `request` to `path` (with its query) with `body`, carrying the server's key, signed with its call key.
@@ -339,30 +344,6 @@ impl Client {
             }),
         )
     }
-
-    fn read<T: DeserializeOwned>(
-        &self,
-        response: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
-    ) -> Result<T, ApiError> {
-        let mut response = response.map_err(|e| {
-            ApiError::new(
-                ErrorCode::Unavailable,
-                format!("cannot reach the control plane at {}: {e}", self.base),
-            )
-        })?;
-        self.heard(response.headers());
-        let status = response.status().as_u16();
-        let text = response
-            .body_mut()
-            .read_to_string()
-            .map_err(|e| ApiError::new(ErrorCode::Unavailable, e.to_string()))?;
-        if (200..300).contains(&status) {
-            return serde_json::from_str(&text)
-                .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()));
-        }
-        Err(serde_json::from_str(&text)
-            .unwrap_or_else(|_| ApiError::new(ErrorCode::Internal, format!("{status}: {text}"))))
-    }
 }
 
 /// What a JSON body is sent as.
@@ -382,8 +363,16 @@ fn now_ms() -> u64 {
 #[path = "client_again.rs"]
 mod again;
 
+#[path = "client_answers.rs"]
+mod answers;
+
 #[path = "client_challenges.rs"]
 mod challenges;
+#[path = "client_seals.rs"]
+mod seals;
+
+#[path = "client_dated.rs"]
+mod dated;
 
 #[cfg(test)]
 #[path = "client_tests.rs"]

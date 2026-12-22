@@ -7,7 +7,7 @@ use ed25519_dalek::{Signature, SigningKey, VerifyingKey};
 use sha2::{Digest, Sha256};
 use weft_ports::{SignatureCheck, Signer};
 
-use crate::KeyError;
+use crate::SecretKey;
 
 /// What the derivation is for, so the same secret key never signs and seals with the same bytes.
 const PURPOSE: &[u8] = b"weft preview grants v1";
@@ -39,16 +39,16 @@ pub(crate) fn unhex<const N: usize>(text: &str) -> Option<[u8; N]> {
 }
 
 impl Ed25519Signer {
-    /// The signer derived from the control plane's secret key (64 hexadecimal characters).
-    pub fn derived_from(secret_key: &str) -> Result<Self, KeyError> {
+    /// The signer derived from the control plane's secret key.
+    pub fn derived_from(secret_key: &SecretKey) -> Self {
         Self::derived_for(secret_key, PURPOSE)
     }
 
-    /// The signer derived from a secret key (64 hexadecimal characters) for one purpose alone.
-    pub(crate) fn derived_for(secret_key: &str, purpose: &[u8]) -> Result<Self, KeyError> {
-        let secret: [u8; 32] = unhex(secret_key.trim()).ok_or(KeyError::Malformed)?;
-        let seed: [u8; 32] = Sha256::new().chain_update(purpose).chain_update(secret).finalize().into();
-        Ok(Self { key: SigningKey::from_bytes(&seed) })
+    /// The signer derived from a secret key for one purpose alone.
+    pub(crate) fn derived_for(secret_key: &SecretKey, purpose: &[u8]) -> Self {
+        let seed: [u8; 32] =
+            Sha256::new().chain_update(purpose).chain_update(secret_key.bytes()).finalize().into();
+        Self { key: SigningKey::from_bytes(&seed) }
     }
 
     /// The public key's 32 bytes.
@@ -98,21 +98,22 @@ mod tests {
 
     weft_testkit::signatures_contract!(Ed25519Signer::ephemeral(), Ed25519Check);
 
-    const SECRET: &str = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
+    fn secret() -> SecretKey {
+        SecretKey::parse("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f").unwrap()
+    }
 
     #[test]
     fn derives_the_same_key_from_the_same_secret() {
-        let first = Ed25519Signer::derived_from(SECRET).unwrap();
-        let again = Ed25519Signer::derived_from(SECRET).unwrap();
+        let first = Ed25519Signer::derived_from(&secret());
+        let again = Ed25519Signer::derived_from(&secret());
         assert_eq!(first.public_key(), again.public_key());
         let signature = first.sign(b"grant");
         assert!(Ed25519Check.verify(&again.public_key(), b"grant", &signature));
-        assert!(Ed25519Signer::derived_from("abc").is_err());
     }
 
     #[test]
     fn never_shows_its_private_key() {
-        let signer = Ed25519Signer::derived_from(SECRET).unwrap();
+        let signer = Ed25519Signer::derived_from(&secret());
         let shown = format!("{signer:?}");
         assert!(!shown.contains(&hex(signer.key.as_bytes())));
     }

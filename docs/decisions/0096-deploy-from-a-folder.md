@@ -46,7 +46,8 @@ no bucket ("With no S3 connected, deploys, previews and rollback work from local
   opens it, then unpacks it into the checkout: nothing outside it (no `../`, no absolute path, nothing through a
   link), no setuid, setgid or sticky bit, every folder 0755 as git checks one out (git keeps no folder's mode, and an
   entry's own could leave a folder the agent may not list or remove), at most 1 GB and 100,000 entries unpacked, so a
-  small archive cannot fill the server. Its log says "unpacked the folder uploaded for this deploy: N files", and the build goes on as from a
+  small archive cannot fill the server (Changed 21 December 2026: and at most 8 MB of what an archive says of one file,
+  its name among it, and 4 KB an entry over them all, which count for nothing in its files' sizes). Its log says "unpacked the folder uploaded for this deploy: N files", and the build goes on as from a
   clone; a build server can build it ahead (decision 0094) the same way. The server reports no commit. A folder that
   does not hold the project's root directory is taken as that directory, and the log says so: `weft deploy --folder .`
   works from the top of a monorepo and from inside `apps/web` alike.
@@ -76,10 +77,16 @@ no bucket ("With no S3 connected, deploys, previews and rollback work from local
 - Without a bucket, the archive passes through the control plane and is held there for minutes. A hosted operator
   who wants none of a team's code on its side asks teams to connect a bucket first.
 - A deployment from a folder has no commit, so it is never built again from source on another server (decision
-  0036): with a bucket its build is kept there and any server takes it (decision 0046); without one it lives on the
-  server that built it, and moving its app to another server needs the folder deployed again.
+  0036): it lives on the server that built it, and moving its app to another server needs the folder deployed again.
+  With a bucket its build is kept there (decision 0046), and any server is to take it from there: see the amendment.
 - No incremental uploads: each deploy sends the whole archive, as `git push` of a new repository would. Uploading only
   what changed (Vercel hashes each file) is later.
+
+Amended 22 December 2026: that any server takes such a build from the bucket is not so yet. A build is
+taken from the bucket only inside a build job, and a server that lacks a deployment is given one only where the
+deployment has a commit to build again (decision 0036), so a deployment made from a folder runs only on the server it
+was first deployed on, with a bucket or without one. That is a gap, not the intent: a server is to be told to take such
+a build from the bucket, and to refuse the job, never to clone the branch in its place, where the bucket lacks it.
 
 ## Changed 21 December 2026: what folders may take of the control plane
 
@@ -100,3 +107,31 @@ database, that every team shares.
 - **The next route.** `cargo xtask check` lists every place a program of Weft's raises axum's limit on a request's body
   or reads one whole, with who may call it and what bounds it (`xtask/src/security/body_limits.rs`): a new one fails
   the check until it is listed.
+
+## Changed 21 December 2026: packing runs nothing the folder names, and packs nothing outside it
+
+Three ways a folder from someone else could turn `weft deploy --folder` against the person who runs it:
+
+- **Its git settings ran.** A clone brings no `.git/config`, but a repository can commit a bare repository of its own as
+  ordinary files, and git, asked about that folder, takes its settings, whose `core.fsmonitor` is a program to run.
+  The CLI starts git in one place (`bins/cli/src/git.rs`), told to take no bare repository it was not pointed at and to
+  run no monitor and no hook.
+- **A linked folder led outside.** Git lists the files it tracks in `assets/` though `assets` has since become a link to
+  `~/.ssh`, and each was packed through it. A path with a link on the way to it is not packed; a link itself is still
+  packed as a link.
+- **A failing git packed what `.gitignore` leaves out.** Where git could not read the checkout (an owner it does not
+  trust, a broken `.git`, no git installed), the folder was packed as one outside git, secrets it ignores included. In a
+  checkout, that is now refused with git's own words. A folder outside any checkout is packed as before.
+
+## Changed 21 December 2026: the sweep takes a turn for each team
+
+The sweep read every upload made in the last hour, of every team, and removed the stale ones one after another, so each
+team's waited for the bucket of the team before it.
+
+- **Only what is due is read** (`UploadStore::due`): 500 a pass, 50 of one team's at most, each team's oldest first,
+  a turn for each team.
+- **The control plane's own copies go first, then each team's bucket beside the others'**, 32 teams at once, with 20
+  seconds for all a pass asks of one bucket. What did not go is found again at the next pass.
+- The passes over each team's edge and autoscaler, which waited on one team's cloud before they came to the next, go
+  side by side the same way (`bins/control-plane/src/side_by_side.rs`; ast-grep's `teams-looked-after-in-turn` holds
+  it).

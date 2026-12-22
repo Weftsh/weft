@@ -17,6 +17,7 @@ pub mod app_key;
 pub mod app_states;
 pub mod billing;
 mod blobs;
+pub mod bounded;
 pub mod bypass;
 pub mod caller;
 pub mod catalog;
@@ -46,6 +47,7 @@ mod catalog_tokens;
 mod catalog_uploads;
 mod catalog_webhooks;
 pub mod challenges;
+pub mod cli_login;
 pub mod clouds;
 mod conform;
 pub mod deployments;
@@ -70,6 +72,14 @@ pub mod logs;
 pub mod marketplace;
 pub mod mcp;
 pub mod mcp_annotations;
+pub mod mcp_apps;
+pub mod mcp_elicitation;
+mod mcp_newest;
+mod mcp_request;
+pub mod mcp_revision;
+pub mod mcp_skills;
+pub mod mcp_tasks;
+mod mcp_words;
 pub mod members;
 pub mod metrics;
 pub mod moves;
@@ -78,10 +88,14 @@ pub mod openapi;
 pub mod operations;
 pub mod preview;
 pub mod projects;
+pub mod read_only;
 pub mod referrals;
+mod router_files;
 pub mod router_grant;
+pub mod routing_limits;
 pub mod runs;
 mod schemas;
+pub mod seals;
 pub mod secret_key;
 pub mod secrets;
 mod server_views;
@@ -100,8 +114,9 @@ pub mod wake;
 pub mod webhooks;
 pub mod whole_log;
 mod work;
+mod work_needs;
 
-pub use abuse::{AbuseView, ReportDismissed, ReportView, Restored, TakeDown, TakedownView};
+pub use abuse::{AbuseView, ReportDismissed, ReportView, Restored, SaidView, TakeDown, TakedownView};
 pub use access::{AccessView, ChangeAccess, ProjectAccess, ProtectProduction, SetPrivate};
 pub use activity::ActivityView;
 pub use agent::{
@@ -111,12 +126,12 @@ pub use agent::{
 };
 pub use agent_calls::{
     CALLERS_FILE, CALLERS_HELD_FILE, CallNetwork, CallProject, CallServer, CallerPort, CallerPorts, Calls,
-    InternalApp, ROUTER_KEY_FILE,
+    ForwardingServer, InternalApp, ROUTER_KEY_FILE,
 };
 pub use agent_jobs::{AssignedDelivery, Deliveries, DeliveryClaim, DeliveryReport, MOST_DELIVERING};
 pub use agent_moves::{MoveReached, MoveReport, RouteMove};
 pub use agent_spreads::RouteServer;
-pub use agents::{RolloutView, StuckView, TookView, Update};
+pub use agents::{RolloutView, RouterApartView, StuckView, TookView, Update};
 pub use alerts::{
     AddAlertAddress, AlertAddressAdded, AlertAddressRemoved, AlertAddressView, AlertSettingsView,
     UpdateAlertSettings,
@@ -127,12 +142,14 @@ pub use billing::{BillingView, CheckoutLink, PortalLink};
 pub use blobs::{
     BlobList, BlobListQuery, BlobPathQuery, BlobRemoved, BlobUrlQuery, BlobView, SignedBlob, UploadBlob,
 };
+pub use bounded::{Batch, First, LONGEST_LINE, List, MOST_AT_ONCE, Text};
 pub use bypass::{
     BYPASS_COOKIE, BYPASS_HEADER, BypassCreated, BypassDigest, BypassList, BypassRevoked, BypassView,
     CreateBypass, SET_BYPASS_COOKIE_HEADER,
 };
 pub use caller::{CALLER_HEADER, CallerClaims};
 pub use catalog::OPERATIONS;
+pub use cli_login::{CLI_TOKEN_PATH, CliCodeUse, CliSignedIn};
 pub use clouds::{
     CloudDisconnected, CloudServerCreated, CloudServerDestroyed, CloudView, ConnectCloud, ListSizes,
     SetLimit, SetScaling, SetSize, SizeView, SizesView, token_variable,
@@ -166,11 +183,11 @@ pub use identity::{
 };
 pub use import::{ImportReport, ImportVercel};
 pub use jobs::{EnqueueJob, JobList, JobView, LastDeliveryView};
-pub use logs::{ACCESS_LOG_DIR, ACCESS_PROCESS, AgentLogLine, LogBatch, LogLineView, LogView};
+pub use logs::{ACCESS_LOG_DIR, ACCESS_PROCESS, AgentLogLine, LogBatch, LogLineView, LogView, SentLine};
 pub use marketplace::{
-    LinkMarketplaceService, MarketplaceBackupConfigBody, MarketplaceBackupView, MarketplaceCatalogItem,
-    MarketplaceServiceDeleted, MarketplaceServiceView, ProvisionMarketplaceService,
-    RestoreMarketplaceService,
+    DeleteMarketplaceService, LinkMarketplaceService, MarketplaceBackupConfigBody, MarketplaceBackupView,
+    MarketplaceCatalogItem, MarketplaceLetGo, MarketplaceRewired, MarketplaceServiceDeleted,
+    MarketplaceServiceView, ProvisionMarketplaceService, RestoreMarketplaceService, UnlinkMarketplaceService,
 };
 pub use members::{AddMember, MemberAdded, MemberList, MemberRemoved, MemberView, WhoAmI};
 pub use metrics::{AgentMinute, MetricBatch, MetricsView, MinuteView, RouterMinute};
@@ -178,16 +195,17 @@ pub use moves::{MoveView, ServerDrained, ServerUndrained};
 pub use networks::{AddToNetwork, CreateNetwork, NetworkDeleted, NetworkView, PreviewsReachProduction};
 pub use operations::{Guard, Input, Method, Operation, operation_at};
 pub use preview::{
-    PENDING_COOKIE, PREVIEW_AUTH_PATH, PREVIEW_COOKIE, PreviewGrant, PreviewSignIn, SIGN_IN_PATH,
+    NamedGroups, PENDING_COOKIE, PREVIEW_AUTH_PATH, PREVIEW_COOKIE, PreviewGrant, PreviewSignIn, SIGN_IN_PATH,
 };
 pub use projects::{CreateProject, FreezeView, ProjectDeleted, ProjectView, UpdateProject};
 pub use referrals::ReferralView;
 pub use router_grant::{Kept, ROUTER_GRANT_MS, RouterGrant, RouterLink, RouterLinks};
+pub use routing_limits::LARGE_TABLE;
 pub use runs::{RunLine, RunOutput, RunView, StartRun, run_process};
 pub use secret_key::{DeploymentOnKeyBefore, SealedValues, SecretKeyView, ServerOnKeyBefore};
 pub use server_views::{
-    ConnectServer, InstallScript, InstallServer, KeyRevoked, KeyRotated, LabelServer, ServerConnected,
-    ServerInstalled, ServerRemoved, ServerView,
+    BucketKeyHeld, ConnectServer, InstallScript, InstallServer, KeyRevoked, KeyRotated, LabelServer,
+    ServerConnected, ServerInstalled, ServerRemoved, ServerView,
 };
 pub use share::{
     CreateShareLink, LONGEST_SHARE_DAYS, SHARE_COOKIE, SHARE_PATH, ShareLink, ShareLinkList,

@@ -14,7 +14,8 @@ ten-minute run CI has (CLAUDE.md, "CI budget")?
   instrumentation (its dependencies stay as they are) and counts by line. A crate's share counts the files under
   its own folder, leaving out its tests (`*_tests.rs`, `tests/`) and what only tests use (the testkit, the fakes).
   Lines, not regions or branches: what the PRD names, and what a person reading the report can point at.
-- **Floors by layer**, read from `architecture.json`: `domain` and `application` 90%, `adapter` 75%. The ports
+- **Floors by layer**, read from `architecture.json`: `domain` and `application` 90%, `adapter` 75% (and `folders`,
+  from 21 December 2026). The ports
   (traits), the fakes, the testkit, the contracts and the binaries have none: the PRD names none for them, and
   the binaries are held by the Cucumber features and the hand runs in `docs/e2e.md`, which coverage cannot see.
 - **A crate's own tests, not the whole suite.** The domain is measured on its own and every other gated crate

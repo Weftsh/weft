@@ -27,11 +27,17 @@ impl Held {
     }
 
     /// Takes each routed app's environment from `table`, forgetting apps no longer routed, and returns the
-    /// apps now production's that were not before: their running processes are to be raised.
+    /// apps now production's that were not before: their running processes are to be raised. One of `routed` that no
+    /// route names is being built here, and keeps the environment its job gave it.
     pub(crate) fn follow(&self, table: &RoutingTable, routed: &BTreeSet<String>) -> BTreeSet<String> {
-        let now: BTreeMap<String, EnvTarget> =
-            routed.iter().map(|key| (key.clone(), environment_of(table, key))).collect();
         let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let named: BTreeSet<String> =
+            table.every_route().map(|route| Upstreams::key(&route.project, &route.revision)).collect();
+        let as_launched = |key: &String| held.get(key).copied().filter(|_| !named.contains(key));
+        let now: BTreeMap<String, EnvTarget> = routed
+            .iter()
+            .map(|key| (key.clone(), as_launched(key).unwrap_or_else(|| environment_of(table, key))))
+            .collect();
         let raised = now
             .iter()
             .filter(|(key, environment)| {

@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 5483ca736a9c7a79b95ec85d54d7c24ea0014ebc097b3e3b5195d56b47cdabef # shrinks to source = BuildOutput, processes = [], folder = None, dockerfile = false, nightly = true

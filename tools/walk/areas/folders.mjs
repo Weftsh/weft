@@ -60,7 +60,7 @@ await step("a folder deployed as a branch is a preview, closed to strangers", as
   equal((await visit(host, "/")).text, "hello from my laptop\n", "production");
 });
 await step("an archive sent by hand is taken at the URL it was given, once, and only if it is what was promised", async () => {
-  await quietly(() => run("bash", ["-c", "rm -rf hand && mkdir -p hand/build && cp -r laptop/Procfile laptop/server.py laptop/message.txt hand/build && tar -C hand -czf hand.tgz build"], { cwd: SCRATCH }));
+  await quietly(() => run("bash", ["-c", "rm -rf hand && mkdir -p hand/build && cp -r laptop/Procfile laptop/server.py laptop/message.txt hand/build && tar --sort=name --mtime=@1700000000 --owner=0 --group=0 -C hand -czf hand.tgz build"], { cwd: SCRATCH }));
   const bytes = fs.readFileSync(`${SCRATCH}/hand.tgz`);
   const place = (await weft(["--json", "uploads", "create", "laptop", "--bytes", String(bytes.length), "--sha256", sha256(bytes)], { code: 0 })).json();
   write(`an upload has ${Object.keys(place).sort().join(", ")}`);

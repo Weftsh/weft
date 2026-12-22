@@ -5,6 +5,7 @@
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use axum::response::Response;
 use axum::routing::{delete, get, put};
 use axum::{Json, Router};
 use weft_application::networks::{Shown, on_or_off};
@@ -14,6 +15,7 @@ use weft_contracts::{
 
 use super::Team;
 use super::failure::Failure;
+use crate::analytics::removal;
 use crate::state::{AppState, Stores};
 
 /// The seven operations' routes, merged into the API's under its token and idempotency checks.
@@ -62,9 +64,9 @@ async fn remove_network<S: Stores>(
     State(state): State<AppState<S>>,
     Team(team): Team,
     Path(network): Path<String>,
-) -> Result<Json<NetworkDeleted>, Failure> {
+) -> Result<Response, Failure> {
     let deleted = state.networks().delete(&team, &network).await?;
-    Ok(Json(NetworkDeleted { network, deleted }))
+    Ok(removal(deleted, NetworkDeleted { network, deleted }))
 }
 
 async fn add<S: Stores>(

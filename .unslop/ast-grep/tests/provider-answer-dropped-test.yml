@@ -1,0 +1,10 @@
+id: provider-answer-dropped
+valid:
+  - 'async fn f() { match provider.delete_address(&token, &address.id).await { Ok(()) | Err(ProviderError::NotFound(_)) => {} Err(error) => return Err(error) } }'
+  - 'async fn f() -> Result<(), ProviderError> { provider.route_address(token, &edge.address_id, machine.as_str()).await }'
+  - 'async fn f() { let _ = self.servers.address_settled(asked).await; }'
+invalid:
+  - 'async fn f() { let _ = provider.delete_address(&token, &address.id).await; }'
+  - 'async fn f() { let _ = provider.destroy(&token, &machine.id).await.map_err(|e| e.to_string()); }'
+  - 'async fn f() { provider.delete_address(&token, &address.id).await.ok(); }'
+  - 'async fn f() { drop(self.provider.route_address(&token, &id, machine).await); }'

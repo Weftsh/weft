@@ -1,12 +1,13 @@
 // Vercel's helpers for a Node function (decision 0135), as `@vercel/node` adds them to a handler that takes `(req, res)`:
 // `req.query`, `req.cookies` and `req.body`, each read when first asked for, and `res.status`, `res.send`, `res.json`
 // and `res.redirect`. A body sent as JSON that is not JSON throws an `ApiError`, which the host answers 400 "Invalid
-// JSON", as Vercel does; a body over Vercel's 4.5 MB is answered 413 before the function sees it.
+// JSON", as Vercel does; a body over Vercel's 4.5 MB, or what the project says in its place, is answered 413 before the
+// function sees it.
 import crypto from 'node:crypto';
 import { PassThrough } from 'node:stream';
 import { parse as parseForm } from 'node:querystring';
 
-/** Vercel's largest request body for a function. */
+/** Vercel's largest request body for a function, for one whose project says no other. */
 const MOST_BODY = 4.5 * 1024 * 1024;
 
 export class ApiError extends Error {
@@ -16,12 +17,12 @@ export class ApiError extends Error {
   }
 }
 
-/** Adds Vercel's helpers to a request and its response. */
-export async function addHelpers(req, res) {
+/** Adds Vercel's helpers to a request, whose body is at most `most` bytes, and its response. */
+export async function addHelpers(req, res, most = MOST_BODY) {
   lazy(req, 'cookies', () => cookies(req.headers.cookie));
   lazy(req, 'query', () => query(req.url));
   const type = req.headers['content-type'];
-  const body = type === undefined ? Buffer.alloc(0) : await readBody(req);
+  const body = type === undefined ? Buffer.alloc(0) : await readBody(req, most);
   lazy(req, 'body', () => parseBody(body, type));
   res.status = (code) => {
     res.statusCode = code;
@@ -51,7 +52,8 @@ function own(object, name, value) {
 /** The query, a repeated name giving an array of its values. */
 function query(url) {
   const found = {};
-  new URL(url ?? '/', 'http://localhost').searchParams.forEach((value, name) => {
+  const at = (url ?? '').indexOf('?');
+  new URLSearchParams(at < 0 ? '' : url.slice(at)).forEach((value, name) => {
     const had = Object.hasOwn(found, name) ? found[name] : undefined;
     own(found, name, had === undefined ? value : Array.isArray(had) ? [...had, value] : [had, value]);
   });
@@ -108,13 +110,13 @@ function parseBody(body, type) {
 }
 
 /** Reads the whole body, then gives it to the function again as a stream, as Vercel does. */
-async function readBody(req) {
+async function readBody(req, most) {
   const chunks = [];
   let size = 0;
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     for await (const chunk of req) {
       size += chunk.length;
-      if (size > MOST_BODY) throw new ApiError(413, 'Request Entity Too Large');
+      if (size > most) throw new ApiError(413, 'Request Entity Too Large');
       chunks.push(chunk);
     }
   }

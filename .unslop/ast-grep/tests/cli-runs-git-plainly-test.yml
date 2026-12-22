@@ -1,0 +1,20 @@
+id: cli-runs-git-plainly
+valid:
+  - 'fn f(folder: &Path) { let listed = git(folder).args(["ls-files", "-z"]).output(); }'
+  - 'fn f(url: &str) { let _ = std::process::Command::new("xdg-open").arg(url).spawn(); }'
+  - |
+    #[cfg(test)]
+    mod tests {
+        fn commits(folder: &Path) { Command::new("git").arg("init").arg(folder).status(); }
+    }
+invalid:
+  # As a folder was packed until 21 December 2026.
+  - |
+    fn git_files(folder: &Path) -> Option<Vec<PathBuf>> {
+        let listed = Command::new("git")
+            .arg("-C")
+            .arg(folder)
+            .args(["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
+            .output();
+    }
+  - 'fn f(folder: &Path) { std::process::Command::new("git").current_dir(folder).output(); }'

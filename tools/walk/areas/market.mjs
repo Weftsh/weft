@@ -1,8 +1,9 @@
 // The marketplace (decision 0214) while everything in it is on its way: the same catalog from the CLI, the API, an agent
 // and the dashboard, and that nothing is started, linked, backed up or restored by any of them before it is there.
-import { api, area, check, done, equal, includes, lacks, repo, step, write } from "../lib.mjs";
+import { api, area, check, done, equal, includes, lacks, quietly, repo, step, until, write } from "../lib.mjs";
 import { close, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
 import { agentWith } from "../over-mcp.mjs";
+import { database, ownControl } from "../own-control.mjs";
 import { newcomer } from "../team.mjs";
 
 area("market", "The marketplace: what there is, and that nothing on its way can be started");
@@ -49,6 +50,29 @@ await step("of a service there is not, every command says so and changes nothing
   lacks(ran.all, SECRET, "what it said");
   equal((await mia.weft("--json env list market", { code: 0 })).json().length ?? 0, 0, "variables of the project");
 });
+await step("the activity log says of a service deleted that was not there that nothing was done", async () => {
+  const lines = async () => (await quietly(() => mia.weft("activity", { code: 0, max: 1e6 }))).out.split("\n").filter((l) => /marketplace.*mk-db/.test(l)).map((l) => l.trim());
+  const [line] = (await until("the log to name mk-db", async () => { const had = await lines(); return had.length > 0 && had; }).catch(() => [])) || [];
+  write(`the activity log: ${line ?? "nothing of mk-db"}`);
+  check(!line || line.includes("(nothing there, not done)"), "it reads as if a service had been deleted");
+  check(line, "it says nothing of what was asked");
+}, { known: "the activity log keeps a delete that found nothing as one that deleted something (#168)" });
+await step("weft secret-key status counts a service's password and its backups' key, sealed under a key that is gone", async () => {
+  const { url, psql, gone } = await database("weft_walk_market");
+  const { start, op } = ownControl(4799);
+  const env = { WEFT_DATABASE_URL: url, WEFT_SECRET_KEY_LOST: "1" };
+  await (await start("market", env))();
+  // None can be made yet, so these are rows as one would leave them, their secrets sealed by nobody here.
+  await psql("INSERT INTO marketplace_services (id, team, name, template, status, sealed_password, created_at) VALUES ('mks_walk', 'team_default', 'db', 'neon', 'running', '\\x00', 1)");
+  await psql("INSERT INTO marketplace_backup_config (service, team, endpoint, region, bucket, access_key, sealed_secret, connected_at) VALUES ('mks_walk', 'team_default', 'https://s3.walk.example', 'eu-central-1', 'walk', 'AKIAWALK', '\\x00', 1)");
+  const stop = await start("market", env);
+  try {
+    includes((await op("secret-key status", { code: 0 })).out, "1 service password and 1 backup secret", "what it says is sealed under no key it holds");
+  } finally {
+    await stop();
+    await gone();
+  }
+}, { known: "a change of the secret key leaves marketplace services' secrets out, and its status does not count them (#168)" });
 await step("an agent asks for each of them over MCP and is told the same, and one held to a project may not ask", async () => {
   const agent = await agentWith(mia.token);
   equal((await agent.call("list_marketplace_services")).json(), [], "services");

@@ -111,6 +111,16 @@ Then("the share picture is a PNG of the width and height its tags say", () => {
   expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([SHARE_IMAGE.width, SHARE_IMAGE.height]);
 });
 
+Then("each page asks for every font it names before its words need them", async ({ request }) => {
+  for (const path of PATHS) {
+    const html = await (await request.get(path)).text();
+    const named = [...html.matchAll(/@font-face\{[^}]*?url\(([^)]+)\)/g)].map((face) => face[1]);
+    const asked = [...html.matchAll(/<link rel="preload" href="([^"]+)" as="font"/g)].map((link) => link[1]);
+    expect(named.length, `${path}: fonts named`).toBeGreaterThan(0);
+    expect(asked, `${path}: fonts asked for in the head`).toEqual(expect.arrayContaining(named));
+  }
+});
+
 When("a visitor clicks each call to action on each page", async ({ page }) => {
   for (const path of PATHS) {
     await page.goto(path);

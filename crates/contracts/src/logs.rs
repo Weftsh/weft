@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::bounded::{Batch, LONGEST_LINE, Name, Text};
+
 /// The folder in a server's data directory where the router leaves each ended minute of the access log, a JSON
 /// list of `AgentLogLine`s per file, for the agent to send and remove (decision 0059).
 pub const ACCESS_LOG_DIR: &str = "access";
@@ -9,8 +11,8 @@ pub const ACCESS_LOG_DIR: &str = "access";
 /// The process the access log's lines are logged as.
 pub const ACCESS_PROCESS: &str = "access";
 
-/// One line an agent sends.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+/// One line of a log as a server keeps it, whole however long it is (decision 0085).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentLogLine {
     pub project: String,
     #[serde(deserialize_with = "weft_domain::cut_to::<200, _, _>")]
@@ -23,11 +25,39 @@ pub struct AgentLogLine {
     pub text: String,
 }
 
+/// One line as an agent sends it: no longer than the control plane keeps it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct SentLine {
+    #[schema(value_type = String)]
+    pub project: Name,
+    #[schema(value_type = String)]
+    pub revision: Name,
+    #[schema(value_type = String)]
+    pub process: Name,
+    pub at: u64,
+    #[schema(value_type = String)]
+    pub text: Text<LONGEST_LINE>,
+}
+
+impl From<&AgentLogLine> for SentLine {
+    fn from(line: &AgentLogLine) -> Self {
+        Self {
+            project: line.project.as_str().into(),
+            revision: line.revision.as_str().into(),
+            process: line.process.as_str().into(),
+            at: line.at,
+            text: line.text.as_str().into(),
+        }
+    }
+}
+
 /// The body of `POST /v1/agent/logs`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct LogBatch {
-    pub server: String,
-    pub lines: Vec<AgentLogLine>,
+    #[schema(value_type = String)]
+    pub server: Name,
+    #[schema(value_type = Vec<SentLine>)]
+    pub lines: Batch<SentLine>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]

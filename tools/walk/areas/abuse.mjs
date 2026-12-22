@@ -60,6 +60,9 @@ await step("an app the reputation check finds listed is taken down with no perso
   await deploy("listed");
   await until("listed to be taken down", async () => (await visit(listed)).status === 404 && /taken down|SOCIAL|phishing/i.test((await weft("projects get listed")).out), { timeout: 100_000, every: 2000 });
   await weft("projects get listed", { code: 0 });
+  // Its team does not get out of a takedown by deleting the project and making it again (decision 0193).
+  includes((await weft("projects delete listed", { code: 4 })).all, "ask this control plane's operator");
+  await weft("abuse restore listed", { code: 0 });
   await weft("projects delete listed", { code: 0 });
 });
 done();

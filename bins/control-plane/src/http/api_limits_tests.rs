@@ -39,7 +39,7 @@ async fn held_to(limits: ApiLimits) -> (axum::Router, State, Arc<ManualClock>) {
 async fn member_of(state: &State, team: &str, login: &str) -> String {
     let team = TeamId::parse(team).unwrap();
     let (login, _) = state.accounts().add_member(&team, login).await.unwrap();
-    state.accounts().issue_token(&team, &login).await.unwrap().token
+    state.accounts().issue_token(&team, &weft_testkit::github_account(&login)).await.unwrap().token
 }
 
 /// A request as `token`: its status, its `Retry-After` and its answer.

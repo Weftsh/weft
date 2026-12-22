@@ -43,16 +43,18 @@ the workflow text that broke it, and the `gates` job's own script is run by a te
 
 ## What it costs, and saves
 
-Seconds on GitHub's standard runners, from each run's own record. "Cold" is a run with none of its compiled
-dependencies in the cache, as the first run of a new job is: only `main` saves them.
+Seconds on GitHub's standard runners, from each run's own record on `main`.
 
 | | Before | After |
 | --- | --- | --- |
-| CI on a push, from start to verdict | 515 and 536 (runs 50915941878, 50911146388) | 482 cold, with every gate and coverage run (50917772689); about 300 once `main` has saved its caches, as the tests' build was 332 of it and takes 130 warm |
-| Its site leg | 302 (`da5f4340`) | 118, the same tests, both ending at the same failed scenario |
-| Its dashboard leg | 338 (`da5f4340`) | 225 |
-| A merged tree that breaks a static rule: until CI says so | after the leg's build, 100 or more | 37 |
-| Deploy, from CI's verdict to live | 324 to 876 over six runs, 273 of a usual 354 building | the 25 or so it took to upload, switch and check, and the wait for a runner: to be timed on its first run on `main` |
+| CI on a push, from start to verdict | 515 to 658 over ten runs, the rust leg 500 to 599 of it in the three read step by step (50911146388, 50941815940, 50946505970) | 495 for the first run in legs, its new jobs with no cache yet (50953453443); 367 for the next (50956606861) |
+| A tree that breaks a static rule: until CI says so | after the leg's build, 100 or more | 37 on a pull request |
+| Deploy, from CI's verdict to live | 388, 391 and 409 (50926383339, 50935820265, 50939413954) | 44, 47, 52 and 69; 127 where CI ended before the build beside it did (50957540368) |
+| From a push to live | 910, 955 and 985 (`d7e98a31`, `4ed53367`, `e4099d61`) | 495 (`efc09dc5`) and 544 (`bb4a853c`) |
+
+So a deploy takes a sixth to a ninth of what it did, or a third where its build ends last; CI takes about a third less
+once its caches are there; and a push is live in about half the time. Nothing here is twenty times faster. What is left
+is mostly tests: the Rust tests' two parts at 144 and 253 seconds, the dashboard's browser features' at 230 and 284.
 
 More runners are used at once than before, for fewer minutes of waiting. The repository is public, so GitHub's
 standard runners cost nothing; with `WEFT_LINUX_RUNNER` naming a paid one, each job is billed by itself.

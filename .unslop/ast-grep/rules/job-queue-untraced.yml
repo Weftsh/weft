@@ -16,4 +16,4 @@ rule:
   pattern: $QUEUE.jobs.$WRITE($$$ARGS)
 constraints:
   WRITE:
-    regex: ^(enqueue|claim|finish|expire)$
+    regex: ^(enqueue|claim|finish|expire|untold|told)$

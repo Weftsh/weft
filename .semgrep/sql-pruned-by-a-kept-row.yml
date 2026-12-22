@@ -1,0 +1,9 @@
+rules:
+  - id: sql-pruned-by-a-kept-row
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      What a DELETE keeps is decided here by the newest row, whose time a server may have said: one it dated a year
+      ahead wiped a project's minutes and every true one after it. Bind the control plane's own clock (`now`, handed
+      in) or a sequence it gave out itself.
+    pattern-regex: DELETE FROM[^;"]*\(SELECT\s+max\(

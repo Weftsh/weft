@@ -1,0 +1,101 @@
+//! A revision as its row holds it.
+
+use weft_domain::{GitHubIds, ProjectId, Revision, RevisionId, RevisionStatus, Running, SmokeTest};
+use weft_ports::DeploymentStoreError;
+
+use crate::{corrupt, timestamp};
+
+pub(crate) type Row = (
+    String,
+    String,
+    String,
+    Option<String>,
+    String,
+    Option<String>,
+    Vec<String>,
+    i64,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+
+pub(crate) fn unavailable(error: impl std::fmt::Display) -> DeploymentStoreError {
+    DeploymentStoreError::Unavailable(error.to_string())
+}
+
+/// What a revision runs, as its column keeps it: JSON, in the domain's own shape.
+pub(crate) fn json(running: &Running) -> Result<String, DeploymentStoreError> {
+    serde_json::to_string(running).map_err(unavailable)
+}
+
+/// How a revision's smoke test went, as its column keeps it: JSON, in the domain's own shape.
+pub(crate) fn smoke_json(smoke: &SmokeTest) -> Result<String, DeploymentStoreError> {
+    serde_json::to_string(smoke).map_err(unavailable)
+}
+
+/// What GitHub said of a revision, as its column keeps it: JSON, in the domain's own shape (decision 0142).
+pub(crate) fn github_json(github: &GitHubIds) -> Result<String, DeploymentStoreError> {
+    serde_json::to_string(github).map_err(unavailable)
+}
+
+pub(crate) fn status_text(status: RevisionStatus) -> &'static str {
+    match status {
+        RevisionStatus::Building => "building",
+        RevisionStatus::Ready => "ready",
+        RevisionStatus::Failed => "failed",
+        RevisionStatus::Skipped => "skipped",
+    }
+}
+
+/// What a revision says of itself, or nothing where this release cannot read it. Nothing that serves the revision rests
+/// on these, and leaving the revision out would take its app down.
+fn facts<T>(id: &str, read: Option<Result<T, serde_json::Error>>) -> Option<T> {
+    read?
+        .inspect_err(
+            |error| tracing::error!(revision = %id, %error, "what a revision says of itself does not read"),
+        )
+        .ok()
+}
+
+pub(crate) fn revision(
+    (
+        id,
+        project,
+        branch,
+        commit,
+        status,
+        failure,
+        warnings,
+        created_at,
+        environment,
+        running,
+        smoke,
+        github,
+        commit_message,
+    ): Row,
+) -> Result<Revision, DeploymentStoreError> {
+    let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("revisions", e));
+    Ok(Revision {
+        id: RevisionId::parse(&id).map_err(|e| bad(&e))?,
+        project: ProjectId::parse(&project).map_err(|e| bad(&e))?,
+        environment: crate::environment(environment.as_deref(), &branch).map_err(|e| bad(&e))?,
+        branch,
+        commit,
+        commit_message,
+        status: match status.as_str() {
+            "building" => RevisionStatus::Building,
+            "ready" => RevisionStatus::Ready,
+            "failed" => RevisionStatus::Failed,
+            "skipped" => RevisionStatus::Skipped,
+            other => return Err(bad(&format!("status `{other}`"))),
+        },
+        failure,
+        warnings,
+        running: facts(&id, running.map(|json| serde_json::from_str(&json))),
+        smoke: facts(&id, smoke.map(|json| serde_json::from_str(&json))),
+        github: facts(&id, github.map(|json| serde_json::from_str(&json))),
+        created_at: timestamp(created_at),
+    })
+}

@@ -13,6 +13,7 @@ pub fn stored(name: &str, target: EnvTarget, sealed: &[u8], at: u64) -> StoredEn
         target,
         sealed: sealed.to_vec(),
         write_only: false,
+        service: None,
         updated_at: Timestamp::from_millis(at),
     }
 }

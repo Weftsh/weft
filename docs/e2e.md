@@ -74,13 +74,14 @@ Screens are kept in `target/walk/shots`, at 1280 and 375 wide, to be looked at.
 
 | Area | What it walks | Flows |
 | --- | --- | --- |
-| `people`, `scopes`, `limits`, `billing`, `intake` | signing in, teams, members and tokens; what an agent's token reaches; rates, sign-up's rules; the hosted plan, however much is asked at once, against Stripe's stand-in; what one caller may take of the control plane | 17, 21, 75, 76, 185, 194, 196 |
-| `site`, `serves`, `kinds`, `links`, `folders` | a static site, what an address serves and what it never does, every kind of build, builds that hold links, a folder deployed | 1, 27, 43, 48, 51, 64, 82, 83, 86, 107, 112 |
+| `people`, `signin`, `scopes`, `limits`, `billing`, `intake` | signing in, teams, members and tokens; `weft login` in a browser, from this CLI and the one before, and somebody asked onto a team who opens its preview first; what an agent's token reaches; rates, sign-up's rules; the hosted plan, however much is asked at once, against Stripe's stand-in; what one caller may take of the control plane | 17, 21, 75, 76, 140, 185, 194, 196 |
+| `site`, `serves`, `kinds`, `bodies`, `links`, `folders` | a static site, what an address serves and what it never does, every kind of build, how much a function is sent and an answer it breaks off, builds that hold links, a folder deployed | 1, 27, 43, 48, 51, 64, 82, 83, 86, 107, 112 |
 | `shop`, `freeze`, `held` | a server in production: requests, logs, jobs, crons, commands, metrics, its key; idle apps, and a visitor who leaves as one wakes; connections closed when access is taken back | 2, 30, 33, 34, 36, 71, 73, 87, 189 |
 | `previews`, `env`, `laptop` | previews and who is let in, pushes, rollbacks; variables, a move from Vercel; `weft link`, `weft dev` and `weft deploy --folder` on a person's machine | 3, 4, 6, 13, 20, 38, 39, 72, 98, 187 |
 | `domains`, `certificates`, `firewall`, `networks` | domains with certificates and their proof, when each is asked for and what stops one; who may ask an app, private projects | 5, 35, 47, 85, 90, 91, 142, 144, 183 |
-| `servers`, `failures`, `places`, `promoted`, `drains`, `hygiene` | servers connected, drained, failed and removed, and the mail about it; promotions and moves between them, a visitor asking all the while; how well each is kept | 9, 19, 56, 69, 89, 167, 177, 197 |
+| `servers`, `failures`, `cutoff`, `meanwhile`, `places`, `ahead`, `promoted`, `drains`, `hygiene` | servers connected, drained, failed and removed, and the mail about it; a control plane that goes away or says what an agent cannot read; what goes on while a server builds; promotions and moves between servers, a visitor asking all the while; how well each is kept | 9, 19, 56, 69, 89, 167, 177, 197 |
 | `clouds`, `machines` | servers made in a cloud account, and removed at every moment of their lives, at three providers' stand-ins | 160, 181 |
+| `unread` | what a later release left in the database that this one cannot read: it costs the one project that has it, and keeps closed what it guarded; how much a project may hold. Walked last, by itself | 3, 35, 164 |
 | `trees`, `walls` | the folders a build and an app write, the disk's floor; what a Dockerfile's build reaches, keeps and leaves | 180, 186 |
 | `installs` | the install script, `self-host.sh` and `install.sh` on a server of its own, over the release before, and from releases whose signature is wrong; an agent moving to the next release | 163, 193 |
 | `storage` | a team's own bucket: files, builds kept and taken back | 24, 25, 37 |
@@ -748,7 +749,7 @@ December 2026.
 
 `tools/e2e/up.sh` starts `tools/e2e/vercel.mjs` on :4703, which answers the three calls an import makes to
 Vercel's API (the project, its variables decrypted, its domains) and points the control plane at it with
-`WEFT_VERCEL_API_URL`. Every token but one starting `bad` sees two projects: `storefront`, linked to `acme/shop`,
+`WEFT_VERCEL_API_URL`. Every token but one starting `bad-` sees two projects: `storefront`, linked to `acme/shop`,
 and `loose`, linked to nothing.
 
 ```sh
@@ -3078,7 +3079,8 @@ $W projects create site2 --repo acme/site
 $W projects update site2 --build-command "echo built by the project command" --output-directory nowhere
 $W deploy site2 && ready site2 && r site2.weft.localhost /about && $W deployments logs site2 <id>
 cd <a clone of acme/plain> && $W dev plain               # refused
-$W projects update plain --dev-command 'python3 -m http.server $PORT' && $W dev plain   # then curl it
+$W projects update plain --dev-command 'python3 -m http.server $PORT' && $W dev plain   # refused until --accept-command
+$W dev plain --accept-command   # then curl it (decision 0033, changed 21 December 2026)
 ```
 
 `projects update plain` showed `install (the repository's or its framework's)`, `build mkdir -p out && ...`, `output
@@ -5078,7 +5080,7 @@ anything is kept (decision 0171). On `up.sh`'s stack, whose control plane reache
 providers:
 
 ```sh
-GOOD=$(openssl rand -hex 16)   # the stand-in takes any token but one starting `bad`
+GOOD=$(openssl rand -hex 16)   # the stand-in takes any token but one starting `bad-`
 HCLOUD_TOKEN=$GOOD weft clouds connect hetzner --region fra1 --max-servers 2         # 3: the regions it has
 DIGITALOCEAN_TOKEN=$GOOD weft clouds connect digitalocean --region fsn1 --max-servers 2
 VULTR_API_KEY=bad-token weft clouds connect vultr --region ewr --max-servers 2      # 3: the key to make

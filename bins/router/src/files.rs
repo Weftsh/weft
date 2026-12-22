@@ -1,14 +1,15 @@
-//! From a URL path to a file under a build's served directory, never outside it.
+//! From a URL path to a file under a build's served directory, never outside it. The path is read in the one spelling
+//! the routes in front of the files read it in (`CanonicalPath`), so no file is found by a spelling they did not judge.
 //!
 //! `resolve` names only files whose real place is inside the build, and every read checks the file it opened, both
 //! through `BuildRoot`: a link out of the build is never followed, whatever it stands for.
 
 use std::path::{Path, PathBuf};
 
-use weft_domain::{ApiRuntime, never_served, platform_file};
+use weft_domain::{ApiRuntime, CanonicalPath, never_served, platform_file};
 
 use crate::build_root::BuildRoot;
-use crate::percent::{self, Malformed};
+use crate::file_body::FileBody;
 
 /// Where a build's files are served from, which says what is never served.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,26 +40,26 @@ impl Site {
         resolve(&self.root, url_path, self.clean_urls, self.served)
     }
 
-    /// The bytes of `found`, a file `resolve` named, read only if the file opened is this build's own.
-    pub(crate) async fn read(&self, found: &Path) -> Option<Vec<u8>> {
-        self.root.read(found).await
+    /// The build's own `404.html`, sent as it is read.
+    pub(crate) async fn missing_page(&self) -> Option<FileBody> {
+        let root = self.root.clone();
+        let opened = tokio::task::spawn_blocking(move || root.open(&root.path().join("404.html")));
+        let (file, meta) = opened.await.ok()??;
+        Some(FileBody::new(file, meta.len()))
     }
 }
 
 pub fn resolve(root: &BuildRoot, url_path: &str, clean_urls: bool, served: Served) -> Option<PathBuf> {
-    let (mut path, mut segments) = (root.path().to_path_buf(), Vec::new());
-    for segment in url_path.split('/').filter(|s| !s.is_empty()) {
-        let segment = decode(segment)?;
-        if segment == "." || segment == ".." || segment.contains(['/', '\\', '\0']) {
-            return None;
-        }
-        if served != Served::Output && never_served(&segment) {
-            return None;
-        }
-        path.push(&segment);
-        segments.push(segment);
+    let names = CanonicalPath::of(url_path).names()?;
+    // The canonical path steps nowhere: a name is a name, and this holds it to that whatever it is asked.
+    if names
+        .iter()
+        .any(|name| name == "." || name == ".." || (served != Served::Output && never_served(name)))
+    {
+        return None;
     }
-    let named = segments.join("/");
+    let path = names.iter().fold(root.path().to_path_buf(), |path, name| path.join(name));
+    let named = names.join("/");
     let refused = match served {
         Served::Output => false,
         Served::Checkout => ApiRuntime::of(&named).is_some(),
@@ -80,11 +81,6 @@ pub fn resolve(root: &BuildRoot, url_path: &str, clean_urls: bool, served: Serve
         (clean_urls && html.is_file()).then_some(html)
     };
     found.filter(|found| root.holds(found))
-}
-
-/// Percent-decodes one path segment; `None` if it is not valid UTF-8 or a `%` is malformed.
-pub fn decode(segment: &str) -> Option<String> {
-    percent::decode(segment, false, Malformed::Refuse)
 }
 
 pub(crate) fn content_type(path: &Path) -> &'static str {
@@ -155,9 +151,25 @@ mod tests {
             "/%2e%2e/secret",
             "/docs%2f..%2f..%2fsecret",
             "/%zz",
+            "/%+2e%-1",
+            "/a%2",
             "/a\\b",
         ] {
             assert_eq!(resolve(&root, path, true, Served::Output), None, "{path}");
+        }
+    }
+
+    #[test]
+    fn finds_a_file_by_every_spelling_the_routes_read_as_its_path() {
+        let (_dir, root) = site();
+        for path in
+            ["/docs/index.html", "/%64ocs/index%2Ehtml", "//docs//index.html", "/x/../docs/./index.html"]
+        {
+            assert_eq!(
+                resolve(&root, path, false, Served::Output),
+                Some(root.path().join("docs/index.html")),
+                "{path}"
+            );
         }
     }
 

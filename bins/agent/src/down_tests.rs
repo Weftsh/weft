@@ -67,12 +67,12 @@ fn leaves_out_a_web_process_that_exits_and_sends_it_again_once_it_runs() {
     let serving = vec![("prj_1/rev_1".to_owned(), vec!["127.0.0.1:3001".to_owned()])];
     assert_eq!(sent(&data), serving);
     runtime.exit("prj_1.rev_1.web", Some(1), "crashed");
-    assert!(apps.follow_running(&runtime.processes()), "an exit changes what is sent");
+    assert!(apps.follow_running(&runtime.processes().unwrap()), "an exit changes what is sent");
     apps.write_upstreams().unwrap();
     assert_eq!(sent(&data), [], "still sent to a process that exited");
-    assert!(!apps.follow_running(&runtime.processes()), "nothing more changed");
+    assert!(!apps.follow_running(&runtime.processes().unwrap()), "nothing more changed");
     runtime.start(&process("prj_1.rev_1.web")).unwrap();
-    assert!(apps.follow_running(&runtime.processes()));
+    assert!(apps.follow_running(&runtime.processes().unwrap()));
     apps.write_upstreams().unwrap();
     assert_eq!(sent(&data), serving);
 }

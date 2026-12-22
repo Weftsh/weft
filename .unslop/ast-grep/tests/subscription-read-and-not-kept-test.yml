@@ -1,0 +1,9 @@
+id: subscription-read-and-not-kept
+valid:
+  - 'impl B { async fn reread(&self) { let read = self.stripe.subscription(id).await?; self.keep(lock, billing, read).await } }'
+  - 'impl B { async fn held(&self) { let read = match self.stripe.subscription(&id).await { Ok(read) => read, Err(e) => return Err(e.into()) }; if theirs { return Ok(None); } self.keep(lock, billing, read).await.map(Some) } }'
+  - 'impl B { async fn price(&self) { self.stripe.price(self.price).await?.is_the_plan() } }'
+invalid:
+  - 'impl B { async fn synced_held(&self) { let read = self.stripe.subscription(subscription).await?; if read.discounts != billing.discounts { billing.discounts = read.discounts; self.store.save_billing(lock, &billing).await?; } Ok(billing) } }'
+  - 'impl B { async fn on(&self) -> bool { self.stripe.subscription(&id).await.is_ok_and(|read| read.status == "active") } }'
+  - 'async fn paying(stripe: &impl BillingProvider, id: &str) -> bool { stripe.subscription(id).await.is_ok() }'

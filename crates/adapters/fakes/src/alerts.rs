@@ -3,13 +3,32 @@
 use std::time::Duration;
 
 use weft_domain::{
-    Activity, Alert, AlertAddress, AlertEnd, EmailAddress, MOST_ALERT_ADDRESSES, TeamAlertSettings, TeamId,
-    Timestamp,
+    Activity, Alert, AlertAddress, AlertEnd, CONFIRMATIONS_KEPT, ConfirmationsSent, EmailAddress,
+    MOST_ALERT_ADDRESSES, TeamAlertSettings, TeamId, Timestamp,
 };
 use weft_ports::{AddedAddress, AlertStore, AlertStoreError};
 
 use crate::activity::{MemoryActivity, Named, Outboxed};
 use crate::lock;
+
+/// What was sent in the day before `now` that bears on one more by `team` to `address`.
+fn sent(
+    counted: &[(TeamId, EmailAddress, Timestamp)],
+    team: &TeamId,
+    address: &EmailAddress,
+    now: Timestamp,
+) -> ConfirmationsSent {
+    let within = |ours: &dyn Fn(&TeamId, &EmailAddress) -> bool| {
+        let lately =
+            counted.iter().filter(|(by, to, at)| ours(by, to) && now.since(*at) < CONFIRMATIONS_KEPT);
+        lately.map(|(_, _, at)| *at).collect()
+    };
+    ConfirmationsSent {
+        to_one: within(&|by, to| by == team && to == address),
+        by_team: within(&|by, _| by == team),
+        to_address: within(&|_, to| to == address),
+    }
+}
 
 impl AlertStore for MemoryActivity {
     async fn add_address(
@@ -22,21 +41,37 @@ impl AlertStore for MemoryActivity {
     ) -> Result<AddedAddress, AlertStoreError> {
         let mut log = lock(&self.0);
         let token = Some((digest.to_owned(), until));
+        let theirs = log.addresses.iter().filter(|n| &n.team == team);
+        let named = theirs.clone().find(|n| &n.address.address == address);
+        if named.is_some_and(|named| named.address.confirmed()) {
+            return Ok(AddedAddress::AlreadyConfirmed);
+        }
+        if named.is_none() && theirs.count() >= MOST_ALERT_ADDRESSES {
+            return Ok(AddedAddress::TooMany);
+        }
+        if let Some(wait) = sent(&log.confirmations, team, address, at).too_soon(at) {
+            return Ok(AddedAddress::TooSoon(wait));
+        }
+        log.confirmations.push((team.clone(), address.clone(), at));
         if let Some(named) =
             log.addresses.iter_mut().find(|n| &n.team == team && &n.address.address == address)
         {
-            if named.address.confirmed() {
-                return Ok(AddedAddress::AlreadyConfirmed);
-            }
             named.token = token;
             return Ok(AddedAddress::Waiting);
-        }
-        if log.addresses.iter().filter(|n| &n.team == team).count() >= MOST_ALERT_ADDRESSES {
-            return Ok(AddedAddress::TooMany);
         }
         let address = AlertAddress { address: address.clone(), added_at: at, confirmed_at: None };
         log.addresses.push(Named { team: team.clone(), address, token });
         Ok(AddedAddress::Waiting)
+    }
+
+    async fn forget_confirmation(
+        &self,
+        team: &TeamId,
+        address: &EmailAddress,
+        at: Timestamp,
+    ) -> Result<(), AlertStoreError> {
+        lock(&self.0).confirmations.retain(|(by, to, when)| !(by == team && to == address && *when == at));
+        Ok(())
     }
 
     async fn waiting(
@@ -79,34 +114,10 @@ impl AlertStore for MemoryActivity {
     }
 
     async fn record_alert(&self, entry: Activity) -> Result<(), AlertStoreError> {
-        let due = entry.at;
         let mut log = lock(&self.0);
-        if log.addresses.iter().any(|n| n.team == entry.team && n.address.confirmed()) {
-            log.next_alert += 1;
-            let id = log.next_alert.to_string();
-            log.outbox.push(Outboxed { id, entry: entry.clone(), tries: 0, due, sent_to: Vec::new() });
-        }
+        log.mail(&entry, entry.at);
         log.entries.push(entry);
         Ok(())
-    }
-
-    async fn enqueue_alert(&self, entry: Activity, due: Timestamp) -> Result<(), AlertStoreError> {
-        let mut log = lock(&self.0);
-        if log.addresses.iter().any(|n| n.team == entry.team && n.address.confirmed()) {
-            log.next_alert += 1;
-            let id = log.next_alert.to_string();
-            log.outbox.push(Outboxed { id, entry, tries: 0, due, sent_to: Vec::new() });
-        }
-        Ok(())
-    }
-
-    async fn withdraw_unsent(&self, team: &TeamId, what_prefix: &str) -> Result<usize, AlertStoreError> {
-        let mut log = lock(&self.0);
-        let before = log.outbox.len();
-        log.outbox.retain(|o| {
-            !(o.entry.team == *team && o.entry.what.starts_with(what_prefix) && o.sent_to.is_empty())
-        });
-        Ok(before - log.outbox.len())
     }
 
     async fn note_incident(

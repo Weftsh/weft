@@ -12,7 +12,7 @@ enum Past {
     Stays(&'static str),
 }
 
-const ENDS: [(&str, &str, Past); 10] = [
+const ENDS: [(&str, &str, Past); 11] = [
     (
         "alert_addresses",
         "token_until",
@@ -28,6 +28,7 @@ const ENDS: [(&str, &str, Past); 10] = [
     ("challenges", "until", Past::Goes("DELETE FROM challenges WHERE until <= $1")),
     ("idempotency_keys", "taken_at", Past::Goes("DELETE FROM idempotency_keys WHERE taken_at < $1")),
     ("jobs", "lease_until", Past::Stays("a build whose lease ran out is claimed again")),
+    ("marketplace_services", "work_until", Past::Stays("a service whose work ran out is free for the next")),
     ("sessions", "until", Past::Goes("DELETE FROM sessions WHERE until <= $1")),
     (
         "share_links",

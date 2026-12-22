@@ -31,17 +31,18 @@ export function lacks(text, unwanted, what = "the answer") {
   }
 }
 
-const state = { name: "", raw: [], quiet: 0, results: [] };
+const state = { name: "", raw: [], results: [] };
 const flush = () => {
   const raw = state.raw.join("\n") + "\n";
   fs.writeFileSync(`${OUT}/raw/${state.name}.txt`, raw);
   fs.writeFileSync(`${OUT}/norm/${state.name}.txt`, normalise(raw));
 };
 export function write(text) {
-  if (state.quiet) return;
+  if (hush.getStore()) return;
   (aside.getStore() ?? state.raw).push(String(text).replace(/\n$/, ""));
 }
 const aside = new AsyncLocalStorage();
+const hush = new AsyncLocalStorage();
 /** Runs every one of `fns` at once, and writes down what each sent and got in their order, not in the order they end. */
 export async function together(fns) {
   const written = fns.map(() => []);
@@ -49,15 +50,11 @@ export async function together(fns) {
   for (const lines of written) state.raw.push(...lines);
   return answers;
 }
-/** Runs `fn` writing nothing down: for asking again and again, whose number of asks differs from run to run. */
-export async function quietly(fn) {
-  state.quiet += 1;
-  try {
-    return await fn();
-  } finally {
-    state.quiet -= 1;
-  }
-}
+/**
+ * Runs `fn` writing nothing down: for asking again and again, whose number of asks differs from run to run. What runs
+ * beside it is written down all the same.
+ */
+export const quietly = async (fn) => hush.run(true, fn);
 /** Starts an area: its transcript, and its line in the summary. */
 export function area(name, title) {
   state.name = name;
@@ -81,7 +78,6 @@ const record = (how, what, why, took) => {
  */
 export async function step(what, fn, { known, timeout = 150_000 } = {}) {
   state.raw.push("", `== ${what}`);
-  state.quiet = 0;
   const from = Date.now();
   timeout *= PATIENCE;
   let timer;
@@ -90,11 +86,9 @@ export async function step(what, fn, { known, timeout = 150_000 } = {}) {
   });
   try {
     const answer = await Promise.race([fn(), late]);
-    state.quiet = 0;
     record(known ? "ok-now" : "ok", what, known ? `known broken on main (${known}), and it works here` : "", Date.now() - from);
     return answer;
   } catch (error) {
-    state.quiet = 0;
     if (error instanceof NotHere) record("not-here", what, `not run here: ${error.message}`, Date.now() - from);
     else {
       const why = (error instanceof Failed ? error.message : (error.stack ?? String(error))).split("\n").slice(0, 6).join(" | ");

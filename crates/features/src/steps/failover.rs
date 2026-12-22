@@ -114,7 +114,9 @@ async fn weft_looks_for_failed_servers(world: &mut Weft) {
     pool(world).port.expect("no router of the pool's listens");
     let probe = scenario_routers(world);
     let state = world.control_plane.as_ref().expect("the control plane is not running");
-    weft_control_plane::failover::fail_over_every_failed_server(state, &probe, STARTED).await.unwrap();
+    let passed =
+        weft_control_plane::failover::fail_over_every_failed_server(state, &probe, STARTED).await.unwrap();
+    assert!(passed.iter().all(|failed| failed.unfinished.is_none()), "{passed:?}");
 }
 
 #[cfg(test)]

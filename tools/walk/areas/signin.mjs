@@ -1,0 +1,147 @@
+// Signing in on the way to somewhere, in a browser that holds each page to its policy: from a terminal, by this `weft`
+// and by an older one, and from a preview of a team that has asked the person onto it.
+import fs from "node:fs";
+import net from "node:net";
+import { area, ask, check, CP, deploy, done, equal, git, hostOf, includes, lacks, notHere, push, quietly, repo, run, sleep, step, W, weft, write } from "../lib.mjs";
+import { chromium, close, github, person, settled, shot, sideways, words } from "../browser.mjs";
+import { RELEASES } from "../machine.mjs";
+import { newcomer, server, terminal } from "../team.mjs";
+
+area("signin", "Signing in on the way to somewhere");
+const HERE = "127.0.0.36";
+await chromium(HERE);
+/** Every address a page's tab has been at, which its browser's history keeps. */
+const history = (page) => {
+  const been = [];
+  page.on("framenavigated", (frame) => frame === page.mainFrame() && been.push(frame.url()));
+  return been;
+};
+/** `weft login` by `program`, taken through the browser as `login`: the terminal, the tab, and where it had been. */
+async function through(login, program) {
+  const cli = await terminal(login, program);
+  const page = await person();
+  const been = history(page);
+  await page.goto(cli.url);
+  await github(page, login);
+  await page.getByRole("button", { name: "Sign the CLI in" }).click();
+  await page.getByText(`Signed in as ${login}`).waitFor();
+  return { cli, page, been };
+}
+let back;
+await step("weft login in a browser: the button is pressed, the tab says it may be closed, and the terminal has its token", async () => {
+  await newcomer("si-oona");
+  back = await through("si-oona");
+  const { cli, page } = back;
+  equal(await cli.ended, 0, "how weft login ended");
+  write(`the tab says: ${(await words(page)).trim()}\nweft login said:\n${cli.said()}`);
+  equal(page.met, [], "what the browser refused, or met");
+  includes((await weft("whoami", { token: "", as: "si-oona", env: { WEFT_CONFIG_DIR: cli.config }, code: 0 })).out, "si-oona");
+});
+await step("weft login hears the browser past a connection to its port that says nothing, and keeps nothing when it is stopped", async () => {
+  const cli = await terminal("si-oona");
+  const port = Number(new URL(cli.url).searchParams.get("port"));
+  const silent = net.connect(port, "127.0.0.1");
+  silent.on("error", () => {});
+  await new Promise((yes) => silent.once("connect", yes));
+  const page = await person();
+  await page.goto(cli.url);
+  await github(page, "si-oona");
+  await page.getByRole("button", { name: "Sign the CLI in" }).click();
+  const how = await Promise.race([cli.ended, sleep(20_000).then(() => "still waiting")]);
+  silent.destroy();
+  cli.end();
+  equal(how, 0, "how weft login ended, or stood after twenty seconds");
+  check(cli.token(), "the terminal has no token");
+  // Somebody closes the terminal in place of going to the page.
+  const left = await terminal("si-oona");
+  await sleep(1000);
+  left.end();
+  await left.ended;
+  equal(left.token(), undefined, "a token of a sign-in nobody finished");
+}, { timeout: 60_000, known: "weft login reads one connection at a time, so one that says nothing keeps the browser from it (#164)" });
+await step("nothing the browser's history keeps of it signs anybody in", async () => {
+  const last = new URL(back.been.at(-1));
+  write(`the last address it was at holds: ${[...last.searchParams.keys()].join(", ")}`);
+  for (const at of back.been) check(!decodeURIComponent(at).includes(back.cli.token()), "the token is in an address the browser was at");
+  const code = last.searchParams.get("code");
+  check(code, "no code in the last address");
+  // The code has been used, and whoever finds it has not what the terminal kept to itself.
+  const again = await quietly(() => ask(`${CP}/v1/auth/cli/token`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, verifier: "0".repeat(64) }) }));
+  check(again.status >= 400 && again.status < 500, `the code was answered ${again.status} once more`);
+  lacks(again.text, "weft_", "what it was answered");
+  write(`the code found there is answered ${again.status}`);
+}, { known: "weft login hands the token over in the address the browser goes to, which its history keeps (#174)" });
+await step("an older weft signs in to this control plane too", async () => {
+  const older = `${RELEASES}/bin/0.1.0/weft`;
+  if (!fs.existsSync(older)) notHere("no older weft: tools/walk/releases.sh <tree> <folder> <the programs before>, then WALK_RELEASES=<folder>");
+  const { cli, page } = await through("si-oona", older);
+  equal(await cli.ended, 0, "how the older weft login ended");
+  equal(page.met, [], "what the browser refused, or met");
+  // An older one takes an empty WEFT_TOKEN for a token.
+  const env = { WEFT_API_URL: CP, WEFT_CONFIG_DIR: cli.config, WEFT_TOKEN: undefined };
+  for (const [which, program] of [["the older weft", older], ["this one, with what the older one kept", W]]) {
+    const ran = await quietly(() => run(program, ["whoami"], { env }));
+    equal(ran.code, 0, `whoami by ${which}`);
+    includes(ran.all, "si-oona", `whoami by ${which}`);
+  }
+  write("the older weft is signed in, and this one with what it kept");
+  await page.context().close();
+});
+
+let ola, preview;
+const who = `const http = require("http");
+http.createServer((q, r) => { const t = q.headers["x-weft-identity"]; r.end("the preview, for " + (t ? JSON.parse(Buffer.from(t.split(".")[1], "base64url")).login : "nobody") + "\\n"); }).listen(process.env.PORT);
+`;
+await step("a team of someone's own, with a preview and two people asked onto it", async () => {
+  ola = await newcomer("si-ola");
+  await server(ola, { name: "sign", address: HERE, plain: true });
+  const work = await repo("si-app", { "package.json": { name: "si-app", private: true, scripts: { start: "node server.js" } }, "server.js": who });
+  await git(work, "branch", "idea");
+  await push(work, "si-app", "idea");
+  await ola.weft("projects create si-app --repo acme/si-app", { code: 0 });
+  preview = hostOf((await deploy("si-app", ["--branch", "idea"], { token: ola.token, as: "si-ola" })).url);
+  for (const login of ["si-pia", "si-rex"]) await ola.weft(["members", "add", login], { code: 0 });
+}, { timeout: 200_000 });
+/** Opens the preview as `login`, who signs in on the way: the tab, on the page that asks which team they are to act for. */
+async function opens(login) {
+  const page = await person();
+  await page.goto(`http://${preview}:8080/a/page?of=it`);
+  await github(page, login);
+  await page.getByRole("button", { name: "Join si-ola's team" }).waitFor({ timeout: 10_000 });
+  return page;
+}
+const ASKED = "someone added to a team is on it at once, with nobody asking them (#173)";
+await step("someone asked onto a team who opens its preview first is asked as they sign in, presses Join, and lands in the preview", async () => {
+  const page = await opens("si-pia");
+  await settled(page);
+  write(`si-pia reads: ${await words(page)}`);
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 800 });
+    equal(await sideways(page), 0, `pixels it scrolls sideways at ${width}`);
+    await shot(page, `signin-asked-${width}`);
+  }
+  await page.getByRole("button", { name: "Join si-ola's team" }).click();
+  await page.waitForURL(/\/a\/page\?of=it$/);
+  includes(await words(page), "the preview, for si-pia", "where they land");
+  equal(page.met.filter((m) => !/\b401\b/.test(m)), [], "what the browser refused, or met");
+  includes((await ola.weft("members list", { code: 0 })).out, "si-pia", "who is on the team");
+  await page.context().close();
+}, { known: ASKED });
+await step("someone who starts a team of their own there instead is still kept out of the preview, and may join for it", async () => {
+  const page = await opens("si-rex");
+  await page.getByRole("button", { name: "Start a team of my own" }).click();
+  await page.getByText("You go on acting for the team you are on").waitFor();
+  write(`si-rex reads: ${await words(page)}`);
+  equal(await page.getByRole("button", { name: "Start a team of my own" }).count(), 0, "ways to start a second team");
+  await page.getByRole("button", { name: "Join si-ola's team" }).click();
+  await page.waitForURL(/\/a\/page\?of=it$/);
+  includes(await words(page), "the preview, for si-rex", "where they land");
+  await page.goto(`${CP}/`);
+  await page.getByRole("button", { name: "Sign out" }).first().waitFor();
+  await settled(page);
+  lacks(await page.locator("main").innerText(), "si-app", "the projects of the team they go on acting for");
+  equal(page.met.filter((m) => !/\b401\b/.test(m)), [], "what the browser refused, or met");
+  await page.context().close();
+}, { known: ASKED });
+await close();
+done();

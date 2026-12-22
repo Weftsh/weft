@@ -31,6 +31,8 @@ and what makes it safe and easy for an agent in a browser to drive?
   one whose person is on no team with `403`, naming them and the `weft members add` that would let them in, so
   the dashboard can tell the two apart. Signing out (`POST /v1/auth/sign-out`) ends the session in the
   store and clears the cookie; like signing in, it is a browser page, not an API operation.
+  *Changed 21 December 2026:* the `Origin` check goes round every route the control plane has, its own pages' included,
+  and no longer each on its own (`auth::hold_sessions_to_own_pages`), so a route added later has it too.
 - **One more client of the contract.** The dashboard calls the API only through `web/sdk`, whose list of
   operations (id, method, path, inputs) is generated from `weft_contracts::OPERATIONS` and held to it by a test.
   So the dashboard cannot have an action the CLI and MCP lack: a new button starts as an operation in the
@@ -38,7 +40,13 @@ and what makes it safe and easy for an agent in a browser to drive?
 - **Look and behaviour.** `web/ui` wraps `@ui-sdk/react` and `@ui-sdk/core`, pinned to an exact version,
   styled with shadcn/ui's look in Tailwind. Nothing else imports them; `web/dashboard` writes no raw
   `<button>`, `<input>`, `<select>`, `<textarea>`, `<dialog>`, no `fetch` and no `/v1/` path. A static check
-  holds both lines.
+  holds both lines. *Changed 22 December 2026:* a control in `web/ui` writes its own classes with `own:`, a Tailwind
+  variant that gives them no weight, so what a page passes in `className` wins over what the control wears at
+  rest. A state keeps its weight, so a page's background does not take a button's hover away: a page overrides
+  a state's class under the same variant (`disabled:opacity-100`, `hover:no-underline`). Before, the order of the
+  stylesheet chose between the two, and a page's class could lose without a word (#43, #53). The types refuse a
+  control's class without `own:`. Merging the classes in the browser with `tailwind-merge` was the other way: the
+  budget of JavaScript has no room for it.
 - **Rules for browser agents** (PRD, "Dashboard rules for browser agents"): every control has a visible name or
   an `aria-label` (the types in `web/ui` require one where a control has no text); view state lives in the URL,
   which whoever sends a link writes: it is read in one place (`src/asked.ts`), which gives back a tab, a period

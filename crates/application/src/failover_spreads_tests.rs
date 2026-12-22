@@ -1,7 +1,7 @@
 //! A failover with spreads (decision 0178): a failed server's spreads are dropped, and a failed home's production goes
 //! to a spread of it that serves, never to one that starts.
 
-use weft_domain::{SpreadEvent, SpreadPhase};
+use weft_domain::{AccessPolicy, SpreadEvent, SpreadPhase};
 
 use super::*;
 
@@ -24,6 +24,12 @@ impl World {
                 block_on(self.servers.advance_spread(&project, &server(to), SpreadEvent::Serve)).unwrap()
             );
         }
+    }
+
+    fn made_private(&self, project: &str) {
+        let private = AccessPolicy { private: true, ..AccessPolicy::default() };
+        let project = ProjectId::parse(project).unwrap();
+        assert!(block_on(weft_testkit::with_access(&self.projects, &project, &private)).unwrap());
     }
 
     fn spread_on(&self) -> Vec<String> {
@@ -105,4 +111,17 @@ fn a_failed_homes_production_never_goes_where_its_spread_still_starts() {
             offline_entry("srv_a", 31, "connection timed out"),
         ]
     );
+}
+
+#[test]
+fn a_private_production_is_not_said_to_have_been_served_by_a_spread_left_over() {
+    let world = three_servers();
+    world.spreads_to("srv_b", true);
+    world.made_private("shop");
+    world.later(31, &[("srv_b", Some("198.51.100.2")), ("srv_c", Some("198.51.100.3"))]);
+    world.pass();
+    assert_eq!(world.placed(), ["shop production on srv_b"]);
+    let started =
+        format!("weft: started shop's production again on srv_b: srv_a stopped answering ({TIMED_OUT})");
+    assert_eq!(world.told()[0], started, "nothing of it ran on srv_b");
 }

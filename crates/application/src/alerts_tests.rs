@@ -119,7 +119,108 @@ fn an_unsent_confirmation_says_so_and_another_can_be_sent() {
         error.to_string().starts_with("the confirmation mail to ops@example.com was not sent"),
         "{error}"
     );
+    assert!(error.to_string().ends_with("again in 10 minutes to send another"), "it counts: {error}");
+    world.clock.advance(Duration::from_secs(600));
     assert_eq!(block_on(world.alerts().add(&team(), "ops@example.com")).unwrap(), Named::Mailed);
+}
+
+/// A caller names somebody else's address over and over, removing it in between: a stranger's inbox filled by Weft.
+#[test]
+fn an_address_named_ten_times_in_a_row_is_mailed_once() {
+    let world = World::new();
+    for _ in 0..10 {
+        let _ = block_on(world.alerts().add(&team(), "victim@example.com"));
+        let _ = block_on(world.alerts().remove(&team(), "victim@example.com"));
+    }
+    assert_eq!(world.mailer.sent().len(), 1);
+    let error = block_on(world.alerts().add(&team(), "victim@example.com")).unwrap_err();
+    assert!(error.to_string().ends_with("name it again in 10 minutes"), "{error}");
+}
+
+/// The address was not "mailed lately", and saying so would tell of another team's asking what nobody did.
+#[test]
+fn a_team_out_of_confirmations_is_told_so_and_not_that_the_address_was_mailed() {
+    let world = World::new();
+    for n in 0..20 {
+        let stranger = format!("stranger{n}@example.com");
+        block_on(world.alerts().add(&team(), &stranger)).unwrap();
+        block_on(world.alerts().remove(&team(), &stranger)).unwrap();
+    }
+    let error = block_on(world.alerts().add(&team(), "ops@example.com")).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "a team has 20 confirmation mails sent a day at most, and yours has: name ops@example.com in 24 hours"
+    );
+}
+
+/// A relay that is down, or turns away one address.
+struct Relay<'a> {
+    mailer: &'a MemoryMailer,
+    down: bool,
+    refuses: &'a str,
+}
+
+impl Mailer for Relay<'_> {
+    async fn send(&self, mail: &Mail) -> Result<(), MailerError> {
+        if self.down {
+            return Err(MailerError::Unavailable("connection refused".to_owned()));
+        }
+        if mail.to.as_str() == self.refuses {
+            return Err(MailerError::Refused("550 no such user".to_owned()));
+        }
+        self.mailer.send(mail).await
+    }
+}
+
+impl World {
+    fn alerts_through<'a>(
+        &'a self,
+        relay: &'a Relay<'a>,
+    ) -> Alerts<'a, MemoryActivity, Relay<'a>, TestTokens, ManualClock> {
+        Alerts {
+            store: &self.store,
+            mailer: Some(relay),
+            tokens: &self.tokens,
+            clock: &self.clock,
+            public_url: PUBLIC,
+        }
+    }
+}
+
+#[test]
+fn a_confirmation_that_never_left_is_not_waited_for() {
+    let world = World::new();
+    let down = Relay { mailer: &world.mailer, down: true, refuses: "" };
+    let error = block_on(world.alerts_through(&down).add(&team(), "ops@example.com")).unwrap_err();
+    assert!(
+        error.to_string().ends_with("`weft alerts add ops@example.com` again now to send another"),
+        "{error}"
+    );
+    assert_eq!(block_on(world.alerts().add(&team(), "ops@example.com")).unwrap(), Named::Mailed);
+}
+
+#[test]
+fn an_address_that_refuses_a_teams_digest_holds_up_no_other_teams_alerts() {
+    let world = World::new();
+    world.confirmed("full@example.com");
+    let other = TeamId::parse("team_b").unwrap();
+    block_on(world.alerts().add(&other, "dev@example.com")).unwrap();
+    block_on(world.alerts().confirm(&link(&world.mailer.sent().pop().unwrap()))).unwrap();
+    world.mailer.forget();
+    let went_offline = |n| {
+        block_on(world.store.record_alert(offline(&world.clock, &format!("srv_{n} went offline")))).unwrap();
+    };
+    (0..ALERTS_PER_BURST).for_each(went_offline);
+    assert_eq!(block_on(world.alerts().deliver()).unwrap().sent, ALERTS_PER_BURST);
+    world.mailer.forget();
+    // Two past its burst: the digest is due with the first, and is not tried again with the second.
+    (ALERTS_PER_BURST..ALERTS_PER_BURST + 2).for_each(went_offline);
+    let theirs = Activity { team: other, ..offline(&world.clock, "srv_b went offline") };
+    block_on(world.store.record_alert(theirs)).unwrap();
+    let relay = Relay { mailer: &world.mailer, down: false, refuses: "full@example.com" };
+    let delivered = block_on(world.alerts_through(&relay).deliver()).unwrap();
+    assert_eq!((delivered.held, delivered.sent, delivered.retrying.len()), (2, 1, 1), "{delivered:?}");
+    assert_eq!(world.mailed(), [("dev@example.com".to_owned(), "Weft: srv_b went offline".to_owned())]);
 }
 
 #[test]

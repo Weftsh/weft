@@ -7,7 +7,7 @@ fn style(clean_urls: bool, trailing_slash: Option<bool>) -> UrlStyle {
 }
 
 fn canonical(path: &str, clean_urls: bool, trailing_slash: Option<bool>) -> Option<String> {
-    canonical_path(path, &style(clean_urls, trailing_slash))
+    canonical_path(&CanonicalPath::of(path), &style(clean_urls, trailing_slash))
 }
 
 #[test]
@@ -58,7 +58,7 @@ fn adds_a_slash_to_pages_and_removes_it_from_files() {
         ("/.well-known/security.txt", None),
         ("/.well-known", None),
         ("/", None),
-        ("/a//b", None),
+        ("/a//b", Some("/a/b/")),
     ];
     for (path, expected) in cases {
         assert_eq!(canonical(path, false, Some(true)).as_deref(), expected, "{path}");
@@ -89,9 +89,9 @@ proptest! {
             path.push('/');
         }
         let style = style(clean_urls, trailing_slash);
-        if let Some(location) = canonical_path(&path, &style) {
+        if let Some(location) = canonical_path(&CanonicalPath::of(&path), &style) {
             prop_assert_ne!(&location, &path);
-            prop_assert_eq!(canonical_path(&location, &style), None, "{} -> {}", path, location);
+            prop_assert_eq!(canonical_path(&CanonicalPath::of(&location), &style), None, "{} -> {}", path, location);
         }
     }
 }

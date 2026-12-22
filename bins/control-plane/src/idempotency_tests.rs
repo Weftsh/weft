@@ -90,7 +90,8 @@ async fn a_member_s_key_on_one_team_answers_nothing_on_another() {
     for team in ["team_a", "team_b"] {
         let team = TeamId::parse(team).unwrap();
         let (login, _) = state.accounts().add_member(&team, "octocat").await.unwrap();
-        tokens.push(state.accounts().issue_token(&team, &login).await.unwrap().token);
+        let person = weft_testkit::github_account(&login);
+        tokens.push(state.accounts().issue_token(&team, &person).await.unwrap().token);
     }
     let create = json!({"name": "shop", "repo": "acme/shop"});
     for token in &tokens {

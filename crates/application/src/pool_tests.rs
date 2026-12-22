@@ -29,8 +29,10 @@ fn record(id: &str, memory_mb: u64, labels: &[&str], ago_ms: u64) -> ServerRecor
         plain_processes: false,
         takes_spreads: false,
         router_key: None,
+        held: Default::default(),
         offline_since: None,
         bucket_away: None,
+        router_version: None,
     }
 }
 
@@ -98,9 +100,11 @@ fn counts_a_spread_as_one_of_its_servers_apps_holding_its_room() {
         id: ServerId::parse("srv_b").unwrap(),
         team: TeamId::first(),
         kind: CloudKind::Hetzner,
-        machine: "1".to_owned(),
+        machine: weft_domain::MachineId::parse("1").ok(),
         region: "fsn1".to_owned(),
         created_at: Timestamp::from_millis(0),
+        size: None,
+        price: None,
     }];
     let whereabouts = Whereabouts {
         placements: vec![shop_on("srv_a", 768)],

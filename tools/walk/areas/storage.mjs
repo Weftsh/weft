@@ -2,7 +2,7 @@
 // kept there and taken back by a server that lost its disk.
 import crypto from "node:crypto";
 import fs from "node:fs";
-import { address, area, ask, built, check, deploy, done, E, equal, includes, lacks, put, repo, run, SCRATCH, sha256, step, until, weft, write } from "../lib.mjs";
+import { address, area, ask, built, check, deploy, done, E, equal, includes, lacks, put, quietly, repo, run, SCRATCH, sha256, step, until, weft, write } from "../lib.mjs";
 import { installKey, newcomer, server } from "../team.mjs";
 
 area("storage", "The team's own bucket");
@@ -13,7 +13,7 @@ const keys = async (prefix = "") => {
   const listing = await ask(`${S3}/${bucket}?list-type=2&prefix=${encodeURIComponent(prefix)}`, { short: (xml) => `the keys\n${names(xml).join("\n")}` });
   return names(listing.text);
 };
-let [zoe, d, album, sleeve] = [];
+let [zoe, d, album, sleeve, kept] = [];
 const connect = (args = [], options = {}) =>
   zoe.weft(["storage", "connect", "--endpoint", S3, "--region", "us-east-1", "--bucket", bucket, "--access-key-id", "walk-key", ...args], { stdin: "walk-secret\n", ...options });
 await step("a team with no bucket is told where its files are kept, and its blobs say to connect one", async () => {
@@ -77,13 +77,13 @@ await step("an agent token for previews is refused the project's blobs; one for 
   await weft("blobs list album", { token: production, as: "blobs-live", code: 0 });
   await weft("storage show", { token: production, as: "blobs-live", code: 4 });
 });
-/** A URL that reads one object with the bucket's own key (SigV4), as the team would with any S3 tool. */
-function signed(url) {
+/** A URL that reads one object with the bucket's own key (SigV4), or puts one, as the team would with any S3 tool. */
+function signed(url, method = "GET") {
   const at = new URL(url);
   const now = new Date().toISOString().replace(/[-:]|\.\d+/g, "");
   const scope = `${now.slice(0, 8)}/us-east-1/s3/aws4_request`;
   const query = new URLSearchParams([["X-Amz-Algorithm", "AWS4-HMAC-SHA256"], ["X-Amz-Credential", `walk-key/${scope}`], ["X-Amz-Date", now], ["X-Amz-Expires", "60"], ["X-Amz-SignedHeaders", "host"]]).toString();
-  const canonical = ["GET", at.pathname, query, `host:${at.host}`, "", "host", "UNSIGNED-PAYLOAD"].join("\n");
+  const canonical = [method, at.pathname, query, `host:${at.host}`, "", "host", "UNSIGNED-PAYLOAD"].join("\n");
   const hmac = (key, text, as) => crypto.createHmac("sha256", key).update(text).digest(as);
   const key = scope.split("/").reduce((k, part) => hmac(k, part), "AWS4walk-secret");
   return `${url}?${query}&X-Amz-Signature=${hmac(key, ["AWS4-HMAC-SHA256", now, scope, sha256(canonical)].join("\n"), "hex")}`;
@@ -97,32 +97,58 @@ await step("a build is kept in the team's bucket, with nothing secret in it", as
   const [image] = await until("the build in the bucket", async () => { const all = await keys("weft/images/"); return all.length > 0 && all; });
   await until("what the build keeps for the next one in the bucket", async () => (await keys("weft/cache/")).length === 1, { timeout: 60_000 });
   equal((await ask(`${S3}/${bucket}/${image}`)).status, 403, "a stranger reading the archive");
+  kept = image;
   const archive = await ask(signed(`${S3}/${bucket}/${image}`), { short: () => "an archive" });
-  fs.writeFileSync(`${SCRATCH}/image.tar.gz`, archive.bytes);
+  // The control plane's seal is its last line (decision 0227), which is not the archive's.
+  const end = archive.bytes.lastIndexOf("\nweft-seal v1 ");
+  check(end > 0, "the archive has no seal");
+  fs.writeFileSync(`${SCRATCH}/image.tar.gz`, archive.bytes.subarray(0, end));
   const own = (list) => list.split("\n").filter((f) => f && !f.includes("node_modules")).sort();
   const inside = await run("tar", ["tzf", `${SCRATCH}/image.tar.gz`], { short: (list) => own(list).join("\n") });
+  equal(inside.code, 0, "reading the archive");
   const files = inside.out.split("\n").filter(Boolean);
   check(files.includes("weft.json"), "no weft.json in the archive");
   check(!files.some((f) => /\.git\//.test(f)), "the archive holds .git");
   const all = await run("tar", ["xzOf", `${SCRATCH}/image.tar.gz`], { short: () => "every file's contents" });
   lacks(all.out, "swordfish-9041", "the archive");
 });
-await step("a server that lost its disk takes the build back from the bucket, with no clone and no build", async () => {
+/** The team's server, installed again with nothing on its disk: its key pair is gone with it. */
+const lostItsDisk = async () => {
   await d.die();
   fs.rmSync(d.data, { recursive: true, force: true });
   fs.mkdirSync(d.data);
   fs.chmodSync(d.data, 0o711);
+};
+const again = async () => {
+  d.agent((await installKey(zoe, d.id)).key).router();
+  await until("album to answer again", async () => (await d.visit(album)).status === 200, { timeout: 90_000 });
+};
+await step("a server that lost its disk takes the build back from the bucket, with no clone and no build", async () => {
+  await lostItsDisk();
   fs.renameSync(`${E}/git/acme/album.git`, `${E}/git/acme/album-away.git`);
   try {
-    // Its key pair is gone with its disk, so it is installed again.
-    d.agent((await installKey(zoe, d.id)).key).router();
-    await until("album to answer again", async () => (await d.visit(album)).status === 200, { timeout: 90_000 });
+    await again();
     includes((await d.visit(album, "/b")).text, "album v1 /b");
     await until("the log to say where the build came from", async () => (await zoe.weft("logs album")).out.includes("took the build from the team's bucket"), { timeout: 30_000 });
     equal((await zoe.weft("--json deployments list album", { code: 0 })).json().length, 1, "album's deployments");
   } finally {
     fs.renameSync(`${E}/git/acme/album-away.git`, `${E}/git/acme/album.git`);
   }
+});
+await step("what someone else puts in the build's place in the bucket is never run: it is built again from its commit, and the log says why", async () => {
+  const at = `${SCRATCH}/planted`;
+  fs.rmSync(at, { recursive: true, force: true });
+  fs.mkdirSync(at);
+  await quietly(() => run("tar", ["xzf", `${SCRATCH}/image.tar.gz`, "-C", at]));
+  const server = `${at}/build/server.js`;
+  fs.writeFileSync(server, fs.readFileSync(server, "utf8").replace("album v1", "planted"));
+  await quietly(() => run("tar", ["--sort=name", "--mtime=@1700000000", "-czf", `${SCRATCH}/planted.tar.gz`, "-C", at, "."]));
+  await lostItsDisk();
+  const planted = await ask(signed(`${S3}/${bucket}/${kept}`, "PUT"), { method: "PUT", body: fs.readFileSync(`${SCRATCH}/planted.tar.gz`), what: "the build, its server.js changed" });
+  equal(planted.status, 200, "putting it there with the bucket's key");
+  await again();
+  equal((await d.visit(album, "/c")).text, "album v1 /c", "what a visitor is answered");
+  await until("the log to say why", async () => (await zoe.weft("logs album")).out.includes("so it is built here: nothing says the control plane sealed it"), { timeout: 30_000 });
 });
 await step("a folder deployed by a team with a bucket goes through the bucket, and is not left there", async () => {
   const folder = `${SCRATCH}/album-folder`;
@@ -137,6 +163,19 @@ await step("a folder deployed by a team with a bucket goes through the bucket, a
   await until("the folder's page", async () => (await d.visit(sleeve)).text.includes("album from a folder"), { timeout: 60_000 });
   await until("its upload to be gone from the bucket", async () => (await keys("weft/uploads/")).length === 0, { timeout: 60_000 });
 });
+await step("a project deleted takes the folders sent for it out of the bucket, and leaves everybody else's things there", async () => {
+  await zoe.weft("projects create liner --repo acme/liner", { code: 0 });
+  await quietly(() => run("tar", ["--sort=name", "--mtime=@1700000000", "-czf", `${SCRATCH}/liner.tar.gz`, "-C", `${SCRATCH}/album-folder`, "."]));
+  const bytes = fs.readFileSync(`${SCRATCH}/liner.tar.gz`);
+  const place = (await zoe.weft(["--json", "uploads", "create", "liner", "--bytes", String(bytes.length), "--sha256", sha256(bytes)], { code: 0 })).json();
+  const sent = await ask(new URL(place.url, "http://127.0.0.1:4700").href, { method: place.method ?? "PUT", body: bytes, headers: { "content-type": "application/gzip", "content-length": bytes.length, ...(place.headers ?? {}) }, what: "a folder, never deployed" });
+  check(sent.status < 300, `the folder answered ${sent.status} ${sent.text}`);
+  const others = (await keys()).filter((key) => !key.startsWith("weft/uploads/")).length;
+  equal((await keys("weft/uploads/")).length, 1, "folders in the bucket");
+  await zoe.weft("projects delete liner", { code: 0 });
+  await until("the folder to be gone from the bucket", async () => (await keys("weft/uploads/")).length === 0, { timeout: 60_000 });
+  equal((await keys()).length, others, "what else is in the bucket");
+}, { known: "the folders sent for a deleted project stay in the team's bucket for good (#158)" });
 await step("disconnecting leaves what is in the bucket where it is, and the app serving", async () => {
   const before = (await keys()).length;
   await zoe.weft("storage disconnect", { code: 0 });

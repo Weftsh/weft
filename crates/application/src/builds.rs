@@ -4,8 +4,8 @@
 //! it is built.
 
 use weft_domain::{
-    BuildEnd, EnvTarget, GitHubIds, Job, JobId, JobKind, JobState, Lease, LeaseError, NoPlacement, Project,
-    ProjectId, Revision, RevisionId, RevisionStatus, ServerId, TeamId, built_on,
+    BuildEnd, EnvTarget, GitHubIds, Job, JobId, JobState, LeaseError, NoPlacement, Project, ProjectId,
+    Revision, RevisionId, RevisionStatus, ServerId, TeamId, built_on, routed_as,
 };
 use weft_ports::{
     Clock, DeploymentStore, Ids, JobQueue, JobQueueError, MoveStore, ServerStore, ServerStoreError,
@@ -14,9 +14,10 @@ use weft_ports::{
 
 use crate::builds_kept::kept_message;
 use crate::deployments::{DeployError, Deployments, check};
+use crate::free_gate::PlanGate;
 use crate::placing::{Placing, app_of};
 
-pub use crate::build_policy::BuildPolicy;
+pub use crate::build_policy::{BuildPolicy, Claim};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum BuildError {
@@ -26,6 +27,9 @@ pub enum BuildError {
     Deploy(#[from] DeployError),
     #[error("{0}")]
     Servers(#[from] ServerStoreError),
+    /// As many of the team's deploys wait to go live as may: nothing was changed, and the server reports again.
+    #[error("too many of this team's deploys end at once: report it again in a moment")]
+    Busy,
 }
 
 /// What a deploy would do (`--dry-run`): nothing queued, nothing placed.
@@ -38,21 +42,16 @@ pub struct DeployPlan {
     pub server: Result<ServerId, NoPlacement>,
 }
 
-/// A claim: the job handed out, if any, and whether it queued a prebuild (decision 0094).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Claim {
-    pub job: Option<Job>,
-    pub queued_ahead: bool,
-}
-
 #[derive(Debug)]
-pub struct Builds<'a, Q, D, S, I: ?Sized, C: ?Sized> {
+pub struct Builds<'a, Q, D, S, I: ?Sized, C: ?Sized, G> {
     pub jobs: &'a Q,
     pub deployments: &'a D,
     pub servers: &'a S,
     pub ids: &'a I,
     pub clock: &'a C,
     pub policy: BuildPolicy,
+    /// What a team with no plan is held to once a deploy is queued (decision 0087).
+    pub gate: G,
 }
 
 impl<
@@ -61,7 +60,8 @@ impl<
     S: ServerStore + MoveStore + SpreadStore,
     I: Ids + ?Sized,
     C: Clock + ?Sized,
-> Builds<'_, Q, D, S, I, C>
+    G: PlanGate,
+> Builds<'_, Q, D, S, I, C, G>
 {
     pub(crate) fn deployments(&self) -> Deployments<'_, D, I, C> {
         Deployments { store: self.deployments, ids: self.ids, clock: self.clock }
@@ -92,42 +92,8 @@ impl<
         commit_message: Option<String>,
     ) -> Result<(Revision, Job), BuildError> {
         let id = self.deployments().next_id()?;
+        self.room_for(project).await?;
         self.start_as(project, branch, commit, pushed, id, github, commit_message).await
-    }
-
-    /// A deploy as the revision `id`, made beforehand.
-    #[allow(clippy::too_many_arguments)] // pushed, github and commit_message stay named beside the revision id
-    pub(crate) async fn start_as(
-        &self,
-        project: &Project,
-        branch: &str,
-        commit: Option<String>,
-        pushed: bool,
-        id: RevisionId,
-        github: Option<GitHubIds>,
-        commit_message: Option<String>,
-    ) -> Result<(Revision, Job), BuildError> {
-        let revision =
-            self.deployments().start_as(project, branch, commit.clone(), id, github, commit_message).await?;
-        let id =
-            JobId::parse(&self.ids.next("job")).map_err(|e| JobQueueError::Unavailable(e.to_string()))?;
-        let kind = JobKind::Build {
-            project: project.id.clone(),
-            revision: revision.id.clone(),
-            repo: project.repo.clone(),
-            branch: branch.to_owned(),
-            environment: revision.environment,
-            commit,
-            root: project.root.clone(),
-            pushed,
-            again: None,
-            ahead: false,
-        };
-        let lease = Lease::new(self.policy.max_attempts, self.policy.max_renewals);
-        let job = crate::traced_jobs::Traced(self.jobs)
-            .enqueue(Job { id, kind, lease, created_at: self.clock.now() })
-            .await?;
-        Ok((revision, job))
     }
 
     /// What `deploy` would do, refused for whatever `deploy` would be refused for.
@@ -169,40 +135,48 @@ impl<
         Ok(Some(self.start(project, branch, Some(commit.to_owned()), true, Some(said), message).await?))
     }
 
-    /// The next job for `server`, one of `team`'s, among the jobs `ours` takes, for a team with no bucket of its own.
+    /// The next job for `server`, one of `team`'s, among those of `projects`, for a team with no bucket of its own.
     pub async fn claim(
         &self,
         server: &ServerId,
         team: &TeamId,
-        ours: impl Fn(&Job) -> bool + Send + Sync,
+        projects: &[ProjectId],
     ) -> Result<Option<Job>, BuildError> {
-        Ok(self.claim_for(server, team, false, ours).await?.job)
+        Ok(self.claim_for(server, team, false, projects, true).await?.job)
     }
 
     /// The next job for `server`, if there is one: the oldest build of an app placed on it, placing waiting apps it
-    /// is the best server for on the way, among the jobs `ours` says are its team's to take (decision 0041): another
-    /// team's builds are never placed on it or handed to it, and an agent from before runs is never handed one
+    /// is the best server for on the way, among the jobs of `projects`, its team's (decision 0041): another team's builds
+    /// are never read, placed on it or handed to it, and an agent from before `runs` is never handed one
     /// (decision 0083). With `bucket`, the team's own, a server without `build` hands its builds over to an online
     /// build server (decision 0094): its deploy's job waits while a prebuild is queued or running, and a build
-    /// server is handed the prebuild while the deploy's job waits.
+    /// server is handed the prebuild while the deploy's job waits. A deploy the team's plan holds back ends here.
     pub async fn claim_for(
         &self,
         server: &ServerId,
         team: &TeamId,
         bucket: bool,
-        ours: impl Fn(&Job) -> bool + Send + Sync,
+        projects: &[ProjectId],
+        runs: bool,
     ) -> Result<Claim, BuildError> {
-        self.expire().await?;
+        let mut ended = self.expire().await?;
         let now = self.clock.now();
-        let waiting: Vec<Job> = self.jobs.waiting(now).await?.into_iter().filter(|job| ours(job)).collect();
+        let ours = |job: &Job| runs || !job.kind.is_run();
+        let mut waiting = self.jobs.waiting(projects, now).await?;
+        waiting.retain(ours);
+        let waiting = self.let_on(server, waiting, &mut ended).await?;
         if waiting.is_empty() {
-            return Ok(Claim::default());
+            return Ok(Claim { ended, ..Claim::default() });
         }
         let placing = Placing { servers: self.servers, clock: self.clock };
         // A rebuild is for the one server that asked for it, and a prebuild for any build server: neither places.
         let deploys: Vec<Job> = waiting.iter().filter(|job| job.kind.is_deploy()).cloned().collect();
-        let mut mine = placing.apps_for(server, team, &deploys).await?;
-        self.hand_to_move_target(server, &deploys, &mut mine).await?;
+        let mut mine = std::collections::BTreeSet::new();
+        // Where every team's apps are is read for a deploy alone: another job may wait long for a server that is away.
+        if !deploys.is_empty() {
+            mine = placing.apps_for(server, team, &deploys).await?;
+            self.hand_to_move_target(server, &deploys, &mut mine).await?;
+        }
         let records = self.servers.list(team).await?;
         let here: Vec<&Job> = deploys.iter().filter(|job| mine.contains(&app_of(job))).collect();
         let ahead = self.ahead(server, &records, bucket, &waiting, &here).await?;
@@ -217,16 +191,17 @@ impl<
         // A job closed with no work as it is claimed makes way for the next: at most every job that waited.
         for _ in 0..=waiting.len() {
             let Some(claimed) = crate::traced_jobs::Traced(self.jobs)
-                .claim(server, now, self.policy.lease, &eligible)
+                .claim(server, projects, now, self.policy.lease, &eligible)
                 .await?
             else {
                 break;
             };
-            if let Some(job) = self.settle(server, claimed, &ahead).await? {
-                return Ok(Claim { job: Some(job), queued_ahead: ahead.queued });
+            if let Some(job) = self.settle(server, claimed, &ahead, &mut ended).await? {
+                let built_ahead = ahead.built.contains(&job.id);
+                return Ok(Claim { job: Some(job), queued_ahead: ahead.queued, built_ahead, ended });
             }
         }
-        Ok(Claim { job: None, queued_ahead: ahead.queued })
+        Ok(Claim { queued_ahead: ahead.queued, ended, ..Claim::default() })
     }
 
     pub async fn renew(&self, job: &JobId, server: &ServerId) -> Result<(), BuildError> {
@@ -299,20 +274,17 @@ impl<
         Ok(())
     }
 
-    /// Whether nothing of `project`'s `environment` is routed: no revision of it is ready, so no server's routing
-    /// table names it, and a move of it is seen by neither server.
+    /// Whether nothing of `project`'s `environment` is routed: no server's routing table names it, and a move of it is
+    /// seen by neither server.
     async fn nothing_routed(&self, project: &ProjectId, environment: EnvTarget) -> Result<bool, BuildError> {
         let list = self.deployments().list(project).await?;
-        let ready = |r: &&Revision| r.status == RevisionStatus::Ready && r.environment == environment;
-        let production_live = environment == EnvTarget::Production && list.production.is_some();
-        Ok(!production_live && !list.revisions.iter().any(|r| ready(&r)))
+        Ok(routed_as(environment, list.production.as_ref(), &list.revisions).is_empty())
     }
 
-    /// An agent's report on a job it holds. Safe to retry: a repeated report of the outcome already accepted
-    /// is applied again (idempotently); a report from an agent that lost the lease is refused.
+    /// Ends the job a server reported on and what it was a job of, in its team's turn where it needs one (`report`).
     /// A skipped build's job succeeded: it did what it was asked (decision 0068). A prebuild that failed says which
     /// build server it failed on (decision 0094).
-    pub async fn report(
+    pub(crate) async fn take_report(
         &self,
         id: &JobId,
         server: &ServerId,
@@ -337,6 +309,13 @@ impl<
                     if end.succeeded() != (job.lease.state == JobState::Succeeded) {
                         return Err(JobQueueError::Lease(LeaseError::Finished).into());
                     }
+                    if job.kind.is_deploy() && self.jobs.is_told(id).await? {
+                        let stands = self.deployments().find(job.kind.app().0, job.kind.revision()).await?;
+                        // Still building, it was ended by the release before this one, which marks no job.
+                        if stands.status != RevisionStatus::Building {
+                            return Ok(stands);
+                        }
+                    }
                     job
                 }
                 Err(error) => return Err(error.into()),
@@ -348,27 +327,9 @@ impl<
         self.apply(&job, skipped, warnings, built, commit_message).await
     }
 
-    /// Fails the builds whose last attempt ran out of lease, and returns the revisions that failed with them.
-    pub async fn expire(&self) -> Result<Vec<RevisionId>, BuildError> {
-        let mut failed = Vec::new();
-        // A rebuild that ran out fails nothing: the deployment stands, and the server asks again.
-        for job in crate::traced_jobs::Traced(self.jobs)
-            .expire(self.clock.now())
-            .await?
-            .into_iter()
-            .filter(|j| j.kind.only_for().is_none())
-        {
-            let revision = self.apply(&job, None, Vec::new(), None, None).await?;
-            if revision.status == RevisionStatus::Failed {
-                failed.push(revision.id);
-            }
-        }
-        Ok(failed)
-    }
-
     /// Ends a job's revision as its job ended: ready, or `skipped` when its server said the project's rules
     /// skipped it, if it succeeded; failed if not.
-    async fn apply(
+    pub(crate) async fn apply(
         &self,
         job: &Job,
         skipped: Option<String>,
@@ -389,11 +350,12 @@ impl<
             JobState::Failed { reason } => BuildEnd::Failed(reason.clone()),
             other => BuildEnd::Failed(format!("the build ended in an unexpected state: {other:?}")),
         };
-        let deployments = self.deployments();
-        Ok(deployments.finish(project, revision, end, warnings, built, commit_message).await?)
+        self.end_as(job, end, warnings, built, commit_message).await
     }
 }
 
+#[path = "builds_end.rs"]
+mod end;
 #[cfg(test)]
 #[path = "builds_tests.rs"]
 mod tests;

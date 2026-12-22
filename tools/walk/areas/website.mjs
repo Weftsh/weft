@@ -2,11 +2,11 @@
 import fs from "node:fs";
 import { spawn } from "node:child_process";
 import { area, ask, check, CP, done, E, equal, includes, step, TREE, until, write, titled, together } from "../lib.mjs";
-import { close, person, settled, shot, sideways } from "../browser.mjs";
+import { close, person, settled, shot, sideways, words } from "../browser.mjs";
 import { every } from "../press.mjs";
 
 area("website", "weft.sh, the marketing site");
-const PORT = 4412;
+const PORT = 4789;
 const AT = `http://127.0.0.1:${PORT}`;
 const served = spawn("node", ["--no-warnings", "--experimental-strip-types", "tests/serve.mjs"], { cwd: `${TREE}/web/site`, env: { ...process.env, PORT: String(PORT), WEFT_TOOLS_ORIGIN: CP }, stdio: "ignore" });
 fs.writeFileSync(`${E}/walk/pids/website`, String(served.pid));
@@ -24,6 +24,7 @@ const own = (page) => page.met.filter((m) => !/posthog|fonts\.g|cal\.com|ERR_NAM
 const short = (text, answer) => (/html/.test(answer.headers["content-type"]) ? titled(text) : /^(text|application\/(xml|json))/.test(answer.headers["content-type"]) ? text.split("\n")[0].slice(0, 200) : answer.headers["content-type"]);
 await step("every page answers, and what programs read is there", async () => {
   await until("the site to answer", async () => (await ask(`${AT}/`)).status === 200, { timeout: 15_000, every: 100 });
+  check(served.exitCode === null, `the site did not start: something else holds port ${PORT}`);
   for (const at of PAGES) equal((await ask(`${AT}${at}`, { short })).status, 200, at);
   const llms = await ask(`${AT}/llms.txt`, { short });
   includes(llms.text, "/api/tools/vercel-savings");
@@ -76,23 +77,20 @@ await step("the tools work in the browser: savings, a vercel.json, a server's si
   equal(own(page), [], "errors in the browser");
   await page.context().close();
 });
-await step("the marketplace page finds an app by its name and by its category, and says when there is none, on a desktop and a phone", async () => {
+await step("the marketplace page is one list, a line for each service under what it is for, and offers nothing to press that does nothing, on a desktop and a phone", async () => {
   for (const [width, height] of [[1280, 900], [375, 800]]) {
     const page = await person({ width, height });
     await page.goto(`${AT}/marketplace`);
-    const shown = async () => (await page.locator("[data-marketplace-app]").evaluateAll((cards) => cards.filter((c) => c.checkVisibility()).map((c) => c.id))).join(" ");
-    const told = async (what) => write(`${width}: ${what}: ${await shown()} (${(await page.locator("[data-marketplace-count]").innerText()).trim()})`);
-    await told("all of it");
-    await page.getByRole("searchbox").fill("neon");
-    includes(await shown(), "neon");
-    await told("neon");
-    await page.getByRole("searchbox").fill("no such app");
-    equal([await shown(), await page.locator("[data-marketplace-empty]").isVisible()], ["", true], "apps shown for a name there is not, and that it says so");
-    await page.getByRole("searchbox").fill("");
-    await page.locator("[data-marketplace-category]").selectOption({ label: "Cache & Queues" });
-    await told("Cache & Queues");
+    const needs = await page.locator("[data-marketplace-need]").evaluateAll((all) => all.map((need) => [need.querySelector("h2").innerText, [...need.querySelectorAll("[data-marketplace-app]")].filter((app) => app.checkVisibility()).map((app) => app.id)]));
+    for (const [need, apps] of needs) write(`${width}: ${need}: ${apps.join(" ")}`);
+    const apps = needs.flatMap(([, ids]) => ids);
+    check(apps.length > 10 && apps.includes("neon") && new Set(apps).size === apps.length, `the list names ${apps.length} services: ${apps}`);
+    equal(await page.locator("[data-marketplace-need] button, [data-marketplace-need] a").count(), 0, "things to press in the list");
+    includes(await words(page), "None can be installed yet");
+    await page.goto(`${AT}/marketplace#neon`);
+    check(await page.locator("#neon").evaluate((app) => { const { top } = app.getBoundingClientRect(); return top >= 0 && top < innerHeight; }), "a link to one service does not lead to it");
     equal(await sideways(page), 0, `pixels it scrolls sideways at ${width}`);
-    await shot(page, `site-${width}-marketplace-by-category`);
+    await shot(page, `site-${width}-marketplace`);
     equal(own(page), [], "errors in the browser");
     await page.context().close();
   }

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // A stand-in for Google's Web Risk API, for the flows in docs/e2e.md and the dashboard's browser tests (decision
 // 0089): `GET /v1/uris:search?threatTypes=...&uri=...` answered in Web Risk's shape, `{}` for an address it lists for
-// none of the threats asked, with any key in `x-goog-api-key` but one that starts `bad` (refused 403, as Google
+// none of the threats asked, with any key in `x-goog-api-key` but one that starts `bad-` (refused 403, as Google
 // refuses a key it does not know). Nothing is listed until a test lists it, as a listing would appear:
 //   POST /_stand-in/listings  {"uri": "https://shop-<scope>.weft.localhost/", "threatTypes": ["SOCIAL_ENGINEERING"]}
 // (an empty list takes the listing away), and GET /_stand-in/asked for every address asked about, in order. Never for
@@ -24,7 +24,7 @@ const refusal = (res, status, message, kind) => send(res, status, { error: { cod
 
 function search(req, res, url) {
   const key = req.headers["x-goog-api-key"] ?? "";
-  if (!key || key.startsWith("bad")) return refusal(res, 403, "API key not valid.", "PERMISSION_DENIED");
+  if (!key || key.startsWith("bad-")) return refusal(res, 403, "API key not valid.", "PERMISSION_DENIED");
   const uri = url.searchParams.get("uri") ?? "";
   const wanted = url.searchParams.getAll("threatTypes");
   if (!uri || wanted.length === 0 || wanted.some((t) => !THREATS.has(t))) {

@@ -123,9 +123,9 @@ pub struct AppName {
     pub host: String,
     pub environment: EnvTarget,
     pub revision: RevisionId,
-    /// The app whose process serves the name, and so where it is placed: the revision's own environment. A
-    /// build of the production branch is production's at its preview name too (one process, decision 0051),
-    /// wherever previews are placed.
+    /// The app whose process serves the name, and so where it is placed: one of those its revision runs as
+    /// (`Revision::runs_as`). A build of the production branch is production's at its preview name too (one process,
+    /// decision 0051), wherever previews are placed.
     pub runs_as: EnvTarget,
 }
 
@@ -141,29 +141,46 @@ pub fn app_names(
     domains: OurDomains<'_>,
 ) -> Vec<AppName> {
     let scope = project_scope(id);
-    let mut names: Vec<AppName> = Vec::new();
-    names.extend(production.map(|revision| AppName {
+    let live = production.map(|revision| AppName {
         host: production_host(project, &scope, domains.platform),
         environment: EnvTarget::Production,
         revision: revision.clone(),
         runs_as: EnvTarget::Production,
-    }));
+    });
+    let previews = newest_of_each_branch(revisions).map(|(label, revision)| AppName {
+        host: preview_host(&label, project, &scope, domains.previews),
+        environment: EnvTarget::Preview,
+        revision: revision.id.clone(),
+        runs_as: revision.environment,
+    });
+    live.into_iter().chain(previews).collect()
+}
+
+/// The deployments routing tables name of one app, a project's production or its previews, by what `app_names` serves
+/// there. None: no agent sees the app, wherever it is placed.
+pub fn routed_as<'a>(
+    app: EnvTarget,
+    production: Option<&RevisionId>,
+    revisions: &'a [Revision],
+) -> Vec<&'a Revision> {
+    let live = revisions.iter().find(|r| app == EnvTarget::Production && Some(&r.id) == production);
+    let previews = newest_of_each_branch(revisions).map(|(_, revision)| revision);
+    let mut routed: Vec<_> = live.into_iter().chain(previews.filter(|r| r.environment == app)).collect();
+    // A branch at two addresses is one deployment.
+    routed.dedup_by(|a, b| a.id == b.id);
+    routed
+}
+
+/// The newest ready build of each branch (`revisions` newest first), by each label the branch answers at.
+fn newest_of_each_branch(revisions: &[Revision]) -> impl Iterator<Item = (BranchLabel, &Revision)> {
     let mut seen = std::collections::BTreeSet::new();
-    for revision in revisions.iter().filter(|r| r.status == RevisionStatus::Ready) {
-        let label = BranchLabel::from_branch(&revision.branch);
-        for label in std::iter::once(label).chain(BranchLabel::given_before(&revision.branch)) {
-            let host = preview_host(&label, project, &scope, domains.previews);
-            if seen.insert(label) {
-                names.push(AppName {
-                    host,
-                    environment: EnvTarget::Preview,
-                    revision: revision.id.clone(),
-                    runs_as: revision.environment,
-                });
-            }
-        }
-    }
-    names
+    let labels = |branch: &str| {
+        std::iter::once(BranchLabel::from_branch(branch)).chain(BranchLabel::given_before(branch))
+    };
+    let ready = revisions.iter().filter(|r| r.status == RevisionStatus::Ready);
+    ready
+        .flat_map(move |revision| labels(&revision.branch).map(move |label| (label, revision)))
+        .filter(move |(label, _)| seen.insert(label.clone()))
 }
 
 #[cfg(test)]
@@ -289,6 +306,23 @@ mod tests {
         );
         let unlaunched = app_names(&project("shop"), &project_id, None, &revisions[..1], OURS);
         assert!(unlaunched.is_empty(), "nothing live and nothing ready: no names");
+    }
+
+    #[test]
+    fn every_name_is_served_by_an_app_its_revision_runs_as_whatever_production_was_pointed_at() {
+        let revisions =
+            [built("rev_2", "feature", RevisionStatus::Ready), built("rev_1", "main", RevisionStatus::Ready)];
+        let (preview, production) = (EnvTarget::Preview, EnvTarget::Production);
+        let runs = |live: Option<&RevisionId>| {
+            for name in app_names(&project("shop"), &id("prj_1"), live, &revisions, OURS) {
+                let revision = revisions.iter().find(|r| r.id == name.revision).unwrap();
+                assert!(revision.runs_as(live).any(|app| app == name.runs_as), "{name:?}, live: {live:?}");
+            }
+            revisions.iter().map(|r| r.runs_as(live).collect::<Vec<_>>()).collect::<Vec<_>>()
+        };
+        assert_eq!(runs(None), [vec![preview], vec![production]]);
+        assert_eq!(runs(Some(&revisions[1].id)), [vec![preview], vec![production]]);
+        assert_eq!(runs(Some(&revisions[0].id)), [vec![preview, production], vec![production]], "promoted");
     }
 
     #[test]

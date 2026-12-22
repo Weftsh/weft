@@ -3,21 +3,25 @@
 use std::collections::BTreeSet;
 
 use weft_domain::{
-    AgentGrant, AgentScope, ApiToken, GitHubLogin, GitHubUser, Member, ProjectSlug, Reach, SignedIn, TeamId,
-    Timestamp,
+    AgentGrant, AgentScope, ApiToken, ClientAccess, ClientGrant, GitHubLogin, GitHubUser, Member, ProjectId,
+    ProjectSlug, Reach, Readable, SignedIn, TeamId, Timestamp,
 };
 use weft_ports::AccountStore;
 
-fn team(id: &str) -> TeamId {
+#[path = "account_store_people.rs"]
+mod people;
+pub use people::*;
+
+pub(crate) fn team(id: &str) -> TeamId {
     TeamId::parse(id).unwrap()
 }
 
-fn login(text: &str) -> GitHubLogin {
+pub(crate) fn login(text: &str) -> GitHubLogin {
     GitHubLogin::parse(text).unwrap()
 }
 
-fn member(name: &str, at: u64) -> Member {
-    Member { login: login(name), added_at: Timestamp::from_millis(at) }
+pub(crate) fn member(name: &str, at: u64) -> Member {
+    Member { login: login(name), github_id: None, added_at: Timestamp::from_millis(at) }
 }
 
 pub async fn keeps_members_by_team_and_lists_them_by_login(store: &impl AccountStore) {
@@ -123,7 +127,8 @@ pub fn personal_token(made: Timestamp, stops: Timestamp) -> ApiToken {
 /// A personal token keeps the moment it stops (decision 0066), as an agent's does.
 pub async fn finds_a_token_by_its_digest(store: &impl AccountStore) {
     let token = personal_token(Timestamp::from_millis(5), Timestamp::from_millis(7_776_000_005));
-    store.add_token(token.clone()).await.unwrap();
+    store.add_member(&team("team_a"), member("octocat", 1)).await.unwrap();
+    assert!(store.add_token(token.clone()).await.unwrap());
     assert_eq!(store.token("digest-1").await.unwrap(), Some(token));
     assert_eq!(store.token("digest-2").await.unwrap(), None);
 }
@@ -131,10 +136,29 @@ pub async fn finds_a_token_by_its_digest(store: &impl AccountStore) {
 /// One given to an MCP client keeps the client's name, letter for letter (decision 0161).
 pub async fn keeps_the_client_a_token_was_given_to(store: &impl AccountStore) {
     let own = personal_token(Timestamp::from_millis(5), Timestamp::from_millis(7_776_000_005));
-    let given = ApiToken { client: Some("Claude \"Code\" ✳".to_owned()), ..own };
-    store.add_token(given.clone()).await.unwrap();
+    let client = ClientGrant { name: "Claude \"Code\" ✳".to_owned(), access: ClientAccess::Full };
+    let given = ApiToken { client: Some(client), ..own };
+    store.add_member(&given.team, member("octocat", 1)).await.unwrap();
+    assert!(store.add_token(given.clone()).await.unwrap());
     assert_eq!(store.token("digest-1").await.unwrap(), Some(given.clone()));
     assert_eq!(store.tokens(&given.team).await.unwrap(), [given]);
+}
+
+/// One that only reads is kept as that, with the projects it was held to: read back as its member's own, it could do all
+/// that they can (decision 0241).
+pub async fn keeps_what_a_client_that_only_reads_was_let_read(store: &impl AccountStore) {
+    let made = personal_token(Timestamp::from_millis(5), Timestamp::from_millis(7_776_000_005));
+    store.add_member(&made.team, member("octocat", 1)).await.unwrap();
+    let chosen = ["prj_1", "prj_2"].map(|id| ProjectId::parse(id).unwrap());
+    let some = Readable::these(chosen.into_iter().collect()).unwrap();
+    for (n, reads) in [Readable::Every, some].into_iter().enumerate() {
+        let client = ClientGrant { name: "Claude".to_owned(), access: ClientAccess::Read(reads) };
+        let (id, digest) = (format!("tok_{n}"), format!("digest-{n}"));
+        let given = ApiToken { id, digest: digest.clone(), client: Some(client), ..made.clone() };
+        assert!(store.add_token(given.clone()).await.unwrap());
+        assert_eq!(store.token(&digest).await.unwrap(), Some(given.clone()));
+        assert!(store.tokens(&given.team).await.unwrap().contains(&given));
+    }
 }
 
 fn agent_token(id: &str, digest: &str, login: Option<GitHubLogin>, reach: Reach) -> ApiToken {
@@ -156,8 +180,9 @@ fn agent_token(id: &str, digest: &str, login: Option<GitHubLogin>, reach: Reach)
 pub async fn keeps_an_agent_token_with_its_scope_and_last_day(store: &impl AccountStore) {
     let members = agent_token("tok_1", "digest-1", Some(login("octocat")), Reach::Previews);
     let operators = agent_token("tok_2", "digest-2", None, Reach::Production);
-    store.add_token(members.clone()).await.unwrap();
-    store.add_token(operators.clone()).await.unwrap();
+    store.add_member(&team("team_a"), member("octocat", 1)).await.unwrap();
+    assert!(store.add_token(members.clone()).await.unwrap());
+    assert!(store.add_token(operators.clone()).await.unwrap());
     assert_eq!(store.token("digest-1").await.unwrap(), Some(members));
     assert_eq!(store.token("digest-2").await.unwrap(), Some(operators));
 }
@@ -166,9 +191,10 @@ pub async fn lists_tokens_by_id_and_revokes_one(store: &impl AccountStore) {
     let second = agent_token("tok_2", "digest-2", None, Reach::Previews);
     let first = agent_token("tok_1", "digest-1", Some(login("octocat")), Reach::Previews);
     let theirs = ApiToken { team: team("team_b"), ..agent_token("tok_3", "digest-3", None, Reach::Previews) };
-    store.add_token(second.clone()).await.unwrap();
-    store.add_token(first.clone()).await.unwrap();
-    store.add_token(theirs.clone()).await.unwrap();
+    store.add_member(&team("team_a"), member("octocat", 1)).await.unwrap();
+    for token in [&second, &first, &theirs] {
+        assert!(store.add_token(token.clone()).await.unwrap());
+    }
     assert_eq!(store.tokens(&team("team_a")).await.unwrap(), vec![first, second.clone()]);
     assert!(!store.revoke_token(&team("team_a"), "tok_3").await.unwrap(), "another team's token");
     assert!(store.revoke_token(&team("team_a"), "tok_1").await.unwrap());
@@ -176,14 +202,6 @@ pub async fn lists_tokens_by_id_and_revokes_one(store: &impl AccountStore) {
     assert_eq!(store.token("digest-1").await.unwrap(), None);
     assert_eq!(store.tokens(&team("team_a")).await.unwrap(), vec![second]);
     assert_eq!(store.tokens(&team("team_b")).await.unwrap(), vec![theirs]);
-}
-
-pub async fn lists_the_teams_of_a_member_in_the_order_they_joined(store: &impl AccountStore) {
-    store.add_member(&team("team_b"), member("octocat", 1)).await.unwrap();
-    store.add_member(&team("team_a"), member("octocat", 2)).await.unwrap();
-    store.add_member(&team("team_c"), member("hubot", 3)).await.unwrap();
-    assert_eq!(store.teams_of(&login("octocat")).await.unwrap(), [team("team_b"), team("team_a")]);
-    assert_eq!(store.teams_of(&login("monalisa")).await.unwrap(), []);
 }
 
 #[macro_export]
@@ -201,9 +219,22 @@ macro_rules! account_store_contract {
                 forgets_the_sessions_that_are_over_and_no_other,
                 finds_a_token_by_its_digest,
                 keeps_the_client_a_token_was_given_to,
+                keeps_what_a_client_that_only_reads_was_let_read,
                 keeps_an_agent_token_with_its_scope_and_last_day,
                 lists_tokens_by_id_and_revokes_one,
-                lists_the_teams_of_a_member_in_the_order_they_joined);
+                removing_a_member_forgets_their_tokens_for_good,
+                keeps_no_token_of_someone_who_is_not_on_its_team,
+                lists_the_teams_of_a_member_in_the_order_they_joined,
+                a_member_is_the_first_account_to_sign_in_under_the_login_that_was_added,
+                a_login_added_while_its_account_is_signed_in_is_that_accounts_at_once,
+                a_member_who_changed_their_login_is_listed_under_the_new_one_with_their_tokens,
+                a_member_listed_twice_is_listed_once_and_nobody_loses_their_place_to_a_new_login,
+                founds_one_team_for_one_account_however_often_it_asks,
+                founds_a_team_of_another_id_where_the_logins_own_is_somebody_elses,
+                founds_a_team_once_and_never_gives_it_back_to_a_founder_who_was_removed,
+                keeps_a_teams_last_member_and_all_that_is_theirs,
+                of_members_who_remove_each_other_at_once_one_stays,
+                a_login_a_policy_names_is_the_first_account_that_comes_under_it);
         }
     };
     ($make:expr) => {
@@ -219,9 +250,22 @@ macro_rules! account_store_contract {
                 forgets_the_sessions_that_are_over_and_no_other,
                 finds_a_token_by_its_digest,
                 keeps_the_client_a_token_was_given_to,
+                keeps_what_a_client_that_only_reads_was_let_read,
                 keeps_an_agent_token_with_its_scope_and_last_day,
                 lists_tokens_by_id_and_revokes_one,
-                lists_the_teams_of_a_member_in_the_order_they_joined);
+                removing_a_member_forgets_their_tokens_for_good,
+                keeps_no_token_of_someone_who_is_not_on_its_team,
+                lists_the_teams_of_a_member_in_the_order_they_joined,
+                a_member_is_the_first_account_to_sign_in_under_the_login_that_was_added,
+                a_login_added_while_its_account_is_signed_in_is_that_accounts_at_once,
+                a_member_who_changed_their_login_is_listed_under_the_new_one_with_their_tokens,
+                a_member_listed_twice_is_listed_once_and_nobody_loses_their_place_to_a_new_login,
+                founds_one_team_for_one_account_however_often_it_asks,
+                founds_a_team_of_another_id_where_the_logins_own_is_somebody_elses,
+                founds_a_team_once_and_never_gives_it_back_to_a_founder_who_was_removed,
+                keeps_a_teams_last_member_and_all_that_is_theirs,
+                of_members_who_remove_each_other_at_once_one_stays,
+                a_login_a_policy_names_is_the_first_account_that_comes_under_it);
         }
     };
 }

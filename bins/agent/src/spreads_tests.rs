@@ -20,7 +20,7 @@ fn routed(data: &TempDir, home: Option<&str>) {
 }
 
 fn worker_runs(runtime: &MemoryRuntime) -> bool {
-    runtime.processes() == [("prj_1.rev_1.worker".to_owned(), ProcessStatus::Running)]
+    runtime.processes().unwrap() == [("prj_1.rev_1.worker".to_owned(), ProcessStatus::Running)]
 }
 
 #[test]
@@ -30,13 +30,13 @@ fn a_spread_leaves_its_worker_to_its_home_and_runs_it_once_it_is_the_home() {
     let agent = stranded(&data, Arc::clone(&runtime));
     routed(&data, Some("srv_home"));
     let _ = agent.run_once();
-    assert!(runtime.processes().is_empty(), "its worker runs at its home alone");
+    assert!(runtime.processes().unwrap().is_empty(), "its worker runs at its home alone");
     routed(&data, None);
     let _ = agent.run_once();
     assert!(worker_runs(&runtime), "a failover made this server its home: its worker runs here");
     routed(&data, Some("srv_home"));
     let _ = agent.run_once();
-    assert!(runtime.processes().is_empty(), "a spread again: its worker stops");
+    assert!(runtime.processes().unwrap().is_empty(), "a spread again: its worker stops");
 }
 
 #[test]
@@ -72,7 +72,7 @@ fn a_spread_built_here_starts_its_web_alone() {
     let agent = stranded(&data, Arc::clone(&runtime));
     let spec = agent.apps.spec("prj_1", "rev_1").unwrap();
     agent.apps.launch(("prj_1", "rev_1"), &spec, 1, true, true, None).unwrap();
-    assert!(runtime.processes().is_empty(), "built as a spread: its worker is its home's");
+    assert!(runtime.processes().unwrap().is_empty(), "built as a spread: its worker is its home's");
     agent.apps.launch(("prj_1", "rev_1"), &spec, 1, true, false, None).unwrap();
     assert!(worker_runs(&runtime), "built at its home: its worker starts");
 }

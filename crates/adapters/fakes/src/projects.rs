@@ -1,17 +1,15 @@
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
-use weft_domain::{
-    AccessPolicy, FirewallChange, FreezePolicy, Project, ProjectId, ProjectSlug, RepoRef, RootDirectory,
-    TeamId,
-};
-use weft_ports::{FirewallChanged, ProjectStore, ProjectStoreError};
+use weft_domain::{FirewallChange, Project, ProjectId, ProjectSlug, RepoRef, RootDirectory, TeamId};
+use weft_ports::{FirewallChanged, ProjectStore, ProjectStoreError, Settings};
 
 use crate::lock;
 
-/// Projects in memory, keyed by (team, name) so uniqueness is checked and enforced under one lock.
-#[derive(Debug, Default)]
-pub struct MemoryProjects(Mutex<BTreeMap<(TeamId, ProjectSlug), Project>>);
+/// Projects in memory, keyed by (team, name) so uniqueness is checked and enforced under one lock. Every clone is the
+/// same store.
+#[derive(Debug, Clone, Default)]
+pub struct MemoryProjects(pub(crate) Arc<Mutex<BTreeMap<(TeamId, ProjectSlug), Project>>>);
 
 impl ProjectStore for MemoryProjects {
     async fn create(&self, project: Project) -> Result<(), ProjectStoreError> {
@@ -26,10 +24,6 @@ impl ProjectStore for MemoryProjects {
 
     async fn find(&self, team: &TeamId, name: &ProjectSlug) -> Result<Option<Project>, ProjectStoreError> {
         Ok(lock(&self.0).get(&(team.clone(), name.clone())).cloned())
-    }
-
-    async fn named(&self, name: &ProjectSlug) -> Result<Option<Project>, ProjectStoreError> {
-        Ok(lock(&self.0).values().find(|p| p.name == *name).cloned())
     }
 
     async fn by_scope(&self, scope: &str) -> Result<Option<Project>, ProjectStoreError> {
@@ -147,33 +141,18 @@ impl ProjectStore for MemoryProjects {
         Ok(true)
     }
 
-    async fn set_access(
+    async fn change_settings(
         &self,
         project: &ProjectId,
-        access: &AccessPolicy,
-    ) -> Result<bool, ProjectStoreError> {
+        change: &mut (dyn FnMut(&mut Settings) -> bool + Send),
+    ) -> Result<Option<Project>, ProjectStoreError> {
         let mut projects = lock(&self.0);
-        let Some(found) = projects.values_mut().find(|p| p.id == *project) else { return Ok(false) };
-        found.access = access.clone();
-        Ok(true)
-    }
-
-    async fn set_freeze(&self, project: &ProjectId, freeze: FreezePolicy) -> Result<bool, ProjectStoreError> {
-        let mut projects = lock(&self.0);
-        let Some(found) = projects.values_mut().find(|p| p.id == *project) else { return Ok(false) };
-        found.freeze = freeze;
-        Ok(true)
-    }
-
-    async fn set_build(
-        &self,
-        project: &ProjectId,
-        build: &weft_domain::ProjectBuild,
-    ) -> Result<bool, ProjectStoreError> {
-        let mut projects = lock(&self.0);
-        let Some(found) = projects.values_mut().find(|p| p.id == *project) else { return Ok(false) };
-        found.build = build.clone();
-        Ok(true)
+        let Some(found) = projects.values_mut().find(|p| p.id == *project) else { return Ok(None) };
+        let mut settings = Settings::of(found);
+        if change(&mut settings) {
+            settings.set(found);
+        }
+        Ok(Some(found.clone()))
     }
 
     async fn set_imported_from(&self, project: &ProjectId, vercel: &str) -> Result<bool, ProjectStoreError> {

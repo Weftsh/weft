@@ -6,8 +6,10 @@ use std::sync::{Arc, Mutex};
 
 use axum::Json;
 use axum::Router;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode};
+use axum::middleware::{Next, from_fn_with_state};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get};
 use serde_json::{Value, json};
 
@@ -33,6 +35,16 @@ pub(crate) struct Account {
     pub(crate) made: u64,
     /// The most records a page holds, whatever is asked for.
     pub(crate) page_size: usize,
+    /// How many more records can be made or removed before the API is down; no end with none.
+    pub(crate) writes_left: Option<usize>,
+    /// How many pages of records it was asked for.
+    pub(crate) pages_asked: usize,
+    /// The `Retry-After` it refuses every call with, having taken all the calls it takes for now.
+    pub(crate) limited: Option<&'static str>,
+    /// The list that says there is another page, whatever it holds: `domains`, or `domain_records`.
+    pub(crate) always_another_page_of: &'static str,
+    /// How many pages of any list it was asked for.
+    pub(crate) pages_listed: u64,
 }
 
 pub(crate) type Shared = Arc<Mutex<Account>>;
@@ -61,6 +73,18 @@ fn known(account: &Account, zone: &str) -> Result<(), Answer> {
     }
 }
 
+/// One of the writes the API has left before it is down.
+fn up(account: &mut Account) -> Result<(), Answer> {
+    match &mut account.writes_left {
+        Some(0) => Err(failed(StatusCode::SERVICE_UNAVAILABLE, "Server Error")),
+        Some(left) => {
+            *left -= 1;
+            Ok(())
+        }
+        None => Ok(()),
+    }
+}
+
 fn shown(r: &Stored) -> Value {
     json!({"id": r.id, "type": r.kind, "name": relative_of(&r.name, &r.zone), "data": r.data, "ttl": r.ttl,
            "priority": null, "port": null, "weight": null, "flags": null, "tag": null})
@@ -70,13 +94,14 @@ fn relative_of(name: &str, zone: &str) -> String {
     crate::relative(name, zone)
 }
 
-fn page(all: &[Value], q: &HashMap<String, String>, page_size: usize) -> (Vec<Value>, Value) {
-    let per_page = q.get("per_page").and_then(|p| p.parse().ok()).unwrap_or(20).min(page_size).max(1);
+fn page(account: &mut Account, of: &str, all: &[Value], q: &HashMap<String, String>) -> (Vec<Value>, Value) {
+    account.pages_listed += 1;
+    let per_page = q.get("per_page").and_then(|p| p.parse().ok()).unwrap_or(20).min(account.page_size).max(1);
     let page: usize = q.get("page").and_then(|p| p.parse().ok()).unwrap_or(1);
     let pages = all.len().div_ceil(per_page).max(1);
     let shown: Vec<Value> = all.iter().skip((page - 1) * per_page).take(per_page).cloned().collect();
     let mut links = json!({});
-    if page < pages {
+    if page < pages || account.always_another_page_of == of {
         links["pages"] = json!({"next": format!("?page={}", page + 1)});
     }
     let meta = json!({"total": all.len()});
@@ -91,9 +116,9 @@ async fn domains(
     if let Err(refused) = allowed(&headers) {
         return refused;
     }
-    let account = account.lock().unwrap();
+    let mut account = account.lock().unwrap();
     let all: Vec<Value> = account.domains.iter().map(|name| json!({"name": name})).collect();
-    let (shown, page_info) = page(&all, &q, account.page_size);
+    let (shown, page_info) = page(&mut account, "domains", &all, &q);
     let mut body = json!({"domains": shown});
     if let (Some(links), Some(meta)) = (page_info.get("links"), page_info.get("meta")) {
         body["links"] = links.clone();
@@ -111,7 +136,8 @@ async fn list(
     if let Err(refused) = allowed(&headers) {
         return refused;
     }
-    let account = account.lock().unwrap();
+    let mut account = account.lock().unwrap();
+    account.pages_asked += 1;
     if let Err(unknown) = known(&account, &zone) {
         return unknown;
     }
@@ -127,7 +153,7 @@ async fn list(
         })
         .map(shown)
         .collect();
-    let (shown, page_info) = page(&all, &q, account.page_size);
+    let (shown, page_info) = page(&mut account, "domain_records", &all, &q);
     let mut body = json!({"domain_records": shown});
     if let (Some(links), Some(meta)) = (page_info.get("links"), page_info.get("meta")) {
         body["links"] = links.clone();
@@ -146,8 +172,8 @@ async fn create(
         return refused;
     }
     let mut account = account.lock().unwrap();
-    if let Err(unknown) = known(&account, &zone) {
-        return unknown;
+    if let Err(refused) = known(&account, &zone).and_then(|()| up(&mut account)) {
+        return refused;
     }
     let field = |key: &str| body[key].as_str().unwrap_or_default().to_owned();
     let (kind, relative, data) = (field("type"), field("name"), field("data"));
@@ -182,8 +208,8 @@ async fn remove(
         return refused;
     }
     let mut account = account.lock().unwrap();
-    if let Err(unknown) = known(&account, &zone) {
-        return unknown;
+    if let Err(refused) = known(&account, &zone).and_then(|()| up(&mut account)) {
+        return refused;
     }
     let before = account.records.len();
     account.records.retain(|r| !(r.zone == zone && r.id == id));
@@ -193,11 +219,24 @@ async fn remove(
     }
 }
 
+/// Its answer to every call once it has taken as many as it takes for now.
+async fn rate(State(account): State<Shared>, request: Request, next: Next) -> Response {
+    let limited = account.lock().unwrap().limited;
+    match limited {
+        Some(wait) => {
+            let (status, said) = failed(StatusCode::TOO_MANY_REQUESTS, "API rate limit exceeded.");
+            (status, [("retry-after", wait)], said).into_response()
+        }
+        None => next.run(request).await,
+    }
+}
+
 pub(crate) async fn serve(account: Shared) -> String {
     let app = Router::new()
         .route("/v2/domains", get(domains))
         .route("/v2/domains/{zone}/records", get(list).post(create))
         .route("/v2/domains/{zone}/records/{id}", delete(remove))
+        .layer(from_fn_with_state(Arc::clone(&account), rate))
         .with_state(account);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}/v2", listener.local_addr().unwrap());

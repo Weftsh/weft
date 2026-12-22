@@ -63,7 +63,12 @@ async fn opening_the_link_confirms_nothing_and_pressing_confirm_does_once() {
     kept_private(&headers);
     assert!(body.contains("<strong>ops@example.com</strong>") && body.contains("method=\"post\""), "{body}");
     assert_eq!(confirmed(&app).await, json!(null), "opened twice by a scanner, still not confirmed");
-    let (status, headers, body) = page(&app, press_confirm(&token)).await;
+    // As a browser sends it that is signed in to the control plane as well: a page that tells nobody its address has
+    // no origin to name.
+    let mut pressed = press_confirm(&token);
+    pressed.headers_mut().insert(header::ORIGIN, "null".parse().unwrap());
+    pressed.headers_mut().insert(header::COOKIE, "weft_session=wbt_test_token_000099".parse().unwrap());
+    let (status, headers, body) = page(&app, pressed).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     kept_private(&headers);
     assert!(confirmed(&app).await.is_u64());

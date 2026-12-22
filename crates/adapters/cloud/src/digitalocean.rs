@@ -3,11 +3,11 @@
 
 use serde::Deserialize;
 use serde_json::json;
-use weft_domain::MonthlyPrice;
+use weft_domain::{MachineId, MonthlyPrice};
 use weft_ports::{ComputeProvider, Machine, NewMachine, ProviderError};
 
 use crate::pages::{Lists, NextPage};
-use crate::{Api, blocking, digitalocean_ips, named, price, read};
+use crate::{Api, blocking, digitalocean_ips, machine_id, named, price, read};
 
 /// The image every droplet starts from.
 const IMAGE: &str = "ubuntu-24-04-x64";
@@ -52,13 +52,18 @@ struct Droplet {
     networks: Option<Networks>,
 }
 
-impl From<Droplet> for Machine {
-    fn from(droplet: Droplet) -> Self {
-        let ipv4 = droplet
+impl Droplet {
+    fn machine(self, name: &str) -> Result<Machine, ProviderError> {
+        let ipv4 = self
             .networks
             .and_then(|n| n.v4.into_iter().find(|ip| ip.kind == "public"))
             .map(|ip| ip.ip_address);
-        Self { id: droplet.id.to_string(), name: droplet.name, region: droplet.region.slug, ipv4 }
+        Ok(Machine {
+            id: machine_id(&self.id.to_string(), name)?,
+            name: self.name,
+            region: self.region.slug,
+            ipv4,
+        })
     }
 }
 
@@ -123,7 +128,7 @@ impl ComputeProvider for DigitalOcean {
         blocking(move || {
             let answer = api.call("POST", &token, "/v2/droplets", Some(&body))?;
             let body = api.ok(answer, "droplet", message)?;
-            Ok(read::<Droplet>(body.get("droplet").cloned().unwrap_or_default(), api.name)?.into())
+            read::<Droplet>(body.get("droplet").cloned().unwrap_or_default(), api.name)?.machine(api.name)
         })
         .await
     }
@@ -132,14 +137,14 @@ impl ComputeProvider for DigitalOcean {
         let (api, token, path) = (self.api.clone(), token.to_owned(), format!("/v2/droplets?tag_name={tag}"));
         blocking(move || {
             let droplets: Vec<Droplet> = api.list(&token, &path, "droplets")?;
-            Ok(droplets.into_iter().map(Machine::from).collect())
+            droplets.into_iter().map(|made| made.machine(api.name)).collect()
         })
         .await
     }
 
-    async fn destroy(&self, token: &str, id: &str) -> Result<(), ProviderError> {
+    async fn destroy(&self, token: &str, id: &MachineId) -> Result<(), ProviderError> {
         let (api, token, path, id) =
-            (self.api.clone(), token.to_owned(), format!("/v2/droplets/{id}"), id.to_owned());
+            (self.api.clone(), token.to_owned(), format!("/v2/droplets/{id}"), id.to_string());
         blocking(move || api.ok(api.call("DELETE", &token, &path, None)?, &id, message).map(|_| ())).await
     }
 

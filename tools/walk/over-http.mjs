@@ -28,11 +28,11 @@ export class Client {
   tools = async (options = {}) => (await this.say({ jsonrpc: "2.0", id: this.next++, method: "tools/list" }, { ...options, short: (text) => `${JSON.parse(text).result.tools.length} tools` })).json().result.tools;
 }
 /** What a client sends a browser to /oauth/authorize with, and the verifier it keeps. */
-export async function asking(name, { control = CP, ...more } = {}) {
-  const registered = await register({ client_name: name, redirect_uris: ["http://127.0.0.1/callback"] }, control);
+export async function asking(name, { control = CP, home, ...more } = {}) {
+  const registered = await register({ client_name: name, redirect_uris: [home ?? "http://127.0.0.1/callback"] }, control);
   equal(registered.status, 201, "registering");
   const verifier = crypto.randomBytes(32).toString("base64url");
-  const query = { response_type: "code", client_id: registered.json().client_id, redirect_uri: BACK, code_challenge: crypto.createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256", state: "walk-state", resource: `${control}/v1/mcp`, ...more };
+  const query = { response_type: "code", client_id: registered.json().client_id, redirect_uri: home ?? BACK, code_challenge: crypto.createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256", state: "walk-state", resource: `${control}/v1/mcp`, ...more };
   return { query, verifier, control, page: `${control}/oauth/authorize?${new URLSearchParams(query)}` };
 }
 /** The code a client was sent back with, traded for a token; `fields` in place of its own. */
@@ -41,11 +41,14 @@ export const exchange = ({ query, verifier, control }, code, fields = {}) =>
     method: "POST", who: "an MCP client", headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ grant_type: "authorization_code", client_id: query.client_id, redirect_uri: query.redirect_uri, resource: query.resource, code, code_verifier: verifier, ...fields }).toString(),
   });
-/** A client calling itself `name` that `person` let in, from their browser with no window; how it was answered beside. */
-export async function letIn(person, name, { decision = "allow", ...more } = {}) {
+/**
+ * A client calling itself `name` that `person` let in, from their browser with no window; how it was answered beside.
+ * `access` is what they let it do, `projects` the ids they tick, `home` a page on the web that its code goes to.
+ */
+export async function letIn(person, name, { decision = "allow", access = "full", projects = [], ...more } = {}) {
   const asked = await asking(name, more);
   await person.through(asked.page, { short: titled });
-  const decided = await person.open(`${asked.control}/oauth/authorize`, { method: "POST", follow: false, body: new URLSearchParams({ ...asked.query, decision }).toString(), headers: { "content-type": "application/x-www-form-urlencoded" } });
+  const decided = await person.open(`${asked.control}/oauth/authorize`, { method: "POST", follow: false, body: new URLSearchParams([...Object.entries({ ...asked.query, decision, access }), ...projects.map((id) => ["project", id])]).toString(), headers: { "content-type": "application/x-www-form-urlencoded" } });
   const back = new URL(decided.headers.location ?? "about:blank");
   write(`${person.login}'s browser is sent back to ${back.origin}${back.pathname} with ${[...back.searchParams.keys()].join(", ")}`);
   if (!back.searchParams.has("code")) return { back, decided };

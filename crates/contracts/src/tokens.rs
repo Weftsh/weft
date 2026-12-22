@@ -43,14 +43,29 @@ pub struct TokenView {
     /// `weft login`'s own and for an agent's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client: Option<String>,
+    /// For a client's: `full`, all that its member can do, or `read`, projects, deployments, logs and metrics alone
+    /// (decision 0241).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access: Option<String>,
+    /// For a client let in to read chosen projects alone: those there still are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reads: Option<Vec<String>>,
 }
 
 /// The answer to `tokens.create`: the token, shown this once, and what it is.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct TokenCreated {
     pub token: String,
     #[serde(flatten)]
     pub view: TokenView,
+}
+
+/// Without the token: whoever reads a log would hold it.
+impl std::fmt::Debug for TokenCreated {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self { token: _, view } = self;
+        f.debug_struct("TokenCreated").field("view", view).finish_non_exhaustive()
+    }
 }
 
 /// The answer to `tokens.revoke`.

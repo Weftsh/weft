@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use weft_domain::ProjectId;
-use weft_ports::{KEPT_METRIC_MINUTES, MINUTE_MS, MetricRow, MetricStore, MetricStoreError};
+use weft_domain::{ProjectId, Timestamp};
+use weft_ports::{MetricRow, MetricStore, MetricStoreError, kept_metric_minutes};
 
 use crate::lock;
 
@@ -15,16 +15,19 @@ pub struct MemoryMetrics {
 }
 
 impl MetricStore for MemoryMetrics {
-    async fn record(&self, project: &ProjectId, rows: Vec<MetricRow>) -> Result<(), MetricStoreError> {
+    async fn record(
+        &self,
+        project: &ProjectId,
+        rows: Vec<MetricRow>,
+        now: Timestamp,
+    ) -> Result<(), MetricStoreError> {
         let mut projects = lock(&self.projects);
         let kept = projects.entry(project.clone()).or_default();
         for row in rows {
             kept.insert((row.minute, row.revision.clone(), row.server.clone()), row);
         }
-        if let Some(newest) = kept.keys().next_back().map(|(minute, ..)| *minute) {
-            let oldest = newest.saturating_sub(KEPT_METRIC_MINUTES * MINUTE_MS);
-            kept.retain(|(minute, ..), _| *minute >= oldest);
-        }
+        let window = kept_metric_minutes(now);
+        kept.retain(|(minute, ..), _| window.contains(minute));
         Ok(())
     }
 

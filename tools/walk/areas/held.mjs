@@ -120,9 +120,13 @@ await step("a member removed has what they had open closed; the policy changed a
 await step("production protected closes what strangers had open in it", async () => {
   const held = await both(host, {});
   await weft(`access protect-production ${P} on`, { code: 0 });
-  await cut(held, "a stranger's");
-  equal((await visit(host, "/")).status, 401, "production, to a stranger");
-  await weft(`access protect-production ${P} off`, { code: 0 });
+  try {
+    await cut(held, "a stranger's");
+    equal((await visit(host, "/")).status, 401, "production, to a stranger");
+  } finally {
+    // The steps after this one visit production too.
+    await weft(`access protect-production ${P} off`, { code: 0 });
+  }
   await serves(host, "/", (a) => a.status === 200);
   await goOn(await both(host, {}), "a stranger's, once production is open again");
 });
