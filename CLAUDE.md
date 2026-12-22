@@ -58,8 +58,9 @@ with 120,000 tokens, and half of what was written to the cache was written again
 
 ## Standing instructions
 
-- Work goes up as a pull request. It merges once a separate reviewer passed it, CI is green on its newest commit, and
-  what it changes was used by hand on the real programs. A merge to `main` deploys.
+- Work goes up as a pull request. **Wait for its review on GitHub**, however green it is, unless the maintainer directly
+  says otherwise: your own agent's pass does not stand in for it. It merges once that review passed its newest commit,
+  CI is green there, and what it changes was used by hand on the real programs. A merge to `main` deploys.
 - Said to you twice, or after more than two tries to get past something: write it down (`docs/working/rules.md`, the
   first two sections), in the same turn.
 - A red run of any workflow is fixed before anything else, and the maintainer is told of it at once: its cause and the
