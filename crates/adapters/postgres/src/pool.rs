@@ -44,9 +44,9 @@ pub(crate) fn megabytes(mb: u64) -> i64 {
     i64::try_from(mb).unwrap_or(i64::MAX)
 }
 
-pub(crate) async fn locked(
-    stores: &PgStores,
-) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, ServerStoreError> {
+pub(crate) type Tx = sqlx::Transaction<'static, sqlx::Postgres>;
+
+pub(crate) async fn locked(stores: &PgStores) -> Result<Tx, ServerStoreError> {
     let mut tx = stores.pool.begin().await.map_err(unavailable)?;
     sqlx::query("SELECT pg_advisory_xact_lock($1)")
         .bind(POOL)
@@ -56,10 +56,7 @@ pub(crate) async fn locked(
     Ok(tx)
 }
 
-async fn standing_of(
-    tx: &mut sqlx::Transaction<'static, sqlx::Postgres>,
-    server: &ServerId,
-) -> Result<Option<Standing>, ServerStoreError> {
+async fn standing_of(tx: &mut Tx, server: &ServerId) -> Result<Option<Standing>, ServerStoreError> {
     let row: Option<(String,)> = sqlx::query_as("SELECT standing FROM servers WHERE id = $1")
         .bind(server.as_str())
         .fetch_optional(&mut **tx)
@@ -109,36 +106,47 @@ pub(crate) async fn place(
     Ok(Some(placement))
 }
 
+/// `server` stands `to`, if it stood `from`, in a transaction that holds the pool's lock.
 pub(crate) async fn stand(
-    stores: &PgStores,
+    tx: &mut Tx,
     server: &ServerId,
     from: Standing,
     to: Standing,
     keep_one_active: bool,
 ) -> Result<bool, ServerStoreError> {
-    let mut tx = locked(stores).await?;
     let (others,): (i64,) = sqlx::query_as(
         "SELECT count(*) FROM servers WHERE standing = 'active' AND id <> $1 \
              AND team = (SELECT team FROM servers WHERE id = $1)",
     )
     .bind(server.as_str())
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await
     .map_err(unavailable)?;
-    let allowed = standing_of(&mut tx, server).await? == Some(from) && (!keep_one_active || others > 0);
-    if allowed {
-        sqlx::query("UPDATE servers SET standing = $2 WHERE id = $1")
-            .bind(server.as_str())
-            .bind(to.as_str())
-            .execute(&mut *tx)
-            .await
-            .map_err(unavailable)?;
-        if from == Standing::Active && to == Standing::Draining {
-            crate::spreads::drain(&mut tx, server).await?;
-        }
+    if standing_of(tx, server).await? != Some(from) || (keep_one_active && others == 0) {
+        return Ok(false);
     }
-    tx.commit().await.map_err(unavailable)?;
-    Ok(allowed)
+    sqlx::query("UPDATE servers SET standing = $2 WHERE id = $1")
+        .bind(server.as_str())
+        .bind(to.as_str())
+        .execute(&mut **tx)
+        .await
+        .map_err(unavailable)?;
+    if from == Standing::Active && to == Standing::Draining {
+        crate::spreads::drain(tx, server).await?;
+    }
+    Ok(true)
+}
+
+/// Holds `server`'s row until the transaction ends. An agent's call writes it without the pool's lock: held, a call
+/// lands wholly before what is read next of who is quiet, or after what that decides (`FailOver` in
+/// specs/tla/ServerFailover.tla).
+pub(crate) async fn hold_row(tx: &mut Tx, server: &ServerId) -> Result<(), ServerStoreError> {
+    sqlx::query("SELECT 1 FROM servers WHERE id = $1 FOR UPDATE")
+        .bind(server.as_str())
+        .execute(&mut **tx)
+        .await
+        .map_err(unavailable)?;
+    Ok(())
 }
 
 /// What a server said of itself, which is nobody's once it is removed: its hosts and its patch state would otherwise

@@ -19,6 +19,11 @@ pub struct Word {
 }
 
 impl Word {
+    /// `entry`, in the activity log alone.
+    pub fn said(entry: Activity) -> Self {
+        Self { entry, mail: Mail::None }
+    }
+
     /// `entry`, mailed as it is from the moment it is about.
     pub fn mailed(entry: Activity) -> Self {
         let mail = Mail::From { alert: entry.clone(), due: entry.at };

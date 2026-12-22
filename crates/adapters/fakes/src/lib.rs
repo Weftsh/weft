@@ -51,6 +51,7 @@ mod metrics;
 mod moves;
 mod networks;
 mod object_store;
+mod pool;
 mod projects;
 mod pull_requests;
 mod reads;

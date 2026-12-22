@@ -4,14 +4,13 @@
 //! lock (`crate::pool`, `crate::moves`).
 
 use weft_domain::{ProjectId, ServerId, Spread, SpreadEvent, SpreadPhase, TeamId, Timestamp};
-use weft_ports::{ServerStoreError, SpreadStore};
+use weft_ports::{PoolStep, ServerStoreError, SpreadStore};
 
 use crate::moves::{holds_room, in_flight, under_way};
-use crate::pool::locked;
+use crate::pool::Tx;
 use crate::servers::unavailable;
+use crate::tells_of_the_pool::untold;
 use crate::{PgStores, corrupt, millis, readable, timestamp};
-
-type Tx = sqlx::Transaction<'static, sqlx::Postgres>;
 
 /// The columns a spread is read from, in `SpreadRow`'s order.
 macro_rules! spread_columns {
@@ -62,7 +61,7 @@ pub(crate) async fn spread_there(
         .transpose()
 }
 
-/// Ends the spread of `project` on `server` in `tx`, as the failover does to the spread it makes the home.
+/// Ends the spread of `project` on `server` in `tx`: one that is over, or that a failover makes the home.
 pub(crate) async fn promote(
     tx: &mut Tx,
     project: &ProjectId,
@@ -132,40 +131,103 @@ async fn may_spread(
     .map_err(unavailable)
 }
 
+/// Spreads `spread`'s app to its server, if it may be, in a transaction that holds the pool's lock.
+pub(crate) async fn spread(
+    tx: &mut Tx,
+    spread: &Spread,
+    cutoff: Timestamp,
+) -> Result<bool, ServerStoreError> {
+    let home: Option<(String, i64)> = sqlx::query_as(
+        "SELECT server, memory_mb FROM placements WHERE project = $1 AND environment = 'production'",
+    )
+    .bind(spread.project.as_str())
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(unavailable)?;
+    let Some((home, memory_mb)) = home.filter(|(server, _)| server != spread.server.as_str()) else {
+        return Ok(false);
+    };
+    if !may_spread(tx, spread, &home, memory_mb, cutoff).await? {
+        return Ok(false);
+    }
+    sqlx::query(concat!(
+        "INSERT INTO spreads (",
+        spread_columns!(),
+        ") VALUES ($1, $2, $3, $4, 'starting', $5, NULL)"
+    ))
+    .bind(spread.team.as_str())
+    .bind(spread.project.as_str())
+    .bind(spread.server.as_str())
+    .bind(memory_mb)
+    .bind(millis(spread.made_at))
+    .execute(&mut **tx)
+    .await
+    .map_err(unavailable)?;
+    Ok(true)
+}
+
+/// Takes the spread of `project` on `server` by `event`, if it may be, and says whether it is there yet.
+pub(crate) async fn advance(
+    tx: &mut Tx,
+    project: &ProjectId,
+    server: &ServerId,
+    event: SpreadEvent,
+) -> Result<Option<bool>, ServerStoreError> {
+    if !matches!(event, SpreadEvent::Serve | SpreadEvent::End | SpreadEvent::Gone) {
+        return Ok(None);
+    }
+    let row: Option<(String, Option<i64>)> =
+        sqlx::query_as("SELECT phase, left_at FROM spreads WHERE project = $1 AND server = $2")
+            .bind(project.as_str())
+            .bind(server.as_str())
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(unavailable)?;
+    let next = row
+        .filter(|(_, left_at)| event != SpreadEvent::Gone || left_at.is_some())
+        .and_then(|(phase, _)| SpreadPhase::parse(&phase))
+        .and_then(|phase| phase.after(event));
+    match next {
+        None => Ok(None),
+        Some(SpreadPhase::None) => promote(tx, project, server).await.map(|()| Some(false)),
+        Some(next) => {
+            sqlx::query("UPDATE spreads SET phase = $3, left_at = NULL WHERE project = $1 AND server = $2")
+                .bind(project.as_str())
+                .bind(server.as_str())
+                .bind(next.as_str())
+                .execute(&mut **tx)
+                .await
+                .map_err(unavailable)?;
+            Ok(Some(true))
+        }
+    }
+}
+
+/// Drops every spread on `server` while its agent is quiet, and says which, the oldest first.
+pub(crate) async fn drop_on(
+    tx: &mut Tx,
+    server: &ServerId,
+    cutoff: Timestamp,
+) -> Result<Vec<Spread>, ServerStoreError> {
+    crate::pool::hold_row(tx, server).await?;
+    let rows: Vec<SpreadRow> = sqlx::query_as(concat!(
+        "DELETE FROM spreads WHERE server = $1 \
+         AND EXISTS (SELECT 1 FROM servers WHERE id = $1 AND last_seen <= $2) RETURNING ",
+        spread_columns!()
+    ))
+    .bind(server.as_str())
+    .bind(millis(cutoff))
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(unavailable)?;
+    let mut dropped = readable(rows, read);
+    dropped.sort_by_key(|spread| spread.made_at);
+    Ok(dropped)
+}
+
 impl SpreadStore for PgStores {
     async fn spread(&self, spread: Spread, cutoff: Timestamp) -> Result<bool, ServerStoreError> {
-        let mut tx = locked(self).await?;
-        let home: Option<(String, i64)> = sqlx::query_as(
-            "SELECT server, memory_mb FROM placements WHERE project = $1 AND environment = 'production'",
-        )
-        .bind(spread.project.as_str())
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(unavailable)?;
-        let home = home.filter(|(server, _)| server != spread.server.as_str());
-        let may = match &home {
-            Some((server, memory_mb)) => may_spread(&mut tx, &spread, server, *memory_mb, cutoff).await?,
-            None => false,
-        };
-        let Some((_, memory_mb)) = home.filter(|_| may) else {
-            tx.rollback().await.map_err(unavailable)?;
-            return Ok(false);
-        };
-        sqlx::query(concat!(
-            "INSERT INTO spreads (",
-            spread_columns!(),
-            ") VALUES ($1, $2, $3, $4, 'starting', $5, NULL)"
-        ))
-        .bind(spread.team.as_str())
-        .bind(spread.project.as_str())
-        .bind(spread.server.as_str())
-        .bind(memory_mb)
-        .bind(millis(spread.made_at))
-        .execute(&mut *tx)
-        .await
-        .map_err(unavailable)?;
-        tx.commit().await.map_err(unavailable)?;
-        Ok(true)
+        Ok(untold(self, PoolStep::Spread { spread: &spread, cutoff }).await?.is_some())
     }
 
     async fn advance_spread(
@@ -174,48 +236,7 @@ impl SpreadStore for PgStores {
         server: &ServerId,
         event: SpreadEvent,
     ) -> Result<bool, ServerStoreError> {
-        if !matches!(event, SpreadEvent::Serve | SpreadEvent::End | SpreadEvent::Gone) {
-            return Ok(false);
-        }
-        let mut tx = locked(self).await?;
-        let row: Option<(String, Option<i64>)> =
-            sqlx::query_as("SELECT phase, left_at FROM spreads WHERE project = $1 AND server = $2")
-                .bind(project.as_str())
-                .bind(server.as_str())
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(unavailable)?;
-        let next = row
-            .filter(|(_, left_at)| event != SpreadEvent::Gone || left_at.is_some())
-            .and_then(|(phase, _)| SpreadPhase::parse(&phase))
-            .and_then(|phase| phase.after(event));
-        let (project, server) = (project.as_str(), server.as_str());
-        match next {
-            None => {
-                tx.rollback().await.map_err(unavailable)?;
-                return Ok(false);
-            }
-            Some(SpreadPhase::None) => {
-                sqlx::query("DELETE FROM spreads WHERE project = $1 AND server = $2")
-                    .bind(project)
-                    .bind(server)
-                    .execute(&mut *tx)
-                    .await
-            }
-            Some(next) => {
-                sqlx::query(
-                    "UPDATE spreads SET phase = $3, left_at = NULL WHERE project = $1 AND server = $2",
-                )
-                .bind(project)
-                .bind(server)
-                .bind(next.as_str())
-                .execute(&mut *tx)
-                .await
-            }
-        }
-        .map_err(unavailable)?;
-        tx.commit().await.map_err(unavailable)?;
-        Ok(true)
+        Ok(untold(self, PoolStep::AdvanceSpread { project, server, event }).await?.is_some())
     }
 
     async fn names_left(
@@ -238,25 +259,8 @@ impl SpreadStore for PgStores {
     }
 
     async fn drop_on(&self, server: &ServerId, cutoff: Timestamp) -> Result<u32, ServerStoreError> {
-        let mut tx = locked(self).await?;
-        // As `fail_over` does: holding the server's row, an agent's call lands wholly before this read of whether it
-        // is quiet or after its spreads are dropped.
-        sqlx::query("SELECT 1 FROM servers WHERE id = $1 FOR UPDATE")
-            .bind(server.as_str())
-            .execute(&mut *tx)
-            .await
-            .map_err(unavailable)?;
-        let done = sqlx::query(
-            "DELETE FROM spreads WHERE server = $1 \
-             AND EXISTS (SELECT 1 FROM servers WHERE id = $1 AND last_seen <= $2)",
-        )
-        .bind(server.as_str())
-        .bind(millis(cutoff))
-        .execute(&mut *tx)
-        .await
-        .map_err(unavailable)?;
-        tx.commit().await.map_err(unavailable)?;
-        Ok(u32::try_from(done.rows_affected()).unwrap_or(u32::MAX))
+        let dropped = untold(self, PoolStep::DropOn { server, cutoff }).await?.unwrap_or_default().dropped;
+        Ok(u32::try_from(dropped.len()).unwrap_or(u32::MAX))
     }
 
     async fn spreads(&self) -> Result<Vec<Spread>, ServerStoreError> {

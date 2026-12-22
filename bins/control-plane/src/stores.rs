@@ -13,7 +13,7 @@ use weft_ports::{
     HygieneStore, IdempotencyStore, Ids, InstallKeyStore, InvitationStore, JobQueue, KeyedRevisions,
     KeyedServers, LogStore, MarketplaceStore, MetricStore, MoveStore, NetworkStore, ProjectStore,
     ReferralStore, RolloutStore, SealedValues, Sealer, ServerStore, ShareLinkStore, SpreadStore,
-    StorageStore, TellsOfServers, TellsOfTakedowns, TellsOfUptime, UploadStore, WebhookStore,
+    StorageStore, TellsOfServers, TellsOfTakedowns, TellsOfThePool, TellsOfUptime, UploadStore, WebhookStore,
 };
 
 pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::DeleteProject {
@@ -29,6 +29,7 @@ pub trait Stores: Send + Sync + Sized + 'static + crate::project_deletion::Delet
         + KeyedServers
         + InstallKeyStore
         + TellsOfServers<Self::Activity>
+        + TellsOfThePool<Self::Activity>
         + 'static;
     type Env: EnvStore + SealedValues + 'static;
     type Logs: LogStore + 'static;

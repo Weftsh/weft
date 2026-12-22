@@ -1,0 +1,45 @@
+id: pool-changed-untold
+valid:
+  - |
+    async fn ends() { let end = PoolStep::Advance { id, event: MoveEvent::End, now }; self.take(end, by, says).await?; }
+  - |
+    async fn books() { self.servers.step(self.activity, PoolStep::Book(&booking), &words).await?; }
+  - |
+    async fn staged() { self.servers.advance(id, MoveEvent::Stage, self.clock.now(), None).await?; }
+  - |
+    async fn serves() { if self.servers.advance_spread(&s.project, &s.server, SpreadEvent::Serve).await? { served = true; } }
+  - |
+    async fn is_gone() { if self.servers.advance_spread(&s.project, &s.server, SpreadEvent::Gone).await? { gone = true; } }
+  - |
+    fn waits() { world.clock.advance(Duration::from_secs(60)); let next = probe.advance(moved, now); }
+  - |
+    async fn passes() { self.fail_over(server, &fleet, now, &unanswered, &mut done).await?; }
+invalid:
+  - |
+    async fn next() { if self.servers.book(booking.clone()).await? { self.log(by, what, why).await?; } }
+  - |
+    async fn drains() { let stood = self.servers.stand(&record.id, Standing::Active, Standing::Draining, keep).await?; }
+  - |
+    async fn ends() { if self.servers.advance(&moving.id, MoveEvent::End, now, None).await? { self.log(by, what, why).await?; } }
+  - |
+    async fn cancels() { self.servers.advance(&moving.id, MoveEvent::Cancel, now, Some(&cancelled)).await?; }
+  - |
+    async fn starts_again() { self.servers.fail_over(&app, &to, failover::cutoff(now), now, &cancelled).await?; }
+  - |
+    async fn drops() { self.servers.drop_on(&failed.id, failover::cutoff(now)).await?; }
+  - |
+    async fn spreads() { let made = self.servers.spread(spread, cutoff(now)).await?; }
+  - |
+    async fn ends_a_spread() {
+        if !self.servers.advance_spread(project, server, SpreadEvent::End).await? { return Ok(None); }
+    }
+  - |
+    async fn starts_unreported() {
+        if !self.servers.advance(&moving.id, MoveEvent::Start, self.clock.now(), None).await? { return Ok(false); }
+    }
+  - |
+    async fn carries() {
+        for event in [MoveEvent::Stage, MoveEvent::Switch, MoveEvent::Start, MoveEvent::End] {
+            if !self.servers.advance(&moving.id, event, self.clock.now(), None).await? { return Ok(moved); }
+        }
+    }

@@ -5,19 +5,21 @@
 //! the leaving server stopped the app, the target runs it, or the stage failed.
 //!
 //! What keeps it safe is in the store (`MoveStore`): every step is a compare-and-set on the move's phase, and the
-//! switch moves the placement in the same step, only on the leaving server's report for this very move.
+//! switch moves the placement in the same step, only on the leaving server's report for this very move. A step the
+//! team is told of is written with its entry, both or neither (`crate::moving_steps`).
 
 use weft_domain::moves::{busy, with_bookings};
 use weft_domain::spreads::with_spreads;
 use weft_domain::{
-    Activity, Connection, EnvTarget, Move, MoveCause, MoveEvent, MoveId, MovePhase, Need, Placement, Project,
-    ProjectId, ServerId, ServerRecord, Standing, TeamId, capacities, place,
+    Activity, Connection, EnvTarget, Move, MoveCause, MoveEvent, MoveId, MovePhase, Need, Project, ProjectId,
+    ServerId, ServerRecord, Standing, TeamId, capacities, place,
 };
 use weft_ports::{
-    ActivityStore, ActivityStoreError, Clock, DomainStore, DomainStoreError, Ids, MoveStore, ProjectStore,
-    ProjectStoreError, ServerStore, ServerStoreError, SpreadStore,
+    ActivityStore, ActivityStoreError, Clock, DomainStore, DomainStoreError, Ids, PoolStep, ProjectStore,
+    ProjectStoreError, ServerStoreError, Stepped, TellsOfThePool,
 };
 
+use crate::moving_steps::saying;
 use crate::pinned::pinned_productions;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -101,7 +103,7 @@ pub struct Moving<'a, S: ?Sized, P: ?Sized, A: ?Sized, D: ?Sized, I: ?Sized, C: 
 
 impl<S, P, A, D, I, C> Moving<'_, S, P, A, D, I, C>
 where
-    S: ServerStore + MoveStore + SpreadStore + ?Sized,
+    S: TellsOfThePool<A> + ?Sized,
     P: ProjectStore + ?Sized,
     A: ActivityStore + ?Sized,
     D: DomainStore + ?Sized,
@@ -125,83 +127,79 @@ where
             let app = self.app(&arriving.project, arriving.environment).await?;
             return Err(MoveError::Arriving { server: record.id.to_string(), app });
         }
-        let apps = self.apps_on(&record.id).await?.len();
-        if record.standing == Standing::Active && apps > 0 {
-            // Refused before it stops taking apps: a drain that could move nothing would only strand it.
-            self.target_for_next(&record.id, cause).await?;
-        }
+        let apps = self.servers.placements().await?.iter().filter(|p| p.server == record.id).count();
+        let mut told = false;
         if record.standing == Standing::Active {
+            // Refused before it stops taking apps: a drain that could move nothing would only strand it.
+            let first = if apps > 0 { self.next_off(&record.id, cause).await? } else { None };
             let keep_one = cause == MoveCause::Autoscaler;
-            let stood =
-                self.servers.stand(&record.id, Standing::Active, Standing::Draining, keep_one).await?;
-            if keep_one && !stood {
-                return Ok(Drained { server: record.id, apps, moving: None });
+            let drained = self.begin(&record.id, keep_one, first.as_ref(), apps, by).await?;
+            if drained.as_ref().is_some_and(|stepped| stepped.booked) || (keep_one && drained.is_none()) {
+                return Ok(Drained { server: record.id, apps, moving: first.filter(|_| drained.is_some()) });
             }
+            told = drained.is_some();
         }
         let moving = if apps > 0 { self.next(&record.id, cause, by).await? } else { None };
-        if apps == 0 {
+        if apps == 0 && !told {
             self.log(by, format!("drained {}, which runs no apps", record.id), String::new()).await?;
         }
         Ok(Drained { server: record.id, apps, moving })
+    }
+
+    /// `server` drains from now on, and `first` is booked off it if it may be: told by the one entry, of the app that
+    /// moves first or, where none does yet, of the drain. `None` when it stood active no more, or is the last that does
+    /// and `keep_one`.
+    async fn begin(
+        &self,
+        server: &ServerId,
+        keep_one: bool,
+        first: Option<&Move>,
+        apps: usize,
+        by: &str,
+    ) -> Result<Option<Stepped>, MoveError> {
+        let moving = match first {
+            Some(first) => Some(self.booked_in_words(first).await?),
+            None => None,
+        };
+        let says = |stepped: &Stepped| match &moving {
+            Some(moving) if stepped.booked => moving.clone(),
+            _ if apps == 0 => (format!("drained {server}, which runs no apps"), String::new()),
+            _ => (format!("draining {server}"), "its apps move to the team's other servers".to_owned()),
+        };
+        let drain = PoolStep::Drain { server, keep_one_active: keep_one, first };
+        Ok(self.take(drain, by, says).await?.map(|(stepped, _)| stepped))
     }
 
     /// Books the move of the next app off draining `from`, unless it leaves or takes another now. An app that fits
     /// nowhere, or that a custom domain pins on the autoscaler's drain, stops the drain: `from` takes apps again,
     /// and the activity log says why.
     pub async fn next(&self, from: &ServerId, cause: MoveCause, by: &str) -> Result<Option<Move>, MoveError> {
-        let target = match self.target_for_next(from, cause).await {
-            Ok(Some(target)) => target,
+        let booking = match self.next_off(from, cause).await {
+            Ok(Some(booking)) => booking,
             Ok(None) => return Ok(None),
             Err(refused @ (MoveError::FitsNowhere { .. } | MoveError::Pinned { .. })) => {
-                self.servers.stand(from, Standing::Draining, Standing::Active, false).await?;
-                let why = format!("{refused}, and takes apps again");
-                self.log(by, format!("stopped draining {from}"), why).await?;
+                let says =
+                    saying(format!("stopped draining {from}"), format!("{refused}, and takes apps again"));
+                self.take(takes_apps_again(from), by, says).await?;
                 return Err(refused);
             }
             Err(other) => return Err(other),
         };
-        let (placement, to) = target;
-        let now = self.clock.now();
-        let id = MoveId::parse(&self.ids.next("mov")).map_err(|e| MoveError::Unavailable(e.to_string()))?;
-        let booking = Move {
-            id,
-            team: self.team.clone(),
-            project: placement.project.clone(),
-            environment: placement.environment,
-            from: from.clone(),
-            to,
-            memory_mb: placement.memory_mb,
-            phase: MovePhase::Booked,
-            cause,
-            booked_at: now,
-            changed_at: now,
-            names_at: None,
-            why: None,
-        };
-        if !self.servers.book(booking.clone()).await? {
-            return Ok(None);
-        }
-        let app = self.app(&booking.project, booking.environment).await?;
-        let what = format!("moving {app} from {} to {}", booking.from, booking.to);
-        let why = self.why_booked(&booking).await?;
-        self.log(by, what, why).await?;
-        Ok(Some(booking))
+        let (what, why) = self.booked_in_words(&booking).await?;
+        let booked = self.take(PoolStep::Book(&booking), by, saying(what, why)).await?;
+        Ok(booked.map(|_| booking))
     }
 
-    /// The next app placed on `from` that is not moving, and the server it would move to; `None` while `from` leaves
-    /// or takes another app, or runs none.
-    async fn target_for_next(
-        &self,
-        from: &ServerId,
-        cause: MoveCause,
-    ) -> Result<Option<(Placement, ServerId)>, MoveError> {
+    /// The move of the next app placed on `from` that is not moving, to be booked; `None` while `from` leaves or takes
+    /// another app, or runs none.
+    async fn next_off(&self, from: &ServerId, cause: MoveCause) -> Result<Option<Move>, MoveError> {
         let moving = self.servers.moving().await?;
         if busy(from, &moving) {
             return Ok(None);
         }
         let spreads = self.servers.spreads().await?;
         let placements = self.servers.placements().await?;
-        let in_flight = |p: &&Placement| moving.iter().any(|m| m.phase.in_flight() && m.of(p));
+        let in_flight = |p: &&_| moving.iter().any(|m| m.phase.in_flight() && m.of(p));
         let Some(next) = placements.iter().filter(|p| &p.server == from).find(|p| !in_flight(p)).cloned()
         else {
             return Ok(None);
@@ -227,7 +225,7 @@ where
             .collect();
         let need = Need { memory_mb: next.memory_mb, ..Need::for_environment(next.environment) };
         match place(&need, &room) {
-            Ok(to) => Ok(Some((next, to))),
+            Ok(to) => self.booking(next, to, cause).map(Some),
             Err(why) => Err(MoveError::FitsNowhere {
                 server: from.to_string(),
                 app: self.app(&next.project, next.environment).await?,
@@ -263,14 +261,12 @@ where
                 && !names_published
             {
                 self.servers.names_moved(&moving.id, moving.changed_at).await?;
-            } else if moving.window_over(now)
-                && self.servers.advance(&moving.id, MoveEvent::End, now, None).await?
-            {
-                changed = true;
+            } else if moving.window_over(now) {
                 let app = self.app(&moving.project, moving.environment).await?;
                 let what = format!("moved {app} from {} to {}", moving.from, moving.to);
-                self.log(moving.cause.as_str(), what, "it runs there, and the names point there".to_owned())
-                    .await?;
+                let says = saying(what, "it runs there, and the names point there".to_owned());
+                let end = PoolStep::Advance { id: &moving.id, event: MoveEvent::End, now };
+                changed |= self.take(end, moving.cause.as_str(), says).await?.is_some();
             }
         }
         changed |= self.step_spreads(names_published, &records, now).await?;
@@ -301,6 +297,7 @@ where
         if let MoveStep::Failed(why) = &step {
             return self.cancel(&moving, &format!("{} could not stage its build: {why}", moving.to)).await;
         }
+        // ast-grep-ignore: pool-changed-untold (staged, stopped or running, as its agent says: a failure went above)
         Ok(self.servers.advance(id, event, self.clock.now(), None).await?)
     }
 
@@ -324,16 +321,16 @@ where
     /// Cancels `moving`, which stops the drain it was part of, if any, as an app that fits nowhere does: the server it
     /// was leaving runs it again and takes apps again. Draining it again tries once more.
     pub(crate) async fn cancel(&self, moving: &Move, why: &str) -> Result<bool, MoveError> {
-        if !self.servers.advance(&moving.id, MoveEvent::Cancel, self.clock.now(), Some(why)).await? {
-            return Ok(false);
-        }
-        // A move off a busy server (decision 0093) left it taking apps: only a drain's stops.
-        let stopped = self.servers.stand(&moving.from, Standing::Draining, Standing::Active, false).await?;
         let app = self.app(&moving.project, moving.environment).await?;
         let what = format!("stopped moving {app} to {}: it stays on {}", moving.to, moving.from);
-        let why = if stopped { format!("{why}; {} takes apps again", moving.from) } else { why.to_owned() };
-        self.log(moving.cause.as_str(), what, why).await?;
-        Ok(true)
+        // A move off a busy server (decision 0093) left it taking apps: only a drain's stops.
+        let says = |stepped: &Stepped| match stepped.takes_apps_again {
+            true => (what.clone(), format!("{why}; {} takes apps again", moving.from)),
+            false => (what.clone(), why.to_owned()),
+        };
+        let (now, undrain) = (self.clock.now(), Some(&moving.from));
+        let cancel = PoolStep::Cancel { id: &moving.id, now, why: Some(why), undrain };
+        Ok(self.take(cancel, moving.cause.as_str(), says).await?.is_some())
     }
 
     /// Who began the drain of `server`: the newest move booked off it, over or not, since a drain books its first
@@ -352,10 +349,6 @@ where
         Ok(record)
     }
 
-    async fn apps_on(&self, server: &ServerId) -> Result<Vec<Placement>, MoveError> {
-        Ok(self.servers.placements().await?.into_iter().filter(|p| &p.server == server).collect())
-    }
-
     /// An app in a person's words: `shop's production`, `shop's previews`.
     pub(crate) async fn app(
         &self,
@@ -365,7 +358,8 @@ where
         Ok(in_words(&self.projects.list(self.team).await?, project, environment))
     }
 
-    pub(crate) async fn log(&self, by: &str, what: String, why: String) -> Result<(), MoveError> {
+    /// An entry for what changed nothing.
+    async fn log(&self, by: &str, what: String, why: String) -> Result<(), MoveError> {
         let entry = Activity {
             team: self.team.clone(),
             at: self.clock.now(),
@@ -376,6 +370,11 @@ where
         };
         Ok(self.activity.record(entry).await?)
     }
+}
+
+/// A draining `server` stands active again.
+pub(crate) const fn takes_apps_again(server: &ServerId) -> PoolStep<'_> {
+    PoolStep::Stand { server, from: Standing::Draining, to: Standing::Active, keep_one_active: false }
 }
 
 /// An app in a person's words, `shop's production` or `shop's previews`, by its project's name among `projects`, or

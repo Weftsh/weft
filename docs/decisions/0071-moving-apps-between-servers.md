@@ -127,3 +127,31 @@ while the app's names still point at the server it is leaving?
   the dashboard warns when one writes to local disk.
 - Replicas across servers and a mesh between routers (Phase 4) replace the forwarding window: every router can then
   reach every replica.
+
+## Changed 22 December 2026: a step is written with its entry
+
+Each step was made first and its entry written after. A store that failed between the two, or a control plane that
+stopped there, left an app on another server, a drain begun or stopped, or a spread made, and nothing in the activity log
+to say when or why. The autoscaler reads there when it last acted, so it also acted again before its cooldown was over.
+
+- **The change and its entries are one step of the store's** (`TellsOfThePool`, `crates/ports/src/tells_of_the_pool.rs`):
+  a drain begun with the first app booked off it, or stopped; a move booked, cancelled, begun without its server's word,
+  or ended; an app started again after a failure (decision 0177); a server's spreads dropped, and a spread made or ended
+  by the autoscaler (decision 0178). In Postgres they are one transaction, under the pool's lock.
+- **What cannot be told is not done.** The step is left for whoever comes next: the loop half a minute later, the next
+  failover pass ten seconds later, or the person, who is told that it did not happen. Both are in one database, so what
+  keeps an entry from being written nearly always keeps the step from being made too.
+- What an entry needs (an app's name, the domains to point elsewhere) is read before the step.
+- A drain that could book nothing yet, because an app is on its way off the server already, now says that it began.
+- A cancelled move and the end of the drain it was part of are one step, and so are a drain and its first booking.
+
+A step nobody is told of stays as it was: an agent's report, the names of a move seen to have moved, a spread that serves.
+Still written after the change: a server made or destroyed, which happens at its provider and not in the database; which
+servers hold a team's edge address (decision 0086); and a server removed, told by the API's own log (decision 0029).
+
+`weft_testkit::tells_of_the_pool_contract!` holds every store to it: each step, with a word that cannot be written, leaves
+the pool as it was. The rule `pool-changed-untold` refuses in `crates/application` each of these steps taken by the stores'
+own methods, a move advanced by an event held in a variable among them, since that may be any. Four places take one and
+say why: an agent's report; the steps on the way of a move whose end is told; the end of a spread that ran nothing, since
+its project was made private or taken down, which is what the log says; and a server's removal (decision 0063), told once
+it is done.

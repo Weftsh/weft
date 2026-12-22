@@ -73,7 +73,9 @@ async fn api_runs_on_the_second(world: &mut Weft) {
     let team = TeamId::first();
     let api = state.projects().get(&team, "api").await.unwrap().id;
     let (from, to) = (ServerId::parse(FIRST).unwrap(), ServerId::parse(SECOND).unwrap());
-    let booked = state.moving(&team).relieve(&from, &to, &api, EnvTarget::Production).await.unwrap();
+    let why = format!("{FIRST} is busy; {SECOND} is quiet and has room for it");
+    let app = (&api, EnvTarget::Production);
+    let booked = state.moving(&team).relieve((&from, &to), app, "autoscaler", &why).await.unwrap();
     assert!(booked.is_some(), "the move of api's production to {SECOND} was not booked");
     state.changes.announce(Some(&team)).await;
     let deadline = Instant::now() + WITHIN;

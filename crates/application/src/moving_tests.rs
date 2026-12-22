@@ -3,7 +3,8 @@ use std::time::Duration;
 use weft_adapter_fakes::{
     ManualClock, MemoryActivity, MemoryDomains, MemoryProjects, MemoryServers, SequentialIds,
 };
-use weft_domain::{AgentReport, EnvTarget, ProjectId, ProjectSlug, RepoRef, Timestamp};
+use weft_domain::{AgentReport, EnvTarget, Placement, ProjectId, ProjectSlug, RepoRef, Timestamp};
+use weft_ports::{MoveStore, ServerStore, SpreadStore};
 use weft_testkit::block_on;
 
 use super::*;
@@ -383,6 +384,8 @@ mod lingering_forwards;
 mod spreads;
 #[path = "moving_stops_tests.rs"]
 mod stops;
+#[path = "moving_told_tests.rs"]
+mod told;
 #[path = "moving_undrain_tests.rs"]
 mod undrain;
 #[path = "unrouted_moves_tests.rs"]

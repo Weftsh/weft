@@ -82,13 +82,15 @@ pub(crate) async fn retire_empty<S: ServerStore + MoveStore>(
         return Ok(());
     }
     let id = &record.id;
-    let drained = record.standing == Standing::Draining
-        || store.stand(id, Standing::Active, Standing::Draining, false).await?;
+    // ast-grep-ignore: pool-changed-untold (its removal is told once done; kept, the spreads it ended are not told)
+    let stands = |from, to| store.stand(id, from, to, false);
+    let drained =
+        record.standing == Standing::Draining || stands(Standing::Active, Standing::Draining).await?;
     if drained && store.retire(id).await? {
         return Ok(());
     }
     if record.standing == Standing::Active {
-        store.stand(id, Standing::Draining, Standing::Active, false).await?;
+        stands(Standing::Draining, Standing::Active).await?;
     }
     let placed = store.placements().await?.iter().filter(|p| p.server == *id).count();
     // Moved off it but still forwarded to: placed elsewhere since the switch.

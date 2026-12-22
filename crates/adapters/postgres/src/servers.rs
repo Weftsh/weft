@@ -271,7 +271,8 @@ impl ServerStore for PgStores {
         to: Standing,
         keep_one_active: bool,
     ) -> Result<bool, ServerStoreError> {
-        crate::pool::stand(self, server, from, to, keep_one_active).await
+        let step = weft_ports::PoolStep::Stand { server, from, to, keep_one_active };
+        Ok(crate::tells_of_the_pool::untold(self, step).await?.is_some())
     }
 
     async fn label(

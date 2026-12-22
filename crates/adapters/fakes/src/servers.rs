@@ -6,7 +6,7 @@ use weft_domain::{
     ServerCap, ServerConnection, ServerId, ServerLabel, ServerRecord, Standing, TeamId, Timestamp,
     without_nul,
 };
-use weft_ports::{ServerStore, ServerStoreError};
+use weft_ports::{PoolStep, ServerStore, ServerStoreError};
 
 use crate::lock;
 
@@ -181,20 +181,7 @@ impl ServerStore for MemoryServers {
         to: Standing,
         keep_one_active: bool,
     ) -> Result<bool, ServerStoreError> {
-        let mut servers = lock(&self.0);
-        let mut spreads = lock(&self.7);
-        let Some(team) = servers.get(server).map(|s| s.team.clone()) else { return Ok(false) };
-        let others_active =
-            servers.values().any(|s| &s.id != server && s.team == team && s.standing == Standing::Active);
-        let Some(record) = servers.get_mut(server) else { return Ok(false) };
-        if record.standing != from || (keep_one_active && !others_active) {
-            return Ok(false);
-        }
-        record.standing = to;
-        if from == Standing::Active && to == Standing::Draining {
-            crate::spreads::drain(&mut spreads, server);
-        }
-        Ok(true)
+        Ok(self.untold(PoolStep::Stand { server, from, to, keep_one_active })?.is_some())
     }
 
     async fn label(

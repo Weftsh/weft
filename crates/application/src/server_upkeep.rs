@@ -6,7 +6,7 @@
 use weft_domain::{Activity, CloudKind, CloudServer, ServerRecord, lost};
 use weft_ports::{
     ActivityStore, AlertStore, Clock, CloudStore, ComputeProvider, Ids, JobQueue, ProjectStore, Sealer,
-    ServerStore,
+    TellsOfThePool,
 };
 
 use crate::autoscaling::{AutoscaleError, Autoscaling};
@@ -14,7 +14,7 @@ use crate::clouds::CloudError;
 
 impl<Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C> Autoscaling<'_, Sv, Cl, Q, A, Pr, D, Me, Dp, X, I, C>
 where
-    Sv: ServerStore + weft_ports::MoveStore + weft_ports::SpreadStore + weft_ports::EdgeStore,
+    Sv: TellsOfThePool<A> + weft_ports::EdgeStore,
     Cl: CloudStore,
     Q: JobQueue,
     A: ActivityStore + AlertStore,

@@ -42,6 +42,13 @@ impl MemoryActivity {
     }
 }
 
+impl Log {
+    pub(crate) fn keep(&mut self, entry: Activity) {
+        let (what, why) = (without_nul(entry.what), without_nul(entry.why));
+        self.entries.push(Activity { what, why, ..entry });
+    }
+}
+
 /// An address a team named, with its token's digest and how long it works while it waits.
 #[derive(Debug)]
 pub(crate) struct Named {
@@ -67,8 +74,7 @@ impl ActivityStore for MemoryActivity {
         if log.refusing.as_ref() == Some(&entry.team) {
             return Err(ActivityStoreError::Unavailable("the fake log was told to refuse them".to_owned()));
         }
-        let (what, why) = (without_nul(entry.what), without_nul(entry.why));
-        log.entries.push(Activity { what, why, ..entry });
+        log.keep(entry);
         Ok(())
     }
 

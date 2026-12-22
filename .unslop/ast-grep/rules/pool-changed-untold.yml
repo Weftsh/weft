@@ -1,0 +1,27 @@
+id: pool-changed-untold
+language: Rust
+severity: error
+message: A change to where a team's apps run is made apart from the entry that tells of it
+note: |
+  Made first and told after, a change whose entry could not be written stood with nothing to say when or why: a store
+  that failed between the two, or a control plane that stopped (decision 0071, changed 22 December 2026). Take it as a
+  `PoolStep`, with its words, through `Moving::take` or `TellsOfThePool::step`: the change and its entry, or neither.
+  The plain `advance` and `advance_spread` are for the steps nobody is told of, by name: a move staged or switched, a
+  spread that serves or is gone. An event in a variable may be any, so where one is taken a comment says why it is none
+  that is told.
+files:
+  - crates/application/src/**/*.rs
+ignores:
+  - "**/*_tests.rs"
+rule:
+  any:
+    - pattern: $STORE.stand($$$)
+    - pattern: $STORE.book($$$)
+    - pattern: $STORE.drop_on($$$)
+    - pattern: $ON.servers.fail_over($$$)
+    - pattern: $ON.servers.spread($$$)
+    - pattern: $STORE.advance($ID, $MOVED, $NOW, $WHY)
+    - pattern: $STORE.advance_spread($PROJECT, $SERVER, $SPREAD)
+constraints:
+  MOVED: { not: { regex: "^MoveEvent::(Stage|Switch)$" } }
+  SPREAD: { not: { regex: "^SpreadEvent::(Serve|Gone)$" } }
