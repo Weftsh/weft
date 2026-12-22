@@ -5,10 +5,12 @@ use std::path::PathBuf;
 use serde_json::json;
 use weft_adapter_fakes::ManualClock;
 use weft_contracts::{AgentAnswer, AgentCommand};
+use weft_domain::CanonicalPath;
 use weft_testkit::TempDir;
 
 use super::*;
 use crate::lifecycle::{Admission, AgentLink};
+use crate::page_cache::Key;
 
 /// The agent beside the router, which freezes and wakes whatever it is asked to, and says so.
 struct Agent(Arc<Mutex<Vec<String>>>);
@@ -72,8 +74,13 @@ impl Server {
         self.state.lifecycle.as_ref().unwrap().seen().into_keys().collect()
     }
 
+    fn pages(&self, revision: &str) -> PathBuf {
+        self.dir.path().join("page-cache/prj_shop").join(revision)
+    }
+
     fn page(&self, revision: &str) -> PathBuf {
-        crate::page_cache::file(&self.dir.path().join("page-cache/prj_shop").join(revision), "/")
+        let key = Key { name: "index".into(), query: String::new(), path: CanonicalPath::of("/") };
+        key.file(&self.pages(revision))
     }
 }
 
@@ -86,9 +93,11 @@ async fn keeps_nothing_of_a_revision_that_has_been_gone_a_while() {
         let revision = format!("rev_{n}");
         server.routes(&[&revision, "rev_long"]);
         server.visit(&revision).await;
-        std::fs::create_dir_all(server.page(&revision).parent().unwrap()).unwrap();
+        std::fs::create_dir_all(server.pages(&revision)).unwrap();
         std::fs::write(server.page(&revision), "kept").unwrap();
-        server.state.pages.mark(&server.page(&revision)).await;
+        let another = server.pages(&revision).join("the-one-rendered");
+        server.state.pages.mark(&server.pages(&revision), ("index", ""), &another).await;
+        assert!(server.state.pages.marked(&server.page(&revision)));
         server.clock.advance(Duration::from_secs(60));
     }
     assert!(server.known().len() <= 12, "{:?}", server.known());

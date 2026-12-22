@@ -1,0 +1,13 @@
+id: shared-map-only-grows
+valid:
+  - |
+    pub(crate) struct CompiledBuilds(Mutex<HashMap<String, Arc<Compiled>>>);
+    impl CompiledBuilds { fn of(&self, named: &HashSet<String>) { self.0.lock().unwrap().retain(|app, _| named.contains(app)); } }
+  - 'fn f() { let started: Mutex<HashMap<String, u32>> = Mutex::default(); }'
+invalid:
+  - |
+    pub struct RouterState { compiled: Mutex<HashMap<String, Arc<Compiled>>> }
+    impl RouterState { fn compiled(&self) { self.compiled.lock().unwrap().insert(key, Arc::clone(&compiled)); } }
+  - |
+    pub(crate) struct CompiledBuilds(Mutex<HashMap<String, Arc<Compiled>>>);
+    impl CompiledBuilds { fn of(&self) { self.0.lock().unwrap().insert(key, compiled); } }

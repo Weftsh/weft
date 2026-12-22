@@ -8,6 +8,7 @@
 use fancy_regex::Regex;
 
 use crate::api_functions::{ApiFunctions, dynamic};
+use crate::canonical_path::{CanonicalPath, literal};
 
 /// A function a path reaches, and what its route adds to the query (`id=42`), as Vercel's routes write it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,7 +27,8 @@ struct Dynamic {
 /// A deploy's functions, compiled once.
 #[derive(Debug, Clone)]
 pub struct ApiRoutes {
-    names: Vec<String>,
+    /// The functions with no dynamic segment, by path (`/api/hello`), each with its name.
+    fixed: Vec<(CanonicalPath, String)>,
     dynamic: Vec<Dynamic>,
     extension: Option<Regex>,
     clean_urls: bool,
@@ -35,7 +37,9 @@ pub struct ApiRoutes {
 
 impl ApiRoutes {
     pub fn compile(api: &ApiFunctions, clean_urls: bool) -> Self {
-        let names = api.functions.iter().map(|function| function.name.clone()).collect();
+        let fixed = api.functions.iter().map(|function| &function.name);
+        let fixed = fixed.filter(|name| !name.split('/').any(|part| dynamic(part).is_some()));
+        let fixed = fixed.map(|name| (CanonicalPath::of(name), name.clone())).collect();
         let dynamic =
             api.functions.iter().filter_map(|function| route(&function.file, &function.name, clean_urls));
         let extensions: Vec<String> =
@@ -43,7 +47,7 @@ impl ApiRoutes {
         let extension = (!extensions.is_empty())
             .then(|| Regex::new(&format!(r"^/api/(.+)\.(?:{})$", extensions.join("|"))).ok())
             .flatten();
-        Self { names, dynamic: dynamic.collect(), extension, clean_urls, rest_to_app: api.rest_to_app }
+        Self { fixed, dynamic: dynamic.collect(), extension, clean_urls, rest_to_app: api.rest_to_app }
     }
 
     /// Whether a path under `/api` no function takes goes to the app (Next.js's own API routes), not 404.
@@ -53,39 +57,29 @@ impl ApiRoutes {
 
     /// The function with no dynamic segment at `path`, as the filesystem has it: `/api/hello` (or `/api/hello/`), and
     /// an index at its folder (`/api`, `/api/`) or by its own name (`/api/index`).
-    pub fn at(&self, path: &str) -> Option<ApiHit> {
-        let wanted = path.trim_start_matches('/');
-        let wanted = wanted.strip_suffix('/').unwrap_or(wanted);
-        let mut fixed = self.names.iter().filter(|name| !name.split('/').any(|part| dynamic(part).is_some()));
-        let own = fixed.clone().find(|name| *name == wanted);
-        let found = own.or_else(|| fixed.find(|name| name.strip_suffix("/index") == Some(wanted)));
-        found.map(|name| ApiHit { name: name.clone(), query: None })
+    pub fn at(&self, path: &CanonicalPath) -> Option<ApiHit> {
+        let wanted = path.as_str().strip_suffix('/').unwrap_or(path.as_str());
+        let mut fixed = self.fixed.iter().map(|(at, name)| (at.as_str(), name));
+        let own = fixed.clone().find(|(at, _)| *at == wanted);
+        let found = own.or_else(|| fixed.find(|(at, _)| at.strip_suffix("/index") == Some(wanted)));
+        found.map(|(_, name)| ApiHit { name: name.clone(), query: None })
     }
 
     /// The function `path` reaches once neither a file nor a rewrite has answered: `/api/hello.ts` read as
     /// `/api/hello`, then the dynamic functions' routes.
-    pub fn routed(&self, path: &str) -> Option<ApiHit> {
-        let stripped = (!self.clean_urls)
-            .then(|| {
-                self.extension
-                    .as_ref()?
-                    .captures(path)
-                    .ok()
-                    .flatten()?
-                    .get(1)
-                    .map(|m| format!("/api/{}", m.as_str()))
-            })
-            .flatten();
-        let path = match stripped {
-            Some(stripped) => match self.at(&stripped) {
-                Some(hit) => return Some(hit),
-                None => stripped,
-            },
-            None => path.to_owned(),
-        };
+    pub fn routed(&self, path: &CanonicalPath) -> Option<ApiHit> {
+        let extension = self.extension.as_ref().filter(|_| !self.clean_urls);
+        let stripped = extension
+            .and_then(|extension| extension.captures(path.as_str()).ok().flatten()?.get(1))
+            .map(|name| CanonicalPath::of(&format!("/api/{}", path.as_written(name.range()))));
+        if let Some(hit) = stripped.as_ref().and_then(|stripped| self.at(stripped)) {
+            return Some(hit);
+        }
+        let path = stripped.as_ref().unwrap_or(path);
         self.dynamic.iter().find_map(|route| {
-            let captures = route.pattern.captures(&path).ok().flatten()?;
-            let values = (1..=route.params.len()).map(|i| captures.get(i).map_or("", |m| m.as_str()));
+            let captures = route.pattern.captures(path.as_str()).ok().flatten()?;
+            let written = |i| captures.get(i).map(|m| path.as_written(m.range())).unwrap_or_default();
+            let values = (1..=route.params.len()).map(written);
             let query: Vec<String> =
                 route.params.iter().zip(values).map(|(name, value)| format!("{name}={value}")).collect();
             Some(ApiHit { name: route.name.clone(), query: (!query.is_empty()).then(|| query.join("&")) })
@@ -94,10 +88,10 @@ impl ApiRoutes {
 
     /// With `cleanUrls`, where `/api/hello.ts` and `/api/v1/index` are sent: `/api/hello` and `/api/v1`, with a slash
     /// at the end when `trailingSlash` asks for one.
-    pub fn clean_redirect(&self, path: &str, trailing_slash: bool) -> Option<String> {
+    pub fn clean_redirect(&self, path: &CanonicalPath, trailing_slash: bool) -> Option<String> {
         let extension = self.extension.as_ref().filter(|_| self.clean_urls)?;
         let slash = if trailing_slash { "/" } else { "" };
-        let bare = path.strip_suffix('/').unwrap_or(path);
+        let bare = path.as_str().strip_suffix('/').unwrap_or(path.as_str());
         let without = extension
             .captures(bare)
             .ok()
@@ -114,8 +108,8 @@ impl ApiRoutes {
     }
 
     /// Whether nothing but a function answers `path`: everything under `/api` once a project has functions.
-    pub fn reserved(path: &str) -> bool {
-        path == "/api" || path.starts_with("/api/")
+    pub fn reserved(path: &CanonicalPath) -> bool {
+        path.as_str() == "/api" || path.as_str().starts_with("/api/")
     }
 }
 
@@ -134,17 +128,17 @@ fn route(file: &str, name: &str, clean_urls: bool) -> Option<Dynamic> {
             source.push("([^/]+)".to_owned());
         } else if i + 1 == parts.len() {
             let (stem, extension) = part.rsplit_once('.').map_or((*part, ""), |(stem, ext)| (stem, ext));
-            let escaped = fancy_regex::escape(stem);
+            let escaped = fancy_regex::escape(&literal(stem)).into_owned();
             let index = stem == "index";
             let mut names = vec![if index { "/".to_owned() } else { format!("{escaped}/") }];
-            names.push(if index { format!("/{escaped}") } else { escaped.to_string() });
+            names.push(if index { format!("/{escaped}") } else { escaped });
             if !clean_urls {
-                let with = fancy_regex::escape(&format!("{stem}.{extension}")).into_owned();
+                let with = fancy_regex::escape(&literal(&format!("{stem}.{extension}"))).into_owned();
                 names.push(if index { format!("/{with}") } else { with });
             }
             source.push(format!("({}){}", names.join("|"), if index { "?" } else { "" }));
         } else {
-            source.push(fancy_regex::escape(part).into_owned());
+            source.push(fancy_regex::escape(&literal(part)).into_owned());
         }
     }
     let last = source.pop().unwrap_or_default();

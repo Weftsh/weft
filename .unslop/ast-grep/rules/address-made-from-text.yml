@@ -1,0 +1,22 @@
+id: address-made-from-text
+language: Rust
+severity: error
+message: The router makes an address to ask out of text, where a path can name the host
+note: |
+  `format!("http://{app}{path}")` is the app's address only while the path starts with a slash, and a rewrite's
+  destination or a visitor's path need not. Read the path with `OriginForm::new` and give it the app's address with `at`
+  (bins/router/src/origin_form.rs), which puts the parts together and never parses the whole.
+files:
+  - bins/router/src/**/*.rs
+ignores:
+  - bins/router/src/**/*_tests.rs
+  - bins/router/src/origin_form.rs
+rule:
+  any:
+    - pattern: $TEXT.parse::<Uri>()
+    - pattern: $TEXT.parse::<$PATH::Uri>()
+    - pattern: $REQUEST.uri($TEXT)
+    - kind: call_expression
+      has: { field: function, kind: scoped_identifier, regex: '(^|::)Uri::(try_from|from_str|from_maybe_shared|from_parts|builder)$' }
+  not:
+    inside: { kind: mod_item, has: { field: name, regex: '^tests$' }, stopBy: end }

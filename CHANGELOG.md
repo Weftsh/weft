@@ -429,6 +429,19 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - A Build Output API build that keeps prerender fallbacks under `functions/` but leaves no `static/`
   directory on disk still answers those fallbacks on the first visit. The link fix had looked for
   `functions/` through `static/`, which every such deploy names but a build may omit on disk.
+- A rewrite in `vercel.json` leads only to a path of your own app. A destination with no slash at its start is read
+  from the site's root, as Vercel reads it, with a warning on the deploy.
+- A redirect, header rule or middleware in front of a path holds for every way of writing that path, and a redirect
+  that tidies an address never leads off your site.
+- Files are sent as they are read, so many slow downloads of a large file no longer fill a server's memory.
+- `/_vercel/image` gives an image only to a visitor your redirects, routes and middleware would give it to, and
+  answers for nothing but images.
+- A server makes a few images at a time and keeps up to a gigabyte of them. While it is busy, your own image is
+  sent at its original size, and one from another host is answered `503` for the browser to ask again.
+- The router keeps the routes only of the deployments an address leads to, where it kept in memory those of every one
+  it had ever served.
+- A page a function renders once for everyone (SvelteKit's, Astro's and Gatsby's ISR) is rendered from the path and
+  query it is kept by, so every visitor is sent the page of the address they asked for.
 - CI, Heavy suites, Release and Deploy wall clock are cut without dropping gates or signing: CI runs rust,
   marketing-site and dashboard legs side by side with a required `gates` aggregator; Heavy suites build release
   binaries once and share them with conformance/load/cost; Deploy builds the dashboard, site and musl control

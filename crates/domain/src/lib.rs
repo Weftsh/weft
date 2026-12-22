@@ -39,6 +39,7 @@ pub mod build_system;
 pub mod bun;
 pub mod call_key;
 pub mod canonical_domain;
+mod canonical_path;
 pub mod certificate_orders;
 pub mod cli_code;
 pub mod cloud;
@@ -68,6 +69,7 @@ pub mod edge;
 pub mod edge_asked;
 pub mod env;
 pub mod failover;
+mod filled;
 pub mod firewall;
 pub mod freeze;
 pub mod function_limits;
@@ -166,9 +168,6 @@ pub mod webhook_sign;
 pub mod webhook_url;
 pub mod webhooks;
 
-#[cfg(test)]
-mod stored_text_tests;
-
 pub use access::{
     AccessPolicy, AllowedBy, BypassToken, Decision, Denied, Environment, GitHubIdentity, MAX_BYPASS_TOKENS,
     TokenScope, Visitor, decide,
@@ -220,6 +219,7 @@ pub use build_output::{
 pub use build_system::BuildSystem;
 pub use bun::{BUN_MAJOR, bun_major};
 pub use canonical_domain::canonical_domain;
+pub use canonical_path::CanonicalPath;
 pub use cli_code::{CliCode, CliCodeRefused};
 pub use cloud::{
     CloudAccount, CloudKind, CloudKindError, CloudServer, Headroom, LARGEST_LIMIT, ScalingMode, SizeError,
@@ -287,8 +287,8 @@ pub use ids::{
 };
 pub use image_config::ImageConfig;
 pub use images::{
-    DEFAULT_QUALITY, DEFAULT_SIZES, ImageFormat, ImageRequest, ImageRequestError, ImageSource, answer_format,
-    image_request,
+    DEFAULT_QUALITY, DEFAULT_SIZES, ImageFormat, ImageRequest, ImageRequestError, ImageSource,
+    answers_in_webp, image_request,
 };
 pub use install_key::{InstallKey, InstallStamps};
 pub use ip_net::{IpNet, IpNetError, canonical, rate_key};

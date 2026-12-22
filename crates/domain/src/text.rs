@@ -138,3 +138,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "stored_text_tests.rs"]
+mod stored_text_tests;
