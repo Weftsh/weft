@@ -732,6 +732,10 @@ down gets paid for again.
 - `openat2` with `RESOLVE_IN_ROOT` or `RESOLVE_BENEATH` failed once in a coverage run with "Resource temporarily
   unavailable" on a link that climbs with `..`: the kernel answers `EAGAIN` when anything on the whole machine is renamed or
   mounted while it follows one, and means it: ask again (`crates/folders/src/rooted.rs`, whose test renames beside it).
+- `https.feature`'s "answers over HTTPS" then failed on CI with the same words after no bytes at all (run 51062250512):
+  cucumber polls every scenario on one thread, and the step's own TLS client ran on it, so another scenario's step that
+  kept that thread busy held up its handshake past the ten seconds the router gives one. A client a features step runs
+  is spawned (`tokio::spawn`), away from that thread (`ask` in `crates/features/src/steps/https.rs`).
 
 ## Map
 
