@@ -115,26 +115,33 @@ impl Agent {
         }
     }
 
-    /// Restarts what crashed and scales replicas to the router's load, by the last routing table, unless a job
-    /// is being worked on (its new processes are not in any table yet); and sends the apps' new log lines.
-    fn keep_house(&self) {
-        let free = match self.working.try_lock() {
-            Ok(guard) => Some(guard),
-            Err(TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
-            Err(TryLockError::WouldBlock) => None,
-        };
-        if let Some(_free) = free {
-            self.prune_images_if_due();
-            if let Some(table) = self.last_routes() {
-                for problem in self.apps.reconcile(&table) {
-                    eprintln!("{problem}");
-                }
-            }
-            // Server Hygiene & Patch Status: only when no job holds `working`, and never from sync — probes
-            // can take seconds and must not delay a deploy going live (decision 0212).
+    /// Keeps the server's apps as the last routing table says, sends its hygiene when no job was in the way, and sends
+    /// the apps' new log lines.
+    pub(crate) fn keep_house(&self) {
+        // Server Hygiene & Patch Status goes off the path of a deploy going live, never from sync (decision 0212); and
+        // with `working` let go: the control plane may be slow to answer, and a job claimed meanwhile waits for it.
+        if self.tidy() {
             self.ship_hygiene();
         }
         self.ship_logs();
+    }
+
+    /// Restarts what crashed and scales replicas to the router's load, by the last routing table, unless a job is
+    /// being worked on (its new processes are not in any table yet): whether none was. Calls nobody, as a claim waits
+    /// for it.
+    fn tidy(&self) -> bool {
+        let _free = match self.working.try_lock() {
+            Ok(guard) => guard,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => return false,
+        };
+        self.prune_images_if_due();
+        if let Some(table) = self.last_routes() {
+            for problem in self.apps.reconcile(&table) {
+                eprintln!("{problem}");
+            }
+        }
+        true
     }
 }
 

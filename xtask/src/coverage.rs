@@ -77,16 +77,23 @@ pub(crate) fn gated(architecture: &Architecture, packages: &[Package]) -> Vec<Ga
         .collect()
 }
 
+/// The names of the gated crates `measure` picks, whether or not this machine can measure them.
+pub(crate) fn names(root: &Path, measure: &Measure) -> Result<BTreeSet<String>> {
+    Ok(picked(root, measure)?.into_iter().map(|crate_| crate_.name).collect())
+}
+
+fn picked(root: &Path, measure: &Measure) -> Result<Vec<Gated>> {
+    let mut gated = gated(&Architecture::load(root)?, &metadata::workspace_packages(root)?);
+    gated.retain(|crate_| match measure {
+        Measure::Every => true,
+        Measure::Touched(names) => names.contains(&crate_.name),
+    });
+    Ok(gated)
+}
+
 /// The gated crates `measure` picks, or none where cargo-llvm-cov cannot run on a developer's machine (CI fails).
 pub(crate) fn chosen(root: &Path, mode: Mode, measure: &Measure) -> Result<Vec<Gated>> {
-    let gated = gated(&Architecture::load(root)?, &metadata::workspace_packages(root)?);
-    let chosen: Vec<Gated> = gated
-        .into_iter()
-        .filter(|crate_| match measure {
-            Measure::Every => true,
-            Measure::Touched(names) => names.contains(&crate_.name),
-        })
-        .collect();
+    let chosen = picked(root, measure)?;
     if chosen.is_empty() {
         return Ok(chosen);
     }

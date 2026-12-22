@@ -1,7 +1,7 @@
 //! The dashboard's gate (decision 0042): install from the lockfile; `web/sdk`'s and `web/ui`'s tests and types; the
 //! dashboard's static build and types; then its features (specs/features/dashboard) in a real browser against the
 //! real control plane, in three shards side by side (`web/dashboard/tests/shards.mjs`), each with its own control
-//! planes and stand-ins. The control plane builds beside the Node steps, unless the tests have just built it, and the
+//! planes and stand-ins, on each of the runners CI splits them across. The control plane builds beside the Node steps, unless the tests have just built it, and the
 //! type checks (each `tsc` on one processor) beside the build, the dashboard's once its build has ended. Needs pnpm
 //! (corepack gives the pinned one) and a Chrome (`CHROME_PATH`, as the site's gate finds it).
 
@@ -11,23 +11,27 @@ use std::time::SystemTime;
 use crate::Result;
 use crate::background::Background;
 use crate::gates::{Mode, has_tool, missing};
+use crate::legs::Part;
 use crate::metadata::cargo;
 use crate::site::{chrome, pnpm};
 
 /// Where the browser features find the control plane (`web/dashboard/playwright.config.ts`).
 const CONTROL_PLANE: &str = "target/debug/weft-control-plane";
 
-pub(crate) fn gate(root: &Path, mode: Mode, tests_started: SystemTime) -> Result {
+pub(crate) fn gate(root: &Path, mode: Mode, tests_started: SystemTime, part: Part) -> Result {
     if !has_tool("pnpm", &["--version"]) {
         return missing("pnpm (Node 22 and `corepack enable`)", mode);
     }
     let Some(chrome) = chrome() else { return missing("Chrome (set CHROME_PATH)", mode) };
     let web = root.join("web");
+    let part = part.to_string();
     // Next.js would otherwise phone home on every build.
     let env = [
         ("CHROME_PATH", chrome.as_str()),
         ("NEXT_TELEMETRY_DISABLED", "1"),
         ("COREPACK_ENABLE_DOWNLOAD_PROMPT", "0"),
+        // Which of the browser features this runner has, where CI splits them across runners (`shards.mjs`).
+        ("WEFT_TEST_PART", part.as_str()),
     ];
     // The tests' build makes the control plane's program for its own tests (`bins/control-plane/tests`) whenever the
     // control plane is among the crates tested, so one written since they started is this tree's. Built again with
