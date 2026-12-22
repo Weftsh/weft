@@ -1,5 +1,6 @@
 // Fails a page when a visible <button> still shows the browser's default face (WEF-84): the gray
-// ButtonFace fill Chromium paints as rgb(239, 239, 239), or a UA outset/inset border.
+// ButtonFace fill Chromium paints as rgb(239, 239, 239), or a UA outset/inset border. And when a control is not drawn
+// as its own classes say, which is how a reset that beat them all took every button's look away (#55).
 
 import type { Page } from "@playwright/test";
 
@@ -39,4 +40,47 @@ export async function uaStyledButtons(page: Page): Promise<UaButtonFinding[]> {
     }
     return findings;
   }, UA_BUTTON_FACE);
+}
+
+/** What a page's controls look like: how many were there to judge, and each that is not drawn as it says. */
+export interface Drawn {
+  /** Visible buttons and links whose classes give them a background. */
+  readonly filled: number;
+  /** Visible checkboxes and radio buttons. */
+  readonly ticks: number;
+  readonly lost: string[];
+}
+
+/** Holds each visible control to its own look: one with a `bg-` class has a background, and a box to tick is seen. */
+export async function drawnAsTheySay(page: Page): Promise<Drawn> {
+  return page.evaluate(() => {
+    const TICKS = '[role="checkbox"], [role="radio"], input[type="checkbox"], input[type="radio"]';
+    const seen = (el: Element) => {
+      const box = el.getBoundingClientRect();
+      const { visibility, opacity } = getComputedStyle(el);
+      // A box a pixel wide is one kept for screen readers and for the form, behind the one people see.
+      return box.width > 1 && box.height > 1 && visibility !== "hidden" && opacity !== "0";
+    };
+    const clear = (style: CSSStyleDeclaration) =>
+      /^(transparent|rgba\(.*, 0\)|.*\/ 0\))$/.test(style.backgroundColor) && style.backgroundImage === "none";
+    const words = (el: Element) => {
+      const said = el.getAttribute("aria-label") ?? (el.textContent || (el.closest("label")?.textContent ?? ""));
+      return `"${said.trim()}" (${el.getAttribute("role") ?? el.tagName.toLowerCase()})`;
+    };
+
+    const filled = [...document.querySelectorAll("button, a, [role=button]")].filter(
+      (el) => seen(el) && [...el.classList].some((name) => name.startsWith("bg-") && name !== "bg-transparent"),
+    );
+    const ticks = [...document.querySelectorAll(TICKS)].filter(seen);
+    const lost = filled
+      .filter((el) => clear(getComputedStyle(el)))
+      .map((el) => `${words(el)} has no background, and its classes give it one`);
+    for (const el of ticks) {
+      const style = getComputedStyle(el);
+      const native = el.tagName === "INPUT" && style.appearance !== "none";
+      const outlined = style.borderTopStyle !== "none" && parseFloat(style.borderTopWidth) > 0;
+      if (!native && !outlined && clear(style)) lost.push(`${words(el)} cannot be seen`);
+    }
+    return { filled: filled.length, ticks: ticks.length, lost };
+  });
 }

@@ -147,40 +147,21 @@ down gets paid for again.
 - When gaps remain, build every one of them, layer after layer, without stopping to ask whether to go on; a
   question goes to the maintainer only when the work cannot go on without their answer, and the work that does
   not depend on it carries on meanwhile. ("So we need lots here!", said 5 and 6 December 2026.)
-- Every agent that changes `web/site` or `web/dashboard` UI must keep Weft's button system, live wiring and
-  visual review (WEF-84, Lundin: put guardrails so raw buttons and broken APIs cannot ship again):
-  - Use the shared design-system button classes — site: `button` reset plus `.btn` / `.btn-primary` (and
-    `.cta`) / `.btn-secondary` (and `.button-quiet`) / `.btn-ghost` / `.btn-link` / `.btn-danger` in
-    `web/site/src/styles/buttons.css`; dashboard: `Button` / `buttonClass` from `@weft/ui` (never a raw
-    unstyled `<button>`, held by `xtask` web rules and Playwright UA-face detection).
-  - Capture and visually inspect desktop (`1280px`) and mobile (`375px`) screenshots of every changed page
-    before opening a PR (same bar as "when asked whether something exists, show it").
-  - Never add Vercel-only `web/site/api/*` handlers; live `weft.sh` API routes belong in `weft-control-plane`
-    behind Caddy. (Existing keyless tools handlers stay until moved; do not grow that folder.)
-  - Playwright guardrails in `specs/features/site/guardrails.feature` and
-    `specs/features/dashboard/guardrails.feature` (helpers in `@weft/guardrails`) fail CI on UA-default
-    buttons, unexpected XHR/fetch 4xx/5xx, `console.error` / `pageerror`, horizontal overflow at 375 / 390 /
-    414 / 768 / 1280, and centre-aligned list/picker rows. Negative-path tests that expect a status pass
-    `allowStatuses` into `watchPage`.
-- When bridging internal HTTP handlers into MCP/API wrappers, assert on parsed error codes (e.g.
-  `(rate_limited)` / `(invalid_input)`) rather than disjunctive substring checks that match generic HTTP
-  status fallbacks. (PR #78 follow-up.)
+- UI changes: capture desktop (`1280px`) and mobile (`375px`) screenshots before opening a PR. Design-system
+  buttons, no `web/site/api/*`, SCHEMA_HINT parity, `json-as-unwrap-or`, MCP error-code asserts, and Playwright
+  guardrails are held by gates (`xtask` `web_rules` / `site_buttons` / `tools_proxy` / `tools_schema` /
+  `mcp_hop`, ast-grep, `specs/features/*/guardrails.feature`) — do not restate them here.
 - Every new static gate or Semgrep rule must include a verbatim negative regression test/fixture matching
   the exact failing syntax from the triggering PR/incident (use synthetic non-sensitive values for leak
-  gates).
-- Keyless micro-tool request schemas stay paired: Rust `SCHEMA_HINT` in `bins/control-plane/src/http/tools/`
-  and TS `REQUEST_SCHEMA_HINT` in `web/site/src/tools/*/schema.ts` are held equal by `xtask` static checks
-  (type, required, property keys, bounds, enum, default, oneOf; prose description/examples ignored). Optional
-  JSON fields must not use `Value::as_*` / `.as_*().unwrap_or` (ast-grep `json-as-unwrap-or`): that collapses
-  omitted and wrong-type into the default and returns HTTP 200 (PR #79 / WEF-64).
+  gates), plus adversarial parser-boundary tests (see `REVIEW.md`).
 - Never assume `RoutingTable.addresses` or the router's `points_here()` always match a server's own direct
   IP. Any routing, DNS, or TLS change must preserve and test both: (a) non-edge servers in an edge-enabled
   team, whose public names resolve to the team's edge address rather than that server's IP (decision 0086);
   and (b) Cloudflare-proxied custom domains, whose public DNS resolves to Cloudflare anycast IPs rather than
-  the origin (decision 0102). Parking those hosts in `waiting_dns` breaks issuance and renewals.
-- Review invariants for in-flight feature work (host-file collectors, MCP `oneshot` hops, env scoping,
-  sealed-row metadata updates, webhook 2xx-before-body-limit): see `REVIEW.md`. Do not bloat this file with
-  them; encode as `xtask` gates or `weft-testkit` contracts when the surface lands on `main`.
+  the origin (decision 0102). Parking those hosts in `waiting_dns` breaks issuance and renewals. Held by
+  `bins/router/src/tls_dns_tests.rs` and `bins/control-plane/src/http/edge_tests.rs`.
+- In-flight review invariants that are not yet fully gated: see `REVIEW.md`. Encode as `xtask` gates or
+  `weft-testkit` contracts when the surface lands on `main`; never leave a duplicate prose rule beside a check.
 
 ### Known fixes
 
@@ -550,6 +531,11 @@ down gets paid for again.
   hands them over as constructed style sheets, which a policy allows. The dashboard's layout carries it (decision 0120);
   a library that adds styles or scripts at run time is found with a `securitypolicyviolation` listener that logs each
   event's `sourceFile`, `lineNumber` and `columnNumber`.
+- Every button in the dashboard was plain 16 px text and no checkbox could be seen, and nothing failed: a
+  `button { background: transparent; border: none; font: inherit }` in `globals.css` stood in no cascade layer, and what is
+  in none beats every Tailwind utility, which are in one. An element's rule goes in `@layer base` (preflight has already
+  reset the browser's button). `cargo xtask check` refuses one outside a layer (`xtask/src/css_layers.rs`), and the
+  dashboard's guardrails fail on a control whose classes give it a background it does not have.
 - Every confirm dialog in the dashboard opened at the window's top left, its title above it, and nothing failed: the UI
   SDK resets a popover dialog's place in `@layer ui-sdk`, and under the page's CSP its styles are adopted sheets, which
   come after the page's, so that layer was declared after Tailwind's and beat `left-1/2`. `globals.css` declares `@layer
@@ -899,7 +885,7 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 | Gate | Pre-commit hook | CI (pull request and `main`) |
 | --- | --- | --- |
 | rustfmt | Yes | Yes |
-| Architecture (dependencies, the pnpm workspace's packages and imports, and no I/O calls in pure layers), file sizes, crate map, secret scan, migration lint, Astro scoped CSS vs static template (`cargo xtask check`) | Yes | Yes |
+| Architecture (dependencies, the pnpm workspace's packages and imports, and no I/O calls in pure layers), file sizes, crate map, secret scan, migration lint, Astro scoped CSS vs static template, an element's rule outside a layer where Tailwind is used (`cargo xtask check`) | Yes | Yes |
 | Rust rule pack (`.unslop/`, decision 0130, in `cargo xtask check`): ast-grep's rules, each against its cases, then every Rust file: a value named as a secret in what prints or logs (the log-redaction lint), a lock taken again inside the block of the condition that holds it, a write to the job queue around its traced wrapper; an exception is a `// ast-grep-ignore: <rule>` that says why | Yes | Yes |
 | No migration the base has edited or removed (decision 0112) | | Yes |
 | clippy with `-D warnings` and the deny lints | Yes | Affected crates |
@@ -912,7 +898,7 @@ Each kind of test has one job. Prove a thing at the lowest level that can prove 
 | cargo-machete: no crate declares a dependency it never uses (decision 0126) | | Yes |
 | Clean build time (decision 0163): this tree and its base built from nothing, one after the other on one runner; more than a tenth longer needs a maintainer's sign-off, a `Build-time-signed-off-by: <who>, <why>` trailer on a push to main (an agent writes it only with the maintainer's word for that change) or the `build-time-signed-off` label on a pull request | | In `build-time.yml`, beside CI, when a manifest, `Cargo.lock`, `rust-toolchain.toml` or `.cargo/` changed |
 | TLA+ model check, including every `must-fail` config breaking | | The models a changed spec reaches (`xtask/src/specs.rs`), and `CloudLimit` when `.github/workflows/ci.yml` or `xtask/` changed; every model when `tools/check-specs.sh` changed |
-| Dashboard (`web/sdk`, `web/ui`, `web/dashboard`, decision 0042): the SDK's and `web/ui`'s tests, every package's types, the static build, the browser features in `specs/features/dashboard/` (Playwright against the real control plane, in three shards, axe at desktop and phone widths, no sideways scroll, plus WEF-84 guardrails: UA buttons, XHR 4xx/5xx, console/`pageerror`, five-width overflow, list/picker alignment via `@weft/guardrails`), the JavaScript budget | | When those, the contract, the control plane's HTTP layer, the GitHub, Hetzner, Vercel and S3 stand-ins, what the web packages share, or how the web gates run changed |
+| Dashboard (`web/sdk`, `web/ui`, `web/dashboard`, decision 0042): the SDK's and `web/ui`'s tests, every package's types, the static build, the browser features in `specs/features/dashboard/` (Playwright against the real control plane, in three shards, axe at desktop and phone widths, no sideways scroll, plus WEF-84 guardrails: UA buttons, controls drawn as their classes say, XHR 4xx/5xx, console/`pageerror`, five-width overflow, list/picker alignment via `@weft/guardrails`), the JavaScript budget | | When those, the contract, the control plane's HTTP layer, the GitHub, Hetzner, Vercel and S3 stand-ins, what the web packages share, or how the web gates run changed |
 | Web lint (decision 0128): ESLint (JavaScript's, typescript-eslint's, Astro's and React's hooks rules), Prettier's layout and Unslop's TypeScript rule packs (`unslop check`, `web/unslop.config.json`, decision 0129) on every web package, `pnpm --dir web run lint`, beside clippy and the tests as Semgrep is | When the commit holds a file in `web/` | When anything in `web/` or how the web gates run changed |
 | App SDK (`web/app-sdk`, decision 0105): its tests (its routes held to the contract's), its types and the declarations it ships checked as an app would import them, and what `npm pack` would publish | | When `web/app-sdk/`, `web/sdk/src/operations.ts`, what the web packages share, or how the web gates run changed |
 | Marketing site (`web/site`) and the docs it renders at /docs: build, the scenarios in `specs/features/site/` (Playwright: every call to action sends its event, copy rules, attribution, every link in the guides leads somewhere, axe at desktop and phone widths, no sideways scroll, plus WEF-84 guardrails via `@weft/guardrails`), Lighthouse as a phone (performance and accessibility ≥ 95, LCP < 1.5 s) on every page a change can move: a guide alone moves only the page it renders at, `README.md` moves `/docs`, other `docs/`, the agent skill, `web/dashboard/src/`, and the licence-copy files (`CONTRIBUTING.md`, `CLAUDE.md`, `ROADMAP.md`) none (`xtask/src/site.rs`) | | When `web/`, `specs/features/site/`, `skills/`, `docs/`, those licence-copy files, or how the web gates run changed |
