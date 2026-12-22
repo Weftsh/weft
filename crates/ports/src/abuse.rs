@@ -15,7 +15,8 @@ pub enum AbuseStoreError {
 /// Reports of abuse, and the projects taken down.
 ///
 /// - `report` keeps a report made at `at` under `id`, or, while the same project has an open report for the same
-///   reason, counts that one again (one more time, made last at `at`); either way, the report as it now stands.
+///   reason, counts that one again (one more time, made last at `at`) and keeps what this one said with it
+///   (`Report::keep`); either way, the report as it now stands.
 /// - `open_reports`: every open report, the most recently made first.
 /// - `dismiss` closes an open report with nothing done; false when no open report has that id.
 /// - `take_down` is the operator's: the project is down from now, however it stood, and its open reports close as

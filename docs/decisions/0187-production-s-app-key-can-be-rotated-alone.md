@@ -52,5 +52,9 @@ deploys (`AppKeysMC.must-fail-noredeploy.cfg` breaks).
   a leak: today the old key is refused at once.
 - A production rolled back to a revision built before a rotation serves an app whose key is refused; `weft app-key
   show` says so, and deploying production again ends it.
-- A project removed and made again under the same name in the same team starts at generation 0, so keys of the first
-  one work for the second until its key is rotated. Keys never cross teams.
+- ~~A project removed and made again under the same name in the same team starts at generation 0, so keys of the first
+  one work for the second until its key is rotated.~~ Changed 21 December 2026: rotating did not end it either, since
+  generation 1 of the second is generation 1 of the first. Deleting a project keeps the generation past its last key, and a
+  new project of its team and name starts there, so `weft app-key show` says its key was rotated by the deletion. A project
+  deleted by a release before this one left nothing to start past. The in-memory store, which keeps nothing past its
+  process, does not. Keys never cross teams.

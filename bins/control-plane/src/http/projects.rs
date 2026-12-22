@@ -7,6 +7,7 @@ use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use weft_adapter_postgres::Deletion;
 use weft_application::{AbuseError, NewProject};
 use weft_contracts::{
     CreateProject, DeploymentView, ErrorCode, ProjectDeleted, ProjectView, TakedownView, UpdateProject,
@@ -310,11 +311,21 @@ pub(super) async fn delete<S: Stores + crate::project_deletion::DeleteProject>(
         ));
     }
     let project = state.projects().get(&team, &name).await?;
-    let gone = S::delete_project(&state, &team, &project.name).await.map_err(|e| {
+    // Deleted, an app taken down for phishing would be made again in a minute with nothing against it.
+    super::abuse::refuse_taken_down(&state, &project).await?;
+    let done = S::delete_project(&state, &team, &project.name).await.map_err(|e| {
         Failure::new(ErrorCode::Unavailable, format!("projects are unavailable right now: {e}"))
     })?;
-    let domains =
-        gone.ok_or_else(|| Failure::from(weft_application::ProjectError::NotFound(name.clone())))?;
+    let domains = match done {
+        Deletion::Gone { domains } => domains,
+        Deletion::NoProject => return Err(weft_application::ProjectError::NotFound(name).into()),
+        Deletion::TakenDown => {
+            return Err(Failure::new(
+                ErrorCode::Conflict,
+                format!("{} was taken down as you deleted it: look at the project for why", project.name),
+            ));
+        }
+    };
     // Whatever a bucket that does not answer keeps, the uploads' sweep removes.
     let _ = tokio::time::timeout(BUCKET_ANSWERS_WITHIN, take_uploads_out(&state, &team, &project.id)).await;
     Ok(Json(ProjectDeleted { name: project.name.to_string(), domains }))

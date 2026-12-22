@@ -63,6 +63,7 @@ use std::time::Duration;
 
 pub use changes::PgChangeFeed;
 pub use locks::PgLock;
+pub use project_deletion::Deletion;
 use rows::readable;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;

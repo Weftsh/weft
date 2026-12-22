@@ -3116,7 +3116,7 @@
         "type": "object"
       },
       "ReportView": {
-        "description": "An open report: the first one's address and words, counted again each time the same project is reported for\nthe same reason.",
+        "description": "An open report: the first one's address and words, counted again each time the same project is reported for\nthe same reason, with what the latest of those said.",
         "properties": {
           "contact": {
             "description": "Where to answer the reporter, if they gave anywhere.",
@@ -3124,6 +3124,10 @@
               "string",
               "null"
             ]
+          },
+          "deleted": {
+            "description": "Its team deleted the project since: `project` is the name it had.",
+            "type": "boolean"
           },
           "details": {
             "type": "string"
@@ -3140,6 +3144,13 @@
             "format": "int64",
             "minimum": 0,
             "type": "integer"
+          },
+          "latest": {
+            "description": "What the latest reports counted on this one said, five at most, the newest last: each once, and none that said\nwhat the first did.",
+            "items": {
+              "$ref": "#/components/schemas/SaidView"
+            },
+            "type": "array"
           },
           "project": {
             "description": "The project it belongs to, and its team.",
@@ -3538,6 +3549,35 @@
         "required": [
           "server",
           "runs_as"
+        ],
+        "type": "object"
+      },
+      "SaidView": {
+        "description": "What a later report of the same project for the same reason said.",
+        "properties": {
+          "at": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "contact": {
+            "description": "Where to answer the reporter, if they gave anywhere.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "details": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "details",
+          "at"
         ],
         "type": "object"
       },

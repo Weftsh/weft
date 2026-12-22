@@ -104,7 +104,7 @@ pub mod whole_log;
 mod work;
 mod work_needs;
 
-pub use abuse::{AbuseView, ReportDismissed, ReportView, Restored, TakeDown, TakedownView};
+pub use abuse::{AbuseView, ReportDismissed, ReportView, Restored, SaidView, TakeDown, TakedownView};
 pub use access::{AccessView, ChangeAccess, ProjectAccess, ProtectProduction, SetPrivate};
 pub use activity::ActivityView;
 pub use agent::{
