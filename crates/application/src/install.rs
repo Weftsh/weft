@@ -189,17 +189,7 @@ fi
 [ -n "$http_port" ] || http_port="$(router_port 80 8080)"
 [ -n "$https_port" ] || https_port="$(router_port 443 8443)"
 umask 077
-cat > /etc/weft/agent.env <<'WEFT_SETTINGS'
-WEFT_CONTROL_PLANE={control_plane}
-WEFT_SERVER_ID={server}
-WEFT_AGENT_TOKEN={agent_token}
-WEFT_DATA_DIR=/var/lib/weft
-WEFT_RUNTIME_SOCKET=/run/weft-runtime/socket
-WEFT_SETTINGS
-echo "WEFT_ROUTER_URL=http://127.0.0.1:$http_port" >> /etc/weft/agent.env
-chown root:weft /etc/weft/agent.env
-chmod 0640 /etc/weft/agent.env
-# The key an agent kept through a change of the control plane's secret key gives way to this one (decision 0176), and
+{agent_env}# The key an agent kept through a change of the control plane's secret key gives way to this one (decision 0176), and
 # the agent makes a new call key, which this install's key binds (decision 0181).
 rm -f /var/lib/weft/server-key /var/lib/weft/call-key
 umask 022
@@ -352,6 +342,7 @@ pub fn install_script(settings: &InstallSettings<'_>) -> Result<String, UnsafeSe
     // First, so the release it names is this one.
     Ok(SCRIPT
         .replace("{runtime}", crate::install_runtime::RUNTIME)
+        .replace("{agent_env}", crate::install_agent_env::AGENT_ENV)
         .replace("{releases}", settings.releases.trim_end_matches('/'))
         .replace("{version}", settings.version)
         .replace("{control_plane}", settings.control_plane.trim_end_matches('/'))

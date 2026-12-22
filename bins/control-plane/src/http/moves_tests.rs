@@ -12,6 +12,7 @@ use weft_domain::{MoveId, MovePhase, ServerId, Standing, TeamId};
 use weft_ports::{MoveStore, ServerStore};
 
 use super::router;
+use super::routing_table::challenges_passed_tests::passed_among;
 use super::tests::{AGENT_TOKEN, State, agent, authed, call, state};
 
 struct Plane {
@@ -160,6 +161,11 @@ async fn tells_each_server_its_part_in_a_move_on_every_name_the_app_answers_on()
     assert_eq!(placed.iter().map(|p| p.server.as_str()).collect::<Vec<_>>(), ["srv_2"], "switched");
     assert_eq!(plane.forwarders("srv_2").await, json!(["203.0.113.1"]), "srv_2 hears who asked from srv_1");
     assert_eq!(plane.forwarders("srv_1").await, json!([]));
+    let servers = [("srv_1", "203.0.113.1"), ("srv_2", "203.0.113.2")];
+    assert!(
+        passed_among(&plane.app, &servers).await >= 2,
+        "on every name shop answers on, srv_2 knows of srv_1"
+    );
 
     plane.says("srv_2", &id, "running").await;
     assert_eq!(plane.phase(&id).await, MovePhase::Started);
