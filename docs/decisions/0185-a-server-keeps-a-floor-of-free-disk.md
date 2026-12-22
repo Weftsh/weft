@@ -35,6 +35,13 @@ snapshot and log of the server is, as Kubernetes' kubelet keeps one for a node (
   answers without keeping, or makes the folder again and counts afresh what is in it. The model
   (`specs/tla/DiskFloor.tla`) is as it was: it is of what starts and stops an app's processes at once, and none of its
   actors reads, waits for or is stopped by these folders.
+- **And what Dockerfile builds keep for the next one goes after those builds** (Changed 22 December 2026: only what no
+  build used was pruned (0192), so an app was stopped with gigabytes of layers, cache mounts and base images beside it).
+  The image builder gives up its stores whole, the one unused longest first, until there is room (0220,
+  `ImageBuilder::make_room`). After the builds and not before, since a server that deploys often lives near the floor on
+  old builds: they make room at each deploy, and every project's next build stays fast. While something large is
+  removed, nothing is measured or stopped: a store of many files takes seconds, a very large one minutes, and an app
+  that is still writing has that long.
 - **Then it stops the writer.** From twice the floor down, it measures each running app's folder (each file changed
   since its build was kept there, its size and how many, no folder left out as 0082 leaves out caches) every ten
   seconds, and at every look under the floor; at its first look under the floor it stops the app whose folder grew most
@@ -81,7 +88,8 @@ snapshot and log of the server is, as Kubernetes' kubelet keeps one for a node (
 ## What this leaves
 
 - **A writer faster than the margin** fills the disk between two looks: 10% of a 25 GB disk is 2.5 GB, written in the
-  second between them only at 2.5 GB a second.
+  second between them only at 2.5 GB a second. A slower one fills it too where it writes faster than a long removal
+  makes room (Added 22 December 2026).
 - **A build, a one-off command or a cron already running** when the disk crosses the floor runs on to its time limit.
   A build that fails or a command that ends has its folder removed; a build that succeeds is kept whole, however
   large.

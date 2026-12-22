@@ -428,8 +428,9 @@ an app is written even on a full disk.
 Under the floor, the agent first prunes buildah's stores (`image-builds` in its data folder) of the images earlier
 Dockerfile builds left unused, keeping each project's latest image and its base images (decision 0192). Then go the
 pages and images the router kept for deployments nothing routes or runs (`page-cache` and `image-cache`), then their
-builds, once over an hour old, oldest first, each with its variables and its log. If the disk is still short, it stops
-the app that wrote most since it last looked:
+builds, once over an hour old, oldest first, each with its variables and its log. Then go whole stores of
+`image-builds`, the one unused longest first, and the base images last: the next deploy from that Dockerfile builds
+from its first step. If the disk is still short, it stops the app that wrote most since it last looked:
 `journalctl -u weft-agent` says which, `weft logs <project>` and its deployment say why, and its visitors are answered
 503. What it wrote stays in its build's folder, `/var/lib/weft/builds/<project id>/<revision>` as the journal names
 them. Until there is room again

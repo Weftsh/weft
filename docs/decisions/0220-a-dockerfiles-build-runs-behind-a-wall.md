@@ -55,7 +55,35 @@ as the adapter does, not through the adapter:
 - The layers of production's build are not lent to previews: they hold what its build arguments made, secrets among
   them.
 
-A store no build has used for 30 days is removed whole.
+## What it may keep
+
+A store no build has used for 30 days is removed whole. (Changed 22 December 2026: what follows. A cache mount had no
+limit, a base image was never removed, and however short the disk nothing of a store used in the last 30 days went.)
+
+- **Cache mounts.** After a build, a store's go whole once they take more than a build command's cache may, 5 GB (one
+  figure for both, `BUILD_CACHE_LIMIT_BYTES`, 0155), and the build's log says so.
+- **Base images.** One goes once no build has started from it for 30 days and nothing stands on it. The month alone is
+  not enough: a project's store holds only the layers its own builds made and reads those below from the store of base
+  images, and with one gone every later build in that store fails, whatever its Dockerfile starts from by then. A project
+  that has left a base image, and whose builds have failed since, still holds the image made from it. So which layers
+  each store stands on is read from buildah's own index of it, a layer two base images share stays with the last of them,
+  and nothing goes while a store cannot be read (`crates/adapters/buildah/src/base_images.rs`). One that builds still
+  call by another of its names stays. What was due and stays is looked at again a day later, not at every look under the
+  floor.
+- **Where the disk is short** (0185), once no build of an app's is left to remove: stores go whole, the one unused
+  longest first, until there is room, and the base images last, only when no store is left that could stand on them.
+- **Never from under a build.** Each holds its own store and that of the base images until it ends, and what removes
+  either has it alone or leaves it.
+- **Never half.** A store, or a cache mount, is first renamed to one no build looks for (`image-builds/removed-<n>`) and
+  removed from there, while the next build starts in a new one. Removed in its place and cut short, by the agent
+  stopping or the server restarting, what was left passed for whole: with buildah 1.33.7 a store that lists an image and
+  has lost its layers fails every later build in it ("layer not known"), and pruning does not mend it. What a removal
+  cut short leaves goes at the next prune. A prune command that takes longer than its 5 minutes (0192) is stopped with
+  all it started, so nothing of it goes on in a store that a build has by then.
+
+All of it is made again, so what it costs is time: a build whose cache mounts were dropped fetches its packages again,
+one whose store went runs every step, and the first on a base image that went pulls it. A server that builds from
+Dockerfiles and has no room to spare pays that at each deploy; it paid with a stopped app before.
 
 ## Why not
 
@@ -74,9 +102,12 @@ A store no build has used for 30 days is removed whole.
 neither a page on the server's loopback nor the metadata addresses, an `ADD` and a `FROM` of the loopback are not
 fetched, another project's image cannot be named by its path, and nothing starts where the wall does not stand.
 `build_tests.rs`: a Dockerfile reads no file but its project's, and a project's caches are its own and warm.
-`capped_tests.rs`: every controller a build is given has a hard limit, buildah starts one cgroup down, and what a gone
-agent left is stopped. `prune_tests.rs`: a build stopped at its time leaves nothing running, not even a step in a
-session of its own. The `ImageBuilder` contract: no builder reads what another project's or kind's builds left.
+`base_images_tests.rs` and `prune_tests.rs`: an unused base image goes, one that a project's image stands on stays and
+the project builds on, cache mounts past the figure go and those within it are warm, stores go in order until there is
+room, and after a removal cut short, layers first, the project and the base images build as before. `capped_tests.rs`:
+every controller a build is given has a hard limit, buildah starts one cgroup down, and what a gone agent left is
+stopped. `prune_tests.rs`: a build stopped at its time leaves nothing running, not even a step in a session of its own.
+The `ImageBuilder` contract: no builder reads what another project's or kind's builds left.
 
 Not tried here: AppArmor, which this sandbox has none of. On Ubuntu 26.04, where pasta has a profile, CI's run of these
 tests is the proof; on 24.04 the VM test (0124) is.

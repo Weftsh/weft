@@ -130,7 +130,11 @@ fn marks_a_base_image_it_pulled_and_leaves_one_it_could_not_to_the_build() {
     pull();
     assert!(pulled.exists());
     let lines = std::fs::read_to_string(&log).unwrap();
+    let used = || std::fs::metadata(&pulled).unwrap().modified().unwrap().elapsed().unwrap_or_default();
+    let long_ago = std::time::SystemTime::now() - Duration::from_secs(86_400);
+    std::fs::File::open(&pulled).unwrap().set_modified(long_ago).unwrap();
     pull();
+    assert!(used() < Duration::from_secs(3_600), "each build that starts from it says so");
     assert_eq!(std::fs::read_to_string(&log).unwrap(), lines, "not asked for again");
     assert_eq!(lines.matches("$ buildah pull ghcr.io/acme/base:1").count(), 2, "{lines}");
 }

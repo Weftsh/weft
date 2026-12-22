@@ -1,10 +1,10 @@
 //! The floor of free disk the agent keeps (decision 0185): the filesystem its data folder is on, where every app's
 //! folder, build, snapshot and log is, looked at every second. Under twice the floor it measures what each running app
 //! has written, so that at its first look under the floor it knows which app grew most since. Under the floor it removes
-//! what Weft can make again (what the router kept for revisions gone, `disk_caches`, then builds, oldest first), and
-//! then stops the app whose folder grew most in what is short since the look before. The app stays stopped, with its
-//! files, until a deploy (`Apps::stop_for_disk`, `specs/tla/DiskFloor.tla`), and nothing new (a build, a one-off
-//! command, a command cron) starts meanwhile.
+//! what Weft can make again (what the router kept for revisions gone, `disk_caches`, builds, oldest first, then what
+//! Dockerfile builds start from, `image_prune`), and then stops the app whose folder grew most in what is short since
+//! the look before. The app stays stopped, with its files, until a deploy (`Apps::stop_for_disk`,
+//! `specs/tla/DiskFloor.tla`), and nothing new (a build, a one-off command, a command cron) starts meanwhile.
 //!
 //! A stop is written down before the app's processes stop, so the next agent does not start it again; on a disk an app
 //! has filled, that needs room. The agent keeps a reserve for it, a file whose space is taken, let go of just before it
@@ -153,8 +153,9 @@ impl Agent {
             Standing::Short(what, refusal) => (what, refusal),
         };
         // What is least missed goes first: what buildah's store holds that no build uses (decision 0192), what the
-        // router keeps for revisions gone, then their builds.
-        let frees: [fn(&Self) -> bool; 3] = [Self::prune_images, Self::free_caches, Self::free_builds];
+        // router keeps for revisions gone, their builds, then what the next Dockerfile build would start from.
+        let frees: [fn(&Self) -> bool; 4] =
+            [Self::prune_images, Self::free_caches, Self::free_builds, Self::free_images];
         for frees in frees {
             if frees(self) {
                 let Some(still) = watch.short() else { return };

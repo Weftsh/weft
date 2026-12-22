@@ -10,9 +10,10 @@ use weft_domain::ImageConfig;
 use weft_os::PrivateDir;
 use weft_ports::{ImageBuild, ImageBuildError};
 
+use super::base_images::Mark;
 use super::store::Store;
 use super::wall::Behind;
-use super::{Buildah, args, bases, capped, nofile, registries, run, staged};
+use super::{Buildah, args, capped, nofile, registries, run, staged};
 
 /// Something buildah is run for behind the wall.
 struct Task<'a> {
@@ -37,6 +38,9 @@ impl Buildah {
         })?;
         let store = self.stores.of(&folder).map_err(unavailable("the project's images"))?;
         let building = store.building().map_err(unavailable("the project's images"))?;
+        // Held for as long as the build runs: what it makes stands on the images there.
+        let bases = self.stores.base().map_err(unavailable("base images"))?;
+        let _starting_from = bases.building().map_err(unavailable("base images"))?;
         let context = build.context.canonicalize().map_err(unavailable("the build's context"))?;
         // Exported to a folder of Weft's own beside the checkout, never into the checkout: the revision's
         // `.weft-image/rootfs` would be in the context, and may be a link the repository committed.
@@ -55,7 +59,7 @@ impl Buildah {
         let scratch = own.join("log");
         let log = build.output.unwrap_or(&scratch);
         let left = || build.timeout.saturating_sub(started.elapsed());
-        for image in bases::bases(&dockerfile, &declared) {
+        for image in super::bases::bases(&dockerfile, &declared) {
             self.pull(&image, left(), log)?;
         }
 
@@ -81,7 +85,7 @@ impl Buildah {
             Task {
                 label: format!("buildah build --file {} {}", build.dockerfile, build.context.display()),
                 args,
-                seen: vec![self.stores.base().map_err(unavailable("base images"))?.dir().to_owned(), rootfs],
+                seen: vec![bases.dir().to_owned(), rootfs],
                 tmp: store.tmp(),
                 cwd: &context,
                 timeout: left(),
@@ -100,15 +104,16 @@ impl Buildah {
         config
     }
 
-    /// Pulls `image` into the store of images every project's builds start from, unless it was. What goes wrong is in
-    /// the log and otherwise left to the build, which asks for the image again and says what became of it.
+    /// Pulls `image` into the store of images every project's builds start from, unless it was, and marks it as started
+    /// from now. What goes wrong is in the log and otherwise left to the build, which asks for the image again and says
+    /// what became of it.
     pub(crate) fn pull(&self, image: &str, timeout: Duration, log: &Path) -> Result<(), ImageBuildError> {
         let base = self.stores.base().map_err(unavailable("base images"))?;
-        let pulled = base.pulled().join(image.replace('/', "+"));
-        if pulled.exists() {
+        let _building = base.building().map_err(unavailable("base images"))?;
+        let mark = Mark::of(&base, image);
+        if mark.used() {
             return Ok(());
         }
-        let _building = base.building().map_err(unavailable("base images"))?;
         // An empty folder to run in: nothing `image` could name on a disk is there.
         let tmp = PrivateDir::in_folder(&base.tmp(), "pull").map_err(unavailable("base images"))?;
         let outcome = self.behind_the_wall(
@@ -124,8 +129,7 @@ impl Buildah {
             },
         )?;
         if outcome.succeeded {
-            // Without the mark the next build asks again, and buildah finds that it has it.
-            let _ = std::fs::write(pulled, "");
+            mark.pulled();
         }
         Ok(())
     }

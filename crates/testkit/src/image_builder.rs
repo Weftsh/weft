@@ -176,6 +176,22 @@ pub fn fetches_nothing_from_the_loopback_of_the_server(builder: &impl ImageBuild
     assert!(listener.accept().is_err(), "it asked for {page}");
 }
 
+/// Where the disk is short, the agent has the builder give up what makes the next build fast. It gives up nothing while
+/// there is room, and all it can where there is not; whatever went, the next build is made as the one before.
+pub fn builds_as_before_once_it_gave_up_all_it_kept(builder: &impl ImageBuilder) {
+    let (context, rootfs) = context(&[("Dockerfile", DOCKERFILE), ("hello.txt", "hi\n")]);
+    let build = build("localhost/weft-contract-room:latest", &context, &rootfs, &[]);
+    let first = builder.build(&build).unwrap();
+    assert!(!builder.make_room(&|| true), "it gave something up while there was room");
+    builder.make_room(&|| false);
+    assert!(
+        !builder.make_room(&|| false),
+        "it kept something it could have given up, or says so for nothing"
+    );
+    assert_eq!(builder.build(&build).unwrap(), first);
+    assert!(rootfs.path().join("srv/hello.txt").is_file());
+}
+
 #[macro_export]
 macro_rules! image_builder_contract {
     ($make:expr) => {
@@ -211,6 +227,11 @@ macro_rules! image_builder_contract {
             #[test]
             fn fetches_nothing_from_the_loopback_of_the_server() {
                 $crate::image_builder::fetches_nothing_from_the_loopback_of_the_server(&$make);
+            }
+
+            #[test]
+            fn builds_as_before_once_it_gave_up_all_it_kept() {
+                $crate::image_builder::builds_as_before_once_it_gave_up_all_it_kept(&$make);
             }
 
             #[test]

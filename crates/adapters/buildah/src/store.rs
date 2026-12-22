@@ -20,6 +20,9 @@ use rustix::fs::{FlockOperation, flock};
 /// The folder of the store of images builds start from: no project's, whose names all hold a dot.
 const BASE: &str = "base";
 
+/// What a folder set aside to be removed is called, with a number: no store's name, as a project's all hold a dot.
+const ASIDE: &str = "removed-";
+
 /// How long a project's store is kept with no build on it: as long as a Node release nothing uses.
 pub(crate) const UNUSED_FOR: Duration = Duration::from_secs(30 * 86_400);
 
@@ -45,11 +48,15 @@ impl Stores {
         Self(data.join("image-builds"))
     }
 
-    /// The store of images builds start from.
+    /// The store of images builds start from, whether or not there is one yet.
+    pub(crate) fn base_images(&self) -> Store {
+        Store { dir: self.0.join(BASE), base: None }
+    }
+
+    /// The store of images builds start from, made when there is none.
     pub(crate) fn base(&self) -> std::io::Result<Store> {
-        let store = Store { dir: self.0.join(BASE), base: None };
+        let store = self.base_images();
         store.make()?;
-        folder(&store.pulled())?;
         Ok(store)
     }
 
@@ -62,13 +69,34 @@ impl Stores {
 
     /// Every store builds have made but the base images'.
     pub(crate) fn all(&self) -> Vec<Store> {
+        let stores = self.folders().filter(|name| name != BASE && !name.starts_with(ASIDE));
+        stores.map(|name| self.named(&name)).collect()
+    }
+
+    fn folders(&self) -> impl Iterator<Item = String> {
         let entries = std::fs::read_dir(&self.0).into_iter().flatten().flatten();
         entries
             .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
             .filter_map(|entry| entry.file_name().into_string().ok())
-            .filter(|name| name != BASE)
-            .map(|name| self.named(&name))
-            .collect()
+    }
+
+    /// Takes `path`, a store or a folder in one, to where no build looks for it, and says where: what is removed goes
+    /// from there. Removed in its place and cut short (the agent stopped, the server restarted), what was left would
+    /// pass for a whole one, and no build works in a store that says it has layers it lacks.
+    pub(crate) fn set_aside(&self, path: &Path) -> std::io::Result<PathBuf> {
+        let mut names = (0_u32..).map(|number| self.0.join(format!("{ASIDE}{number}")));
+        let moved = names.find_map(|aside| match std::fs::rename(path, &aside) {
+            Ok(()) => Some(Ok(aside)),
+            // Another is still there by that name.
+            Err(_) if aside.symlink_metadata().is_ok() => None,
+            Err(error) => Some(Err(error)),
+        });
+        moved.unwrap_or_else(|| Err(std::io::ErrorKind::AlreadyExists.into()))
+    }
+
+    /// What was set aside and is still there: its removal was cut short.
+    pub(crate) fn left_aside(&self) -> Vec<PathBuf> {
+        self.folders().filter(|name| name.starts_with(ASIDE)).map(|name| self.0.join(name)).collect()
     }
 
     fn named(&self, folder: &str) -> Store {
@@ -79,14 +107,16 @@ impl Stores {
 impl Store {
     fn make(&self) -> std::io::Result<()> {
         folder(&self.dir)?;
-        [self.root(), self.run(), self.tmp()].iter().try_for_each(|dir| folder(dir))
+        let pulled = self.base.is_none().then(|| self.pulled());
+        [self.root(), self.run(), self.tmp()].iter().chain(&pulled).try_for_each(|dir| folder(dir))
     }
 
     pub(crate) fn dir(&self) -> &Path {
         &self.dir
     }
 
-    fn root(&self) -> PathBuf {
+    /// Where buildah keeps its images and layers.
+    pub(crate) fn root(&self) -> PathBuf {
         self.dir.join("store")
     }
 
@@ -99,7 +129,7 @@ impl Store {
         self.dir.join("tmp")
     }
 
-    /// A file for each image that was pulled into it (`bases`).
+    /// A file for each image that was pulled into it (`base_images::Mark`).
     pub(crate) fn pulled(&self) -> PathBuf {
         self.dir.join("pulled")
     }
@@ -153,9 +183,18 @@ impl Store {
 
     /// What builds stopped under way left in its `TMPDIR`: all but the cache mounts.
     pub(crate) fn left_in_tmp(&self) -> Vec<PathBuf> {
+        self.in_tmp(false)
+    }
+
+    /// The folders its builds' steps mounted as caches (`RUN --mount=type=cache`).
+    pub(crate) fn cache_mounts(&self) -> Vec<PathBuf> {
+        self.in_tmp(true)
+    }
+
+    fn in_tmp(&self, cache_mounts: bool) -> Vec<PathBuf> {
         let entries = std::fs::read_dir(self.tmp()).into_iter().flatten().flatten();
         entries
-            .filter(|entry| !entry.file_name().to_string_lossy().starts_with("buildah-cache"))
+            .filter(|entry| entry.file_name().to_string_lossy().starts_with("buildah-cache") == cache_mounts)
             .map(|entry| entry.path())
             .collect()
     }
@@ -228,5 +267,6 @@ mod tests {
         let mut left = store.left_in_tmp();
         left.sort();
         assert_eq!(left, [store.tmp().join("buildah1234"), store.tmp().join("container_images_storage99")]);
+        assert_eq!(store.cache_mounts(), [store.tmp().join("buildah-cache-1000")]);
     }
 }

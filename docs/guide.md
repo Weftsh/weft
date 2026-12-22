@@ -470,10 +470,11 @@ systemd 254 or later: Ubuntu 24.04, Debian 13). A preview
 promoted to production is raised to production's limits without a restart. Its disk is the server's, less a floor the
 agent keeps free, a tenth of the space and a twentieth of the files (`WEFT_DISK_FLOOR`, decision 0185): under it, the
 agent first prunes buildah's store of images earlier Dockerfile builds left unused (decision 0192), then removes the
-cached pages and images of deployments nothing routes or runs, then their builds over an hour old, then stops the app
-that wrote most since it last looked, keeping its files. Its visitors are answered 503, its deployment reads failed, saying why, and it stays
-stopped, across a restart of the agent, until another deployment of it is served. Until there is room again nothing
-builds or starts there, and a deploy to the server fails saying how much of its disk is free.
+cached pages and images of deployments nothing routes or runs, then their builds over an hour old, then the layers and
+caches Dockerfile builds start from (the next one is slower), then stops the app that wrote most since it last looked,
+keeping its files. Its visitors are answered 503, its deployment reads failed, saying why, and it stays stopped, across
+a restart of the agent, until another deployment of it is served. Until there is room again nothing builds or starts
+there, and a deploy to the server fails saying how much of its disk is free.
 
 `WEFT_RUNTIME=gvisor` puts each process and build command under gVisor instead (`runsc` from gVisor's own repository,
 decision 0107: Ubuntu 26.04's own package crashes, and the agent refuses it as it starts): the same limits and the same

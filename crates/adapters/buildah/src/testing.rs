@@ -162,6 +162,10 @@ impl ImageBuilder for Own {
     fn build(&self, build: &ImageBuild<'_>) -> Result<ImageConfig, ImageBuildError> {
         self.buildah.build(build)
     }
+
+    fn make_room(&self, enough: &dyn Fn() -> bool) -> bool {
+        self.buildah.make_room(enough)
+    }
 }
 
 /// Makes `path` a shell script of `lines`, to be run in a program's place.
