@@ -18,6 +18,8 @@ use crate::sealed::Checked;
 
 const MANIFEST: &str = "weft.json";
 const BUILD: &str = "build";
+/// The most a manifest may be: a build output's spec holds every route and function of it.
+const LARGEST_MANIFEST: u64 = 32 << 20;
 
 /// What a build was made from: its commit, none for a folder, and what that commit says of itself (decision 0141),
 /// which its running app is told wherever it runs.
@@ -55,12 +57,25 @@ pub(crate) fn pack_folder(folder: &Path, archive: &Path) -> std::io::Result<()> 
     pack_with(folder, None, archive)
 }
 
+/// The manifest of `built`, refused where it is more than the `most` it would be read back at: a build kept with one
+/// could never be taken.
+fn manifest_of(built: &Built, most: u64) -> std::io::Result<Vec<u8>> {
+    let manifest = serde_json::to_vec(built).map_err(std::io::Error::other)?;
+    if manifest.len() as u64 > most {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("its deploy configuration is more than {most} bytes"),
+        ));
+    }
+    Ok(manifest)
+}
+
 fn pack_with(workdir: &Path, built: Option<&Built>, archive: &Path) -> std::io::Result<()> {
     let gzip = GzEncoder::new(BufWriter::new(File::create(archive)?), Compression::fast());
     let mut tar = tar::Builder::new(gzip);
     tar.follow_symlinks(false);
     if let Some(built) = built {
-        let manifest = serde_json::to_vec(built).map_err(std::io::Error::other)?;
+        let manifest = manifest_of(built, LARGEST_MANIFEST)?;
         let mut header = tar::Header::new_gnu();
         header.set_size(manifest.len() as u64);
         header.set_mode(0o600);
@@ -176,6 +191,22 @@ fn not_weft(why: &str) -> std::io::Error {
 pub(crate) fn beside(path: &Path, what: &str) -> PathBuf {
     let name = path.file_name().map(|name| name.to_string_lossy()).unwrap_or_default();
     path.with_file_name(format!(".{name}.{what}"))
+}
+
+/// Removes what an agent stopped mid-way left beside the builds here and their caches: archives half fetched, packed or
+/// unpacked, each at a hidden path as `beside` names it. Nothing else removes them, and once they fill the disk no work
+/// starts that would.
+pub(crate) fn clear_unfinished(data_dir: &Path) {
+    let projects = ["builds", "cache"].map(|kept| std::fs::read_dir(data_dir.join(kept)));
+    for project in projects.into_iter().flatten().flatten().flatten() {
+        for left in std::fs::read_dir(project.path()).into_iter().flatten().flatten() {
+            if left.file_name().to_string_lossy().starts_with('.') {
+                let folder = left.file_type().is_ok_and(|kind| kind.is_dir());
+                let path = left.path();
+                drop(if folder { crate::tree::remove(&path) } else { std::fs::remove_file(&path) });
+            }
+        }
+    }
 }
 
 #[cfg(test)]

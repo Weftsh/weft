@@ -73,6 +73,9 @@ impl Drop for Checked {
     }
 }
 
+/// The most an object held whole may be: the list of an app's caches, 4,000 names of at most a kilobyte.
+const LARGEST_LIST: u64 = 8 << 20;
+
 const NO_SEAL: &str = "nothing says the control plane sealed it";
 const NOT_ITS_SEAL: &str = "its seal is not the control plane's for what it holds";
 const SEALS_NOTHING: &str = "this server's control plane is older than its agent and seals nothing yet";
@@ -111,7 +114,7 @@ impl TeamBucket {
 
     /// The file at `key`, which must be the one a sealed list names.
     pub(crate) fn take_listed(&self, key: &ObjectKey, size: u64, sha256: &str) -> Result<Vec<u8>, String> {
-        let bytes = self.shelf.get(key)?.ok_or_else(|| format!("{key} is no longer in the bucket"))?;
+        let bytes = self.shelf.get(key, size)?.ok_or_else(|| format!("{key} is no longer in the bucket"))?;
         if bytes.len() as u64 != size || sha256_hex(&bytes) != sha256 {
             return Err(format!("{key} is not what its manifest says"));
         }
@@ -170,7 +173,9 @@ impl TeamBucket {
         if self.keys.is_empty() {
             return self.left(object);
         }
-        let Some(mut bytes) = self.shelf.get(&object.key())? else { return Ok(Taken::Nothing) };
+        let Some(mut bytes) = self.shelf.get(&object.key(), LARGEST_LIST)? else {
+            return Ok(Taken::Nothing);
+        };
         let Some(length) = bytes.len().checked_sub(TRAILER) else { return Ok(Taken::Unsealed(NO_SEAL)) };
         let trailer = bytes.split_off(length);
         let checked = self.checked(object, &trailer, &sha256_hex(&bytes), bytes.len() as u64);

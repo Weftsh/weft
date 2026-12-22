@@ -221,3 +221,22 @@ fn what_the_control_plane_will_not_seal_is_not_kept() {
     full.store.deny(StoreOperation::Put);
     assert!(matches!(full.keep_bytes(&build("rev_1"), Vec::new()), Err(Unkept::Away(_))));
 }
+
+/// Whoever holds the bucket's key decides how large what it puts there is. It is read no further than it may be.
+#[test]
+fn reads_no_more_of_an_object_than_it_may_hold() {
+    let bucket = Sealing::default();
+    let list = KeptObject::AppCaches {
+        area: weft_domain::CacheArea::Pages,
+        project: ProjectId::parse("prj_1").unwrap(),
+        revision: RevisionId::parse("rev_1").unwrap(),
+    };
+    bucket.plant(&list, vec![b' '; (LARGEST_LIST + 1) as usize]);
+    let refused = bucket.take_bytes(&list).unwrap_err();
+    assert!(refused.contains("larger than"), "{refused}");
+    bucket.plant(&list, b"evil!".to_vec());
+    let refused = bucket.take_listed(&list.key(), 4, &sha256_hex(b"evil")).unwrap_err();
+    assert!(refused.contains("larger than the 4 bytes"), "{refused}");
+    bucket.plant(&list, b"page".to_vec());
+    assert_eq!(bucket.take_listed(&list.key(), 4, &sha256_hex(b"page")).unwrap(), b"page");
+}

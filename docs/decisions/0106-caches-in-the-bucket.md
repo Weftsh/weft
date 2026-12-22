@@ -70,3 +70,4 @@ What is put back into `.next/server` lies beside the build's code. The manifest 
 server that runs the app, and holds each file's SHA-256, which a file put back must have (decision 0227). Of
 `.next/server/app` and `.next/server/pages` only what Next.js renders is sent or put back: `.html`, `.rsc`, `.meta` and
 `.body`, and a page's `.json`. A server an app has moved off sends its caches no more.
+A manifest over 8 MB, or a file larger than its manifest says, is not used.

@@ -25,7 +25,8 @@ pub(crate) trait Shelf: Send + Sync {
     fn put_file(&self, key: &ObjectKey, from: &Path) -> Result<(), String>;
     fn get_file(&self, key: &ObjectKey, to: &Path) -> Result<bool, String>;
     fn put(&self, key: &ObjectKey, bytes: Vec<u8>) -> Result<(), String>;
-    fn get(&self, key: &ObjectKey) -> Result<Option<Vec<u8>>, String>;
+    /// The object at `key`, held whole: at most `most` bytes of it, for anyone may have put it there.
+    fn get(&self, key: &ObjectKey, most: u64) -> Result<Option<Vec<u8>>, String>;
     fn delete(&self, key: &ObjectKey) -> Result<(), String>;
     fn list(&self, prefix: &str) -> Result<Vec<ObjectKey>, String>;
 }
@@ -35,8 +36,12 @@ impl<T: ObjectStore> Shelf for T {
         block_on(ObjectStore::put(self, key, bytes)).map_err(|e| e.to_string())
     }
 
-    fn get(&self, key: &ObjectKey) -> Result<Option<Vec<u8>>, String> {
-        block_on(ObjectStore::get(self, key)).map_err(|e| e.to_string())
+    fn get(&self, key: &ObjectKey, most: u64) -> Result<Option<Vec<u8>>, String> {
+        let found = block_on(ObjectStore::get(self, key)).map_err(|e| e.to_string())?;
+        if found.as_ref().is_some_and(|bytes| bytes.len() as u64 > most) {
+            return Err(format!("{key} is larger than the {most} bytes it may be"));
+        }
+        Ok(found)
     }
 
     fn delete(&self, key: &ObjectKey) -> Result<(), String> {
@@ -195,7 +200,11 @@ pub(crate) fn pack_and_put(
         .and_then(|spec| {
             archive::pack(&workdir, &Built { commit: made.commit, note: made.note, spec }, &packed)
         })
-        .map_err(|error| Unkept::Away(error.to_string()))
+        .map_err(|error| match error.kind() {
+            // What no server could take back is not kept, now or later.
+            std::io::ErrorKind::InvalidData => Unkept::Refused(error.to_string()),
+            _ => Unkept::Away(error.to_string()),
+        })
         .and_then(|()| bucket.keep_file(object, &packed, job));
     let _ = std::fs::remove_file(&packed);
     kept

@@ -72,6 +72,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   is built from its commit, or a build starts with an empty cache, and the deployment's log says why. The builds of live
   apps are sent again once, sealed, and each project's next build starts from nothing once (decision 0227).
 - Of a Next.js app's `.next/server`, only the pages it rendered go to the bucket and come back, never its code.
+- A server's agent removes, as it starts, the archives an agent stopped mid-way left behind, up to 5 GB each, which
+  nothing removed before; and it uses nothing in your bucket larger than it may be.
 
 ### Marketing site
 

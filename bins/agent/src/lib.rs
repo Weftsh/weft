@@ -172,6 +172,7 @@ impl Agent {
             &config.data_dir,
         );
         one_off::clear_runs(&config.data_dir);
+        archive::clear_unfinished(&config.data_dir);
         let releases = Releases::standard(&config.data_dir);
         client.updates_itself(releases.updates_itself());
         client.plain_processes(!runtime.takes_calls());
