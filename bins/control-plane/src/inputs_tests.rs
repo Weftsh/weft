@@ -55,6 +55,20 @@ fn refuses_a_parameter_given_twice() {
     assert!(query("env.unset", "dry_run=false&dry_run=true").unwrap_err().contains("twice"));
 }
 
+/// The last would be the one a scope is judged by, and the handler refuses both only after: nobody is told a scope let
+/// `production` by.
+#[test]
+fn refuses_a_field_given_twice_however_it_is_written() {
+    for said in [
+        r#"{"value":"x","environments":"production","environments":"preview"}"#,
+        r#"{"value":"x","environments":"preview","environments":"preview"}"#,
+        r#"{"value":"x","environments":"production","environment\u0073":"preview"}"#,
+        r#"{"value":"x","environments":null,"environments":"preview"}"#,
+    ] {
+        assert_eq!(body("env.set", said).unwrap_err(), "`environments` is given twice", "{said}");
+    }
+}
+
 #[test]
 fn an_input_reads_as_left_out_text_or_unreadable() {
     let inputs: Inputs =
