@@ -18,10 +18,28 @@ where
     T: Send + 'static,
     F: Future<Output = T> + Send + 'static,
 {
+    all_of(started(work.into_iter().map(|one| (turns.to_vec(), one)))).await
+}
+
+/// The same, each of `work` with the turns it takes: where one pass does many teams' work, each holds its own team's.
+pub async fn each_in_its_turns<T, F>(
+    work: impl IntoIterator<Item = (Vec<Arc<Semaphore>>, F)>,
+) -> Vec<Option<T>>
+where
+    T: Send + 'static,
+    F: Future<Output = T> + Send + 'static,
+{
+    all_of(started(work)).await
+}
+
+/// Each of `work` begun, waiting for its turns first, with its place among them.
+fn started<T, F>(work: impl IntoIterator<Item = (Vec<Arc<Semaphore>>, F)>) -> JoinSet<(usize, T)>
+where
+    T: Send + 'static,
+    F: Future<Output = T> + Send + 'static,
+{
     let mut under_way = JoinSet::new();
-    let mut found = Vec::new();
-    for (place, one) in work.into_iter().enumerate() {
-        let turns = turns.to_vec();
+    for (place, (turns, one)) in work.into_iter().enumerate() {
         under_way.spawn(async move {
             // Never closed, so a turn always comes; held until this one is done.
             let mut held = Vec::with_capacity(turns.len());
@@ -30,8 +48,14 @@ where
             }
             (place, one.await)
         });
-        found.push(None);
     }
+    under_way
+}
+
+/// What each came to, in its place.
+async fn all_of<T: 'static>(mut under_way: JoinSet<(usize, T)>) -> Vec<Option<T>> {
+    let mut found: Vec<Option<T>> = Vec::new();
+    found.resize_with(under_way.len(), || None);
     while let Some(done) = under_way.join_next().await {
         if let Ok((place, came_to)) = done
             && let Some(slot) = found.get_mut(place)

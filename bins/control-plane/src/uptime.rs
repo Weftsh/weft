@@ -7,22 +7,28 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::sync::Semaphore;
+use tokio::time::Instant;
 use weft_adapter_fetch::HttpProbe;
 use weft_application::{Checked, Uptime};
 use weft_domain::{CHECK_MINUTE_MS, Project, ProjectId, UptimeChange};
 use weft_ports::{AbuseStore, Clock, UptimeProbe};
 
-use crate::side_by_side::side_by_side;
+use crate::side_by_side::each_in_its_turns;
 use crate::state::{AppState, Stores};
+use crate::team_turns::TeamTurns;
 
 /// The analytics events of a production going down and coming back.
 pub const PRODUCTION_DOWN: &str = "production_down";
 pub const PRODUCTION_UP: &str = "production_up";
 
-/// The most productions checked together, each a socket for up to ten seconds: 3,000 a minute where none answers,
-/// and every one that does answer is done in well under a second.
-const MOST_AT_ONCE: usize = 500;
+/// The most productions checked together for one team, and for all. One that answers is done in well under a second; one
+/// that does not holds a socket for ten, so a team with a great many of those waits for its own and nobody else does.
+const EACH_TEAM: usize = 64;
+const ALL_TEAMS: usize = 500;
+
+/// How long into a minute's pass a check may still start: with the ten seconds it may take, every pass ends before the
+/// next minute's is due, whatever one team's productions do. What a team had no time for is first in its next minute.
+const STARTS_WITHIN: Duration = Duration::from_secs(48);
 
 /// The uptime use case over this control plane's stores.
 pub type UptimeOf<'a, S> = Uptime<
@@ -57,12 +63,26 @@ pub fn probe(via: Option<&str>) -> Result<HttpProbe, String> {
     }
 }
 
-/// One check of every production not yet checked this minute, side by side: what each found, or why it could
-/// not be made. One project's failure never keeps the others from their check.
+/// What one check came to, or why it could not be made.
+type CameTo = Result<Option<Checked>, String>;
+
+/// One check of every production not yet checked this minute, side by side: what each found. One project's failure never
+/// keeps the others from their check.
 pub async fn check_every_production<S: Stores, B: UptimeProbe + 'static>(
     state: &AppState<S>,
     probe: &Arc<B>,
-) -> Vec<(Project, Result<Option<Checked>, String>)> {
+) -> Vec<(Project, CameTo)> {
+    check_in_turns(state, probe, &TeamTurns::new(EACH_TEAM, ALL_TEAMS), &mut BTreeSet::new()).await
+}
+
+/// The same, in `turns`: those in `late`, which the minute before had no time for, first, and then `late` is what this
+/// one had none for.
+async fn check_in_turns<S: Stores, B: UptimeProbe + 'static>(
+    state: &AppState<S>,
+    probe: &Arc<B>,
+    turns: &TeamTurns,
+    late: &mut BTreeSet<ProjectId>,
+) -> Vec<(Project, CameTo)> {
     let due = match state.uptime().due().await {
         Ok(due) => due,
         Err(error) => {
@@ -81,18 +101,33 @@ pub async fn check_every_production<S: Stores, B: UptimeProbe + 'static>(
     };
     // A private project (decision 0167) has no public address: outside, its names are not in DNS and the router answers
     // them 404, so a check from there would say nothing true of it, and could tell its team it is down.
-    let due = due.into_iter().filter(|project| !taken_down.contains(&project.id) && !project.access.private);
-    let checks = due.map(|project| {
+    let mut due: Vec<Project> = due
+        .into_iter()
+        .filter(|project| !taken_down.contains(&project.id) && !project.access.private)
+        .collect();
+    due.sort_by_key(|project| !late.contains(&project.id));
+    *late = due.iter().map(|project| project.id.clone()).collect();
+    let began = Instant::now();
+    let checks = due.into_iter().map(|project| {
         let (state, probe) = (state.clone(), Arc::clone(probe));
-        async move {
+        let turns = turns.of(&project.team).to_vec();
+        let check = async move {
+            if began.elapsed() >= STARTS_WITHIN {
+                return None;
+            }
             let checked = state.uptime().check(&project, &*probe, &*state.activity).await;
             if let Ok(Some(Checked { change: Some(change), .. })) = &checked {
                 tell(&state, &project, change);
             }
-            (project, checked.map_err(|e| e.to_string()))
-        }
+            Some((project, checked.map_err(|e| e.to_string())))
+        };
+        (turns, check)
     });
-    side_by_side(&[Arc::new(Semaphore::new(MOST_AT_ONCE))], checks).await.into_iter().flatten().collect()
+    let checked: Vec<_> = each_in_its_turns(checks).await.into_iter().flatten().flatten().collect();
+    for (project, _) in &checked {
+        late.remove(&project.id);
+    }
+    checked
 }
 
 fn tell<S: Stores>(state: &AppState<S>, project: &Project, change: &UptimeChange) {
@@ -113,11 +148,12 @@ fn tell<S: Stores>(state: &AppState<S>, project: &Project, change: &UptimeChange
 /// Checks every production a second into each minute until the process stops, saying in its log what
 /// changed.
 pub async fn run<S: Stores, B: UptimeProbe + 'static>(state: AppState<S>, probe: B) {
-    let probe = Arc::new(probe);
+    let (probe, turns) = (Arc::new(probe), TeamTurns::new(EACH_TEAM, ALL_TEAMS));
+    let mut late = BTreeSet::new();
     loop {
         let into = state.clock.now().as_millis() % CHECK_MINUTE_MS;
         tokio::time::sleep(Duration::from_millis(CHECK_MINUTE_MS - into + 1_000)).await;
-        for (project, checked) in check_every_production(&state, &probe).await {
+        for (project, checked) in check_in_turns(&state, &probe, &turns, &mut late).await {
             match checked {
                 Ok(Some(Checked { change: Some(change), .. })) => {
                     eprintln!("uptime: {}: {change:?}", project.name);
@@ -126,5 +162,12 @@ pub async fn run<S: Stores, B: UptimeProbe + 'static>(state: AppState<S>, probe:
                 Err(error) => eprintln!("uptime: {}: {error}", project.name),
             }
         }
+        if !late.is_empty() {
+            eprintln!("uptime: no time this minute for {} productions: first in the next", late.len());
+        }
     }
 }
+
+#[cfg(test)]
+#[path = "uptime_tests.rs"]
+mod tests;

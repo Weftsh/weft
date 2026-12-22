@@ -194,6 +194,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - When many servers go quiet at once, each team's failover and offline alerts come within a pass rather than after
   every other silent server's turn, and an error about one server no longer ends the pass for the rest (decisions 0074
   and 0177).
+- Uptime checks are made 64 of a team's productions at a time, so one team's that do not answer keep no other team's
+  from their minute. A team with more than some 320 productions down at once has each checked every other minute or so
+  until they answer (decision 0055).
 - One team's bucket or cloud account that does not answer no longer keeps other teams' stale uploads, edge addresses
   and autoscaling waiting (decision 0096).
 

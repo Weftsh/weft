@@ -105,8 +105,8 @@ switch, and where do Vercel's dashboard settings go?
 
 Nothing counted a project's domains, and reading them checked every one at the same moment, with sockets every team
 shares. A project now has at most 100 (`weft_domain::MOST_DOMAINS`), counted in the store as one is added or moved to
-it, under a lock for the project, so two adds racing for the last place give it to one; a project already over it keeps
-what it has. A team's domains are checked 32 together at most, and every team's 256, so what one team has checked is
-never what another waits for (`bins/control-plane/src/side_by_side.rs`, `team_turns.rs`); productions' uptime checks are
-500 together. A check is let go of once it is too old to answer with. ast-grep's `fan-out-without-a-most` refuses a
-`JoinSet`, or a spawn in a loop, anywhere else in the control plane.
+it, under a lock for the project, so two adds racing for the last place give it to one; a project already over it
+keeps what it has. A team's domains are checked 32 together at most, and every team's 256, so what one team has
+checked is never what another waits for (`bins/control-plane/src/side_by_side.rs`, `team_turns.rs`); productions'
+uptime checks take turns the same way (decision 0055). A check is let go of once it is too old to answer with.
+ast-grep's `fan-out-without-a-most` refuses a `JoinSet`, or a spawn in a loop, anywhere else in the control plane.
