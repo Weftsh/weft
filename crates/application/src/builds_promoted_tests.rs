@@ -25,7 +25,12 @@ fn rebuilds_only_a_ready_revision_of_an_app_placed_on_the_server_that_asks() {
 }
 
 fn called_in(world: &World, id: &str, memory_mb: u64) {
-    let report = AgentReport::new("0.1.0", Some(memory_mb));
+    called_in_from(world, id, memory_mb, "0.1.0");
+}
+
+fn called_in_from(world: &World, id: &str, memory_mb: u64, release: &str) {
+    let router_version = Some(release.to_owned());
+    let report = AgentReport { router_version, ..AgentReport::new(release, Some(memory_mb)) };
     block_on(world.servers.seen(&server(id), &TeamId::first(), &report, Timestamp::from_millis(1_000)))
         .unwrap();
 }
@@ -91,16 +96,14 @@ fn builds_a_promoted_preview_again_on_the_server_production_is_placed_on() {
     assert_eq!(rebuilt(&world, &preview, "s3"), None, "nothing of shop runs on s3");
 }
 
-#[test]
-fn builds_a_promoted_preview_again_on_the_server_production_moves_to() {
-    let world = World::new();
-    let preview = promoted(&world);
+/// Books production's move from `from` to s3.
+fn moves_to_s3(world: &World, from: &str) {
     let booking = Move {
         id: MoveId::parse("mov_1").unwrap(),
         team: TeamId::first(),
         project: project().id,
         environment: EnvTarget::Production,
-        from: server("s1"),
+        from: server(from),
         to: server("s3"),
         memory_mb: 512,
         phase: MovePhase::Booked,
@@ -111,7 +114,34 @@ fn builds_a_promoted_preview_again_on_the_server_production_moves_to() {
         why: None,
     };
     assert!(block_on(world.servers.book(booking)).unwrap());
+}
+
+#[test]
+fn builds_a_promoted_preview_again_on_the_server_production_moves_to() {
+    let world = World::new();
+    let preview = promoted(&world);
+    moves_to_s3(&world, "s1");
     assert_eq!(rebuilt(&world, &preview, "s3"), Some(EnvTarget::Preview));
+}
+
+/// An agent up to 0.1.11 takes production and the previews it was promoted from for one app; a later one parts them.
+#[test]
+fn builds_a_promoted_preview_elsewhere_only_once_the_server_it_leaves_can_keep_its_previews() {
+    let world = World::new();
+    called_in(&world, "s1", 8192);
+    let preview = preview_on(&world, "s1");
+    block_on(world.builds().promote(&[project()], &project(), &preview)).unwrap();
+    assert_eq!(placed(&world, EnvTarget::Production), Some(server("s1")), "both run on s1");
+    called_in(&world, "s3", 4096);
+    moves_to_s3(&world, "s1");
+    assert_eq!(
+        rebuilt(&world, &preview, "s3"),
+        None,
+        "s1 would hold production's visitors, and stop neither"
+    );
+    assert_eq!(rebuilt(&world, &preview, "s1"), Some(EnvTarget::Preview), "s1 serves both meanwhile");
+    called_in_from(&world, "s1", 8192, "0.1.12");
+    assert_eq!(rebuilt(&world, &preview, "s3"), Some(EnvTarget::Preview), "s1 parts the two now");
 }
 
 #[test]

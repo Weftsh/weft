@@ -49,7 +49,8 @@ async fn runs_a_promoted_preview(world: &mut Weft, on: String, branch: String) {
     assert_eq!(on_it, 2, "production and the previews are not both on {on}: {placed:?}");
 }
 
-/// Books the move as the autoscaler does for a busy server: one app of it, the others staying.
+/// Books the move as the autoscaler does for a busy server: one app of it, the others staying; and makes it known to
+/// the team's held claims as the autoscaler does, where it once waited out their hold, most of what a step waits.
 #[when(regex = r"^the autoscaler moves shop's (production|previews) from (srv_\d+) to (srv_\d+)$")]
 async fn the_autoscaler_moves(world: &mut Weft, app: String, from: String, to: String) {
     let project = shop(world).await;
@@ -71,6 +72,7 @@ async fn the_autoscaler_moves(world: &mut Weft, app: String, from: String, to: S
         why: None,
     };
     assert!(state.servers.book(booking).await.unwrap(), "the move was not booked");
+    state.changes.announce(Some(&TeamId::first())).await;
 }
 
 /// Placed there, and the server says they run.

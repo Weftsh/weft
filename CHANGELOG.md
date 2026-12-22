@@ -9,6 +9,7 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 - Two changes to who may open a project's previews made at the same moment are both kept, as are two to when it freezes or
   how it builds. The second undid the first: of two people taken off at once, one could still open them.
+- The control plane no longer copies all its settings several times for each request it answers.
 - One caller can no longer take the control plane's memory or connections from the rest: an upload is read a
   piece at a time, only once its deploy is known to be the caller's team's, and a connection that sends
   nothing is closed. An upload that keeps moving works as before, however long it takes.
@@ -66,6 +67,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Releases
 
+- Installing a release again over a server whose agent had just taken it by itself no longer waits 200 seconds and then
+  restarts its router, which turned away the visitors of that moment. It met a self-hosted Weft being upgraded with
+  `self-host.sh` where packages took a while to fetch, as on a first upgrade on Ubuntu 24.04 (decision 0175).
 - A tagged release publishes signed Linux agent, router, control-plane and CLI binaries as soon as those builds
   finish — it no longer waits on macOS runners — so live servers can auto-upgrade without a `macos-latest` queue
   stall (decision 0216; run 50930661479). The Apple Silicon (`aarch64-apple-darwin`) `weft` CLI is added afterward
@@ -103,6 +107,9 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Marketplace
 
+- weft.sh/marketplace is one list to read: what an app needs, and the services for it, a line each. It says once that
+  none can be installed yet, where each of the twenty-one had a badge and a button of its own. The search and the
+  category menu are gone from it: the whole list is a screen and a half, laid out by category.
 - Browse the curated **Marketplace** catalog (Available and Coming Soon) in the dashboard, CLI, and MCP:
   Self-Hosted Neon (Postgres 16) is listed as **Coming soon** until your servers can run it and back it up;
   this release ships the catalog, and the API, CLI, MCP tools and dashboard page it will be used through. Coming

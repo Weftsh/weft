@@ -1,5 +1,6 @@
 //! What every request handler shares: the ports, wired once at start.
 
+use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
@@ -16,7 +17,34 @@ use crate::importer::ImportFrom;
 use crate::shell::Shell;
 pub use crate::stores::{AbuseOf, AutoscalingOf, InMemory, MovingOf, Postgres, StoreSet, Stores};
 
-pub struct AppState<S: Stores> {
+/// What every handler and loop of the control plane works with, shared: a copy of it is one pointer. Each route and each
+/// layer around it holds one, and each request makes more: when each copied every name, address and token in it, that
+/// was half of what a short answer took, and 12 MB of every control plane the scenarios run.
+pub struct AppState<S: Stores>(Arc<Parts<S>>);
+
+impl<S: Stores> Clone for AppState<S> {
+    fn clone(&self) -> Self {
+        Self(Arc::clone(&self.0))
+    }
+}
+
+impl<S: Stores> Deref for AppState<S> {
+    type Target = Parts<S>;
+
+    fn deref(&self) -> &Parts<S> {
+        &self.0
+    }
+}
+
+/// Changed as it is put together, before anything shares it. One that is shared already is copied, and the copy changed.
+impl<S: Stores> DerefMut for AppState<S> {
+    fn deref_mut(&mut self) -> &mut Parts<S> {
+        Arc::make_mut(&mut self.0)
+    }
+}
+
+/// What [`AppState`] shares.
+pub struct Parts<S: Stores> {
     pub projects: Arc<S::Projects>,
     pub deployments: Arc<S::Deployments>,
     pub jobs: Arc<S::Jobs>,
@@ -172,7 +200,7 @@ impl<S: Stores> AppState<S> {
         config: &Config,
     ) -> Self {
         // Each store has a type of its own, so a field taken from the wrong place does not compile.
-        Self {
+        Self(Arc::new(Parts {
             projects: Arc::new(stores.0),
             deployments: Arc::new(stores.1),
             jobs: Arc::new(stores.2),
@@ -251,11 +279,11 @@ impl<S: Stores> AppState<S> {
             preview_wildcard: config.preview_wildcard,
             challenges_published: Arc::new(tokio::sync::watch::Sender::new(weft_domain::Challenges::new())),
             stranded: Arc::default(),
-        }
+        }))
     }
 }
 
-impl<S: Stores> Clone for AppState<S> {
+impl<S: Stores> Clone for Parts<S> {
     fn clone(&self) -> Self {
         Self {
             projects: Arc::clone(&self.projects),
@@ -342,6 +370,12 @@ impl<S: Stores> Clone for AppState<S> {
 
 impl<S: Stores> std::fmt::Debug for AppState<S> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl<S: Stores> std::fmt::Debug for Parts<S> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("AppState").field("domains", &self.domains).finish_non_exhaustive()
     }
 }
@@ -349,4 +383,15 @@ impl<S: Stores> std::fmt::Debug for AppState<S> {
 /// Weft's own domains, as the operator set them.
 fn domains_of(config: &Config) -> Domains {
     Domains { platform: config.platform_domain.clone(), previews: config.previews_domain.clone() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_copy_of_the_state_is_one_pointer() {
+        assert_eq!(size_of::<AppState<InMemory>>(), size_of::<usize>());
+        assert_eq!(size_of::<AppState<Postgres>>(), size_of::<usize>());
+    }
 }
