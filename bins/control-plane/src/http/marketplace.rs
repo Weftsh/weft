@@ -126,6 +126,7 @@ async fn link<S: Stores>(
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct UnlinkQuery {
     #[serde(default)]
     environment: Option<String>,

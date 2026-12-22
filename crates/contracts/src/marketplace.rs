@@ -36,6 +36,7 @@ pub struct MarketplaceServiceView {
 
 /// Provision an Available template.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ProvisionMarketplaceService {
     pub template: String,
     pub name: String,
@@ -43,6 +44,7 @@ pub struct ProvisionMarketplaceService {
 
 /// Link a service to a project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct LinkMarketplaceService {
     pub project: String,
     /// `production`, `preview`, or `both`; omitted means both.
@@ -52,6 +54,7 @@ pub struct LinkMarketplaceService {
 
 /// BYO-S3 backup credentials. Debug omits `access_key` and `secret`.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct MarketplaceBackupConfigBody {
     pub endpoint: String,
     pub region: String,
@@ -78,6 +81,7 @@ impl fmt::Debug for MarketplaceBackupConfigBody {
 
 /// Restore from a backup.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct RestoreMarketplaceService {
     pub backup: String,
 }
