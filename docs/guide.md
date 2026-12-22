@@ -247,7 +247,8 @@ when empty.
 On your own machine, `weft link shop` ties a folder to a project (or `weft link` finds it from the git remote), so
 `weft deploy`, `weft logs` and `weft env list` there need no name, and `weft dev` runs the app with the project's
 preview variables at `http://<branch>--shop.localhost`, the command a deploy would find (`devCommand` or the
-framework's `dev` script) (decision 0033).
+framework's `dev` script) (decision 0033). Variables that would steer the programs on your machine before the app
+starts, such as `NODE_OPTIONS`, are left out and named: `weft dev --allow-env NODE_OPTIONS` lets one through.
 
 `weft deploy shop --folder .` deploys a folder as it is on this machine, committed or not, a git checkout or not
 (decision 0096): what `git add -A` would commit, or outside git everything but `.git`, `node_modules`, `.weft` and
@@ -325,7 +326,7 @@ one), or the dashboard's Settings tab under "Builds with". They are used where t
 framework's preset fills what both leave unset; a setting the file overrides is named in the deployment's warnings,
 and a Dockerfile, which says how its app is built and run, uses none of them. Each build reads them as it starts, as
 it reads the project's variables, and `weft dev` runs the project's dev command where the repository names none
-(decision 0098).
+(decision 0098), once you have accepted it for your machine with `weft dev --accept-command`.
 
 The server needs no Node of its own: the agent fetches the one each repository asks for (decision 0090). It reads
 a project's Node version override when set, else `engines.node`, else `.nvmrc`, else `.node-version` (`20.x`,

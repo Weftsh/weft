@@ -121,16 +121,8 @@ pub fn run_with(
             Err(_) => 1,
         };
     }
-    if let Command::Dev { project } = &cli.command {
-        let ran = connect(&cli, &env).and_then(|client| {
-            let folder = link::folder(&env);
-            let project = link::project_or_linked(project.clone(), &folder)?;
-            dev::dev(&client, &project, &folder, out)
-        });
-        return ran.unwrap_or_else(|error| {
-            let _ = writeln!(err, "error: {}", error.message);
-            error.code.exit_code()
-        });
+    if let Command::Dev(args) = &cli.command {
+        return dev::run(&cli, args, &env, out, err);
     }
     if matches!(cli.command, Command::Logs { follow: true, .. } | Command::Logs { whole: true, .. }) {
         return logs::run(&cli, &env, open, out, err);
@@ -320,7 +312,7 @@ fn execute(
             project_commands::build_log(&client, &project, deployment, lines, after)
         }
         Command::Promote { project, deployment } => project_commands::promote(&client, project, &deployment),
-        Command::Mcp | Command::Reference | Command::Dev { .. } => Err(ApiError::new(
+        Command::Mcp | Command::Reference | Command::Dev(_) => Err(ApiError::new(
             ErrorCode::Internal,
             "`weft mcp`, `weft reference` and `weft dev` are answered by run",
         )),

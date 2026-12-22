@@ -78,6 +78,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - `weft link` and `weft blobs get` never write through a link a repository put in the way of the file they write.
 - `weft login` finishes when the browser comes back, though it, or another program on the machine, holds another
   connection open to it.
+- `weft dev` runs nothing that a teammate's setting names before your app starts: preview variables that steer the
+  programs on your machine (`NODE_OPTIONS`, `BASH_ENV`, `npm_config_*` and the like) are left out and named, and
+  `--allow-env NAME` gives the app one. A dev command set on the project, not in the repository, is shown and runs once
+  you say so with `--accept-command`; it is remembered until it changes.
 
 ### Platform
 

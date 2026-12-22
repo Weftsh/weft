@@ -150,6 +150,7 @@ pub mod webhooks;
 
 #[cfg(test)]
 mod lifecycle_conformance;
+mod local_env;
 mod lockdown;
 #[cfg(test)]
 mod wake_conformance;
@@ -291,6 +292,7 @@ pub use job::{
 };
 pub use lifecycle::{AppState, IllegalTransition, LifecycleEvent, RequestHandling};
 pub use limits::AppLimits;
+pub use local_env::LocalEnv;
 pub use lockdown::{KERNEL_SETTINGS, LOCKDOWN_TABLE, SECURITY_UPDATES, SSH_BY_KEY, lockdown_rules};
 pub use metric_route::{OTHER_ROUTES, metric_route, shortened};
 pub use metrics::{Latencies, MinuteTotals};

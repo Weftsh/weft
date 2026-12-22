@@ -94,3 +94,9 @@ switch, and where do Vercel's dashboard settings go?
 - Listing domains waits for the checks: five seconds at most for a project whose domains' DNS does not answer.
 - Decision 0064's "Apps do not move between servers yet" is out of date: moves came with decision 0071, and a drain
   names each domain on an A record that has to change.
+
+## Changed 21 December 2026: a settings' dev command is asked about before it runs on a person's machine
+
+`weft dev` runs the project's own dev command, where the repository names none, only once the person has said yes to it
+with `--accept-command` (decision 0033, changed the same day). In a build the settings' commands run as before, in the
+build's container.

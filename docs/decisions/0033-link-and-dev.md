@@ -45,3 +45,23 @@ a developer's machine. How does a folder know its project, and what does `weft d
 of the person's own files it replaced. It is written beside its place under a name nobody can guess and renamed into it,
 which replaces a link and not what it leads to, and a `.weft` that is a link is refused. All the CLI writes goes that way
 (`bins/cli/src/whole.rs`).
+
+## Changed 21 December 2026: another person's setting steers nothing on this machine
+
+`weft dev` gave every preview variable to `sh` and to all it starts. In a deploy they act inside the app's container;
+here they acted as the developer, beside their SSH keys and their own Weft token, and some names speak to a program
+before the app starts: `NODE_OPTIONS` and `BASH_ENV` name code for it to load, and `npm_config_registry` where to fetch
+it. An agent's token held to one project's previews may set them (decision 0030), which is no say over a member's own
+machine.
+
+- **What steers the programs that start an app is left out, and named.** `weft_domain::LocalEnv` keeps back the names
+  the common shells, runtimes, package managers and build tools document that they read for themselves
+  (`crates/domain/src/local_env.rs`); the app gets every other variable. `weft dev` prints which it left out, that
+  `weft env pull` reads them, and `--allow-env NAME`, which gives the app one on purpose. A name set in the person's
+  own shell is theirs, as before. The list is of programs' names, so a new program's new name is let in until it is
+  added: a list of names to let in would leave out most apps' own.
+- **A dev command the project's settings name is asked about once.** The checkout's own command is the code the person
+  is about to run anyway. The settings' one (decision 0098), used where the checkout names none, can be changed from
+  anywhere by whoever may change the project, so it is refused, shown in full, until `weft dev --accept-command`. That
+  command is remembered for that project on that control plane, in `dev-commands.json` beside the person's token,
+  until it changes.
