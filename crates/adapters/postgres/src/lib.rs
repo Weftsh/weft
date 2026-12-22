@@ -49,6 +49,7 @@ mod spreads;
 mod storage;
 mod uploads;
 mod uptime;
+mod webhooks;
 
 pub use billing::PgBillingLock;
 pub use changes::PgChangeFeed;
