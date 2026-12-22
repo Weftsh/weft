@@ -22,6 +22,22 @@ Keep this file short. When a bullet gains a gate, delete the prose here and poin
   feature PR. (`Available` templates requiring a `RuntimeSpec` is gated in domain tests; the copy-ahead
   rule is still a review call.)
 
+## How a pull request is reviewed
+
+By a separate agent, on every pull request, before it merges (said 22 December 2026):
+
+- It is given the pull request, its tree and this file, and not the author's opinion: the description is a claim to check.
+- It reads the whole change and the code around it, in this order: does each fix close its hole on every path, and open
+  no other; what an honest user loses, on an upgrade and a rollback too; races, crashes between two steps and error
+  paths; whether each new test fails without the change, and none was made weaker; whether each rule catches its fault
+  and lets innocent code by; whether what is written is true.
+- A finding counts only with proof: a failing case walked through the code, or the exact lines. It is a **blocker** (wrong,
+  unsafe or untrue in a way that matters to someone), a **should** or a **nit**. PASS means no blocker is left. It says what
+  it did not check.
+- The author checks each finding against the code, fixes what is real starting with a test that fails for it, and answers
+  what is not. What changed after the verdict is read again, by the same rules.
+- It changes nothing itself: not the branch, not GitHub.
+
 ## Security review: what no gate can tell
 
 A gate finds a shape. Whether the shape is right is read, on every change that takes in something from outside, keeps
@@ -52,6 +68,13 @@ something, or hands something out. For each, the change says the answer or shows
   what it does not know it says, and what it cannot read it does not take for nothing.
 - **A failure is said to the person it stops**, where they look, in words that say what to do. A check that could not be
   made is not a check that passed.
+- **What must be told of is written in one step with its entry**, so neither is ever there alone; and what a refusal undoes
+  was one step too.
+- **What a vendor is asked to make or pay is written down before it is asked**, and looked for there before it is asked
+  again, however long after.
+- **"Cannot tell" never lets more people in, nor stands in for the bad answer.** A check that can put a deploy back, stop an
+  app or remove a server tells a wrong answer from none.
+- **A signature says who wrote a thing, not who may read it.** What is kept where others read says what is in it.
 - **Ask the real program before writing a parser for what it reads**, and keep its answers as the test's cases.
 
 ## Design review
