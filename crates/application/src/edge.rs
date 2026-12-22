@@ -115,7 +115,7 @@ where
         Ok(self.servers.edge(self.team).await?)
     }
 
-    /// For an address made in `region`; where that is not known, in its holder's, which it was routed to.
+    /// For an address made in `region`; where that is not known (`made_in`), in its holder's.
     pub(crate) async fn sorted(
         &self,
         kind: CloudKind,
@@ -199,7 +199,8 @@ where
             }
             return Ok(Vec::new());
         }
-        let sorted = self.sorted(edge.cloud, edge.region.as_deref(), edge.holder.as_ref()).await?;
+        let region = self.made_in(provider, &token, &edge).await?;
+        let sorted = self.sorted(edge.cloud, region.as_deref(), edge.holder.as_ref()).await?;
         let (holder, standby) = choose(edge.holder.as_ref(), edge.standby.as_ref(), &sorted.fit);
         let mut told = Vec::new();
         if (holder.as_ref(), standby.as_ref()) != (edge.holder.as_ref(), edge.standby.as_ref()) {

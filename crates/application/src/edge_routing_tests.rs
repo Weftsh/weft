@@ -108,6 +108,45 @@ fn an_edge_from_before_the_region_was_kept_moves_only_within_its_holders() {
     assert_eq!(world.routed_to(), Some(holder));
 }
 
+/// Nothing said where the address is once the server that held it was gone: the next to call in took it, wherever it
+/// was, and every name of the team pointed at an address that led nowhere.
+#[test]
+fn an_edge_from_before_the_region_was_kept_keeps_it_once_its_holder_is_gone() {
+    let world = World::in_two_regions(&[("fra1", 8192)]);
+    let holder = world.made().remove(0);
+    let machine = holder.machine.clone().unwrap();
+    let address = block_on(world.cloud.create_address("provider-token", "fra1", "weft-edge")).unwrap();
+    block_on(world.cloud.route_address("provider-token", &address.id, machine.as_str())).unwrap();
+    let record = EdgeRecord {
+        team: world.team.clone(),
+        cloud: CloudKind::Hetzner,
+        address_id: address.id,
+        address: address.address,
+        region: None,
+        holder: Some(holder.id.clone()),
+        standby: None,
+        revision: 0,
+        since: world.clock.now(),
+        ending: None,
+        names_left: None,
+    };
+    assert!(matches!(block_on(world.servers.start_edge(&record)), Ok(EdgeWritten::Done(_))));
+    // The first look at it since finds that its holder went offline, and no other server.
+    world.clock.advance(Duration::from_secs(120));
+    world.pass();
+    assert_eq!(world.pair(), (None, None));
+    assert_eq!(block_on(world.edge().get()).unwrap().unwrap().region.as_deref(), Some("fra1"));
+    world.pass();
+    world.clock.advance(Duration::from_secs(120));
+    world.destroy(&holder).unwrap();
+    let far = world.add("ash", 8192);
+    world.pass();
+    assert_eq!(world.pair(), (None, None), "{far} is where the provider does not route the address");
+    let near = world.add("fra1", 1024);
+    world.pass();
+    assert_eq!((world.pair(), world.routed_to()), ((Some(near.clone()), None), Some(near)));
+}
+
 #[test]
 fn says_once_that_a_provider_no_longer_routes_the_address_and_mails_it() {
     let world = World::new(&[8192, 4096]);

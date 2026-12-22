@@ -41,6 +41,7 @@ pub mod domains;
 pub mod edge;
 mod edge_addresses;
 mod edge_on;
+mod edge_region;
 pub mod env_edit;
 mod env_vars;
 pub mod failover;
