@@ -16,6 +16,14 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 - Public SEO landing page at **weft.sh/marketplace**: every catalog app rendered from the same domain
   catalog (held JSON, drift-checked in CI), with search, category filter, and deploy CTAs.
 
+### Dashboard
+
+- An AI agent in the browser is told which of the dashboard's buttons are a person's: giving access,
+  choosing the code that runs, spending money, removing something and changing production. It still deploys
+  previews and sets variables (decision 0042).
+- A link to the dashboard can no longer write a notice in Weft's name, and a very long line in a build's log
+  no longer stops its page.
+
 ### Docs
 
 - weft.sh has a **Server Hygiene & Patch Status** page at `/server-hygiene`: the seven read-only, file-only
