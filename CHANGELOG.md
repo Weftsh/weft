@@ -42,8 +42,8 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
 
 ### Dashboard
 
-- Long webhook URLs wrap inside the one-time secret panel and Remove/Rotate confirm dialogs on a phone, with
-  no sideways scroll; guardrails hold Confirm and Command at 375px.
+- Confirm dialogs and one-time secret panels wrap long unbroken webhook URLs at phone width so they no longer
+  scroll sideways; guardrails hold Confirm and Command at 375px.
 - Buttons look like buttons again: since 21 December each one was plain text, with no colour or edge, and the
   checkboxes and radio buttons could not be seen, ticked or not. Nothing they did had changed.
 - An AI agent in the browser is told which of the dashboard's buttons are a person's: giving access,

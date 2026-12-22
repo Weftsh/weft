@@ -41,8 +41,10 @@ Keep this file short. When a bullet gains a gate, delete the prose here and poin
 - Sealed-row metadata (#83): a non-secret `UPDATE` must not write `sealed*` beside mutable metadata
   (`xtask` `sealed_sql`); `SealedValues` contract `a_metadata_update_keeps_a_resealed_ciphertext` for every
   kind with `HAS_METADATA_UPDATE` (webhooks `update`, cloud `set_scaling` / limit / size).
-- Confirm dialogs (#83): `Confirm` / `Command` wrap long subjects; Playwright `onScreen` and the guardrails
-  scenario assert `alertdialog` `scrollWidth <= clientWidth` at 375px with a long webhook URL subject.
+- Confirm / Command long URLs (#83 / #150): `wrap-anywhere` + `grid-cols-[minmax(0,1fr)]` (not `break-words`
+  alone — Grid `auto` tracks ignore `overflow-wrap: break-word`); Playwright guardrails assert
+  `scrollWidth <= clientWidth` on the page and on `alertdialog` / Command at 375px with a long unbroken
+  webhook URL (`…/wh_0123…XYZ`).
 - Any new `xtask` static gate that parses code/SQL/config must ship adversarial parser-boundary unit tests:
   comments with unmatched quotes, char literals `'"'` / `b'"'`, trailing clauses (`RETURNING` / `ORDER BY` /
   `LIMIT`), earliest-match clause ordering, and optional SQL keywords (`IF NOT EXISTS` / `IF EXISTS`).

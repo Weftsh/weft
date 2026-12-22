@@ -113,3 +113,28 @@ fn with_sealed_allowlist_is_documented() {
     assert!(WITH_SEALED.contains(&"updated_at"));
     assert!(WITH_SEALED.contains(&"public_key"));
 }
+
+#[test]
+fn parenthesized_row_assignment_is_parsed() {
+    let sql = "UPDATE webhook_endpoints SET (url, sealed_secret) = ($1, $2) WHERE id = $3";
+    let toks = tokens(sql);
+    let cols = set_columns(&toks, update_set_positions(&toks)[0]);
+    assert_eq!(cols, ["url", "sealed_secret"]);
+    let problems = problems_in("webhooks.rs", sql);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains("url") && problems[0].contains("sealed_secret"), "{problems:?}");
+}
+
+#[test]
+fn set_ends_at_closing_paren_for_cte_without_where() {
+    // Parenthesized CTE with no WHERE: SET clause ends at the CTE's `)`.
+    let sql = "WITH u AS (UPDATE t SET sealed_secret = $1, url = $2) SELECT 1 FROM u";
+    let toks = tokens(sql);
+    let sets = update_set_positions(&toks);
+    assert_eq!(sets.len(), 1, "{sets:?}");
+    let cols = set_columns(&toks, sets[0]);
+    assert_eq!(cols, ["sealed_secret", "url"]);
+    let problems = problems_in("x.rs", sql);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains("url"), "{problems:?}");
+}

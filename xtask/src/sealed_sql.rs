@@ -118,8 +118,9 @@ fn next_word(tokens: &[String], mut at: usize, word: &str) -> Option<usize> {
 }
 
 /// Column names assigned in `SET` starting at `set_at` (`SET` itself).
+/// Handles `col = expr` and parenthesized row assignment `(a, b) = ($1, $2)`.
 fn set_columns(tokens: &[String], set_at: usize) -> Vec<&str> {
-    let end = ["where", "returning", "from", ";"];
+    let end = ["where", "returning", "from", ";", ")"];
     let mut columns = Vec::new();
     let mut at = set_at + 1;
     let mut depth = 0usize;
@@ -128,6 +129,40 @@ fn set_columns(tokens: &[String], set_at: usize) -> Vec<&str> {
             break;
         }
         match token {
+            "(" if depth == 0 && tokens.get(at + 1).is_some_and(|t| is_name(t)) => {
+                // Parenthesized target list: SET (url, sealed_secret) = ($1, $2)
+                at += 1;
+                while let Some(here) = tokens.get(at).map(String::as_str) {
+                    if here == ")" {
+                        at += 1;
+                        break;
+                    }
+                    if is_name(here) {
+                        columns.push(here);
+                    }
+                    at += 1;
+                }
+                // Skip `=` and the RHS (usually another parenthesized row).
+                if tokens.get(at).map(String::as_str) == Some("=") {
+                    at += 1;
+                }
+                let mut rhs = 0usize;
+                while let Some(here) = tokens.get(at).map(String::as_str) {
+                    if rhs == 0 && (here == "," || end.contains(&here)) {
+                        break;
+                    }
+                    match here {
+                        "(" => rhs += 1,
+                        ")" if rhs > 0 => rhs -= 1,
+                        _ => {}
+                    }
+                    at += 1;
+                }
+                if tokens.get(at).map(String::as_str) == Some(",") {
+                    at += 1;
+                }
+                continue;
+            }
             "(" => depth += 1,
             ")" if depth > 0 => depth -= 1,
             _ if depth == 0 && is_name(token) && tokens.get(at + 1).map(String::as_str) == Some("=") => {
