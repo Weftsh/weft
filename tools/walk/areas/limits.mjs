@@ -1,0 +1,153 @@
+// A control plane's own settings: who may sign up, how fast anyone may ask, what a team may add in a day, addresses it
+// will not reach, and the hosted plan. Each on a control plane of its own (:4790, data in memory), beside the stack's.
+import crypto from "node:crypto";
+import fs from "node:fs";
+import { spawn } from "node:child_process";
+import { api, area, ask, check, done, E, equal, includes, quietly, run, step, TREE, until, weft, write } from "../lib.mjs";
+import { Person } from "../team.mjs";
+
+area("limits", "A control plane's limits, sign-up rules and the hosted plan");
+const AT = "http://127.0.0.1:4790";
+const STRIPE = "http://127.0.0.1:4706";
+const token = crypto.randomBytes(32).toString("hex");
+const settings = {
+  WEFT_TOKEN: token, WEFT_LISTEN: "127.0.0.1:4790", WEFT_PUBLIC_URL: AT, WEFT_SECRET_KEY: crypto.randomBytes(32).toString("hex"),
+  WEFT_GITHUB_URL: "http://127.0.0.1:4701", WEFT_GITHUB_API_URL: "http://127.0.0.1:4701", WEFT_GITHUB_CLIENT_ID: "stand-in", WEFT_GITHUB_CLIENT_SECRET: "stand-in",
+  WEFT_HETZNER_API_URL: "http://127.0.0.1:4702", WEFT_DIGITALOCEAN_API_URL: "http://127.0.0.1:4702", WEFT_VULTR_API_URL: "http://127.0.0.1:4702", WEFT_VERCEL_API_URL: "http://127.0.0.1:4703",
+};
+// Only what each control plane is given: none of the stack's own settings.
+const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^WEFT_(?!E2E)/.test(k)));
+const program = `${TREE}/target/debug/weft-control-plane`;
+const started = [];
+async function control(name, env) {
+  const out = fs.openSync(`${E}/walk/cp-${name}.log`, "w");
+  const child = spawn(program, [], { cwd: E, env: { ...clean, ...settings, ...env }, stdio: ["ignore", out, out] });
+  fs.writeFileSync(`${E}/walk/pids/cp-${name}`, String(child.pid));
+  started.push(child);
+  await until(`the ${name} control plane to answer`, async () => (await ask(`${AT}/healthz`)).status === 200, { timeout: 20_000, every: 100 });
+  return async () => {
+    child.kill();
+    await until("it to stop", async () => child.exitCode !== null || child.signalCode !== null, { timeout: 20_000, every: 100 });
+  };
+}
+process.on("exit", () => started.forEach((c) => c.kill()));
+const op = (args, options = {}) => weft(args, { token, api: AT, ...options });
+const refuses = async (env, words) => {
+  const ran = await run(program, [], { cwd: E, env: { ...Object.fromEntries(Object.keys(process.env).filter((k) => /^WEFT_(?!E2E)/.test(k)).map((k) => [k, ""])), ...settings, ...env }, shown: `weft-control-plane (${Object.entries(env).map(([k, v]) => `${k}=${v}`).join(" ")})`, timeout: 8000 });
+  equal(ran.code, 1, `starting with ${JSON.stringify(env)}`);
+  includes(ran.all, words);
+};
+
+await step("a control plane given a setting it cannot use says which and does not start", async () => {
+  await refuses({ WEFT_API_LIMIT: "ten/60" }, "WEFT_API_LIMIT");
+  await refuses({ WEFT_TOKEN: "short" }, "WEFT_TOKEN");
+  await refuses({ WEFT_LISTEN: "somewhere" }, "WEFT_LISTEN");
+  await refuses({ WEFT_DATABASE_URL: "mysql://127.0.0.1/weft" }, "postgres");
+  await refuses({ WEFT_PUBLIC_URL: "weft.example.com" }, "WEFT_PUBLIC_URL");
+});
+
+let stop = () => {};
+await step("closed to sign-up, someone nobody added is told so, and one the operator adds is let in", async () => {
+  stop = await control("strict", { WEFT_API_LIMIT: "5/60", WEFT_TEAM_API_LIMIT: "8/60", WEFT_SERVER_API_LIMIT: "30/60" });
+  const stranger = new Person("li-ann");
+  await quietly(() => stranger.through(`${AT}/v1/auth/github?next=%2F`));
+  const me = () => stranger.open(`${AT}/v1/me`, { follow: false });
+  equal((await me()).status, 403, "someone on no team");
+  await op("members add li-ann", { code: 0 });
+  equal((await me()).status, 200, "once added");
+});
+await step("each token is held to its rate and told when to come back, a team's together to theirs, the operator never", async () => {
+  await op("projects create slow --repo acme/slow", { code: 0 });
+  const made = async (name) => (await op(["--json", "tokens", "create", "--name", name, "--project", "slow"], { code: 0 })).json().token;
+  const [claude, codex] = [await made("claude"), await made("codex")];
+  const asks = async (who, times) => {
+    const codes = [];
+    for (let i = 0; i < times; i += 1) codes.push((await quietly(() => op("deployments list slow", { token: who }))).code);
+    return codes;
+  };
+  equal(await asks(claude, 5), [0, 0, 0, 0, 0], "claude's first five");
+  const sixth = await op("deployments list slow", { token: claude, as: "claude", code: 9 });
+  includes(sixth.all, /try again in/);
+  const raw = await api("GET", "/v1/projects/slow", { base: AT, token: claude, who: "claude" });
+  equal(raw.status, 429, "the sixth call");
+  check(Number(raw.headers["retry-after"]) > 0, "no Retry-After");
+  const theirs = await asks(codex, 5);
+  write(`codex, beside claude: exits ${theirs.join(" ")}`);
+  check(theirs.includes(9), "the team's agents together were not held to the team's rate");
+  equal([...new Set(await asks(token, 20))], [0], "the operator's twenty");
+});
+await step("a control plane on the internet does not reach into its own network for a bucket or a server", async () => {
+  for (const endpoint of ["http://127.0.0.1:5056", "http://169.254.169.254", "http://10.0.0.8:9000", "http://[::1]:5056"]) {
+    const said = await op(["storage", "connect", "--endpoint", endpoint, "--region", "us-east-1", "--bucket", "walk-weft", "--access-key-id", "x"], { stdin: "x\n", code: 3 });
+    includes(said.all, /not at a public address|is not an S3 endpoint/);
+  }
+  const made = await op("--json servers connect 127.0.0.1 --user root");
+  write(`connecting 127.0.0.1 ended ${made.code}`);
+  if (made.code === 0) {
+    const id = made.json().id ?? made.json().server?.id;
+    const tried = await op(["servers", "install", id]);
+    check(tried.code !== 0, "it installed over SSH on this machine");
+    includes(tried.all, /public address/i);
+  }
+});
+await stop();
+
+const pay = new Person("li-pay");
+await step("open to sign-up with rules, a GitHub account made today gets no team of its own; one of 2011 does", async () => {
+  const secret = `whsec_${crypto.randomBytes(16).toString("hex")}`;
+  const stripe = spawn("node", [`${TREE}/tools/e2e/stripe.mjs`, "4706", `${AT}/v1/webhooks/stripe`], { env: { ...clean, STRIPE_WEBHOOK_SECRET: secret }, stdio: "ignore" });
+  started.push(stripe);
+  fs.writeFileSync(`${E}/walk/pids/stripe`, String(stripe.pid));
+  await until("Stripe's stand-in", async () => (await ask(`${STRIPE}/`)).status > 0, { timeout: 10_000, every: 100 });
+  stop = await control("hosted", {
+    WEFT_OPEN_SIGN_UP: "1", WEFT_SIGN_UP_MIN_ACCOUNT_DAYS: "30", WEFT_PROJECTS_PER_DAY: "2", WEFT_SERVERS_PER_DAY: "1",
+    WEFT_STRIPE_SECRET_KEY: "sk_test_stand_in", WEFT_STRIPE_WEBHOOK_SECRET: secret, WEFT_STRIPE_PRICE: "price_weft_plan", WEFT_STRIPE_API: STRIPE,
+  });
+  const fresh = new Person("li-new");
+  await quietly(() => fresh.through(`${AT}/v1/auth/github?next=%2F`));
+  const refused = await fresh.open(`${AT}/v1/me`, { follow: false });
+  equal(refused.status, 403, "an account an hour old");
+  includes(refused.text, /30 days/);
+  await quietly(() => pay.through(`${AT}/v1/auth/github?next=%2F`));
+  equal((await pay.open(`${AT}/v1/me`, { follow: false })).status, 200, "an account of 2011");
+});
+const call = (method, at, body) => pay.open(`${AT}${at}`, { method, follow: false, ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { "content-type": "application/json" } }) });
+await step("a team adds as many projects and servers in a day as it may, a refused name costing nothing", async () => {
+  const add = (name) => call("POST", "/v1/projects", { name, repo: `acme/${name}` });
+  equal((await add("one")).status, 201, "the first project");
+  equal((await add("one")).status, 409, "the same name");
+  equal((await add("two")).status, 201, "the second");
+  const third = await add("three");
+  equal(third.status, 429, "the third");
+  includes(third.text, "2 projects in the last 24 hours");
+  const first = await call("POST", "/v1/servers", { host: "203.0.113.10", user: "deploy" });
+  equal(first.status, 201, "the first server");
+  equal((await call("POST", "/v1/servers", { host: "203.0.113.11", user: "deploy" })).status, 429, "the second");
+});
+await step("the hosted plan: a link to pay at, the plan on, a failed card, a cancelled plan and what waits for it", async () => {
+  const plan = () => call("GET", "/v1/billing");
+  equal((await plan()).status, 200, "the plan before");
+  const link = (await call("POST", "/v1/billing/checkout", {})).json().url;
+  check(link?.startsWith(`${STRIPE}/c/pay/`), `the link is ${link}`);
+  await pay.open(link, { method: "POST", follow: false });
+  await until("the plan to be on", async () => /"(active|on)"/.test((await plan()).text), { timeout: 20_000 });
+  await plan();
+  const portal = (await call("POST", "/v1/billing/portal", {})).json().url;
+  includes((await pay.open(portal)).text, "Your plan");
+  const press = (what) => pay.open(`${portal}/${what}`, { method: "POST", follow: false });
+  await press("fail");
+  await until("the failed payment to show", async () => /past_due/.test((await plan()).text), { timeout: 20_000 });
+  await plan();
+  await press("cancel");
+  await until("the plan to lapse", async () => /lapsed|canceled/.test((await plan()).text), { timeout: 20_000 });
+  await plan();
+  equal((await call("POST", "/v1/projects/one/deployments", {})).status, 402, "a deploy with the plan lapsed");
+  await call("GET", "/v1/referrals");
+});
+await step("a webhook Stripe did not sign changes nothing", async () => {
+  const forged = await ask(`${AT}/v1/webhooks/stripe`, { method: "POST", who: "not Stripe", body: '{"id":"evt_1","type":"customer.subscription.updated"}', headers: { "content-type": "application/json", "stripe-signature": `t=${Math.floor(Date.now() / 1000)},v1=${"0".repeat(64)}` } });
+  equal(forged.status, 400, "a forged webhook");
+});
+await stop();
+
+done();

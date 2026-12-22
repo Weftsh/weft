@@ -1,0 +1,186 @@
+// People and servers of their own: someone signing in without a window (redirects followed, forms sent, cookies kept,
+// as a browser would), the CLI signed in as them with `weft login`, and a server of their team's, its agent and router
+// started from its install script's key.
+import fs from "node:fs";
+import http from "node:http";
+import { spawn } from "node:child_process";
+import { ask, check, CP, E, Failed, quietly, run, SCRATCH, sleep, TREE, until, W, weft, write } from "./lib.mjs";
+
+const GITHUB = "http://127.0.0.1:4701";
+/** The fields of the first form on a page, as a browser would send them. */
+export function form(html) {
+  const text = /<form[\s\S]*?<\/form>/.exec(html)?.[0] ?? "";
+  const attr = (tag, name) => new RegExp(`${name}="([^"]*)"`).exec(tag)?.[1]?.replace(/&#(\d+);/g, (_, n) => String.fromCharCode(n)).replaceAll("&amp;", "&").replaceAll("&quot;", '"');
+  const fields = {};
+  for (const [tag] of text.matchAll(/<input[^>]*>/g)) if (attr(tag, "name")) fields[attr(tag, "name")] = attr(tag, "value") ?? "";
+  return { action: attr(text, "action"), method: (attr(text, "method") ?? "get").toUpperCase(), fields, found: Boolean(text) };
+}
+export class Person {
+  constructor(login) {
+    this.login = login;
+    this.jar = {};
+  }
+  #cookies(host) {
+    return Object.entries(this.jar[host] ?? {}).map(([k, v]) => `${k}=${v}`).join("; ");
+  }
+  /** One request with their cookies; redirects are followed unless `follow` is false. */
+  async open(url, { method = "GET", body, headers = {}, follow = true, ...rest } = {}) {
+    for (let hops = 0; hops < 12; hops += 1) {
+      const at = new URL(url);
+      const cookie = this.#cookies(at.host);
+      const answer = await ask(url, {
+        method,
+        body,
+        who: this.login,
+        headers: { ...(cookie ? { cookie } : {}), ...(method === "GET" ? {} : { origin: at.origin }), ...headers },
+        ...rest,
+      });
+      for (const set of [answer.headers["set-cookie"] ?? []].flat()) {
+        const [pair, ...attrs] = set.split(";").map((p) => p.trim());
+        const [name, ...value] = pair.split("=");
+        const gone = attrs.some((a) => /^max-age=0$/i.test(a)) || !value.join("=");
+        (this.jar[at.host] ??= {})[name] = value.join("=");
+        if (gone) delete this.jar[at.host][name];
+      }
+      if (!follow || ![301, 302, 303, 307, 308].includes(answer.status)) return Object.assign(answer, { url });
+      url = new URL(answer.headers.location, url).href;
+      if (answer.status === 303 || answer.status === 302) [method, body] = ["GET", undefined];
+      headers = {};
+    }
+    throw new Failed(`${this.login} was sent on more than twelve times, last to ${url}`);
+  }
+  /** Signs in through the GitHub stand-in wherever `url` leads there, and comes back. */
+  async through(url, options = {}) {
+    const page = await this.open(url, options);
+    if (!page.url.startsWith(`${GITHUB}/login/oauth/authorize`)) return page;
+    const { fields } = form(page.text);
+    return this.open(`${GITHUB}/login/oauth/approve?${new URLSearchParams({ ...fields, login: this.login })}`);
+  }
+  signIn = () => quietly(() => this.through(`${CP}/v1/auth/github?next=%2F`));
+  /** A call of the dashboard's: with their session, from the control plane's own pages. */
+  api(method, at, body, options = {}) {
+    return this.open(`${CP}${at}`, { method, follow: false, ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { "content-type": "application/json", ...options.headers } }), ...options });
+  }
+  /** `weft login` on their machine, confirmed in their browser; answers their token and how the CLI ended. */
+  async login_() {
+    const config = `${SCRATCH}/config-${this.login}`;
+    fs.rmSync(config, { recursive: true, force: true });
+    const child = spawn(W, ["login", "--no-browser"], { env: { ...process.env, WEFT_API_URL: CP, WEFT_CONFIG_DIR: config, WEFT_TOKEN: "" } });
+    let out = "";
+    child.stdout.on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (out += d));
+    const ended = new Promise((yes) => child.on("close", yes));
+    try {
+      const url = await until("the CLI to say where to sign in", async () => /http:\S+\/v1\/auth\/cli\S+/.exec(out)?.[0], { timeout: 15_000, every: 100 });
+      const page = await quietly(() => this.through(url));
+      const { action, fields, found } = form(page.text);
+      check(found && action === "/v1/auth/cli", `no "Sign the CLI in" on ${page.url}: ${page.text.slice(0, 300)}`);
+      const back = await quietly(() => this.open(`${CP}${action}`, { method: "POST", body: new URLSearchParams(fields).toString(), headers: { "content-type": "application/x-www-form-urlencoded" } }));
+      const code = await ended;
+      const kept = `${config}/credentials.json`;
+      const token = fs.existsSync(kept) ? Object.values(JSON.parse(fs.readFileSync(kept, "utf8")).tokens)[0] : undefined;
+      return { code, out: out.trim(), page: back.text, token, config };
+    } finally {
+      child.kill();
+    }
+  }
+}
+/** Someone on a team of their own (the control plane is open to sign-up), with a token `weft login` gave them. */
+export async function newcomer(login) {
+  const person = new Person(login);
+  const signed = await person.login_();
+  check(signed.token, `${login} has no token: ${signed.out}`);
+  person.token = signed.token;
+  person.weft = (args, options = {}) => weft(args, { token: person.token, as: login, ...options });
+  return person;
+}
+
+/** A program of a server's, started as systemd would, its output in the stack's folder. */
+function start(program, env, log) {
+  const out = fs.openSync(`${E}/${log}`, "a");
+  const child = spawn("sh", ["-c", `umask 022; exec "${TREE}/target/debug/${program}"`], { cwd: E, env: { ...process.env, ...env }, detached: true, stdio: ["ignore", out, out] });
+  child.unref();
+  fs.writeFileSync(`${E}/walk/pids/${log}`, String(child.pid));
+  return child;
+}
+const gone = (child) => child.exitCode !== null || child.signalCode !== null;
+export class Server {
+  constructor({ id, key, name, address, memory = 8192, acme }) {
+    Object.assign(this, { id, key, name, address, memory, acme, data: `${E}/data-${name}` });
+    fs.mkdirSync(this.data, { recursive: true });
+    fs.chmodSync(this.data, 0o711);
+  }
+  agent(key = this.key) {
+    this.key = key;
+    this.running = start("weft-agent", {
+      WEFT_CONTROL_PLANE: CP, WEFT_SERVER_ID: this.id, WEFT_AGENT_TOKEN: key, WEFT_DATA_DIR: this.data, WEFT_GIT_BASE: GITHUB,
+      WEFT_MEMORY_MB: String(this.memory), WEFT_SCREENSHOT_IMAGE: "localhost/weft-try-cft:158", WEFT_ROUTER_URL: `http://${this.address}:8080`, WEFT_PUBLIC_ADDRESS: this.address, WEFT_TOKEN: "",
+    }, `agent-${this.name}.log`);
+    return this;
+  }
+  router() {
+    this.routing = start("weft-router", {
+      WEFT_DATA_DIR: this.data, WEFT_ROUTER_LISTEN: `${this.address}:8080`, WEFT_ROUTER_TLS_LISTEN: `${this.address}:8443`, WEFT_ROUTER_SCHEME: this.acme ? "https" : "http",
+      WEFT_ACME_DIRECTORY: this.acme ?? "http://127.0.0.1:9/directory", ...(this.acme ? { WEFT_ACME_ROOT: `${E}/ca/ca.pem` } : {}), WEFT_TRUSTED_PROXIES: "127.0.0.9/32", WEFT_TOKEN: "",
+    }, `router-${this.name}.log`);
+    return this;
+  }
+  async stop(which = ["running", "routing"], signal = "SIGTERM") {
+    for (const one of which) {
+      const child = this[one];
+      if (!child || gone(child)) continue;
+      child.kill(signal);
+      await until(`${this.name}'s ${one === "running" ? "agent" : "router"} to stop`, async () => gone(child), { timeout: 60_000, every: 100 });
+    }
+  }
+  /** Gone at once, as when the machine is: its agent, its router and its apps' containers. */
+  async die() {
+    await this.stop(["running", "routing"], "SIGKILL");
+    const state = `${this.data}/containers/state`;
+    const ids = (await quietly(() => run("runc", ["--root", state, "list", "-q"]))).out.split("\n").filter(Boolean);
+    for (const id of ids) await quietly(() => run("runc", ["--root", state, "delete", "--force", id]));
+  }
+  /** The key the agent holds now: its own, once it has traded the install's for one. */
+  held = () => fs.readFileSync(`${this.data}/server-key`, "utf8").trim();
+  /** A visitor of this server's. */
+  visit = (host, at = "/", options = {}) => ask(`http://${host}${at}`, { to: `${this.address}:8080`, ...options });
+}
+/** A certificate for `host` from the stack's throwaway authority, where a router keeps those the ACME client got it. */
+async function certify(data, host) {
+  const at = `${SCRATCH}/cert-${host}`;
+  fs.mkdirSync(at, { recursive: true });
+  fs.writeFileSync(`${at}/ext`, `subjectAltName=DNS:${host}\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n`);
+  const openssl = (...args) => quietly(() => run("openssl", args, { cwd: at }));
+  await openssl("req", "-new", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-subj", `/CN=${host}`, "-keyout", "key.pem", "-out", "req.pem");
+  await openssl("x509", "-req", "-in", "req.pem", "-CA", `${E}/ca/ca.pem`, "-CAkey", `${E}/ca/ca.key`, "-CAcreateserial", "-days", "30", "-extfile", "ext", "-out", "cert.pem");
+  const read = (name) => fs.readFileSync(`${at}/${name}`, "utf8");
+  fs.mkdirSync(`${data}/certs`, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(`${data}/certs/${host}.json`, JSON.stringify({ chain_pem: read("cert.pem"), key_pem: read("key.pem"), not_after: Date.now() + 29 * 86_400_000 }), { mode: 0o600 });
+}
+/** An install script in short: how long it is, and the lines that hold what was made for this server. */
+export const settings = (script) => `a script of ${script.split("\n").length > 100 ? "over a hundred" : script.split("\n").length} lines that sets\n${script.split("\n").filter((l) => /^\s*(export )?WEFT_[A-Z_]+=/.test(l)).slice(0, 14).join("\n")}`;
+/** The key in a server's install script, made for the install, and the script. */
+export async function installKey(person, id) {
+  const script = await person.weft(["servers", "install-script", id], { code: 0, short: settings });
+  const key = /^\s*WEFT_AGENT_TOKEN=['"]?([^\s'"$]{20,})/m.exec(script.out)?.[1];
+  check(key, "no key of its own in the install script");
+  return { key, script: script.out };
+}
+/** Connects a server for `person` and starts its agent and router from its install script's key. */
+export async function server(person, { name, address, memory, acme, certified = [] }) {
+  const connected = await person.weft(["--json", "servers", "connect", address, "--user", "deploy", "--port", "2222"], { code: 0 });
+  const said = connected.json();
+  const id = said.id ?? said.server?.id;
+  check(id, `no id in ${connected.out.slice(0, 300)}`);
+  const { key, script } = await installKey(person, id);
+  const made = new Server({ id, key, name, address, memory, acme });
+  for (const host of certified) await certify(made.data, host);
+  made.agent().router();
+  made.script = script;
+  await until(`${name} to call in`, async () => {
+    const list = (await person.weft(["--json", "servers", "list"], { code: 0 })).json();
+    return (list.servers ?? list).find((s) => s.id === id && (s.online ?? s.status === "online"));
+  }, { timeout: 30_000 });
+  return made;
+}
+export { http, sleep, write };

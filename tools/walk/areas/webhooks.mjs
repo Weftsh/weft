@@ -1,0 +1,182 @@
+// Outbound webhooks (decision 0209): an address of a team's that Weft tells of its deploys and servers, from the CLI,
+// from an agent over MCP and from the Team page's Webhooks tab. Its secret is shown once, and nobody outside the team
+// sees or changes it.
+import { api, area, check, deploy, done, equal, includes, lacks, notHere, put, commit, push, repo, step, until, write } from "../lib.mjs";
+import { close, person, settled, shot, sideways, signIn, words } from "../browser.mjs";
+import { removing, reveal } from "../forms.mjs";
+import { agentWith } from "../over-mcp.mjs";
+import { newcomer, server } from "../team.mjs";
+
+area("webhooks", "Webhooks of a team's own: named, shown once, tested, delivered, rotated, removed");
+// A delivery is tried within half a minute of being due, so an answer to one takes that long.
+const OUTBOX = 50_000;
+/** Named by its address, whose name this machine alone knows, for 127.0.0.1 (own-view.sh). */
+const INSIDE = "https://inside.walk.example:9443/hook";
+let [ann, machine, first] = [];
+const secrets = [];
+/** A secret as it was shown, kept to be looked for where it must not be. */
+const shown = (text) => {
+  const [secret, ...more] = [...text.matchAll(/whsec_[A-Za-z0-9+/=]+/g)].map((m) => m[0]);
+  check(secret && !more.some((m) => m !== secret), `it shows ${secret ? "two secrets" : "no secret"}`);
+  secrets.push(secret);
+  return secret;
+};
+const never = (text, where) => secrets.forEach((secret) => lacks(text, secret.slice(6), where));
+const deliveries = async (id, options = {}) => (await ann.weft(["--json", "webhooks", "deliveries", id], { code: 0, ...options })).json();
+/** What a list of deliveries comes to: how many of each event there are, whatever their order and tries. */
+const events = (list) => [...new Set(list.map((d) => d.event))].sort();
+
+await step("an address is named with the events it is told of, and its secret is shown then and never again", async () => {
+  ann = await newcomer("wh-ann");
+  await ann.weft("webhooks", { code: 0 });
+  const made = await ann.weft(["webhooks", "create", "--url", INSIDE, "--event", "deploy.started", "--event", "deploy.succeeded", "--event", "deploy.failed", "--event", "server.offline"], { code: 0 });
+  first = /whook_\w+/.exec(made.out)[0];
+  shown(made.out);
+  never((await ann.weft("webhooks", { code: 0 })).all, "the list");
+  never((await ann.weft(["--json", "webhooks", "show", first], { code: 0 })).all, "the webhook, shown");
+  never((await api("GET", "/v1/activity", { token: ann.token, who: "wh-ann", short: () => "the activity log" })).text, "the activity log");
+});
+await step("an address inside a server's own network, over plain HTTP or with a password in it is refused, as is an event there is not", async () => {
+  for (const url of ["http://hooks.walk.example/weft", "https://127.0.0.1/hook", "https://10.0.0.8/hook", "https://169.254.169.254/latest/meta-data/", "https://[::1]/hook", "https://[::ffff:127.0.0.1]/hook", "https://someone:word@hooks.walk.example/weft"]) {
+    const ran = await ann.weft(["webhooks", "create", "--url", url, "--event", "deploy.failed"]);
+    check(ran.code !== 0, `${url} was taken`);
+  }
+  await ann.weft(["webhooks", "create", "--url", "https://hooks.walk.example/weft", "--event", "deploy.sneezed"], { code: 3 });
+  await ann.weft(["webhooks", "create", "--url", "https://hooks.walk.example/weft"], { code: 2 });
+  equal((await ann.weft("--json webhooks", { code: 0 })).json().length, 1, "webhooks");
+});
+await step("a test is queued and tried, and a name that leads inside a network is never called", async () => {
+  await ann.weft(["webhooks", "test", first], { code: 0 });
+  await ann.weft(["webhooks", "test", first, "--event", "server.offline"], { code: 0 });
+  await ann.weft(["webhooks", "test", first, "--event", "deploy.sneezed"], { code: 3 });
+  const tried = await until("both to be tried", async () => { const list = await deliveries(first); return list.length === 2 && list.every((d) => d.tries > 0) && list; }, { timeout: OUTBOX, every: 1500 });
+  for (const one of tried) includes(one.last_error ?? "", "private", `why ${one.event} was not delivered`);
+  await ann.weft(["webhooks", "deliveries", first], { code: 0 });
+});
+await step("a delivery reaches an address on the internet, signed with the secret", async () => {
+  notHere("the control plane posts to public addresses alone, with no setting that lets it post to this machine, which has none; crates/adapters/fetch/src/webhooks_tests.rs holds it");
+});
+await step("a deploy that starts, one that succeeds and one that fails are each told of", async () => {
+  machine = await server(ann, { name: "k", address: "127.0.0.11" });
+  const work = await repo("hooked", { "index.html": "<h1>hooked</h1>\n" });
+  await ann.weft("projects create hooked --repo acme/hooked", { code: 0 });
+  const mine = { token: ann.token, as: "wh-ann" };
+  const second = /whook_\w+/.exec((await ann.weft(["webhooks", "create", "--url", "https://hooks.walk.example/deploys", "--event", "deploy.started", "--event", "deploy.succeeded", "--event", "deploy.failed"], { code: 0 })).out)[0];
+  await deploy("hooked", [], mine);
+  equal(events(await deliveries(second)), ["deploy.started", "deploy.succeeded"], "what it is told of a deploy that succeeds");
+  put(work, { "package.json": { name: "hooked", scripts: { build: "exit 3" } } });
+  await commit(work, "A build that fails");
+  await push(work, "hooked");
+  await deploy("hooked", [], { ...mine, status: "failed" });
+  equal(events(await deliveries(second)), ["deploy.failed", "deploy.started", "deploy.succeeded"], "what it is told once one fails");
+  await ann.weft(["webhooks", "delete", second], { code: 0 });
+}, { timeout: 200_000 });
+await step("turned off it is told of nothing, and its address and events are changed with its secret kept", async () => {
+  const before = (await deliveries(first)).length;
+  await ann.weft(["webhooks", "update", first, "--enabled", "off"], { code: 0 });
+  await deploy("hooked", [], { token: ann.token, as: "wh-ann", status: "failed" });
+  equal((await deliveries(first)).length, before, "deliveries while it is off");
+  never((await ann.weft(["webhooks", "update", first, "--enabled", "on", "--url", "https://hooks.walk.example/moved", "--event", "server.offline"], { code: 0 })).all, "what a change answers");
+  await ann.weft(["webhooks", "update", first, "--url", "https://192.168.4.4/hook"], { code: 3 });
+  await ann.weft(["webhooks", "show", first], { code: 0 });
+});
+await step("its secret is changed for another, shown once", async () => {
+  const [old, now] = [secrets.at(-1), shown((await ann.weft(["webhooks", "rotate", first], { code: 0 })).out)];
+  check(old !== now, "the secret it answers is the one before");
+  never((await ann.weft("webhooks", { code: 0 })).all, "the list");
+});
+await step("someone of another team sees none of it and changes none of it, and an agent held to a project cannot name one", async () => {
+  const bob = await newcomer("wh-bob");
+  equal((await bob.weft("--json webhooks", { code: 0 })).json(), [], "bob's webhooks");
+  for (const args of [["show"], ["deliveries"], ["test"], ["rotate"], ["update", "--enabled", "off"]]) {
+    const [what, ...more] = args;
+    await bob.weft(["webhooks", what, first, ...more], { code: 5 });
+  }
+  await bob.weft(["webhooks", "delete", first]);
+  const kept = (await ann.weft("--json webhooks", { code: 0 })).json();
+  equal(kept.map((h) => [h.id === first, h.enabled]), [[true, true]], "ann's webhook, after bob");
+  const { token } = (await ann.weft("--json tokens create --name wh-agent --project hooked", { code: 0 })).json();
+  for (const args of [["webhooks"], ["webhooks", "create", "--url", "https://hooks.walk.example/agent", "--event", "deploy.failed"], ["webhooks", "rotate", first]]) {
+    const ran = await ann.weft(args, { token, as: "wh-agent" });
+    check(ran.code === 4, `an agent held to one project: exit ${ran.code}, not 4`);
+  }
+});
+await step("an agent signed in as its person does all of it over MCP", async () => {
+  const agent = await agentWith(ann.token);
+  try {
+    const made = await agent.call("create_webhook", { url: INSIDE, events: "deploy.succeeded, server.offline" });
+    equal(made.error, false, "create_webhook is an error");
+    shown(made.text);
+    const { id } = made.json();
+    never((await agent.call("list_webhooks")).text, "list_webhooks");
+    never((await agent.call("get_webhook", { id })).text, "get_webhook");
+    equal((await agent.call("test_webhook", { id })).json().event, "deploy.succeeded", "the event a test sends");
+    await until("it to be tried", async () => (await deliveries(id)).some((d) => d.tries > 0), { timeout: OUTBOX, every: 1500 });
+    includes((await agent.call("list_webhook_deliveries", { id })).text, "private");
+    equal((await agent.call("update_webhook", { id, enabled: "off" })).json().enabled, false, "enabled");
+    shown((await agent.call("rotate_webhook_secret", { id })).text);
+    equal((await agent.call("delete_webhook", { id })).json().deleted, true, "deleted");
+    equal((await agent.call("get_webhook", { id })).error, true, "get_webhook of one removed is an error");
+    equal((await agent.call("create_webhook", { url: "https://127.0.0.1/hook", events: "deploy.failed" })).error, true, "create_webhook of an address inside is an error");
+  } finally {
+    agent.stop();
+  }
+});
+await step("on the Team page one is added, its secret shown once, tested, turned off, rotated and removed", async () => {
+  const url = "https://inside.walk.example:9443/from-the-page";
+  const page = await person();
+  await signIn(page, "wh-ann");
+  const open = async () => { await page.goto(`${new URL(page.url()).origin}/team/?tab=webhooks`); await settled(page); };
+  await open();
+  await reveal(page, "Add an endpoint");
+  const form = page.getByRole("form", { name: "Add a webhook" });
+  await form.getByLabel("URL").fill(url);
+  await form.getByRole("checkbox", { name: "deploy.failed" }).click();
+  await form.getByRole("button", { name: "Add endpoint" }).click();
+  const once = page.getByRole("status").filter({ hasText: "whsec_" });
+  await once.waitFor();
+  shown(await once.innerText());
+  await settled(page);
+  write(`(browser) it says: ${(await once.innerText()).replace(/\s+/g, " ")}`);
+  await shot(page, "webhooks-secret-shown-once");
+  const row = page.getByRole("list", { name: "Webhooks" }).getByRole("listitem").filter({ hasText: url }).first();
+  await page.getByRole("button", { name: `Test ${url}` }).click();
+  await row.getByText("Queued a").waitFor();
+  await row.getByRole("list", { name: "Deliveries" }).waitFor();
+  await page.getByRole("button", { name: `Turn off ${url}` }).click();
+  await page.getByRole("button", { name: `Turn on ${url}` }).waitFor();
+  await open();
+  never(await words(page), "the page, read again");
+  await page.getByRole("button", { name: `Show deliveries for ${url}` }).click();
+  await row.getByRole("list", { name: "Deliveries" }).waitFor();
+  await settled(page);
+  await shot(page, "webhooks-1280");
+  await page.setViewportSize({ width: 375, height: 800 });
+  await settled(page);
+  equal(await sideways(page), 0, "pixels it scrolls sideways at 375");
+  await shot(page, "webhooks-375");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await removing(page, "Rotate", url, "Rotate secret");
+  await once.waitFor();
+  shown(await once.innerText());
+  await removing(page, "Remove", url, "Remove endpoint");
+  await page.getByText(`Removed ${url}.`).waitFor();
+  equal((await ann.weft("--json webhooks", { code: 0 })).json().map((h) => h.id), [first], "webhooks left");
+  equal(page.met, [], "what went wrong in the browser");
+  await page.context().close();
+}, { timeout: 120_000 });
+await step("a server that goes offline is told of", async () => {
+  const before = (await deliveries(first)).length;
+  await machine.die();
+  const told = await until("server.offline to be queued", async () => { const list = await deliveries(first); return list.length > before && list; }, { timeout: 200_000, every: 3000 });
+  equal(told[0].event, "server.offline", "the newest delivery");
+}, { timeout: 220_000 });
+await step("removed, it is gone, and removing it again changes nothing", async () => {
+  await ann.weft(["webhooks", "delete", first], { code: 0 });
+  await ann.weft(["webhooks", "delete", first], { code: 0 });
+  await ann.weft(["webhooks", "deliveries", first], { code: 5 });
+  await ann.weft("webhooks", { code: 0 });
+});
+await close();
+await machine?.die();
+done();

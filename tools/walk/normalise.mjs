@@ -1,0 +1,70 @@
+// What differs between two runs of the same code, and what is secret, each put as the kind of thing it is: `<token>`,
+// `<time>`, `<commit>`. A recording holds nothing else in their place (normalise.test.mjs tries every secret Weft makes).
+const RULES = [
+  [/\u001b\[[0-9;]*m/g, ""],
+  // What is known by its own name, before what is known by its shape alone: a key's letters may hold any shape.
+  [/\bsha256[:-][A-Za-z0-9+/=]{40,}/g, "sha256:<hash>"],
+  [/\bwbt_[A-Za-z0-9]{12,}/g, "wbt_<token>"],
+  [/\b(w(?:ak|se|sa|mc)\d)\.[A-Za-z0-9_.-]{12,}/g, "$1.<key>"],
+  [/\bwhsec_[A-Za-z0-9+/=]{8,}/g, "whsec_<secret>"],
+  [/\b((?:__Host-)?weft_[a-z_]+)=(?!<)[^;\s"',]+/g, "$1=<value>"],
+  [/\bU2FsdGVkX1[A-Za-z0-9+/=]+(?:\s+[A-Za-z0-9+/=]{20,})*/g, "<sealed>"],
+  [/weft-verify=[0-9a-f]+/g, "weft-verify=<value>"],
+  [/\bgh[os]_[A-Za-z0-9]{20,}/g, "gh_<token>"],
+  [/ssh-ed25519 [A-Za-z0-9+/=]+/g, "ssh-ed25519 <key>"],
+  [/SHA256:[A-Za-z0-9+/=]{20,}/g, "SHA256:<fingerprint>"],
+  [/-----BEGIN ([A-Z ]+)-----[\s\S]*?-----END \1-----/g, "<pem $1>"],
+  [/([?&](?:grant|link|token|state|code|code_challenge|code_verifier|X-Amz-[A-Za-z-]+|sig|nonce)=)[^&\s"'<>)]+/g, "$1<value>"],
+  [/\beyJ[A-Za-z0-9_-]{10,}(\.[A-Za-z0-9_-]+){0,2}/g, "<jwt>"],
+  // Hashes, before a time is looked for: one may end in what reads as one (`...5s=`).
+  [/\b[0-9a-f]{40,64}\b/g, "<hash>"],
+  // Ids: a prefix, then what is made up for each.
+  [/\b(dep|rev|prj|job|bgj|srv|run|shl|byp|tok|bpt|up|upl|upd|req|net|usr|ses|evt|mov|rpt|rep|acc|cld|del|crn|img|abr|abuse|key|team|ins|msg|wmc|req|ntw|dom|cert|fbk|fb|pat|agt|atk|apt|whook)_(?!default|a\b|b\b|c\b|browser|dev)(?:[a-z0-9]{16}|(?=[a-z0-9]*\d)[a-z0-9]{8,})\b/g, "$1_<id>"],
+  [/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/g, "<uuid>"],
+  // Times.
+  [/\b\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d+)?)?( ?UTC|Z|[+-]\d\d:?\d\d)?/g, "<time>"],
+  [/\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d\d \w{3} \d{4} \d\d:\d\d:\d\d GMT/g, "<time>"],
+  [/\b\d{1,2} (January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4}\b/g, "<date>"],
+  [/\b\d{4}-\d\d-\d\d\b/g, "<date>"],
+  [/\b\d\d:\d\d(:\d\d(\.\d+)?)?( UTC)?\b/g, "<clock>"],
+  [/\b1[789]\d{11}\b/g, "<ms>"],
+  [/\b1[789]\d{8}\b/g, "<s>"],
+  [/\b(less than a minute|a minute|an hour|\d+ (second|minute|hour|day)s?) ago\b/g, "<ago>"],
+  [/\b(just now|moments ago)\b/g, "<ago>"],
+  [/\bin (less than a minute|a minute|\d+ (second|minute|hour)s?)\b/g, "in <a while>"],
+  // Work so far, a span a page counts up, and how long a cookie or an answer's wait still has.
+  [/\b\d+[hm] \d+[ms]\b/g, "<a while>"],
+  [/\b\d+[smhd] ago\b/g, "<ago>"],
+  [/<ago> {2,}/g, "<ago>  "],
+  [/\b(Max-Age=)\d+/g, "$1<n>"],
+  [/\b(retry-after: )\d+/g, "$1<n>"],
+  [/\b\d+(\.\d+)?\s?(ms|µs)\b/g, "<n> ms"],
+  [/\b\d+(\.\d+)?\s?s\b/g, "<n> s"],
+  [/\b\d+(\.\d+)? seconds?\b/g, "<n> seconds"],
+  // The eight characters of a project's id in its free host (decision 0195).
+  [/-[a-z0-9]{8}(?=\.(?:preview\.)?weft\.localhost)/g, "-<scope>"],
+  [/("(?:seq|next)": ?)\d+/g, "$1<n>"],
+  // What an archive packs to, whose bytes hold the time of each file.
+  [/\b(Packed \d+ files?) \([^)]*\)/g, "$1 (<size>)"],
+  // Commits, ports, and the stand-in cloud's addresses, which it hands out in the order it is asked.
+  [/\b203\.0\.113\.\d+ \(\d+\)/g, "203.0.113.<n> (<n>)"],
+  [/\bWaiting on \d+/g, "Waiting on <port>"],
+  [/([?&]port=)\d+/g, "$1<port>"],
+  [/\b(x-amzn-requestid: )\w+/g, "$1<id>"],
+  [/@[0-9a-f]{7,12}\b(?![\w.-])/g, "@<commit>"],
+  [/\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{12,39}\b/g, "<hex>"],
+  [/((?:127\.0\.0\.\d+|localhost|::1\]?):)(?!4700|8080|8443|5353|4790|4701|4708)\d{4,5}\b/g, "$1<port>"],
+];
+const places = [["<tree>", process.env.WALK_TREE], ["<out>", process.env.WALK_OUT]].filter(([, at]) => at);
+const extra = [];
+/** One more thing to normalise, for an area that knows what it made up. */
+export const also = (pattern, by) => extra.push([pattern, by]);
+export function normalise(text) {
+  let said = String(text);
+  for (const [name, at] of places) said = said.replaceAll(at, name);
+  // A person's referral code is ten letters and digits, told apart from a word only by the link that holds it.
+  for (const code of new Set([...said.matchAll(/weft\.sh\/r\/([a-z0-9]{10})\b/g)].map((m) => m[1]))) said = said.replaceAll(code, "<referral code>");
+  for (const [pattern, by] of [...extra, ...RULES]) said = said.replace(pattern, by);
+  return said;
+}
+
