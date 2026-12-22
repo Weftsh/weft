@@ -120,8 +120,8 @@ pub struct AgentHello {
     /// reading, deleting, listing) failed, and none of that kind has been answered since. Absent while it answers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bucket_away: Option<SaidReason>,
-    /// On a claim: why the agent could not take the routing table it was just sent, which it cannot read or cannot
-    /// keep. It asks only to be told of a release, which may be what reads the table: it is given no job.
+    /// On a claim: why the agent could not take the routing table it was just sent, which it cannot read. It asks
+    /// only to be told of a release, which may be what reads the table: it is given no job.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routes_unread: Option<SaidReason>,
 }

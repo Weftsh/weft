@@ -86,8 +86,8 @@ an older release does not know, or one larger than it would read, so stopped eve
 told of only in a claim's answer: the release that reads the table could reach none of the servers that needed it, short of
 installing each again by hand.
 
-- **It asks for a release alone.** An agent that cannot take its table says why in a claim (`routes_unread`), every 20
-  seconds. It is answered with an update or with nothing: no job, as it could put no build live. It is no heartbeat, so the
+- **It asks for a release alone.** An agent that cannot read its table says why in a claim (`routes_unread`), every 20
+  seconds; one that cannot write it down, or whose control plane fails, asks for nothing, as a release would not help. It is answered with an update or with nothing: no job, as it could put no build live. It is no heartbeat, so the
   server reads offline as before, its team is told, nothing new is placed there, and its apps serve on by the last table.
   The control plane logs each one with why.
 - **A release on trial does not ask**, and goes back after five minutes without an answered claim, as above: a release that
