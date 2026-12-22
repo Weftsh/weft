@@ -64,6 +64,8 @@ async fn choose_every_team<S: Stores>(state: &AppState<S>) -> Vec<(TeamId, Resul
 /// The most teams of one cloud whose addresses are seen to at once: each holds one of the connections kept for locks
 /// until its provider answers, and those are few (`weft_adapter_postgres`'s `locks.rs`).
 const TOGETHER: usize = 3;
+// Every cloud is looked at beside the others. However slow all of them are, six locks are left for what people ask.
+const _: () = assert!(TOGETHER * CloudKind::ALL.len() + 6 <= weft_adapter_postgres::MOST_LOCKS as usize);
 
 /// The other half, for the teams whose address is in `cloud`: the provider brought to each record, what that wrote in the
 /// team's activity log, or why it could not be. `TOGETHER` teams at once, so one whose account is slow to answer for

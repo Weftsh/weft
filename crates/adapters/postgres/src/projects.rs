@@ -307,9 +307,9 @@ impl ProjectStore for PgStores {
                 .await
                 .map_err(unavailable)?;
         let Some(mut found) = row.as_ref().map(project).transpose()? else { return Ok(None) };
-        let mut settings = Settings::of(&found);
+        let (had, mut settings) = (Settings::of(&found), Settings::of(&found));
         if change(&mut settings) {
-            crate::projects_fields::keep(&mut tx, id, &settings).await.map_err(unavailable)?;
+            crate::projects_fields::keep(&mut tx, id, &had, &settings).await.map_err(unavailable)?;
             settings.set(&mut found);
         }
         tx.commit().await.map_err(unavailable)?;
