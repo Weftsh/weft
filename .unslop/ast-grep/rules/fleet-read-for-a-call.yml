@@ -1,0 +1,14 @@
+id: fleet-read-for-a-call
+language: Rust
+severity: error
+message: A request handler reads every team's servers to answer one call
+note: |
+  `ServerStore::fleet` is every server Weft knows, whole rows, for the passes that look at them all on a timer. Read for
+  a call, each caller pays for everyone's servers, and the cost of one call grows with every team that signs up. Ask for
+  the one server (`team_of`, `retired`) or one team's (`list`).
+files:
+  - bins/control-plane/src/http/**/*.rs
+ignores:
+  - bins/control-plane/src/http/**/*tests.rs
+rule:
+  pattern: $STORE.fleet($$$ARGS)

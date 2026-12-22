@@ -5,7 +5,7 @@ use axum::extract::{Request, State};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use weft_contracts::ErrorCode;
-use weft_domain::{ServerId, TeamId, Timestamp};
+use weft_domain::{ServerId, TeamId};
 
 use super::agent::unavailable;
 use super::auth::bearer;
@@ -48,8 +48,8 @@ impl AgentCaller {
     ) -> Result<ServerId, Failure> {
         let named = self.as_server(named)?;
         if self.server.is_none() {
-            let everyones = state.servers.fleet(Timestamp::from_millis(0)).await.map_err(unavailable)?;
-            if everyones.iter().any(|record| record.id == named && record.team != self.team) {
+            let owner = state.servers.team_of(&named).await.map_err(unavailable)?;
+            if owner.is_some_and(|team| team != self.team) {
                 let why = format!("{named} is another team's server: this agent cannot act for it");
                 return Err(Failure::new(ErrorCode::Forbidden, why));
             }
