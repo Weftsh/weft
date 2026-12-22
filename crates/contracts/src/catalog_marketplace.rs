@@ -1,6 +1,7 @@
 //! Marketplace operations (decision 0214): browse the catalog, provision Self-Hosted Neon, link projects,
 //! and BYO-S3 backup & restore. Listed in `OPERATIONS`.
 
+use crate::catalog_env::{DRY_RUN, NO_REDEPLOY};
 use crate::effect::Effect;
 use crate::operations::{Guard, Input, Method, Operation};
 
@@ -74,27 +75,29 @@ pub(crate) const DELETE: Operation = Operation {
     mcp_tool: "delete_marketplace_service",
     effect: Effect::OVERWRITES,
     summary: "Delete a marketplace service and its backup config records",
-    inputs: &[SERVICE],
+    inputs: &[SERVICE, DRY_RUN, NO_REDEPLOY],
 };
 
 pub(crate) const LINK: Operation = Operation {
     id: "marketplace.link",
     guard: Guard::Team,
-    method: Method::Post,
-    path: "/v1/marketplace/services/{service}/links",
+    method: Method::Put,
+    path: "/v1/marketplace/services/{service}/links/{project}",
     cli: &["marketplace", "link"],
     mcp_tool: "link_marketplace_service",
     effect: Effect::OVERWRITES,
-    summary: "Link a service to a project and auto-wire its exported env vars (e.g. DATABASE_URL)",
+    summary: "Link a service to a project and auto-wire its exported env vars (e.g. DATABASE_URL), never in place of one the project has",
     inputs: &[
         SERVICE,
         PROJECT,
         Input {
             name: "environment",
-            summary: "production, preview, or both (default both)",
+            summary: "production, preview, or both (default production: a preview would share its data)",
             required: false,
             flag: false,
         },
+        DRY_RUN,
+        NO_REDEPLOY,
     ],
 };
 
@@ -112,10 +115,12 @@ pub(crate) const UNLINK: Operation = Operation {
         PROJECT,
         Input {
             name: "environment",
-            summary: "production, preview, or both (default both)",
+            summary: "production, preview, or both (default wherever it is linked)",
             required: false,
             flag: false,
         },
+        DRY_RUN,
+        NO_REDEPLOY,
     ],
 };
 

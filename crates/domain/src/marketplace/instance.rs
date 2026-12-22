@@ -24,21 +24,20 @@ impl fmt::Debug for ExportedEnv {
     }
 }
 
-/// A project linked to a service: receives the template's exported env vars.
+/// One environment of a project linked to a service: it holds the variables the template exports.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct MarketplaceLink {
     pub project: ProjectId,
     pub target: EnvTarget,
 }
 
-/// One change applied to a service under the store's lock.
+/// One change to where a service stands, applied under the store's lock. Its links change with the variables they write,
+/// in one step of the store's own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ServiceChange {
     Status(ServiceStatus),
     Server { server: ServerId, port: u16 },
     Failed(String),
-    Link(MarketplaceLink),
-    Unlink { project: ProjectId, target: EnvTarget },
 }
 
 /// A team's provisioned marketplace service.
@@ -95,12 +94,6 @@ impl MarketplaceService {
             ServiceChange::Failed(detail) => {
                 self.status = ServiceStatus::Failed;
                 self.detail = Some(detail);
-            }
-            ServiceChange::Link(link) => {
-                self.links.insert(link);
-            }
-            ServiceChange::Unlink { project, target } => {
-                self.links.retain(|link| !(link.project == project && link.target == target));
             }
         }
     }

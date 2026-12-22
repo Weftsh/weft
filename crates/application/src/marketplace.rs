@@ -3,16 +3,11 @@
 use std::collections::BTreeMap;
 
 use weft_domain::marketplace::{
-    BackupRecord, BackupStatus, MarketplaceBackupConfig, MarketplaceLink, MarketplaceName,
-    MarketplaceService, ServiceChange, ServiceStatus, TemplateId, TemplateStatus, catalog_entries,
-    catalog_entry,
+    BackupRecord, BackupStatus, MarketplaceBackupConfig, MarketplaceName, MarketplaceService, ServiceChange,
+    ServiceStatus, TemplateId, TemplateStatus, catalog_entries, catalog_entry,
 };
-use weft_domain::{
-    BackupId, BucketPlace, EnvTarget, ProjectSlug, ServerId, ServiceId, TeamId, check_bucket_keys,
-};
-use weft_ports::{Clock, EnvStore, Ids, MarketplaceStore, ProjectStore, ProjectStoreError, Sealer};
-
-use crate::env_vars::EnvVars;
+use weft_domain::{BackupId, BucketPlace, ProjectSlug, ServerId, ServiceId, TeamId, check_bucket_keys};
+use weft_ports::{Clock, EnvStore, Ids, MarketplaceStore, ProjectStore, Sealer};
 
 #[path = "marketplace_error.rs"]
 mod marketplace_error;
@@ -22,6 +17,7 @@ mod marketplace_types;
 mod marketplace_wiring;
 pub use marketplace_error::MarketplaceError;
 pub use marketplace_types::{CatalogItem, ConfigureBackup, ShownService};
+pub use marketplace_wiring::Rewired;
 
 /// Ports the marketplace use cases need.
 #[derive(Debug)]
@@ -52,11 +48,7 @@ where
 
     pub async fn list(&self, team: &TeamId) -> Result<Vec<ShownService>, MarketplaceError> {
         let services = self.services.of_team(team).await?;
-        let projects = self
-            .projects
-            .list(team)
-            .await
-            .map_err(|e: ProjectStoreError| MarketplaceError::Unavailable(e.to_string()))?;
+        let projects = self.projects.list(team).await.map_err(unavailable)?;
         let backed = self.services.backup_configured_ids(team).await?;
         Ok(services
             .into_iter()
@@ -87,8 +79,7 @@ where
             return Err(MarketplaceError::ComingSoon(template.to_owned()));
         }
         let name = MarketplaceName::parse(name)?;
-        let id = ServiceId::parse(&self.ids.next("svc"))
-            .map_err(|e| MarketplaceError::Unavailable(e.to_string()))?;
+        let id = ServiceId::parse(&self.ids.next("svc")).map_err(unavailable)?;
         let password = self.ids.next("pw").replace('_', "");
         let sealed_password = self.sealer.seal(&password, &password_context(&id));
         let service = MarketplaceService {
@@ -106,73 +97,6 @@ where
         };
         self.services.create(service.clone()).await?;
         self.shown(team, service).await
-    }
-
-    pub async fn delete(&self, team: &TeamId, name: &str) -> Result<bool, MarketplaceError> {
-        let parsed = MarketplaceName::parse(name)?;
-        let Some(service) = self.services.find(team, &parsed).await? else {
-            return Ok(false);
-        };
-        let links = service.links.iter().cloned().collect::<Vec<_>>();
-        if !self.services.delete(team, &parsed).await? {
-            return Ok(false);
-        }
-        self.clear_exports_for_links(&service, links).await?;
-        Ok(true)
-    }
-
-    pub async fn link(
-        &self,
-        team: &TeamId,
-        name: &str,
-        project: &str,
-        targets: &str,
-    ) -> Result<ShownService, MarketplaceError> {
-        let project = self.project(team, project).await?;
-        let targets = parse_targets(targets)?;
-        let service = self.require(team, name).await?;
-        let exports = self.exports_for(&service)?;
-        let env = EnvVars { store: self.env, sealer: self.sealer, clock: self.clock };
-        for target in &targets {
-            let link = MarketplaceLink { project: project.id.clone(), target: *target };
-            self.services
-                .change(team, &service.name, ServiceChange::Link(link))
-                .await?
-                .ok_or_else(|| MarketplaceError::NoService(name.to_owned()))?;
-        }
-        let target_list = targets.iter().map(|t| t.as_str()).collect::<Vec<_>>().join(",");
-        for export in exports {
-            env.set(&project.id, &export.name, &export.value, &target_list, true).await?;
-        }
-        self.show(team, name).await
-    }
-
-    pub async fn unlink(
-        &self,
-        team: &TeamId,
-        name: &str,
-        project: &str,
-        targets: &str,
-    ) -> Result<ShownService, MarketplaceError> {
-        let project = self.project(team, project).await?;
-        let targets = parse_targets(targets)?;
-        let service = self.require(team, name).await?;
-        let removing = Self::linked_targets_for(&service, &project.id, &targets);
-        if removing.is_empty() {
-            return self.show(team, name).await;
-        }
-        for target in &removing {
-            self.services
-                .change(
-                    team,
-                    &service.name,
-                    ServiceChange::Unlink { project: project.id.clone(), target: *target },
-                )
-                .await?
-                .ok_or_else(|| MarketplaceError::NoService(name.to_owned()))?;
-        }
-        self.clear_exports_for_targets(&service, &project.id, &removing).await?;
-        self.show(team, name).await
     }
 
     pub async fn configure_backup(
@@ -217,8 +141,7 @@ where
         if self.services.backup_config(&service.id).await?.is_none() {
             return Err(MarketplaceError::BackupNotConfigured(name.to_owned()));
         }
-        let id = BackupId::parse(&self.ids.next("bak"))
-            .map_err(|e| MarketplaceError::Unavailable(e.to_string()))?;
+        let id = BackupId::parse(&self.ids.next("bak")).map_err(unavailable)?;
         let now = self.clock.now();
         let record = BackupRecord {
             id: id.clone(),
@@ -335,7 +258,7 @@ where
         self.projects
             .find(team, &slug)
             .await
-            .map_err(|e: ProjectStoreError| MarketplaceError::Unavailable(e.to_string()))?
+            .map_err(unavailable)?
             .ok_or_else(|| MarketplaceError::NoProject(name.to_owned()))
     }
 }
@@ -354,11 +277,8 @@ pub fn backup_secret_context(
     format!("marketplace-backup/{service}/{team}/{}/{}/{access_key}", place.endpoint, place.bucket)
 }
 
-fn parse_targets(targets: &str) -> Result<Vec<EnvTarget>, MarketplaceError> {
-    Ok(EnvTarget::parse_list(targets)
-        .map_err(|_| MarketplaceError::BadTarget(targets.to_owned()))?
-        .into_iter()
-        .collect())
+fn unavailable(error: impl std::fmt::Display) -> MarketplaceError {
+    MarketplaceError::Unavailable(error.to_string())
 }
 
 #[cfg(test)]

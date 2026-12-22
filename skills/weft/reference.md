@@ -589,12 +589,14 @@ Delete a marketplace service and its backup config records.
 | Input | | What it is |
 | --- | --- | --- |
 | `service` | required | The marketplace service's name |
+| `dry_run` | flag | Say what would happen, and change nothing |
+| `no_redeploy` | flag | Change the variable only: what runs keeps its values until its next deploy |
 
 ## `weft marketplace link`
 
-Link a service to a project and auto-wire its exported env vars (e.g. DATABASE_URL).
+Link a service to a project and auto-wire its exported env vars (e.g. DATABASE_URL), never in place of one the project has.
 
-- HTTP: `POST /v1/marketplace/services/{service}/links`
+- HTTP: `PUT /v1/marketplace/services/{service}/links/{project}`
 - MCP tool: `link_marketplace_service`
 - Token: a person's or the operator's; never an agent token
 
@@ -602,7 +604,9 @@ Link a service to a project and auto-wire its exported env vars (e.g. DATABASE_U
 | --- | --- | --- |
 | `service` | required | The marketplace service's name |
 | `project` | required | A project's name |
-| `environment` | optional | production, preview, or both (default both) |
+| `environment` | optional | production, preview, or both (default production: a preview would share its data) |
+| `dry_run` | flag | Say what would happen, and change nothing |
+| `no_redeploy` | flag | Change the variable only: what runs keeps its values until its next deploy |
 
 ## `weft marketplace unlink`
 
@@ -616,7 +620,9 @@ Unlink a project and remove the env vars this service injected.
 | --- | --- | --- |
 | `service` | required | The marketplace service's name |
 | `project` | required | A project's name |
-| `environment` | optional | production, preview, or both (default both) |
+| `environment` | optional | production, preview, or both (default wherever it is linked) |
+| `dry_run` | flag | Say what would happen, and change nothing |
+| `no_redeploy` | flag | Change the variable only: what runs keeps its values until its next deploy |
 
 ## `weft marketplace backup-config`
 

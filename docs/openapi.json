@@ -2284,11 +2284,100 @@
         ],
         "type": "object"
       },
+      "MarketplaceLetGo": {
+        "description": "One project a deleted service was linked to.",
+        "properties": {
+          "environments": {
+            "description": "The environments its variables were taken out of.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "environments"
+        ],
+        "type": "object"
+      },
+      "MarketplaceRewired": {
+        "description": "What `marketplace.link` and `marketplace.unlink` did, or in a dry run would do.",
+        "properties": {
+          "dry_run": {
+            "description": "Whether this is what a dry run would have done: nothing was changed.",
+            "type": "boolean"
+          },
+          "environments": {
+            "description": "The project's environments whose variables are not as they were.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "kept": {
+            "description": "What still runs on the old values, each with why and what to do.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "project": {
+            "type": "string"
+          },
+          "redeploys": {
+            "description": "The deploys the change started (in a dry run, would start) so that what runs takes it (decision 0109).",
+            "items": {
+              "$ref": "#/components/schemas/RedeployView"
+            },
+            "type": "array"
+          },
+          "service": {
+            "$ref": "#/components/schemas/MarketplaceServiceView",
+            "description": "The service, as it stands after it."
+          }
+        },
+        "required": [
+          "service",
+          "project",
+          "environments"
+        ],
+        "type": "object"
+      },
       "MarketplaceServiceDeleted": {
-        "description": "What `marketplace.delete` did.",
+        "description": "What `marketplace.delete` did, or in a dry run would do.",
         "properties": {
           "deleted": {
+            "description": "Whether there was one to delete.",
             "type": "boolean"
+          },
+          "dry_run": {
+            "description": "Whether this is what a dry run would have done: nothing was changed.",
+            "type": "boolean"
+          },
+          "kept": {
+            "description": "What still runs on the old values, each with why and what to do.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "projects": {
+            "description": "The projects whose variables it took away.",
+            "items": {
+              "$ref": "#/components/schemas/MarketplaceLetGo"
+            },
+            "type": "array"
+          },
+          "redeploys": {
+            "description": "The deploys the change started (in a dry run, would start) so that what runs takes it (decision 0109).",
+            "items": {
+              "$ref": "#/components/schemas/RedeployView"
+            },
+            "type": "array"
           },
           "service": {
             "type": "string"
@@ -7317,6 +7406,24 @@
             }
           },
           {
+            "description": "Say what would happen, and change nothing",
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Change the variable only: what runs keeps its values until its next deploy",
+            "in": "query",
+            "name": "no_redeploy",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "The same key on a retry gets the first answer back, and the write happens once",
             "in": "header",
             "name": "idempotency-key",
@@ -7602,84 +7709,6 @@
         "x-weft-token": "a person's or the operator's; never an agent token"
       }
     },
-    "/v1/marketplace/services/{service}/links": {
-      "post": {
-        "operationId": "marketplace.link",
-        "parameters": [
-          {
-            "description": "The marketplace service's name",
-            "in": "path",
-            "name": "service",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "The same key on a retry gets the first answer back, and the write happens once",
-            "in": "header",
-            "name": "idempotency-key",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "additionalProperties": false,
-                "properties": {
-                  "environment": {
-                    "description": "production, preview, or both (default both)",
-                    "type": "string"
-                  },
-                  "project": {
-                    "description": "A project's name",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "project"
-                ],
-                "type": "object"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MarketplaceServiceView"
-                }
-              }
-            },
-            "description": "Done"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
-          }
-        },
-        "summary": "Link a service to a project and auto-wire its exported env vars (e.g. DATABASE_URL)",
-        "tags": [
-          "marketplace"
-        ],
-        "x-weft-cli": "weft marketplace link",
-        "x-weft-mcp-tool": "link_marketplace_service",
-        "x-weft-token": "a person's or the operator's; never an agent token"
-      }
-    },
     "/v1/marketplace/services/{service}/links/{project}": {
       "delete": {
         "operationId": "marketplace.unlink",
@@ -7703,12 +7732,30 @@
             }
           },
           {
-            "description": "production, preview, or both (default both)",
+            "description": "production, preview, or both (default wherever it is linked)",
             "in": "query",
             "name": "environment",
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Say what would happen, and change nothing",
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Change the variable only: what runs keeps its values until its next deploy",
+            "in": "query",
+            "name": "no_redeploy",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -7726,7 +7773,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MarketplaceServiceView"
+                  "$ref": "#/components/schemas/MarketplaceRewired"
                 }
               }
             },
@@ -7749,6 +7796,93 @@
         ],
         "x-weft-cli": "weft marketplace unlink",
         "x-weft-mcp-tool": "unlink_marketplace_service",
+        "x-weft-token": "a person's or the operator's; never an agent token"
+      },
+      "put": {
+        "operationId": "marketplace.link",
+        "parameters": [
+          {
+            "description": "The marketplace service's name",
+            "in": "path",
+            "name": "service",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "A project's name",
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The same key on a retry gets the first answer back, and the write happens once",
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "dry_run": {
+                    "description": "Say what would happen, and change nothing",
+                    "type": "boolean"
+                  },
+                  "environment": {
+                    "description": "production, preview, or both (default production: a preview would share its data)",
+                    "type": "string"
+                  },
+                  "no_redeploy": {
+                    "description": "Change the variable only: what runs keeps its values until its next deploy",
+                    "type": "boolean"
+                  }
+                },
+                "required": [],
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketplaceRewired"
+                }
+              }
+            },
+            "description": "Done"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Refused or failed: its code, which says the HTTP status, and why in words"
+          }
+        },
+        "summary": "Link a service to a project and auto-wire its exported env vars (e.g. DATABASE_URL), never in place of one the project has",
+        "tags": [
+          "marketplace"
+        ],
+        "x-weft-cli": "weft marketplace link",
+        "x-weft-mcp-tool": "link_marketplace_service",
         "x-weft-token": "a person's or the operator's; never an agent token"
       }
     },

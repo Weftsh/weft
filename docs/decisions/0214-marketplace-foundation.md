@@ -18,7 +18,7 @@ managed SaaS for those services?
   password, places the service (agent starts the image), and tracks status (`provisioning` → `running`, plus
   `backing_up` / `restoring` / `failed` / `stopped`).
 - **Linking a project** injects the template's exported env vars (for Self-Hosted Neon: `DATABASE_URL`) as
-  write-only project variables for production and/or preview, so apps never copy secrets by hand.
+  project variables, so apps never copy secrets by hand (changed below: where, and in place of what).
 - **BYO-S3 backup & one-click restore** is a first-class contract for stateful templates: the team configures
   its own S3-compatible bucket credentials (sealed at rest, never logged), triggers on-demand (and optionally
   scheduled) backups, and restores from a completed backup object in that bucket.
@@ -38,3 +38,24 @@ managed SaaS for those services?
 - Agents reconcile Available templates (start/stop image, run backup/restore) once Phase 2 lands. Coming Soon
   entries are browseable only until their follow-on PR lands runtime support; Neon stays Coming Soon here so
   the foundation never ships a half-wired Available feature.
+
+## Changed 21 December 2026: what a link writes, and what it leaves alone
+
+A review of the foundation, before anything can be provisioned, found that a link wrote over a variable of the same
+name without a word, that an unlink or a delete took `DATABASE_URL` away whoever had set it since, that both
+environments were the default, and that nothing the project runs took the change.
+
+- **A link never takes a variable's place.** It is refused, with what to do instead, where the project already has the
+  name in an environment it would write: set by hand, or by another service's link. A project variable keeps the
+  service that wrote it (`env_vars.service`), and an unlink or a delete takes away exactly those; a
+  value set by hand since is the team's own and stays.
+- **Production alone, unless someone says otherwise.** Any branch gets a preview, and a preview given the service
+  reads and writes the very database production does, as the same user. `--environment both` says it is meant.
+- **The links, the variables and the service change together**, in one transaction that holds the project against its
+  deletion. Letting go of a service never opens its password: one that no longer opens could not be unlinked, and its
+  delete left the variables for good.
+- **What runs takes the change**, as with any variable (decision 0109): link, unlink and delete deploy again the
+  environments they changed, say which, and take `--dry-run` and `--no-redeploy`. A link is `PUT .../links/{project}`,
+  so the activity log names the project.
+- They are project variables like any other, not write-only ones: `env pull` and `env export` give them out to whoever
+  may read production's.

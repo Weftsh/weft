@@ -23,7 +23,7 @@ const SAYS: Partial<Record<OperationId, (p: Named) => string>> = {
   "networks.previews_reach_production": (p) => `changed what previews in the network ${p.network} reach`,
   "marketplace.provision": () => "provisioned a marketplace service",
   "marketplace.delete": (p) => `deleted the marketplace service ${p.service}`,
-  "marketplace.link": (p) => `linked a project to the marketplace service ${p.service}`,
+  "marketplace.link": (p) => `linked ${p.project} to the marketplace service ${p.service}`,
   "marketplace.unlink": (p) => `unlinked ${p.project} from the marketplace service ${p.service}`,
   "marketplace.backup_config": (p) => `configured BYO-S3 backup for ${p.service}`,
   "marketplace.backup": (p) => `started a backup of ${p.service}`,

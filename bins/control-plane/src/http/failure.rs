@@ -265,7 +265,9 @@ impl From<MarketplaceError> for Failure {
             | MarketplaceError::NoService(_)
             | MarketplaceError::NoProject(_)
             | MarketplaceError::NoBackupRecord(_) => ErrorCode::NotFound,
-            MarketplaceError::NameTaken(_) => ErrorCode::Conflict,
+            MarketplaceError::NameTaken(_)
+            | MarketplaceError::VariableOfTheTeam { .. }
+            | MarketplaceError::VariableOfAnother { .. } => ErrorCode::Conflict,
             MarketplaceError::Sealed | MarketplaceError::Unavailable(_) => ErrorCode::Unavailable,
         };
         Self::new(code, error.to_string())

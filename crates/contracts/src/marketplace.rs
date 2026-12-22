@@ -4,6 +4,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::RedeployView;
+
 /// One catalog template as listed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct MarketplaceCatalogItem {
@@ -42,14 +44,74 @@ pub struct ProvisionMarketplaceService {
     pub name: String,
 }
 
-/// Link a service to a project.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+/// How to link a service to a project: the body of `marketplace.link`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LinkMarketplaceService {
-    pub project: String,
-    /// `production`, `preview`, or `both`; omitted means both.
-    #[serde(default)]
+    /// `production`, `preview`, or `both`; absent means production alone, as a preview, which any branch gets, would
+    /// otherwise read and write production's own data.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environment: Option<String>,
+    /// Say what would change, with the same checks, and change nothing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dry_run: bool,
+    /// Change the variables only: what runs keeps the values it was built with until its next deploy.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_redeploy: bool,
+}
+
+/// The query of `marketplace.unlink`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UnlinkMarketplaceService {
+    /// `production`, `preview`, or `both`; absent means wherever it is linked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment: Option<String>,
+    /// Say what would change, and change nothing.
+    #[serde(default)]
+    pub dry_run: bool,
+    /// Change the variables only: what runs keeps the values it was built with until its next deploy.
+    #[serde(default)]
+    pub no_redeploy: bool,
+}
+
+/// The query of `marketplace.delete`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DeleteMarketplaceService {
+    /// Say what would change, and change nothing.
+    #[serde(default)]
+    pub dry_run: bool,
+    /// Change the variables only: what runs keeps the values it was built with until its next deploy.
+    #[serde(default)]
+    pub no_redeploy: bool,
+}
+
+/// What `marketplace.link` and `marketplace.unlink` did, or in a dry run would do.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct MarketplaceRewired {
+    /// The service, as it stands after it.
+    pub service: MarketplaceServiceView,
+    pub project: String,
+    /// The project's environments whose variables are not as they were.
+    pub environments: Vec<String>,
+    /// Whether this is what a dry run would have done: nothing was changed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dry_run: bool,
+    /// The deploys the change started (in a dry run, would start) so that what runs takes it (decision 0109).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub redeploys: Vec<RedeployView>,
+    /// What still runs on the old values, each with why and what to do.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept: Vec<String>,
+}
+
+/// One project a deleted service was linked to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+pub struct MarketplaceLetGo {
+    pub project: String,
+    /// The environments its variables were taken out of.
+    pub environments: Vec<String>,
 }
 
 /// BYO-S3 backup credentials. Debug omits `access_key` and `secret`.
@@ -86,11 +148,24 @@ pub struct RestoreMarketplaceService {
     pub backup: String,
 }
 
-/// What `marketplace.delete` did.
+/// What `marketplace.delete` did, or in a dry run would do.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct MarketplaceServiceDeleted {
     pub service: String,
+    /// Whether there was one to delete.
     pub deleted: bool,
+    /// The projects whose variables it took away.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub projects: Vec<MarketplaceLetGo>,
+    /// Whether this is what a dry run would have done: nothing was changed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dry_run: bool,
+    /// The deploys the change started (in a dry run, would start) so that what runs takes it (decision 0109).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub redeploys: Vec<RedeployView>,
+    /// What still runs on the old values, each with why and what to do.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept: Vec<String>,
 }
 
 /// One backup record.

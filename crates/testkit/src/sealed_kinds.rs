@@ -55,6 +55,7 @@ impl<S: EnvStore + SealedValues> Kind for Variables<'_, S> {
             target: EnvTarget::Preview,
             sealed: sealed.to_vec(),
             write_only: false,
+            service: None,
             updated_at: Timestamp::from_millis(7),
         };
         self.0.set(&ProjectId::parse("prj_shop").unwrap(), value).await.unwrap();

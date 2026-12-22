@@ -27,16 +27,29 @@ pub enum MarketplaceCommand {
     Delete {
         /// The marketplace service's name
         service: String,
+        /// Say what would change, and change nothing
+        #[arg(long)]
+        dry_run: bool,
+        /// Change the variables only: what runs keeps its values until its next deploy
+        #[arg(long)]
+        no_redeploy: bool,
     },
-    /// Link a service to a project and auto-wire its exported env vars (e.g. DATABASE_URL)
+    /// Link a service to a project and auto-wire its exported env vars (e.g. DATABASE_URL), never in place of one the
+    /// project has
     Link {
         /// The marketplace service's name
         service: String,
         /// A project's name
         project: String,
-        /// production, preview, or both (default both)
+        /// production, preview, or both [default: production, as a preview would share its data]
         #[arg(long)]
         environment: Option<String>,
+        /// Say what would change, and change nothing
+        #[arg(long)]
+        dry_run: bool,
+        /// Change the variables only: what runs keeps its values until its next deploy
+        #[arg(long)]
+        no_redeploy: bool,
     },
     /// Unlink a project and remove the env vars this service injected
     Unlink {
@@ -44,9 +57,15 @@ pub enum MarketplaceCommand {
         service: String,
         /// A project's name
         project: String,
-        /// production, preview, or both (default both)
+        /// production, preview, or both [default: wherever it is linked]
         #[arg(long)]
         environment: Option<String>,
+        /// Say what would change, and change nothing
+        #[arg(long)]
+        dry_run: bool,
+        /// Change the variables only: what runs keeps its values until its next deploy
+        #[arg(long)]
+        no_redeploy: bool,
     },
     /// Configure BYO-S3 backup credentials for a stateful marketplace service
     BackupConfig(BackupConfigArgs),

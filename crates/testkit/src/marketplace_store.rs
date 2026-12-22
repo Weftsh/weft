@@ -7,15 +7,15 @@ use weft_domain::marketplace::{
 use weft_domain::{BucketPlace, ServiceId, TeamId, Timestamp};
 use weft_ports::{MarketplaceStore, MarketplaceStoreError};
 
-fn team(id: &str) -> TeamId {
+pub(crate) fn team(id: &str) -> TeamId {
     TeamId::parse(id).unwrap()
 }
 
-fn name(name: &str) -> MarketplaceName {
+pub(crate) fn name(name: &str) -> MarketplaceName {
     MarketplaceName::parse(name).unwrap()
 }
 
-fn service(team_id: &str, service_name: &str, id: &str) -> MarketplaceService {
+pub fn service(team_id: &str, service_name: &str, id: &str) -> MarketplaceService {
     MarketplaceService {
         id: ServiceId::parse(id).unwrap(),
         team: team(team_id),
@@ -82,8 +82,8 @@ pub async fn changes_a_service_as_it_is_held(store: &impl MarketplaceStore) {
 pub async fn deletes_only_the_teams_own_service(store: &impl MarketplaceStore) {
     store.create(service("team_a", "shop-db", "svc_a1")).await.unwrap();
     store.create(service("team_b", "shop-db", "svc_b1")).await.unwrap();
-    assert!(store.delete(&team("team_a"), &name("shop-db")).await.unwrap());
-    assert!(!store.delete(&team("team_a"), &name("shop-db")).await.unwrap());
+    assert_eq!(store.delete(&team("team_a"), &name("shop-db")).await.unwrap(), Some(Default::default()));
+    assert_eq!(store.delete(&team("team_a"), &name("shop-db")).await.unwrap(), None);
     assert!(store.find(&team("team_b"), &name("shop-db")).await.unwrap().is_some());
 }
 

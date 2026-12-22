@@ -1,4 +1,4 @@
-use weft_domain::{EnvName, EnvTarget, ProjectId};
+use weft_domain::{EnvName, EnvTarget, ProjectId, ServiceId};
 use weft_ports::{EnvStore, EnvStoreError, StoredEnv};
 
 use crate::{PgStores, corrupt, millis, timestamp};
@@ -10,10 +10,11 @@ fn unavailable(error: impl std::fmt::Display) -> EnvStoreError {
 impl EnvStore for PgStores {
     async fn set(&self, project: &ProjectId, value: StoredEnv) -> Result<(), EnvStoreError> {
         sqlx::query(
-            "INSERT INTO env_vars (project, name, target, sealed, write_only, updated_at) \
-             VALUES ($1, $2, $3, $4, $5, $6) \
+            "INSERT INTO env_vars (project, name, target, sealed, write_only, updated_at, service) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7) \
              ON CONFLICT (project, name, target) DO UPDATE SET \
-             sealed = EXCLUDED.sealed, write_only = EXCLUDED.write_only, updated_at = EXCLUDED.updated_at",
+             sealed = EXCLUDED.sealed, write_only = EXCLUDED.write_only, updated_at = EXCLUDED.updated_at, \
+             service = EXCLUDED.service",
         )
         .bind(project.as_str())
         .bind(value.name.as_str())
@@ -21,6 +22,7 @@ impl EnvStore for PgStores {
         .bind(&value.sealed)
         .bind(value.write_only)
         .bind(millis(value.updated_at))
+        .bind(value.service.as_ref().map(ServiceId::as_str))
         .execute(&self.pool)
         .await
         .map_err(unavailable)?;
@@ -54,8 +56,8 @@ impl EnvStore for PgStores {
     }
 
     async fn list(&self, project: &ProjectId) -> Result<Vec<StoredEnv>, EnvStoreError> {
-        let rows: Vec<(String, String, Vec<u8>, bool, i64)> = sqlx::query_as(
-            "SELECT name, target, sealed, write_only, updated_at FROM env_vars WHERE project = $1 \
+        let rows: Vec<(String, String, Vec<u8>, bool, i64, Option<String>)> = sqlx::query_as(
+            "SELECT name, target, sealed, write_only, updated_at, service FROM env_vars WHERE project = $1 \
              ORDER BY name, CASE target WHEN 'production' THEN 0 ELSE 1 END",
         )
         .bind(project.as_str())
@@ -63,13 +65,14 @@ impl EnvStore for PgStores {
         .await
         .map_err(unavailable)?;
         rows.into_iter()
-            .map(|(name, target, sealed, write_only, updated_at)| {
+            .map(|(name, target, sealed, write_only, updated_at, service)| {
                 let bad = |e: &dyn std::fmt::Display| unavailable(corrupt("env_vars", e));
                 Ok(StoredEnv {
                     name: EnvName::parse(&name).map_err(|e| bad(&e))?,
                     target: EnvTarget::parse(&target).map_err(|e| bad(&e))?,
                     sealed,
                     write_only,
+                    service: service.map(|id| ServiceId::parse(&id)).transpose().map_err(|e| bad(&e))?,
                     updated_at: timestamp(updated_at),
                 })
             })

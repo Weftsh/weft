@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use weft_domain::{
     AccessPolicy, FirewallChange, FreezePolicy, Project, ProjectId, ProjectSlug, RepoRef, RootDirectory,
@@ -9,9 +9,10 @@ use weft_ports::{FirewallChanged, ProjectStore, ProjectStoreError};
 
 use crate::lock;
 
-/// Projects in memory, keyed by (team, name) so uniqueness is checked and enforced under one lock.
-#[derive(Debug, Default)]
-pub struct MemoryProjects(Mutex<BTreeMap<(TeamId, ProjectSlug), Project>>);
+/// Projects in memory, keyed by (team, name) so uniqueness is checked and enforced under one lock. Every clone is the
+/// same store.
+#[derive(Debug, Clone, Default)]
+pub struct MemoryProjects(pub(crate) Arc<Mutex<BTreeMap<(TeamId, ProjectSlug), Project>>>);
 
 impl ProjectStore for MemoryProjects {
     async fn create(&self, project: Project) -> Result<(), ProjectStoreError> {

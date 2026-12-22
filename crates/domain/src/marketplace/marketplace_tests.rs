@@ -1,7 +1,6 @@
 use super::*;
 use crate::Timestamp;
-use crate::env::EnvTarget;
-use crate::ids::{ProjectId, ServiceId, TeamId};
+use crate::ids::{ServiceId, TeamId};
 
 #[test]
 fn catalog_ships_neon_coming_soon_with_runtime_ready_for_phase_two() {
@@ -44,7 +43,7 @@ fn service_names_match_network_style_rules() {
 }
 
 #[test]
-fn linking_and_status_changes_apply_under_one_step() {
+fn a_change_moves_where_a_service_stands() {
     let mut service = MarketplaceService {
         id: ServiceId::parse("svc_1").unwrap(),
         team: TeamId::parse("team_a").unwrap(),
@@ -58,11 +57,6 @@ fn linking_and_status_changes_apply_under_one_step() {
         created_at: Timestamp::from_millis(0),
         detail: None,
     };
-    service.apply(ServiceChange::Link(MarketplaceLink {
-        project: ProjectId::parse("prj_1").unwrap(),
-        target: EnvTarget::Production,
-    }));
-    assert_eq!(service.links.len(), 1);
     service.apply(ServiceChange::Status(ServiceStatus::Running));
     assert_eq!(service.status, ServiceStatus::Running);
     assert_eq!(

@@ -6,14 +6,13 @@ use axum::http::{Method, Request, StatusCode, header};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use weft_adapter_crypto::key_id;
-use weft_application::marketplace::password_context;
 use weft_application::rekey::Tally;
 use weft_application::{AppKeys, ServerKeys};
 use weft_contracts::SERVER_KEY_HEADER;
-use weft_domain::marketplace::{MarketplaceName, MarketplaceService, ServiceStatus, TemplateId};
-use weft_domain::{ServerId, ServiceId, TeamId, Timestamp};
-use weft_ports::{KeyedServers, MarketplaceStore, SealedKind};
+use weft_domain::{ServerId, TeamId};
+use weft_ports::{KeyedServers, SealedKind};
 
+use super::marketplace_tests::keep_service;
 use super::router;
 use super::tests::{AGENT_TOKEN, State, TOKEN, authed, call, state};
 use crate::rekeying;
@@ -71,23 +70,9 @@ async fn a_switched_control_plane_seals_every_value_again_under_the_new_key() {
     assert!(greeting(&settled).await.to_string().contains("hello"));
 }
 
-/// Keeps a marketplace service, its password sealed as provisioning seals it, and gives it a bucket to be backed up to.
+/// Keeps a marketplace service, and gives it a bucket to be backed up to.
 async fn with_a_backed_up_service(state: &State) {
-    let id = ServiceId::parse("svc_1").unwrap();
-    let service = MarketplaceService {
-        team: TeamId::first(),
-        name: MarketplaceName::parse("shop-db").unwrap(),
-        template: TemplateId::parse("neon").unwrap(),
-        status: ServiceStatus::Running,
-        server: Some(ServerId::parse("srv_1").unwrap()),
-        port: Some(5432),
-        sealed_password: state.sealer.seal("pw", &password_context(&id)),
-        links: Default::default(),
-        created_at: Timestamp::from_millis(1),
-        detail: None,
-        id,
-    };
-    state.marketplace.create(service).await.unwrap();
+    keep_service(state, "shop-db").await;
     let bucket = json!({"endpoint": "https://s3.example.com", "region": "auto", "bucket": "backups",
         "access_key": "AKIAEXAMPLE", "secret": "secret-key-value"});
     let path = "/v1/marketplace/services/shop-db/backup";

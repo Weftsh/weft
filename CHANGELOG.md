@@ -42,6 +42,10 @@ landed since the last one is under Unreleased. How it is kept: [decision 0110](d
   dashboard, and BYO-S3 backup **config** contracts. Coming Soon entries (auth, cache, object storage,
   billing, **Svix** for webhooks, analytics, errors/uptime, search, jobs, realtime utilities, and
   self-hosted Actions runners) are listed for the roadmap and cannot be provisioned yet (decision 0214).
+- What linking a service does to a project is settled before the first can be provisioned (decision 0214): a link never
+  takes the place of a variable the project has, and says what to do instead; it reaches production alone unless told
+  otherwise, as a preview would share production's data; unlinking and deleting take away only what the service itself
+  wrote; and each deploys again what it changed, or says what it would change with `--dry-run`.
 - Public SEO landing page at **weft.sh/marketplace**: every catalog app rendered from the same domain
   catalog (held JSON, drift-checked in CI), with search, category filter, and deploy CTAs.
 

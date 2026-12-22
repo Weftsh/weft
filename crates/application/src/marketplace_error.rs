@@ -1,7 +1,7 @@
 //! Marketplace errors.
 
-use weft_domain::BucketError;
 use weft_domain::marketplace::{MarketplaceName, MarketplaceNameError, TemplateIdError};
+use weft_domain::{BucketError, EnvName, EnvTarget, ProjectSlug};
 use weft_ports::MarketplaceStoreError;
 
 use crate::env_vars::EnvVarError;
@@ -28,6 +28,16 @@ pub enum MarketplaceError {
     NoProject(String),
     #[error("`{0}` is not an environment: use production, preview, or both")]
     BadTarget(String),
+    #[error(
+        "{project} has a {name} of its own in {target}, and a link never takes its place: to use the service's, take \
+         yours out first with `weft env unset {project} {name}` (out of every environment), or link the other environment"
+    )]
+    VariableOfTheTeam { project: ProjectSlug, name: EnvName, target: EnvTarget },
+    #[error(
+        "{project} has its {name} in {target} from {service}: to use this service's, unlink that one first with `weft \
+         marketplace unlink {service} {project}`"
+    )]
+    VariableOfAnother { project: ProjectSlug, name: EnvName, target: EnvTarget, service: MarketplaceName },
     #[error("BYO-S3 backup is not available for `{0}`")]
     NoBackup(String),
     #[error("configure BYO-S3 backup on `{0}` before backing up or restoring")]
@@ -49,6 +59,10 @@ impl From<MarketplaceStoreError> for MarketplaceError {
         match error {
             MarketplaceStoreError::NameTaken(name) => Self::NameTaken(name),
             MarketplaceStoreError::TooMany => Self::TooMany,
+            // `link` says these of the project and the service they are about.
+            MarketplaceStoreError::VariableTaken { .. } | MarketplaceStoreError::NoProject => {
+                Self::Unavailable(error.to_string())
+            }
             MarketplaceStoreError::Unavailable(detail) => Self::Unavailable(detail),
         }
     }

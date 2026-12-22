@@ -117,3 +117,19 @@ fn a_write_that_says_what_it_touches_is_guarded_by_it_or_needs_production() {
         }
     }
 }
+
+/// An environment left out is one nobody chose, and previews are any branch's: a write that itself decides the value (a
+/// service's address and password) reaches production alone then. `env.set` may mean both, as whoever asks gives the value.
+#[test]
+fn a_write_reaches_both_environments_unasked_only_with_a_value_its_caller_gave() {
+    let gives_the_value = ["env.set"];
+    for op in OPERATIONS.iter().filter(|op| op.method != Method::Get) {
+        let environments = |input: &&Input| input.name.starts_with("environment") && !input.required;
+        for input in op.inputs.iter().filter(environments) {
+            let default = input.summary.split_once("(default").map(|(_, default)| default);
+            let default =
+                default.unwrap_or_else(|| panic!("{}: say what `{}` is left out", op.id, input.name));
+            assert!(!default.contains("both") || gives_the_value.contains(&op.id), "{}: {default}", op.id);
+        }
+    }
+}

@@ -4,20 +4,61 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 use weft_domain::marketplace::{
-    BackupRecord, MAX_BACKUPS_KEPT, MAX_SERVICES, MarketplaceBackupConfig, MarketplaceName,
+    BackupRecord, MAX_BACKUPS_KEPT, MAX_SERVICES, MarketplaceBackupConfig, MarketplaceLink, MarketplaceName,
     MarketplaceService, ServiceChange,
 };
-use weft_domain::{BackupId, ServiceId, TeamId};
-use weft_ports::{MarketplaceStore, MarketplaceStoreError};
+use weft_domain::{BackupId, EnvTarget, ProjectId, ServiceId, TeamId};
+use weft_ports::{MarketplaceStore, MarketplaceStoreError, NewLink, Relinked};
 
-use crate::lock;
+use crate::{MemoryEnv, MemoryProjects, lock};
 
-#[derive(Debug, Default)]
+/// Made `beside` the projects and the variables a link writes in, which Postgres keeps in the same database: there is
+/// no store of services alone, whose links would write where nothing reads.
+#[derive(Debug)]
 pub struct MemoryMarketplace {
     pub(crate) services: Mutex<BTreeMap<(TeamId, MarketplaceName), MarketplaceService>>,
     by_id: Mutex<BTreeMap<ServiceId, (TeamId, MarketplaceName)>>,
     backups: Mutex<BTreeMap<ServiceId, Vec<BackupRecord>>>,
     pub(crate) backup_configs: Mutex<BTreeMap<ServiceId, MarketplaceBackupConfig>>,
+    projects: MemoryProjects,
+    env: MemoryEnv,
+}
+
+impl MemoryMarketplace {
+    /// Takes away the variables `service` wrote in the environments `within` names, and says which those were.
+    fn take_variables(
+        &self,
+        within: impl Fn(&ProjectId, &EnvTarget) -> bool,
+        service: &ServiceId,
+    ) -> BTreeSet<MarketplaceLink> {
+        let mut taken = BTreeSet::new();
+        lock(&self.env.values).retain(|(project, _, target), value| {
+            let takes = value.service.as_ref() == Some(service) && within(project, target);
+            if takes {
+                taken.insert(MarketplaceLink { project: project.clone(), target: *target });
+            }
+            !takes
+        });
+        taken
+    }
+
+    pub fn beside(projects: &MemoryProjects, env: &MemoryEnv) -> Self {
+        Self {
+            services: Mutex::default(),
+            by_id: Mutex::default(),
+            backups: Mutex::default(),
+            backup_configs: Mutex::default(),
+            projects: projects.clone(),
+            env: env.clone(),
+        }
+    }
+
+    /// Forgets the project's links, for deleting it (decision 0193).
+    pub fn forget_project(&self, project: &ProjectId) {
+        for service in lock(&self.services).values_mut() {
+            service.links.retain(|link| link.project != *project);
+        }
+    }
 }
 
 impl MarketplaceStore for MemoryMarketplace {
@@ -77,14 +118,79 @@ impl MarketplaceStore for MemoryMarketplace {
         Ok(Some(service.clone()))
     }
 
-    async fn delete(&self, team: &TeamId, name: &MarketplaceName) -> Result<bool, MarketplaceStoreError> {
-        let Some(service) = lock(&self.services).remove(&(team.clone(), name.clone())) else {
-            return Ok(false);
+    async fn link(
+        &self,
+        team: &TeamId,
+        name: &MarketplaceName,
+        link: NewLink,
+    ) -> Result<Option<Relinked>, MarketplaceStoreError> {
+        // The services, then the projects, then the variables, each held until the link is whole.
+        let mut services = lock(&self.services);
+        let Some(service) = services.get_mut(&(team.clone(), name.clone())) else {
+            return Ok(None);
+        };
+        let projects = lock(&self.projects.0);
+        if !projects.values().any(|project| project.id == link.project && project.team == *team) {
+            return Err(MarketplaceStoreError::NoProject);
+        }
+        let mut values = lock(&self.env.values);
+        let at =
+            |variable: &weft_ports::StoredEnv| (link.project.clone(), variable.name.clone(), variable.target);
+        for variable in &link.variables {
+            if let Some(there) = values.get(&at(variable))
+                && there.service.as_ref() != Some(&service.id)
+            {
+                return Err(MarketplaceStoreError::VariableTaken {
+                    name: variable.name.clone(),
+                    target: variable.target,
+                    by: there.service.clone(),
+                });
+            }
+        }
+        let mut changed = BTreeSet::new();
+        for variable in &link.variables {
+            values.entry(at(variable)).or_insert_with(|| {
+                changed.insert(variable.target);
+                variable.clone()
+            });
+        }
+        let links =
+            link.targets.iter().map(|to| MarketplaceLink { project: link.project.clone(), target: *to });
+        service.links.extend(links);
+        Ok(Some(Relinked { service: service.clone(), changed }))
+    }
+
+    async fn unlink(
+        &self,
+        team: &TeamId,
+        name: &MarketplaceName,
+        project: &ProjectId,
+        targets: &BTreeSet<EnvTarget>,
+    ) -> Result<Option<Relinked>, MarketplaceStoreError> {
+        let mut services = lock(&self.services);
+        let Some(service) = services.get_mut(&(team.clone(), name.clone())) else {
+            return Ok(None);
+        };
+        service.links.retain(|link| link.project != *project || !targets.contains(&link.target));
+        let wrote = service.id.clone();
+        let taken = self.take_variables(|of, target| of == project && targets.contains(target), &wrote);
+        let changed = taken.into_iter().map(|link| link.target).collect();
+        Ok(Some(Relinked { service: service.clone(), changed }))
+    }
+
+    async fn delete(
+        &self,
+        team: &TeamId,
+        name: &MarketplaceName,
+    ) -> Result<Option<BTreeSet<MarketplaceLink>>, MarketplaceStoreError> {
+        let mut services = lock(&self.services);
+        let Some(service) = services.remove(&(team.clone(), name.clone())) else {
+            return Ok(None);
         };
         lock(&self.by_id).remove(&service.id);
         lock(&self.backup_configs).remove(&service.id);
         lock(&self.backups).remove(&service.id);
-        Ok(true)
+        Ok(Some(self.take_variables(|_, _| true, &service.id)))
     }
 
     async fn set_backup_config(&self, config: MarketplaceBackupConfig) -> Result<(), MarketplaceStoreError> {
@@ -170,7 +276,13 @@ impl MarketplaceStore for MemoryMarketplace {
 
 #[cfg(test)]
 mod tests {
-    use super::MemoryMarketplace;
+    use crate::{MemoryEnv, MemoryMarketplace, MemoryProjects};
 
-    weft_testkit::marketplace_store_contract!((MemoryMarketplace::default(), ()));
+    fn stores() -> (MemoryMarketplace, MemoryEnv, MemoryProjects) {
+        let (projects, env) = (MemoryProjects::default(), MemoryEnv::default());
+        (MemoryMarketplace::beside(&projects, &env), env, projects)
+    }
+
+    weft_testkit::marketplace_store_contract!((stores().0, ()));
+    weft_testkit::marketplace_links_contract!((stores(), ()));
 }

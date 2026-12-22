@@ -12,6 +12,9 @@ use crate::projects::{NewProject, Projects};
 
 use super::{Marketplace, password_context};
 
+#[path = "marketplace_wiring_tests.rs"]
+mod wiring;
+
 fn team() -> TeamId {
     TeamId::parse("team_a").unwrap()
 }
@@ -31,10 +34,11 @@ struct World {
 
 impl World {
     fn new() -> Self {
+        let (projects, env) = (MemoryProjects::default(), MemoryEnv::default());
         Self {
-            services: MemoryMarketplace::default(),
-            projects: MemoryProjects::default(),
-            env: MemoryEnv::default(),
+            services: MemoryMarketplace::beside(&projects, &env),
+            projects,
+            env,
             sealer: TestSealer::default(),
             clock: ManualClock::at(1_000),
             ids: SequentialIds::default(),
@@ -122,7 +126,7 @@ fn unlink_preview_leaves_production_database_url() {
     world.seed_shop();
     world.seed_neon_service("shop-db");
     let m = world.marketplace();
-    block_on(m.link(&team(), "shop-db", "shop", "production,preview")).unwrap();
+    block_on(m.link(&team(), "shop-db", "shop", Some("production,preview"), false)).unwrap();
 
     let project = block_on(world.projects_api().get(&team(), "shop")).unwrap();
     let vars = crate::EnvVars { store: &world.env, sealer: &world.sealer, clock: &world.clock };
@@ -130,7 +134,7 @@ fn unlink_preview_leaves_production_database_url() {
         block_on(vars.values(&project.id, EnvTarget::Production)).unwrap().remove("DATABASE_URL").unwrap();
     assert!(block_on(vars.values(&project.id, EnvTarget::Preview)).unwrap().contains_key("DATABASE_URL"));
 
-    block_on(m.unlink(&team(), "shop-db", "shop", "preview")).unwrap();
+    block_on(m.unlink(&team(), "shop-db", "shop", Some("preview"), false)).unwrap();
 
     let production_after =
         block_on(vars.values(&project.id, EnvTarget::Production)).unwrap().remove("DATABASE_URL").unwrap();
@@ -144,13 +148,13 @@ fn unlink_without_a_matching_link_does_not_clear_env() {
     world.seed_shop();
     world.seed_neon_service("shop-db");
     let m = world.marketplace();
-    block_on(m.link(&team(), "shop-db", "shop", "production")).unwrap();
+    block_on(m.link(&team(), "shop-db", "shop", Some("production"), false)).unwrap();
     let project = block_on(world.projects_api().get(&team(), "shop")).unwrap();
     let vars = crate::EnvVars { store: &world.env, sealer: &world.sealer, clock: &world.clock };
     let before =
         block_on(vars.values(&project.id, EnvTarget::Production)).unwrap().remove("DATABASE_URL").unwrap();
 
-    block_on(m.unlink(&team(), "shop-db", "shop", "preview")).unwrap();
+    block_on(m.unlink(&team(), "shop-db", "shop", Some("preview"), false)).unwrap();
 
     let after =
         block_on(vars.values(&project.id, EnvTarget::Production)).unwrap().remove("DATABASE_URL").unwrap();
@@ -163,12 +167,12 @@ fn delete_unsets_linked_env_vars() {
     world.seed_shop();
     world.seed_neon_service("shop-db");
     let m = world.marketplace();
-    block_on(m.link(&team(), "shop-db", "shop", "production")).unwrap();
+    block_on(m.link(&team(), "shop-db", "shop", Some("production"), false)).unwrap();
     let project = block_on(world.projects_api().get(&team(), "shop")).unwrap();
     let vars = crate::EnvVars { store: &world.env, sealer: &world.sealer, clock: &world.clock };
     assert!(block_on(vars.values(&project.id, EnvTarget::Production)).unwrap().contains_key("DATABASE_URL"));
 
-    assert!(block_on(m.delete(&team(), "shop-db")).unwrap());
+    assert!(block_on(m.delete(&team(), "shop-db", false)).unwrap().is_some());
 
     assert!(!block_on(vars.values(&project.id, EnvTarget::Production)).unwrap().contains_key("DATABASE_URL"));
 }
@@ -220,8 +224,8 @@ fn links_database_url_and_starts_backup_for_seeded_service() {
     world.seed_shop();
     world.seed_neon_service("shop-db");
     let m = world.marketplace();
-    let linked = block_on(m.link(&team(), "shop-db", "shop", "production")).unwrap();
-    assert_eq!(linked.projects.iter().map(|p| p.to_string()).collect::<Vec<_>>(), ["shop"]);
+    let linked = block_on(m.link(&team(), "shop-db", "shop", Some("production"), false)).unwrap();
+    assert_eq!(linked.service.projects.iter().map(|p| p.to_string()).collect::<Vec<_>>(), ["shop"]);
 
     let project = block_on(world.projects_api().get(&team(), "shop")).unwrap();
     let vars = crate::EnvVars { store: &world.env, sealer: &world.sealer, clock: &world.clock };
